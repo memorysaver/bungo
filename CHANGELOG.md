@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.3.0 (2026-12-01)
+
+A redesign of how copy is written. A real piece taken through 0.2.0 needed more than two hours and never reached a line of copy. Copy is now written in a loop of three commands: `bungo draft` writes a round and has it reviewed, `bungo feel` records how it reads to you, `bungo accept` takes a variant. `DESIGN.md` has the decision (D-5), what it changes in the earlier ones, the status table and the known limits.
+
+### Added
+
+- **`bungo draft --story <id>`: one command writes a round.** It assembles the genre's principles and the goal from the project's settings and prints them without asking (genre, skills by axis, goal, standard, round cap, modules, routes). The writer writes two or three variants in one packet, one independent review pass reads exactly those bytes, and the variants are printed with the reviewer's short notes. It runs in the foreground, shows progress with local time and its zone, and can be run again: finished steps are kept and a step still at work is picked up, never started twice.
+- **A review that gives notes, not a verdict.** The reviewer judges two things only: whether the principles fit this genre and are well combined, and whether the content is right for its goal. It adds a note per variant and offers three or four directions for the next round that are about these drafts. Nothing in it passes or fails, and you always see the drafts.
+- **`bungo feel --story <id>`** (at a terminal). It shows the round, asks how it reads in your own words, and lets you pick one of the reviewer's directions, type your own or pick none. Your words are recorded exactly as typed, and the next round is written from them, with the previous variants.
+- **`bungo accept --story <id> [--variant <id>]`** (at a terminal). Your decision that one variant is the piece, at any round, including at the round cap. The text is written to `story-roadmap/stories/<id>/accepted/copy.md`. It publishes nothing.
+- **Optional modules, off by default.** Topic research, outline and fact check run only when a rules layer switches them on with `"modules"`, for the project, for a genre or for one story. With a module on, `draft` runs its step in the same round.
+- **Genres, declared by the project.** `"genres"` in a rules layer names each genre with a free word for its kind, the principle skills that belong to it and the modules it switches; `"genre"` chooses one. A genre whose kind is fiction skips the fact check because its own entry says so. bungo has no genre list.
+- **Topic and material.** A story has a `topic` and can carry material: an existing script, an outline, notes. Attach it with `bungo story add-material`, `bungo story add --material` or `bungo init --material`, or name it in the story's layer. bungo copies and hashes every file into the story's evidence, and the writer works from it instead of starting again from the topic. Also `bungo story topic` and `bungo story show`.
+- **`bungo init`.** Lays out the rules layers, the setup dir, a story, `.bungo/config.json` and `.gitignore`, and prints what to do next. The routes of a draft round are written as placeholders for you to fill in: bungo names no model. With a person at the terminal it offers to record the default goal right away.
+- **Compounding.** Every reaction is appended as typed to the project's voice log. With `"compounding": {"reactions_before_update": n}` in a rules layer bungo says when a principles update is due; without it, it only reports the count. `bungo setup assist principles` proposes edits to the principle skills from the reactions, `bungo setup assist principles-review` reviews them independently, and `bungo setup principles` has you confirm each one; bungo writes the confirmed ones into skills kept in the project.
+- **A first-output check after every launch.** bungo looks at a started terminal until the agent is at work. If nothing happens in time, it prints what is on the agent's screen, ends the terminal and fails the run instead of waiting. An agent that later says it stopped and left no result is ended the same way, so a story cannot get stuck behind it.
+- `"hc": {"labels": {...}}` in `.bungo/config.json` adds your own labels to every terminal, and `start_timeout_seconds`, `wait_timeout_seconds`, `poll_seconds` and `keep_terminals` tune the waiting.
+
+### Changed
+
+- **Agents run without permission prompts.** Each adapter passes its CLI's own flag: `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `agy --dangerously-skip-permissions`. agy is also told to trust the run dir bungo created, for that session only, and if its folder-trust dialog still opens, bungo confirms that one dialog in that one terminal.
+- **Terminal names fit hc's limit of 32 characters.** They are `b-<tag>-<8 hex>-r<round>a<attempt>`; the readable parts are in the labels.
+- **Nothing forces topic and outline before copy.** With their modules off, the topic and outline stages of the staged path are passed over, and so is the script stage's fact-checker. `bungo run topic` then says which switch turns it on.
+- **A missing scoring standard no longer stops a draft.** The reviewer judges from the principles and the goal, and `draft` prints a one-line hint. The staged copy stage still needs one.
+- **The voice check no longer blocks a draft.** `draft` warns about a missing or stale check and about undecided contradictions. The staged copy stage is still held up by them.
+- **The voice check asks the same question every time.** Its packet lays out every voice sentence with an id, the skills it is compared with and the pairs already on record. A pair raised again, even under a shorter quote, is the flag already on record and keeps your decision.
+- **A standard proposal knows what it is for.** Its packet carries the genre, the principle skills and every earlier proposal that failed review with the reviewer's findings. The reviewer is given the same genre and principles.
+- **One way of asking at the terminal.** Every command that records what you say shows what is about to be recorded and asks once, `[y] record · [n] cancel`; then it prints `Recorded:` and `Next:` lines. `bungo goal`, `setup goal`, `setup keep`, `setup choose`, `setup log` and `setup decide` now confirm too.
+- **Times are shown in local time with the zone**, not as UTC stamps. Records on disk keep ISO UTC.
+- **`bungo ... | head` ends quietly** when the reader closes the pipe. A round that is being written is not cut short when only its progress output loses its reader.
+- hc has to offer `terminal.read`, `terminal.keys` and `terminal.kill` as well; a core without them is refused before anything starts.
+- Words a command would drop are refused, for example `bungo init some-dir`.
+- `bungo run` and `bungo setup assist` return once the agent is seen at work, not at once.
+- `bungo next` leads with the draft loop and shows the modules; the staged step follows.
+- A stage that researches a topic is not dispatched without one, and every story packet carries the topic and the genre.
+- `AGENTS.md`: rule 3 now says what has no switch (independent review of every draft, a person's acceptance) and that modules are optional; rules 14 and 15 are new.
+
+### Upgrading from 0.2.0
+
+- Run `bungo draft --story <id>` instead of walking the copy stage. It needs routes for `copy.writer` and `copy.reviewer` (or `writer` and `reviewer`), `review_loop.max_rounds`, a goal on record, and a topic or material for the story.
+- Give each story a topic (`bungo story topic`) or material (`bungo story add-material`).
+- If you used the topic or outline stage, or the script stage's fact-checker, switch the module on: `"modules": {"research": true, "outline": true, "fact_check": true}`. They are off otherwise.
+- A layer that worked in 0.2.0 still loads. `genres`, `genre`, `modules`, `compounding`, and `topic` and `material` in a story layer, are new keys.
+- Terminal names changed; a run that was in flight under 0.2.0 is reconciled by its labels, as before.
+- Answers piped into a command that now confirms need one more line, `y`.
+
+### Known limits
+
+- The draft loop is tested with a fake hc and a fake agent. It has not been run with real agents, so the ten-minute target and the quality of variants, notes and directions are unproven.
+- The agent flags and the agy trust setting were read from each CLI's help, not exercised. The first-output check is a heuristic.
+- Only agy's folder-trust dialog is answered by bungo. Any other dialog fails the run with the screen shown.
+- The accepted copy does not feed the staged script and social stages.
+- bungo writes a confirmed principle edit only into a skill kept in the project, where the quoted passage is found exactly once.
+- One genre per story, one standard per project. Steps of a round run one after another.
+- The staged path is kept as it was and not polished: its copy stage still needs a standard and a current voice check.
+- Everything listed under 0.2.0 that is not named above still holds.
+
 ## 0.2.0 (2026-12-01)
 
 A swappable scoring standard with a review loop, and a voice check that is now required. `DESIGN.md` describes both (D-4, and the 0.2.0 answer under D-3) and has the status table and the known limits in full.
