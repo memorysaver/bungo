@@ -23,6 +23,7 @@
     "fact-checker": { "kind": "codex", "model": "example-research-model", "effort": "high" },
     "recommender": { "kind": "claude", "model": "example-writing-model", "effort": "high" }
   },
+  "review_loop": { "max_rounds": 3 },
   "stages": {
     "topic": {
       "roles": {

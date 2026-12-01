@@ -48,6 +48,7 @@ CHANGELOG.md    one entry per version
 10. **Agents never write `story-rules/`.** An agent's setup work is a candidate like any other. What a person said or chose is written by the host from a command that needs them at a terminal.
 11. **The version has one value.** `package.json` and `VERSION` in `src/cli.ts` must agree, and `CHANGELOG.md` needs an entry for it; `tests/version.test.ts` checks.
 12. **The fixture is byte-exact.** `tests/fixtures/sample-project` is excluded from formatting because its skills are locked by digest. After changing a fixture skill, regenerate its lock with `node dist/cli.mjs lock --project tests/fixtures/sample-project` and commit both.
+13. **bungo has no scoring standard and no round cap.** The standard a draft is scored against comes from the project's `story-rules/setup/standard.json`, and the review-round cap from `review_loop` in its rules layers. Do not add a default bar, a threshold, an award or benchmark name, or a fallback number to the code; a scored stage without a standard, and a review without a cap, is not dispatched. A data-backed bar never passes without evidence the research recorded, and passing a review never stands in for a person's approval.
 
 ## Public repository rules
 

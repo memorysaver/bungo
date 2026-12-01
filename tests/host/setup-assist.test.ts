@@ -14,7 +14,15 @@ import {
 } from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
 import { loadAnyRun, type SetupRunFile } from "../../src/host/runs.ts";
-import { advance, makeWorld, resultFor, STORY, type World, writeCandidate } from "../helpers.ts";
+import {
+  advance,
+  cleanVoiceCheck,
+  makeWorld,
+  resultFor,
+  STORY,
+  type World,
+  writeCandidate,
+} from "../helpers.ts";
 
 let world: World;
 beforeEach(() => {
@@ -222,14 +230,18 @@ describe("project setup with an agent assisting: the person leads", () => {
 
   test("what a person says in setup is recorded only from a terminal", async () => {
     world.human.interactive = false;
-    for (const action of ["goal", "voice", "choose", "log", "decide", "keep"]) {
+    const setupDir = path.join(world.root, "story-rules", "setup");
+    const before = fs.readdirSync(setupDir);
+    for (const action of ["goal", "voice", "choose", "log", "decide", "keep", "standard"]) {
       expect(
         await code(() =>
           cmdSetup(world.deps, world.root, action, { skill: VOICE, flag: "ab", sentence: "ab" }),
         ),
       ).toBe("needs_person/3");
     }
-    expect(fs.existsSync(path.join(world.root, "story-rules", "setup"))).toBe(false);
+    // Nothing was written: the folder holds only the sample project's own standard.
+    expect(fs.readdirSync(setupDir)).toEqual(before);
+    expect(before).toEqual(["standard.json"]);
   });
 });
 
@@ -429,6 +441,7 @@ describe("voice log: an agent proposes, the person confirms, the host writes", (
     world.human.answers.push("a", "a", "a");
     await cmdSetup(world.deps, world.root, "choose", {});
     await confirmVoice();
+    await cleanVoiceCheck(world);
     await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy" && s.role === "writer");
     const dry = await cmdRun(world.deps, world.root, "copy", STORY, { with: [], dryRun: true });
     const packet = JSON.stringify(dry.data["packet"]);
@@ -553,11 +566,12 @@ describe("contradictions between the voice and principles or route skills", () =
   test("an undecided flag blocks composing the voice; the person's decision unblocks it and is remembered", async () => {
     await confirmGoal();
     await confirmVoice();
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy");
+    // Before any check has run, copy is blocked: the check is not optional.
+    expect(await dryCopy()).toBe("voice_check_missing/3");
+    await cleanVoiceCheck(world);
     await atCopyWriter();
     expect(await dryCopy()).toBe("no error");
-    expect((cmdNext(world.deps, world.root, STORY).data["warnings"] as string[]).join()).toContain(
-      "has not been compared with the principles and route skills",
-    );
 
     const runId = await assist("voice-check");
     const collected = await answer(runId, "voice-check.json", checkDoc(runId, [FLAG]));

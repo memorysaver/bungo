@@ -19,11 +19,12 @@ import {
   cmdLock,
   cmdNext,
   cmdRun,
+  cmdSetup,
   type CommandResult,
   type Deps,
 } from "../src/host/commands.ts";
 import type { HumanInput } from "../src/host/human.ts";
-import { type AnyRun, loadAnyRun, loadRun } from "../src/host/runs.ts";
+import { type AnyRun, loadAnyRun, loadRun, type SetupRunFile } from "../src/host/runs.ts";
 import { openProject } from "../src/host/project.ts";
 
 export const FIXTURE = path.join(
@@ -208,6 +209,61 @@ export interface AgentScript {
   verdict?: "pass" | "fail";
   /** Text that makes each draft unique. */
   text?: string;
+  /**
+   * For a reviewer that scores against the project's standard: what it says
+   * about single bars. Bars not named here pass, with evidence from the
+   * research when the bar is data-backed.
+   */
+  bars?: Record<string, { verdict: "pass" | "fail"; evidence?: { ref: string; shows: string }[] }>;
+  /** For a reviewer: its own verdict on single targets, by role. */
+  targets?: Record<string, "pass" | "fail">;
+}
+
+/** The source the fake researcher records, and so the only evidence a scored review may cite. */
+export const RESEARCH_REF = "https://example.com/a";
+
+interface FixtureBar {
+  id: string;
+  evidence_source?: string;
+}
+
+export function standardFile(world: World): string {
+  return path.join(world.root, "story-rules", "setup", "standard.json");
+}
+
+export function sharedLayerFile(world: World): string {
+  return path.join(world.root, "story-rules", "layers", "shared.json");
+}
+
+/** Change the shared layer of this world's project. */
+export function editShared(world: World, change: (layer: Record<string, unknown>) => void): void {
+  const layer = JSON.parse(fs.readFileSync(sharedLayerFile(world), "utf8")) as Record<
+    string,
+    unknown
+  >;
+  change(layer);
+  fs.writeFileSync(sharedLayerFile(world), JSON.stringify(layer, null, 2));
+}
+
+function scoresFor(world: World, script: AgentScript): unknown[] {
+  const standard = JSON.parse(fs.readFileSync(standardFile(world), "utf8")) as {
+    bars: FixtureBar[];
+  };
+  return standard.bars.map((bar) => {
+    const said = script.bars?.[bar.id];
+    const verdict = said?.verdict ?? "pass";
+    const evidence =
+      said?.evidence ??
+      (bar.evidence_source !== undefined && verdict === "pass"
+        ? [{ ref: RESEARCH_REF, shows: "the fetched titles this draft was compared with" }]
+        : undefined);
+    return {
+      bar: bar.id,
+      verdict,
+      notes: verdict === "pass" ? `${bar.id} holds for this draft` : `${bar.id} falls short here`,
+      ...(evidence !== undefined ? { evidence } : {}),
+    };
+  });
 }
 
 /** Stand in for the agent: write a valid candidate for the run's role. */
@@ -222,7 +278,7 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
       doc = {
         schema: "bungo-research/v1",
         goal_ref: run.goal_id,
-        findings: [{ claim: text, sources: [{ ref: "https://example.com/a", note: "primary" }] }],
+        findings: [{ claim: text, sources: [{ ref: RESEARCH_REF, note: "primary" }] }],
       };
       break;
     case "trend-checker":
@@ -239,24 +295,29 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
       };
       break;
     case "reviewer":
-    case "fact-checker":
+    case "fact-checker": {
+      const scored = run.standard_sha256 !== undefined && run.role === "reviewer";
+      const barFailed = Object.values(script.bars ?? {}).some((b) => b.verdict === "fail");
+      const verdict = script.verdict ?? (scored && barFailed ? "fail" : "pass");
       file = "review.json";
       doc = {
         schema: "bungo-review/v1",
-        verdict: script.verdict ?? "pass",
+        verdict,
         reviewed: run.review_targets.map(({ role, attempt_id, tree_sha256 }) => ({
           role,
           attempt_id,
           tree_sha256,
+          ...(script.targets?.[role] !== undefined ? { verdict: script.targets[role] } : {}),
         })),
-        findings:
-          script.verdict === "fail" ? [{ target: "p1", problem: "does not serve the goal" }] : [],
+        ...(scored ? { scores: scoresFor(world, script) } : {}),
+        findings: verdict === "fail" ? [{ target: "p1", problem: "does not serve the goal" }] : [],
         cards:
-          script.verdict === "fail"
+          verdict === "fail"
             ? [{ target: "p1", rewrite: "a tighter line", serves_goal: "the confirmed takeaway" }]
             : [],
       };
       break;
+    }
     case "recommender":
       file = "recommendations.json";
       doc = {
@@ -336,6 +397,36 @@ export async function advance(
     } else throw new Error(`cannot advance past ${JSON.stringify(step)}`);
   }
   throw new Error("advance: limit reached");
+}
+
+/** Dispatch one setup task, let the fake agent write `doc` as `file`, and collect it. */
+export async function assistAndCollect(
+  world: World,
+  task: string,
+  file: string,
+  doc: (run: SetupRunFile) => unknown,
+  options: { skill?: string; story?: string } = {},
+): Promise<{ runId: string; collected: CommandResult }> {
+  const started = await cmdSetup(world.deps, world.root, "assist", { task, ...options });
+  const runId = runIdOf(started);
+  const run = loadAnyRun(openProject(world.root), runId) as SetupRunFile;
+  writeCandidate(world, runId, file, doc(run));
+  writeCandidate(world, runId, "result.json", resultFor(run, [file]));
+  world.hc.finishAll();
+  return { runId, collected: await cmdCollect(world.deps, world.root, runId, { offline: false }) };
+}
+
+/** Run the voice check with a reviewer that finds no contradiction, so the check is on record and current. */
+export async function cleanVoiceCheck(world: World, skill?: string): Promise<string> {
+  const { runId, collected } = await assistAndCollect(
+    world,
+    "voice-check",
+    "voice-check.json",
+    (run) => ({ schema: "bungo-voice-check/v1", voice: run.context.voice, flags: [] }),
+    skill !== undefined ? { skill } : {},
+  );
+  if (collected.exit !== 0) throw new Error(`voice check failed: ${collected.text.join(" | ")}`);
+  return runId;
 }
 
 export function readStory(world: World): { revision: number; records: Record<string, unknown>[] } {

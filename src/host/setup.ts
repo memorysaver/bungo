@@ -26,10 +26,11 @@ import {
   type VoiceCheckDecision,
   type VoiceCheckDecisionFile,
   type VoiceCheckRecord,
-  voiceCheckCurrent,
+  voiceCheckState,
   type VoiceLogEntry,
   type VoiceLogFile,
 } from "../core/setup.ts";
+import { parseStandard, type ScoringStandard } from "../core/standard.ts";
 import { exists, readJsonIfExists } from "./fsio.ts";
 import { rootDir, type SkillSources } from "./lock-io.ts";
 import { listStoryIds, loadStory, type Project, RULES_DIR } from "./project.ts";
@@ -91,6 +92,7 @@ export function setupFiles(project: Project): {
   voiceLog: string;
   voiceCheck: string;
   decisions: string;
+  standard: string;
 } {
   return {
     goal: path.join(project.setupDir, "goal.json"),
@@ -100,7 +102,20 @@ export function setupFiles(project: Project): {
     voiceLog: path.join(project.setupDir, "voice-log.json"),
     voiceCheck: path.join(project.setupDir, "voice-check.json"),
     decisions: path.join(project.setupDir, "voice-check-decisions.json"),
+    standard: path.join(project.setupDir, "standard.json"),
   };
+}
+
+export const STANDARD_REL = `${SETUP_REL}/standard.json`;
+
+/**
+ * The project's scoring standard, or null when it has none. It is read from
+ * the project's rules dir and from nowhere else: there is no built-in
+ * standard to fall back on. A file that is there but unusable is an error.
+ */
+export function loadStandard(project: Project): ScoringStandard | null {
+  const raw = readJsonIfExists(setupFiles(project).standard);
+  return raw === undefined ? null : parseStandard(raw, STANDARD_REL);
 }
 
 export function loadSetup(project: Project): Setup {
@@ -348,10 +363,23 @@ export function checkSetup(
         message: `${contradictions.length} contradiction(s) between the voice and other skills are undecided. Decide each with \`bungo setup decide --flag <id prefix>\`, or change the wording of either sentence.`,
         contradictions,
       });
-    } else if (lock && !voiceCheckCurrent(setup.voiceCheck, lockedInfo(lock), voice.skill)) {
-      warnings.push(
-        `The voice "${voice.skill}" has not been compared with the principles and route skills as they are now. Run \`bungo setup assist voice-check\`.`,
-      );
+    } else if (lock) {
+      // Owner decision for 0.2.0: a check that was never run, or is out of
+      // date, blocks. Only a project without any setup is let through.
+      const state = voiceCheckState(setup.voiceCheck, lockedInfo(lock), voice.skill);
+      const how =
+        "Run `bungo setup assist voice-check`, then `bungo collect --run <id>` when it is done, and decide any contradiction it reports with `bungo setup decide --flag <id prefix>`.";
+      if (state === "never_run") {
+        blockers.push({
+          code: "voice_check_missing",
+          message: `The voice "${voice.skill}" has never been compared with the principles and route skills, so copy is not composed with it yet. ${how}`,
+        });
+      } else if (state === "stale") {
+        blockers.push({
+          code: "voice_check_stale",
+          message: `The voice check is out of date: the voice "${voice.skill}", or a principles or route skill it was compared with, changed since it was run. ${how}`,
+        });
+      }
     }
   }
   return { warnings, blockers };

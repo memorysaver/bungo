@@ -14,6 +14,10 @@
  *                   route skills and reports contradictions; it never picks a side
  *   voice-log       a recommender proposes voice-log entries from words the
  *                   person already said; the person confirms each one
+ *   standard        a researcher proposes a recommended scoring standard and
+ *                   one or two alternatives, each with a one-line reason
+ *   standard-review a reviewer, in its own run, reviews exactly those
+ *                   candidates; the person sees them only after it passes
  *
  * Setup is a project-level step, not a story stage. Its roles come from the
  * same closed list as every other role.
@@ -26,7 +30,14 @@ import type { HumanSource } from "./next.ts";
 /** Scope name used in routing keys (`setup.<role>`), labels and run ids. */
 export const SETUP_SCOPE = "setup";
 
-export const SETUP_TASKS = ["samples", "samples-review", "voice-check", "voice-log"] as const;
+export const SETUP_TASKS = [
+  "samples",
+  "samples-review",
+  "voice-check",
+  "voice-log",
+  "standard",
+  "standard-review",
+] as const;
 export type SetupTaskId = (typeof SETUP_TASKS)[number];
 
 export interface SetupTaskDef {
@@ -105,6 +116,42 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     optional: ["notes.md"],
     shape:
       '{"schema":"bungo-voice-log-proposal/v1","entries":[{"source_ref":"<a ref from person-words.json>","direction":"<a few plain words>","note":"<why these words point that way>"}]}',
+  },
+  {
+    id: "standard",
+    role: "researcher",
+    kind: "content",
+    task:
+      "Propose what this project's copy should be scored against. The person is not expected to know the names of awards or benchmarks: finding them is your work. " +
+      "From the goal below, propose one recommended scoring standard and one or two alternatives. Each is a short list of bars. " +
+      "A craft bar names a level of writing craft by pointing at a recognised body of judged work that this kind of copy is held to. " +
+      "A performance bar is judged from real data that can be fetched about how comparable pieces did, and says where that data comes from. " +
+      "Give every bar a pass criterion a reviewer can decide, and give each standard one line that says why it suits this goal. " +
+      "Name only benchmarks and data sources that exist and that you checked. Do not invent one, and do not state a number you did not fetch. " +
+      "A standard says how good the copy has to be, never how to build it: no formulas, no templates, no fixed copy or hook types. " +
+      "The person chooses; nothing you write is recorded as their choice.",
+    reviews: [],
+    required: ["standard-proposal.json"],
+    optional: ["notes.md"],
+    shape:
+      '{"schema":"bungo-standard-proposal/v1","candidates":[{"id":"<short id>","recommended":true,"title":"...","reason":"<one line: why this suits the goal>","bars":[{"id":"<short id>","kind":"craft|performance|other","description":"<what is judged, and against what>","pass":"<when a reviewer counts it as passed>","evidence_source":"<only for data-backed bars: where the real data is fetched from>"}]},{"id":"<short id>","title":"...","reason":"...","bars":["..."]}]}',
+  },
+  {
+    id: "standard-review",
+    role: "reviewer",
+    kind: "review",
+    task:
+      "Review the proposed scoring standards in your inputs as a reader who has not seen how they were written. " +
+      "You run in your own context and you are never their author. For each candidate check that it suits the goal below, " +
+      "that a reviewer could decide every bar from its pass criterion, that each benchmark or data source it names exists and is described honestly, " +
+      "that a data-backed bar names a source real data can be fetched from, that its one-line reason is true of it, " +
+      "and that nothing in it is a formula, a template or a fixed copy or hook type. " +
+      "Pass only when the person could safely choose any of the candidates. Report findings; do not edit them.",
+    reviews: ["standard"],
+    required: ["review.json"],
+    optional: ["notes.md"],
+    shape:
+      '{"schema":"bungo-review/v1","verdict":"pass|fail","reviewed":[{"role":"...","attempt_id":"...","tree_sha256":"..."}],"findings":[{"target":"<candidate id>","problem":"..."}],"cards":[]}',
   },
 ];
 
@@ -576,6 +623,25 @@ export function skillsToCheck(
     .filter(([id, info]) => id !== voiceSkill && info.axis !== "style")
     .map(([id, info]) => ({ id, tree_sha256: info.tree_sha256 }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * Where the voice check stands for the skills as they are locked now.
+ *   current     a recorded check covers exactly these skills
+ *   not_needed  nothing is locked on the principles or route axes, so there is nothing to compare
+ *   never_run   no check of this voice is on record
+ *   stale       a check is on record, but the voice or a skill it was compared with changed since
+ */
+export type VoiceCheckState = "current" | "not_needed" | "never_run" | "stale";
+
+export function voiceCheckState(
+  record: VoiceCheckRecord | null,
+  locked: Readonly<Record<string, { axis: Axis; tree_sha256: string }>>,
+  voiceSkill: string,
+): VoiceCheckState {
+  if (skillsToCheck(locked, voiceSkill).length === 0) return "not_needed";
+  if (voiceCheckCurrent(record, locked, voiceSkill)) return "current";
+  return record && record.voice.skill === voiceSkill ? "stale" : "never_run";
 }
 
 /** True when the recorded check covers the voice and the other skills exactly as they are locked now. */

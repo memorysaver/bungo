@@ -12,7 +12,7 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: first version (0.1.0) implemented. The design is based on the internal FLOW-v4 design document (2026-11-20).
+> Status: version 0.2.0. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
 
 ## Why
 
@@ -88,12 +88,15 @@ bungo talks to hc over stdio through `hc connect`. When hc reports "done", it on
 - **agent adapters**: translate model, reasoning effort and permissions into each agent CLI's actual invocation.
 - Distributed as a single JS file, `dist/cli.mjs`, built with Vite+ (`vp pack`); requires Node at runtime.
 
-## Directory layout (planned)
+## Directory layout
+
+In a project that uses bungo:
 
 ```text
-story-rules/     Active rules, brand style, skills lock file
-story-ledger/    Single source of state, approvals, review cards
-story-roadmap/   Plans, research, outputs, and per-run evidence
+story-rules/     Rule layers, skill sources, skills lock file, project setup
+story-ledger/    Single source of state: goals, approvals, reviews, adoptions
+story-roadmap/   Per-run evidence: each adopted result and its manifest
+.bungo/          Host config and run states (runtime, not a record)
 ```
 
 ## License

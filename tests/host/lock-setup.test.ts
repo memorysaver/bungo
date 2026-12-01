@@ -5,7 +5,16 @@ import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
 import type { SkillsLock } from "../../src/core/lock.ts";
 import { cmdGoal, cmdLock, cmdNext, cmdRun, cmdSetup } from "../../src/host/commands.ts";
-import { advance, FIXTURE, makeWorld, nextStep, readStory, STORY, type World } from "../helpers.ts";
+import {
+  advance,
+  cleanVoiceCheck,
+  FIXTURE,
+  makeWorld,
+  nextStep,
+  readStory,
+  STORY,
+  type World,
+} from "../helpers.ts";
 
 let world: World;
 beforeEach(() => {
@@ -277,6 +286,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
     await cmdSetup(world.deps, world.root, "goal", {});
     world.human.answers.push("yes, this voice", "yes");
     await cmdSetup(world.deps, world.root, "voice", { skill: VOICE });
+    await cleanVoiceCheck(world);
     await atCopyWriter();
     fs.writeFileSync(
       path.join(world.root, "story-rules", "setup", "axis-lint.json"),
@@ -292,6 +302,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
     await cmdSetup(world.deps, world.root, "goal", {});
     world.human.answers.push("yes, this voice", "yes");
     await cmdSetup(world.deps, world.root, "voice", { skill: VOICE });
+    await cleanVoiceCheck(world);
     await atCopyWriter();
     expect(
       (await cmdRun(world.deps, world.root, "copy", STORY, { with: [], dryRun: true })).exit,
@@ -314,9 +325,76 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
     });
     world.human.answers.push("Still right.", "yes");
     await cmdSetup(world.deps, world.root, "voice", {});
+    // The check on record compared the old text, so it is out of date and blocks too.
+    expect(
+      await code(() => cmdRun(world.deps, world.root, "copy", STORY, { with: [], dryRun: true })),
+    ).toBe("voice_check_stale/3");
+    await cleanVoiceCheck(world);
     expect(
       (await cmdRun(world.deps, world.root, "copy", STORY, { with: [], dryRun: true })).exit,
     ).toBe(0);
+  });
+
+  test("a voice check that was never run, or is out of date, blocks copy and says what to run", async () => {
+    world.human.answers.push("demo channel", "en", "a", "b", "c");
+    await cmdSetup(world.deps, world.root, "goal", {});
+    world.human.answers.push("yes, this voice", "yes");
+    await cmdSetup(world.deps, world.root, "voice", { skill: VOICE });
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy");
+    const dry = (): Promise<unknown> =>
+      cmdRun(world.deps, world.root, "copy", STORY, { with: [], dryRun: true });
+    const blocked = async (): Promise<BungoError> => {
+      try {
+        await dry();
+      } catch (error) {
+        if (error instanceof BungoError) return error;
+        throw error;
+      }
+      throw new Error("expected the run to be refused");
+    };
+
+    const never = await blocked();
+    expect(`${never.code}/${never.exit}`).toBe("voice_check_missing/3");
+    expect(never.message).toContain("bungo setup assist voice-check");
+    expect(never.message).toContain("bungo setup decide --flag");
+    const next = cmdNext(world.deps, world.root, STORY);
+    expect(next.data["setup_blockers"]).toMatchObject([{ code: "voice_check_missing" }]);
+    expect(next.text.join("\n")).toContain("has never been compared");
+    await expect(
+      cmdRun(world.deps, world.root, "copy", STORY, { with: [], dryRun: false }),
+    ).rejects.toMatchObject({ code: "voice_check_missing" });
+    expect(world.hc.terminals.every((t) => t.params.labels["bungo_stage"] !== "copy")).toBe(true);
+
+    await cleanVoiceCheck(world);
+    expect(((await dry()) as { exit: number }).exit).toBe(0);
+
+    // A route skill changes and is locked again: the check no longer covers it.
+    fs.appendFileSync(skillFile("copy-draft"), "\nOne more step.\n");
+    cmdLock(world.deps, world.root, { check: false });
+    const stale = await blocked();
+    expect(`${stale.code}/${stale.exit}`).toBe("voice_check_stale/3");
+    expect(stale.message).toContain("out of date");
+    expect(stale.message).toContain("bungo setup assist voice-check");
+    await cleanVoiceCheck(world);
+    expect(((await dry()) as { exit: number }).exit).toBe(0);
+  });
+
+  test("a voice with nothing to be compared with is not held up by a check that cannot be run", async () => {
+    const sourcesFile = path.join(world.root, "story-rules", "skill-sources.json");
+    const sources = JSON.parse(fs.readFileSync(sourcesFile, "utf8")) as {
+      skills: Record<string, { axis: string }>;
+    };
+    for (const id of Object.keys(sources.skills))
+      if (sources.skills[id]?.axis !== "style") delete sources.skills[id];
+    fs.writeFileSync(sourcesFile, JSON.stringify(sources));
+    cmdLock(world.deps, world.root, { check: false });
+    expect(
+      await code(() =>
+        cmdSetup(world.deps, world.root, "assist", { task: "voice-check", skill: VOICE }),
+      ),
+    ).toBe("nothing_to_check/3");
+    const status = await cmdSetup(world.deps, world.root, "status", { skill: VOICE });
+    expect(status.data["voice_check_state"]).toBe("not_needed");
   });
 
   test("a voice must be a style skill", async () => {
