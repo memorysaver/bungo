@@ -91,6 +91,57 @@ describe("cli", () => {
     });
   });
 
+  test("scoring: the help says whose the standard and the cap are, and lists the recommend flow", async () => {
+    const help = (await run(["--help"])).out;
+    for (const word of [
+      "setup standard",
+      "standard [--story <id>]",
+      "standard-review",
+      "bungo has no standard and no round cap of its own",
+      '"review_loop": {"max_rounds": n}',
+      "Passing never",
+    ]) {
+      expect(help).toContain(word);
+    }
+    const manual = (await run(["--skill"])).out;
+    expect(manual).toContain("bungo has no scoring standard of its own");
+    expect(manual).toContain("Only they choose it");
+    expect(manual).toContain("A passing review is not an approval and never publishes");
+    const status = JSON.parse(
+      (await run(["setup", "status", "--project", FIXTURE, "--json"])).out,
+    ) as {
+      standard: { title: string; bars: { id: string; kind: string }[]; chosen_by_person: boolean };
+    };
+    expect(status.standard).toMatchObject({
+      title: "Demo standard: craft and reach",
+      chosen_by_person: false,
+    });
+    expect(status.standard.bars.map((b) => `${b.id}:${b.kind}`)).toEqual([
+      "craft:craft",
+      "reach:performance",
+    ]);
+    // The sample project has no goal on record, so there is nothing to propose a standard from.
+    const assist = await run([
+      "setup",
+      "assist",
+      "standard",
+      "--story",
+      STORY,
+      "--dry-run",
+      "--project",
+      FIXTURE,
+      "--json",
+    ]);
+    expect(assist.code).toBe(3);
+    expect(JSON.parse(assist.out)).toMatchObject({ ok: false, error: { code: "goal_missing" } });
+    // Choosing a standard needs a person at a terminal.
+    const world = makeWorld();
+    world.human.interactive = false;
+    const choose = await run(["setup", "standard"], world);
+    expect(choose.code).toBe(3);
+    expect(choose.err).toContain("needs someone at a terminal");
+  });
+
   test("--skill prints the operating manual rather than selecting skills", async () => {
     const manual = await run(["--skill"]);
     expect(manual.code).toBe(0);

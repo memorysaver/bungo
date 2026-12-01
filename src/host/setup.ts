@@ -30,6 +30,7 @@ import {
   type VoiceLogEntry,
   type VoiceLogFile,
 } from "../core/setup.ts";
+import { parseStandard, type ScoringStandard } from "../core/standard.ts";
 import { exists, readJsonIfExists } from "./fsio.ts";
 import { rootDir, type SkillSources } from "./lock-io.ts";
 import { listStoryIds, loadStory, type Project, RULES_DIR } from "./project.ts";
@@ -91,6 +92,7 @@ export function setupFiles(project: Project): {
   voiceLog: string;
   voiceCheck: string;
   decisions: string;
+  standard: string;
 } {
   return {
     goal: path.join(project.setupDir, "goal.json"),
@@ -100,7 +102,20 @@ export function setupFiles(project: Project): {
     voiceLog: path.join(project.setupDir, "voice-log.json"),
     voiceCheck: path.join(project.setupDir, "voice-check.json"),
     decisions: path.join(project.setupDir, "voice-check-decisions.json"),
+    standard: path.join(project.setupDir, "standard.json"),
   };
+}
+
+export const STANDARD_REL = `${SETUP_REL}/standard.json`;
+
+/**
+ * The project's scoring standard, or null when it has none. It is read from
+ * the project's rules dir and from nowhere else: there is no built-in
+ * standard to fall back on. A file that is there but unusable is an error.
+ */
+export function loadStandard(project: Project): ScoringStandard | null {
+  const raw = readJsonIfExists(setupFiles(project).standard);
+  return raw === undefined ? null : parseStandard(raw, STANDARD_REL);
 }
 
 export function loadSetup(project: Project): Setup {

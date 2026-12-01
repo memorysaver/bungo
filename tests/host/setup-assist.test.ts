@@ -230,14 +230,18 @@ describe("project setup with an agent assisting: the person leads", () => {
 
   test("what a person says in setup is recorded only from a terminal", async () => {
     world.human.interactive = false;
-    for (const action of ["goal", "voice", "choose", "log", "decide", "keep"]) {
+    const setupDir = path.join(world.root, "story-rules", "setup");
+    const before = fs.readdirSync(setupDir);
+    for (const action of ["goal", "voice", "choose", "log", "decide", "keep", "standard"]) {
       expect(
         await code(() =>
           cmdSetup(world.deps, world.root, action, { skill: VOICE, flag: "ab", sentence: "ab" }),
         ),
       ).toBe("needs_person/3");
     }
-    expect(fs.existsSync(path.join(world.root, "story-rules", "setup"))).toBe(false);
+    // Nothing was written: the folder holds only the sample project's own standard.
+    expect(fs.readdirSync(setupDir)).toEqual(before);
+    expect(before).toEqual(["standard.json"]);
   });
 });
 

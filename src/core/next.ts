@@ -21,6 +21,7 @@ import {
   STAGE_MODEL,
   STAGES,
 } from "./model.ts";
+import type { BarResult } from "./standard.ts";
 
 /** Records about what a person said can only carry this source. Workers cannot produce it. */
 export interface HumanSource {
@@ -59,8 +60,13 @@ export interface ReviewRecord {
   reviewer_role: RoleId;
   reviewer_run_id: string;
   reviewer_attempt_id: string;
+  /** For a scored review this is the host's reading of the scores, not the reviewer's word. */
   verdict: "pass" | "fail";
-  targets: (ReviewTarget & { run_id: string })[];
+  /** A target may carry its own verdict; without one the review's verdict applies to it. */
+  targets: (ReviewTarget & { run_id: string; verdict?: "pass" | "fail" })[];
+  /** Set for a review that scored a draft against the project's scoring standard. */
+  standard_sha256?: string;
+  scores?: BarResult[];
   evidence: string;
   recorded_at: string;
 }
@@ -117,13 +123,11 @@ export interface RunSummary {
   created_at: string;
 }
 
-export interface Caps {
-  max_rounds: number;
-  max_attempts: number;
-}
-
-/** Used when nothing else is configured. Absent never means unlimited. */
-export const DEFAULT_CAPS: Caps = { max_rounds: 3, max_attempts: 2 };
+/**
+ * Attempts of one round that may fail before a person has to look. This is a
+ * guard against blind retries of a broken run, not the review loop's cap.
+ */
+export const MAX_ATTEMPTS = 2;
 
 export interface DeriveContext {
   story: Story;
@@ -133,7 +137,13 @@ export interface DeriveContext {
   compositionDigest: (stage: StageId, role: RoleId) => string;
   /** Human gates configuration added to a stage. */
   addedGates: (stage: StageId) => string[];
-  caps?: Caps;
+  /**
+   * The project's review-round cap. Null or absent when the project sets
+   * none: there is no built-in number, and absent never means unlimited.
+   */
+  maxRounds?: number | null;
+  /** Digest of the project's scoring standard; null or absent when it has none. */
+  standardDigest?: string | null;
   model?: readonly StageDef[];
 }
 
@@ -165,7 +175,19 @@ export type NextStep =
     }
   | { kind: "wait"; stage: StageId; role: RoleId; run_id: string; state: RunState; command: string }
   | { kind: "adopt"; stage: StageId; role: RoleId; run_id: string; command: string }
-  | { kind: "blocked"; stage: StageId; role?: RoleId; reason: string }
+  | {
+      kind: "blocked";
+      stage: StageId;
+      role?: RoleId;
+      reason: string;
+      /** Set when the review loop reached the project's cap: the draft is now a person's to decide. */
+      handed_to_person?: {
+        failed_rounds: number;
+        max_rounds: number;
+        review: string;
+        notes: string;
+      };
+    }
   | { kind: "unsupported"; stage: StageId; reason: string }
   | { kind: "complete" };
 
@@ -194,7 +216,7 @@ const MISSING = "missing";
 
 export function createEvaluator(ctx: DeriveContext) {
   const model = ctx.model ?? STAGE_MODEL;
-  const caps = ctx.caps ?? DEFAULT_CAPS;
+  const maxRounds = ctx.maxRounds ?? null;
   const story = ctx.story;
   const def = (stage: StageId): StageDef => model.find((s) => s.id === stage) as StageDef;
   const inputsMemo = new Map<string, { items: Record<string, string>; sha256: string }>();
@@ -226,6 +248,7 @@ export function createEvaluator(ctx: DeriveContext) {
       const goal = goalOf(stage);
       items["goal"] = goal ? digestJson({ id: goal.id, answers: goal.answers }) : MISSING;
     }
+    if (stageD.scored === true) items["standard"] = ctx.standardDigest ?? MISSING;
     for (const need of roleD.needs)
       items[`need:${need}`] = candidateOf(stage, need)?.tree_sha256 ?? MISSING;
     for (const need of roleD.needsAdopted)
@@ -309,6 +332,44 @@ export function createEvaluator(ctx: DeriveContext) {
     return review;
   }
 
+  /** What a review says about one of its targets: the target's own verdict, else the review's. */
+  function verdictOn(
+    review: ReviewRecord,
+    target: { role: RoleId; attempt_id: string; tree_sha256: string },
+  ): "pass" | "fail" {
+    const hit = review.targets.find(
+      (t) =>
+        t.role === target.role &&
+        t.attempt_id === target.attempt_id &&
+        t.tree_sha256 === target.tree_sha256,
+    );
+    return hit?.verdict ?? review.verdict;
+  }
+
+  /** Reviews in this stage that failed `role`, oldest first. */
+  function failedReviews(stage: StageId, role: RoleId): ReviewRecord[] {
+    return story.records.filter(
+      (r): r is ReviewRecord =>
+        r.type === "review" &&
+        r.stage === stage &&
+        r.targets.some((t) => t.role === role && (t.verdict ?? r.verdict) === "fail"),
+    );
+  }
+
+  /**
+   * The review a rewrite answers: the latest review of `role` in this stage,
+   * when it failed that role. Null once a later review passed it.
+   */
+  function lastFailedReview(stage: StageId, role: RoleId): ReviewRecord | null {
+    const reviews = story.records.filter(
+      (r): r is ReviewRecord =>
+        r.type === "review" && r.stage === stage && r.targets.some((t) => t.role === role),
+    );
+    const last = reviews[reviews.length - 1];
+    const target = last?.targets.findLast((t) => t.role === role);
+    return last && target && (target.verdict ?? last.verdict) === "fail" ? last : null;
+  }
+
   function reviewTargets(stage: StageId, reviewer: RoleId): Candidate[] | null {
     const roleD = def(stage).roles.find((r) => r.id === reviewer) as RoleDef;
     const out: Candidate[] = [];
@@ -367,12 +428,12 @@ export function createEvaluator(ctx: DeriveContext) {
     const failedHere = runs.filter(
       (r) => r.round === round && (r.state === "failed" || r.state === "invalid"),
     ).length;
-    if (failedHere >= caps.max_attempts) {
+    if (failedHere >= MAX_ATTEMPTS) {
       return {
         kind: "blocked",
         stage,
         role,
-        reason: `${failedHere} attempts of round ${round} failed (cap ${caps.max_attempts}). A person has to look before another attempt.`,
+        reason: `${failedHere} attempts of round ${round} failed (cap ${MAX_ATTEMPTS}). A person has to look before another attempt.`,
       };
     }
     return {
@@ -536,31 +597,51 @@ export function createEvaluator(ctx: DeriveContext) {
         setStep(adoptStep);
         continue;
       }
-      const reviews = reviewersOf(stageD, role.id).map((v) => reviewOfOne(stage, v.id, candidate));
-      if (reviews.some((r) => r?.verdict === "fail")) {
-        const failed = story.records.filter(
-          (r) =>
-            r.type === "review" &&
-            r.stage === stage &&
-            r.verdict === "fail" &&
-            r.targets.some((t) => t.role === role.id),
-        ).length;
+      const reviews = reviewersOf(stageD, role.id).map((v) => {
+        const review = reviewOfOne(stage, v.id, candidate);
+        return review ? verdictOn(review, candidate) : null;
+      });
+      if (reviews.some((verdict) => verdict === "fail")) {
+        const failures = failedReviews(stage, role.id);
+        const failed = failures.length;
+        const last = failures[failed - 1];
         roles.push({
           role: role.id,
           status: "pending",
           detail: "independent review failed; needs a revision",
         });
-        if (failed >= caps.max_rounds) {
+        if (maxRounds === null) {
           setStep({
             kind: "blocked",
             stage,
             role: role.id,
-            reason: `${failed} review rounds failed (cap ${caps.max_rounds}). A person has to decide how to continue.`,
+            reason:
+              "A review failed and the project sets no review-round cap, so bungo does not send the work back on its own. " +
+              'Set "review_loop": {"max_rounds": <n>} in a rules layer; bungo has no number of its own.',
+          });
+        } else if (failed >= maxRounds) {
+          setStep({
+            kind: "blocked",
+            stage,
+            role: role.id,
+            reason:
+              `${failed} review round(s) failed, which is the project's cap (${maxRounds}). The work is not sent back again: it goes to a person as it is. ` +
+              `Read the reviewer's notes in ${last?.evidence ?? "the review's evidence"} and decide how to continue.`,
+            ...(last
+              ? {
+                  handed_to_person: {
+                    failed_rounds: failed,
+                    max_rounds: maxRounds,
+                    review: last.id,
+                    notes: last.evidence,
+                  },
+                }
+              : {}),
           });
         } else setStep(dispatchStep(stage, role.id, "revision_after_review"));
         continue;
       }
-      if (reviews.every((r) => r?.verdict === "pass")) {
+      if (reviews.every((verdict) => verdict === "pass")) {
         roles.push({
           role: role.id,
           status: "held",
@@ -666,7 +747,7 @@ export function createEvaluator(ctx: DeriveContext) {
           problems.push(
             `${CORE_GATE_INDEPENDENT_REVIEW}: no review by "${reviewer.id}" of exactly this candidate, from a separate run`,
           );
-        else if (review.verdict !== "pass")
+        else if (verdictOn(review, self) !== "pass")
           problems.push(
             `${CORE_GATE_INDEPENDENT_REVIEW}: "${reviewer.id}" did not pass this candidate`,
           );
@@ -685,6 +766,8 @@ export function createEvaluator(ctx: DeriveContext) {
     goalOf,
     seal,
     adoptionProblems,
+    failedReviews,
+    lastFailedReview,
   };
 }
 

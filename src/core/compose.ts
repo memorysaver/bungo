@@ -70,7 +70,17 @@ export interface LayerRules extends ScopeRules {
    * bungo has no default route, and a role without one is not dispatched.
    */
   routing?: Record<string, RouteSpec>;
+  /**
+   * How many failed review rounds send work back before it goes to a person.
+   * Like routing, this is the project's to set: bungo has no number of its
+   * own, and a review is not dispatched while no layer sets one.
+   */
+  review_loop?: ReviewLoopRules;
   stages?: Partial<Record<StageId, StageRules>>;
+}
+
+export interface ReviewLoopRules {
+  max_rounds: number;
 }
 
 /** What the lock knows about a skill, as far as composition cares. */
@@ -121,6 +131,7 @@ const LAYER_KEYS = new Set([
   "hard_rules",
   "required_gates",
   "routing",
+  "review_loop",
   "stages",
 ]);
 
@@ -256,6 +267,22 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       }
     }
   }
+  const loop = layer["review_loop"];
+  if (loop !== undefined) {
+    const rounds = isRecord(loop) ? loop["max_rounds"] : undefined;
+    if (
+      !isRecord(loop) ||
+      Object.keys(loop).some((key) => key !== "max_rounds") ||
+      typeof rounds !== "number" ||
+      !Number.isInteger(rounds) ||
+      rounds < 1
+    ) {
+      throw configError(
+        "invalid_layer",
+        `${where}.review_loop: needs max_rounds, a whole number of at least 1, and nothing else. bungo does not fill it in.`,
+      );
+    }
+  }
   const stages = layer["stages"];
   if (stages !== undefined) {
     if (!isRecord(stages))
@@ -337,6 +364,24 @@ function checkRouteKey(key: string, where: string): void {
 export function setupRoute(shared: LayerRules, role: RoleId): RouteSpec | undefined {
   const spec = shared.routing?.[`${SETUP_SCOPE}.${role}`] ?? shared.routing?.[role];
   return spec ? { kind: spec.kind, model: spec.model, effort: spec.effort } : undefined;
+}
+
+/**
+ * The project's review-round cap: the latest layer that sets one wins.
+ * Undefined when no layer does; there is no fallback.
+ */
+export function reviewLoopCap(
+  layers: readonly LayerRules[],
+): { max_rounds: number; from: Provenance } | undefined {
+  let cap: { max_rounds: number; from: Provenance } | undefined;
+  for (const layer of layers) {
+    if (layer.review_loop === undefined) continue;
+    cap = {
+      max_rounds: layer.review_loop.max_rounds,
+      from: { layer: layer.layer, layer_id: layer.id, scope: "review_loop" },
+    };
+  }
+  return cap;
 }
 
 function checkOrder(layers: readonly LayerRules[]): void {

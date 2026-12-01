@@ -16,6 +16,7 @@ import {
   composeRules,
   invocationLayer,
   type LayerRules,
+  reviewLoopCap,
   setupRoute,
 } from "../core/compose.ts";
 import {
@@ -23,6 +24,7 @@ import {
   candidateDigest,
   DEFAULT_CANDIDATE_LIMITS,
   judgeCompletion,
+  statedTargetVerdicts,
   validateContract,
   validateResult,
   validateReview,
@@ -56,6 +58,7 @@ import {
   RESULT_FILE,
   type RoleId,
   roleDef,
+  scoresDrafts,
   stageDef,
   type StageId,
   STAGES,
@@ -77,8 +80,10 @@ import {
   buildSetupPacket,
   CONTRACT_HINTS,
   type PacketInput,
+  type PacketRevision,
   type PacketSkill,
   renderPrompt,
+  SETUP_DEFAULT_GOAL,
   type WorkPacket,
 } from "../core/packet.ts";
 import {
@@ -114,6 +119,28 @@ import {
   type VoiceUpdateProposal,
   voiceUpdateProposals,
 } from "../core/setup.ts";
+import {
+  type Bar,
+  buildRevisionNotes,
+  evidenceRefs,
+  type Judgement,
+  judgeScores,
+  orderCandidates,
+  parseBarAnswer,
+  parseStandard,
+  parseStandardChoice,
+  SCORED_REVIEW_HINT,
+  scoredTargetVerdicts,
+  type ScoringStandard,
+  STANDARD_SCHEMA,
+  standardDigest,
+  type StandardProposal,
+  type StandardTweak,
+  type StandardView,
+  standardView,
+  validateScores,
+  validateStandardProposal,
+} from "../core/standard.ts";
 import {
   type HcClient,
   HcRpcError,
@@ -174,12 +201,14 @@ import {
   checkSetup,
   contradictionStatus,
   loadSetup,
+  loadStandard,
   personWords,
   type Setup,
   SETUP_REL,
   type SetupGoal,
   setupFiles,
   type SetupVoice,
+  STANDARD_REL,
   skillText,
   voiceFlags,
   type WaiverFile,
@@ -211,6 +240,10 @@ interface Context {
   runs: RunStateFile[];
   compose: (stage: StageId, role: RoleId) => Composition;
   evaluator: Evaluator;
+  /** The project's scoring standard; null when it has none. bungo has no standard of its own. */
+  standard: ScoringStandard | null;
+  /** The project's review-round cap; null when no layer sets one. */
+  maxRounds: number | null;
 }
 
 function loadContext(
@@ -236,14 +269,45 @@ function loadContext(
     const extra = invocationLayer(flagsFor(stage, role), stage, role);
     return composeRules(extra ? [...layers, extra] : layers, stage, role, locked);
   };
+  const standard = loadStandard(project);
+  const maxRounds = reviewLoopCap(layers)?.max_rounds ?? null;
   const evaluator = createEvaluator({
     story,
     runs: runs.map(summarize),
     compositionDigest: (stage, role) => compose(stage, role).sha256,
     addedGates: (stage) => addedGatesFor(layers, stage),
+    maxRounds,
+    standardDigest: standard ? standardDigest(standard) : null,
   });
-  return { project, story, layers, lock, runs, compose, evaluator };
+  return { project, story, layers, lock, runs, compose, evaluator, standard, maxRounds };
 }
+
+const STANDARD_FLOW =
+  "To get one: `bungo setup assist standard` (an agent proposes a recommended standard and one or two alternatives), " +
+  "`bungo setup assist standard-review` (an independent review of the proposal), then a person chooses at a terminal with `bungo setup standard`.";
+
+function noStandard(stage: StageId): string {
+  return (
+    `Work of the "${stage}" stage is scored against the project's scoring standard, and this project has none (${STANDARD_REL}). ` +
+    `bungo has no standard of its own, so the review cannot run and nothing is started. ${STANDARD_FLOW}`
+  );
+}
+
+/**
+ * A standard reaches the project either through `bungo setup standard`, which
+ * records that a person chose it, or by being written into the rules dir like
+ * a layer. bungo uses both and says which one it is looking at.
+ */
+function standardWarnings(standard: ScoringStandard | null): string[] {
+  return standard && standard.source?.kind !== "human"
+    ? [
+        `The scoring standard in ${STANDARD_REL} carries no record of a person choosing it at a terminal; it was written into the rules dir by hand. bungo uses it as it is.`,
+      ]
+    : [];
+}
+
+const NO_ROUND_CAP =
+  'No review-round cap is set. A review loop needs to know when the work goes to a person: add "review_loop": {"max_rounds": <n>} to a rules layer. bungo has no number of its own.';
 
 function describeStep(step: NextStep): string[] {
   switch (step.kind) {
@@ -334,6 +398,23 @@ export function cmdNext(
     data["route"] = composition.route ?? null;
     data["lock"] = lock;
     data["setup_blockers"] = setup.blockers;
+    if (stageDef(step.stage).scored === true) {
+      data["standard"] = ctx.standard
+        ? {
+            title: ctx.standard.title,
+            sha256: standardDigest(ctx.standard),
+            bars: ctx.standard.bars.map((b) => b.id),
+          }
+        : null;
+      if (!ctx.standard) warnings.push(noStandard(step.stage));
+      warnings.push(...standardWarnings(ctx.standard));
+    }
+    if (roleDef(step.stage, step.role).kind === "review") {
+      const cap = reviewLoopCap(ctx.layers);
+      data["review_loop"] = cap ?? null;
+      if (!cap)
+        warnings.push(`${NO_ROUND_CAP} \`bungo run\` refuses to dispatch a review until then.`);
+    }
     text.push("Skills it will apply:");
     for (const skill of composition.skills) {
       const from = skill.provenance.map((p) => `${p.layer}:${p.layer_id}`).join(", ");
@@ -354,6 +435,10 @@ export function cmdNext(
         `Lock: ${lock.status}${lock.drift.map((d) => `\n  ${d.id}: ${d.detail}`).join("")}`,
       );
     for (const blocker of setup.blockers) text.push(`Setup: ${blocker.message}`);
+    if (ctx.standard && stageDef(step.stage).scored === true)
+      text.push(
+        `Scoring standard: "${ctx.standard.title}" (${ctx.standard.bars.map((b) => b.id).join(", ")})`,
+      );
   }
   for (const warning of warnings) text.push(`Warning: ${warning}`);
   data["warnings"] = warnings;
@@ -410,6 +495,12 @@ export async function cmdRun(
     );
   }
   const adapter = adapterFor(composition.route.kind);
+  // Like the route, the scoring standard and the review-round cap are the
+  // project's. Without them the work is not dispatched; nothing is filled in.
+  const standard = stageD.scored === true ? ctx.standard : null;
+  if (stageD.scored === true && !standard) throw configError("no_standard", noStandard(stage));
+  if (roleD.kind === "review" && ctx.maxRounds === null)
+    throw configError("no_round_cap", NO_ROUND_CAP);
 
   if (!ctx.lock)
     throw conflict(
@@ -437,7 +528,7 @@ export async function cmdRun(
       throw checkFailed(first.code, first.message, setup.blockers);
     throw notReady(first.code, setup.blockers.map((b) => b.message).join(" "), setup.blockers);
   }
-  const warnings = [...closure.warnings, ...setup.warnings];
+  const warnings = [...closure.warnings, ...setup.warnings, ...standardWarnings(standard)];
 
   const expected = ctx.evaluator.expectedInputs(stage, role);
   const missing = Object.entries(expected.items).filter(([, value]) => value === "missing");
@@ -508,6 +599,51 @@ export async function cmdRun(
   const goalJson = goal
     ? `${JSON.stringify({ id: goal.id, answers: goal.answers, recorded_at: goal.recorded_at }, null, 2)}\n`
     : null;
+  const texts: RunDirPlan["texts"] = [];
+  const addText = (name: string, to: string, value: unknown): void => {
+    const text = typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`;
+    texts.push({ to, text });
+    inputs.push({ name, path: to, sha256: sha256(text) });
+  };
+  if (goalJson !== null) addText("goal", "packet/inputs/goal.json", goalJson);
+  const view = standard ? standardView(standard) : null;
+  const standardSha = standard ? standardDigest(standard) : undefined;
+  if (view) addText("standard", "packet/inputs/standard.json", view);
+
+  // A rewrite carries the notes of the review that did not pass, and the attempt they are about.
+  let revision: PacketRevision | undefined;
+  const failedReview = roleD.kind === "review" ? null : ctx.evaluator.lastFailedReview(stage, role);
+  if (failedReview) {
+    const about = failedReview.targets.findLast((t) => t.role === role);
+    const reviewer = roleDef(stage, failedReview.reviewer_role);
+    const failedRounds = ctx.evaluator.failedReviews(stage, role).length;
+    addText(
+      "revision-notes",
+      "packet/inputs/revision-notes.json",
+      buildRevisionNotes({
+        review: failedReview.id,
+        reviewerRole: failedReview.reviewer_role,
+        previousAttempt: about?.attempt_id ?? "",
+        failedRounds,
+        maxRounds: ctx.maxRounds,
+        scores: failedReview.scores ?? [],
+        standard: view,
+        doc: readCandidateJson(
+          path.join(project.root, ...failedReview.evidence.split("/"), "candidate"),
+          reviewer.required[0] ?? "",
+        ),
+      }),
+    );
+    const previous = about ? frozenDir(project, about.run_id) : null;
+    if (previous !== null && exists(previous)) addCandidate(`previous/${role}`, previous);
+    revision = {
+      review: failedReview.id,
+      notes: "revision-notes",
+      failed_rounds: failedRounds,
+      max_rounds: ctx.maxRounds,
+    };
+  }
+  const scores = scoresDrafts(stageD, roleD);
   const { packet, package_sha256 } = buildPacket({
     runId,
     round: step.round,
@@ -521,16 +657,21 @@ export async function cmdRun(
     composition,
     skills,
     goal,
-    inputs:
-      goalJson !== null
-        ? [...inputs, { name: "goal", path: "packet/inputs/goal.json", sha256: sha256(goalJson) }]
-        : inputs,
+    inputs,
     inputsSha256: expected.sha256,
     reviewTargets: reviewTargets.map(({ run_id: _ignored, ...rest }) => rest),
     candidateDir,
+    ...(view && standardSha !== undefined
+      ? { standard: { view, sha256: standardSha, input: "standard", scores } }
+      : {}),
+    ...(revision ? { revision } : {}),
   });
   const identity = { run_id: runId, round: step.round, attempt: step.attempt };
-  const prompt = renderPrompt(packet, package_sha256, CONTRACT_HINTS[roleD.contract]);
+  const prompt = renderPrompt(
+    packet,
+    package_sha256,
+    scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract],
+  );
   const firstMessage = `Read packet/prompt.md in this directory and do exactly what it says. This is attempt ${attemptId(identity)}.`;
   const argv = adapter.buildArgv({
     model: composition.route.model,
@@ -572,7 +713,7 @@ export async function cmdRun(
       candidateDir,
       packet,
       prompt,
-      texts: goalJson !== null ? [{ to: "packet/inputs/goal.json", text: goalJson }] : [],
+      texts,
       copies,
       skills,
       lock: ctx.lock,
@@ -604,6 +745,7 @@ export async function cmdRun(
     inputs: packet.inputs,
     review_targets: reviewTargets,
     goal_id: goal?.id ?? null,
+    ...(standardSha !== undefined ? { standard_sha256: standardSha } : {}),
     discoverable,
     protected: {
       story_revision: ctx.story.revision,
@@ -893,16 +1035,21 @@ export async function cmdCollect(
   if (isSetupRun(loaded))
     return collectRun(deps, project, loaded, options, setupCollectSpec(project, loaded));
   const role = roleDef(loaded.stage, loaded.role);
+  const scored = scoresDrafts(stageDef(loaded.stage), role);
   return collectRun(deps, project, loaded, options, {
     required: role.required,
     optional: role.optional,
     contract: (candidateDir) => {
       const main = role.required[0];
       if (main === undefined || !main.endsWith(".json")) return [];
-      return validateContract(role.contract, readCandidateJson(candidateDir, main), {
-        goalId: loaded.goal_id,
-        reviewTargets: loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest),
-      });
+      const doc = readCandidateJson(candidateDir, main);
+      return [
+        ...validateContract(role.contract, doc, {
+          goalId: loaded.goal_id,
+          reviewTargets: loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest),
+        }),
+        ...(scored ? scoreProblems(project, loaded, doc) : []),
+      ];
     },
     environment: () => {
       const story = loadStory(project, loaded.story);
@@ -911,12 +1058,79 @@ export async function cmdCollect(
         ? ["the story's ledger file changed while this run was in flight, without a host write"]
         : [];
     },
-    held: (run) => {
+    held: (run, frozen) => {
       const next = loadContext(project, run.story).evaluator.derive().step;
-      return { run, lines: describeStep(next), data: { next_action: next } };
+      const judged = scored
+        ? judgeRun(project, run, readCandidateJson(frozen, role.required[0] ?? ""))
+        : null;
+      return {
+        run,
+        lines: [
+          ...(judged ? scoreLines(judged.view, judged.judgement) : []),
+          ...describeStep(next),
+        ],
+        data: {
+          next_action: next,
+          ...(judged ? { verdict: judged.judgement.verdict, scores: judged.judgement.bars } : {}),
+        },
+      };
     },
     alreadyHeld: `Next: bungo next --story ${loaded.story}`,
   });
+}
+
+/** The project's standard, if it is still the one this run was given. */
+function standardOfRun(project: Project, run: RunStateFile): StandardView | null {
+  const standard = loadStandard(project);
+  return standard && standardDigest(standard) === run.standard_sha256
+    ? standardView(standard)
+    : null;
+}
+
+function scoreProblems(project: Project, run: RunStateFile, doc: unknown): string[] {
+  const view = standardOfRun(project, run);
+  return view
+    ? validateScores(doc, view)
+    : [
+        "the project's scoring standard changed since this review was dispatched; run the review again",
+      ];
+}
+
+/**
+ * Source refs recorded by the research this run reviewed, read from the
+ * host's frozen copy of it. Evidence for a data-backed bar counts only when
+ * it points at one of these: a reviewer cannot bring data of its own.
+ */
+function researchRefs(project: Project, run: RunStateFile): string[] {
+  const docs: unknown[] = [];
+  for (const target of run.review_targets) {
+    const def = stageDef(run.stage).roles.find((r) => r.id === target.role);
+    if (!def || def.contract !== "research") continue;
+    const frozen = frozenDir(project, target.run_id);
+    if (!exists(frozen) || candidateDigest(scanDir(frozen)) !== target.tree_sha256) continue;
+    docs.push(readCandidateJson(frozen, def.required[0] ?? ""));
+  }
+  return evidenceRefs(docs);
+}
+
+/** The host's reading of a scored review. Null when the standard changed since it was dispatched. */
+function judgeRun(
+  project: Project,
+  run: RunStateFile,
+  doc: unknown,
+): { view: StandardView; judgement: Judgement } | null {
+  const view = standardOfRun(project, run);
+  return view ? { view, judgement: judgeScores(doc, view, researchRefs(project, run)) } : null;
+}
+
+function scoreLines(view: StandardView, judgement: Judgement): string[] {
+  return [
+    `Scored against "${view.title}": ${judgement.verdict}.`,
+    ...judgement.bars.map(
+      (b) =>
+        `  ${b.bar} [${b.kind}]: ${b.verdict}${b.host_note !== undefined ? ` — ${b.host_note}` : b.verdict === "fail" ? ` — ${b.notes}` : ""}`,
+    ),
+  ];
 }
 
 async function collectRun<T extends AnyRun>(
@@ -1156,9 +1370,13 @@ export function cmdAdopt(
   const main = role.required[0];
   const doc = main !== undefined ? readCandidateJson(frozen, main) : undefined;
   const targets = run.review_targets.map(({ run_id: _ignored, ...rest }) => rest);
+  const scored = scoresDrafts(stageDef(run.stage), role);
   const contractProblems =
     main !== undefined && main.endsWith(".json")
-      ? validateContract(role.contract, doc, { goalId: run.goal_id, reviewTargets: targets })
+      ? [
+          ...validateContract(role.contract, doc, { goalId: run.goal_id, reviewTargets: targets }),
+          ...(scored ? scoreProblems(project, run, doc) : []),
+        ]
       : [];
   if (contractProblems.length > 0)
     throw checkFailed(
@@ -1187,6 +1405,7 @@ export function cmdAdopt(
     inputs_sha256: run.inputs_sha256,
     tree_sha256: run.tree_sha256,
     hc: run.hc ?? null,
+    standard_sha256: run.standard_sha256 ?? null,
     skills_selected_by_bungo: run.skills,
     visible_in_environment: run.discoverable,
     inputs: run.inputs,
@@ -1199,8 +1418,23 @@ export function cmdAdopt(
   const id = `${role.kind === "review" ? "review" : "adoption"}-${runId}`;
   let record: LedgerRecord;
   let verdict: string | null = null;
+  let judged: { view: StandardView; judgement: Judgement } | null = null;
   if (role.kind === "review") {
-    verdict = (doc as { verdict: "pass" | "fail" }).verdict;
+    // For a scored review the verdict is the host's reading of the scores:
+    // a data-backed bar without evidence fails whatever the reviewer wrote.
+    judged = scored ? judgeRun(project, run, doc) : null;
+    const stated = statedTargetVerdicts(doc, targets);
+    const verdicts = judged
+      ? scoredTargetVerdicts(
+          stated,
+          judged.judgement,
+          targets.map((t) => ({
+            role: t.role,
+            contract: roleDef(run.stage, t.role as RoleId).contract,
+          })),
+        )
+      : stated;
+    verdict = judged ? judged.judgement.verdict : (doc as { verdict: "pass" | "fail" }).verdict;
     const review: ReviewRecord = {
       type: "review",
       id,
@@ -1209,7 +1443,10 @@ export function cmdAdopt(
       reviewer_run_id: run.run_id,
       reviewer_attempt_id: attemptId(run),
       verdict: verdict as "pass" | "fail",
-      targets: run.review_targets,
+      targets: run.review_targets.map((t) => ({ ...t, verdict: verdicts[t.role] ?? "fail" })),
+      ...(judged && run.standard_sha256 !== undefined
+        ? { standard_sha256: run.standard_sha256, scores: judged.judgement.bars }
+        : {}),
       evidence,
       recorded_at: at,
     };
@@ -1240,6 +1477,7 @@ export function cmdAdopt(
       run_state: "adopted",
       record: record.type,
       verdict,
+      ...(judged ? { scores: judged.judgement.bars } : {}),
       revision: story.revision,
       evidence,
       next_action: next,
@@ -1248,6 +1486,7 @@ export function cmdAdopt(
       role.kind === "review"
         ? `Recorded the ${run.role}'s review of run ${runId}: ${verdict}.`
         : `Adopted run ${runId} (${run.role}, ${run.stage}).`,
+      ...(judged ? scoreLines(judged.view, judged.judgement) : []),
       `Story ${run.story} is now at revision ${story.revision}. Evidence: ${evidence}`,
       ...describeStep(next),
     ],
@@ -1501,13 +1740,20 @@ interface SamplesReview extends ReviewOfRun {
   findings: { target?: string; problem?: string }[];
 }
 
+/** The setup task that reviews another setup task's candidate. */
+function reviewTaskOf(task: SetupTaskId): SetupTaskId {
+  const reviewer = SETUP_MODEL.find((t) => t.kind === "review" && t.reviews.includes(task));
+  if (!reviewer) throw configError("invalid_setup_model", `No setup task reviews "${task}".`);
+  return reviewer.id;
+}
+
 /**
- * The latest independent review of exactly these sample lines: a different
+ * The latest independent review of exactly this held proposal: a different
  * run, a different role, naming this attempt and these bytes. Null when none.
  */
 function samplesReview(project: Project, samples: SetupRunFile): SamplesReview | null {
   const reviews: SamplesReview[] = [];
-  for (const run of listSetupRuns(project, "samples-review")) {
+  for (const run of listSetupRuns(project, reviewTaskOf(samples.task))) {
     if ((run.state !== "held" && run.state !== "adopted") || run.tree_sha256 === undefined)
       continue;
     const targets = run.review_targets.map(({ run_id: _ignored, ...rest }) => rest);
@@ -1564,7 +1810,10 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
       switch (loaded.task) {
         case "samples":
           return validateSamples(doc);
+        case "standard":
+          return validateStandardProposal(doc);
         case "samples-review":
+        case "standard-review":
           return validateReview(
             doc,
             loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest),
@@ -1593,23 +1842,41 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
             ],
             data: {},
           };
-        case "samples-review": {
+        case "standard":
+          return {
+            run,
+            lines: [
+              "The proposed scoring standards are held. They are not shown to anyone until an independent review passes.",
+              "Next: bungo setup assist standard-review",
+            ],
+            data: {},
+          };
+        case "samples-review":
+        case "standard-review": {
           const review = readCandidateJson(frozen, main) as {
             verdict: "pass" | "fail";
             findings: { target?: string; problem?: string }[];
           };
+          const words =
+            run.task === "samples-review"
+              ? { what: "the sample lines", choose: "choose", again: "samples (a new set)" }
+              : {
+                  what: "the proposed scoring standards",
+                  choose: "standard",
+                  again: "standard (a new proposal)",
+                };
           return {
             run,
             lines:
               review.verdict === "pass"
                 ? [
-                    "The independent review of the sample lines passed.",
-                    "Next, a person at a terminal: bungo setup choose",
+                    `The independent review of ${words.what} passed.`,
+                    `Next, a person at a terminal: bungo setup ${words.choose}`,
                   ]
                 : [
-                    "The independent review of the sample lines failed; they will not be shown:",
+                    `The independent review of ${words.what} failed; they will not be shown:`,
                     ...review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`),
-                    "Next: bungo setup assist samples (a new set)",
+                    `Next: bungo setup assist ${words.again}`,
                   ],
             data: { verdict: review.verdict },
           };
@@ -1736,35 +2003,62 @@ async function setupAssist(
           "Sample lines are written for the project's audience. Run `bungo setup goal` first.",
         );
       goal = {
-        id: "setup-default-goal",
+        id: SETUP_DEFAULT_GOAL,
         answers: setup.goal.answers,
         recorded_at: setup.goal.recorded_at,
       };
       break;
-    case "samples-review": {
-      const samples = latestHeld(project, "samples");
+    case "standard": {
+      // Proposed from who the copy is for and what it should do, in the
+      // person's words: one piece's confirmed goal, or the project's default.
+      const from = standardGoal(project, setup, options.story);
+      goal = { id: from.id, answers: from.answers, recorded_at: from.recorded_at };
+      context.goal = from;
+      break;
+    }
+    case "samples-review":
+    case "standard-review": {
+      const words =
+        task.id === "samples-review"
+          ? { code: "samples", what: "sample lines", make: "samples", choose: "choose" }
+          : {
+              code: "standard",
+              what: "proposed scoring standards",
+              make: "standard",
+              choose: "standard",
+            };
+      const samples = latestHeld(project, task.reviews[0] as SetupTaskId);
       if (!samples)
         throw notReady(
-          "samples_missing",
-          "There are no collected sample lines to review. Run `bungo setup assist samples` and collect it first.",
+          `${words.code}_missing`,
+          `There are no collected ${words.what} to review. Run \`bungo setup assist ${words.make}\` and collect it first.`,
         );
       const reviewed = samplesReview(project, samples);
       if (reviewed) {
         throw notReady(
-          "samples_already_reviewed",
+          `${words.code}_already_reviewed`,
           reviewed.verdict === "pass"
-            ? "These sample lines already passed their independent review. A person can choose: `bungo setup choose`."
-            : "These sample lines failed their independent review. Run `bungo setup assist samples` for a new set.",
+            ? `These ${words.what} already passed their independent review. A person can choose: \`bungo setup ${words.choose}\`.`
+            : `These ${words.what} failed their independent review. Run \`bungo setup assist ${words.make}\` for a new set.`,
         );
+      }
+      if (samples.context.goal) {
+        const from = samples.context.goal;
+        goal = { id: from.id, answers: from.answers, recorded_at: from.recorded_at };
+        context.goal = from;
       }
       // Refuses a frozen candidate that no longer matches its recorded digest.
       frozenDoc(project, samples);
       const frozen = frozenDir(project, samples.run_id);
       for (const entry of scanDir(frozen)) {
         if (entry.type !== "file" || entry.path === RESULT_FILE) continue;
-        const to = `packet/inputs/samples/${entry.path}`;
+        const to = `packet/inputs/${words.make}/${entry.path}`;
         copies.push({ from: path.join(frozen, ...entry.path.split("/")), to });
-        inputs.push({ name: `samples/${entry.path}`, path: to, sha256: entry.sha256 as string });
+        inputs.push({
+          name: `${words.make}/${entry.path}`,
+          path: to,
+          sha256: entry.sha256 as string,
+        });
       }
       reviewTargets = [
         {
@@ -1880,7 +2174,8 @@ async function setupAssist(
   const argv = adapter.buildArgv({
     model: route.model,
     effort: route.effort,
-    permissions: { sandbox: "agent-default", network: false },
+    // Only research looks things up; every other setup task works from its packet.
+    permissions: { sandbox: "agent-default", network: task.role === "researcher" },
     firstMessage: `Read packet/prompt.md in this directory and do exactly what it says. This is attempt ${attemptId(identity)}.`,
   });
   const what = `${task.role} for setup task ${task.id}`;
@@ -1942,7 +2237,48 @@ async function setupAssist(
   return dispatchResult(await startTerminal(deps, project, run), what, warnings);
 }
 
+/**
+ * The goal a scoring standard is proposed for: the confirmed goal of one
+ * piece when a story is named, else the project's default goal. Either way
+ * it is something a person typed at a terminal.
+ */
+function standardGoal(
+  project: Project,
+  setup: Setup,
+  storyId: string | undefined,
+): NonNullable<SetupRunFile["context"]["goal"]> {
+  if (storyId !== undefined) {
+    const goals = loadStory(project, storyId).records.filter(
+      (r): r is GoalRecord => r.type === "goal" && r.source?.kind === "human",
+    );
+    const goal = goals[goals.length - 1];
+    if (!goal)
+      throw notReady(
+        "goal_missing",
+        `Story "${storyId}" has no confirmed goal. A person records it with \`bungo goal --story ${storyId}\`.`,
+      );
+    return { id: goal.id, answers: goal.answers, recorded_at: goal.recorded_at, story: storyId };
+  }
+  if (!setup.goal)
+    throw notReady(
+      "goal_missing",
+      "A scoring standard is proposed from who the copy is for and what it should do, in the person's words. " +
+        "Record the project's default goal with `bungo setup goal`, or record one piece's goal with `bungo goal --story <id>` and pass `--story <id>` here.",
+    );
+  return {
+    id: SETUP_DEFAULT_GOAL,
+    answers: setup.goal.answers,
+    recorded_at: setup.goal.recorded_at,
+  };
+}
+
+function barLine(bar: Bar): string {
+  return `     - ${bar.id} [${bar.kind}] ${bar.description}\n       passes when: ${bar.pass}${bar.evidence_source !== undefined ? `\n       evidence from: ${bar.evidence_source}` : ""}`;
+}
+
 export interface SetupOptions {
+  /** `setup assist standard`: propose for this story's confirmed goal instead of the project's default. */
+  story?: string;
   skill?: string;
   sentence?: string;
   /** `setup decide`: id prefix of the contradiction to decide. */
@@ -1962,6 +2298,7 @@ export const SETUP_ACTIONS = [
   "choose",
   "log",
   "decide",
+  "standard",
 ] as const;
 
 /**
@@ -2024,6 +2361,18 @@ export async function cmdSetup(
     }
     if (latestHeld(project, "voice-log"))
       waiting.push("proposed voice-log entries wait for a person: bungo setup log");
+    const standard = loadStandard(project);
+    const proposal = latestHeld(project, "standard");
+    if (proposal) {
+      const review = samplesReview(project, proposal);
+      waiting.push(
+        review === null
+          ? "proposed scoring standards are held and not reviewed yet: bungo setup assist standard-review"
+          : review.verdict === "pass"
+            ? "proposed scoring standards passed their independent review; a person chooses: bungo setup standard"
+            : "proposed scoring standards failed their independent review: bungo setup assist standard (a new proposal)",
+      );
+    }
     const text =
       action === "lint"
         ? [
@@ -2047,6 +2396,11 @@ export async function cmdSetup(
               : [
                   `  voice update: none proposed (needs ${VOICE_UPDATE_THRESHOLD} confirmed entries pointing the same way)`,
                 ]),
+            `  scoring standard: ${
+              standard
+                ? `"${standard.title}", ${standard.bars.length} bar(s) (${standard.bars.map((b) => b.id).join(", ")}), ${standard.source?.kind === "human" ? `chosen by a person ${standard.recorded_at ?? ""}`.trim() : "written into the rules dir by hand"}`
+                : "none; scored work is not started without one. bungo has no standard of its own: bungo setup assist standard"
+            }`,
             ...waiting.map((line) => `  waiting: ${line}`),
           ];
     return {
@@ -2066,6 +2420,14 @@ export async function cmdSetup(
         contradictions_unresolved: undecided.length,
         voice_log_entries: setup.voiceLog.length,
         voice_update_proposals: proposals,
+        standard: standard
+          ? {
+              title: standard.title,
+              sha256: standardDigest(standard),
+              bars: standard.bars,
+              chosen_by_person: standard.source?.kind === "human",
+            }
+          : null,
         waiting,
       },
       text,
@@ -2290,6 +2652,121 @@ export async function cmdSetup(
       exit: 0,
       data: { recorded: entries, voice_update_proposals: proposals },
       text: [`Recorded ${entries.length} choice(s) in the voice log.`, ...proposalLines(proposals)],
+    };
+  }
+
+  if (action === "standard") {
+    requirePerson(deps.human, deps.env, "Choosing the project's scoring standard");
+    const proposal = latestHeld(project, "standard");
+    if (!proposal)
+      throw notReady(
+        "standard_missing",
+        "No proposed scoring standards are waiting. An agent can propose some: `bungo setup assist standard`.",
+      );
+    const review = samplesReview(project, proposal);
+    if (!review)
+      throw notReady(
+        "standard_not_reviewed",
+        "The proposed scoring standards have not passed an independent review, so they are not shown. Run `bungo setup assist standard-review` and collect it first.",
+      );
+    if (review.verdict !== "pass") {
+      throw checkFailed(
+        "standard_review_failed",
+        `The proposed scoring standards failed their independent review, so they are not shown:\n${review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`).join("\n")}\nRun \`bungo setup assist standard\` for a new proposal.`,
+        review.findings,
+      );
+    }
+    const doc = frozenDoc(project, proposal);
+    const contract = validateStandardProposal(doc);
+    if (contract.length > 0)
+      throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
+    const shown = orderCandidates((doc as StandardProposal).candidates);
+    deps.human.say(
+      `${shown.length} scoring standards, proposed by an agent and reviewed independently. A standard says what a draft is scored against before it comes to you; it never replaces your approval.`,
+    );
+    for (const [i, candidate] of shown.entries()) {
+      deps.human.say(
+        `${i + 1}) ${candidate.title}${candidate.recommended === true ? "   (recommended)" : ""}\n   why: ${candidate.reason}\n${candidate.bars.map(barLine).join("\n")}`,
+      );
+    }
+    const answer = await deps.human.ask(
+      "Which one do you choose? Type its number, or none. You can add why.",
+    );
+    const choice = parseStandardChoice(answer, shown);
+    if (choice === null)
+      throw notReady(
+        "choice_unclear",
+        `"${answer}" is not one of the numbers shown, or none. Nothing was recorded.`,
+      );
+    if (choice === "none") {
+      saveRun(project, proposal, "adopted", "a person chose none of the proposed standards", at);
+      return {
+        exit: 0,
+        data: { recorded: null },
+        text: [
+          "Nothing was recorded; the project's scoring standard is unchanged.",
+          "For a new proposal: bungo setup assist standard",
+        ],
+      };
+    }
+    // Confirm or tweak: each bar stays, goes, or gets the person's own pass criterion.
+    const bars: Bar[] = [];
+    const tweaks: StandardTweak[] = [];
+    for (const bar of choice.bars) {
+      deps.human.say(barLine(bar));
+      const typed = await deps.human.ask(
+        `Bar "${bar.id}": press Enter to keep it, type drop to leave it out, or type your own pass criterion.`,
+      );
+      const parsed = parseBarAnswer(typed);
+      if (parsed.change === "dropped")
+        tweaks.push({ bar: bar.id, change: "dropped", verbatim: typed });
+      else if (parsed.change === "pass_rewritten") {
+        bars.push({ ...bar, pass: parsed.pass });
+        tweaks.push({ bar: bar.id, change: "pass_rewritten", verbatim: typed });
+      } else bars.push(bar);
+    }
+    if (bars.length === 0)
+      throw notReady("standard_empty", "A standard needs at least one bar. Nothing was recorded.");
+    const confirm = await deps.human.ask(
+      `Record "${choice.title}" with ${bars.length} bar(s) (${bars.map((b) => b.id).join(", ")}) as this project's scoring standard? Type yes to record.`,
+    );
+    if (confirm.trim().toLowerCase() !== "yes")
+      throw notReady("standard_declined", "Not recorded.");
+    const before = loadStandard(project);
+    const standard: ScoringStandard = parseStandard(
+      {
+        ...standardView({
+          schema: STANDARD_SCHEMA,
+          title: choice.title,
+          reason: choice.reason,
+          bars,
+        }),
+        origin: {
+          run_id: proposal.run_id,
+          candidate: choice.id,
+          recommended: choice.recommended === true,
+          review_run_id: review.run_id,
+          goal_ref: proposal.context.goal?.id ?? "",
+        },
+        tweaks,
+        confirmation: answer,
+        source: HUMAN_SOURCE,
+        recorded_at: at,
+      },
+      STANDARD_REL,
+    );
+    writeJson(files.standard, standard);
+    saveRun(project, proposal, "adopted", `a person chose "${choice.id}"`, at);
+    return {
+      exit: 0,
+      data: { standard, sha256: standardDigest(standard) },
+      text: [
+        `Recorded the project's scoring standard in ${STANDARD_REL}: "${standard.title}", ${bars.length} bar(s).`,
+        ...(before && standardDigest(before) !== standardDigest(standard)
+          ? ["Work that was scored against the previous standard is now stale."]
+          : []),
+        "Passing it never publishes anything: your approval is still asked for before that.",
+      ],
     };
   }
 

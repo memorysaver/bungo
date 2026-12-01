@@ -15,7 +15,7 @@ import * as path from "node:path";
 import type { RouteSpec } from "../core/compose.ts";
 import type { ReviewTarget } from "../core/contracts.ts";
 import { configError } from "../core/errors.ts";
-import type { RoleId, StageId } from "../core/model.ts";
+import type { GoalQuestion, RoleId, StageId } from "../core/model.ts";
 import type { RunState, RunSummary } from "../core/next.ts";
 import type { PacketInput, PacketSkill } from "../core/packet.ts";
 import type { SetupTaskId } from "../core/setup.ts";
@@ -69,6 +69,8 @@ export interface RunStateFile extends RunCore {
   /** `--with` additions used for this run, so later derivations compose the same skills. */
   with: string[];
   goal_id: string | null;
+  /** Digest of the project's scoring standard the run was given, for stages scored against it. */
+  standard_sha256?: string;
   /** Story revision and file digest when the run was prepared. */
   protected: { story_revision: number; story_sha256: string };
 }
@@ -84,6 +86,14 @@ export interface SetupRunFile extends RunCore {
     checked?: { id: string; tree_sha256: string }[];
     /** voice-log: the records whose words were handed out. */
     refs?: string[];
+    /** standard, standard-review: the goal the standards are proposed for. */
+    goal?: {
+      id: string;
+      answers: Record<GoalQuestion, string>;
+      recorded_at: string;
+      /** The story the goal belongs to; absent for the project's default goal. */
+      story?: string;
+    };
   };
 }
 

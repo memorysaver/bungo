@@ -72,6 +72,9 @@ A person at a terminal
   setup decide --flag <id prefix>
                                  decide a contradiction between the voice and
                                  a principles or route skill
+  setup standard                 choose the project's scoring standard from
+                                 proposals that passed review; keep, drop or
+                                 reword each bar
 
 Project setup, with an agent assisting (the person leads)
   setup status                   where setup stands and what is waiting
@@ -86,6 +89,11 @@ Project setup, with an agent assisting (the person leads)
                                  skills; contradictions become flags
       voice-log                  propose voice-log entries from words the
                                  person already said
+      standard [--story <id>]    propose a recommended scoring standard and one
+                                 or two alternatives, from the project's default
+                                 goal or that story's confirmed goal
+      standard-review            independent review of that proposal (required
+                                 before anyone is shown it)
 
 Skills
   lock                           write story-rules/skills-lock.json from the
@@ -103,6 +111,12 @@ Stages: topic, outline, copy, script, social, ready, published, learned
 Models: bungo names none. Each role's agent, model and effort come from
         "routing" in the project's story-rules layers; a role without a route
         is not dispatched.
+Scoring: bungo has no standard and no round cap of its own. Copy is scored
+        against story-rules/setup/standard.json, and a failed review sends the
+        draft back until every bar passes or "review_loop": {"max_rounds": n}
+        in a rules layer is reached; then it goes to a person. Without a
+        standard or a cap the review is not dispatched. Passing never
+        publishes: a person still approves.
 Exit codes: 0 ok · 1 a check failed · 2 bad arguments or config ·
             3 waiting on a person, a run or evidence · 4 conflict
 `;
@@ -126,9 +140,21 @@ export const MANUAL = `bungo operating manual (for agents)
 8. Project setup is led by the person. You may run \`bungo setup status\`,
    \`bungo setup lint\`, \`bungo setup assist <task>\` and \`bungo collect\`.
    What a setup run writes is a proposal. Only the person can run setup goal,
-   voice, keep, choose, log and decide; tell them the command and stop.
+   voice, keep, choose, log, decide and standard; tell them the command and
+   stop.
 9. bungo never picks a model. Routes come from the project's rules layers; if a
    role has no route, say so and stop rather than choosing one.
+10. bungo has no scoring standard of its own. When \`bungo run\` says the
+   project has none, do not write one: run \`bungo setup assist standard\`
+   (add --story <id> to work from that story's recorded goal), then
+   \`bungo setup assist standard-review\`, collect both, and tell the person
+   to run \`bungo setup standard\`. Only they choose it.
+11. If you are the reviewer of a scored stage: score every bar, pass or fail,
+   with notes. A bar that names an evidence source passes only with data the
+   research you are reviewing recorded with its source. Never supply a number.
+12. A failed review sends the draft back with the reviewer's notes. When the
+   project's round cap is reached the step is "blocked" and the draft goes to
+   a person. A passing review is not an approval and never publishes.
 `;
 
 interface Parsed {
@@ -290,7 +316,9 @@ export async function main(
         const sentence = one(parsed, "sentence");
         const flag = one(parsed, "flag");
         const task = parsed.positional[2];
+        const story = one(parsed, "story");
         result = await cmdSetup(deps, project, parsed.positional[1] ?? "status", {
+          ...(story !== undefined ? { story } : {}),
           ...(skill !== undefined ? { skill } : {}),
           ...(sentence !== undefined ? { sentence } : {}),
           ...(flag !== undefined ? { flag } : {}),

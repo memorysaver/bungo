@@ -1,0 +1,20 @@
+{
+  "schema": "bungo-scoring-standard/v1",
+  "title": "Demo standard: craft and reach",
+  "reason": "A made-up example with one craft bar and one performance bar.",
+  "bars": [
+    {
+      "id": "craft",
+      "kind": "craft",
+      "description": "The writing, judged against the level of work shortlisted in the writing categories of advertising awards.",
+      "pass": "A reader in the audience would stop at the first line and could repeat the point after one read."
+    },
+    {
+      "id": "reach",
+      "kind": "performance",
+      "description": "The title and cover text, compared with pieces on the same topic that did well.",
+      "pass": "The title is at least as clear and specific as the fetched titles that reached the most viewers.",
+      "evidence_source": "Titles and cover text of same-topic pieces, fetched with the project's data tool, each recorded with its link and view count."
+    }
+  ]
+}

@@ -78,6 +78,12 @@ export interface StageDef {
   after: HumanGateDef[];
   /** False for stages bungo does not drive yet. */
   supported: boolean;
+  /**
+   * True when the stage's drafts are scored against the project's scoring
+   * standard. Every role of such a stage is given the standard, and none is
+   * dispatched while the project has none.
+   */
+  scored?: boolean;
 }
 
 /** Gate ids that live in core. Configuration can add gates, never remove these. */
@@ -220,6 +226,7 @@ export const STAGE_MODEL: readonly StageDef[] = [
       ),
     ],
     supported: true,
+    scored: true,
   },
   {
     id: "script",
@@ -303,6 +310,18 @@ export function roleDef(
   return def;
 }
 
+/**
+ * True for a review role that scores a draft against the project's scoring
+ * standard: a review role of a scored stage that reviews a draft.
+ */
+export function scoresDrafts(stage: StageDef, role: RoleDef): boolean {
+  return (
+    stage.scored === true &&
+    role.kind === "review" &&
+    role.reviews.some((id) => stage.roles.find((r) => r.id === id)?.contract === "draft")
+  );
+}
+
 /** Review roles that review `role` in this stage. */
 export function reviewersOf(stage: StageDef, role: RoleId): RoleDef[] {
   return stage.roles.filter((r) => r.kind === "review" && r.reviews.includes(role));
@@ -317,6 +336,10 @@ export function modelProblems(model: readonly StageDef[]): string[] {
   for (const stage of model) {
     const ids = stage.roles.map((r) => r.id);
     if (new Set(ids).size !== ids.length) problems.push(`${stage.id}: duplicate role ids`);
+    if (stage.scored === true && !stage.roles.some((r) => scoresDrafts(stage, r)))
+      problems.push(`${stage.id}: a scored stage needs a review role that reviews a draft`);
+    if (stage.scored === true && stage.after.length === 0)
+      problems.push(`${stage.id}: a scored stage needs a human gate after it`);
     for (const role of stage.roles) {
       if (role.kind === "content" && reviewersOf(stage, role.id).length === 0) {
         problems.push(`${stage.id}.${role.id}: content role has no independent reviewer`);

@@ -75,11 +75,21 @@ describe("model choice belongs to the project", () => {
     expect(setupRoute(layer, "reviewer")).toEqual({ kind: "codex", model: "b", effort: "medium" });
     expect(setupRoute(layer, "writer")).toEqual({ kind: "claude", model: "a", effort: "high" });
     expect(setupRoute(layer, "recommender")).toBeUndefined();
+    expect(setupRoute(layer, "researcher")).toBeUndefined();
     expect(code(() => parseLayer(layer, "x"))).toBe("no error");
+    // The roles that propose and review a scoring standard are routed the same way.
     expect(
       code(() =>
         parseLayer(
           shared({ routing: { "setup.researcher": { kind: "c", model: "m", effort: "e" } } }),
+          "x",
+        ),
+      ),
+    ).toBe("no error");
+    expect(
+      code(() =>
+        parseLayer(
+          shared({ routing: { "setup.trend-checker": { kind: "c", model: "m", effort: "e" } } }),
           "x",
         ),
       ),

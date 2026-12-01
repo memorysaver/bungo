@@ -16,6 +16,33 @@ import {
 } from "./model.ts";
 import type { GoalRecord } from "./next.ts";
 import { SETUP_SCOPE, type SetupTaskDef, type SetupTaskId } from "./setup.ts";
+import type { Bar, StandardView } from "./standard.ts";
+
+/**
+ * The project's scoring standard as a role is given it.
+ *   score     this role scores the draft against it
+ *   meet      this role's draft is scored against it
+ *   evidence  this role fetches the data its data-backed bars are judged from
+ *   know      the role works from material that was scored against it
+ */
+export interface PacketStandard {
+  sha256: string;
+  title: string;
+  bars: Bar[];
+  use: "score" | "meet" | "evidence" | "know";
+  /** Name of the packet input that holds it. */
+  input: string;
+}
+
+/** Set when the packet answers a review that did not pass. */
+export interface PacketRevision {
+  /** The ledger record of that review. */
+  review: string;
+  /** Name of the packet input that holds the reviewer's notes. */
+  notes: string;
+  failed_rounds: number;
+  max_rounds: number | null;
+}
 
 export interface PacketSkill {
   id: string;
@@ -59,6 +86,10 @@ export interface WorkPacket {
   inputs_sha256: string;
   /** For review roles: exactly what is being reviewed. */
   review_targets: ReviewTarget[];
+  /** The project's scoring standard, for stages whose drafts are scored against it. */
+  standard?: PacketStandard;
+  /** Present when this is a rewrite after a failed review. */
+  revision?: PacketRevision;
   /** What the worker may do. The host enforces this; agent flags are not relied on. */
   permissions: {
     write_root: string;
@@ -89,6 +120,16 @@ export interface BuildPacketInput {
   inputsSha256: string;
   reviewTargets: ReviewTarget[];
   candidateDir: string;
+  /** The project's standard and the input it travels as, when the stage is scored. */
+  standard?: { view: StandardView; sha256: string; input: string; scores: boolean };
+  revision?: PacketRevision;
+}
+
+function standardUse(role: RoleDef, scores: boolean): PacketStandard["use"] {
+  if (scores) return "score";
+  if (role.kind === "content" && role.contract === "draft") return "meet";
+  if (role.kind === "content" && role.contract === "research") return "evidence";
+  return "know";
 }
 
 export function buildPacket(input: BuildPacketInput): {
@@ -118,6 +159,18 @@ export function buildPacket(input: BuildPacketInput): {
     inputs: input.inputs,
     inputs_sha256: input.inputsSha256,
     review_targets: input.reviewTargets,
+    ...(input.standard
+      ? {
+          standard: {
+            sha256: input.standard.sha256,
+            title: input.standard.view.title,
+            bars: input.standard.view.bars,
+            use: standardUse(input.role, input.standard.scores),
+            input: input.standard.input,
+          },
+        }
+      : {}),
+    ...(input.revision ? { revision: input.revision } : {}),
     permissions: {
       write_root: input.candidateDir,
       ledger_write: false,
@@ -205,6 +258,27 @@ export function buildSetupPacket(input: BuildSetupPacketInput): {
   return { packet, package_sha256: digestJson(packet) };
 }
 
+/** Id a setup packet's goal carries when it is the project's default goal rather than one piece's. */
+export const SETUP_DEFAULT_GOAL = "setup-default-goal";
+
+const STANDARD_USE_TEXT: Record<PacketStandard["use"], string[]> = {
+  score: [
+    "Score the draft against every bar. In `scores`, write one entry per bar: `pass` or `fail`, and notes that say why in terms of this draft. The review passes only when every bar passes.",
+    "A bar that names where its evidence comes from is judged from real fetched data only. Cite that data in `evidence`: each item gives the source `ref` exactly as the research you are reviewing records it, and what the data shows. When that research holds no such data, fail the bar and say what is missing. Never supply, round or estimate a number yourself: evidence that is not in the research you are reviewing does not count.",
+    "Give each entry of `reviewed` its own `verdict`. Fail the draft when any bar fails. Fail the research only when the research itself falls short, for example when it holds no fetched data for a data-backed bar.",
+    "The bars say how good the piece has to be, not how to build it. Do not ask for a fixed structure or formula; judge each piece against the goal.",
+  ],
+  meet: [
+    "An independent reviewer scores your draft against these bars; it is adopted only when every bar passes.",
+    "The bars say how good the piece has to be, not how to build it. There are no fixed copy or hook types, and every piece is still decided from the goal.",
+  ],
+  evidence: [
+    "For every bar that names where its evidence comes from, fetch that data and record it in `examples` or as a finding, each with the `ref` it was fetched from. The reviewer may only use data you recorded with its source.",
+    "When the data cannot be fetched, say so plainly. Never estimate or invent a number.",
+  ],
+  know: ["The draft you work from was scored against these bars by an independent reviewer."],
+};
+
 /** Shape of each contract's main output file, shown in the prompt. */
 export const CONTRACT_HINTS: Record<RoleDef["contract"], string> = {
   research:
@@ -234,7 +308,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   lines.push("## Task", "", packet.task, "");
   if (packet.goal) {
     lines.push(
-      setup
+      setup && packet.goal.id === SETUP_DEFAULT_GOAL
         ? "## The project's default goal, in the person's own words"
         : "## The goal, in the person's own words",
       "",
@@ -265,6 +339,29 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
     "",
   );
+  if (packet.standard) {
+    lines.push("## Scoring standard", "");
+    lines.push(
+      `The project's scoring standard is "${packet.standard.title}" (input \`${packet.standard.input}\`, sha256 \`${packet.standard.sha256}\`). It is the project's own; bungo has none.`,
+      "",
+    );
+    for (const bar of packet.standard.bars) {
+      lines.push(
+        `- \`${bar.id}\` [${bar.kind}] ${bar.description} Passes when: ${bar.pass}${bar.evidence_source !== undefined ? ` Evidence comes from: ${bar.evidence_source}` : ""}`,
+      );
+    }
+    lines.push("", ...STANDARD_USE_TEXT[packet.standard.use], "");
+  }
+  if (packet.revision) {
+    const cap = packet.revision.max_rounds;
+    lines.push("## This is a rewrite", "");
+    lines.push(
+      `An independent reviewer did not pass the previous attempt. Their notes are in the input \`${packet.revision.notes}\`, and the previous attempt is among your inputs under \`previous/\`.`,
+      "Answer every failed bar and every finding. Change what the notes call for and keep what passed.",
+      `${packet.revision.failed_rounds} review round(s) have failed${cap !== null ? ` of the ${cap} the project allows` : ""}. When the cap is reached the work goes to a person as it is.`,
+      "",
+    );
+  }
   if (packet.hard_rules.length > 0) {
     lines.push("## Hard rules", "");
     for (const rule of packet.hard_rules) lines.push(`- (${rule.id}) ${rule.text}`);

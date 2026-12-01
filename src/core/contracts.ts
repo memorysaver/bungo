@@ -176,7 +176,8 @@ export interface ReviewTarget {
 export interface ReviewDoc {
   schema: "bungo-review/v1";
   verdict: "pass" | "fail";
-  reviewed: ReviewTarget[];
+  /** Each entry may carry its own verdict; without one the review's verdict applies to it. */
+  reviewed: (ReviewTarget & { verdict?: "pass" | "fail" })[];
   findings: { target: string; problem: string }[];
   /** Rewrites offered by the reviewer. `serves_goal` is free text that says which confirmed goal it serves. */
   cards: { target: string; rewrite: string; serves_goal: string }[];
@@ -190,6 +191,7 @@ export function validateReview(raw: unknown, targets: readonly ReviewTarget[]): 
   if (raw["verdict"] !== "pass" && raw["verdict"] !== "fail")
     problems.push("verdict must be pass or fail");
   const reviewed = Array.isArray(raw["reviewed"]) ? raw["reviewed"] : [];
+  const own: unknown[] = [];
   for (const target of targets) {
     const hit = reviewed.find((r) => isRecord(r) && r["role"] === target.role);
     if (!isRecord(hit)) problems.push(`review does not cover role "${target.role}"`);
@@ -197,8 +199,22 @@ export function validateReview(raw: unknown, targets: readonly ReviewTarget[]): 
       problems.push(
         `review of "${target.role}" names a different attempt or digest than the one it was given`,
       );
+    } else {
+      const verdict = hit["verdict"];
+      if (verdict !== undefined && verdict !== "pass" && verdict !== "fail")
+        problems.push(`the verdict on "${target.role}" must be pass or fail`);
+      else if (verdict === "fail" && raw["verdict"] === "pass")
+        problems.push(`the review says pass but fails "${target.role}"`);
+      own.push(verdict);
     }
   }
+  if (
+    raw["verdict"] === "fail" &&
+    own.length === targets.length &&
+    own.length > 0 &&
+    own.every((v) => v === "pass")
+  )
+    problems.push("the review says fail but passes everything it reviewed");
   const findings = raw["findings"];
   if (!Array.isArray(findings)) problems.push("findings must be a list");
   else if (raw["verdict"] === "fail" && findings.length === 0)
@@ -214,6 +230,26 @@ export function validateReview(raw: unknown, targets: readonly ReviewTarget[]): 
   for (const where of abolishedKeys(raw))
     problems.push(`${where}: fixed copy and hook types are abolished`);
   return problems;
+}
+
+/**
+ * What a validated review says about each thing it reviewed: the entry's own
+ * verdict when it gives one, else the review's verdict.
+ */
+export function statedTargetVerdicts(
+  raw: unknown,
+  targets: readonly ReviewTarget[],
+): Record<string, "pass" | "fail"> {
+  const doc = isRecord(raw) ? raw : {};
+  const overall: "pass" | "fail" = doc["verdict"] === "pass" ? "pass" : "fail";
+  const reviewed = Array.isArray(doc["reviewed"]) ? doc["reviewed"] : [];
+  const out: Record<string, "pass" | "fail"> = {};
+  for (const target of targets) {
+    const hit = reviewed.find((r) => isRecord(r) && r["role"] === target.role);
+    const own = isRecord(hit) ? hit["verdict"] : undefined;
+    out[target.role] = own === "pass" || own === "fail" ? own : overall;
+  }
+  return out;
 }
 
 /**
