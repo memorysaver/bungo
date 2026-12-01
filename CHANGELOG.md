@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.6.0 (2026-12-01)
+
+The third real round had a reader card and a list of six gaps, and then the work left bungo: the list was carried by hand to another researcher. The owner's goal is the opposite. They talk to one agent, their channel's own; that agent drives bungo, bungo starts the agents that fetch, write and check, and the person only reads and says how it reads. This version does three things for that: bungo fetches the sources for the gaps itself, the person's words can be passed on by the agent they talk to, and the CLI's help and guidance are written for agents. Nothing of it has run with real agents yet: it is tested with a fake hc and a fake agent.
+
+### Added
+
+- **The fill step.** A fourth optional module, `fill`, off unless a rules layer switches it on. With it on, when the brief finds gaps, `bungo draft` sends an agent to the original sources (the route of `copy.researcher`, with network access, started without permission prompts). For each gap it hands in the passages that explain it, each with the exact words, the address of the source, where in the source they are (for a recording, the time) and the day it was fetched, next to a saved copy of the source. A gap it cannot fill comes back as `unfilled` with a reason: `not_found`, `no_access`, `no_transcript`, `editorial` or `other`.
+- **A fetched passage is looked up, not believed.** bungo looks every quote up in the saved copy of its source and keeps the saved copy's own characters. A quote that is not there is rejected and shown as rejected, and a gap left with no passage stays a gap. bungo does not open the sources itself and says so wherever a fetched passage is shown.
+- **Fetched material, with provenance.** What held is written into one file, `fetched-r<round>.md`, and attached to the story as material of the kind `fetched`, with the round, the fill run, the gaps it fills and every source's address, day and saved-copy digest. A person's file cannot be given that kind.
+- **The re-check.** The gaps that got passages are checked again by the reviewer's role, in a run of its own: explained, with the file and the words, or still a gap. bungo looks that quote up as it does for a brief. The writer and the reviewer get the check as it stands after the fetch.
+- **Caps for the fill step, set by the project.** `"fill": {"max_attempts": n, "max_gaps": n}` in a rules layer: how many times one round may send an agent to fetch, and how many gaps one fetch is given. bungo has no number of its own; with the module on and no caps, no round is written (`no_fill_cap`). An attempt the host rejects is followed by another, which is told what was rejected; past the cap the round goes on with the gaps as gaps. Neither step is a gate.
+- **Relayed words.** `bungo goal`, `bungo feel` and `bungo accept` take the person's words passed on by the agent they talk to: `--relayed-from "<where>"` with `--verbatim "<their exact words>"` or `--verbatim-file <path>`; for a goal, `--audience`, `--desired-action` and `--takeaway`. The record carries the source kind `relayed`, the stated place and the digest of the words, and counts the same as typed input: the loop moves on, the voice log has it, it counts towards a principles update.
+- **Entries, read back and relayed.** After relayed words, the extractor's entries are printed with numbers. What the person decides is relayed with `--keep <numbers|all>`, `--edit "<n>=<their words>"`, `--add "<field>=<their words>"` or `--no-entries`, with the words in which they said so. An entry that is not named is dropped.
+- **A replay can be confirmed without a terminal**: `--replayed-words mine` or `not-mine`, with the person's answer relayed.
+- **`bungo --skill [NAME] [--ref NAME|PATH]`.** The guidance for agents, bundled in the executable: the main `SKILL.md`, a procedure for each part of the work (`setup`, `material`, `draft`, `feel`, `accept`) and references (`settings`, `json`, `worker`). `--skills` is read as `--skill`. The main skill is written for a channel agent that is itself the main agent: it talks to its own person and runs `draft`, `feel` and `accept` itself.
+- **`bungo <command> --help`** gives the exact arguments of one command.
+- **`bungo round --story <id>`** prints the latest round again from the record; `--json` carries the same keys as `draft`.
+- `draft --dry-run` lists the fill and re-check steps and prints how the fill agent would be started. `draft --json` carries `fill`, and `assembly.fill` the caps. The `draft` record on the ledger holds `fill`.
+
+### Changed
+
+- **A person's words no longer need a terminal.** This reverses a rule that stood from the first owner decision on (D-1). What is kept: the words and where they were said are both required, a shell that belongs to a run cannot relay, the variant a person accepts is named and not read out of their words, and nothing an agent proposes is kept by default. What is given up: at a terminal the TTY showed that a person typed; a relayed quote cannot be told from a paraphrase. `DESIGN.md` D-10 says so in full.
+- **`bungo --help` is a command map for agents**: "Start here", the groups of the work with one line per command, options, examples, exit codes, and a closing "For coding agents" block. The tutorial prose is gone; what it said about routes, modules and caps is in `bungo --skill --ref settings`.
+- **`bungo --skill` prints the bundled `SKILL.md`**, where it printed a flat operating manual.
+- **A gap can be filled, by the fill step and only from its source.** In 0.5.0 a gap was listed and never filled. With the module off that is still so, and the gap list says how to switch it on.
+- `feel --replay` is unchanged and is now the legacy path, for words the running agent did not hear from the person itself.
+- Messages about a replay no longer say that only a terminal can confirm one. What agents are told about a person's words no longer says "typed at a terminal".
+- A cited passage that is not found is reported with the material's own file name, also when the brief named it with its `material/` prefix.
+- **`AGENTS.md`**: rule 4 is rewritten (a person's words are typed or relayed word for word); rule 18 says who may fill a gap and from what; rule 20 is new (the CLI's guidance is for agents and is held to the code); rules 3, 10, 13, 15 and 16 follow.
+- **`README.md`**: fill is the fourth optional module; goals, reactions and acceptances are typed or relayed; a pointer for agents to `bungo --help` and `bungo --skill`.
+
+### Upgrading from 0.5.0
+
+- A 0.5.0 project runs unchanged. The fill module is off until a layer switches it on.
+- To switch it on: `"modules": {"fill": true}` and `"fill": {"max_attempts": <n>, "max_gaps": <n>}` in a rules layer, and a route for `copy.researcher` (or `researcher`). Switch it off for a genre that has no sources: `"genres": {"<id>": {"modules": {"fill": false}}}`.
+- The agent the fill step starts needs to reach the web. For codex that is `--dangerously-bypass-approvals-and-sandbox --search`, for claude `--dangerously-skip-permissions`: the flags bungo already passes.
+- Scripts that read the old `--help` text or the manual printed by `--skill` need to change: read `bungo <command> --help` and `bungo --skill <name>`.
+- Records written before 0.6.0 are read as they are. A reaction typed at a terminal and a relayed one are both the person's.
+
 ## 0.5.0 (2026-12-01)
 
 The second real round was read. Every rhetorical line in it traced to the material, and it still told its reader nothing: the material only named the stances it relayed, the writer strung the names together, and the review checked sources without asking what a reader gains. The owner's question about one of its lines was "what does that even mean?". This version puts a brief in front of every round, gives the writer a rule to explain a thing or leave it out, and has the review say what each paragraph gives the reader. `DESIGN.md` has the decision (D-8). None of it has run with real agents yet: it is tested with a fake hc and a fake agent.
