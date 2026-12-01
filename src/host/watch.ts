@@ -24,6 +24,8 @@ export const WATCH_DEFAULTS = { startTimeoutMs: 180_000, waitTimeoutMs: 1_800_00
 
 /** How often the host answers the same folder-trust dialog before it gives up. */
 const MAX_TRUST_CONFIRMS = 3;
+/** How long an agent that says it stopped is given to write its result before the run is given up on. */
+const STOPPED_GRACE_MS = 60_000;
 /** How often a long wait says that it is still waiting. */
 const HEARTBEAT_MS = 60_000;
 /** A result file that is there this long counts as final, whatever the agent still says about itself. */
@@ -145,7 +147,14 @@ export async function confirmStarted(
 }
 
 export interface WaitOutcome {
-  outcome: "collect" | "ended_without_result" | "timeout";
+  /**
+   *   collect                 the result file is there and the turn is over
+   *   ended_without_result    the program ended, or hc lost the terminal
+   *   stopped_without_result  the program is alive but says it is no longer
+   *                           working, and left no result
+   *   timeout                 still working when the time was up
+   */
+  outcome: "collect" | "ended_without_result" | "stopped_without_result" | "timeout";
   terminal: HcTerminal | null;
 }
 
@@ -168,6 +177,7 @@ export async function waitForResult(
   const began = pacing.now().getTime();
   const deadline = began + options.timeoutMs;
   let resultSince: number | null = null;
+  let stoppedSince: number | null = null;
   let told = began;
   for (;;) {
     const present = fs.existsSync(path.join(target.candidateDir, RESULT_FILE));
@@ -183,6 +193,14 @@ export async function waitForResult(
       return { outcome: "collect", terminal };
     if (verdict === "ended_without_result" || (!present && terminal === null))
       return { outcome: "ended_without_result", terminal };
+    // An agent that reports a status other than "working" has ended its turn
+    // or sits at a dialog. Given a moment to write its result, it is not
+    // waited for any longer. An agent that reports nothing is waited for.
+    const stopped =
+      !present && terminal !== null && terminal.status !== null && terminal.status !== "working";
+    stoppedSince = stopped ? (stoppedSince ?? now) : null;
+    if (stoppedSince !== null && now - stoppedSince >= STOPPED_GRACE_MS)
+      return { outcome: "stopped_without_result", terminal };
     if (now >= deadline) return { outcome: "timeout", terminal };
     if (now - told >= HEARTBEAT_MS) {
       told = now;

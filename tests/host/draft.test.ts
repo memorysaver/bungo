@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { TERMINAL_NAME } from "../../src/core/draft.ts";
 import { BungoError } from "../../src/core/errors.ts";
-import { HcTransportError } from "../../src/hc/client.ts";
+import { HcRpcError, HcTransportError } from "../../src/hc/client.ts";
 import {
   cmdAccept,
   cmdCollect,
@@ -527,7 +527,7 @@ describe("existing material is used directly and kept reproducible", () => {
     };
     expect(item).toMatchObject({ name: "script-v1.md", kind: "script", from: "script-v1.md" });
     expect(item.path).toBe(
-      `story-roadmap/stories/quick-story/material/${item.sha256.slice(0, 12)}-script-v1.md`,
+      `story-roadmap/stories/quick-story/evidence/material/${item.sha256.slice(0, 12)}-script-v1.md`,
     );
     // Recorded without any absolute path.
     expect(JSON.stringify(story)).not.toContain(path.dirname(script));
@@ -567,13 +567,33 @@ describe("existing material is used directly and kept reproducible", () => {
     ).toContain("An existing opening line.");
     // The file named by the story layer was copied into the evidence too, under its digest.
     const copies = fs.readdirSync(
-      path.join(world.root, "story-roadmap", "stories", QUICK, "material"),
+      path.join(world.root, "story-roadmap", "stories", QUICK, "evidence", "material"),
     );
     expect(copies).toHaveLength(2);
     expect(copies.some((name) => /^[0-9a-f]{12}-quick-story-notes\.md$/.test(name))).toBe(true);
     expect(promptOf(world, writer?.run_id as string)).toContain(
       "work from that instead of starting again from the topic",
     );
+  });
+
+  test("a broken copy of a layer's material is replaced: a packet never carries other bytes than its digest says", async () => {
+    const source = fs.readFileSync(path.join(world.root, "notes", "quick-story-notes.md"));
+    const dry = await draft(QUICK, true);
+    const rel = (dry.data["assembly"] as { material: { rel: string }[] }).material[0]
+      ?.rel as string;
+    const copy = path.join(world.root, ...rel.split("/"));
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    fs.writeFileSync(copy, "TRUNC");
+    draftAgent(world);
+    await draft();
+    expect(fs.readFileSync(copy)).toEqual(source);
+    const writer = runsOf()[0];
+    const input = (
+      packetOf(world, writer?.run_id as string)["inputs"] as { name: string; path: string }[]
+    ).find((i) => i.name === "material/quick-story-notes.md");
+    expect(
+      fs.readFileSync(path.join(writer?.run_dir as string, ...(input?.path ?? "").split("/"))),
+    ).toEqual(source);
   });
 
   test("a host copy that was changed is refused, and a missing file is a clear error", async () => {
@@ -1032,6 +1052,124 @@ describe("a round can be picked up again", () => {
     expect((await draft()).exit).toBe(0);
     expect(script.played).toEqual(["write", "review"]);
     expect(world.hc.terminals).toHaveLength(2);
+  });
+
+  test("a step still in flight is not picked up for other inputs: it is ended, and the round holds one draft and its own review", async () => {
+    setConfig((config) => {
+      config["hc"] = { executable: "hc", wait_timeout_seconds: 30, poll_seconds: 1 };
+    });
+    // The writer hands in; the reviewer starts and does not finish in time.
+    const script = draftAgent(world, { played: [] });
+    const play = world.hc.onRun;
+    world.hc.onRun = (params, terminal) => {
+      if (params.labels["bungo_step"] === "write") play?.(params, terminal);
+    };
+    expect(await code(() => draft())).toBe("still_working/3");
+    expect(runsOf().map((r) => `${r.step}:${r.state}`)).toEqual([
+      "write:held",
+      "review:dispatched",
+    ]);
+    // The person changes what the piece is about. Everything written so far is about something else.
+    editLayer(world, "story/quick-story.json", (layer) => {
+      layer["topic"] = "Another habit altogether";
+    });
+    world.hc.onRun = play;
+    world.progress.length = 0;
+    script.played = [];
+    const result = await draft();
+    expect(script.played).toEqual(["write", "review"]);
+    expect(shown()).toContain("was started from other inputs; ended it");
+    expect(world.hc.killed).toContain("t2");
+    const runs = runsOf();
+    expect(runs.map((r) => `${r.step}:${r.state}`)).toEqual([
+      "write:held",
+      "review:failed",
+      "write:adopted",
+      "review:adopted",
+    ]);
+    // The recorded review is of the recorded draft, not of the earlier one.
+    const record = (result.data["draft"] as { runs: { step: string; run_id: string }[] }).runs;
+    const writer = runs[2];
+    expect(record.map((r) => r.run_id)).toEqual([writer?.run_id, runs[3]?.run_id]);
+    expect(runs[3]?.review_targets[0]).toMatchObject({
+      run_id: writer?.run_id,
+      tree_sha256: writer?.tree_sha256,
+    });
+  });
+
+  test("an agent that says it stopped and left no result is ended, with its screen shown; the next run starts a new attempt", async () => {
+    setConfig((config) => {
+      config["hc"] = { executable: "hc", poll_seconds: 1 };
+    });
+    world.hc.screens = ["I am not sure what to do.\n> "];
+    const get = world.hc.get.bind(world.hc);
+    let looks = 0;
+    // At work at first; then its turn ends and nothing was written.
+    world.hc.get = async (address) => {
+      const terminal = await get(address);
+      if (++looks > 2) terminal.status = "idle";
+      return terminal;
+    };
+    let failure: BungoError | null = null;
+    try {
+      await draft();
+    } catch (error) {
+      failure = error as BungoError;
+    }
+    expect(`${failure?.code}/${failure?.exit}`).toBe("no_result/1");
+    expect(failure?.message).toContain("The write step stopped without a result");
+    expect(failure?.message).toContain("  | I am not sure what to do.");
+    expect(world.hc.killed).toEqual(["t1"]);
+    expect(runsOf().map((r) => r.state)).toEqual(["failed"]);
+    // Nothing is stuck: the next draft starts attempt 2.
+    world.hc.get = get;
+    draftAgent(world);
+    expect((await draft()).exit).toBe(0);
+    expect(runsOf().map((r) => `${r.step}:a${r.attempt}:${r.state}`)).toEqual([
+      "write:a1:failed",
+      "write:a2:adopted",
+      "review:a1:adopted",
+    ]);
+  });
+
+  test("a run given up on after its terminal started does not leave the agent behind", async () => {
+    const get = world.hc.get.bind(world.hc);
+    world.hc.get = () => Promise.reject(new HcRpcError("internal", -32603, "core error"));
+    expect(await code(() => draft())).toBe("agent_not_started/1");
+    world.hc.get = get;
+    expect(world.hc.killed).toEqual(["t1"]);
+    const run = runsOf()[0];
+    expect(run?.state).toBe("failed");
+    expect(run?.history.at(-1)?.note).toContain(
+      "after terminal t1 had started; the terminal was ended",
+    );
+    // And an hc that could not end or answer a terminal is refused before anything starts.
+    world.hc.methods = ["hello", "terminal.run", "terminal.get", "terminal.list", "terminal.read"];
+    expect(await code(() => draft())).toBe("hc_capability/3");
+    expect(world.hc.terminals).toHaveLength(1);
+  });
+
+  test("a round whose evidence was reformatted can still be read: the host's own copy of the same bytes is used", async () => {
+    draftAgent(world);
+    await draft();
+    const record = readStoryOf(world, QUICK).records[0] as { runs: { evidence: string }[] };
+    const file = path.join(
+      world.root,
+      ...(record.runs[0]?.evidence ?? "").split("/"),
+      "candidate",
+      "variants.json",
+    );
+    fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, "utf8"))));
+    world.human.answers.push("Reads fine.", "", "y");
+    expect((await cmdFeel(world.deps, world.root, QUICK)).exit).toBe(0);
+    // With no copy of those bytes left, nothing else is read in their place.
+    const writer = runsOf()[0];
+    fs.rmSync(path.join(world.root, ".bungo", "runs", writer?.run_id as string, "frozen"), {
+      recursive: true,
+    });
+    expect(await code(() => cmdAccept(world.deps, world.root, QUICK, { variant: "v1" }))).toBe(
+      "evidence_changed/4",
+    );
   });
 
   test("when what a step is given changes between runs, its held result is not reused", async () => {

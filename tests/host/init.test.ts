@@ -89,7 +89,7 @@ describe("init: a project to start from", () => {
       ".gitignore",
       "story-ledger/stories/ep-1.json",
       expect.stringMatching(
-        /^story-roadmap\/stories\/ep-1\/material\/[0-9a-f]{12}-old-script\.md$/,
+        /^story-roadmap\/stories\/ep-1\/evidence\/material\/[0-9a-f]{12}-old-script\.md$/,
       ),
     ]);
     for (const dir of [
@@ -222,6 +222,36 @@ describe("init: a project to start from", () => {
     expect(all(quiet)).toContain("Say what the piece is about, or attach what it is written from");
   });
 
+  test("what can be refused is refused before anything is written, and cancelling the goal does not undo the layout", async () => {
+    const deps = { ...world.deps, cwd: fresh };
+    expect(await code(() => cmdInit(deps, undefined, { material: ["missing.md"] }))).toBe(
+      "material_missing/2",
+    );
+    expect(await code(() => cmdInit(deps, undefined, { material: [], genreKind: "fiction" }))).toBe(
+      "genre_required/2",
+    );
+    expect(fs.readdirSync(fresh)).toEqual([]);
+    // The person starts the goal and cancels at the confirmation.
+    world.human.answers.push("y", ...SETUP_GOAL_ANSWERS.slice(0, -1), "n");
+    const result = await cmdInit(deps, undefined, { topic: "T", material: [] });
+    expect(result.exit).toBe(0);
+    expect(result.data["goal_recorded"]).toBe(false);
+    expect(world.human.said.join("\n")).toContain(
+      "No goal was recorded. You can do it later: bungo setup goal",
+    );
+    expect(all(result)).toContain("Next steps:");
+    expect(all(result)).toContain("bungo setup goal");
+    expect(fs.existsSync(path.join(fresh, "story-rules", "setup", "goal.json"))).toBe(false);
+    // Options that lay out a new project are not dropped silently on an existing one.
+    expect(
+      await code(() => cmdInit(deps, undefined, { story: "two", genre: "essay", material: [] })),
+    ).toBe("project_exists/2");
+    expect(
+      await code(() => cmdInit(deps, undefined, { story: "two", maxRounds: 3, material: [] })),
+    ).toBe("project_exists/2");
+    expect(fs.existsSync(path.join(fresh, "story-ledger", "stories", "two.json"))).toBe(false);
+  });
+
   test("it never overwrites: an existing project is left alone, and --story only adds a story", async () => {
     await cmdInit({ ...world.deps, cwd: fresh }, undefined, {
       story: "one",
@@ -337,6 +367,22 @@ describe("the new commands on the command line", () => {
       draft: { rounds: 0, next: "draft" },
     });
     expect((await cli(["story", "rename", "--story", "ep-2"])).code).toBe(2);
+    // Words a command would drop are refused instead.
+    for (const argv of [
+      ["init", "some-dir"],
+      ["story", "add", "--story", "ep-9", "a.md"],
+      ["story", "topic", "--story", "ep-2", "--topic", "One", "and", "more"],
+      ["story", "show", "--story", "ep-2", "extra"],
+      ["draft", "ep-2"],
+      ["feel", "--story", "ep-2", "it", "drags"],
+      ["accept", "--story", "ep-2", "v1"],
+    ]) {
+      const refused = await cli(argv);
+      expect(refused.code, argv.join(" ")).toBe(2);
+      expect(refused.err, argv.join(" ")).toContain("See bungo --help");
+    }
+    expect(fs.existsSync(path.join(fresh, "story-ledger", "stories", "ep-9.json"))).toBe(false);
+    expect(fs.existsSync(path.join(fresh, "some-dir"))).toBe(false);
     expect((await cli(["story", "topic", "--story", "ep-2"])).code).toBe(2);
   });
 

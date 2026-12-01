@@ -50,7 +50,9 @@ export interface HcClient {
 
 /**
  * Methods a run needs. A core that lacks one cannot be used; bungo does not
- * guess. `terminal.read` is how the host sees that an agent really started.
+ * guess. `terminal.read` is how the host sees that an agent really started,
+ * `terminal.keys` answers a folder-trust dialog, and `terminal.kill` ends an
+ * agent the host gave up on, so none is left behind.
  */
 export const REQUIRED_METHODS = [
   "hello",
@@ -58,6 +60,8 @@ export const REQUIRED_METHODS = [
   "terminal.get",
   "terminal.list",
   "terminal.read",
+  "terminal.keys",
+  "terminal.kill",
 ] as const;
 
 /** hc answered with a JSON-RPC error. `kind` is hc's stable `data.kind`. */

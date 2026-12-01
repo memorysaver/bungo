@@ -1183,7 +1183,20 @@ async function launchRun<T extends AnyRun>(
         error instanceof HcRpcError
           ? `hc refused: ${error.kind} — ${error.message}`
           : `could not reach hc: ${error instanceof Error ? error.message : String(error)}`;
-      run = saveRun(project, run, "failed", `${note}; nothing was started`, at);
+      const address = run.terminal.address;
+      if (address === undefined) {
+        run = saveRun(project, run, "failed", `${note}; nothing was started`, at);
+      } else {
+        // The terminal exists. A run that is given up on does not leave its agent behind.
+        await hc.kill(address).catch(() => undefined);
+        run = saveRun(
+          project,
+          run,
+          "failed",
+          `${note}, after terminal ${address} had started; the terminal was ended`,
+          at,
+        );
+      }
     }
   }
   return run;
@@ -3582,7 +3595,7 @@ export async function cmdSetup(
       run_id: proposal.run_id,
       review_run_id: review.run_id,
       edits: answered,
-      entries_seen: setup.voiceLog.length,
+      entries: proposal.context.entries ?? [],
       source: HUMAN_SOURCE,
       recorded_at: at,
     };
@@ -3891,9 +3904,13 @@ function resolveMaterial(
     const name = safeFileName(ref.path);
     const rel = `${materialRel(story.id)}/${source.sha256.slice(0, 12)}-${name}`;
     const copy = path.join(project.root, ...rel.split("/"));
-    if (write && !exists(copy)) {
+    // A copy that is there but is not these bytes (a broken earlier copy, an
+    // edit) is replaced; the packet's digest is always the digest of what it carries.
+    if (write && (!exists(copy) || hashFile(copy) !== source.sha256)) {
       ensureDir(path.dirname(copy));
       fs.copyFileSync(source.abs, copy);
+      if (hashFile(copy) !== source.sha256)
+        throw conflict("material_changed", `Material "${ref.path}" changed while it was copied.`);
     }
     out.push({
       name: uniqueName(name, taken),
@@ -4145,8 +4162,18 @@ export async function cmdInit(
     throw configError("invalid_max_rounds", "--max-rounds takes a whole number of at least 1.");
   if (options.genre !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(options.genre))
     throw configError("invalid_genre", 'A genre id uses lowercase letters, digits and "-".');
+  // Everything that can be refused is checked before anything is written.
+  for (const given of options.material) readMaterial(path.resolve(deps.cwd, given), given);
+  if (options.genreKind !== undefined && options.genre === undefined)
+    throw configError("genre_required", "--genre-kind describes a genre; give --genre <id> too.");
   const created: string[] = [];
   const fresh = !exists(path.join(root, RULES_DIR));
+  if (!fresh && (options.genre !== undefined || options.maxRounds !== undefined)) {
+    throw configError(
+      "project_exists",
+      `--genre and --max-rounds lay out a new project. This one exists already: set "genres", "genre" and "review_loop" in ${RULES_DIR}/layers/ yourself. Nothing was changed.`,
+    );
+  }
   if (fresh && path.dirname(root) !== root) {
     let outer: Project | null = null;
     try {
@@ -4247,8 +4274,17 @@ export async function cmdInit(
     heading(deps.human, "bungo init", [
       "The project is laid out. One thing only you can give: who this project writes for.",
     ]);
-    if (await yesNo(deps.human, "Record the project's default goal now? It is five short answers."))
-      goalRecorded = (await recordSetupGoal(deps, project, loadSetup(project))) !== null;
+    if (
+      await yesNo(deps.human, "Record the project's default goal now? It is five short answers.")
+    ) {
+      // Cancelling the goal does not undo the layout; it is asked for again by `bungo setup goal`.
+      try {
+        goalRecorded = (await recordSetupGoal(deps, project, loadSetup(project))) !== null;
+      } catch (error) {
+        if (!(error instanceof BungoError)) throw error;
+        deps.human.say("No goal was recorded. You can do it later: bungo setup goal");
+      }
+    }
   }
 
   const steps: string[] = [];
@@ -4843,6 +4879,22 @@ async function runStep(
       run = null;
     }
   }
+  if (run && run.inputs_sha256 !== plan.sha256) {
+    // What this step is given changed since that run was started (a new
+    // reaction, another topic, a rewritten draft). Its result would be about
+    // something else, so it is ended and the step starts again.
+    if (run.terminal.address !== undefined)
+      await hc.kill(run.terminal.address).catch(() => undefined);
+    saveRun(
+      project,
+      run,
+      "failed",
+      "what the step is given changed since this run was started; its terminal was ended",
+      deps.now().toISOString(),
+    );
+    say(deps, `${name}: run ${run.run_id} was started from other inputs; ended it`);
+    run = null;
+  }
   if (run) {
     say(deps, `${name}: picking up run ${run.run_id} (terminal ${run.terminal.address})`);
   } else {
@@ -4953,8 +5005,37 @@ async function runStep(
   if (waited.outcome === "timeout") {
     throw notReady(
       "still_working",
-      `The ${name} step is still working after ${Math.round(watch.waitTimeoutMs / 60000)} minutes (run ${run.run_id}, terminal ${address}). It was left running. Run \`bungo draft --story ${asm.story.id}\` again to keep waiting for it.`,
+      `The ${name} step is still working after ${Math.round(watch.waitTimeoutMs / 60000)} minutes (run ${run.run_id}, terminal ${address}). It was left running. Run \`bungo draft --story ${asm.story.id}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run draft again: a new attempt is started.`,
       { run_id: run.run_id },
+    );
+  }
+  if (waited.outcome === "stopped_without_result") {
+    // The agent says it is no longer working and left no result: it will not
+    // write one on its own. End it, so the next run can start a new attempt.
+    const screen = screenTail(
+      await hc.read(address, 0).then(
+        (r) => r.text,
+        () => "",
+      ),
+    );
+    await hc.kill(address).catch(() => undefined);
+    run = saveRun(
+      project,
+      { ...run, start_screen: screen },
+      "failed",
+      `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; its terminal ${address} was ended`,
+      deps.now().toISOString(),
+    );
+    throw stepFailed(
+      "no_result",
+      [
+        `The ${name} step stopped without a result (run ${run.run_id}); its terminal was ended.`,
+        ...(screen.length > 0
+          ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
+          : []),
+        `Run \`bungo draft --story ${asm.story.id}\` again for another attempt; steps that are already done are kept.`,
+      ],
+      { run_id: run.run_id, screen },
     );
   }
   if (waited.outcome === "ended_without_result") {
@@ -4998,11 +5079,16 @@ function readRound(project: Project, record: DraftRecord): RoundContent {
   const read = (step: DraftStepId): unknown => {
     const ref = record.runs.find((r) => r.step === step);
     if (!ref) return null;
-    const dir = path.join(project.root, ...ref.evidence.split("/"), "candidate");
-    if (candidateDigest(scanDir(dir)) !== ref.tree_sha256) {
+    // The evidence in the project, or the host's own frozen copy of the same
+    // bytes when the evidence was changed (reformatted, say). Never other bytes.
+    const dir = [
+      path.join(project.root, ...ref.evidence.split("/"), "candidate"),
+      frozenDir(project, ref.run_id),
+    ].find((candidate) => candidateDigest(scanDir(candidate)) === ref.tree_sha256);
+    if (dir === undefined) {
       throw conflict(
         "evidence_changed",
-        `The evidence of the ${step} step of round ${record.round} (${ref.evidence}) no longer matches its recorded digest. It will not be used.`,
+        `The evidence of the ${step} step of round ${record.round} (${ref.evidence}) no longer matches its recorded digest, and the host has no other copy of those bytes. It will not be used.`,
       );
     }
     return readCandidateJson(dir, draftStep(step).required[0] ?? "");
@@ -5216,6 +5302,17 @@ export async function cmdDraft(
       "story_moved",
       `Story "${storyId}" changed while the round was being written. Nothing was recorded; the collected steps are kept. Run \`bungo draft --story ${storyId}\` again.`,
     );
+  }
+  const writerRun = (held.get("write") as HeldStep).run;
+  for (const done of held.values()) {
+    for (const target of done.run.review_targets) {
+      if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) {
+        throw conflict(
+          "review_of_other_bytes",
+          `The ${done.run.step} step read another draft than the one this round holds. Nothing was recorded. Run \`bungo draft --story ${storyId}\` again.`,
+        );
+      }
+    }
   }
   const at = deps.now().toISOString();
   const runs: DraftRunRef[] = asm.steps.map((step) => {
@@ -5478,7 +5575,6 @@ export async function cmdAccept(
   );
   const at = deps.now().toISOString();
   const output = `${ROADMAP_DIR}/stories/${storyId}/accepted/copy.md`;
-  writeFileAtomic(path.join(project.root, ...output.split("/")), `${variant.text.trimEnd()}\n`);
   const record: AcceptanceRecord = {
     type: "acceptance",
     id: `acceptance-r${latest.round}-${deps.randomHex(8)}`,
@@ -5492,7 +5588,9 @@ export async function cmdAccept(
     source: HUMAN_SOURCE,
     recorded_at: at,
   };
+  // The ledger first: the file only ever holds a variant the ledger records as accepted.
   const next = appendRecords(project, storyId, story.revision, [record]);
+  writeFileAtomic(path.join(project.root, ...output.split("/")), `${variant.text.trimEnd()}\n`);
   return {
     exit: 0,
     data: { story: storyId, acceptance: record, revision: next.revision, output },

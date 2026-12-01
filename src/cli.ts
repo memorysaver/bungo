@@ -45,11 +45,15 @@ Start
                                  lay out a project and a first story. Routes
                                  are written as placeholders for you to fill
                                  in: bungo names no model
+      [--kind <word>]            what the material is: script, outline, notes
       [--genre <id>] [--genre-kind <word>]
                                  declare the genre the project writes in
       [--max-rounds <n>]         the project's round cap, if you know it
   story add --story <id> [--topic <text>] [--material <path>]...
                                  a new story in this project
+      [--kind <word>] [--brand <id>] [--series <id>]
+                                 what the material is; the brand and series
+                                 layers the story is composed with
   story add-material --story <id> <path>... [--kind <word>]
                                  attach what the piece is written from (an
                                  existing script, an outline, notes); bungo
@@ -115,7 +119,8 @@ Project setup (you lead; an agent assists)
                                  (you) "this sentence stays", for a voice
                                  sentence the lint flagged as rule-like
   setup choose                   (you) pick from sample lines that passed review
-  setup log                      (you) confirm voice-log entries an agent proposed
+  setup log                      (you) confirm voice-log entries an agent
+                                 proposed
   setup decide --flag <id prefix>
                                  (you) decide a contradiction between the voice
                                  and a principles or route skill
@@ -293,6 +298,16 @@ function need(parsed: Parsed, name: string): string {
   return value;
 }
 
+/** Refuse words a command would otherwise drop without saying so. */
+function noExtraWords(parsed: Parsed, allowed: number, hint: string): void {
+  const extra = parsed.positional.slice(allowed);
+  if (extra.length > 0)
+    throw configError(
+      "extra_arguments",
+      `Unexpected argument${extra.length > 1 ? "s" : ""} "${extra.join(" ")}": ${hint}. See bungo --help.`,
+    );
+}
+
 export function realDeps(): Deps {
   return {
     cwd: process.cwd(),
@@ -339,6 +354,7 @@ export async function main(
     let result: CommandResult;
     switch (command) {
       case "init": {
+        noExtraWords(parsed, 1, "init takes options only; use --project <dir> for another folder");
         const story = one(parsed, "story");
         const topic = one(parsed, "topic");
         const kind = one(parsed, "kind");
@@ -364,7 +380,17 @@ export async function main(
         const kind = one(parsed, "kind");
         const brand = one(parsed, "brand");
         const series = one(parsed, "series");
-        const topic = one(parsed, "topic") ?? (action === "topic" ? rest.join(" ") : undefined);
+        const flagTopic = one(parsed, "topic");
+        // Bare words are the topic of `story topic` and the files of
+        // `story add-material`. Anywhere else they would be dropped, so they are refused.
+        if (action === "topic" && flagTopic !== undefined && rest.length > 0)
+          throw configError(
+            "extra_arguments",
+            "Give the topic once: as --topic <text>, or as the words after the command. See bungo --help.",
+          );
+        if (action !== "topic" && action !== "add-material")
+          noExtraWords(parsed, 2, `story ${action} takes files as --material <path>`);
+        const topic = flagTopic ?? (action === "topic" ? rest.join(" ") : undefined);
         result = cmdStory(deps, project, action, {
           story: need(parsed, "story"),
           ...(topic !== undefined ? { topic } : {}),
@@ -379,14 +405,21 @@ export async function main(
         break;
       }
       case "draft":
+        noExtraWords(parsed, 1, "draft takes --story <id>");
         result = await cmdDraft(deps, project, need(parsed, "story"), {
           dryRun: parsed.flags.has("dry-run"),
         });
         break;
       case "feel":
+        noExtraWords(
+          parsed,
+          1,
+          "feel takes --story <id>; your words are asked for at the terminal",
+        );
         result = await cmdFeel(deps, project, need(parsed, "story"));
         break;
       case "accept": {
+        noExtraWords(parsed, 1, "accept takes --story <id> and --variant <id>");
         const variant = one(parsed, "variant");
         result = await cmdAccept(
           deps,
@@ -498,19 +531,22 @@ export async function main(
 
 /**
  * A reader that stops early (`bungo ... | head`) closes the pipe while bungo
- * is still printing. That is not an error: stop quietly.
+ * is still printing. That is not an error. When the result on stdout has no
+ * reader any more, there is nothing left to do: stop quietly. When only the
+ * progress on stderr lost its reader, the work goes on without it, so a round
+ * that is being written is never cut short by a pager.
  */
-function quietOnClosedPipe(stream: NodeJS.WriteStream): void {
+function quietOnClosedPipe(stream: NodeJS.WriteStream, whenClosed: () => void): void {
   stream.on("error", (error: NodeJS.ErrnoException) => {
-    if (error.code === "EPIPE") process.exit(0);
-    throw error;
+    if (error.code !== "EPIPE") throw error;
+    whenClosed();
   });
 }
 
 const entry = process.argv[1] ?? "";
 if (/(?:^|[\\/])(?:cli\.(?:mjs|js|ts)|bungo)$/.test(entry)) {
-  quietOnClosedPipe(process.stdout);
-  quietOnClosedPipe(process.stderr);
+  quietOnClosedPipe(process.stdout, () => process.exit(0));
+  quietOnClosedPipe(process.stderr, () => undefined);
   main(
     process.argv.slice(2),
     realDeps(),

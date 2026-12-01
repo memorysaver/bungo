@@ -188,9 +188,9 @@ export function appendRecords(
   }));
 }
 
-/** Where the host keeps its copies of a story's material, relative to the project root. */
+/** Where the host keeps its copies of a story's material: in the story's evidence, relative to the project root. */
 export function materialRel(story: string): string {
-  return `${ROADMAP_DIR}/stories/${story}/material`;
+  return `${ROADMAP_DIR}/stories/${story}/evidence/material`;
 }
 
 function loadLayer(file: string, expected: LayerRules["layer"], label: string): LayerRules {

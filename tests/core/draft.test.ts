@@ -715,7 +715,7 @@ describe("compounding: reactions add up to a principles update", () => {
       run_id: "r",
       review_run_id: "v",
       edits: [],
-      entries_seen: 2,
+      entries: ["a", "b"],
       source: HUMAN,
       recorded_at: "2026-01-02T12:00:00Z",
     };

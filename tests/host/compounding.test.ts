@@ -438,9 +438,29 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     ]);
     // The count starts over, and the changed skill has to be locked again before the next round.
     expect(await status()).toMatchObject({ reactions: 0, due: false });
+    expect(updates.updates[0]).toMatchObject({ entries: run.context.entries });
     expect(await code(draft)).toBe("lock_drift/4");
     cmdLock(world.deps, world.root, { check: false });
     expect((await cmdDraft(world.deps, world.root, QUICK, { dryRun: true })).exit).toBe(0);
+  });
+
+  test("a reaction typed while a proposal is under way was not part of it, and counts towards the next update", async () => {
+    await twoReactions();
+    await proposePrinciples();
+    // Round three is written and reacted to before the person confirms the edits.
+    await draft();
+    await feel("Now it is too dry.");
+    expect(await status()).toMatchObject({ reactions: 3 });
+    await assistAndCollect(world, "principles-review", "review.json", (r) => reviewOf(r, "pass"));
+    world.human.answers.push("n", "n", "y");
+    await cmdSetup(world.deps, world.root, "principles", {});
+    expect(await status()).toMatchObject({ reactions: 1, due: false });
+    // The next proposal is made from exactly that one.
+    const next = await proposePrinciples();
+    const handed = JSON.parse(packetFile(setupRun(next.runId), "inputs/voice-log.json")) as {
+      entries: { words: string }[];
+    };
+    expect(handed.entries.map((e) => e.words)).toEqual(["Now it is too dry."]);
   });
 
   test("edits that failed review are never shown, and the next proposal is given the findings", async () => {

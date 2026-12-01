@@ -1015,8 +1015,12 @@ export interface PrinciplesUpdate {
     /** The file the host changed, relative to the project root. */
     file?: string;
   })[];
-  /** Voice-log entries on record when the update was confirmed. Later reactions count towards the next one. */
-  entries_seen: number;
+  /**
+   * The voice-log entries the proposal was made from. They are answered by
+   * this update. A reaction recorded after the proposal was started was not
+   * part of it and counts towards the next one.
+   */
+  entries: string[];
   source: HumanSource;
   recorded_at: string;
 }
@@ -1026,16 +1030,13 @@ export interface PrinciplesUpdateFile {
   updates: PrinciplesUpdate[];
 }
 
-/** Reactions in the voice log since the last confirmed principles update. */
+/** Reactions in the voice log that no confirmed principles update was made from yet. */
 export function reactionsSinceUpdate(
   entries: readonly VoiceLogEntry[],
   updates: readonly PrinciplesUpdate[],
 ): VoiceLogEntry[] {
-  const last = updates[updates.length - 1];
+  const answered = new Set(updates.flatMap((update) => update.entries ?? []));
   return entries.filter(
-    (e) =>
-      e.kind === "reaction" &&
-      e.source?.kind === "human" &&
-      (last === undefined || e.recorded_at > last.recorded_at),
+    (e) => e.kind === "reaction" && e.source?.kind === "human" && !answered.has(e.id),
   );
 }
