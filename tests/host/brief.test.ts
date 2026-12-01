@@ -452,7 +452,14 @@ describe("the brief can be picked up again, and follows what the person says", (
     expect(prompt).toContain(
       "Where they say something was not explained, that is a claim to check again.",
     );
+    // A part the person took out of the piece is not checked for gaps, and the writer leaves it out.
+    expect(prompt).toContain(
+      "do not list the claims only that part would lean on: what nobody will write is not a gap",
+    );
     expect(prompt).not.toContain("Write this round from those words");
+    expect(promptOf(world, runOf("write", 2)?.run_id as string)).toContain(
+      "what their words take out of the piece stays out, also when the material still holds it",
+    );
     // The writer of round 2 works from this round's brief, not from the last one's.
     const writer = packetOf(world, runOf("write", 2)?.run_id as string) as {
       inputs: { name: string }[];

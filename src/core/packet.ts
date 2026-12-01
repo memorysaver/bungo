@@ -960,6 +960,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
         `These are the person's own words (input \`${reaction.input}\`). The variants they read are among your inputs under \`${reaction.previous}/\`${reaction.brief !== undefined ? `, and the reader card and material check of that round are the input \`${reaction.brief}\`` : ""}.`,
         "Where their words say who the reader is, what the reader already knows or what the piece should give them, change the card to match and say so in `basis`. Where they say nothing about it, keep the card as it was.",
         "Where they say something was not explained, that is a claim to check again. Check the material as it is now: it may have been added to since.",
+        "Where their words take a part out of the piece, or say what the piece is no longer about, do not list the claims only that part would lean on: what nobody will write is not a gap, also when the material still holds it.",
         "",
       );
     else
@@ -970,7 +971,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
         `These are the person's own words (input \`${reaction.input}\`). The previous round's variants and the reviewer's notes on them are among your inputs under \`${reaction.previous}/\`.`,
         packet.review_targets.length > 0
           ? "This round was written in answer to those words. Say in your notes whether it answers them."
-          : "Write this round from those words: keep what they liked and change what they did not. Their words outrank the reviewer's notes.",
+          : "Write this round from those words: keep what they liked and change what they did not. Their words outrank the reviewer's notes, and the material too: what their words take out of the piece stays out, also when the material still holds it.",
         "",
       );
   }

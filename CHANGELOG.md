@@ -25,6 +25,7 @@ The third real round had a reader card and a list of six gaps, and then the work
 - **`bungo --help` is a command map for agents**: "Start here", the groups of the work with one line per command, options, examples, exit codes, and a closing "For coding agents" block. The tutorial prose is gone; what it said about routes, modules and caps is in `bungo --skill --ref settings`.
 - **`bungo --skill` prints the bundled `SKILL.md`**, where it printed a flat operating manual.
 - **A gap can be filled, by the fill step and only from its source.** In 0.5.0 a gap was listed and never filled. With the module off that is still so, and the gap list says how to switch it on.
+- **What the person takes out of the piece stays out.** From the second round on, the brief does not list claims that only a part the person dropped would lean on, and the writer is told their words outrank the material as well as the reviewer's notes.
 - `feel --replay` is unchanged and is now the legacy path, for words the running agent did not hear from the person itself.
 - Messages about a replay no longer say that only a terminal can confirm one. What agents are told about a person's words no longer says "typed at a terminal".
 - A cited passage that is not found is reported with the material's own file name, also when the brief named it with its `material/` prefix.
