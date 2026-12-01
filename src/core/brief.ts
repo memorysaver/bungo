@@ -293,10 +293,12 @@ export function checkBrief(
     const file = materialNamed(materials, claim.material ?? "");
     if (!file)
       return { ...base, ...cited, status: "gap" as const, why: "unknown_material" as const };
+    // The file is known from here on, so it is named as the host names it.
+    const inFile = { ...base, ...cited, material: file.name, status: "gap" as const };
     if (quoteLength(claim.quote ?? "") < MIN_SOURCE_QUOTE)
-      return { ...base, ...cited, status: "gap" as const, why: "quote_too_short" as const };
+      return { ...inFile, why: "quote_too_short" as const };
     if (!quotedInMaterial(file.text, claim.quote ?? ""))
-      return { ...base, ...cited, status: "gap" as const, why: "quote_not_found" as const };
+      return { ...inFile, why: "quote_not_found" as const };
     return {
       ...base,
       ...cited,

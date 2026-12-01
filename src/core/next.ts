@@ -129,6 +129,32 @@ export interface StoryMaterial {
   /** The path it was given as, for the person's reference only. */
   from: string;
   added_at: string;
+  /**
+   * Set on material the host attached itself, from what the fill step of a
+   * draft round fetched: where it comes from. Material a person attached
+   * never has it.
+   */
+  fetched?: FetchedProvenance;
+}
+
+/** Where a fetched material file comes from: the run that fetched it, and every source a passage in it is from. */
+export interface FetchedProvenance {
+  /** The draft round whose brief found the gaps. */
+  round: number;
+  /** The fill run whose verified candidate the passages were taken from. */
+  run_id: string;
+  attempt_id: string;
+  tree_sha256: string;
+  /** Ids of the brief's gaps that got at least one passage. */
+  gaps: string[];
+  sources: {
+    url: string;
+    title: string;
+    /** The day the agent says it fetched the source. */
+    retrieved_at: string;
+    /** Digest of the copy of the source the agent saved, in which the host found the passages. */
+    snapshot_sha256: string;
+  }[];
 }
 
 export interface Story {

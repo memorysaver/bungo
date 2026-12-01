@@ -3,9 +3,11 @@
  * review pass gives short notes, and the person answers with how it reads.
  *
  *   draft   a brief is made first (who reads the piece, and what the material
- *           explains or only names); a writer writes two or three variants in
- *           one packet; a reviewer, in its own run, reads them and returns
- *           notes and a few directions
+ *           explains or only names); with the `fill` module on, an agent
+ *           fetches the original sources for what is only named and the
+ *           material check is made again; a writer writes two or three
+ *           variants in one packet; a reviewer, in its own run, reads them
+ *           and returns notes and a few directions
  *   feel    the person says how it reads, in their own words, and may pick a
  *           direction; the next round is written from that
  *   accept  the person accepts a variant; nothing is final before that
@@ -27,6 +29,14 @@ import {
   validateReaderValue,
 } from "./brief.ts";
 import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
+import {
+  FILL_FILE,
+  FILL_SHAPE,
+  RECHECK_FILE,
+  RECHECK_SHAPE,
+  type RoundFill,
+  snapshotNames,
+} from "./fill.ts";
 import { sha256 } from "./digest.ts";
 import {
   type AnchorLine,
@@ -44,6 +54,8 @@ import type { HumanSource, Story, WordsSource } from "./next.ts";
 
 export const DRAFT_STEP_IDS = [
   "brief",
+  "fill",
+  "recheck",
   "research",
   "outline",
   "write",
@@ -125,12 +137,53 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
       "(2) A material check: every stance, claim or term a piece on this topic is likely to lean on, and whose it is. " +
       "For each, find the passage of the material that says concretely how it works or gives an example, and quote it exactly; " +
       "when the material only names it, mark it a gap, say what is missing and what someone would have to go and get. " +
-      "Do not fill a gap yourself and do not look anything up: a gap is shown to the person as a gap. " +
+      "Do not fill a gap yourself and do not look anything up: a gap is shown to the person as a gap, and fetching a source is another step's work. " +
       "Apply the principle skills below for what a reader card holds and for when something counts as explained. " +
       "Keep it short: the person reads it before the drafts.",
     required: [BRIEF_FILE],
     optional: ["notes.md"],
     shape: BRIEF_SHAPE,
+    network: false,
+  },
+  {
+    // Only with the `fill` module on, and only when the brief found a gap.
+    // The one step of a round that goes out to the sources. It writes no
+    // copy, and what it hands in is checked passage by passage by the host.
+    id: "fill",
+    module: "fill",
+    stage: "copy",
+    role: "researcher",
+    kind: "content",
+    task:
+      "The brief of this round found things the material names and does not explain. Go to the original sources and fetch what explains them. Write no copy. " +
+      "For each gap below: find the original source (the page, the thread, the talk, the episode itself, not a summary of it), " +
+      "save the text of the source as you retrieved it, and record the passages that say concretely how the thing works or give the example: " +
+      "the exact words, the address of the source, where in the source they are, and the day you fetched it. " +
+      "Never invent, complete, translate or tidy a passage, and take nothing from memory: a quote is what the source says, in the source's language. " +
+      "A gap you cannot fill comes back as unfilled with the reason. That is a result, not a failure: an honest unfilled is worth more than a passage nobody can find.",
+    required: [FILL_FILE],
+    optional: ["notes.md", ...snapshotNames()],
+    shape: FILL_SHAPE,
+    network: true,
+  },
+  {
+    // The gaps that got passages are checked again by the brief's role, in a
+    // run of its own: whoever fetched a passage does not get to say that it
+    // explains the claim.
+    id: "recheck",
+    module: "fill",
+    stage: "copy",
+    role: "reviewer",
+    kind: "review",
+    task:
+      "An agent fetched passages from the original sources for gaps the brief of this round found. You did not fetch them. Write no copy. " +
+      "For each gap below, read what was fetched for it and say whether the material now explains it: " +
+      "when a passage says concretely how the thing works or gives the example, mark it explained and quote those words exactly, with the material input they are in; " +
+      "when the passages still only name it, it is still a gap: say what is still missing. " +
+      "Look nothing up yourself. Apply the principle skills below for when something counts as explained.",
+    required: [RECHECK_FILE],
+    optional: ["notes.md"],
+    shape: RECHECK_SHAPE,
     network: false,
   },
   {
@@ -238,6 +291,21 @@ export function draftPlanProblems(plan: readonly DraftStepDef[]): string[] {
     problems.push("the brief is made by the writer's role");
   if (brief && write && plan.indexOf(brief) > plan.indexOf(write))
     problems.push("the brief comes after the draft");
+  const fill = plan.find((s) => s.id === "fill");
+  const recheck = plan.find((s) => s.id === "recheck");
+  if (fill && !recheck)
+    problems.push("what the fill step fetched is not checked again before the draft");
+  if (recheck && !fill) problems.push("a re-check without a fill step has nothing to check");
+  if (fill && recheck && fill.role === recheck.role)
+    problems.push("the re-check is made by the role that fetched the passages");
+  if (fill && write && fill.role === write.role)
+    problems.push("the passages are fetched by the writer's role");
+  if (fill && brief && plan.indexOf(fill) < plan.indexOf(brief))
+    problems.push("the fill step comes before the brief that finds the gaps");
+  if (fill && recheck && plan.indexOf(recheck) < plan.indexOf(fill))
+    problems.push("the re-check comes before the fill step");
+  if (recheck && write && plan.indexOf(recheck) > plan.indexOf(write))
+    problems.push("the re-check comes after the draft");
   if (!write) problems.push("a round has no writer");
   if (!review) problems.push("a round has no independent review");
   if (write && review && write.role === review.role)
@@ -575,6 +643,12 @@ export interface DraftRecord {
    * host looked every cited passage up in its own copy of the material.
    */
   material_check?: CheckedClaim[];
+  /**
+   * What the fill step came to, when the `fill` module was on and the brief
+   * found a gap: every gap with the passages fetched for it or the reason
+   * nothing was. `material_check` above is the check after it.
+   */
+  fill?: RoundFill;
   recorded_at: string;
 }
 

@@ -68,12 +68,16 @@ The draft loop
                                  goal from the project's settings (shown, not
                                  asked), make a brief (who reads the piece,
                                  and what the material explains or only
-                                 names; shown, not asked), have a writer
-                                 write two or three variants, have a reviewer
-                                 who did not write them give short notes,
-                                 among them what each paragraph gives the
-                                 reader
-      [--dry-run]                show what would be assembled; start nothing
+                                 names; shown, not asked), with the fill
+                                 module on send an agent to the original
+                                 sources for what is only named and check the
+                                 material again, have a writer write two or
+                                 three variants, have a reviewer who did not
+                                 write them give short notes, among them what
+                                 each paragraph gives the reader
+      [--dry-run]                show what would be assembled, and how the
+                                 fill step's agent would be started; start
+                                 nothing
   feel --story <id>              (you, at a terminal) say how the round reads
                                  in your own words and pick a direction. Your
                                  words are kept as typed. With an extractor
@@ -104,11 +108,21 @@ See where things stand
                                  runs bungo knows about (does not contact hc)
 
 Optional modules and the staged path
-  Topic research, outline and fact check are optional modules. They are off
-  until a rules layer switches them on ("modules": {"research": true}), for
-  the project, for a genre or for one story. With a module on, draft runs its
-  step in the same round. The same switches open the stages of the staged
-  path, which is driven step by step:
+  Topic research, outline, fact check and fill are optional modules. They are
+  off until a rules layer switches them on ("modules": {"research": true}),
+  for the project, for a genre or for one story. With a module on, draft runs
+  its step in the same round.
+  fill: when the brief finds gaps, an agent (the route of "copy.researcher")
+  goes to the original sources, with network access, and hands in the
+  passages that explain them, each with its address, where in the source it
+  is and the day it was fetched, next to a saved copy of the source. bungo
+  looks every passage up in that copy, attaches what holds to the story as
+  material of the kind "fetched", and has the reviewer's role check those
+  gaps again. A gap nobody could fill stays a gap, with the reason, and the
+  writer leaves it out. It needs "fill": {"max_attempts": n, "max_gaps": n}
+  in a rules layer; bungo has no number of its own.
+  The research, outline and fact_check switches also open the stages of the
+  staged path, which is driven step by step:
   run <stage> --story <id>       build the next role's work packet, hand it to
                                  hc, and return once the agent is seen at work
       [--role <role>]            must be the role that is next
@@ -201,7 +215,8 @@ Genres: bungo knows none. A project declares its genres under "genres" in a
         principle skills and switch modules.
 Rounds: bungo has no round cap and no scoring standard of its own. A round
         is written only while fewer than "review_loop": {"max_rounds": n}
-        rounds exist; at the cap you accept or raise it. A standard is
+        rounds exist; at the cap you accept or raise it. The fill step is
+        capped the same way, by "fill" in a rules layer. A standard is
         optional for draft: without one the reviewer judges from the
         principles and the goal. A review never passes or fails a draft in
         front of you, and nothing is final until you accept it.
@@ -218,8 +233,12 @@ export const MANUAL = `bungo operating manual (for agents)
    picked up, never started twice.
    A round starts with a brief: a reader card and a list of what the material
    explains and what it only names (the gaps). Both are printed for the
-   person and nothing waits for them. Show them the gaps; do not fill one in,
-   and do not look anything up to fill one: getting more material is theirs.
+   person and nothing waits for them. With the fill module on, bungo itself
+   sends an agent to the original sources for the gaps, checks every passage
+   it hands in, attaches what holds as material and has the gaps checked
+   again, all inside the same command. Show the person what was fetched and
+   what stayed a gap. Do not fill a gap yourself and do not relay one to
+   another agent: with the module off, getting more material is the person's.
 2. When a round is printed, stop and show it to the person. Only they can run
    \`bungo feel\` (how it reads, in their words) and \`bungo accept\`. Those
    commands need a person at a terminal; nothing you write is read as their
@@ -251,7 +270,12 @@ export const MANUAL = `bungo operating manual (for agents)
    copied as written. You do not pass or fail anything. If you are the writer:
    explain a stance from what you were given or leave it out, and never make
    an explanation up. If the step is the brief: write no copy, quote the
-   material exactly, and mark what it only names as a gap. When the packet lists
+   material exactly, and mark what it only names as a gap. If the step is the
+   fill: go to the original source, save its text as you retrieved it, quote
+   it exactly with its address and where in it the words are, and mark what
+   you cannot retrieve as unfilled with the reason; never write a passage
+   from memory. If the step is the re-check: say for each gap whether what
+   was fetched explains it, and quote the words. When the packet lists
    entries of the person's feedback, say for each entry and each variant
    whether it was answered; when an entry needs source quotes, give every
    rhetorical line with the file and the exact words it rests on, or mark it

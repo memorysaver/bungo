@@ -15,6 +15,14 @@ import type { Composition, HardRule, RouteSpec } from "./compose.ts";
 import { digestJson } from "./digest.ts";
 import { DIRECTIONS, type DraftStepDef, type DraftStepId, VARIANTS } from "./draft.ts";
 import {
+  FILL_BOUNDS,
+  type FillGap,
+  snapshotNames,
+  UNFILLED_REASONS,
+  UNFILLED_TEXT,
+  type UnfilledWhy,
+} from "./fill.ts";
+import {
   anchoredEntries,
   type BriefEntry,
   FEEDBACK_FIELDS,
@@ -27,6 +35,7 @@ import {
   CORE_GATE_INDEPENDENT_REVIEW,
   FEEL_ROLE,
   FEEL_SCOPE,
+  FETCHED_KIND,
   type ModuleSwitches,
   RESULT_FILE,
   type RoleDef,
@@ -125,6 +134,44 @@ export interface PacketDraft {
   brief?: PacketBrief;
   /** How the person read the material of similar pieces, offered as a start. */
   seeds?: { input: string; from: Pick<Seed, "story" | "because">[] };
+  /** The fill step only: the gaps it is sent to the sources for. */
+  fill?: PacketFill;
+  /** The re-check step only: the gaps that got passages. */
+  recheck?: PacketRecheck;
+  /** The steps after the fill step: what was fetched in this round, and what was not. */
+  fetched?: PacketFetched;
+}
+
+/** What the fill step is sent to fetch. */
+export interface PacketFill {
+  /** Name of the packet input that holds the gaps. */
+  input: string;
+  gaps: FillGap[];
+  /** The day by the host's clock (UTC), for `retrieved_at`. */
+  today: string;
+  /** What the host rejected in earlier attempts at the same gaps. */
+  rejected_before?: string[];
+}
+
+/** What the re-check step is asked about. */
+export interface PacketRecheck {
+  /** Name of the packet input that holds the host's check of what was fetched. */
+  input: string;
+  /** The material input the fetched passages are in. */
+  material: string;
+  gaps: { id: string; claim: string; who: string | null; missing: string; passages: number }[];
+  rejected_before?: string[];
+}
+
+/** What the writer and the reviewer are told about the fill step of their round. */
+export interface PacketFetched {
+  /** Name of the packet input that holds the host's check of what was fetched. */
+  input: string;
+  /** The material input the fetched passages are in; null when no passage held. */
+  material: string | null;
+  /** Ids of the gaps that got at least one passage. */
+  filled: string[];
+  unfilled: { id: string; why: UnfilledWhy }[];
 }
 
 /** The brief of a round as a later step is given it: the host's checked copy, never the agent's own file. */
@@ -602,6 +649,11 @@ function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
       "",
     );
   if (step === "review") lines.push("Read every variant as this reader.", "");
+  if (step === "recheck")
+    lines.push(
+      "Something counts as explained when this reader could follow it. The material check below is the one made before anything was fetched.",
+      "",
+    );
   const explained = brief.claims.filter((c) => c.status === "explained");
   const gaps = brief.claims.filter((c) => c.status === "gap");
   lines.push("## What the material explains, and what it only names", "");
@@ -640,6 +692,112 @@ function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
       "The host checks that every paragraph and every term you name is in the variant as written. These are notes like your others: the person reads the drafts either way, and sees what you rejected marked as rejected.",
       "",
     );
+  return lines;
+}
+
+function rejectedBefore(problems: readonly string[] | undefined): string[] {
+  if (problems === undefined || problems.length === 0) return [];
+  return [
+    "## An earlier attempt was rejected",
+    "",
+    "The host rejected what an earlier attempt at this step handed in, for these reasons. Do not hand in the same thing again:",
+    "",
+    ...problems.map((problem) => `- ${problem}`),
+    "",
+  ];
+}
+
+/** What the fill step is sent to fetch, and how what it hands in is checked. */
+function fillSection(fill: PacketFill): string[] {
+  const names = snapshotNames();
+  const lines = [
+    "## The gaps to fetch for",
+    "",
+    `The brief of this round found that the material names these and does not explain them (input \`${fill.input}\`). Answer every one, each once, as \`filled\` or \`unfilled\`.`,
+    "",
+  ];
+  for (const gap of fill.gaps) {
+    lines.push(
+      `- \`${gap.id}\` ${gap.who !== null ? `${gap.who}: ` : ""}${gap.claim}`,
+      `  missing: ${gap.missing}`,
+    );
+    if (gap.get !== null) lines.push(`  to get: ${gap.get}`);
+  }
+  lines.push(
+    "",
+    "## How to fetch, and how it is checked",
+    "",
+    "You have network access and a shell. Search, open pages, download, and use command-line tools as you need.",
+    "",
+    "- Go to the original: the page, the comment, the talk or the episode itself. A summary, a repost or a search result's snippet is not the source.",
+    `- Save the text of every source you take a passage from, as you retrieved it, to its own file in the output dir: \`${names[0]}\`, \`${names[1]}\`, and so on. For a page that is the text a reader sees; for a recording, its captions or transcript with the times. Plain text. Not a summary, not your notes, nothing typed from memory.`,
+    "- `quote` is the exact words of the source: copy it out of the saved file, character for character, in the source's own language. The host looks every quote up in the saved file and rejects a passage it cannot find there.",
+    "- Take a passage long enough to explain the thing by itself: how it works, what was done, the example, the number with what it counts. A line that only names the thing again fills nothing.",
+    "- `where`: for a recording, the time the passage starts at, like `3:31`, and who is speaking when the source says; for a page, where on it: the heading, the comment's author and date, the paragraph.",
+    `- \`retrieved_at\` is the day you fetched the source. The host's clock says today is ${fill.today} (UTC).`,
+    `- At most ${FILL_BOUNDS.passages.max} passages for one gap, ${FILL_BOUNDS.quote.max} characters for one passage, ${FILL_BOUNDS.sources.max} sources in all.`,
+    "- Never invent, complete, translate or tidy a passage. What you could not retrieve is `unfilled`.",
+    "",
+    `Mark a gap \`unfilled\` with one of these reasons, and say in \`note\` what you tried:`,
+    "",
+    ...UNFILLED_REASONS.map((why) => `- \`${why}\`: ${UNFILLED_TEXT[why]}`),
+    "",
+    "A gap that asks what the piece or the person should decide is `editorial`: no source holds the answer, and you do not decide it.",
+    "The host attaches the passages that hold to the story as material, with their addresses. Another role then says whether they explain each gap; you do not.",
+    "",
+    ...rejectedBefore(fill.rejected_before),
+  );
+  return lines;
+}
+
+/** What the re-check step is asked: the gaps that got passages, one answer each. */
+function recheckSection(recheck: PacketRecheck): string[] {
+  const lines = [
+    "## The gaps to check again",
+    "",
+    `An agent fetched passages for these gaps. They are in the material input \`${recheck.material}\`, one section per gap, and the input \`${recheck.input}\` holds the host's check of them. Answer every one, each once, and no other claim.`,
+    "",
+  ];
+  for (const gap of recheck.gaps)
+    lines.push(
+      `- \`${gap.id}\` ${gap.who !== null ? `${gap.who}: ` : ""}${gap.claim}`,
+      `  was missing: ${gap.missing}`,
+      `  fetched: ${gap.passages} passage(s)`,
+    );
+  lines.push(
+    "",
+    "## How the re-check is checked",
+    "",
+    "The host looks every `quote` up in its own copy of the file you name. Copy it character for character: a quote it cannot find there leaves the claim a gap.",
+    "A passage that only repeats the name of the thing does not explain it. Quote the words that say how it works, what was done or what happened.",
+    "That a passage was fetched does not make the claim explained. Where it still is not, say so: the gap is shown to the person as a gap and the writer leaves it out.",
+    "",
+    ...rejectedBefore(recheck.rejected_before),
+  );
+  return lines;
+}
+
+/** What the steps after the fill step are told about it. */
+function fetchedSection(fetched: PacketFetched, step: DraftStepId): string[] {
+  const lines = ["## Fetched in this round", ""];
+  lines.push(
+    fetched.material !== null
+      ? `An agent fetched passages from the original sources for ${fetched.filled.length} gap(s) of the brief (${fetched.filled.map((id) => `\`${id}\``).join(", ")}). They are in the material input \`${fetched.material}\`, each with its address, and the host found each one in the copy of the source the agent saved. The input \`${fetched.input}\` holds the host's check.`
+      : `An agent was sent to the original sources for the gaps of the brief and no passage it handed in held (input \`${fetched.input}\`).`,
+  );
+  if (fetched.unfilled.length > 0)
+    lines.push(
+      `Not filled, and still gaps: ${fetched.unfilled.map((gap) => `\`${gap.id}\` (${UNFILLED_TEXT[gap.why]})`).join(", ")}.`,
+    );
+  if (step === "write")
+    lines.push(
+      "The material check above is the one made after the fetch. A fetched passage is material like any other: what it says, the copy may say, and it stays the words of whoever said it. What is still a gap, leave out.",
+    );
+  else if (step === "review")
+    lines.push(
+      "The material check above is the one made after the fetch. A fetched passage counts as material: for what the copy may explain, and for a source quote.",
+    );
+  lines.push("");
   return lines;
 }
 
@@ -687,6 +845,16 @@ export const CONTRACT_HINTS: Record<RoleDef["contract"], string> = {
 
 function nonBlank(value: string | null | undefined): value is string {
   return typeof value === "string" && value.trim() !== "";
+}
+
+/** The optional files of a packet, with the saved copies of a fetch named as the run they are. */
+function optionalFiles(optional: readonly string[]): string {
+  const snapshots = snapshotNames();
+  const others = optional.filter((file) => !snapshots.includes(file));
+  const named = others.map((file) => `\`${file}\``);
+  if (others.length < optional.length)
+    named.push(`\`${snapshots[0]}\` to \`${snapshots[snapshots.length - 1]}\``);
+  return named.join(", ") || "none";
 }
 
 /** The bounds a draft packet carries, in one place. */
@@ -859,9 +1027,18 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       "",
       draft.step === "brief"
         ? "This is what the piece will be written from. Name a file in `material` and `looked_in` exactly as it is listed here."
-        : "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic.",
+        : draft.step === "fill"
+          ? "This is what the piece is written from so far. It names the people, the titles, the dates and often the links of its sources: start from those to find each original."
+          : draft.step === "recheck"
+            ? "This is what the piece will be written from, with what was fetched. Name a file in `material` exactly as it is listed here."
+            : "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic.",
       "",
     );
+    if (draft.material.some((item) => item.kind === FETCHED_KIND) && draft.step !== "fill")
+      lines.push(
+        `Material of the kind \`${FETCHED_KIND}\` was not attached by the person. An agent fetched its passages from the original sources for gaps a brief found, and the host found each passage in the copy of the source that agent saved. Each passage says where it is from.`,
+        "",
+      );
   } else if (draft?.step === "brief") {
     lines.push(
       "## Material",
@@ -880,6 +1057,9 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       "",
     );
   if (draft?.brief) lines.push(...briefSection(draft.brief, draft.step));
+  if (draft?.fill) lines.push(...fillSection(draft.fill));
+  if (draft?.recheck) lines.push(...recheckSection(draft.recheck));
+  if (draft?.fetched) lines.push(...fetchedSection(draft.fetched, draft.step));
   if (packet.scope) {
     lines.push("## Scope of this check", "");
     lines.push(
@@ -969,7 +1149,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     `Write only inside \`${packet.output.dir}/\`. Anything written elsewhere is ignored and may fail the run.`,
   );
   lines.push(
-    `Required: ${packet.output.required.map((f) => `\`${f}\``).join(", ")}. Optional: ${packet.output.optional.map((f) => `\`${f}\``).join(", ") || "none"}.`,
+    `Required: ${packet.output.required.map((f) => `\`${f}\``).join(", ")}. Optional: ${optionalFiles(packet.output.optional)}.`,
   );
   lines.push("No other files, no subfolders, no links.", "");
   if (draft?.step === "write")
@@ -980,6 +1160,11 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   if (draft?.step === "review")
     lines.push(
       `Offer ${draft.directions.min} to ${draft.directions.max} directions. Keep every note short: the person reads them next to the drafts.`,
+      "",
+    );
+  if (draft?.step === "fill")
+    lines.push(
+      `Besides \`${packet.output.required[0] ?? ""}\`, the only files to hand in are the saved copies of the sources, flat in the output dir, and an optional \`notes.md\`.`,
       "",
     );
   if (draft?.step === "brief")

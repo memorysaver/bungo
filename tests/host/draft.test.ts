@@ -218,7 +218,7 @@ describe("draft: one command writes a round, end to end", () => {
       round: 1,
       goal: { id: "setup-default-goal", from: "project-default" },
       genre: "explainer",
-      modules: { research: false, outline: false, fact_check: false },
+      modules: { research: false, outline: false, fact_check: false, fill: false },
       variants: ["v1", "v2"],
     });
     expect(record.runs.map((r) => `${r.step}:${r.role}`)).toEqual([
@@ -413,7 +413,12 @@ describe("optional modules are off by default and switched by the project's laye
     expect(await steps(STORY)).toEqual(["brief", "write", "review"]);
     const next = cmdNext(world.deps, world.root, STORY);
     expect(next.data["stage"]).toBe("copy");
-    expect(next.data["modules"]).toEqual({ research: false, outline: false, fact_check: false });
+    expect(next.data["modules"]).toEqual({
+      research: false,
+      outline: false,
+      fact_check: false,
+      fill: false,
+    });
     expect(all(next)).toContain("Modules: research off · outline off · fact_check off");
     // Nothing forces a topic or an outline stage in front of the copy.
     expect(

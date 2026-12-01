@@ -549,6 +549,62 @@ export interface DraftScript {
   readerValue?: (variant: { id: string; text: string }) => unknown;
   /** Leave what the reviewer says about the reader out of the review. */
   noReaderValue?: boolean;
+  /**
+   * What the fill step hands in for the gaps it is given: its `fill.json`, and
+   * the copies of the sources it saved, by file name. Without it, every gap is
+   * filled with one passage from one saved page.
+   */
+  fetch?: (gaps: FakeGap[], attempt: number) => { doc: unknown; files?: Record<string, string> };
+  /** The claims the re-check hands in; without it, every gap is explained by its first fetched passage. */
+  recheck?: (
+    asked: { material: string; gaps: { id: string }[] },
+    fetched: { id: string; passages: { quote: string }[] }[],
+  ) => unknown[];
+}
+
+/** A gap as the fake fill agent reads it from its packet. */
+export interface FakeGap {
+  id: string;
+  claim: string;
+  who: string | null;
+  missing: string;
+  get: string | null;
+}
+
+/** The made-up source the fake fill agent fetches from when a test gives none. */
+export const FETCHED_URL = "https://example.com/the-original-post";
+/** What the fake fill agent's saved page says about a gap. */
+export const fetchedLine = (id: string): string =>
+  `On ${id}, the author spells it out: write the first line of tomorrow's work, then close the laptop.`;
+
+/** A well-formed fetch: one saved page with a line per gap, and one passage per gap quoting it. */
+export function fetchAll(gaps: readonly { id: string }[]): {
+  doc: unknown;
+  files: Record<string, string>;
+} {
+  return {
+    doc: {
+      schema: "bungo-fill/v1",
+      sources: [
+        {
+          id: "s1",
+          url: FETCHED_URL,
+          title: "The original post",
+          kind: "page",
+          retrieved_at: "2026-01-01",
+          snapshot: "source-1.txt",
+        },
+      ],
+      gaps: gaps.map((gap) => ({
+        id: gap.id,
+        status: "filled",
+        passages: [{ source: "s1", quote: fetchedLine(gap.id), where: "second paragraph" }],
+      })),
+    },
+    files: {
+      "source-1.txt": `The original post\n\n${gaps.map((gap) => fetchedLine(gap.id)).join("\n\n")}\n`,
+    },
+  };
 }
 
 /** The reader card the fake brief step writes when a test gives none. */
@@ -569,6 +625,8 @@ interface DraftPacketFile {
       entries: { id: string; field: string; anchor?: { requires_source_quote: boolean } }[];
     };
     brief?: { input: string };
+    fill?: { gaps: FakeGap[] };
+    recheck?: { input: string; material: string; gaps: { id: string }[] };
   };
   feel?: { reaction: string; words: string };
   output: { dir: string };
@@ -608,6 +666,37 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
         claims: script.claims ?? [],
       };
       break;
+    case "fill": {
+      const gaps = packet.draft.fill?.gaps ?? [];
+      const made = script.fetch?.(gaps, packet.identity.attempt) ?? fetchAll(gaps);
+      for (const [name, body] of Object.entries(made.files ?? {}))
+        fs.writeFileSync(path.join(dir, name), body);
+      file = "fill.json";
+      doc = made.doc;
+      break;
+    }
+    case "recheck": {
+      const asked = packet.draft.recheck ?? { input: "fill", material: "", gaps: [] };
+      const input = packet.inputs.find((i) => i.name === asked.input);
+      const view = input
+        ? (JSON.parse(fs.readFileSync(path.join(cwd, ...input.path.split("/")), "utf8")) as {
+            gaps: { id: string; passages: { quote: string }[] }[];
+          })
+        : { gaps: [] };
+      file = "recheck.json";
+      doc = {
+        schema: "bungo-recheck/v1",
+        claims:
+          script.recheck?.(asked, view.gaps) ??
+          asked.gaps.map((gap) => ({
+            id: gap.id,
+            status: "explained",
+            material: asked.material,
+            quote: view.gaps.find((g) => g.id === gap.id)?.passages[0]?.quote ?? "",
+          })),
+      };
+      break;
+    }
     case "research":
       file = "research.json";
       doc = {

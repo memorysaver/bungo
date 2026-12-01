@@ -426,7 +426,7 @@ function draftRecord(round: number): DraftRecord {
     runs: [],
     goal: { id: "g", sha256: "s", from: "story" },
     genre: null,
-    modules: { research: false, outline: false, fact_check: false },
+    modules: { research: false, outline: false, fact_check: false, fill: false },
     variants: ["v1", "v2"],
     recorded_at: `2026-01-0${round}T00:00:00.000Z`,
   };
@@ -685,7 +685,7 @@ describe("what the packets say about feedback", () => {
     rounds: { used: 2, max: 3 },
     variants: { min: 2, max: 3 },
     directions: { min: 3, max: 4 },
-    modules: { research: false, outline: false, fact_check: false },
+    modules: { research: false, outline: false, fact_check: false, fill: false },
     material: [],
     feedback: {
       input: "feedback",

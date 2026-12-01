@@ -61,8 +61,10 @@ export type Axis = (typeof AXES)[number];
  *   research    topic research before anything is written
  *   outline     an outline before the copy
  *   fact_check  a fact check of what was written
+ *   fill        an agent fetches the original sources for what the brief found
+ *               named and not explained, and the material check is made again
  */
-export const MODULES = ["research", "outline", "fact_check"] as const;
+export const MODULES = ["research", "outline", "fact_check", "fill"] as const;
 export type ModuleId = (typeof MODULES)[number];
 export type ModuleSwitches = Record<ModuleId, boolean>;
 
@@ -70,9 +72,16 @@ export function isModule(value: string): value is ModuleId {
   return (MODULES as readonly string[]).includes(value);
 }
 
+/**
+ * The kind of material bungo attaches itself: passages an agent fetched from
+ * the original sources for the gaps a brief found. The word is bungo's own;
+ * a person's material is never given it.
+ */
+export const FETCHED_KIND = "fetched";
+
 /** Every module off: what a project gets when its layers say nothing. */
 export function modulesOff(): ModuleSwitches {
-  return { research: false, outline: false, fact_check: false };
+  return { research: false, outline: false, fact_check: false, fill: false };
 }
 
 /**

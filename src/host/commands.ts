@@ -16,6 +16,7 @@ import {
   composeFeel,
   composeRules,
   compoundingThreshold,
+  fillCaps,
   invocationLayer,
   type LayerRules,
   type ResolvedGenre,
@@ -53,6 +54,25 @@ import {
   validateBrief,
 } from "../core/brief.ts";
 import { digestJson, sha256 } from "../core/digest.ts";
+import {
+  applyRecheck,
+  checkFill,
+  fetchedName,
+  FILL_FILE,
+  type FillGap,
+  type FillOutcome,
+  fillView,
+  gapsToFill,
+  PASSAGE_PROBLEM_TEXT,
+  RECHECK_FILE,
+  renderFetched,
+  type RoundFill,
+  snapshotNames,
+  unfetched,
+  UNFILLED_TEXT,
+  validateFill,
+  validateRecheck,
+} from "../core/fill.ts";
 import {
   type AcceptanceRecord,
   type Direction,
@@ -132,6 +152,7 @@ import {
   assertModel,
   FEEL_ROLE,
   FEEL_SCOPE,
+  FETCHED_KIND,
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
   type GoalQuestion,
@@ -160,6 +181,7 @@ import {
   type ReplaySource,
   type ReviewRecord,
   type Story,
+  type FetchedProvenance,
   type StoryMaterial,
 } from "../core/next.ts";
 import {
@@ -172,6 +194,9 @@ import {
   type PacketBrief,
   type PacketDraft,
   type PacketFeedback,
+  type PacketFetched,
+  type PacketFill,
+  type PacketRecheck,
   type PacketGenre,
   type PacketInput,
   type PacketRevision,
@@ -3957,6 +3982,11 @@ function attachMaterial(
   const taken = new Set(have.map((m) => m.name));
   const added: StoryMaterial[] = [];
   for (const file of files) {
+    if (file.kind === FETCHED_KIND)
+      throw configError(
+        "material_kind_reserved",
+        `The kind "${FETCHED_KIND}" is for what bungo's own fill step fetched from the original sources. Use another word for a file you attach.`,
+      );
     const source = readMaterial(file.abs, file.shown);
     if ([...have, ...added].some((m) => m.sha256 === source.sha256)) continue;
     const name = safeFileName(file.abs);
@@ -3989,6 +4019,8 @@ interface ResolvedMaterial {
   /** Where the host's copy is, relative to the project root. */
   rel: string;
   from: string;
+  /** For material the fill step of a draft round fetched: that round. */
+  fetched_round?: number;
 }
 
 /**
@@ -4021,6 +4053,7 @@ function resolveMaterial(
       file,
       rel: item.path,
       from: item.from,
+      ...(item.fetched ? { fetched_round: item.fetched.round } : {}),
     });
   }
   for (const ref of storyBrief(layers).material) {
@@ -4047,7 +4080,13 @@ function resolveMaterial(
       from: ref.path,
     });
   }
-  return out;
+  // What a person attached comes first, then what the fill steps fetched, in
+  // the order of their rounds: the order a round sees is the same when it is
+  // run again after its own fetch was attached.
+  return [
+    ...out.filter((m) => m.fetched_round === undefined),
+    ...out.filter((m) => m.fetched_round !== undefined),
+  ];
 }
 
 function sizeText(bytes: number): string {
@@ -4474,6 +4513,9 @@ export async function cmdInit(
 const NO_DRAFT_CAP =
   'No round cap is set. A draft loop needs to know when to stop and ask you to accept: add "review_loop": {"max_rounds": <n>} to a rules layer. bungo has no number of its own.';
 
+const NO_FILL_CAP =
+  'The fill module is on and no rules layer says what it may spend. Add "fill": {"max_attempts": <n>, "max_gaps": <n>} to a rules layer: how many times one round may send an agent to fetch, and how many gaps one fetch is given. bungo has no number of its own. Or switch the module off: "modules": {"fill": false}.';
+
 const STANDARD_HINT =
   "No scoring standard is set, so the reviewer judged from the principles and the goal alone. To set one: bungo setup assist standard";
 
@@ -4502,6 +4544,13 @@ interface Assembly {
   goal: DraftGoal;
   standard: ScoringStandard | null;
   cap: { max_rounds: number; from: string };
+  /** What the fill step may spend; null when the module is off. */
+  fill: { max_attempts: number; max_gaps: number; from: string } | null;
+  /**
+   * What the fill step of this round came to. Set while the round is being
+   * written, once that step is done; null before, and when nothing was to fetch.
+   */
+  fetched: RoundFill | null;
   steps: StepSetup[];
   lock: SkillsLock | null;
   sources: SkillSources | null;
@@ -4601,6 +4650,8 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
   });
   const capInfo = reviewLoopCap(layers);
   if (!capInfo) throw configError("no_round_cap", NO_DRAFT_CAP);
+  const fillInfo = modules.switches.fill ? fillCaps(layers) : undefined;
+  if (modules.switches.fill && !fillInfo) throw configError("no_fill_cap", NO_FILL_CAP);
   const setup = loadSetup(project);
   const goal = draftGoal(story, setup);
   const topic = storyBrief(layers).topic ?? story.topic ?? null;
@@ -4707,6 +4758,14 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
       max_rounds: capInfo.max_rounds,
       from: `${capInfo.from.layer}:${capInfo.from.layer_id}`,
     },
+    fill: fillInfo
+      ? {
+          max_attempts: fillInfo.max_attempts,
+          max_gaps: fillInfo.max_gaps,
+          from: `${fillInfo.from.layer}:${fillInfo.from.layer_id}`,
+        }
+      : null,
+    fetched: null,
     steps,
     lock,
     sources,
@@ -4809,7 +4868,15 @@ function assemblyLines(deps: Deps, asm: Assembly): string[] {
         : "none; the reviewer judges from the principles and the goal"
     }`,
     `  round cap:   ${asm.cap.max_rounds} (review_loop.max_rounds, ${asm.cap.from})`,
-    `  steps:       ${asm.steps.map((s) => `${s.def.id}: ${routeText(s.route)}`).join("  →  ")}`,
+    `  fill:        ${
+      asm.fill
+        ? `on: when the brief finds gaps, an agent fetches the original sources for up to ${asm.fill.max_gaps} of them, in at most ${asm.fill.max_attempts} attempt(s) (fill, ${asm.fill.from}); then the material check is made again`
+        : "off: gaps are listed, and nothing is fetched"
+    }`,
+    `  steps:       ${asm.steps
+      .map((s) => `${s.def.id}: ${routeText(s.route)}${FILL_STEPS.includes(s.def.id) ? "*" : ""}`)
+      .join("  →  ")}`,
+    ...(asm.fill ? ["                 * only when the brief finds a gap"] : []),
   ];
   if (asm.loop.reaction) {
     const reaction = asm.loop.reaction;
@@ -4847,9 +4914,15 @@ interface HeldStep {
   frozen: string;
 }
 
+/** The steps of the fill module. They run only when the brief found a gap, under the project's own cap. */
+const FILL_STEPS: readonly DraftStepId[] = ["fill", "recheck"];
+
 /** Which earlier steps of a round a step reads. */
 const STEP_READS: Record<DraftStepId, DraftStepId[]> = {
   brief: [],
+  // These two are handed the host's checked views, never another step's own files.
+  fill: [],
+  recheck: [],
   research: [],
   outline: ["research"],
   write: ["research", "outline"],
@@ -4880,6 +4953,22 @@ function draftCollectSpec(
           // after this, by the host, when the brief is handed on.
           return validateBrief(doc, {
             goalId: run.goal_id,
+            materialNames: run.inputs
+              .filter((input) => input.name.startsWith(MATERIAL_INPUT))
+              .map((input) => input.name.slice(MATERIAL_INPUT.length)),
+          });
+        case "fill":
+          // Whether each passage is in the saved copy of its source is looked
+          // up after this, by the host, passage by passage.
+          return validateFill(doc, {
+            gapIds: (run.fill_gaps ?? []).map((gap) => gap.id),
+            present: scanDir(candidateDir)
+              .filter((entry) => entry.type === "file")
+              .map((entry) => entry.path),
+          });
+        case "recheck":
+          return validateRecheck(doc, {
+            ids: run.recheck_ids ?? [],
             materialNames: run.inputs
               .filter((input) => input.name.startsWith(MATERIAL_INPUT))
               .map((input) => input.name.slice(MATERIAL_INPUT.length)),
@@ -4927,8 +5016,12 @@ const MATERIAL_INPUT = "material/";
  * hashed again first: a quote is only looked up in the bytes the round is
  * written from.
  */
-function materialTexts(asm: Assembly): { name: string; text: string }[] {
-  return asm.material.map((item) => {
+function materialTexts(
+  asm: Assembly,
+  which: "all" | "before-fill" = "all",
+): { name: string; text: string }[] {
+  const items = which === "all" ? asm.material : beforeFill(asm);
+  return items.map((item) => {
     if (hashFile(item.file) !== item.sha256) {
       throw conflict(
         "material_changed",
@@ -4940,19 +5033,67 @@ function materialTexts(asm: Assembly): { name: string; text: string }[] {
 }
 
 /**
- * The brief of the round, once its step is held: the reader card as the
- * agent wrote it, and its claims after the host looked every cited passage
- * up in its own copy of the material.
+ * The material a round starts from: everything but what its own fill step
+ * fetched. The brief and the fill step are given this, so a round that is run
+ * again finds them as they were; what an earlier round fetched is part of it.
  */
-function heldBrief(asm: Assembly, held: ReadonlyMap<DraftStepId, HeldStep>): RoundBrief | null {
+function beforeFill(asm: Assembly): ResolvedMaterial[] {
+  return asm.material.filter((item) => item.fetched_round !== asm.round);
+}
+
+/**
+ * The brief as its step made it, before anything was fetched: the reader card
+ * as the agent wrote it, and its claims after the host looked every cited
+ * passage up in its own copy of the material the round started from.
+ */
+function firstBrief(asm: Assembly, held: ReadonlyMap<DraftStepId, HeldStep>): RoundBrief | null {
   const done = held.get("brief");
   if (!done) return null;
   const doc = readCandidateJson(done.frozen, BRIEF_FILE);
-  return { reader: readerOf(doc), claims: checkBrief(claimsOf(doc), materialTexts(asm)) };
+  return {
+    reader: readerOf(doc),
+    claims: checkBrief(claimsOf(doc), materialTexts(asm, "before-fill")),
+  };
+}
+
+/**
+ * The brief of the round as the writer and the reviewer are given it. When
+ * the gaps that got passages were checked again, each takes that answer,
+ * looked up by the host in its own copy of the material, the fetched file
+ * included. A re-check that did not come back changes nothing: a gap stays a gap.
+ */
+function heldBrief(asm: Assembly, held: ReadonlyMap<DraftStepId, HeldStep>): RoundBrief | null {
+  const first = firstBrief(asm, held);
+  const again = held.get("recheck");
+  const fetched = asm.fetched?.material;
+  if (!first || !again || !fetched) return first;
+  return {
+    reader: first.reader,
+    claims: applyRecheck(
+      first.claims,
+      readCandidateJson(again.frozen, RECHECK_FILE),
+      materialTexts(asm),
+      fetched.name,
+    ),
+  };
 }
 
 /** The steps that are handed the brief: the ones that plan, write or judge the copy. */
 const BRIEF_READERS: readonly DraftStepId[] = ["outline", "write", "review"];
+
+/** What the fill step of a round handed in, checked by the host against the copies of the sources it saved. */
+function checkedFill(done: HeldStep, asked: readonly FillGap[]): FillOutcome[] {
+  const doc = readCandidateJson(done.frozen, FILL_FILE);
+  const names = snapshotNames();
+  const snapshots = scanDir(done.frozen)
+    .filter((entry) => entry.type === "file" && names.includes(entry.path))
+    .map((entry) => ({
+      name: entry.path,
+      text: fs.readFileSync(path.join(done.frozen, entry.path), "utf8"),
+      sha256: entry.sha256 as string,
+    }));
+  return checkFill(doc, snapshots, asked);
+}
 
 interface StepPlan {
   brief?: PacketBrief;
@@ -4965,6 +5106,12 @@ interface StepPlan {
   reaction?: PacketDraft["reaction"];
   feedback?: PacketFeedback;
   seeds?: PacketDraft["seeds"];
+  /** The fill step: the gaps it is sent to fetch for. */
+  fill?: Omit<PacketFill, "today" | "rejected_before">;
+  /** The re-check step: the gaps that got passages. */
+  recheck?: Omit<PacketRecheck, "rejected_before">;
+  /** The steps after the fill step: what was fetched, and what was not. */
+  fetched?: PacketFetched;
   sha256: string;
 }
 
@@ -4992,7 +5139,10 @@ function planStep(
   };
   addText("goal", "packet/inputs/goal.json", asm.goal);
   const material: PacketDraft["material"] = [];
-  for (const item of asm.material) {
+  // The brief and the fill step read what the round started from; every step
+  // after them also reads what this round fetched.
+  const early = step.def.id === "brief" || step.def.id === "fill";
+  for (const item of early ? beforeFill(asm) : asm.material) {
     const to = `packet/inputs/${MATERIAL_INPUT}${item.name}`;
     copies.push({ from: item.file, to });
     inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
@@ -5001,10 +5151,63 @@ function planStep(
   // The host's checked copy of the brief, never the agent's own file: a claim
   // whose cited passage is not in the material travels as the gap it is.
   let given: PacketBrief | undefined;
-  const made = BRIEF_READERS.includes(step.def.id) ? heldBrief(asm, held) : null;
+  // The re-check is handed the check as it stood before anything was fetched.
+  const made =
+    step.def.id === "recheck"
+      ? firstBrief(asm, held)
+      : BRIEF_READERS.includes(step.def.id)
+        ? heldBrief(asm, held)
+        : null;
   if (made) {
     addText("brief", "packet/inputs/brief.json", briefView(made, asm.round));
     given = { input: "brief", reader: made.reader, claims: made.claims };
+  }
+  let fill: StepPlan["fill"];
+  if (step.def.id === "fill") {
+    const gaps = gapsToFill(firstBrief(asm, held)?.claims ?? []).slice(0, asm.fill?.max_gaps ?? 0);
+    addText("gaps", "packet/inputs/gaps.json", {
+      schema: "bungo-gaps/v1",
+      round: asm.round,
+      note: "What the brief of this round found named in the material and not explained, after the host looked every cited passage up. Fetch for these and for nothing else.",
+      gaps,
+    });
+    fill = { input: "gaps", gaps };
+  }
+  // What was fetched travels as the host's checked view, with the passages
+  // themselves in the fetched material file.
+  const fetchedNow = asm.fetched;
+  const fetchedInput = fetchedNow?.material ? `${MATERIAL_INPUT}${fetchedNow.material.name}` : null;
+  let recheck: StepPlan["recheck"];
+  let fetched: PacketFetched | undefined;
+  if (fetchedNow && (step.def.id === "recheck" || BRIEF_READERS.includes(step.def.id))) {
+    addText("fill", "packet/inputs/fill.json", fillView(fetchedNow, asm.round, fetchedInput));
+    const filled = fetchedNow.gaps.filter((gap) => gap.status === "filled");
+    if (step.def.id === "recheck" && fetchedInput !== null) {
+      const before = made?.claims ?? [];
+      recheck = {
+        input: "fill",
+        material: fetchedInput,
+        gaps: filled.map((gap) => {
+          const claim = before.find((c) => c.id === gap.id);
+          return {
+            id: gap.id,
+            claim: gap.claim,
+            who: gap.who,
+            missing: claim ? gapReason(claim) : "",
+            passages: gap.passages.length,
+          };
+        }),
+      };
+    } else if (step.def.id !== "recheck") {
+      fetched = {
+        input: "fill",
+        material: fetchedInput,
+        filled: filled.map((gap) => gap.id),
+        unfilled: fetchedNow.gaps
+          .filter((gap) => gap.status === "unfilled")
+          .map((gap) => ({ id: gap.id, why: gap.why ?? "other" })),
+      };
+    }
   }
   for (const earlier of STEP_READS[step.def.id]) {
     const done = held.get(earlier);
@@ -5130,6 +5333,9 @@ function planStep(
     ...(reaction ? { reaction } : {}),
     ...(feedback ? { feedback } : {}),
     ...(seeds ? { seeds } : {}),
+    ...(fill ? { fill } : {}),
+    ...(recheck ? { recheck } : {}),
+    ...(fetched ? { fetched } : {}),
     sha256: digest,
   };
 }
@@ -5145,6 +5351,8 @@ function buildStep(
   step: StepSetup,
   plan: StepPlan,
   attempt: number,
+  /** What the host rejected in earlier attempts at this step for the same inputs. */
+  rejectedBefore: readonly string[] = [],
 ): {
   runId: string;
   nonce: string;
@@ -5170,6 +5378,24 @@ function buildStep(
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
     ...(plan.brief ? { brief: plan.brief } : {}),
+    ...(plan.fill
+      ? {
+          fill: {
+            ...plan.fill,
+            today: now.slice(0, 10),
+            ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
+          },
+        }
+      : {}),
+    ...(plan.recheck
+      ? {
+          recheck: {
+            ...plan.recheck,
+            ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
+          },
+        }
+      : {}),
+    ...(plan.fetched ? { fetched: plan.fetched } : {}),
   };
   const { packet, package_sha256 } = buildDraftPacket({
     runId,
@@ -5470,7 +5696,15 @@ async function runStep(
     say(deps, `${name}: picking up run ${run.run_id} (terminal ${run.terminal.address})`);
   } else {
     const attempt = earlier.length + 1;
-    const built = buildStep(deps, asm, step, plan, attempt);
+    // A second attempt at a step of the fill module is told what the host
+    // rejected in the first, so it does not hand the same thing in again.
+    const rejectedBefore = FILL_STEPS.includes(name)
+      ? earlier
+          .filter((r) => r.state === "invalid" && r.inputs_sha256 === plan.sha256)
+          .flatMap((r) => r.problems ?? [])
+          .slice(0, MAX_REJECTED_SHOWN)
+      : [];
+    const built = buildStep(deps, asm, step, plan, attempt, rejectedBefore);
     const warnings: string[] = [];
     const { runDir, discoverable } = prepareRunDir(
       deps,
@@ -5530,6 +5764,8 @@ async function runStep(
       variant_ids: plan.variantIds,
       ...(name === "review" && plan.feedback ? { feedback_entries: plan.feedback.entries } : {}),
       ...(name === "review" && plan.brief ? { reader_value: true } : {}),
+      ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
+      ...(plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {}),
       discoverable,
       warnings,
       history: [{ at, state: "prepared", note: "intent saved before contacting hc" }],
@@ -5538,6 +5774,233 @@ async function runStep(
     run = await launchChecked(deps, project, hc, prepared, talk);
   }
   return awaitHeld(deps, project, hc, run, talk, draftCollectSpec(project, run));
+}
+
+/** How many problems of an earlier attempt the next one is shown. */
+const MAX_REJECTED_SHOWN = 12;
+
+/**
+ * The attempts at one step of the fill module that count against the
+ * project's cap, for exactly what the step is given now: every run an agent
+ * took up that ended with nothing the host could use. A run that never
+ * started is not one: nothing was fetched and nothing was spent.
+ */
+function spentAttempts(asm: Assembly, step: StepSetup, inputs: string): DraftRunFile[] {
+  return listDraftRuns(asm.project, asm.story.id).filter(
+    (r) =>
+      r.round === asm.round &&
+      r.step === step.def.id &&
+      r.inputs_sha256 === inputs &&
+      (r.state === "invalid" || (r.state === "failed" && r.terminal.started_by !== undefined)),
+  );
+}
+
+/**
+ * Run a step of the fill module under the project's cap on attempts
+ * (`fill.max_attempts`). An attempt whose result the host rejects, or that
+ * ends without one, is followed by another until the cap is reached; then
+ * null is returned and the round goes on without it. Nothing here stops a
+ * round: a gap nobody could fill stays a gap. What does stop it is what stops
+ * any step: an agent that cannot be started, or a lost connection.
+ */
+async function runCapped(
+  deps: Deps,
+  hc: HcClient,
+  asm: Assembly,
+  step: StepSetup,
+  held: ReadonlyMap<DraftStepId, HeldStep>,
+): Promise<{ done: HeldStep | null; attempts: number }> {
+  const name = step.def.id;
+  const max = asm.fill?.max_attempts ?? 0;
+  const inputs = planStep(asm, step, held).sha256;
+  const live = (): boolean =>
+    listDraftRuns(asm.project, asm.story.id).some(
+      (r) =>
+        r.round === asm.round &&
+        r.step === name &&
+        r.inputs_sha256 === inputs &&
+        (IN_FLIGHT.includes(r.state) ||
+          ((r.state === "held" || r.state === "adopted") && r.tree_sha256 !== undefined)),
+    );
+  for (;;) {
+    const spent = spentAttempts(asm, step, inputs).length;
+    if (spent >= max && !live()) {
+      say(
+        deps,
+        `${name}: ${spent} attempt(s) handed in nothing usable, which is all the project allows (fill.max_attempts = ${max}, ${asm.fill?.from ?? ""}); the round goes on without it`,
+      );
+      return { done: null, attempts: spent };
+    }
+    try {
+      const done = await runStep(deps, hc, asm, step, held);
+      return { done, attempts: spentAttempts(asm, step, inputs).length + 1 };
+    } catch (error) {
+      if (
+        !(error instanceof BungoError) ||
+        (error.code !== "draft_step_rejected" && error.code !== "no_result")
+      )
+        throw error;
+      // Shown, and counted: the loop looks at the cap again before another attempt.
+      for (const line of error.message.split("\n").filter((l) => !l.startsWith("Run `")))
+        say(deps, `${name}: ${line}`);
+    }
+  }
+}
+
+/** Write the fetched material file into the story's evidence and attach it; a file already attached is left as it is. */
+function attachFetched(
+  deps: Deps,
+  asm: Assembly,
+  done: HeldStep,
+  text: string,
+  outcomes: readonly FillOutcome[],
+): { name: string; sha256: string } {
+  const digest = sha256(text);
+  const have = asm.material.find((m) => m.sha256 === digest && m.fetched_round === asm.round);
+  if (have) return { name: have.name, sha256: digest };
+  const project = asm.project;
+  const base = fetchedName(asm.round);
+  const rel = `${materialRel(asm.story.id)}/${digest.slice(0, 12)}-${base}`;
+  const copy = path.join(project.root, ...rel.split("/"));
+  writeFileAtomic(copy, text);
+  if (hashFile(copy) !== digest)
+    throw conflict(
+      "material_changed",
+      `The fetched material "${base}" changed while it was written.`,
+    );
+  const name = uniqueName(base, new Set(asm.material.map((m) => m.name)));
+  const filled = outcomes.filter((o) => o.status === "filled");
+  const sources = new Map<string, FetchedProvenance["sources"][number]>();
+  for (const passage of filled.flatMap((o) => o.passages))
+    sources.set(passage.source.url, {
+      url: passage.source.url,
+      title: passage.source.title,
+      retrieved_at: passage.source.retrieved_at,
+      snapshot_sha256: passage.source.snapshot_sha256,
+    });
+  const bytes = Buffer.byteLength(text, "utf8");
+  const entry: StoryMaterial = {
+    name,
+    kind: FETCHED_KIND,
+    sha256: digest,
+    bytes,
+    path: rel,
+    from: `fill step of draft round ${asm.round} (run ${done.run.run_id})`,
+    added_at: deps.now().toISOString(),
+    fetched: {
+      round: asm.round,
+      run_id: done.run.run_id,
+      attempt_id: attemptId(done.run),
+      tree_sha256: done.run.tree_sha256 as string,
+      gaps: filled.map((o) => o.id),
+      sources: [...sources.values()],
+    },
+  };
+  const current = loadStory(project, asm.story.id);
+  asm.story = updateStory(project, asm.story.id, current.revision, (story) => ({
+    ...story,
+    material: [...(story.material ?? []), entry],
+  }));
+  asm.material.push({
+    name,
+    kind: FETCHED_KIND,
+    sha256: digest,
+    bytes,
+    file: copy,
+    rel,
+    from: entry.from,
+    fetched_round: asm.round,
+  });
+  return { name, sha256: digest };
+}
+
+/**
+ * The fill step of a round: when the brief found gaps, send an agent to the
+ * original sources for them, check every passage it hands in against the
+ * copy of the source it saved, and attach what held as material. Sets
+ * `asm.fetched`. Nobody is asked anything, and a gap that could not be
+ * filled stays a gap.
+ */
+async function fillStep(
+  deps: Deps,
+  hc: HcClient,
+  asm: Assembly,
+  step: StepSetup,
+  held: Map<DraftStepId, HeldStep>,
+): Promise<void> {
+  const caps = asm.fill;
+  if (!caps) return;
+  const gaps = gapsToFill(firstBrief(asm, held)?.claims ?? []);
+  if (gaps.length === 0) {
+    say(deps, "fill: the brief found no gap, so nothing is fetched");
+    return;
+  }
+  const asked = gaps.slice(0, caps.max_gaps);
+  const beyond = gaps.slice(caps.max_gaps);
+  say(
+    deps,
+    `fill: sending an agent to the original sources for ${asked.length} gap(s)${beyond.length > 0 ? `; ${beyond.length} more are past what one fetch is given (fill.max_gaps = ${caps.max_gaps}) and stay gaps` : ""}`,
+  );
+  const { done, attempts } = await runCapped(deps, hc, asm, step, held);
+  const outcomes = done
+    ? checkedFill(done, asked)
+    : asked.map((gap) =>
+        unfetched(
+          gap,
+          "no_result",
+          `${attempts} attempt(s) handed in nothing the host could use (fill.max_attempts = ${caps.max_attempts})`,
+        ),
+      );
+  outcomes.push(
+    ...beyond.map((gap) =>
+      unfetched(
+        gap,
+        "not_attempted",
+        `past the ${caps.max_gaps} gap(s) one fetch is given (fill.max_gaps)`,
+      ),
+    ),
+  );
+  let material: { name: string; sha256: string } | undefined;
+  if (done) {
+    held.set("fill", done);
+    const text = renderFetched(
+      { story: asm.story.id, round: asm.round, run_id: done.run.run_id },
+      outcomes,
+    );
+    if (text !== null) material = attachFetched(deps, asm, done, text, outcomes);
+  }
+  asm.fetched = {
+    state: done ? "fetched" : "nothing_usable",
+    ...(done ? { run_id: done.run.run_id } : {}),
+    attempts,
+    caps: { max_attempts: caps.max_attempts, max_gaps: caps.max_gaps },
+    gaps: outcomes,
+    ...(material ? { material } : {}),
+    // Until the re-check is held, nothing fetched has made a gap explained.
+    recheck: material ? "nothing_usable" : "nothing_to_check",
+  };
+  for (const line of fillLines(asm.fetched, "now")) deps.progress(line);
+}
+
+/**
+ * The re-check of a round: the gaps that got passages are checked again by
+ * the brief's role, in its own run. Runs only when something was fetched.
+ */
+async function recheckStep(
+  deps: Deps,
+  hc: HcClient,
+  asm: Assembly,
+  step: StepSetup,
+  held: Map<DraftStepId, HeldStep>,
+): Promise<void> {
+  const fill = asm.fetched;
+  if (!fill?.material) return;
+  const { done } = await runCapped(deps, hc, asm, step, held);
+  if (!done) return;
+  held.set("recheck", done);
+  asm.fetched = { ...fill, recheck: "done" };
+  const made = heldBrief(asm, held);
+  if (made) for (const line of checkLines(made, { fill: asm.fetched })) deps.progress(line);
 }
 
 interface RoundContent {
@@ -5550,6 +6013,8 @@ interface RoundContent {
   rhetoric: AnchorLine[];
   /** The reader card and the material check the round was written from; null for a round that had none. */
   brief: RoundBrief | null;
+  /** What the fill step came to; null when nothing was to fetch or the module was off. */
+  fill: RoundFill | null;
 }
 
 /** Read a recorded round from the evidence the host filed, refusing bytes that changed since. */
@@ -5581,20 +6046,26 @@ function readRound(project: Project, record: DraftRecord, story: Story): RoundCo
       ) ?? null,
     rhetoric: record.rhetoric_check ?? [],
     brief: record.reader ? { reader: record.reader, claims: record.material_check ?? [] } : null,
+    fill: record.fill ?? null,
   };
 }
 
+/** What the person is told about the fill step where the gaps are listed. */
+type FillNote =
+  /** The module is off: nothing is fetched. */
+  | { fill: "off" }
+  /** The module is on and the fetch comes next. */
+  | { fill: "next"; caps: { max_gaps: number } }
+  /** The fill step is done. */
+  | { fill: RoundFill };
+
 /**
- * The reader card and the material check, as the person reads them. Shown,
- * never asked about: nothing here waits for an answer.
+ * The reader card, as the person reads it. Shown, never asked about: nothing
+ * here waits for an answer.
  */
-function briefLines(made: RoundBrief): string[] {
+function readerLines(made: RoundBrief): string[] {
   const reader = made.reader;
-  const gaps = made.claims.filter((c) => c.status === "gap");
-  const explained = made.claims.filter((c) => c.status === "explained");
-  const named = (claim: RoundBrief["claims"][number]): string =>
-    `${claim.id} ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
-  const lines = [
+  return [
     "── Reader card (written by an agent from your goal and the material; not your words) ──",
     `Who reads it: ${reader.who}`,
     "Already knows:",
@@ -5603,7 +6074,20 @@ function briefLines(made: RoundBrief): string[] {
     ...reader.takeaways.map((line, i) => `  ${i + 1}. ${line}`),
     `Rests on: ${reader.basis}`,
     "Nothing waits for you here. If the reader is someone else, say so when you say how the round reads; the next card is written from that.",
-    "── Material check: what the material explains, and what it only names ──",
+  ];
+}
+
+/** What the material explains and what it only names, with what the fill step did about each gap when it ran. */
+function checkLines(made: RoundBrief, note: FillNote): string[] {
+  const gaps = made.claims.filter((c) => c.status === "gap");
+  const explained = made.claims.filter((c) => c.status === "explained");
+  const fill = typeof note.fill === "object" ? note.fill : null;
+  const named = (claim: RoundBrief["claims"][number]): string =>
+    `${claim.id} ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
+  const lines = [
+    fill
+      ? "── Material check, after the fetch: what the material explains, and what it only names ──"
+      : "── Material check: what the material explains, and what it only names ──",
   ];
   if (made.claims.length === 0)
     lines.push("The brief lists no stance, claim or term the piece leans on.");
@@ -5616,10 +6100,21 @@ function briefLines(made: RoundBrief): string[] {
         `      looked in: ${claim.looked_in.length > 0 ? claim.looked_in.join(", ") : "nothing: no material is attached"}`,
       );
       if (claim.get !== undefined && claim.get !== "") lines.push(`      to get: ${claim.get}`);
+      const tried = fill?.gaps.find((gap) => gap.id === claim.id);
+      if (tried && fill) lines.push(`      fetch: ${fetchOutcome(tried, fill)}`);
     }
-    lines.push(
-      "bungo does not research to fill a gap, and the writer is told to leave out what is only named. To have one in the piece, attach material that explains it (bungo story add-material) and write another round.",
-    );
+    if (note.fill === "off")
+      lines.push(
+        'Nothing was fetched for these: the fill module is off for this piece, and the writer is told to leave out what is only named. To have bungo send an agent to the original sources, switch it on in a rules layer ("modules": {"fill": true}). Or attach material that explains one yourself (bungo story add-material) and write another round.',
+      );
+    else if (note.fill === "next")
+      lines.push(
+        `bungo now sends an agent to the original sources for ${Math.min(gaps.length, note.caps.max_gaps)} of these. Nothing waits for you: what it fetches is shown next, and what stays a gap the writer leaves out.`,
+      );
+    else
+      lines.push(
+        "These are still gaps after the fetch, and the writer is told to leave them out. To have one in the piece, attach material that explains it (bungo story add-material) and write another round.",
+      );
   } else if (made.claims.length > 0)
     lines.push("No gap: the material explains every claim listed.");
   if (explained.length > 0) {
@@ -5630,6 +6125,82 @@ function briefLines(made: RoundBrief): string[] {
         `      ${claim.material ?? ""}: "${brief(claim.quote ?? "", 200)}"`,
       );
   }
+  return lines;
+}
+
+/** What became of one gap in the fill step, in one line under the gap. */
+function fetchOutcome(gap: FillOutcome, fill: RoundFill): string {
+  if (gap.status === "filled")
+    return fill.recheck === "done"
+      ? `${gap.passages.length} passage(s) were fetched, and the re-check found they still do not explain it`
+      : `${gap.passages.length} passage(s) were fetched; no re-check of them came back, so it stays a gap`;
+  return `${UNFILLED_TEXT[gap.why ?? "other"]}${gap.note !== undefined && gap.note !== "" ? `: ${gap.note}` : ""}`;
+}
+
+/** The reader card and the material check together, as a round shows them. */
+function briefLines(made: RoundBrief, note: FillNote): string[] {
+  const fill = typeof note.fill === "object" ? note.fill : null;
+  return [...readerLines(made), ...(fill ? fillLines(fill) : []), ...checkLines(made, note)];
+}
+
+/**
+ * What the fill step fetched, gap by gap: the source, where in it, and the
+ * passage; then what stayed unfilled and why, and what the host rejected.
+ */
+function fillLines(fill: RoundFill, when: "now" | "after" = "after"): string[] {
+  const filled = fill.gaps.filter((gap) => gap.status === "filled");
+  const unfilled = fill.gaps.filter((gap) => gap.status === "unfilled");
+  const rejected = fill.gaps.flatMap((gap) => gap.rejected.map((r) => ({ gap: gap.id, ...r })));
+  const named = (gap: FillOutcome): string =>
+    `${gap.id} ${gap.who !== null ? `${gap.who}: ` : ""}${gap.claim}`;
+  const lines = [
+    "── Fetched for the gaps (by an agent, from the original sources; bungo found each passage in the copy of the source the agent saved, and did not open the sources itself) ──",
+  ];
+  if (fill.state === "nothing_usable")
+    lines.push(
+      `No fetch handed in a result the host could use in ${fill.attempts} attempt(s), which is all the project allows (fill.max_attempts = ${fill.caps.max_attempts}). Every gap stays a gap. To try again, raise fill.max_attempts in a rules layer and run the command again.`,
+    );
+  if (filled.length > 0) {
+    lines.push(`Filled: ${filled.length} of ${fill.gaps.length} gap(s)`);
+    for (const gap of filled) {
+      lines.push(`  ✓ ${named(gap)}`);
+      for (const passage of gap.passages)
+        lines.push(
+          `      source: ${passage.source.title}`,
+          `      address: ${passage.source.url}`,
+          `      ${passage.source.kind === "recording" ? "at" : "where"}: ${passage.where}  ·  fetched ${passage.source.retrieved_at}`,
+          `      "${brief(passage.quote, 300)}"`,
+        );
+    }
+  }
+  if (unfilled.length > 0) {
+    lines.push(`Not filled: ${unfilled.length} of ${fill.gaps.length} gap(s)`);
+    for (const gap of unfilled)
+      lines.push(
+        `  ✗ ${named(gap)}`,
+        `      ${UNFILLED_TEXT[gap.why ?? "other"]}${gap.note !== undefined && gap.note !== "" ? `: ${gap.note}` : ""}`,
+      );
+  }
+  if (rejected.length > 0) {
+    lines.push(`Rejected by bungo: ${rejected.length} passage(s)`);
+    for (const passage of rejected)
+      lines.push(
+        `  ✗ ${passage.gap}: "${brief(passage.quote, 160)}"`,
+        `      ${PASSAGE_PROBLEM_TEXT[passage.why]} (${passage.snapshot}, ${passage.url})`,
+      );
+  }
+  if (fill.material)
+    lines.push(
+      `Attached to the story as material: ${fill.material.name} (kind ${FETCHED_KIND}), with the address of every source.`,
+    );
+  if (fill.material && when === "now")
+    lines.push(
+      "Next, the gaps that got passages are checked again, by another role in a run of its own. Nothing waits for you.",
+    );
+  else if (fill.material && fill.recheck === "nothing_usable")
+    lines.push(
+      "No re-check of the fetched passages came back, so no gap is marked explained from them. They are attached as material all the same.",
+    );
   return lines;
 }
 
@@ -5712,7 +6283,7 @@ function directionLines(directions: readonly Direction[]): string[] {
 /** A round as the person reads it: the variants, then the reviewer's short notes. */
 function roundLines(content: RoundContent, standardTitle: string | null): string[] {
   const lines: string[] = [];
-  if (content.brief) lines.push(...briefLines(content.brief), "");
+  if (content.brief) lines.push(...briefLines(content.brief, { fill: content.fill ?? "off" }), "");
   for (const variant of content.variants) {
     lines.push(`── Variant ${variant.id}: ${variant.approach} ──`, variant.text.trimEnd(), "");
   }
@@ -5796,6 +6367,7 @@ export async function cmdDraft(
     material: asm.material.map(({ file: _file, ...rest }) => rest),
     goal: asm.goal,
     modules: asm.modules.switches,
+    fill: asm.fill,
     standard: asm.standard
       ? {
           title: asm.standard.title,
@@ -5807,6 +6379,8 @@ export async function cmdDraft(
       step: s.def.id,
       role: s.def.role,
       route: s.route,
+      network: s.def.network,
+      ...(FILL_STEPS.includes(s.def.id) ? { only_when: "the brief finds a gap" } : {}),
       skills: s.skills.filter((k) => k.why === "selected").map((k) => ({ id: k.id, axis: k.axis })),
     })),
     warnings: asm.warnings,
@@ -5843,6 +6417,18 @@ export async function cmdDraft(
     const held = new Map<DraftStepId, HeldStep>();
     const first = asm.steps[0] as StepSetup;
     const built = buildStep(deps, asm, first, planStep(asm, first, held), 1);
+    // The fill step is given the gaps the brief finds, so its packet cannot be
+    // built yet. How its agent would be started can be shown all the same.
+    const fetcher = asm.steps.find((s) => s.def.id === "fill");
+    const fillArgv = fetcher
+      ? adapterFor(fetcher.route.kind).buildArgv({
+          model: fetcher.route.model,
+          effort: fetcher.route.effort,
+          permissions: { sandbox: "agent-default", network: fetcher.def.network },
+          firstMessage: "<first message>",
+          cwd: "<run-dir>",
+        })
+      : null;
     return {
       exit: 0,
       data: {
@@ -5851,11 +6437,29 @@ export async function cmdDraft(
         packet: built.packet,
         package_sha256: built.package_sha256,
         argv: built.argv,
+        fill:
+          fetcher && asm.fill && fillArgv
+            ? {
+                max_attempts: asm.fill.max_attempts,
+                max_gaps: asm.fill.max_gaps,
+                from: asm.fill.from,
+                role: fetcher.def.role,
+                route: fetcher.route,
+                network: fetcher.def.network,
+                argv: fillArgv,
+              }
+            : null,
       },
       text: [
         "Dry run: nothing was written and hc was not contacted.",
         ...assembled,
         `Would start with the ${first.def.id} step. argv: ${JSON.stringify(built.argv)}`,
+        ...(fetcher && fillArgv
+          ? [
+              `Then, when the brief finds a gap, the fill step: ${routeText(fetcher.route)} as ${fetcher.def.role}, with network access, started without permission prompts. argv: ${JSON.stringify(fillArgv)}`,
+              "  What it fetches is checked by bungo, attached as material, and checked again by the reviewer's role before the writer starts.",
+            ]
+          : []),
         ...notes,
       ],
     };
@@ -5876,11 +6480,26 @@ export async function cmdDraft(
   const held = new Map<DraftStepId, HeldStep>();
   try {
     for (const step of asm.steps) {
+      // The steps of the fill module run only when there is something to
+      // fetch or to check again, and under the project's cap on attempts.
+      if (step.def.id === "fill") {
+        await fillStep(deps, hc, asm, step, held);
+        continue;
+      }
+      if (step.def.id === "recheck") {
+        await recheckStep(deps, hc, asm, step, held);
+        continue;
+      }
       held.set(step.def.id, await runStep(deps, hc, asm, step, held));
       // The reader card and the gaps are shown as soon as they exist, so they
-      // can be read while the writer is at work. Nothing waits for an answer.
-      const made = step.def.id === "brief" ? heldBrief(asm, held) : null;
-      if (made) for (const line of briefLines(made)) deps.progress(line);
+      // can be read while the next step is at work. Nothing waits for an answer.
+      const made = step.def.id === "brief" ? firstBrief(asm, held) : null;
+      if (made)
+        for (const line of briefLines(
+          made,
+          asm.fill ? { fill: "next", caps: asm.fill } : { fill: "off" },
+        ))
+          deps.progress(line);
     }
   } catch (error) {
     // A round whose review did not finish is not on record. The person still
@@ -5932,7 +6551,10 @@ export async function cmdDraft(
     }
   }
   const at = deps.now().toISOString();
-  const runs: DraftRunRef[] = asm.steps.map((step) => {
+  // A step of the fill module that had nothing to do, or handed in nothing
+  // usable within the cap, has no run on the record.
+  const ran = asm.steps.filter((step) => held.has(step.def.id));
+  const runs: DraftRunRef[] = ran.map((step) => {
     const done = held.get(step.def.id) as HeldStep;
     return {
       step: step.def.id,
@@ -5984,6 +6606,7 @@ export async function cmdDraft(
     ...(asm.feedback ? { feedback: asm.feedback.id } : {}),
     ...(rhetoric !== null ? { rhetoric_check: rhetoric } : {}),
     ...(made ? { reader: made.reader, material_check: made.claims } : {}),
+    ...(asm.fetched ? { fill: asm.fetched } : {}),
     recorded_at: at,
   };
   const story = appendRecords(project, storyId, current.revision, [record]);
@@ -6004,6 +6627,7 @@ export async function cmdDraft(
     item.rejected.map((term) => ({ variant: item.variant, ...term })),
   );
   const gaps = (content.brief?.claims ?? []).filter((claim) => claim.status === "gap");
+  const filledGaps = (content.fill?.gaps ?? []).filter((gap) => gap.status === "filled");
   return {
     exit: 0,
     data: {
@@ -6023,6 +6647,7 @@ export async function cmdDraft(
       reader: content.brief?.reader ?? null,
       material_check: content.brief?.claims ?? [],
       gaps,
+      fill: content.fill,
       reader_value: readerValue,
       rejected_terms: rejectedTerms,
       assembly,
@@ -6040,6 +6665,11 @@ export async function cmdDraft(
       ...(rejected.length > 0
         ? [
             `${rejected.length} rhetorical line(s) rest on no real quote in the material and are rejected; they are listed above under "Rhetoric check".`,
+          ]
+        : []),
+      ...(filledGaps.length > 0
+        ? [
+            `${filledGaps.length} gap(s) got passages from the original sources this round; they are listed above under "Fetched for the gaps", each with its address.`,
           ]
         : []),
       ...(gaps.length > 0

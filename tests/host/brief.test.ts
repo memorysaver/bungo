@@ -122,7 +122,10 @@ describe("before anything is written: who reads it, and what the material holds"
       expect(text).toContain(
         `      missing: the passage cited for it is not in ${NOTES}: "In a study of four hundred solo builders`,
       );
-      expect(text).toContain("bungo does not research to fill a gap");
+      // The fill module is off for this piece: the gaps are listed and nothing is fetched.
+      expect(text).toContain(
+        "Nothing was fetched for these: the fill module is off for this piece",
+      );
       expect(text).toContain("Explained in the material: 1");
       expect(text).toContain("  ✓ c1 Starting is what costs, not the work");
       expect(text).toContain(`      ${NOTES}: "${IN_NOTES}"`);
@@ -177,7 +180,7 @@ describe("before anything is written: who reads it, and what the material holds"
     expect(prompt).toContain("## How the brief is checked");
     expect(prompt).toContain(`- notes: input \`material/${NOTES}\``);
     expect(prompt).toContain('"schema":"bungo-brief/v1"');
-    // It looks nothing up: bungo does not research to fill a gap.
+    // It looks nothing up: fetching a source is the fill step's work, when a project switches that on.
     expect(prompt).toContain("Do not fill a gap yourself and do not look anything up");
     expect(packetOf(world, run?.run_id as string)["gates"]).toEqual([]);
   });

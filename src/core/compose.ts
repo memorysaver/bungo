@@ -21,6 +21,7 @@ import {
   type Axis,
   CORE_GATE_INDEPENDENT_REVIEW,
   FEEL_ROLE,
+  FETCHED_KIND,
   FEEL_SCOPE,
   isModule,
   isRole,
@@ -127,11 +128,24 @@ export interface LayerRules extends ScopeRules {
    * own, and a review is not dispatched while no layer sets one.
    */
   review_loop?: ReviewLoopRules;
+  /**
+   * What the fill step of a draft round may spend, when the `fill` module is
+   * on. Like the round cap it is the project's to set: bungo has no number of
+   * its own, and no agent is sent to fetch anything while no layer sets one.
+   */
+  fill?: FillRules;
   stages?: Partial<Record<StageId, StageRules>>;
 }
 
 export interface ReviewLoopRules {
   max_rounds: number;
+}
+
+export interface FillRules {
+  /** How many times one round may send an agent to fetch, counting attempts whose result was rejected. */
+  max_attempts: number;
+  /** How many gaps one fetch is given. Gaps beyond that stay gaps and are reported as not attempted. */
+  max_gaps: number;
 }
 
 /** What the lock knows about a skill, as far as composition cares. */
@@ -185,6 +199,7 @@ const LAYER_KEYS = new Set([
   "required_gates",
   "routing",
   "review_loop",
+  "fill",
   "stages",
   "genres",
   "genre",
@@ -367,6 +382,22 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       );
     }
   }
+  const fill = layer["fill"];
+  if (fill !== undefined) {
+    const whole = (value: unknown): boolean =>
+      typeof value === "number" && Number.isInteger(value) && value >= 1;
+    if (
+      !isRecord(fill) ||
+      Object.keys(fill).some((key) => key !== "max_attempts" && key !== "max_gaps") ||
+      !whole(fill["max_attempts"]) ||
+      !whole(fill["max_gaps"])
+    ) {
+      throw configError(
+        "invalid_layer",
+        `${where}.fill: needs max_attempts and max_gaps, each a whole number of at least 1, and nothing else. bungo does not fill either in.`,
+      );
+    }
+  }
   const genres = layer["genres"];
   if (genres !== undefined) {
     if (!isRecord(genres))
@@ -421,6 +452,11 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
         throw configError(
           "invalid_layer",
           `${where}.material[${i}]: each entry is {path, kind?}, with the path relative to the project root.`,
+        );
+      if (item["kind"] === FETCHED_KIND)
+        throw configError(
+          "invalid_layer",
+          `${where}.material[${i}]: kind "${FETCHED_KIND}" is for what bungo's own fill step fetched. Use another word for a file you attach.`,
         );
     }
   }
@@ -557,6 +593,25 @@ export function reviewLoopCap(
     };
   }
   return cap;
+}
+
+/**
+ * What the fill step may spend: the latest layer that sets it wins.
+ * Undefined when no layer does; there is no fallback.
+ */
+export function fillCaps(
+  layers: readonly LayerRules[],
+): { max_attempts: number; max_gaps: number; from: Provenance } | undefined {
+  let caps: { max_attempts: number; max_gaps: number; from: Provenance } | undefined;
+  for (const layer of layers) {
+    if (layer.fill === undefined) continue;
+    caps = {
+      max_attempts: layer.fill.max_attempts,
+      max_gaps: layer.fill.max_gaps,
+      from: { layer: layer.layer, layer_id: layer.id, scope: "fill" },
+    };
+  }
+  return caps;
 }
 
 export interface ResolvedGenre {

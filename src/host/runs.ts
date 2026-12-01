@@ -16,6 +16,7 @@ import type { RouteSpec } from "../core/compose.ts";
 import type { ReviewTarget } from "../core/contracts.ts";
 import type { DraftStepId } from "../core/draft.ts";
 import type { BriefEntry } from "../core/feedback.ts";
+import type { FillGap } from "../core/fill.ts";
 import { configError } from "../core/errors.ts";
 import type { FEEL_SCOPE, GoalQuestion, RoleId, StageId } from "../core/model.ts";
 import type { RunState, RunSummary } from "../core/next.ts";
@@ -129,6 +130,10 @@ export interface DraftRunFile extends RunCore {
   feedback_entries?: BriefEntry[];
   /** For the review of a round that has a brief: it has to say what each paragraph gives the reader. */
   reader_value?: boolean;
+  /** For the fill step: the gaps it was sent to fetch for, as the host handed them out. */
+  fill_gaps?: FillGap[];
+  /** For the re-check step: the gaps that got passages, which it has to speak to. */
+  recheck_ids?: string[];
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */
