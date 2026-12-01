@@ -93,6 +93,7 @@ export function setupFiles(project: Project): {
   voiceCheck: string;
   decisions: string;
   standard: string;
+  principlesUpdates: string;
 } {
   return {
     goal: path.join(project.setupDir, "goal.json"),
@@ -103,6 +104,7 @@ export function setupFiles(project: Project): {
     voiceCheck: path.join(project.setupDir, "voice-check.json"),
     decisions: path.join(project.setupDir, "voice-check-decisions.json"),
     standard: path.join(project.setupDir, "standard.json"),
+    principlesUpdates: path.join(project.setupDir, "principles-updates.json"),
   };
 }
 
@@ -195,7 +197,7 @@ export function contradictionStatus(
 export interface PersonWords {
   /** Where the words are recorded: "story/<story id>/<record id>" or "setup/<kind>/<id>". */
   ref: string;
-  kind: "approval" | "sentence-stays" | "contradiction-decision";
+  kind: "approval" | "acceptance" | "sentence-stays" | "contradiction-decision";
   text: string;
 }
 
@@ -208,6 +210,13 @@ export function personWords(project: Project, setup: Setup): PersonWords[] {
   const out: PersonWords[] = [];
   for (const id of listStoryIds(project)) {
     for (const record of loadStory(project, id).records) {
+      // What a person said when they accepted a draft is theirs too. Reactions
+      // to drafts are not listed: they are filed in the voice log as they are.
+      if (record.type === "acceptance" && record.source?.kind === "human") {
+        if (record.verbatim.trim() !== "")
+          out.push({ ref: `story/${id}/${record.id}`, kind: "acceptance", text: record.verbatim });
+        continue;
+      }
       if (record.type !== "approval" || record.source?.kind !== "human") continue;
       const approval: ApprovalRecord = record;
       out.push({ ref: `story/${id}/${approval.id}`, kind: "approval", text: approval.verbatim });
@@ -372,7 +381,7 @@ export function checkSetup(
       if (state === "never_run") {
         blockers.push({
           code: "voice_check_missing",
-          message: `The voice "${voice.skill}" has never been compared with the principles and route skills, so copy is not composed with it yet. ${how}`,
+          message: `The voice "${voice.skill}" has never been compared with the principles and route skills. ${how}`,
         });
       } else if (state === "stale") {
         blockers.push({

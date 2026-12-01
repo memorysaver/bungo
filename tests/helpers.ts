@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { digestJson } from "../src/core/digest.ts";
 import type { NextStep } from "../src/core/next.ts";
 import {
   type HcClient,
@@ -40,7 +41,26 @@ export class FakeHc implements HcClient {
   /** "refuse": hc answers with an error. "drop": the connection dies after hc started the terminal. "drop-before": it dies and nothing started. */
   failRun: null | "refuse" | "drop" | "drop-before" = null;
   failConnect = false;
-  methods = ["hello", "terminal.run", "terminal.get", "terminal.list", "terminal.read"];
+  methods = [
+    "hello",
+    "terminal.run",
+    "terminal.get",
+    "terminal.list",
+    "terminal.read",
+    "terminal.keys",
+    "terminal.kill",
+  ];
+  /** What a new terminal says about itself. null: it reports nothing, like an agent sitting at a dialog. */
+  startStatus: string | null = "working";
+  /** Screens `terminal.read` returns, one per call; the last one repeats. */
+  screens: string[] = [];
+  /** Called with the screen index when keys are pressed, so a test can change what is on screen. */
+  onKeys: ((address: string, keys: string[]) => void) | null = null;
+  /** Stands in for the agent: called once the terminal exists. */
+  onRun: ((params: HcRunParams, terminal: HcTerminal) => void) | null = null;
+  pressed: { address: string; keys: string[] }[] = [];
+  killed: string[] = [];
+  private reads = 0;
 
   hello() {
     this.calls.push("hello");
@@ -61,7 +81,7 @@ export class FakeHc implements HcClient {
       address: `t${this.terminals.length + 1}`,
       name: params.name,
       state: "live",
-      status: "working" as string | null,
+      status: this.startStatus,
       turn: 0,
       labels: params.labels,
       exit_code: null,
@@ -69,6 +89,7 @@ export class FakeHc implements HcClient {
     };
     this.terminals.push(terminal);
     if (this.failRun === "drop") return Promise.reject(new HcTransportError("connection lost"));
+    this.onRun?.(params, terminal);
     return Promise.resolve({ ...terminal, first_message: { sent: true, started: true, turn: 0 } });
   }
   get(address: string): Promise<HcTerminal> {
@@ -85,12 +106,23 @@ export class FakeHc implements HcClient {
     );
   }
   read() {
-    return Promise.resolve({ text: "", complete: true });
+    const text = this.screens[Math.min(this.reads, this.screens.length - 1)] ?? "";
+    this.reads += 1;
+    return Promise.resolve({ text, complete: true });
+  }
+  keys(address: string, keys: string[]) {
+    this.calls.push("terminal.keys");
+    this.pressed.push({ address, keys });
+    this.onKeys?.(address, keys);
+    return Promise.resolve();
   }
   interrupt() {
     return Promise.resolve();
   }
-  kill() {
+  kill(address: string) {
+    this.killed.push(address);
+    const found = this.terminals.find((t) => t.address === address);
+    if (found) found.state = "finished";
     return Promise.resolve();
   }
   close() {
@@ -122,12 +154,17 @@ export class FakeHuman implements HumanInput {
   }
 }
 
+/** The zone the tests show times in, so output does not depend on the machine. */
+export const TEST_ZONE = "Asia/Taipei";
+
 export interface World {
   root: string;
   home: string;
   runsRoot: string;
   hc: FakeHc;
   human: FakeHuman;
+  /** Progress lines a long command printed. */
+  progress: string[];
   deps: Deps;
   cleanup: () => void;
 }
@@ -147,6 +184,7 @@ export function makeWorld(options: { lock?: boolean } = {}): World {
   );
   const hc = new FakeHc();
   const human = new FakeHuman();
+  const progress: string[] = [];
   let tick = 0;
   let counter = 0;
   const deps: Deps = {
@@ -160,6 +198,11 @@ export function makeWorld(options: { lock?: boolean } = {}): World {
         ? Promise.reject(new HcTransportError("hc is not reachable"))
         : Promise.resolve(hc),
     human,
+    sleep: () => Promise.resolve(),
+    progress: (line) => {
+      progress.push(line);
+    },
+    timeZone: TEST_ZONE,
   };
   if (options.lock !== false) cmdLock(deps, root, { check: false });
   return {
@@ -168,6 +211,7 @@ export function makeWorld(options: { lock?: boolean } = {}): World {
     runsRoot,
     hc,
     human,
+    progress,
     deps,
     cleanup: () => fs.rmSync(base, { recursive: true, force: true }),
   };
@@ -342,11 +386,15 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
   writeCandidate(world, runId, "result.json", resultFor(run, [file]));
 }
 
-export const GOAL_ANSWERS = [
+/** The three answers of a goal, without the confirmation that follows them. */
+export const GOAL_WORDS = [
   "People who build small products alone",
   "Subscribe to the channel",
   "One thing they can try this week",
 ];
+
+/** What a person types for a goal: the three answers, then `y` to record. */
+export const GOAL_ANSWERS = [...GOAL_WORDS, "y"];
 
 function runIdOf(result: CommandResult): string {
   return result.data["run_id"] as string;
@@ -436,4 +484,211 @@ export function readStory(world: World): { revision: number; records: Record<str
     revision: number;
     records: Record<string, unknown>[];
   };
+}
+
+// ---------------------------------------------------------------------------
+// The draft loop
+// ---------------------------------------------------------------------------
+
+/** The sample story that is written with the draft loop only: every optional module is off for it. */
+export const QUICK = "quick-story";
+
+export const SETUP_GOAL_ANSWERS = [
+  "demo channel",
+  "en",
+  "Solo builders",
+  "Reply with their own example",
+  "One idea to try this week",
+  "y",
+];
+
+/** Record the project's default goal, as a person at a terminal would. */
+export async function recordSetupGoal(world: World): Promise<void> {
+  world.human.answers.push(...SETUP_GOAL_ANSWERS);
+  await cmdSetup(world.deps, world.root, "goal", {});
+}
+
+export const DIRECTIONS = [
+  {
+    id: "d1",
+    label: "open on the habit",
+    change: "Start with the habit itself instead of the problem.",
+  },
+  { id: "d2", label: "one example, slower", change: "Keep one example and give it room." },
+  { id: "d3", label: "plainer close", change: "End on the action, without the summary line." },
+];
+
+export interface DraftScript {
+  /** Text that makes the variants of each round unique. */
+  text?: string;
+  /** How many variants the writer hands in. */
+  variants?: number;
+  /** Make the reviewer hand in a review the host rejects. */
+  badReview?: boolean;
+  /** Steps the fake agent has played, in order. */
+  played?: string[];
+}
+
+interface DraftPacketFile {
+  identity: { run_id: string; round: number; attempt: number; nonce: string };
+  goal: { id: string } | null;
+  draft?: { step: string; round: number };
+  output: { dir: string };
+  review_targets: { role: string; attempt_id: string; tree_sha256: string }[];
+  standard?: { bars: { id: string }[] };
+  inputs: { name: string; path: string }[];
+}
+
+/** Stand in for the agent of one draft step: read the packet in its cwd, write a valid candidate. */
+export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
+  const packetFile = path.join(cwd, "packet", "work-packet.json");
+  const text = fs.readFileSync(packetFile, "utf8");
+  const packet = JSON.parse(text) as DraftPacketFile;
+  if (!packet.draft) return false;
+  const step = packet.draft.step;
+  script.played?.push(step);
+  const dir = path.join(cwd, ...packet.output.dir.split("/"));
+  const label = `${script.text ?? "draft"} round ${packet.draft.round}`;
+  const variantIds = (): string[] => {
+    const input = packet.inputs.find((i) => i.name === "write/variants.json");
+    if (!input) return [];
+    const doc = JSON.parse(fs.readFileSync(path.join(cwd, ...input.path.split("/")), "utf8")) as {
+      variants: { id: string }[];
+    };
+    return doc.variants.map((v) => v.id);
+  };
+  let file: string;
+  let doc: unknown;
+  switch (step) {
+    case "research":
+      file = "research.json";
+      doc = {
+        schema: "bungo-research/v1",
+        goal_ref: packet.goal?.id ?? null,
+        findings: [{ claim: label, sources: [{ ref: RESEARCH_REF, note: "primary" }] }],
+      };
+      break;
+    case "outline":
+      file = "outline.json";
+      doc = {
+        schema: "bungo-outline/v1",
+        angle: `the angle of ${label}`,
+        beats: [{ id: "b1", says: "the habit" }],
+        kept_from_material: null,
+      };
+      break;
+    case "write":
+      file = "variants.json";
+      doc = {
+        schema: "bungo-variants/v1",
+        goal_ref: packet.goal?.id ?? null,
+        variants: Array.from({ length: script.variants ?? 2 }, (_unused, i) => ({
+          id: `v${i + 1}`,
+          approach: `approach ${i + 1} of ${label}`,
+          text: `Variant ${i + 1} text, ${label}.\nSecond line of variant ${i + 1}.`,
+        })),
+        open_questions: [],
+      };
+      break;
+    case "fact-check":
+      file = "fact-check.json";
+      doc = {
+        schema: "bungo-fact-check/v1",
+        reviewed: packet.review_targets,
+        claims: [
+          {
+            variant: variantIds()[0],
+            sentence: "Starting is the expensive part.",
+            status: "unsupported",
+            source: null,
+            note: "no source says this",
+          },
+        ],
+      };
+      break;
+    default:
+      file = "review.json";
+      doc = {
+        schema: "bungo-draft-review/v1",
+        reviewed: script.badReview === true ? [] : packet.review_targets,
+        principles: { fit: "partly", notes: `the principles mostly fit, ${label}` },
+        goal: { fit: "yes", notes: "the content serves the goal" },
+        variants: variantIds().map((id) => ({ id, notes: `${id} reads cleanly` })),
+        directions: DIRECTIONS,
+        ...(packet.standard
+          ? { bars: packet.standard.bars.map((b) => ({ bar: b.id, notes: `${b.id}: close` })) }
+          : {}),
+      };
+  }
+  fs.writeFileSync(path.join(dir, file), JSON.stringify(doc, null, 2));
+  fs.writeFileSync(
+    path.join(dir, "result.json"),
+    JSON.stringify({
+      schema: "bungo-worker-result/v1",
+      run_id: packet.identity.run_id,
+      round: packet.identity.round,
+      attempt: packet.identity.attempt,
+      nonce: packet.identity.nonce,
+      package_sha256: digestJson(JSON.parse(text)),
+      outcome: "done",
+      artifacts: [{ path: file }],
+      blockers: [],
+    }),
+  );
+  return true;
+}
+
+/**
+ * Let a well-behaved fake agent answer every draft step as soon as its
+ * terminal starts. Runs that are not draft steps are left to the test.
+ */
+export function draftAgent(world: World, script: DraftScript = {}): DraftScript {
+  world.hc.onRun = (params, terminal) => {
+    if (playDraftStep(params.cwd, script)) terminal.status = "done";
+  };
+  return script;
+}
+
+/** Change one layer file of this world's project. */
+export function editLayer(
+  world: World,
+  rel: string,
+  change: (layer: Record<string, unknown>) => void,
+): void {
+  const file = path.join(world.root, "story-rules", "layers", rel);
+  const layer = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+  change(layer);
+  fs.writeFileSync(file, JSON.stringify(layer, null, 2));
+}
+
+export function readStoryOf(
+  world: World,
+  id: string,
+): {
+  revision: number;
+  topic?: string;
+  material?: Record<string, unknown>[];
+  records: Record<string, unknown>[];
+} {
+  return JSON.parse(
+    fs.readFileSync(path.join(world.root, "story-ledger", "stories", `${id}.json`), "utf8"),
+  ) as {
+    revision: number;
+    topic?: string;
+    material?: Record<string, unknown>[];
+    records: Record<string, unknown>[];
+  };
+}
+
+/** The packet the host wrote for a run, read from the run's own dir. */
+export function packetOf(world: World, runId: string): Record<string, unknown> {
+  const run = loadAnyRun(openProject(world.root), runId);
+  return JSON.parse(
+    fs.readFileSync(path.join(run.run_dir, "packet", "work-packet.json"), "utf8"),
+  ) as Record<string, unknown>;
+}
+
+export function promptOf(world: World, runId: string): string {
+  const run = loadAnyRun(openProject(world.root), runId);
+  return fs.readFileSync(path.join(run.run_dir, "packet", "prompt.md"), "utf8");
 }

@@ -24,6 +24,21 @@
     "recommender": { "kind": "claude", "model": "example-writing-model", "effort": "high" }
   },
   "review_loop": { "max_rounds": 3 },
+  "genres": {
+    "explainer": {
+      "kind": "non-fiction",
+      "description": "Short pieces that explain one idea to people who build things.",
+      "skills": { "principles": ["house/fact-floor"] },
+      "modules": { "fact_check": true }
+    },
+    "short-fiction": {
+      "kind": "fiction",
+      "description": "Made-up scenes. Nothing in them is a factual claim.",
+      "modules": { "research": false, "fact_check": false }
+    }
+  },
+  "genre": "explainer",
+  "modules": { "research": true, "outline": true },
   "stages": {
     "topic": {
       "roles": {

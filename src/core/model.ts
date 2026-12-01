@@ -37,6 +37,26 @@ export const AXES = ["route", "style", "principles"] as const;
 export type Axis = (typeof AXES)[number];
 
 /**
+ * Optional modules. Each is off unless the project's rules layers switch it
+ * on, for the whole project, for a genre or for one story.
+ *   research    topic research before anything is written
+ *   outline     an outline before the copy
+ *   fact_check  a fact check of what was written
+ */
+export const MODULES = ["research", "outline", "fact_check"] as const;
+export type ModuleId = (typeof MODULES)[number];
+export type ModuleSwitches = Record<ModuleId, boolean>;
+
+export function isModule(value: string): value is ModuleId {
+  return (MODULES as readonly string[]).includes(value);
+}
+
+/** Every module off: what a project gets when its layers say nothing. */
+export function modulesOff(): ModuleSwitches {
+  return { research: false, outline: false, fact_check: false };
+}
+
+/**
  * content   writes material that needs an independent review before adoption
  * review    reviews other roles' material in its own, separate run
  * synthesis assembles reviewed material into a recommendation for a person
@@ -78,6 +98,12 @@ export interface StageDef {
   after: HumanGateDef[];
   /** False for stages bungo does not drive yet. */
   supported: boolean;
+  /**
+   * True when the stage belongs to an optional module that is switched off.
+   * Such a stage is passed over: nothing in it is dispatched and nothing
+   * waits for it.
+   */
+  off?: boolean;
   /**
    * True when the stage's drafts are scored against the project's scoring
    * standard. Every role of such a stage is given the standard, and none is
@@ -273,6 +299,27 @@ export const STAGE_MODEL: readonly StageDef[] = [
   { id: "published", before: [], roles: [], after: [], supported: false },
   { id: "learned", before: [], roles: [], after: [], supported: false },
 ];
+
+/**
+ * The stage model with the project's module switches applied. The topic
+ * stage runs only with `research` on, the outline stage only with `outline`
+ * on, and the script stage's fact-checker only with `fact_check` on.
+ * Independent review is not a module: every stage that still has a content
+ * role keeps its reviewer.
+ */
+export function applyModules(
+  model: readonly StageDef[],
+  modules: Readonly<ModuleSwitches>,
+): StageDef[] {
+  return model.map((stage) => {
+    if (stage.id === "topic" && !modules.research) return { ...stage, off: true };
+    if (stage.id === "outline" && !modules.outline) return { ...stage, off: true };
+    if (!modules.fact_check && stage.roles.some((r) => r.id === "fact-checker")) {
+      return { ...stage, roles: stage.roles.filter((r) => r.id !== "fact-checker") };
+    }
+    return stage;
+  });
+}
 
 export function isStage(value: string): value is StageId {
   return (STAGES as readonly string[]).includes(value);

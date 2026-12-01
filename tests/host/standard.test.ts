@@ -291,7 +291,14 @@ describe("recommending a standard: an agent proposes, another reviews, the perso
     assistAndCollect(world, "standard-review", "review.json", (run) => reviewDoc(run, verdict));
   const choose = (): Promise<CommandResult> => cmdSetup(world.deps, world.root, "standard", {});
   const projectGoal = async (): Promise<void> => {
-    world.human.answers.push("demo channel", "en", "Solo builders", "Subscribe", "One idea to try");
+    world.human.answers.push(
+      "demo channel",
+      "en",
+      "Solo builders",
+      "Subscribe",
+      "One idea to try",
+      "y",
+    );
     await cmdSetup(world.deps, world.root, "goal", {});
   };
 
@@ -371,8 +378,9 @@ describe("recommending a standard: an agent proposes, another reviews, the perso
       task: "standard",
       dryRun: true,
     });
-    expect((dry.data["argv"] as string[]).slice(0, 3)).toEqual([
+    expect((dry.data["argv"] as string[]).slice(0, 4)).toEqual([
       "claude",
+      "--dangerously-skip-permissions",
       "--model",
       "a-project-choice",
     ]);

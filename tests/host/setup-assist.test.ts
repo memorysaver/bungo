@@ -51,7 +51,14 @@ function setupRun(runId: string): SetupRunFile {
 }
 
 async function confirmGoal(): Promise<void> {
-  world.human.answers.push("demo channel", "en", "Solo builders", "Subscribe", "One idea to try");
+  world.human.answers.push(
+    "demo channel",
+    "en",
+    "Solo builders",
+    "Subscribe",
+    "One idea to try",
+    "y",
+  );
   await cmdSetup(world.deps, world.root, "goal", {});
 }
 
@@ -342,11 +349,11 @@ describe("contrasting sample lines pass independent review before the person see
     );
     expect(fs.existsSync(setupFile("voice-log.json"))).toBe(false);
 
-    world.human.answers.push("a, that is me", "neither", "B");
+    world.human.answers.push("a, that is me", "neither", "B", "y");
     const chosen = await cmdSetup(world.deps, world.root, "choose", {});
     expect(said()).toContain("New video. Go watch.");
     expect(said()).toContain("reviewed independently");
-    expect(chosen.text[0]).toBe("Recorded 2 choice(s) in the voice log.");
+    expect(chosen.text[0]).toBe("Recorded: 2 choice(s) in the voice log");
     const log = readSetup<{ entries: Record<string, unknown>[] }>("voice-log.json");
     expect(log.entries).toMatchObject([
       {
@@ -412,9 +419,9 @@ describe("voice log: an agent proposes, the person confirms, the host writes", (
     expect(collected.text.join("\n")).toContain("Nothing is recorded until a person confirms");
     expect(fs.existsSync(setupFile("voice-log.json"))).toBe(false);
 
-    world.human.answers.push("yes", "direction: says yes plainly", "no");
+    world.human.answers.push("yes", "direction: says yes plainly", "no", "y");
     const logged = await cmdSetup(world.deps, world.root, "log", {});
-    expect(logged.text[0]).toBe("Recorded 2 voice-log entries.");
+    expect(logged.text[0]).toBe("Recorded: 2 voice-log entries");
     expect(said()).toContain("Yes, go ahead with this.");
     expect(readSetup<{ entries: unknown[] }>("voice-log.json").entries).toMatchObject([
       {
@@ -438,7 +445,7 @@ describe("voice log: an agent proposes, the person confirms, the host writes", (
   test("the voice log never travels in a story's work packet", async () => {
     await confirmGoal();
     await reviewedSamples();
-    world.human.answers.push("a", "a", "a");
+    world.human.answers.push("a", "a", "a", "y");
     await cmdSetup(world.deps, world.root, "choose", {});
     await confirmVoice();
     await cleanVoiceCheck(world);
@@ -462,7 +469,7 @@ describe("a voice update is proposed only after three entries pointing the same 
   test("two entries propose nothing; the third does; confirming the voice answers it", async () => {
     await confirmVoice();
     await reviewedSamples();
-    world.human.answers.push("a", "a", "neither");
+    world.human.answers.push("a", "a", "neither", "y");
     const first = await cmdSetup(world.deps, world.root, "choose", {});
     expect(first.data["voice_update_proposals"]).toEqual([]);
     expect(await proposals()).toEqual([]);
@@ -471,7 +478,7 @@ describe("a voice update is proposed only after three entries pointing the same 
     );
 
     await reviewedSamples(PAIRS.slice(2));
-    world.human.answers.push("a");
+    world.human.answers.push("a", "y");
     const second = await cmdSetup(world.deps, world.root, "choose", {});
     expect(second.data["voice_update_proposals"]).toMatchObject([
       { direction: "short and blunt", count: 3 },
@@ -577,9 +584,8 @@ describe("contradictions between the voice and principles or route skills", () =
     const collected = await answer(runId, "voice-check.json", checkDoc(runId, [FLAG]));
     expect(collected.exit).toBe(0);
     expect(collected.data["unresolved"]).toBe(1);
-    expect(collected.text.join("\n")).toContain(
-      "Undecided contradictions block composing the voice",
-    );
+    expect(collected.text.join("\n")).toContain("A person decides each: bungo setup decide");
+    expect(collected.text.join("\n")).toContain("`bungo draft` only warns about them");
     const record = readSetup<{ flags: { id: string }[]; run_id: string }>("voice-check.json");
     expect(record.run_id).toBe(runId);
     const flagId = record.flags[0]?.id as string;
@@ -610,7 +616,10 @@ describe("contradictions between the voice and principles or route skills", () =
     expect(
       await code(() => cmdSetup(world.deps, world.root, "decide", { flag: flagId.slice(0, 12) })),
     ).toBe("decision_empty/3");
-    world.human.answers.push("Both stay. Facts follow the floor; everything else stays short.");
+    world.human.answers.push(
+      "Both stay. Facts follow the floor; everything else stays short.",
+      "y",
+    );
     await cmdSetup(world.deps, world.root, "decide", { flag: flagId.slice(0, 12) });
     expect(said()).toContain("Let the fact floor win for factual sentences.");
     expect(

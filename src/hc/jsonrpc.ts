@@ -166,6 +166,10 @@ export class JsonRpcHcClient implements HcClient {
     };
   }
 
+  async keys(address: string, keys: string[]): Promise<void> {
+    await this.call("terminal.keys", { terminal: address, keys });
+  }
+
   async interrupt(address: string): Promise<void> {
     await this.call("terminal.interrupt", { terminal: address });
   }

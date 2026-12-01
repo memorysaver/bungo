@@ -8,6 +8,7 @@
  */
 import { attemptId, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
+import type { AcceptanceRecord, DraftRecord, ReactionRecord } from "./draft.ts";
 import {
   CORE_GATE_INDEPENDENT_REVIEW,
   GOAL_QUESTION_TEXT,
@@ -85,7 +86,29 @@ export interface AdoptionRecord {
   recorded_at: string;
 }
 
-export type LedgerRecord = GoalRecord | ApprovalRecord | ReviewRecord | AdoptionRecord;
+export type LedgerRecord =
+  | GoalRecord
+  | ApprovalRecord
+  | ReviewRecord
+  | AdoptionRecord
+  | DraftRecord
+  | ReactionRecord
+  | AcceptanceRecord;
+
+/** A file a story is written from, as the host copied and hashed it into the story's evidence. */
+export interface StoryMaterial {
+  /** Name the file travels under in a packet. Unique in the story. */
+  name: string;
+  /** A free word for what it is, e.g. "script", "outline", "notes". */
+  kind: string;
+  sha256: string;
+  bytes: number;
+  /** Where the host's copy is, relative to the project root. */
+  path: string;
+  /** The path it was given as, for the person's reference only. */
+  from: string;
+  added_at: string;
+}
 
 export interface Story {
   schema: "bungo-story/v1";
@@ -93,6 +116,10 @@ export interface Story {
   brand?: string;
   series?: string;
   status: "active" | "on_hold" | "cancelled" | "archived";
+  /** What the piece is about. A story layer's `topic` takes its place when it sets one. */
+  topic?: string;
+  /** Files the piece is written from, attached with `bungo story add-material` or `bungo init`. */
+  material?: StoryMaterial[];
   /** Bumped by the host on every write. `adopt --expect` checks it. */
   revision: number;
   records: LedgerRecord[];
@@ -476,6 +503,8 @@ export function createEvaluator(ctx: DeriveContext) {
       step ??= next;
     };
     const gates: StageStatus["gates"] = [];
+
+    if (stageD.off === true) return { stage, complete: true, roles, gates };
 
     if (!stageD.supported) {
       return {

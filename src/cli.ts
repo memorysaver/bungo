@@ -10,15 +10,20 @@ import { BungoError, configError, type ExitCode } from "./core/errors.ts";
 import { JsonRpcHcClient } from "./hc/jsonrpc.ts";
 import { connectHc } from "./hc/stdio.ts";
 import {
+  cmdAccept,
   cmdAdopt,
   cmdApprove,
   cmdCollect,
+  cmdDraft,
+  cmdFeel,
   cmdGoal,
+  cmdInit,
   cmdLock,
   cmdNext,
   cmdRun,
   cmdSetup,
   cmdStatus,
+  cmdStory,
   type CommandResult,
   type Deps,
 } from "./host/commands.ts";
@@ -29,21 +34,61 @@ export const VERSION = "0.2.0";
 
 export const HELP = `bungo ${VERSION} — helps AI agents write copy
 
-bungo decides what step comes next, which skills apply to it, and whether a
-result can be adopted. Agents write drafts into a candidate folder; only bungo
-writes the ledger.
+One command writes a round of drafts, one independent review pass reads it,
+and you answer with how it reads. Agents write into a candidate folder; only
+bungo writes the ledger; only you accept a draft.
 
 Usage: bungo <command> [options]
 
-See where a story stands
-  next --story <id>              what comes next and the skills it applies
+Start
+  init [--story <id>] [--topic <text>] [--material <path>]...
+                                 lay out a project and a first story. Routes
+                                 are written as placeholders for you to fill
+                                 in: bungo names no model
+      [--genre <id>] [--genre-kind <word>]
+                                 declare the genre the project writes in
+      [--max-rounds <n>]         the project's round cap, if you know it
+  story add --story <id> [--topic <text>] [--material <path>]...
+                                 a new story in this project
+  story add-material --story <id> <path>... [--kind <word>]
+                                 attach what the piece is written from (an
+                                 existing script, an outline, notes); bungo
+                                 copies and hashes it into the story's evidence
+  story topic --story <id> <text>
+                                 say what the piece is about
+  story show --story <id>        the story as bungo sees it
+
+The draft loop
+  draft --story <id>             write one round, start to finish, and print
+                                 it: assemble the genre's principles and the
+                                 goal from the project's settings (shown, not
+                                 asked), have a writer write two or three
+                                 variants, have a reviewer who did not write
+                                 them give short notes
+      [--dry-run]                show what would be assembled; start nothing
+  feel --story <id>              (you, at a terminal) say how the round reads
+                                 in your own words and pick a direction; the
+                                 next round is written from that
+  accept --story <id> [--variant <id>]
+                                 (you, at a terminal) take one variant as the
+                                 piece. It is your decision; it publishes
+                                 nothing
+
+See where things stand
+  next --story <id>              the draft loop and the staged path, and the
+                                 skills the next staged step applies
                                  (preview only: starts nothing, writes nothing)
   status [--story <id>] [--run <id>]
                                  runs bungo knows about (does not contact hc)
 
-Do the work
+Optional modules and the staged path
+  Topic research, outline and fact check are optional modules. They are off
+  until a rules layer switches them on ("modules": {"research": true}), for
+  the project, for a genre or for one story. With a module on, draft runs its
+  step in the same round. The same switches open the stages of the staged
+  path, which is driven step by step:
   run <stage> --story <id>       build the next role's work packet, hand it to
-                                 hc, and return at once with a run id
+                                 hc, and return once the agent is seen at work
       [--role <role>]            must be the role that is next
       [--with <axis>=<skill>]    add a skill for this run (can only add)
       [--dry-run]                show the packet; contact nothing, write nothing
@@ -54,46 +99,53 @@ Do the work
   adopt --run <id> --expect <revision>
                                  write a held result to the ledger, if its
                                  gates hold now
-
-A person at a terminal
   goal --story <id> [--stage copy]
-                                 record who the piece is for, what they should
-                                 do and what they take away, in your own words
+                                 (you) give one piece its own goal instead of
+                                 the project's default
   approve --story <id> --gate <gate>
-                                 record your decision for the pending gate
-  setup goal                     project setup: record the project's default
-                                 goal (channel, language, the three answers)
-  setup voice [--skill <id>]     confirm the text of the voice skill
-  setup keep --sentence <sha256 prefix>
-                                 "this sentence stays", for a voice sentence
-                                 the lint flagged as rule-like
-  setup choose                   pick from sample lines that passed review
-  setup log                      confirm voice-log entries an agent proposed
-  setup decide --flag <id prefix>
-                                 decide a contradiction between the voice and
-                                 a principles or route skill
-  setup standard                 choose the project's scoring standard from
-                                 proposals that passed review; keep, drop or
-                                 reword each bar
+                                 (you) record your decision for the pending gate
 
-Project setup, with an agent assisting (the person leads)
+Project setup (you lead; an agent assists)
   setup status                   where setup stands and what is waiting
+  setup goal                     (you) the project's default goal: channel,
+                                 language and three answers
+  setup voice [--skill <id>]     (you) confirm the text of the voice skill
   setup lint [--skill <id>]      flag rule-like sentences in the voice
+  setup keep --sentence <sha256 prefix>
+                                 (you) "this sentence stays", for a voice
+                                 sentence the lint flagged as rule-like
+  setup choose                   (you) pick from sample lines that passed review
+  setup log                      (you) confirm voice-log entries an agent proposed
+  setup decide --flag <id prefix>
+                                 (you) decide a contradiction between the voice
+                                 and a principles or route skill
+  setup standard                 (you) choose the project's scoring standard
+                                 from proposals that passed review; keep, drop
+                                 or reword each bar
+  setup principles               (you) confirm principle edits proposed from
+                                 your reactions; bungo writes the confirmed
+                                 ones into skills kept in this project
   setup assist <task> [--dry-run]
                                  hand one setup task to an agent; its result is
                                  a proposal, collected with collect --run <id>
       samples                    contrasting sample lines for the person
       samples-review             independent review of those lines (required
                                  before anyone is shown them)
-      voice-check [--skill <id>] compare the voice with principles and route
-                                 skills; contradictions become flags
+      voice-check [--skill <id>] compare every voice sentence with the
+                                 principles and route skills; contradictions
+                                 become flags. It never blocks draft
       voice-log                  propose voice-log entries from words the
                                  person already said
       standard [--story <id>]    propose a recommended scoring standard and one
-                                 or two alternatives, from the project's default
-                                 goal or that story's confirmed goal
+                                 or two alternatives, for the project's genre,
+                                 principles and goal; a second proposal is
+                                 given the first one's review findings
       standard-review            independent review of that proposal (required
                                  before anyone is shown it)
+      principles                 propose edits to the principle skills from
+                                 the reactions in the voice log
+      principles-review          independent review of those edits (required
+                                 before anyone is shown them)
 
 Skills
   lock                           write story-rules/skills-lock.json from the
@@ -107,54 +159,72 @@ Options
   -V, --version                  version
   --skill                        print the operating manual for agents
 
+Every command that records what you say asks the same way: your words are
+kept as typed, then "Record this? [y] record · [n] cancel", then what was
+recorded and what comes next. Times are shown in local time with the zone.
+
 Stages: topic, outline, copy, script, social, ready, published, learned
 Models: bungo names none. Each role's agent, model and effort come from
-        "routing" in the project's story-rules layers; a role without a route
-        is not dispatched.
-Scoring: bungo has no standard and no round cap of its own. Copy is scored
-        against story-rules/setup/standard.json, and a failed review sends the
-        draft back until every bar passes or "review_loop": {"max_rounds": n}
-        in a rules layer is reached; then it goes to a person. Without a
-        standard or a cap the review is not dispatched. Passing never
-        publishes: a person still approves.
+        "routing" in the project's story-rules layers ("copy.writer" and
+        "copy.reviewer" for a draft round); a role without a route is not
+        dispatched.
+Genres: bungo knows none. A project declares its genres under "genres" in a
+        rules layer and chooses one with "genre"; a genre can carry its own
+        principle skills and switch modules.
+Rounds: bungo has no round cap and no scoring standard of its own. A round
+        is written only while fewer than "review_loop": {"max_rounds": n}
+        rounds exist; at the cap you accept or raise it. A standard is
+        optional for draft: without one the reviewer judges from the
+        principles and the goal. A review never passes or fails a draft in
+        front of you, and nothing is final until you accept it.
 Exit codes: 0 ok · 1 a check failed · 2 bad arguments or config ·
             3 waiting on a person, a run or evidence · 4 conflict
 `;
 
 export const MANUAL = `bungo operating manual (for agents)
 
-1. Ask \`bungo next --story <id> --json\` what comes next. Do what it says and
-   nothing else. It never starts anything.
-2. When the next action is "human", stop and tell the person the command to
-   run. You cannot record a goal or an approval yourself: those commands need
-   a person at a terminal, and results you write are never read as approvals.
-3. When it is "dispatch", run the printed \`bungo run ...\` command. It returns
-   at once with a run id (exit 3 means "in progress", not failure).
-4. When it is "wait", run \`bungo collect --run <id>\`. Repeat later while it
-   says the run is still working. Never start the same work twice.
-5. When it is "adopt", run the printed \`bungo adopt ...\` command.
-6. If you are the worker inside a run: read packet/prompt.md, read the skills
+1. To write copy for a story, run \`bungo draft --story <id>\`. It runs in
+   the foreground until the round is written and reviewed, prints progress on
+   stderr and the variants with the reviewer's notes on stdout. It is safe to
+   run again: steps that are done are kept, and a step still at work is
+   picked up, never started twice.
+2. When a round is printed, stop and show it to the person. Only they can run
+   \`bungo feel\` (how it reads, in their words) and \`bungo accept\`. Those
+   commands need a person at a terminal; nothing you write is read as their
+   words. Do not answer for them.
+3. Do not run \`bungo draft\` again before the person has reacted: it refuses
+   (exit 3) and names the command they run.
+4. If draft says the round cap is reached, tell the person: they accept the
+   current draft or raise the cap in a rules layer. Do not raise it yourself.
+5. bungo never picks a model. Routes come from the project's rules layers; if
+   a role has no route, or a route is still a placeholder, say so and stop.
+6. A story is written from its topic and its attached material. To attach an
+   existing script, outline or notes: \`bungo story add-material --story <id>
+   <path>...\`. Do not paste material into a prompt yourself.
+7. If you are the worker inside a run: read packet/prompt.md, read the skills
    it lists from the paths it gives, write only inside your candidate folder,
    and write result.json last with the identity values from the prompt.
-7. Do not edit story-ledger/, story-rules/ or evidence. bungo checks.
-8. Project setup is led by the person. You may run \`bungo setup status\`,
+8. If you are the reviewer of a draft round: give short notes on two things
+   only, whether the principles fit this genre and whether the content is
+   right for the goal, and offer three or four directions that are about
+   these drafts. You do not pass or fail anything.
+9. Do not edit story-ledger/, story-rules/ or evidence. bungo checks.
+10. Project setup is led by the person. You may run \`bungo setup status\`,
    \`bungo setup lint\`, \`bungo setup assist <task>\` and \`bungo collect\`.
    What a setup run writes is a proposal. Only the person can run setup goal,
-   voice, keep, choose, log, decide and standard; tell them the command and
-   stop.
-9. bungo never picks a model. Routes come from the project's rules layers; if a
-   role has no route, say so and stop rather than choosing one.
-10. bungo has no scoring standard of its own. When \`bungo run\` says the
-   project has none, do not write one: run \`bungo setup assist standard\`
-   (add --story <id> to work from that story's recorded goal), then
-   \`bungo setup assist standard-review\`, collect both, and tell the person
-   to run \`bungo setup standard\`. Only they choose it.
-11. If you are the reviewer of a scored stage: score every bar, pass or fail,
-   with notes. A bar that names an evidence source passes only with data the
-   research you are reviewing recorded with its source. Never supply a number.
-12. A failed review sends the draft back with the reviewer's notes. When the
-   project's round cap is reached the step is "blocked" and the draft goes to
-   a person. A passing review is not an approval and never publishes.
+   voice, keep, choose, log, decide, standard and principles; tell them the
+   command and stop.
+11. A scoring standard is optional for draft. When the person wants one, run
+   \`bungo setup assist standard\`, then \`bungo setup assist
+   standard-review\`, collect both, and tell them to run \`bungo setup
+   standard\`. Do not write one yourself.
+12. When bungo says a principles update is due, run \`bungo setup assist
+   principles\`, then \`bungo setup assist principles-review\`, collect both,
+   and tell the person to run \`bungo setup principles\`.
+13. The staged path (\`next\`, \`run\`, \`collect\`, \`adopt\`) drives the
+   optional modules step by step when a project wants that. Ask \`bungo next
+   --story <id> --json\` what comes next and do only that. \`run\` returns
+   with a run id once the agent is seen at work (exit 3 means "in progress").
 `;
 
 interface Parsed {
@@ -174,6 +244,15 @@ const VALUE_FLAGS = new Set([
   "skill-id",
   "sentence",
   "flag",
+  "topic",
+  "material",
+  "kind",
+  "genre",
+  "genre-kind",
+  "max-rounds",
+  "variant",
+  "brand",
+  "series",
 ]);
 const BOOLEAN_FLAGS = new Set(["json", "dry-run", "check", "offline", "help", "version", "skill"]);
 
@@ -226,6 +305,10 @@ export function realDeps(): Deps {
         .slice(0, length),
     connectHc: (config) => Promise.resolve(new JsonRpcHcClient(connectHc(config))),
     human: ttyHuman(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    progress: (line) => {
+      process.stderr.write(`${line}\n`);
+    },
   };
 }
 
@@ -255,6 +338,64 @@ export async function main(
     const project = one(parsed, "project");
     let result: CommandResult;
     switch (command) {
+      case "init": {
+        const story = one(parsed, "story");
+        const topic = one(parsed, "topic");
+        const kind = one(parsed, "kind");
+        const genre = one(parsed, "genre");
+        const genreKind = one(parsed, "genre-kind");
+        const maxRounds = one(parsed, "max-rounds");
+        if (maxRounds !== undefined && !/^\d+$/.test(maxRounds))
+          throw configError("invalid_max_rounds", "--max-rounds takes a whole number.");
+        result = await cmdInit(deps, project, {
+          ...(story !== undefined ? { story } : {}),
+          ...(topic !== undefined ? { topic } : {}),
+          material: parsed.flags.get("material") ?? [],
+          ...(kind !== undefined ? { kind } : {}),
+          ...(genre !== undefined ? { genre } : {}),
+          ...(genreKind !== undefined ? { genreKind } : {}),
+          ...(maxRounds !== undefined ? { maxRounds: Number(maxRounds) } : {}),
+        });
+        break;
+      }
+      case "story": {
+        const action = parsed.positional[1] ?? "show";
+        const rest = parsed.positional.slice(2);
+        const kind = one(parsed, "kind");
+        const brand = one(parsed, "brand");
+        const series = one(parsed, "series");
+        const topic = one(parsed, "topic") ?? (action === "topic" ? rest.join(" ") : undefined);
+        result = cmdStory(deps, project, action, {
+          story: need(parsed, "story"),
+          ...(topic !== undefined ? { topic } : {}),
+          material: [
+            ...(parsed.flags.get("material") ?? []),
+            ...(action === "add-material" ? rest : []),
+          ],
+          ...(kind !== undefined ? { kind } : {}),
+          ...(brand !== undefined ? { brand } : {}),
+          ...(series !== undefined ? { series } : {}),
+        });
+        break;
+      }
+      case "draft":
+        result = await cmdDraft(deps, project, need(parsed, "story"), {
+          dryRun: parsed.flags.has("dry-run"),
+        });
+        break;
+      case "feel":
+        result = await cmdFeel(deps, project, need(parsed, "story"));
+        break;
+      case "accept": {
+        const variant = one(parsed, "variant");
+        result = await cmdAccept(
+          deps,
+          project,
+          need(parsed, "story"),
+          variant !== undefined ? { variant } : {},
+        );
+        break;
+      }
       case "next":
         result = cmdNext(deps, project, need(parsed, "story"));
         break;
@@ -355,8 +496,21 @@ export async function main(
   }
 }
 
+/**
+ * A reader that stops early (`bungo ... | head`) closes the pipe while bungo
+ * is still printing. That is not an error: stop quietly.
+ */
+function quietOnClosedPipe(stream: NodeJS.WriteStream): void {
+  stream.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EPIPE") process.exit(0);
+    throw error;
+  });
+}
+
 const entry = process.argv[1] ?? "";
 if (/(?:^|[\\/])(?:cli\.(?:mjs|js|ts)|bungo)$/.test(entry)) {
+  quietOnClosedPipe(process.stdout);
+  quietOnClosedPipe(process.stderr);
   main(
     process.argv.slice(2),
     realDeps(),

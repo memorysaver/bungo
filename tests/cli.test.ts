@@ -27,6 +27,11 @@ describe("cli", () => {
     expect(help.code).toBe(0);
     expect(help.out).toBe(HELP);
     for (const word of [
+      "init [--story <id>]",
+      "story add-material --story <id> <path>...",
+      "draft --story <id>",
+      "feel --story <id>",
+      "accept --story <id> [--variant <id>]",
       "next --story",
       "run <stage> --story",
       "collect --run",
@@ -57,6 +62,8 @@ describe("cli", () => {
       "samples-review",
       "voice-check",
       "voice-log",
+      "setup principles",
+      "principles-review",
       "bungo names none",
     ]) {
       expect(help).toContain(word);
@@ -97,16 +104,17 @@ describe("cli", () => {
       "setup standard",
       "standard [--story <id>]",
       "standard-review",
-      "bungo has no standard and no round cap of its own",
+      "bungo has no round cap and no scoring standard of its own",
       '"review_loop": {"max_rounds": n}',
-      "Passing never",
+      "A standard is\n        optional for draft",
+      "nothing is final until you accept it",
     ]) {
       expect(help).toContain(word);
     }
     const manual = (await run(["--skill"])).out;
-    expect(manual).toContain("bungo has no scoring standard of its own");
-    expect(manual).toContain("Only they choose it");
-    expect(manual).toContain("A passing review is not an approval and never publishes");
+    expect(manual).toContain("A scoring standard is optional for draft");
+    expect(manual).toContain("Do not write one yourself");
+    expect(manual).toContain("You do not pass or fail anything");
     const status = JSON.parse(
       (await run(["setup", "status", "--project", FIXTURE, "--json"])).out,
     ) as {

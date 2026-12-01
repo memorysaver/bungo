@@ -168,11 +168,13 @@ describe("agent adapters", () => {
     effort: "high",
     permissions: { sandbox: "agent-default" as const, network: false },
     firstMessage: "Read packet/prompt.md",
+    cwd: "run-dir-of-this-run",
   };
 
-  test("claude: model and effort explicit, interactive, prompt as the first message", () => {
+  test("claude: no permission prompts, model and effort explicit, interactive, prompt as the first message", () => {
     expect(adapterFor("claude").buildArgv(launch)).toEqual([
       "claude",
+      "--dangerously-skip-permissions",
       "--model",
       "some-model",
       "--effort",
@@ -181,7 +183,7 @@ describe("agent adapters", () => {
     ]);
   });
 
-  test("codex: no daemon, effort as config, search only when the role may use the network", () => {
+  test("codex: no daemon, effort as config, no approval prompts, search only when the role may use the network", () => {
     expect(adapterFor("codex").buildArgv(launch)).toEqual([
       "codex",
       "--no-daemon",
@@ -189,6 +191,7 @@ describe("agent adapters", () => {
       "some-model",
       "-c",
       "model_reasoning_effort=high",
+      "--dangerously-bypass-approvals-and-sandbox",
       "Read packet/prompt.md",
     ]);
     const argv = adapterFor("codex").buildArgv({
@@ -204,20 +207,40 @@ describe("agent adapters", () => {
       "model_reasoning_effort=high",
       "-s",
       "workspace-write",
+      "-a",
+      "never",
       "--search",
       "Read packet/prompt.md",
     ]);
   });
 
-  test("agy: interactive prompt flag, effort carried by the model id and never passed as a flag", () => {
+  test("agy: no permission prompts, the run dir trusted for this session only, effort carried by the model id", () => {
     expect(adapterFor("agy").buildArgv({ ...launch, effort: MODEL_ENCODED })).toEqual([
       "agy",
+      "--dangerously-skip-permissions",
+      "--settings",
+      '{"trustedWorkspaces":["run-dir-of-this-run"]}',
       "--model",
       "some-model",
       "--prompt-interactive",
       "Read packet/prompt.md",
     ]);
     expect(() => adapterFor("agy").buildArgv(launch)).toThrow(BungoError);
+  });
+
+  test("every adapter passes its CLI's own flag for running unattended, and only agy has a trust dialog the host may confirm", () => {
+    for (const kind of ["claude", "codex", "agy"]) {
+      const adapter = adapterFor(kind);
+      const argv = adapter.buildArgv({
+        ...launch,
+        effort: kind === "agy" ? MODEL_ENCODED : "high",
+      });
+      expect(argv, kind).toContain(adapter.unattendedFlag);
+      expect(adapter.unattendedFlag.startsWith("--dangerously-")).toBe(true);
+    }
+    expect(adapterFor("agy").trustDialog).toEqual({ text: "trust this folder", keys: ["enter"] });
+    expect(adapterFor("claude").trustDialog).toBeUndefined();
+    expect(adapterFor("codex").trustDialog).toBeUndefined();
   });
 
   test("no sandbox flag is emitted by default, and no adapter ever emits a one-shot mode", () => {

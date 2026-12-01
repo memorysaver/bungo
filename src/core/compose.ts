@@ -9,6 +9,10 @@
  * - Removal needs an explicit `skills_remove` entry with a reason.
  * - Hard rules and required gates only grow.
  * - The same skill pinned to two digests, or placed on two axes, is an error.
+ *
+ * The layers also carry the project's own choices that bungo never fills in:
+ * agent routes, the review-round cap, the genres it writes in, which optional
+ * modules run, and how many reactions make a principles update due.
  */
 import { configError } from "./errors.ts";
 import { digestJson } from "./digest.ts";
@@ -16,8 +20,13 @@ import {
   AXES,
   type Axis,
   CORE_GATE_INDEPENDENT_REVIEW,
+  isModule,
   isRole,
   isStage,
+  type ModuleId,
+  MODULES,
+  modulesOff,
+  type ModuleSwitches,
   type RoleId,
   roleDef,
   type StageId,
@@ -57,10 +66,49 @@ export interface StageRules extends ScopeRules {
   roles?: Partial<Record<RoleId, ScopeRules>>;
 }
 
+/**
+ * A genre the project writes in. Everything about it is the project's: its
+ * name, its kind, the principle skills that belong to it and the modules it
+ * switches. bungo knows no genre of its own.
+ */
+export interface GenreDef {
+  /** A free word for what sort of writing this is, e.g. "fiction". Told to the agents; never matched in code. */
+  kind?: string;
+  description?: string;
+  /** Skills composed for every role of a story in this genre. */
+  skills?: SkillSet;
+  /** Modules this genre switches on or off, over the project's own switches. */
+  modules?: Partial<ModuleSwitches>;
+}
+
+/** A file a story is written from: an existing script, an outline, notes. */
+export interface MaterialRef {
+  /** Relative to the project root. */
+  path: string;
+  /** A free word for what it is, e.g. "script", "outline", "notes". */
+  kind?: string;
+}
+
 export interface LayerRules extends ScopeRules {
   schema: "bungo-layer/v1";
   layer: LayerKind;
   id: string;
+  /** Genres this layer declares, by id. */
+  genres?: Record<string, GenreDef>;
+  /** The genre that applies. The latest layer that names one wins. */
+  genre?: string;
+  /** Optional modules this layer switches on or off. They are off unless a layer says otherwise. */
+  modules?: Partial<ModuleSwitches>;
+  /** Story layer only: what the piece is about. */
+  topic?: string;
+  /** Story layer only: files the piece is written from. */
+  material?: MaterialRef[];
+  /**
+   * When a principles update is due: after this many reactions in the voice
+   * log since the last update. There is no built-in number; without it bungo
+   * only reports the count.
+   */
+  compounding?: { reactions_before_update: number };
   hard_rules?: HardRule[];
   /** Extra human gates per stage. Additive only. */
   required_gates?: Partial<Record<StageId, string[]>>;
@@ -118,6 +166,8 @@ export interface Composition {
   /** Human gates added by configuration for this stage. */
   added_gates: string[];
   route?: RouteSpec & { from: Provenance };
+  /** Set when the role has no route yet, only a placeholder a person still has to fill in. */
+  route_placeholder?: string;
   /** One digest over everything above that changes what the agent is told. */
   sha256: string;
 }
@@ -133,9 +183,21 @@ const LAYER_KEYS = new Set([
   "routing",
   "review_loop",
   "stages",
+  "genres",
+  "genre",
+  "modules",
+  "topic",
+  "material",
+  "compounding",
 ]);
 
-/** Keys that would weaken a gate or a hard rule. They are rejected by name. */
+const GENRE_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * Keys that would weaken a gate or a hard rule. They are rejected by name.
+ * Optional modules are switched with `modules`; independent review of a
+ * draft is not a module and has no switch.
+ */
 const WEAKENING_KEYS = new Set([
   "independent_review",
   "adopt_after_independent_review",
@@ -154,6 +216,45 @@ function refId(ref: SkillRef): string {
   return typeof ref === "string" ? ref : ref.id;
 }
 
+function checkSkillSet(skills: unknown, where: string): void {
+  if (skills === undefined) return;
+  if (!isRecord(skills)) throw configError("invalid_layer", `${where}.skills: expected an object.`);
+  for (const [axis, list] of Object.entries(skills)) {
+    if (!(AXES as readonly string[]).includes(axis)) {
+      throw configError(
+        "invalid_layer",
+        `${where}.skills: unknown axis "${axis}". Axes: ${AXES.join(", ")}.`,
+      );
+    }
+    if (!Array.isArray(list))
+      throw configError("invalid_layer", `${where}.skills.${axis}: expected a list.`);
+    for (const ref of list) {
+      const ok =
+        (typeof ref === "string" && ref.length > 0) ||
+        (isRecord(ref) && typeof ref["id"] === "string" && ref["id"].length > 0);
+      if (!ok)
+        throw configError(
+          "invalid_layer",
+          `${where}.skills.${axis}: each entry is an id or {id, digest}.`,
+        );
+    }
+  }
+}
+
+function checkModules(raw: unknown, where: string): void {
+  if (raw === undefined) return;
+  if (!isRecord(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
+  for (const [name, value] of Object.entries(raw)) {
+    if (!isModule(name))
+      throw configError(
+        "unknown_module",
+        `${where}: unknown module "${name}". Modules: ${MODULES.join(", ")}.`,
+      );
+    if (typeof value !== "boolean")
+      throw configError("invalid_layer", `${where}.${name}: expected true or false.`);
+  }
+}
+
 function checkScope(raw: unknown, where: string, allowed: Set<string>): void {
   if (!isRecord(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
   for (const key of Object.keys(raw)) {
@@ -165,31 +266,7 @@ function checkScope(raw: unknown, where: string, allowed: Set<string>): void {
     }
     if (!allowed.has(key)) throw configError("invalid_layer", `${where}: unknown key "${key}".`);
   }
-  const skills = raw["skills"];
-  if (skills !== undefined) {
-    if (!isRecord(skills))
-      throw configError("invalid_layer", `${where}.skills: expected an object.`);
-    for (const [axis, list] of Object.entries(skills)) {
-      if (!(AXES as readonly string[]).includes(axis)) {
-        throw configError(
-          "invalid_layer",
-          `${where}.skills: unknown axis "${axis}". Axes: ${AXES.join(", ")}.`,
-        );
-      }
-      if (!Array.isArray(list))
-        throw configError("invalid_layer", `${where}.skills.${axis}: expected a list.`);
-      for (const ref of list) {
-        const ok =
-          (typeof ref === "string" && ref.length > 0) ||
-          (isRecord(ref) && typeof ref["id"] === "string" && ref["id"].length > 0);
-        if (!ok)
-          throw configError(
-            "invalid_layer",
-            `${where}.skills.${axis}: each entry is an id or {id, digest}.`,
-          );
-      }
-    }
-  }
+  checkSkillSet(raw["skills"], where);
   const removals = raw["skills_remove"];
   if (removals !== undefined) {
     if (!Array.isArray(removals))
@@ -259,6 +336,10 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
     for (const [key, spec] of Object.entries(routing)) {
       checkRouteKey(key, `${where}.routing`);
       const blank = (value: unknown): boolean => typeof value !== "string" || value.trim() === "";
+      // A route with all three left empty is a placeholder, as `bungo init`
+      // writes it. It names nothing, so it routes nothing: the role is not
+      // dispatched until a person fills it in.
+      if (isPlaceholderRoute(spec)) continue;
       if (!isRecord(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) {
         throw configError(
           "invalid_layer",
@@ -280,6 +361,79 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       throw configError(
         "invalid_layer",
         `${where}.review_loop: needs max_rounds, a whole number of at least 1, and nothing else. bungo does not fill it in.`,
+      );
+    }
+  }
+  const genres = layer["genres"];
+  if (genres !== undefined) {
+    if (!isRecord(genres))
+      throw configError("invalid_layer", `${where}.genres: expected an object.`);
+    for (const [id, def] of Object.entries(genres)) {
+      const at = `${where}.genres.${id}`;
+      if (!GENRE_ID.test(id))
+        throw configError(
+          "invalid_layer",
+          `${at}: a genre id uses lowercase letters, digits and "-".`,
+        );
+      if (!isRecord(def)) throw configError("invalid_layer", `${at}: expected an object.`);
+      for (const key of Object.keys(def)) {
+        if (!["kind", "description", "skills", "modules"].includes(key))
+          throw configError("invalid_layer", `${at}: unknown key "${key}".`);
+      }
+      for (const key of ["kind", "description"]) {
+        if (def[key] !== undefined && (typeof def[key] !== "string" || def[key].trim() === ""))
+          throw configError("invalid_layer", `${at}.${key}: expected some text.`);
+      }
+      checkSkillSet(def["skills"], at);
+      checkModules(def["modules"], `${at}.modules`);
+    }
+  }
+  if (layer["genre"] !== undefined && (typeof layer["genre"] !== "string" || layer["genre"] === ""))
+    throw configError("invalid_layer", `${where}.genre: expected a genre id.`);
+  checkModules(layer["modules"], `${where}.modules`);
+  for (const key of ["topic", "material"]) {
+    if (layer[key] !== undefined && layer["layer"] !== "story")
+      throw configError(
+        "invalid_layer",
+        `${where}.${key}: only a story layer says what one piece is about and what it is written from.`,
+      );
+  }
+  if (
+    layer["topic"] !== undefined &&
+    (typeof layer["topic"] !== "string" || layer["topic"].trim() === "")
+  )
+    throw configError("invalid_layer", `${where}.topic: expected some text.`);
+  const material = layer["material"];
+  if (material !== undefined) {
+    if (!Array.isArray(material))
+      throw configError("invalid_layer", `${where}.material: expected a list.`);
+    for (const [i, item] of material.entries()) {
+      const ok =
+        isRecord(item) &&
+        typeof item["path"] === "string" &&
+        item["path"].trim() !== "" &&
+        (item["kind"] === undefined || (typeof item["kind"] === "string" && item["kind"] !== "")) &&
+        Object.keys(item).every((key) => key === "path" || key === "kind");
+      if (!ok)
+        throw configError(
+          "invalid_layer",
+          `${where}.material[${i}]: each entry is {path, kind?}, with the path relative to the project root.`,
+        );
+    }
+  }
+  const compounding = layer["compounding"];
+  if (compounding !== undefined) {
+    const count = isRecord(compounding) ? compounding["reactions_before_update"] : undefined;
+    if (
+      !isRecord(compounding) ||
+      Object.keys(compounding).some((key) => key !== "reactions_before_update") ||
+      typeof count !== "number" ||
+      !Number.isInteger(count) ||
+      count < 1
+    ) {
+      throw configError(
+        "invalid_layer",
+        `${where}.compounding: needs reactions_before_update, a whole number of at least 1, and nothing else. bungo does not fill it in.`,
       );
     }
   }
@@ -329,6 +483,15 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
   return raw as LayerRules;
 }
 
+/** True for a route a person has not filled in yet: kind, model and effort all empty. */
+export function isPlaceholderRoute(spec: unknown): boolean {
+  return (
+    isRecord(spec) &&
+    Object.keys(spec).length === 3 &&
+    ["kind", "model", "effort"].every((field) => spec[field] === "")
+  );
+}
+
 function checkRouteKey(key: string, where: string): void {
   const parts = key.split(".");
   if (parts.length === 1 && isRole(key)) return;
@@ -362,7 +525,9 @@ function checkRouteKey(key: string, where: string): void {
  * Undefined when the project configured neither; there is no fallback.
  */
 export function setupRoute(shared: LayerRules, role: RoleId): RouteSpec | undefined {
-  const spec = shared.routing?.[`${SETUP_SCOPE}.${role}`] ?? shared.routing?.[role];
+  const spec = [shared.routing?.[`${SETUP_SCOPE}.${role}`], shared.routing?.[role]].find(
+    (candidate) => candidate !== undefined && !isPlaceholderRoute(candidate),
+  );
   return spec ? { kind: spec.kind, model: spec.model, effort: spec.effort } : undefined;
 }
 
@@ -382,6 +547,121 @@ export function reviewLoopCap(
     };
   }
   return cap;
+}
+
+export interface ResolvedGenre {
+  id: string;
+  kind?: string;
+  description?: string;
+  skills: SkillSet;
+  modules: Partial<ModuleSwitches>;
+  /** The layer that declares the genre. */
+  from: Provenance;
+  /** The layer that says this genre applies. */
+  chosen_by: Provenance;
+}
+
+/**
+ * The genre that applies: the one named by the latest layer that names one,
+ * as the latest layer that declares it describes it. Null when no layer
+ * names a genre. A named genre that no layer declares is a config error:
+ * bungo has no genre list of its own to look it up in.
+ */
+export function resolveGenre(layers: readonly LayerRules[]): ResolvedGenre | null {
+  let chosen: { id: string; by: Provenance } | undefined;
+  for (const layer of layers) {
+    if (layer.genre !== undefined)
+      chosen = {
+        id: layer.genre,
+        by: { layer: layer.layer, layer_id: layer.id, scope: "genre" },
+      };
+  }
+  if (!chosen) return null;
+  let found: { def: GenreDef; from: Provenance } | undefined;
+  for (const layer of layers) {
+    const def = layer.genres?.[chosen.id];
+    if (def)
+      found = {
+        def,
+        from: { layer: layer.layer, layer_id: layer.id, scope: `genres.${chosen.id}` },
+      };
+  }
+  if (!found) {
+    const declared = [...new Set(layers.flatMap((l) => Object.keys(l.genres ?? {})))];
+    throw configError(
+      "unknown_genre",
+      `${chosen.by.layer}:${chosen.by.layer_id} names genre "${chosen.id}", which no rules layer declares under "genres". Declared: ${declared.join(", ") || "none"}.`,
+    );
+  }
+  return {
+    id: chosen.id,
+    ...(found.def.kind !== undefined ? { kind: found.def.kind } : {}),
+    ...(found.def.description !== undefined ? { description: found.def.description } : {}),
+    skills: found.def.skills ?? {},
+    modules: found.def.modules ?? {},
+    from: found.from,
+    chosen_by: chosen.by,
+  };
+}
+
+export interface ResolvedModules {
+  switches: ModuleSwitches;
+  /** Where each switch was last set; "off by default" when no layer set it. */
+  from: Record<ModuleId, string>;
+}
+
+/**
+ * Which optional modules run. Every module is off unless a layer switches
+ * it. The project's layers apply first (shared, brand, series), then the
+ * genre, then the story's own layer and the invocation: the more specific
+ * setting wins, so a genre can rule a module out for everything written in
+ * it and one story can still say otherwise.
+ */
+export function resolveModules(
+  layers: readonly LayerRules[],
+  genre: ResolvedGenre | null = resolveGenre(layers),
+): ResolvedModules {
+  const switches = modulesOff();
+  const from = Object.fromEntries(MODULES.map((m) => [m, "off by default"])) as Record<
+    ModuleId,
+    string
+  >;
+  const apply = (set: Partial<ModuleSwitches> | undefined, source: string): void => {
+    for (const id of MODULES) {
+      const value = set?.[id];
+      if (value === undefined) continue;
+      switches[id] = value;
+      from[id] = source;
+    }
+  };
+  const specific = (layer: LayerRules): boolean =>
+    layer.layer === "story" || layer.layer === "invocation";
+  for (const layer of layers.filter((l) => !specific(l)))
+    apply(layer.modules, `${layer.layer}:${layer.id}`);
+  if (genre) apply(genre.modules, `genre ${genre.id}`);
+  for (const layer of layers.filter(specific)) apply(layer.modules, `${layer.layer}:${layer.id}`);
+  return { switches, from };
+}
+
+/** What the story's own layer says the piece is about and is written from. */
+export function storyBrief(layers: readonly LayerRules[]): {
+  topic: string | null;
+  material: MaterialRef[];
+} {
+  const story = layers.find((l) => l.layer === "story");
+  return { topic: story?.topic ?? null, material: story?.material ?? [] };
+}
+
+/**
+ * How many reactions make a principles update due: the latest layer that
+ * sets it wins. Undefined when no layer does; there is no fallback.
+ */
+export function compoundingThreshold(layers: readonly LayerRules[]): number | undefined {
+  let threshold: number | undefined;
+  for (const layer of layers) {
+    if (layer.compounding !== undefined) threshold = layer.compounding.reactions_before_update;
+  }
+  return threshold;
 }
 
 function checkOrder(layers: readonly LayerRules[]): void {
@@ -406,12 +686,14 @@ export function composeRules(
 ): Composition {
   roleDef(stage, role);
   checkOrder(layers);
+  const genre = resolveGenre(layers);
 
   const skills = new Map<string, ComposedSkill>();
   const removed: AppliedRemoval[] = [];
   const hardRules = new Map<string, HardRule & { from: Provenance }>();
   const addedGates: string[] = [];
   let route: (RouteSpec & { from: Provenance }) | undefined;
+  let placeholder: string | undefined;
 
   const applyScope = (scope: ScopeRules | undefined, from: Provenance): void => {
     if (!scope) return;
@@ -474,6 +756,10 @@ export function composeRules(
   for (const layer of layers) {
     const base: Provenance = { layer: layer.layer, layer_id: layer.id, scope: "base" };
     applyScope(layer, base);
+    // A genre's skills join where the genre is declared, so a later layer can
+    // still remove one with a stated reason.
+    if (genre && genre.from.layer === layer.layer && genre.from.layer_id === layer.id)
+      applyScope({ skills: genre.skills }, genre.from);
     const stageRules = layer.stages?.[stage];
     applyScope(stageRules, { ...base, scope: `stages.${stage}` });
     applyScope(stageRules?.roles?.[role], { ...base, scope: `stages.${stage}.roles.${role}` });
@@ -492,14 +778,21 @@ export function composeRules(
       if (gate === CORE_GATE_INDEPENDENT_REVIEW) continue;
       if (!addedGates.includes(gate)) addedGates.push(gate);
     }
-    const spec = layer.routing?.[`${stage}.${role}`] ?? layer.routing?.[role];
-    if (spec)
+    for (const key of [role, `${stage}.${role}`]) {
+      const spec = layer.routing?.[key];
+      if (spec === undefined) continue;
+      if (isPlaceholderRoute(spec)) {
+        placeholder = `"${key}" in ${layer.layer}:${layer.id}`;
+        continue;
+      }
+      placeholder = undefined;
       route = {
         kind: spec.kind,
         model: spec.model,
         effort: spec.effort,
         from: { ...base, scope: "routing" },
       };
+    }
   }
 
   const composed = [...skills.values()];
@@ -520,6 +813,7 @@ export function composeRules(
     hard_rules: [...hardRules.values()],
     added_gates: addedGates,
     ...(route ? { route } : {}),
+    ...(!route && placeholder !== undefined ? { route_placeholder: placeholder } : {}),
     sha256,
   };
 }

@@ -14,10 +14,17 @@ import {
   addedGatesFor,
   type Composition,
   composeRules,
+  compoundingThreshold,
   invocationLayer,
   type LayerRules,
+  type ResolvedGenre,
+  type ResolvedModules,
+  resolveGenre,
+  resolveModules,
   reviewLoopCap,
+  type RouteSpec,
   setupRoute,
+  storyBrief,
 } from "../core/compose.ts";
 import {
   attemptId,
@@ -31,7 +38,36 @@ import {
   verifyCandidate,
 } from "../core/contracts.ts";
 import { type AxisFlag, unresolved } from "../core/axislint.ts";
-import { sha256 } from "../core/digest.ts";
+import { digestJson, sha256 } from "../core/digest.ts";
+import {
+  type AcceptanceRecord,
+  type Direction,
+  directionLabel,
+  DRAFT_REVIEW_SHAPE_WITH_BARS,
+  type DraftRecord,
+  type DraftReviewDoc,
+  type DraftRunRef,
+  draftPlan,
+  draftPlanProblems,
+  type DraftState,
+  draftState,
+  draftStep,
+  type DraftStepDef,
+  type DraftStepId,
+  type FactCheckDoc,
+  parseDirection,
+  parseVariant,
+  principlesUpdate,
+  type ReactionRecord,
+  rewriteBrief,
+  terminalName,
+  validateDraftReview,
+  validateFactCheck,
+  validateOutline,
+  validateVariants,
+  type Variant,
+  variantsOf,
+} from "../core/draft.ts";
 import {
   BungoError,
   checkFailed,
@@ -49,16 +85,20 @@ import {
   verifyLock,
 } from "../core/lock.ts";
 import {
+  applyModules,
   assertModel,
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
   type GoalQuestion,
   isRole,
   isStage,
+  type ModuleId,
+  MODULES,
   RESULT_FILE,
   type RoleId,
   roleDef,
   scoresDrafts,
+  STAGE_MODEL,
   stageDef,
   type StageId,
   STAGES,
@@ -74,11 +114,16 @@ import {
   type NextStep,
   type ReviewRecord,
   type Story,
+  type StoryMaterial,
 } from "../core/next.ts";
 import {
+  buildDraftPacket,
   buildPacket,
   buildSetupPacket,
   CONTRACT_HINTS,
+  draftBounds,
+  type PacketDraft,
+  type PacketGenre,
   type PacketInput,
   type PacketRevision,
   type PacketSkill,
@@ -87,6 +132,8 @@ import {
   type WorkPacket,
 } from "../core/packet.ts";
 import {
+  applyPrincipleEdit,
+  editsOf,
   type FlagStatus,
   flagsFromCheck,
   independentReview,
@@ -95,8 +142,12 @@ import {
   openContradictions,
   parseChoice,
   parseLogAnswer,
+  type PrinciplesUpdate,
+  type PrinciplesUpdateFile,
+  reactionsSinceUpdate,
   type ReviewOfRun,
   type SamplesDoc,
+  scopedSentences,
   SETUP_MODEL,
   SETUP_SCOPE,
   SETUP_TASKS,
@@ -105,10 +156,12 @@ import {
   type SetupTaskId,
   type SkillText,
   skillsToCheck,
+  validatePrinciplesProposal,
   validateSamples,
   validateVoiceCheck,
   validateVoiceLogProposal,
   VOICE_UPDATE_THRESHOLD,
+  voiceCheckScope,
   type VoiceCheckDecisionFile,
   type VoiceCheckRecord,
   type VoiceCheckState,
@@ -148,6 +201,7 @@ import {
   HcTransportError,
   REQUIRED_METHODS,
 } from "../hc/client.ts";
+import { clock, elapsed, stamp } from "./clock.ts";
 import { type Discoverable, scanDiscoverable } from "./discover.ts";
 import {
   copyFiles,
@@ -155,6 +209,7 @@ import {
   exists,
   hashFile,
   readJson,
+  readJsonIfExists,
   scanDir,
   writeFileAtomic,
   writeJson,
@@ -170,22 +225,31 @@ import {
 } from "./lock-io.ts";
 import {
   appendRecords,
-  type BungoConfig,
+  checkId,
+  type HcConfig,
+  hcConfig,
+  LEDGER_DIR,
   loadLayers,
   loadLock,
   loadSharedLayer,
   loadStory,
+  materialRel,
   openProject,
   type Project,
   ROADMAP_DIR,
   RULES_DIR,
+  STATE_DIR,
   storyFile,
+  updateStory,
 } from "./project.ts";
 import {
   type AnyRun,
   candidateRel,
+  type DraftRunFile,
   frozenDir,
+  isDraftRun,
   isSetupRun,
+  listDraftRuns,
   listRuns,
   listSetupRuns,
   loadAnyRun,
@@ -208,11 +272,14 @@ import {
   type SetupGoal,
   setupFiles,
   type SetupVoice,
+  skillMarkdown,
   STANDARD_REL,
   skillText,
   voiceFlags,
   type WaiverFile,
 } from "./setup.ts";
+import { brief, confirm, heading, recorded, yesNo } from "./ux.ts";
+import { confirmStarted, screenTail, WATCH_DEFAULTS, waitForResult } from "./watch.ts";
 
 export interface Deps {
   cwd: string;
@@ -221,8 +288,14 @@ export interface Deps {
   now: () => Date;
   /** Random lowercase hex of the given length. */
   randomHex: (length: number) => string;
-  connectHc: (config: NonNullable<BungoConfig["hc"]>) => Promise<HcClient>;
+  connectHc: (config: HcConfig) => Promise<HcClient>;
   human: HumanInput;
+  /** Wait between two looks at a terminal. */
+  sleep: (ms: number) => Promise<void>;
+  /** Lines shown while a long command works. They go to stderr; the result goes to stdout. */
+  progress: (line: string) => void;
+  /** The zone times are shown in. The system's own when absent. */
+  timeZone?: string;
 }
 
 export interface CommandResult {
@@ -244,6 +317,12 @@ interface Context {
   standard: ScoringStandard | null;
   /** The project's review-round cap; null when no layer sets one. */
   maxRounds: number | null;
+  /** The genre the story is written in; null when no layer names one. */
+  genre: ResolvedGenre | null;
+  /** Which optional modules are on for this story. */
+  modules: ResolvedModules;
+  /** What the piece is about; null when neither the story nor its layer says. */
+  topic: string | null;
 }
 
 function loadContext(
@@ -271,6 +350,8 @@ function loadContext(
   };
   const standard = loadStandard(project);
   const maxRounds = reviewLoopCap(layers)?.max_rounds ?? null;
+  const genre = resolveGenre(layers);
+  const modules = resolveModules(layers, genre);
   const evaluator = createEvaluator({
     story,
     runs: runs.map(summarize),
@@ -278,9 +359,45 @@ function loadContext(
     addedGates: (stage) => addedGatesFor(layers, stage),
     maxRounds,
     standardDigest: standard ? standardDigest(standard) : null,
+    // Optional modules that are off take their stage, or their role, out of the staged path.
+    model: applyModules(STAGE_MODEL, modules.switches),
   });
-  return { project, story, layers, lock, runs, compose, evaluator, standard, maxRounds };
+  const topic = storyBrief(layers).topic ?? story.topic ?? null;
+  return {
+    project,
+    story,
+    layers,
+    lock,
+    runs,
+    compose,
+    evaluator,
+    standard,
+    maxRounds,
+    genre,
+    modules,
+    topic,
+  };
 }
+
+function packetGenre(genre: ResolvedGenre | null): PacketGenre | null {
+  return genre
+    ? {
+        id: genre.id,
+        ...(genre.kind !== undefined ? { kind: genre.kind } : {}),
+        ...(genre.description !== undefined ? { description: genre.description } : {}),
+      }
+    : null;
+}
+
+function moduleLine(modules: ResolvedModules): string {
+  return MODULES.map(
+    (id) =>
+      `${id} ${modules.switches[id] ? "on" : "off"}${modules.from[id] === "off by default" ? "" : ` (${modules.from[id]})`}`,
+  ).join(" · ");
+}
+
+/** The module a stage of the staged path belongs to, when it is one that can be off. */
+const STAGE_MODULE: Partial<Record<StageId, ModuleId>> = { topic: "research", outline: "outline" };
 
 const STANDARD_FLOW =
   "To get one: `bungo setup assist standard` (an agent proposes a recommended standard and one or two alternatives), " +
@@ -367,16 +484,28 @@ export function cmdNext(
   const ctx = loadContext(project, storyId);
   const derivation = ctx.evaluator.derive();
   const step = derivation.step;
+  const loop = draftState(ctx.story, ctx.maxRounds);
   const data: Record<string, unknown> = {
     story: ctx.story.id,
     revision: ctx.story.revision,
     stage: derivation.stage,
     next_action: step,
     stages: derivation.stages,
+    genre: packetGenre(ctx.genre),
+    modules: ctx.modules.switches,
+    draft: {
+      rounds: loop.rounds.length,
+      max_rounds: ctx.maxRounds,
+      next: loop.next,
+      command: draftNextCommand(ctx.story.id, loop),
+    },
   };
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
-    ...describeStep(step),
+    ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds),
+    `Modules: ${moduleLine(ctx.modules)}`,
+    "Staged path (optional; `bungo draft` does not need it):",
+    ...describeStep(step).map((line) => `  ${line}`),
   ];
   const warnings: string[] = [];
   if (step.kind === "dispatch") {
@@ -415,16 +544,18 @@ export function cmdNext(
       if (!cap)
         warnings.push(`${NO_ROUND_CAP} \`bungo run\` refuses to dispatch a review until then.`);
     }
-    text.push("Skills it will apply:");
+    text.push("  Skills it will apply:");
     for (const skill of composition.skills) {
-      const from = skill.provenance.map((p) => `${p.layer}:${p.layer_id}`).join(", ");
-      text.push(`  [${skill.axis}] ${skill.id}  (from ${from})`);
+      const from = [...new Set(skill.provenance.map((p) => `${p.layer}:${p.layer_id}`))];
+      text.push(`    [${skill.axis}] ${skill.id}  (from ${from.join(", ")})`);
     }
-    if (composition.skills.length === 0) text.push("  none");
+    if (composition.skills.length === 0) text.push("    none");
     text.push(
       composition.route
         ? `Route: ${composition.route.kind} ${composition.route.model} (${composition.route.effort})`
-        : "Route: not configured for this role",
+        : composition.route_placeholder !== undefined
+          ? `Route: still a placeholder (${composition.route_placeholder})`
+          : "Route: not configured for this role",
     );
     if (!composition.route)
       warnings.push(
@@ -443,6 +574,44 @@ export function cmdNext(
   for (const warning of warnings) text.push(`Warning: ${warning}`);
   data["warnings"] = warnings;
   return { exit: 0, data, text };
+}
+
+function draftNextCommand(storyId: string, loop: DraftState): string {
+  switch (loop.next) {
+    case "draft":
+      return `bungo draft --story ${storyId}`;
+    case "feel":
+      return `bungo feel --story ${storyId}`;
+    case "cap":
+      return `bungo accept --story ${storyId}`;
+    case "accepted":
+      return `bungo feel --story ${storyId}`;
+  }
+}
+
+/** Where a story stands in the draft loop, in a line or two. */
+function draftLoopLines(storyId: string, loop: DraftState, maxRounds: number | null): string[] {
+  const of = maxRounds !== null ? ` of ${maxRounds}` : "";
+  switch (loop.next) {
+    case "draft":
+      return loop.latest
+        ? [
+            `Draft loop: round ${loop.rounds.length}${of} has your reaction. For the next round: bungo draft --story ${storyId}`,
+          ]
+        : [`Draft loop: no round yet. To write one: bungo draft --story ${storyId}`];
+    case "feel":
+      return [
+        `Draft loop: round ${loop.rounds.length}${of} waits for you. Say how it reads: bungo feel --story ${storyId} (or accept one: bungo accept --story ${storyId})`,
+      ];
+    case "cap":
+      return [
+        `Draft loop: ${loop.rounds.length} round(s) written, which is the project's cap. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} in a rules layer.`,
+      ];
+    case "accepted":
+      return [
+        `Draft loop: you accepted variant ${loop.acceptance?.variant ?? ""} of round ${loop.rounds.length}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`,
+      ];
+  }
 }
 
 function notNext(step: NextStep, wanted: string): BungoError {
@@ -478,6 +647,14 @@ export async function cmdRun(
   let ctx = loadContext(project, storyId);
   const derivation = ctx.evaluator.derive();
   const step = derivation.step;
+  const stageModule = STAGE_MODULE[stage];
+  if (stageModule !== undefined && !ctx.modules.switches[stageModule]) {
+    throw configError(
+      "module_off",
+      `Stage "${stage}" is the "${stageModule}" module, which is off for this story (${ctx.modules.from[stageModule]}). ` +
+        `Switch it on with "modules": {"${stageModule}": true} in a rules layer, or write without it: bungo draft --story ${storyId}`,
+    );
+  }
   if (derivation.stage !== stage) throw notNext(step, `Stage "${stage}"`);
   if (step.kind !== "dispatch") throw notNext(step, `Dispatching for stage "${stage}"`);
   if (options.role !== undefined && options.role !== step.role)
@@ -488,12 +665,7 @@ export async function cmdRun(
   const roleD = roleDef(stage, role);
   const stageD = stageDef(stage);
   const composition = ctx.compose(stage, role);
-  if (!composition.route) {
-    throw configError(
-      "no_route",
-      `No agent route is configured for "${stage}.${role}". Add routing in a rules layer; bungo does not pick a model.`,
-    );
-  }
+  if (!composition.route) throw noRoute(composition, `"${stage}.${role}"`);
   const adapter = adapterFor(composition.route.kind);
   // Like the route, the scoring standard and the review-round cap are the
   // project's. Without them the work is not dispatched; nothing is filled in.
@@ -501,6 +673,8 @@ export async function cmdRun(
   if (stageD.scored === true && !standard) throw configError("no_standard", noStandard(stage));
   if (roleD.kind === "review" && ctx.maxRounds === null)
     throw configError("no_round_cap", NO_ROUND_CAP);
+  // A stage that researches a topic is not dispatched without one.
+  if (stage === "topic" && ctx.topic === null) throw notReady("topic_missing", noTopic(storyId));
 
   if (!ctx.lock)
     throw conflict(
@@ -665,6 +839,8 @@ export async function cmdRun(
       ? { standard: { view, sha256: standardSha, input: "standard", scores } }
       : {}),
     ...(revision ? { revision } : {}),
+    topic: ctx.topic,
+    genre: packetGenre(ctx.genre),
   });
   const identity = { run_id: runId, round: step.round, attempt: step.attempt };
   const prompt = renderPrompt(
@@ -681,6 +857,7 @@ export async function cmdRun(
       network: role === "researcher" || role === "trend-checker",
     },
     firstMessage,
+    cwd: runDirOf(project, runId),
   });
 
   if (options.dryRun) {
@@ -696,8 +873,8 @@ export async function cmdRun(
     };
   }
 
-  const terminalName = `bungo-${runId}-r${step.round}a${step.attempt}`;
   const labels = {
+    ...hcConfig(project).labels,
     bungo_run: runId,
     bungo_attempt: attemptId(identity),
     bungo_story: storyId,
@@ -740,7 +917,10 @@ export async function cmdRun(
     route: packet.route,
     argv,
     with: options.with,
-    terminal: { name: terminalName, labels },
+    terminal: {
+      name: terminalName(`${stage}-${role}`, runId, step.round, step.attempt),
+      labels,
+    },
     skills,
     inputs: packet.inputs,
     review_targets: reviewTargets,
@@ -755,7 +935,38 @@ export async function cmdRun(
     history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
   };
   writeJson(stateFile(project, runId), run);
-  return dispatchResult(await startTerminal(deps, project, run), `${role} for ${stage}`, warnings);
+  return dispatchResult(
+    deps,
+    await startTerminal(deps, project, run),
+    `${role} for ${stage}`,
+    warnings,
+  );
+}
+
+/** Why a role cannot be dispatched: no route at all, or only a placeholder nobody filled in. */
+function noRoute(composition: Composition, what: string): BungoError {
+  const keys = `"${composition.stage}.${composition.role}" (or "${composition.role}")`;
+  return composition.route_placeholder !== undefined
+    ? configError(
+        "route_not_filled",
+        `The route for ${what} is still a placeholder: ${composition.route_placeholder} in ${RULES_DIR}/layers/. Fill in kind (the agent CLI), model and effort; bungo does not pick a model.`,
+      )
+    : configError(
+        "no_route",
+        `No agent route is configured for ${what}. Add ${keys} to "routing" in a rules layer; bungo does not pick a model.`,
+      );
+}
+
+function noTopic(storyId: string): string {
+  return (
+    `Story "${storyId}" has no topic, and this work needs one. Say what the piece is about: ` +
+    `bungo story topic --story ${storyId} "<what it is about>", or set "topic" in ${RULES_DIR}/layers/story/${storyId}.json.`
+  );
+}
+
+/** The agent's cwd for a run: a folder the host makes for it, outside the project. */
+function runDirOf(project: Project, runId: string): string {
+  return path.join(runsRoot(project), checkId("run", runId));
 }
 
 interface RunDirPlan {
@@ -795,7 +1006,7 @@ function prepareRunDir(
       "runs_root must be outside the project, so the ledger and rules are not under an agent's cwd.",
     );
   }
-  const runDir = path.join(root, plan.runId);
+  const runDir = runDirOf(project, plan.runId);
   const inRunDir = (rel: string): string => path.join(runDir, ...rel.split("/"));
   ensureDir(inRunDir(plan.candidateDir));
   writeJson(inRunDir("packet/work-packet.json"), plan.packet);
@@ -838,22 +1049,44 @@ function prepareRunDir(
   return { runDir, discoverable };
 }
 
+function watchOptions(project: Project): {
+  startTimeoutMs: number;
+  waitTimeoutMs: number;
+  pollMs: number;
+} {
+  const hc = hcConfig(project);
+  const ms = (seconds: number | undefined, fallback: number): number =>
+    seconds !== undefined ? Math.round(seconds * 1000) : fallback;
+  return {
+    startTimeoutMs: ms(hc.start_timeout_seconds, WATCH_DEFAULTS.startTimeoutMs),
+    waitTimeoutMs: ms(hc.wait_timeout_seconds, WATCH_DEFAULTS.waitTimeoutMs),
+    pollMs: ms(hc.poll_seconds, WATCH_DEFAULTS.pollMs),
+  };
+}
+
+/** One progress line, with the local time and its zone in front. */
+function say(deps: Deps, line: string): void {
+  deps.progress(`[${clock(deps.now(), deps.timeZone)}] ${line}`);
+}
+
 /**
- * Hand a prepared run to hc. The run state is already on disk, so whatever
- * happens here can be reconciled later by `collect`.
+ * Start a prepared run in a terminal of an open hc connection, then look at
+ * the terminal until the agent shows it is at work. An agent that sits at a
+ * dialog is not waited for: the run is failed with what is on its screen.
+ * The run state is already on disk, so whatever happens here can be
+ * reconciled later by `collect`.
  */
-async function startTerminal<T extends AnyRun>(
+async function launchRun<T extends AnyRun>(
   deps: Deps,
   project: Project,
+  hc: HcClient,
   prepared: T,
 ): Promise<T> {
   let run = prepared;
   const env: Record<string, string> = { [RUN_ENV]: run.run_id };
   for (const name of SCRUBBED_ENV) env[name] = "";
-  let hc: HcClient | null = null;
   let sent = false;
   try {
-    hc = await deps.connectHc(project.config.hc ?? { executable: "hc" });
     const hello = await hc.hello();
     const lacking = REQUIRED_METHODS.filter((m) => !hello.methods.includes(m));
     if (lacking.length > 0) {
@@ -895,6 +1128,45 @@ async function startTerminal<T extends AnyRun>(
       `hc terminal ${started.address}`,
       deps.now().toISOString(),
     );
+    // A terminal that exists is not an agent at work. Look before waiting.
+    const watch = watchOptions(project);
+    const check = await confirmStarted(
+      hc,
+      {
+        address: started.address,
+        runId: run.run_id,
+        candidateDir: path.join(run.run_dir, ...run.candidate_dir.split("/")),
+      },
+      adapterFor(run.route.kind),
+      deps,
+      { timeoutMs: watch.startTimeoutMs, pollMs: watch.pollMs },
+    );
+    if (check.started) {
+      run = {
+        ...run,
+        terminal: {
+          ...run.terminal,
+          ...(check.by !== null ? { started_by: check.by } : {}),
+          ...(check.trustConfirmed ? { trust_confirmed: true } : {}),
+        },
+      };
+      run = saveRun(
+        project,
+        run,
+        "dispatched",
+        `the agent started (seen by its ${check.by})${check.trustConfirmed ? "; the host confirmed its folder-trust dialog for this run dir" : ""}`,
+        deps.now().toISOString(),
+      );
+    } else {
+      await hc.kill(started.address).catch(() => undefined);
+      run = saveRun(
+        project,
+        { ...run, start_screen: screenTail(check.screen) },
+        "failed",
+        `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`,
+        deps.now().toISOString(),
+      );
+    }
   } catch (error) {
     if (error instanceof BungoError) throw error;
     const at = deps.now().toISOString();
@@ -913,19 +1185,58 @@ async function startTerminal<T extends AnyRun>(
           : `could not reach hc: ${error instanceof Error ? error.message : String(error)}`;
       run = saveRun(project, run, "failed", `${note}; nothing was started`, at);
     }
-  } finally {
-    if (hc) await hc.close().catch(() => undefined);
   }
   return run;
 }
 
+/** Connect to hc, hand it one prepared run, and close the connection again. */
+async function startTerminal<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  prepared: T,
+): Promise<T> {
+  let hc: HcClient | null = null;
+  try {
+    hc = await deps.connectHc(hcConfig(project));
+  } catch (error) {
+    return saveRun(
+      project,
+      prepared,
+      "failed",
+      `could not reach hc: ${error instanceof Error ? error.message : String(error)}; nothing was started`,
+      deps.now().toISOString(),
+    );
+  }
+  try {
+    return await launchRun(deps, project, hc, prepared);
+  } finally {
+    await hc.close().catch(() => undefined);
+  }
+}
+
+/** Why a run that was not started was not, with the agent's screen when the host saw one. */
+function notStartedLines(run: AnyRun): string[] {
+  const screen = run.start_screen ?? [];
+  return [
+    `Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`,
+    ...(screen.length > 0
+      ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
+      : []),
+  ];
+}
+
 /** What `run` and `setup assist` report after handing a run to hc. Exit 3: the work is in progress. */
-function dispatchResult(run: AnyRun, what: string, warnings: readonly string[]): CommandResult {
+function dispatchResult(
+  deps: Deps,
+  run: AnyRun,
+  what: string,
+  warnings: readonly string[],
+): CommandResult {
   const collect = `bungo collect --run ${run.run_id}`;
   const text =
     run.state === "dispatched"
       ? [
-          `Dispatched ${what} as run ${run.run_id} (terminal ${run.terminal.address}).`,
+          `Dispatched ${what} as run ${run.run_id} (terminal ${run.terminal.address}) at ${clock(deps.now(), deps.timeZone)}.`,
           `The agent works in the background. Later: ${collect}`,
         ]
       : run.state === "delivery_uncertain"
@@ -934,7 +1245,7 @@ function dispatchResult(run: AnyRun, what: string, warnings: readonly string[]):
             `Do not start it again. Reconcile with: ${collect}`,
           ]
         : [
-            `Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`,
+            ...notStartedLines(run),
             `Fix the cause and run the same command again; a new attempt will be made.`,
           ];
   return {
@@ -945,6 +1256,7 @@ function dispatchResult(run: AnyRun, what: string, warnings: readonly string[]):
       run_state: run.state,
       next_action: run.state === "failed" ? "retry" : "collect",
       command: collect,
+      ...(run.start_screen ? { screen: run.start_screen } : {}),
       warnings,
     },
     text: [...text, ...warnings.map((w) => `Warning: ${w}`)],
@@ -961,16 +1273,17 @@ export function cmdStatus(
   const runs: AnyRun[] =
     filter.run !== undefined
       ? [loadAnyRun(project, filter.run)]
-      : filter.story !== undefined
-        ? listRuns(project, filter.story)
-        : [...listRuns(project), ...listSetupRuns(project)].sort((a, b) =>
-            a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
-          );
+      : [
+          ...listRuns(project, filter.story),
+          ...listDraftRuns(project, filter.story),
+          ...(filter.story === undefined ? listSetupRuns(project) : []),
+        ].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
   const rows = runs.map((r) => ({
     run_id: r.run_id,
     story: isSetupRun(r) ? null : r.story,
     stage: isSetupRun(r) ? SETUP_SCOPE : r.stage,
     ...(isSetupRun(r) ? { setup_task: r.task } : {}),
+    ...(isDraftRun(r) ? { draft_round: r.round, draft_step: r.step } : {}),
     role: r.role,
     attempt_id: attemptId(r),
     state: r.state,
@@ -987,7 +1300,7 @@ export function cmdStatus(
         ? ["No runs."]
         : rows.map(
             (r) =>
-              `${r.run_id}  ${r.stage}/${r.setup_task !== undefined ? `${r.setup_task} (${r.role})` : r.role}  ${r.state}  ${r.last_note}`,
+              `${r.run_id}  ${r.draft_step !== undefined ? `draft round ${r.draft_round}/${r.draft_step} (${r.role})` : `${r.stage}/${r.setup_task !== undefined ? `${r.setup_task} (${r.role})` : r.role}`}  ${r.state}  ${stamp(r.updated_at, deps.timeZone)}  ${r.last_note}`,
           ),
   };
 }
@@ -1034,6 +1347,17 @@ export async function cmdCollect(
   const loaded = loadAnyRun(project, runId);
   if (isSetupRun(loaded))
     return collectRun(deps, project, loaded, options, setupCollectSpec(project, loaded));
+  if (isDraftRun(loaded)) {
+    return collectRun(deps, project, loaded, options, {
+      ...draftCollectSpec(loaded),
+      held: (run) => ({
+        run,
+        lines: [`To go on with the round: bungo draft --story ${run.story}`],
+        data: {},
+      }),
+      alreadyHeld: `To go on with the round: bungo draft --story ${loaded.story}`,
+    });
+  }
   const role = roleDef(loaded.stage, loaded.role);
   const scored = scoresDrafts(stageDef(loaded.stage), role);
   return collectRun(deps, project, loaded, options, {
@@ -1173,7 +1497,7 @@ async function collectRun<T extends AnyRun>(
   if (!options.offline) {
     let hc: HcClient | null = null;
     try {
-      hc = await deps.connectHc(project.config.hc ?? { executable: "hc" });
+      hc = await deps.connectHc(hcConfig(project));
       await hc.hello();
       if (run.terminal.address === undefined) {
         // The start was never confirmed. Look for it before deciding anything.
@@ -1247,6 +1571,38 @@ async function collectRun<T extends AnyRun>(
     return done(1, [`Run ${runId} ended without a result for attempt ${attemptId(run)}.`]);
   }
 
+  const checked = verifyAndFreeze(deps, project, run, spec);
+  run = checked.run;
+  if (checked.problems.length > 0)
+    return done(1, [`Run ${runId} was rejected:`, ...checked.problems.map((p) => `  - ${p}`)]);
+  const tree = checked.tree as string;
+  const after = spec.held(run, checked.frozen as string, deps.now().toISOString());
+  run = after.run;
+  return done(
+    0,
+    [
+      `Run ${runId} collected: candidate verified and held (tree ${tree.slice(0, 12)}).`,
+      ...after.lines,
+    ],
+    { tree_sha256: tree, ...after.data },
+  );
+}
+
+/**
+ * Check what a worker left in its candidate dir and, when it holds, copy the
+ * verified files into host-owned storage and hash the copy again. The run
+ * ends up `held` or `invalid`; nothing a worker wrote is read from anywhere
+ * else.
+ */
+function verifyAndFreeze<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  loaded: T,
+  spec: Pick<CollectSpec<T>, "required" | "optional" | "contract" | "environment">,
+): { run: T; problems: string[]; tree?: string; frozen?: string } {
+  let run = loaded;
+  const candidateDir = path.join(run.run_dir, ...run.candidate_dir.split("/"));
+  const entries = scanDir(candidateDir);
   const problems = verifyCandidate(entries, {
     required: spec.required,
     optional: spec.optional,
@@ -1276,11 +1632,11 @@ async function collectRun<T extends AnyRun>(
       `rejected: ${problems.length} problem(s)`,
       at,
     );
-    return done(1, [`Run ${runId} was rejected:`, ...problems.map((p) => `  - ${p}`)]);
+    return { run, problems };
   }
 
   // Freeze: copy the verified regular files into host-owned storage and re-hash the copy.
-  const frozen = frozenDir(project, runId);
+  const frozen = frozenDir(project, run.run_id);
   fs.rmSync(frozen, { recursive: true, force: true });
   copyFiles(
     candidateDir,
@@ -1289,14 +1645,15 @@ async function collectRun<T extends AnyRun>(
   );
   const tree = candidateDigest(entries);
   if (candidateDigest(scanDir(frozen)) !== tree) {
+    const changed = ["the candidate changed while it was being copied"];
     run = saveRun(
       project,
-      { ...run, problems: ["candidate changed while it was being frozen"] },
+      { ...run, problems: changed },
       "invalid",
       "rejected: changed during freeze",
       at,
     );
-    return done(1, [`Run ${runId} was rejected: the candidate changed while it was being copied.`]);
+    return { run, problems: changed };
   }
   run = saveRun(
     project,
@@ -1305,20 +1662,52 @@ async function collectRun<T extends AnyRun>(
     `candidate verified and frozen (${tree.slice(0, 12)})`,
     at,
   );
-  const after = spec.held(run, frozen, at);
-  run = after.run;
-  return done(
-    0,
-    [
-      `Run ${runId} collected: candidate verified and held (tree ${tree.slice(0, 12)}).`,
-      ...after.lines,
-    ],
-    { tree_sha256: tree, ...after.data },
-  );
+  return { run, problems: [], tree, frozen };
 }
 
 function evidenceRel(story: string, runId: string): string {
   return `${ROADMAP_DIR}/stories/${story}/evidence/runs/${runId}`;
+}
+
+/**
+ * File a held run as evidence: the verified candidate and a manifest of what
+ * it was made from. Returns where it is, relative to the project root. The
+ * manifest holds no absolute path: the run dir in the argv is written as a
+ * placeholder.
+ */
+function fileEvidence(project: Project, run: RunStateFile | DraftRunFile, frozen: string): string {
+  const evidence = evidenceRel(run.story, run.run_id);
+  const evidenceDir = path.join(project.root, ...evidence.split("/"));
+  copyFiles(
+    frozen,
+    path.join(evidenceDir, "candidate"),
+    scanDir(frozen)
+      .filter((e) => e.type === "file")
+      .map((e) => e.path),
+  );
+  writeJson(path.join(evidenceDir, "manifest.json"), {
+    schema: "bungo-run-evidence/v1",
+    run_id: run.run_id,
+    attempt_id: attemptId(run),
+    story: run.story,
+    stage: run.stage,
+    role: run.role,
+    ...(isDraftRun(run) ? { draft: { round: run.round, step: run.step } } : {}),
+    route: run.route,
+    argv: run.argv.map((arg) => arg.split(run.run_dir).join("<run-dir>")),
+    package_sha256: run.package_sha256,
+    inputs_sha256: run.inputs_sha256,
+    tree_sha256: run.tree_sha256,
+    hc: run.hc ?? null,
+    standard_sha256: isDraftRun(run) ? null : (run.standard_sha256 ?? null),
+    skills_selected_by_bungo: run.skills,
+    visible_in_environment: run.discoverable,
+    inputs: run.inputs,
+    review_targets: run.review_targets,
+    write_boundary: "host-verified candidate dir; agent permission flags are not relied on",
+    warnings: run.warnings,
+  });
+  return evidence;
 }
 
 /**
@@ -1385,34 +1774,7 @@ export function cmdAdopt(
       contractProblems,
     );
 
-  const evidence = evidenceRel(run.story, runId);
-  const evidenceDir = path.join(project.root, ...evidence.split("/"));
-  copyFiles(
-    frozen,
-    path.join(evidenceDir, "candidate"),
-    entries.filter((e) => e.type === "file").map((e) => e.path),
-  );
-  writeJson(path.join(evidenceDir, "manifest.json"), {
-    schema: "bungo-run-evidence/v1",
-    run_id: run.run_id,
-    attempt_id: attemptId(run),
-    story: run.story,
-    stage: run.stage,
-    role: run.role,
-    route: run.route,
-    argv: run.argv,
-    package_sha256: run.package_sha256,
-    inputs_sha256: run.inputs_sha256,
-    tree_sha256: run.tree_sha256,
-    hc: run.hc ?? null,
-    standard_sha256: run.standard_sha256 ?? null,
-    skills_selected_by_bungo: run.skills,
-    visible_in_environment: run.discoverable,
-    inputs: run.inputs,
-    review_targets: run.review_targets,
-    write_boundary: "host-verified candidate dir; agent sandbox flags are not relied on",
-    warnings: run.warnings,
-  });
+  const evidence = fileEvidence(project, run, frozen);
 
   const at = deps.now().toISOString();
   const id = `${role.kind === "review" ? "review" : "adoption"}-${runId}`;
@@ -1600,10 +1962,9 @@ export async function cmdGoal(
   requirePerson(deps.human, deps.env, "Recording a goal");
   const story = loadStory(project, storyId);
   const setup = loadSetup(project);
-  deps.human.say(
-    `Goal for story ${storyId}, stage ${stageArg}. Your words are recorded exactly as typed.`,
-  );
+  heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
   const { answers, fromDefault } = await askAnswers(deps.human, setup.goal?.answers ?? null);
+  await confirm(deps.human, goalSummary(answers), "goal_declined");
   const at = deps.now().toISOString();
   const record: GoalRecord & { kept_project_default: GoalQuestion[] } = {
     type: "goal",
@@ -1618,11 +1979,54 @@ export async function cmdGoal(
   return {
     exit: 0,
     data: { story: storyId, goal: record, revision: next.revision },
-    text: [
-      `Recorded goal ${record.id}. Story ${storyId} is now at revision ${next.revision}.`,
-      `Next: bungo next --story ${storyId}`,
-    ],
+    text: recorded(
+      [`goal ${record.id} for story ${storyId} (revision ${next.revision})`],
+      [`bungo draft --story ${storyId}   (or, on the staged path: bungo next --story ${storyId})`],
+    ),
   };
+}
+
+function goalSummary(answers: Record<GoalQuestion, string>): string[] {
+  return [
+    `who it is for: "${brief(answers.audience)}"`,
+    `what they should do: "${brief(answers.desired_action)}"`,
+    `what they take away: "${brief(answers.takeaway)}"`,
+  ];
+}
+
+/**
+ * Ask for the project's default goal and record it. Returns null when the
+ * person cancels. Only called with a person at the terminal.
+ */
+async function recordSetupGoal(
+  deps: Deps,
+  project: Project,
+  setup: Setup,
+): Promise<SetupGoal | null> {
+  heading(deps.human, "Project setup: the default goal", [
+    "You lead; your words are recorded exactly as typed.",
+  ]);
+  const channel =
+    setup.goal?.project.channel ?? (await deps.human.ask("Which channel is this project for?"));
+  const language =
+    setup.goal?.project.language ?? (await deps.human.ask("Which language does it publish in?"));
+  if (channel.trim() === "" || language.trim() === "")
+    throw notReady("setup_incomplete", "Channel and language are required. Nothing was recorded.");
+  const { answers } = await askAnswers(deps.human, setup.goal?.answers ?? null);
+  await confirm(
+    deps.human,
+    [`channel: ${channel}`, `language: ${language}`, ...goalSummary(answers)],
+    "setup_declined",
+  );
+  const goal: SetupGoal = {
+    schema: "bungo-setup-goal/v1",
+    project: { channel, language },
+    answers,
+    source: HUMAN_SOURCE,
+    recorded_at: deps.now().toISOString(),
+  };
+  writeJson(setupFiles(project).goal, goal);
+  return goal;
 }
 
 /** `bungo approve`: record a person's decision for the human gate that is pending now. */
@@ -1657,7 +2061,9 @@ export async function cmdApprove(
           alternatives?: { text?: string }[];
         }[];
       };
-      deps.human.say("Recommended (you only need to confirm or say what to change):");
+      heading(deps.human, `Gate ${gate}, story ${storyId}`, [
+        "Recommended (you only need to confirm or say what to change):",
+      ]);
       for (const item of doc.items ?? []) {
         deps.human.say(
           `- ${item.question ?? ""}\n    default: ${item.default?.text ?? ""}\n    why: ${item.default?.rationale ?? ""}`,
@@ -1670,10 +2076,11 @@ export async function cmdApprove(
   const verbatim = await deps.human.ask(step.questions.join("\n"));
   if (verbatim.trim() === "")
     throw notReady("approval_empty", "No answer was typed. Nothing was recorded.");
-  const confirm = await deps.human.ask(
-    `Record these words as passing gate "${gate}"? Type yes to record.`,
+  await confirm(
+    deps.human,
+    [`gate "${gate}" of story ${storyId} passes, in your words: "${brief(verbatim, 200)}"`],
+    "approval_declined",
   );
-  if (confirm.trim().toLowerCase() !== "yes") throw notReady("approval_declined", "Not recorded.");
   const record: ApprovalRecord = {
     type: "approval",
     id: `approval-${gate}-${deps.randomHex(8)}`,
@@ -1688,10 +2095,10 @@ export async function cmdApprove(
   return {
     exit: 0,
     data: { story: storyId, approval: record, revision: next.revision },
-    text: [
-      `Recorded ${record.id}. Story ${storyId} is now at revision ${next.revision}.`,
-      `Next: bungo next --story ${storyId}`,
-    ],
+    text: recorded(
+      [`${record.id} for story ${storyId} (revision ${next.revision})`],
+      [`bungo next --story ${storyId}`],
+    ),
   };
 }
 
@@ -1814,16 +2221,28 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
           return validateStandardProposal(doc);
         case "samples-review":
         case "standard-review":
+        case "principles-review":
           return validateReview(
             doc,
             loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest),
           );
         case "voice-log":
           return validateVoiceLogProposal(doc, loaded.context.refs ?? []);
+        case "principles": {
+          const skills = principleTexts(project, loaded);
+          return skills
+            ? validatePrinciplesProposal(doc, { skills, entryIds: loaded.context.entries ?? [] })
+            : [
+                "a principle skill changed since this proposal was dispatched; run `bungo setup assist principles` again",
+              ];
+        }
         case "voice-check": {
           const expected = voiceCheckTexts(project, loaded);
           return expected
-            ? validateVoiceCheck(doc, expected)
+            ? validateVoiceCheck(doc, {
+                ...expected,
+                sentences: scopedSentences(expected.voice.texts),
+              })
             : [
                 "the voice or a skill it was compared with changed since this check was dispatched; run the check again",
               ];
@@ -1851,8 +2270,18 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
             ],
             data: {},
           };
+        case "principles":
+          return {
+            run,
+            lines: [
+              "The proposed principle edits are held. They are not shown to anyone until an independent review passes.",
+              "Next: bungo setup assist principles-review",
+            ],
+            data: {},
+          };
         case "samples-review":
-        case "standard-review": {
+        case "standard-review":
+        case "principles-review": {
           const review = readCandidateJson(frozen, main) as {
             verdict: "pass" | "fail";
             findings: { target?: string; problem?: string }[];
@@ -1860,11 +2289,17 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
           const words =
             run.task === "samples-review"
               ? { what: "the sample lines", choose: "choose", again: "samples (a new set)" }
-              : {
-                  what: "the proposed scoring standards",
-                  choose: "standard",
-                  again: "standard (a new proposal)",
-                };
+              : run.task === "principles-review"
+                ? {
+                    what: "the proposed principle edits",
+                    choose: "principles",
+                    again: "principles (a new proposal; it is given these findings)",
+                  }
+                : {
+                    what: "the proposed scoring standards",
+                    choose: "standard",
+                    again: "standard (a new proposal; it is given these findings)",
+                  };
           return {
             run,
             lines:
@@ -1900,6 +2335,20 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
             setup.voiceCheck?.voice.skill === voice.skill
               ? contradictionStatus(project, sources, setup)
               : [];
+          // Both sentences of a flag are taken in the host's own split of the
+          // text, so the same pair has the same identity from run to run, and
+          // a pair already on record keeps its flag and its decision.
+          const texts = voiceCheckTexts(project, run);
+          const fresh = flagsFromCheck(
+            readCandidateJson(frozen, main),
+            voice.skill,
+            texts
+              ? {
+                  voice: texts.voice.texts,
+                  others: Object.fromEntries(texts.others.map((o) => [o.id, o.texts])),
+                }
+              : undefined,
+          );
           const record: VoiceCheckRecord = {
             schema: "bungo-voice-check-record/v1",
             voice,
@@ -1907,11 +2356,9 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
             run_id: run.run_id,
             attempt_id: attemptId(run),
             recorded_at: at,
-            flags: mergeFlags(
-              previous,
-              flagsFromCheck(readCandidateJson(frozen, main), voice.skill),
-            ),
+            flags: mergeFlags(previous, fresh),
           };
+          const raised = fresh.filter((f) => !previous.some((p) => p.id === f.id)).length;
           writeJson(setupFiles(project).voiceCheck, record);
           const recorded = saveRun(
             project,
@@ -1926,21 +2373,73 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
           return {
             run: recorded,
             lines: [
-              `Recorded the voice check: ${record.flags.length} contradiction(s) on record, ${open.length} undecided.`,
+              `Recorded the voice check: ${record.flags.length} contradiction(s) on record, ${open.length} undecided. This run raised ${fresh.length}; ${record.flags.length - previous.filter((p) => p.live).length} of them were not on record before.`,
               ...contradictionLines(open),
               ...(open.length > 0
                 ? [
-                    "Undecided contradictions block composing the voice. A person decides each: bungo setup decide --flag <id prefix>",
+                    "A person decides each: bungo setup decide --flag <id prefix>. Undecided contradictions hold up the staged copy stage; `bungo draft` only warns about them.",
                   ]
                 : []),
             ],
-            data: { flags: record.flags, unresolved: open.length },
+            data: { flags: record.flags, unresolved: open.length, raised },
           };
         }
       }
     },
     alreadyHeld: "Next: bungo setup status",
   };
+}
+
+function lockedSkill(lock: SkillsLock, id: string): PacketSkill {
+  const item = lock.skills[id] as SkillsLock["skills"][string];
+  return {
+    id,
+    axis: item.axis,
+    why: "selected",
+    entry: item.entry,
+    path: `packet/skills/${item.source.root}/${item.source.path}`,
+    skill_sha256: item.skill_sha256,
+    tree_sha256: item.tree_sha256,
+  };
+}
+
+/** The principle skills a proposal was given, read from disk; null when one changed since. */
+function principleTexts(project: Project, run: SetupRunFile): SkillText[] | null {
+  const given = run.context.principles ?? [];
+  const lock = loadLock(project);
+  const sources = sourcesOrNull(project);
+  if (!lock || !sources) return null;
+  if (given.some((s) => lock.skills[s.id]?.tree_sha256 !== s.tree_sha256)) return null;
+  const ids = given.map((s) => s.id);
+  if (verifyLock(lock, observeSkills(project, sources, ids), ids).length > 0) return null;
+  return given.map((s) => skillText(project, sources, s));
+}
+
+/**
+ * Earlier proposals of a setup task that an independent review did not pass,
+ * each with what it proposed and what the reviewer found. The next proposal
+ * is given these, so it does not repeat them.
+ */
+function earlierFailed(
+  project: Project,
+  task: SetupTaskId,
+): { run_id: string; round: number; proposal: unknown; findings: unknown[] }[] {
+  const out: { run_id: string; round: number; proposal: unknown; findings: unknown[] }[] = [];
+  for (const run of listSetupRuns(project, task)) {
+    if ((run.state !== "held" && run.state !== "adopted") || run.tree_sha256 === undefined)
+      continue;
+    const frozen = frozenDir(project, run.run_id);
+    if (candidateDigest(scanDir(frozen)) !== run.tree_sha256) continue;
+    const review = samplesReview(project, run);
+    if (!review || review.verdict !== "fail") continue;
+    out.push({
+      run_id: run.run_id,
+      round: run.round,
+      proposal: readCandidateJson(frozen, setupTaskDef(task).required[0] ?? ""),
+      findings: review.findings,
+    });
+  }
+  return out;
 }
 
 /**
@@ -1994,6 +2493,52 @@ async function setupAssist(
   let reviewTargets: SetupRunFile["review_targets"] = [];
   let lock: SkillsLock | null = null;
   let sources: SkillSources | null = null;
+  let genre: PacketGenre | null | undefined;
+  let scope: WorkPacket["scope"];
+  let earlierInput: WorkPacket["earlier"];
+  const assistWarnings: string[] = [];
+  const addText = (name: string, to: string, value: unknown): void => {
+    const text = `${JSON.stringify(value, null, 2)}\n`;
+    texts.push({ to, text });
+    inputs.push({ name, path: to, sha256: sha256(text) });
+  };
+  /** Proposals of this task that failed their review, with the findings, for the next one to answer. */
+  const addEarlier = (id: SetupTaskId): void => {
+    const failed = earlierFailed(project, id);
+    if (failed.length === 0) return;
+    addText("earlier-proposals", "packet/inputs/earlier-proposals.json", {
+      schema: "bungo-earlier-proposals/v1",
+      proposals: failed,
+    });
+    earlierInput = { input: "earlier-proposals", failed: failed.length };
+  };
+  /** The principle and style skills a piece is written with, as they are locked; they travel in the packet. */
+  const addPrinciples = (layers: readonly LayerRules[]): void => {
+    const locked = loadLock(project);
+    const ids = composeRules(layers, "copy", "writer", lockedInfo(locked))
+      .skills.filter((skill) => skill.axis !== "route")
+      .map((skill) => skill.id);
+    if (ids.length === 0) return;
+    if (!locked || !exists(project.sourcesFile)) {
+      assistWarnings.push(
+        "The principle skills could not be handed over: there is no skills lock yet. Run `bungo lock` so a proposal can be made from them.",
+      );
+      return;
+    }
+    const from = loadSources(project);
+    if (
+      ids.some((id) => !locked.skills[id]) ||
+      verifyLock(locked, observeSkills(project, from, ids), ids).length > 0
+    ) {
+      assistWarnings.push(
+        "The principle skills could not be handed over: they differ from the lock. Review and run `bungo lock`.",
+      );
+      return;
+    }
+    lock = locked;
+    sources = from;
+    skills = ids.map((id) => lockedSkill(locked, id));
+  };
 
   switch (task.id) {
     case "samples":
@@ -2014,19 +2559,92 @@ async function setupAssist(
       const from = standardGoal(project, setup, options.story);
       goal = { id: from.id, answers: from.answers, recorded_at: from.recorded_at };
       context.goal = from;
+      // A standard is proposed for what this project writes: its genre and the
+      // principles it writes with go along, and so does every earlier
+      // proposal that failed review, so the next one improves on it.
+      const layers =
+        options.story !== undefined
+          ? loadLayers(project, loadStory(project, options.story))
+          : [shared];
+      genre = packetGenre(resolveGenre(layers));
+      addPrinciples(layers);
+      addEarlier("standard");
+      break;
+    }
+    case "principles": {
+      const updates = loadPrinciplesUpdates(project);
+      const reactions = reactionsSinceUpdate(setup.voiceLog, updates);
+      if (reactions.length === 0)
+        throw notReady(
+          "no_reactions",
+          "No reaction is in the voice log since the last principles update. Reactions are recorded by `bungo feel`.",
+        );
+      lock = loadLock(project);
+      if (!lock)
+        throw conflict(
+          "no_lock",
+          `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`,
+        );
+      const locked = lock;
+      const ids = Object.entries(lockedInfo(lock))
+        .filter(([, info]) => info.axis === "principles")
+        .map(([id]) => id)
+        .sort();
+      if (ids.length === 0)
+        throw notReady(
+          "no_principles",
+          "No skill is locked on the principles axis, so there is nothing an edit could be proposed for.",
+        );
+      sources = loadSources(project);
+      const drift = verifyLock(lock, observeSkills(project, sources, ids), ids);
+      if (drift.length > 0) {
+        throw conflict(
+          "lock_drift",
+          `Skills differ from the lock. Review and run \`bungo lock\` first.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
+          drift,
+        );
+      }
+      skills = ids.map((id) => lockedSkill(locked, id));
+      addText("voice-log", "packet/inputs/voice-log.json", {
+        schema: "bungo-voice-log-reactions/v1",
+        note: "Each entry is what the person typed after reading a round of drafts, unedited, and the direction they chose.",
+        entries: reactions.map((e) => ({
+          id: e.id,
+          words: e.words,
+          direction: e.direction,
+          story: e.origin.story ?? null,
+          round: e.origin.round ?? null,
+          recorded_at: e.recorded_at,
+        })),
+      });
+      context.entries = reactions.map((e) => e.id);
+      context.principles = ids.map((id) => ({
+        id,
+        tree_sha256: (locked.skills[id] as SkillsLock["skills"][string]).tree_sha256,
+      }));
+      genre = packetGenre(resolveGenre([shared]));
+      addEarlier("principles");
       break;
     }
     case "samples-review":
-    case "standard-review": {
+    case "standard-review":
+    case "principles-review": {
       const words =
         task.id === "samples-review"
           ? { code: "samples", what: "sample lines", make: "samples", choose: "choose" }
-          : {
-              code: "standard",
-              what: "proposed scoring standards",
-              make: "standard",
-              choose: "standard",
-            };
+          : task.id === "principles-review"
+            ? {
+                code: "principles",
+                what: "proposed principle edits",
+                make: "principles",
+                choose: "principles",
+              }
+            : {
+                code: "standard",
+                what: "proposed scoring standards",
+                make: "standard",
+                choose: "standard",
+              };
       const samples = latestHeld(project, task.reviews[0] as SetupTaskId);
       if (!samples)
         throw notReady(
@@ -2046,6 +2664,45 @@ async function setupAssist(
         const from = samples.context.goal;
         goal = { id: from.id, answers: from.answers, recorded_at: from.recorded_at };
         context.goal = from;
+      }
+      if (task.id === "standard-review") {
+        // The reviewer judges the fit for what this project writes, so it is
+        // given the same genre and principles as the proposer.
+        const layers =
+          samples.context.goal?.story !== undefined
+            ? loadLayers(project, loadStory(project, samples.context.goal.story))
+            : [shared];
+        genre = packetGenre(resolveGenre(layers));
+        addPrinciples(layers);
+      }
+      if (task.id === "principles-review") {
+        // The reviewer reads the same skills and the same reactions as the proposer.
+        const given = samples.context.principles ?? [];
+        const locked = loadLock(project);
+        const from = sourcesOrNull(project);
+        const ids = given.map((s) => s.id);
+        if (
+          !locked ||
+          !from ||
+          given.some((s) => locked.skills[s.id]?.tree_sha256 !== s.tree_sha256) ||
+          verifyLock(locked, observeSkills(project, from, ids), ids).length > 0
+        ) {
+          throw conflict(
+            "principles_changed",
+            "A principle skill changed since these edits were proposed. Run `bungo setup assist principles` for a new proposal.",
+          );
+        }
+        lock = locked;
+        sources = from;
+        skills = ids.map((id) => lockedSkill(locked, id));
+        const handed = new Set(samples.context.entries ?? []);
+        addText("voice-log", "packet/inputs/voice-log.json", {
+          schema: "bungo-voice-log-reactions/v1",
+          note: "Each entry is what the person typed after reading a round of drafts, unedited, and the direction they chose.",
+          entries: setup.voiceLog
+            .filter((e) => handed.has(e.id))
+            .map((e) => ({ id: e.id, words: e.words, direction: e.direction })),
+        });
       }
       // Refuses a frozen candidate that no longer matches its recorded digest.
       frozenDoc(project, samples);
@@ -2106,20 +2763,28 @@ async function setupAssist(
         );
       }
       const locked = lock;
-      skills = ids.map((id) => {
-        const item = locked.skills[id] as SkillsLock["skills"][string];
-        return {
-          id,
-          axis: item.axis,
-          why: "selected" as const,
-          entry: item.entry,
-          path: `packet/skills/${item.source.root}/${item.source.path}`,
-          skill_sha256: item.skill_sha256,
-          tree_sha256: item.tree_sha256,
-        };
-      });
+      skills = ids.map((id) => lockedSkill(locked, id));
       context.voice = { skill: voiceSkill, tree_sha256: entry.tree_sha256 };
       context.checked = checked;
+      // The scope is laid out by the host: every voice sentence with an id,
+      // the skills each is compared with, and the pairs already on record. A
+      // check is asked the same question every time it runs.
+      const known =
+        setup.voiceCheck?.voice.skill === voiceSkill
+          ? contradictionStatus(project, sources, setup)
+          : [];
+      const laid = voiceCheckScope(
+        skillText(project, sources, { id: voiceSkill, tree_sha256: entry.tree_sha256 }),
+        checked,
+        known,
+      );
+      addText("voice-check-scope", "packet/inputs/voice-check-scope.json", laid);
+      scope = {
+        input: "voice-check-scope",
+        sentences: laid.sentences.length,
+        skills: laid.skills.length,
+        known: laid.known.length,
+      };
       break;
     }
     case "voice-log": {
@@ -2130,18 +2795,11 @@ async function setupAssist(
           "no_words",
           "Nothing a person said is on record that is not in the voice log already.",
         );
-      const text = `${JSON.stringify(
-        {
-          schema: "bungo-person-words/v1",
-          existing_directions: [...new Set(setup.voiceLog.map((e) => e.direction))],
-          words,
-        },
-        null,
-        2,
-      )}\n`;
-      const to = "packet/inputs/person-words.json";
-      texts.push({ to, text });
-      inputs.push({ name: "person-words", path: to, sha256: sha256(text) });
+      addText("person-words", "packet/inputs/person-words.json", {
+        schema: "bungo-person-words/v1",
+        existing_directions: [...new Set(setup.voiceLog.map((e) => e.direction))],
+        words,
+      });
       context.refs = words.map((w) => w.ref);
       break;
     }
@@ -2168,6 +2826,9 @@ async function setupAssist(
     inputs,
     reviewTargets: reviewTargets.map(({ run_id: _ignored, ...rest }) => rest),
     candidateDir,
+    ...(genre !== undefined ? { genre } : {}),
+    ...(scope ? { scope } : {}),
+    ...(earlierInput ? { earlier: earlierInput } : {}),
   });
   const identity = { run_id: runId, round, attempt };
   const prompt = renderPrompt(packet, package_sha256, task.shape);
@@ -2176,7 +2837,8 @@ async function setupAssist(
     effort: route.effort,
     // Only research looks things up; every other setup task works from its packet.
     permissions: { sandbox: "agent-default", network: task.role === "researcher" },
-    firstMessage: `Read packet/prompt.md in this directory and do exactly what it says. This is attempt ${attemptId(identity)}.`,
+    firstMessage: firstMessageFor(identity),
+    cwd: runDirOf(project, runId),
   });
   const what = `${task.role} for setup task ${task.id}`;
   if (dryRun) {
@@ -2187,11 +2849,12 @@ async function setupAssist(
         "Dry run: nothing was written and hc was not contacted.",
         `Would dispatch ${what} as ${attemptId(identity)}.`,
         `argv: ${JSON.stringify(argv)}`,
+        ...assistWarnings.map((w) => `Warning: ${w}`),
       ],
     };
   }
 
-  const warnings: string[] = [];
+  const warnings: string[] = [...assistWarnings];
   const { runDir, discoverable } = prepareRunDir(
     deps,
     project,
@@ -2216,8 +2879,9 @@ async function setupAssist(
     route: packet.route,
     argv,
     terminal: {
-      name: `bungo-${runId}-r${round}a${attempt}`,
+      name: terminalName(`setup-${task.id}`, runId, round, attempt),
       labels: {
+        ...hcConfig(project).labels,
         bungo_run: runId,
         bungo_attempt: attemptId(identity),
         bungo_stage: SETUP_SCOPE,
@@ -2234,7 +2898,7 @@ async function setupAssist(
     history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
   };
   writeJson(stateFile(project, runId), run);
-  return dispatchResult(await startTerminal(deps, project, run), what, warnings);
+  return dispatchResult(deps, await startTerminal(deps, project, run), what, warnings);
 }
 
 /**
@@ -2299,6 +2963,7 @@ export const SETUP_ACTIONS = [
   "log",
   "decide",
   "standard",
+  "principles",
 ] as const;
 
 /**
@@ -2337,8 +3002,10 @@ export async function cmdSetup(
     const checkWords: Record<VoiceCheckState, string> = {
       current: "current",
       not_needed: "not needed (no principles or route skills are locked)",
-      never_run: "never run: copy is blocked until `bungo setup assist voice-check` has run",
-      stale: "out of date: copy is blocked until `bungo setup assist voice-check` has run again",
+      never_run:
+        "never run: the staged copy stage is held up until `bungo setup assist voice-check` has run; `bungo draft` only warns",
+      stale:
+        "out of date: the staged copy stage is held up until `bungo setup assist voice-check` has run again; `bungo draft` only warns",
     };
     const proposals = voiceUpdateProposals(setup.voiceLog, setup.voice?.recorded_at ?? null);
     const setupRuns = listSetupRuns(project);
@@ -2370,9 +3037,29 @@ export async function cmdSetup(
           ? "proposed scoring standards are held and not reviewed yet: bungo setup assist standard-review"
           : review.verdict === "pass"
             ? "proposed scoring standards passed their independent review; a person chooses: bungo setup standard"
-            : "proposed scoring standards failed their independent review: bungo setup assist standard (a new proposal)",
+            : "proposed scoring standards failed their independent review: bungo setup assist standard (a new proposal; it is given the findings)",
       );
     }
+    const edits = latestHeld(project, "principles");
+    if (edits) {
+      const review = samplesReview(project, edits);
+      waiting.push(
+        review === null
+          ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review"
+          : review.verdict === "pass"
+            ? "proposed principle edits passed their independent review; a person confirms each: bungo setup principles"
+            : "proposed principle edits failed their independent review: bungo setup assist principles (a new proposal; it is given the findings)",
+      );
+    }
+    const updates = loadPrinciplesUpdates(project);
+    const compounding = principlesUpdate(
+      reactionsSinceUpdate(setup.voiceLog, updates).length,
+      exists(path.join(project.rules, "layers", "shared.json"))
+        ? compoundingThreshold([loadSharedLayer(project)])
+        : undefined,
+    );
+    const when = (iso: string | undefined): string =>
+      iso !== undefined ? stamp(iso, deps.timeZone) : "";
     const text =
       action === "lint"
         ? [
@@ -2385,12 +3072,19 @@ export async function cmdSetup(
             setup.started
               ? "Project setup:"
               : "Project setup has not been run. Copy work is allowed with a warning until it is.",
-            `  default goal: ${setup.goal ? `confirmed ${setup.goal.recorded_at} (${setup.goal.project.channel}, ${setup.goal.project.language})` : "not confirmed"}`,
+            `  default goal: ${setup.goal ? `confirmed ${when(setup.goal.recorded_at)} (${setup.goal.project.channel}, ${setup.goal.project.language})` : "not confirmed"}`,
             `  voice: ${setup.voice ? `${setup.voice.skill}, ${voiceCurrent ? "confirmed text is current" : "CHANGED since it was confirmed"}` : "not confirmed"}`,
             `  axis lint: ${flags.length} flagged, ${open.length} unresolved`,
             `  voice check: ${checkState === null ? "no voice named yet" : checkWords[checkState]}; ${contradictions.length} contradiction(s) on record, ${undecided.length} undecided`,
             ...contradictionLines(undecided),
-            `  voice log: ${setup.voiceLog.length} confirmed entr${setup.voiceLog.length === 1 ? "y" : "ies"}`,
+            `  voice log: ${setup.voiceLog.length} entr${setup.voiceLog.length === 1 ? "y" : "ies"} on record`,
+            `  principles update: ${
+              compounding.due
+                ? `due: ${compounding.reactions} reaction(s) since the last one reach the project's threshold (${compounding.threshold}): bungo setup assist principles`
+                : compounding.threshold !== null
+                  ? `not due: ${compounding.reactions} reaction(s) since the last one, due at ${compounding.threshold}`
+                  : `${compounding.reactions} reaction(s) since the last one; the project sets no threshold ("compounding" in a rules layer), so bungo only reports the count`
+            }${updates.length > 0 ? `; last confirmed ${when(updates[updates.length - 1]?.recorded_at)}` : ""}`,
             ...(proposals.length > 0
               ? proposalLines(proposals).map((line) => `  voice update: ${line}`)
               : [
@@ -2398,8 +3092,8 @@ export async function cmdSetup(
                 ]),
             `  scoring standard: ${
               standard
-                ? `"${standard.title}", ${standard.bars.length} bar(s) (${standard.bars.map((b) => b.id).join(", ")}), ${standard.source?.kind === "human" ? `chosen by a person ${standard.recorded_at ?? ""}`.trim() : "written into the rules dir by hand"}`
-                : "none; scored work is not started without one. bungo has no standard of its own: bungo setup assist standard"
+                ? `"${standard.title}", ${standard.bars.length} bar(s) (${standard.bars.map((b) => b.id).join(", ")}), ${standard.source?.kind === "human" ? `chosen by a person ${when(standard.recorded_at)}`.trim() : "written into the rules dir by hand"}`
+                : "none. `bungo draft` works without one (the reviewer judges from the principles and the goal); the staged copy stage needs one. bungo has no standard of its own: bungo setup assist standard"
             }`,
             ...waiting.map((line) => `  waiting: ${line}`),
           ];
@@ -2420,6 +3114,7 @@ export async function cmdSetup(
         contradictions_unresolved: undecided.length,
         voice_log_entries: setup.voiceLog.length,
         voice_update_proposals: proposals,
+        principles_update: compounding,
         standard: standard
           ? {
               title: standard.title,
@@ -2438,31 +3133,14 @@ export async function cmdSetup(
 
   if (action === "goal") {
     requirePerson(deps.human, deps.env, "Recording the project's default goal");
-    deps.human.say(
-      "Project setup: default goal. You lead; your words are recorded exactly as typed.",
-    );
-    const channel =
-      setup.goal?.project.channel ?? (await deps.human.ask("Which channel is this project for?"));
-    const language =
-      setup.goal?.project.language ?? (await deps.human.ask("Which language does it publish in?"));
-    if (channel.trim() === "" || language.trim() === "")
-      throw notReady(
-        "setup_incomplete",
-        "Channel and language are required. Nothing was recorded.",
-      );
-    const { answers } = await askAnswers(deps.human, setup.goal?.answers ?? null);
-    const goal: SetupGoal = {
-      schema: "bungo-setup-goal/v1",
-      project: { channel, language },
-      answers,
-      source: HUMAN_SOURCE,
-      recorded_at: at,
-    };
-    writeJson(files.goal, goal);
+    const goal = await recordSetupGoal(deps, project, setup);
     return {
       exit: 0,
       data: { goal },
-      text: ["Recorded the project's default goal. Each piece still gets its own confirmation."],
+      text: recorded(
+        ["the project's default goal. A piece can still be given its own with `bungo goal`."],
+        ["bungo draft --story <id>"],
+      ),
     };
   }
 
@@ -2511,14 +3189,19 @@ export async function cmdSetup(
         undecided,
       );
     }
+    heading(deps.human, `Project setup: the voice "${voiceSkill}"`, [
+      "Your words are recorded exactly as typed.",
+    ]);
     const verbatim = await deps.human.ask(
       `Is the text of "${voiceSkill}" how you want this project to speak? Answer in your own words.`,
     );
-    const confirm = await deps.human.ask(
-      "Record these words as your confirmation of the voice? Type yes to record.",
+    if (verbatim.trim() === "")
+      throw notReady("voice_declined", "No answer was typed. Nothing was recorded.");
+    await confirm(
+      deps.human,
+      [`the voice "${voiceSkill}" is confirmed, in your words: "${brief(verbatim, 200)}"`],
+      "voice_declined",
     );
-    if (verbatim.trim() === "" || confirm.trim().toLowerCase() !== "yes")
-      throw notReady("voice_declined", "Not recorded.");
     const voice: SetupVoice = {
       schema: "bungo-setup-voice/v1",
       skill: voiceSkill,
@@ -2531,9 +3214,12 @@ export async function cmdSetup(
     return {
       exit: 0,
       data: { voice },
-      text: [
-        `Recorded the voice "${voiceSkill}" as confirmed at tree ${entry.tree_sha256.slice(0, 12)}.`,
-      ],
+      text: recorded(
+        [`the voice "${voiceSkill}" as confirmed at tree ${entry.tree_sha256.slice(0, 12)}`],
+        [
+          "bungo setup assist voice-check   (it compares the voice with the other skills; it never blocks a draft)",
+        ],
+      ),
     };
   }
 
@@ -2555,12 +3241,19 @@ export async function cmdSetup(
         `"${options.sentence}" does not name exactly one unresolved flagged sentence. See \`bungo setup lint\`.`,
       );
     }
-    deps.human.say(`Flagged as rule-like (${flag.matched.join(", ")}):\n  ${flag.sentence}`);
+    heading(deps.human, "Project setup: this sentence stays", [
+      `Flagged as rule-like (${flag.matched.join(", ")}):\n  ${flag.sentence}`,
+    ]);
     const verbatim = await deps.human.ask(
       "Why does this sentence stay in the voice? Answer in your own words.",
     );
     if (verbatim.trim() === "")
       throw notReady("keep_empty", "No answer was typed. Nothing was recorded.");
+    await confirm(
+      deps.human,
+      [`the sentence stays in the voice, in your words: "${brief(verbatim, 200)}"`],
+      "keep_declined",
+    );
     const file: WaiverFile = {
       schema: "bungo-axis-waivers/v1",
       waivers: [
@@ -2579,7 +3272,10 @@ export async function cmdSetup(
     return {
       exit: 0,
       data: { kept: flag },
-      text: ["Recorded. This sentence will not be flagged again unless its wording changes."],
+      text: recorded(
+        ["this sentence stays. It will not be flagged again unless its wording changes."],
+        ["bungo setup status"],
+      ),
     };
   }
 
@@ -2609,9 +3305,9 @@ export async function cmdSetup(
     if (contract.length > 0)
       throw checkFailed("contract", `The sample lines are not valid: ${contract.join("; ")}`);
     const pairs = (doc as SamplesDoc).pairs;
-    deps.human.say(
+    heading(deps.human, "Project setup: sample lines", [
       `${pairs.length} pair(s) of sample lines, written by an agent and reviewed independently. Both lines of a pair say the same thing; pick the one that sounds more like how you want this project to speak.`,
-    );
+    ]);
     const entries: VoiceLogEntry[] = [];
     for (const pair of pairs) {
       deps.human.say(
@@ -2641,6 +3337,13 @@ export async function cmdSetup(
         recorded_at: at,
       });
     }
+    await confirm(
+      deps.human,
+      entries.length > 0
+        ? entries.map((e) => `${e.origin.pair}: "${brief(e.words)}" [${e.direction}]`)
+        : ["no line picked; these sample lines are set aside"],
+      "choice_declined",
+    );
     const log: VoiceLogFile = {
       schema: "bungo-voice-log/v1",
       entries: [...setup.voiceLog, ...entries],
@@ -2651,7 +3354,10 @@ export async function cmdSetup(
     return {
       exit: 0,
       data: { recorded: entries, voice_update_proposals: proposals },
-      text: [`Recorded ${entries.length} choice(s) in the voice log.`, ...proposalLines(proposals)],
+      text: [
+        ...recorded([`${entries.length} choice(s) in the voice log`], ["bungo setup status"]),
+        ...proposalLines(proposals),
+      ],
     };
   }
 
@@ -2681,9 +3387,9 @@ export async function cmdSetup(
     if (contract.length > 0)
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
     const shown = orderCandidates((doc as StandardProposal).candidates);
-    deps.human.say(
-      `${shown.length} scoring standards, proposed by an agent and reviewed independently. A standard says what a draft is scored against before it comes to you; it never replaces your approval.`,
-    );
+    heading(deps.human, "Project setup: the scoring standard", [
+      `${shown.length} scoring standards, proposed by an agent and reviewed independently. A standard says what copy is held to; it never replaces your own reading or your acceptance.`,
+    ]);
     for (const [i, candidate] of shown.entries()) {
       deps.human.say(
         `${i + 1}) ${candidate.title}${candidate.recommended === true ? "   (recommended)" : ""}\n   why: ${candidate.reason}\n${candidate.bars.map(barLine).join("\n")}`,
@@ -2727,11 +3433,13 @@ export async function cmdSetup(
     }
     if (bars.length === 0)
       throw notReady("standard_empty", "A standard needs at least one bar. Nothing was recorded.");
-    const confirm = await deps.human.ask(
-      `Record "${choice.title}" with ${bars.length} bar(s) (${bars.map((b) => b.id).join(", ")}) as this project's scoring standard? Type yes to record.`,
+    await confirm(
+      deps.human,
+      [
+        `"${choice.title}" with ${bars.length} bar(s) (${bars.map((b) => b.id).join(", ")}) is this project's scoring standard`,
+      ],
+      "standard_declined",
     );
-    if (confirm.trim().toLowerCase() !== "yes")
-      throw notReady("standard_declined", "Not recorded.");
     const before = loadStandard(project);
     const standard: ScoringStandard = parseStandard(
       {
@@ -2761,11 +3469,149 @@ export async function cmdSetup(
       exit: 0,
       data: { standard, sha256: standardDigest(standard) },
       text: [
-        `Recorded the project's scoring standard in ${STANDARD_REL}: "${standard.title}", ${bars.length} bar(s).`,
+        ...recorded(
+          [
+            `the project's scoring standard in ${STANDARD_REL}: "${standard.title}", ${bars.length} bar(s)`,
+          ],
+          ["bungo draft --story <id>"],
+        ),
         ...(before && standardDigest(before) !== standardDigest(standard)
           ? ["Work that was scored against the previous standard is now stale."]
           : []),
         "Passing it never publishes anything: your approval is still asked for before that.",
+      ],
+    };
+  }
+
+  if (action === "principles") {
+    requirePerson(deps.human, deps.env, "Confirming principle edits");
+    const proposal = latestHeld(project, "principles");
+    if (!proposal)
+      throw notReady(
+        "principles_missing",
+        "No proposed principle edits are waiting. An agent can propose some from your reactions: `bungo setup assist principles`.",
+      );
+    const review = samplesReview(project, proposal);
+    if (!review)
+      throw notReady(
+        "principles_not_reviewed",
+        "The proposed principle edits have not passed an independent review, so they are not shown. Run `bungo setup assist principles-review` and collect it first.",
+      );
+    if (review.verdict !== "pass") {
+      throw checkFailed(
+        "principles_review_failed",
+        `The proposed principle edits failed their independent review, so they are not shown:\n${review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`).join("\n")}\nRun \`bungo setup assist principles\` for a new proposal.`,
+        review.findings,
+      );
+    }
+    const doc = frozenDoc(project, proposal);
+    const given = principleTexts(project, proposal);
+    if (!given)
+      throw conflict(
+        "principles_changed",
+        "A principle skill changed since these edits were proposed. Run `bungo setup assist principles` for a new proposal.",
+      );
+    const contract = validatePrinciplesProposal(doc, {
+      skills: given,
+      entryIds: proposal.context.entries ?? [],
+    });
+    if (contract.length > 0)
+      throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
+    const proposed = editsOf(doc);
+    const byId = new Map(setup.voiceLog.map((e) => [e.id, e]));
+    heading(deps.human, "Project setup: principle edits from your reactions", [
+      `${proposed.length} edit(s), proposed by an agent from what you said about drafts and reviewed independently. Only what you confirm changes anything.`,
+    ]);
+    const answered: PrinciplesUpdate["edits"] = [];
+    for (const edit of proposed) {
+      const said = edit.because
+        .map((id) => byId.get(id))
+        .filter((e): e is VoiceLogEntry => e !== undefined);
+      deps.human.say(
+        [
+          `${edit.id}: ${edit.change} in ${edit.skill}`,
+          ...(edit.find !== undefined ? [`  now:  ${edit.find}`] : []),
+          ...(edit.text !== undefined ? [`  new:  ${edit.text}`] : []),
+          "  it rests on what you said:",
+          ...said.map((e) => `    "${brief(e.words, 200)}"`),
+          `  the agent's note: ${edit.note}`,
+        ].join("\n"),
+      );
+      const answer = await deps.human.ask("Make this edit? [y] yes  ·  [n] no");
+      answered.push({
+        ...edit,
+        answer,
+        confirmed: answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "yes",
+        applied: false,
+      });
+    }
+    const wanted = answered.filter((e) => e.confirmed);
+    await confirm(
+      deps.human,
+      wanted.length > 0
+        ? wanted.map((e) => `${e.id}: ${e.change} in ${e.skill}`)
+        : ["no edit; these proposals are set aside"],
+      "principles_declined",
+    );
+    // The host writes a confirmed edit into the skill file when the skill
+    // lives in this project. Skills kept elsewhere are read-only to bungo.
+    const sources = loadSources(project);
+    for (const edit of wanted) {
+      const skill = sources.skills[edit.skill];
+      const root = skill ? sources.roots[skill.root] : undefined;
+      if (!skill || !root || root.kind !== "in-repo") continue;
+      const dir = path.join(rootDir(project, sources, skill.root), ...skill.path.split("/"));
+      const files = skillMarkdown(project, sources, edit.skill).map((f) => f.path);
+      const entryFile = skill.entry ?? "SKILL.md";
+      const target =
+        edit.change === "add"
+          ? entryFile
+          : files.find((rel) =>
+              fs.readFileSync(path.join(dir, ...rel.split("/")), "utf8").includes(edit.find ?? ""),
+            );
+      if (target === undefined) continue;
+      const full = path.join(dir, ...target.split("/"));
+      const next = applyPrincipleEdit(fs.readFileSync(full, "utf8"), edit);
+      if (next === null) continue;
+      writeFileAtomic(full, next);
+      edit.applied = true;
+      edit.file = path.relative(project.root, full).split(path.sep).join("/");
+    }
+    const update: PrinciplesUpdate = {
+      id: `principles-${deps.randomHex(8)}`,
+      run_id: proposal.run_id,
+      review_run_id: review.run_id,
+      edits: answered,
+      entries_seen: setup.voiceLog.length,
+      source: HUMAN_SOURCE,
+      recorded_at: at,
+    };
+    const file: PrinciplesUpdateFile = {
+      schema: "bungo-principles-updates/v1",
+      updates: [...loadPrinciplesUpdates(project), update],
+    };
+    writeJson(files.principlesUpdates, file);
+    saveRun(project, proposal, "adopted", `${wanted.length} edit(s) confirmed by a person`, at);
+    const applied = wanted.filter((e) => e.applied);
+    const byHand = wanted.filter((e) => !e.applied);
+    return {
+      exit: 0,
+      data: { update },
+      text: [
+        ...recorded(
+          [
+            `${wanted.length} principle edit(s) you confirmed, in ${SETUP_REL}/principles-updates.json`,
+            ...applied.map((e) => `${e.id} written into ${e.file}`),
+          ],
+          applied.length > 0
+            ? ["review the change to the skill files, then: bungo lock"]
+            : ["bungo setup status"],
+        ),
+        ...byHand.map(
+          (e) =>
+            `Not written by bungo (the skill is kept outside this project, or the passage moved): ${e.id}, ${e.change} in ${e.skill}. Make it there by hand.`,
+        ),
+        "The count of reactions towards the next principles update starts over from here.",
       ],
     };
   }
@@ -2784,9 +3630,9 @@ export async function cmdSetup(
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
     const onRecord = new Map(personWords(project, setup).map((w) => [w.ref, w]));
     const entries: VoiceLogEntry[] = [];
-    deps.human.say(
+    heading(deps.human, "Project setup: the voice log", [
       "An agent proposes these voice-log entries from words you already said. Only what you confirm is recorded.",
-    );
+    ]);
     for (const proposal of (doc as { entries: VoiceLogProposal[] }).entries) {
       const words = onRecord.get(proposal.source_ref);
       if (!words) {
@@ -2797,7 +3643,7 @@ export async function cmdSetup(
         `You said (${words.ref}):\n  ${words.text}\nProposed direction: ${proposal.direction}\nThe agent's note: ${proposal.note}`,
       );
       const answer = await deps.human.ask(
-        "Record this in the voice log? Type yes, or `direction: <your words>` to file it under a different direction. Anything else skips it.",
+        "File this in the voice log? [y] yes  ·  [n] no  ·  or `direction: <your words>` to file it under a different direction.",
       );
       const parsed = parseLogAnswer(answer, proposal.direction);
       if (!parsed.record) continue;
@@ -2813,6 +3659,13 @@ export async function cmdSetup(
         recorded_at: at,
       });
     }
+    await confirm(
+      deps.human,
+      entries.length > 0
+        ? entries.map((e) => `"${brief(e.words)}" [${e.direction}]`)
+        : ["no entry; these proposals are set aside"],
+      "log_declined",
+    );
     const log: VoiceLogFile = {
       schema: "bungo-voice-log/v1",
       entries: [...setup.voiceLog, ...entries],
@@ -2824,7 +3677,10 @@ export async function cmdSetup(
       exit: 0,
       data: { recorded: entries, voice_update_proposals: proposals },
       text: [
-        `Recorded ${entries.length} voice-log entr${entries.length === 1 ? "y" : "ies"}.`,
+        ...recorded(
+          [`${entries.length} voice-log entr${entries.length === 1 ? "y" : "ies"}`],
+          ["bungo setup status"],
+        ),
         ...proposalLines(proposals),
       ],
     };
@@ -2848,14 +3704,19 @@ export async function cmdSetup(
         `"${options.flag}" does not name exactly one undecided contradiction. See \`bungo setup status\`.`,
       );
     }
-    deps.human.say(
+    heading(deps.human, "Project setup: a contradiction to decide", [
       `The voice and "${flag.other_skill}" disagree:\n  voice: ${flag.voice_sentence}\n  ${flag.other_skill}: ${flag.other_sentence}\nProblem: ${flag.problem}\nThe reviewer suggests: ${flag.recommendation}`,
-    );
+    ]);
     const verbatim = await deps.human.ask(
       "What do you decide? Answer in your own words: for example that both stay as they are, or which one gives way.",
     );
     if (verbatim.trim() === "")
       throw notReady("decision_empty", "No answer was typed. Nothing was recorded.");
+    await confirm(
+      deps.human,
+      [`your decision about this pair of sentences: "${brief(verbatim, 200)}"`],
+      "decision_declined",
+    );
     const file: VoiceCheckDecisionFile = {
       schema: "bungo-voice-check-decisions/v1",
       decisions: [
@@ -2876,9 +3737,12 @@ export async function cmdSetup(
     return {
       exit: 0,
       data: { decided: flag },
-      text: [
-        "Recorded. This pair of sentences will not be flagged again unless the wording of either one changes.",
-      ],
+      text: recorded(
+        [
+          "your decision. This pair of sentences will not be flagged again unless the wording of either one changes.",
+        ],
+        ["bungo setup status"],
+      ),
     };
   }
 
@@ -2886,4 +3750,1761 @@ export async function cmdSetup(
     "unknown_action",
     `Unknown setup action "${action}". Use ${SETUP_ACTIONS.join(", ")}.`,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Stories: what a piece is about and what it is written from
+// ---------------------------------------------------------------------------
+
+const MAX_MATERIAL_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MATERIAL_KIND = "material";
+
+function safeFileName(file: string): string {
+  const base = path
+    .basename(file)
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[-.]+/, "");
+  return base === "" ? "material" : base;
+}
+
+interface MaterialSource {
+  abs: string;
+  sha256: string;
+  bytes: number;
+}
+
+function readMaterial(abs: string, shown: string): MaterialSource {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(abs);
+  } catch {
+    throw configError("material_missing", `Material "${shown}" was not found.`);
+  }
+  if (!stat.isFile())
+    throw configError("material_not_a_file", `Material "${shown}" is not a regular file.`);
+  if (stat.size > MAX_MATERIAL_BYTES)
+    throw configError(
+      "material_too_large",
+      `Material "${shown}" is larger than ${MAX_MATERIAL_BYTES} bytes.`,
+    );
+  return { abs, sha256: hashFile(abs), bytes: stat.size };
+}
+
+function uniqueName(name: string, taken: Set<string>): string {
+  let out = name;
+  for (let i = 2; taken.has(out); i++) out = `${i}-${name}`;
+  taken.add(out);
+  return out;
+}
+
+/** How a path a person gave is remembered: inside the project as it is, else by its file name only. */
+function shownPath(project: Project, abs: string): string {
+  const rel = path.relative(project.root, abs);
+  return rel.startsWith("..") || path.isAbsolute(rel)
+    ? path.basename(abs)
+    : rel.split(path.sep).join("/");
+}
+
+/**
+ * Copy files into the story's evidence and return their entries. A file that
+ * is already attached, byte for byte, is not attached twice.
+ */
+function attachMaterial(
+  project: Project,
+  story: Story,
+  files: readonly { abs: string; shown: string; kind: string }[],
+  at: string,
+): StoryMaterial[] {
+  const have = story.material ?? [];
+  const taken = new Set(have.map((m) => m.name));
+  const added: StoryMaterial[] = [];
+  for (const file of files) {
+    const source = readMaterial(file.abs, file.shown);
+    if ([...have, ...added].some((m) => m.sha256 === source.sha256)) continue;
+    const name = safeFileName(file.abs);
+    const rel = `${materialRel(story.id)}/${source.sha256.slice(0, 12)}-${name}`;
+    const copy = path.join(project.root, ...rel.split("/"));
+    ensureDir(path.dirname(copy));
+    fs.copyFileSync(source.abs, copy);
+    if (hashFile(copy) !== source.sha256)
+      throw conflict("material_changed", `Material "${file.shown}" changed while it was copied.`);
+    added.push({
+      name: uniqueName(name, taken),
+      kind: file.kind,
+      sha256: source.sha256,
+      bytes: source.bytes,
+      path: rel,
+      from: shownPath(project, source.abs),
+      added_at: at,
+    });
+  }
+  return added;
+}
+
+interface ResolvedMaterial {
+  name: string;
+  kind: string;
+  sha256: string;
+  bytes: number;
+  /** The file a packet copies from. */
+  file: string;
+  /** Where the host's copy is, relative to the project root. */
+  rel: string;
+  from: string;
+}
+
+/**
+ * Everything a story is written from: what was attached to it, and the files
+ * its own layer names. Layer files are copied into the story's evidence here
+ * (unless `write` is false), so a packet always reads the host's copy and the
+ * bytes a round was written from stay on record.
+ */
+function resolveMaterial(
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+  write: boolean,
+): ResolvedMaterial[] {
+  const out: ResolvedMaterial[] = [];
+  const taken = new Set<string>();
+  for (const item of story.material ?? []) {
+    const file = path.join(project.root, ...item.path.split("/"));
+    if (!exists(file) || hashFile(file) !== item.sha256) {
+      throw conflict(
+        "material_changed",
+        `The host's copy of material "${item.name}" (${item.path}) is missing or no longer matches its recorded digest. Attach it again: bungo story add-material --story ${story.id} <path>`,
+      );
+    }
+    out.push({
+      name: uniqueName(item.name, taken),
+      kind: item.kind,
+      sha256: item.sha256,
+      bytes: item.bytes,
+      file,
+      rel: item.path,
+      from: item.from,
+    });
+  }
+  for (const ref of storyBrief(layers).material) {
+    const source = readMaterial(path.resolve(project.root, ref.path), ref.path);
+    if (out.some((m) => m.sha256 === source.sha256)) continue;
+    const name = safeFileName(ref.path);
+    const rel = `${materialRel(story.id)}/${source.sha256.slice(0, 12)}-${name}`;
+    const copy = path.join(project.root, ...rel.split("/"));
+    if (write && !exists(copy)) {
+      ensureDir(path.dirname(copy));
+      fs.copyFileSync(source.abs, copy);
+    }
+    out.push({
+      name: uniqueName(name, taken),
+      kind: ref.kind ?? DEFAULT_MATERIAL_KIND,
+      sha256: source.sha256,
+      bytes: source.bytes,
+      file: write ? copy : source.abs,
+      rel,
+      from: ref.path,
+    });
+  }
+  return out;
+}
+
+function sizeText(bytes: number): string {
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} kB`;
+}
+
+export interface StoryOptions {
+  story: string;
+  topic?: string;
+  /** Paths as the person typed them, relative to where the command runs. */
+  material: string[];
+  /** A free word for what the material is. */
+  kind?: string;
+  brand?: string;
+  series?: string;
+}
+
+function newStory(options: StoryOptions): Story {
+  return {
+    schema: "bungo-story/v1",
+    id: checkId("story", options.story),
+    ...(options.brand !== undefined ? { brand: checkId("brand", options.brand) } : {}),
+    ...(options.series !== undefined ? { series: checkId("series", options.series) } : {}),
+    status: "active",
+    ...(options.topic !== undefined && options.topic.trim() !== ""
+      ? { topic: options.topic.trim() }
+      : {}),
+    revision: 1,
+    records: [],
+  };
+}
+
+/** Create a story file, attach its material, and return it. Refuses to replace a story. */
+function createStory(deps: Deps, project: Project, options: StoryOptions): Story {
+  const file = storyFile(project, options.story);
+  if (exists(file))
+    throw conflict(
+      "story_exists",
+      `Story "${options.story}" already exists in ${LEDGER_DIR}/stories/. Nothing was changed.`,
+    );
+  const story = newStory(options);
+  const material = attachMaterial(
+    project,
+    story,
+    options.material.map((given) => ({
+      abs: path.resolve(deps.cwd, given),
+      shown: given,
+      kind: options.kind ?? DEFAULT_MATERIAL_KIND,
+    })),
+    deps.now().toISOString(),
+  );
+  const complete: Story = { ...story, ...(material.length > 0 ? { material } : {}) };
+  writeJson(file, complete);
+  return complete;
+}
+
+function storyLines(story: Story, topic: string | null): string[] {
+  return [
+    `  topic: ${topic ?? "none yet"}`,
+    ...(story.material ?? []).map(
+      (m) =>
+        `  material: ${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})`,
+    ),
+    ...((story.material ?? []).length === 0 ? ["  material: none attached"] : []),
+  ];
+}
+
+export const STORY_ACTIONS = ["add", "add-material", "topic", "show"] as const;
+
+/**
+ * `bungo story <action>`: what a piece is about and what it is written from.
+ *   add           a new story, with a topic and material when given
+ *   add-material  attach files (an existing script, an outline, notes); the
+ *                 host copies and hashes them into the story's evidence
+ *   topic         say what the piece is about
+ *   show          the story as bungo sees it
+ */
+export function cmdStory(
+  deps: Deps,
+  projectDir: string | undefined,
+  action: string,
+  options: StoryOptions,
+): CommandResult {
+  const project = openProject(projectDir ?? deps.cwd);
+  const id = options.story;
+  if (action === "show") {
+    const ctx = loadContext(project, id);
+    const material = resolveMaterial(project, ctx.story, ctx.layers, false);
+    const loop = draftState(ctx.story, ctx.maxRounds);
+    return {
+      exit: 0,
+      data: {
+        story: id,
+        revision: ctx.story.revision,
+        topic: ctx.topic,
+        genre: packetGenre(ctx.genre),
+        modules: ctx.modules.switches,
+        material: material.map(({ file: _file, ...rest }) => rest),
+        draft: { rounds: loop.rounds.length, next: loop.next },
+      },
+      text: [
+        `Story ${id} (revision ${ctx.story.revision})`,
+        `  topic: ${ctx.topic ?? "none yet"}`,
+        `  genre: ${ctx.genre ? `${ctx.genre.id}${ctx.genre.kind !== undefined ? ` (kind: ${ctx.genre.kind})` : ""}` : "none named"}`,
+        `  modules: ${moduleLine(ctx.modules)}`,
+        ...(material.length === 0 ? ["  material: none"] : []),
+        ...material.map(
+          (m) =>
+            `  material: ${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})`,
+        ),
+        ...draftLoopLines(id, loop, ctx.maxRounds),
+      ],
+    };
+  }
+  requireHost(deps.env, "Changing a story");
+  if (action === "add") {
+    const story = createStory(deps, project, options);
+    return {
+      exit: 0,
+      data: {
+        story: story.id,
+        revision: story.revision,
+        topic: story.topic ?? null,
+        material: story.material ?? [],
+      },
+      text: [
+        `Created story ${story.id} in ${LEDGER_DIR}/stories/.`,
+        ...storyLines(story, story.topic ?? null),
+        `Next: bungo draft --story ${story.id}`,
+      ],
+    };
+  }
+  if (action === "add-material") {
+    if (options.material.length === 0)
+      throw configError(
+        "material_required",
+        "story add-material needs at least one file: bungo story add-material --story <id> <path>...",
+      );
+    const story = loadStory(project, id);
+    const added = attachMaterial(
+      project,
+      story,
+      options.material.map((given) => ({
+        abs: path.resolve(deps.cwd, given),
+        shown: given,
+        kind: options.kind ?? DEFAULT_MATERIAL_KIND,
+      })),
+      deps.now().toISOString(),
+    );
+    const next =
+      added.length > 0
+        ? updateStory(project, id, story.revision, (current) => ({
+            ...current,
+            material: [...(current.material ?? []), ...added],
+          }))
+        : story;
+    return {
+      exit: 0,
+      data: { story: id, revision: next.revision, added, material: next.material ?? [] },
+      text: [
+        added.length > 0
+          ? `Attached ${added.length} file(s) to story ${id}; the host's copies are in ${materialRel(id)}/.`
+          : `Nothing new: these files are already attached to story ${id}, byte for byte.`,
+        ...added.map(
+          (m) => `  ${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})`,
+        ),
+        `Next: bungo draft --story ${id}`,
+      ],
+    };
+  }
+  if (action === "topic") {
+    const topic = options.topic?.trim() ?? "";
+    if (topic === "")
+      throw configError(
+        "topic_required",
+        'story topic needs the topic: bungo story topic --story <id> "<what the piece is about>"',
+      );
+    const story = loadStory(project, id);
+    const next = updateStory(project, id, story.revision, (current) => ({ ...current, topic }));
+    return {
+      exit: 0,
+      data: { story: id, revision: next.revision, topic },
+      text: [`Story ${id} is about: ${topic}`, `Next: bungo draft --story ${id}`],
+    };
+  }
+  throw configError(
+    "unknown_action",
+    `Unknown story action "${action}". Use ${STORY_ACTIONS.join(", ")}.`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// init: a project to start from
+// ---------------------------------------------------------------------------
+
+export interface InitOptions {
+  story?: string;
+  topic?: string;
+  material: string[];
+  kind?: string;
+  /** A genre to declare and choose, with its kind when given. */
+  genre?: string;
+  genreKind?: string;
+  /** The project's round cap, when the person already knows it. bungo fills in no number. */
+  maxRounds?: number;
+}
+
+const FIRST_STORY = "first-story";
+/** The roles a draft round always needs a route for. */
+const DRAFT_ROUTES = ["copy.writer", "copy.reviewer"] as const;
+
+function writeNew(project: string, rel: string, value: unknown, created: string[]): void {
+  const file = path.join(project, ...rel.split("/"));
+  if (exists(file)) return;
+  if (typeof value === "string") writeFileAtomic(file, value);
+  else writeJson(file, value);
+  created.push(rel);
+}
+
+/**
+ * `bungo init`: lay out a project and a first story. Routing is written as
+ * placeholders the person fills in: bungo names no model. No goal, voice or
+ * standard is written either; those are a person's.
+ */
+export async function cmdInit(
+  deps: Deps,
+  projectDir: string | undefined,
+  options: InitOptions,
+): Promise<CommandResult> {
+  requireHost(deps.env, "Setting up a project");
+  const root = path.resolve(projectDir ?? deps.cwd);
+  const storyId = checkId("story", options.story ?? FIRST_STORY);
+  if (
+    options.maxRounds !== undefined &&
+    (!Number.isInteger(options.maxRounds) || options.maxRounds < 1)
+  )
+    throw configError("invalid_max_rounds", "--max-rounds takes a whole number of at least 1.");
+  if (options.genre !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(options.genre))
+    throw configError("invalid_genre", 'A genre id uses lowercase letters, digits and "-".');
+  const created: string[] = [];
+  const fresh = !exists(path.join(root, RULES_DIR));
+  if (fresh && path.dirname(root) !== root) {
+    let outer: Project | null = null;
+    try {
+      outer = openProject(path.dirname(root));
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+    }
+    if (outer)
+      throw conflict(
+        "nested_project",
+        `This folder is inside a bungo project (${RULES_DIR}/ exists in a parent folder). Nothing was changed. To add a story to that project: bungo story add --story <id>`,
+      );
+  }
+  if (!fresh && options.story === undefined) {
+    throw conflict(
+      "already_a_project",
+      `${RULES_DIR}/ already exists here. Nothing was changed. To add a story: bungo init --story <id>, or bungo story add --story <id>.`,
+    );
+  }
+  if (fresh) {
+    const placeholder = { kind: "", model: "", effort: "" };
+    writeNew(
+      root,
+      `${RULES_DIR}/layers/shared.json`,
+      {
+        schema: "bungo-layer/v1",
+        layer: "shared",
+        id: "shared",
+        skills: { principles: [], style: [] },
+        routing: Object.fromEntries(DRAFT_ROUTES.map((key) => [key, placeholder])),
+        ...(options.maxRounds !== undefined
+          ? { review_loop: { max_rounds: options.maxRounds } }
+          : {}),
+        modules: Object.fromEntries(MODULES.map((id) => [id, false])),
+        ...(options.genre !== undefined
+          ? {
+              genres: {
+                [options.genre]: {
+                  ...(options.genreKind !== undefined && options.genreKind.trim() !== ""
+                    ? { kind: options.genreKind.trim() }
+                    : {}),
+                  skills: { principles: [] },
+                },
+              },
+              genre: options.genre,
+            }
+          : {}),
+      },
+      created,
+    );
+    writeNew(
+      root,
+      `${RULES_DIR}/skill-sources.json`,
+      {
+        schema: "bungo-skill-sources/v1",
+        roots: { house: { kind: "in-repo", path: `${RULES_DIR}/skills` } },
+        skills: {},
+      },
+      created,
+    );
+    for (const dir of [
+      `${RULES_DIR}/skills`,
+      `${RULES_DIR}/setup`,
+      `${LEDGER_DIR}/stories`,
+      ROADMAP_DIR,
+    ])
+      ensureDir(path.join(root, ...dir.split("/")));
+    writeNew(
+      root,
+      `${STATE_DIR}/config.json`,
+      { hc: { executable: "hc", labels: {} }, isolation: "strict" },
+      created,
+    );
+    const ignore = path.join(root, ".gitignore");
+    const line = `${STATE_DIR}/`;
+    const current = exists(ignore) ? fs.readFileSync(ignore, "utf8") : "";
+    if (!current.split(/\r?\n/).includes(line)) {
+      writeFileAtomic(
+        ignore,
+        `${current}${current === "" || current.endsWith("\n") ? "" : "\n"}${line}\n`,
+      );
+      created.push(".gitignore");
+    }
+  }
+  const project = openProject(root);
+  const story = createStory(deps, project, {
+    story: storyId,
+    material: options.material,
+    ...(options.topic !== undefined ? { topic: options.topic } : {}),
+    ...(options.kind !== undefined ? { kind: options.kind } : {}),
+  });
+  created.push(`${LEDGER_DIR}/stories/${storyId}.json`);
+  for (const item of story.material ?? []) created.push(item.path);
+
+  // With a person at the terminal, the one thing only they can give is asked for now.
+  let goalRecorded = false;
+  if (fresh && deps.human.interactive) {
+    heading(deps.human, "bungo init", [
+      "The project is laid out. One thing only you can give: who this project writes for.",
+    ]);
+    if (await yesNo(deps.human, "Record the project's default goal now? It is five short answers."))
+      goalRecorded = (await recordSetupGoal(deps, project, loadSetup(project))) !== null;
+  }
+
+  const steps: string[] = [];
+  if (fresh) {
+    steps.push(
+      `Fill in the two routes in ${RULES_DIR}/layers/shared.json ("${DRAFT_ROUTES.join('" and "')}"): kind is the agent CLI, then its model and effort. bungo names no model.`,
+    );
+    if (options.maxRounds === undefined)
+      steps.push(
+        `Add "review_loop": {"max_rounds": <n>} to the same file: how many rounds are written before bungo asks you to accept or raise it. bungo has no number of its own.`,
+      );
+    steps.push(
+      `Put your principle and style skills under ${RULES_DIR}/skills/, register them in ${RULES_DIR}/skill-sources.json and in the layer's "skills", then run: bungo lock`,
+    );
+    if (options.genre === undefined)
+      steps.push(
+        `Optional: declare the genres you write in under "genres" and choose one with "genre". A genre can carry its own principle skills and switch modules, e.g. {"kind": "fiction", "modules": {"fact_check": false}}.`,
+      );
+    if (!goalRecorded)
+      steps.push("At a terminal, say who this project writes for: bungo setup goal");
+  }
+  if (story.topic === undefined && (story.material ?? []).length === 0)
+    steps.push(
+      `Say what the piece is about, or attach what it is written from: bungo story topic --story ${storyId} "<topic>"  ·  bungo story add-material --story ${storyId} <path>...`,
+    );
+  steps.push(`Write a round: bungo draft --story ${storyId}`);
+  steps.push(
+    `Say how it reads: bungo feel --story ${storyId}   ·   take one: bungo accept --story ${storyId}`,
+  );
+  return {
+    exit: 0,
+    data: {
+      project: ".",
+      fresh,
+      story: storyId,
+      created,
+      goal_recorded: goalRecorded,
+      modules: Object.fromEntries(MODULES.map((id) => [id, false])),
+      next_steps: steps,
+    },
+    text: [
+      fresh
+        ? `Laid out a bungo project with story ${storyId}.`
+        : `Added story ${storyId} to this project.`,
+      ...created.map((rel) => `  created ${rel}`),
+      ...storyLines(story, story.topic ?? null),
+      "Next steps:",
+      ...steps.map((step, i) => `  ${i + 1}. ${step}`),
+      ...(fresh
+        ? [
+            "Research, outline and fact check are optional modules. They are off until a rules layer switches them on.",
+          ]
+        : []),
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The draft loop: draft, feel, accept
+// ---------------------------------------------------------------------------
+
+const NO_DRAFT_CAP =
+  'No round cap is set. A draft loop needs to know when to stop and ask you to accept: add "review_loop": {"max_rounds": <n>} to a rules layer. bungo has no number of its own.';
+
+const STANDARD_HINT =
+  "No scoring standard is set, so the reviewer judged from the principles and the goal alone. To set one: bungo setup assist standard";
+
+interface DraftGoal {
+  id: string;
+  answers: Record<GoalQuestion, string>;
+  recorded_at: string;
+  from: "story" | "project-default";
+}
+
+interface StepSetup {
+  def: DraftStepDef;
+  composition: Composition;
+  route: RouteSpec;
+  skills: PacketSkill[];
+}
+
+interface Assembly {
+  project: Project;
+  story: Story;
+  layers: LayerRules[];
+  genre: ResolvedGenre | null;
+  modules: ResolvedModules;
+  topic: string | null;
+  material: ResolvedMaterial[];
+  goal: DraftGoal;
+  standard: ScoringStandard | null;
+  cap: { max_rounds: number; from: string };
+  steps: StepSetup[];
+  lock: SkillsLock | null;
+  sources: SkillSources | null;
+  loop: DraftState;
+  round: number;
+  warnings: string[];
+  hints: string[];
+}
+
+/** The goal a round is written for: this piece's own when it has one, else the project's default. */
+function draftGoal(story: Story, setup: Setup): DraftGoal {
+  const goals = story.records.filter(
+    (r): r is GoalRecord => r.type === "goal" && r.stage === "copy" && r.source?.kind === "human",
+  );
+  const own = goals[goals.length - 1];
+  if (own) return { id: own.id, answers: own.answers, recorded_at: own.recorded_at, from: "story" };
+  if (setup.goal && setup.goal.source?.kind === "human") {
+    return {
+      id: SETUP_DEFAULT_GOAL,
+      answers: setup.goal.answers,
+      recorded_at: setup.goal.recorded_at,
+      from: "project-default",
+    };
+  }
+  throw notReady(
+    "goal_missing",
+    `No goal is on record: who the piece is for, what they should do and what they take away. A person says it once for the project with \`bungo setup goal\`, or for this piece with \`bungo goal --story ${story.id}\`. bungo does not write a goal.`,
+  );
+}
+
+/**
+ * Put together everything a round is written from, out of the project's own
+ * settings: genre, modules, skills, routes, goal, standard, round cap,
+ * topic and material. Nothing here asks anyone anything.
+ */
+function assembleDraft(project: Project, storyId: string, write: boolean): Assembly {
+  assertModel();
+  const story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const lock = loadLock(project);
+  const locked = lockedInfo(lock);
+  const genre = resolveGenre(layers);
+  const modules = resolveModules(layers, genre);
+  const plan = draftPlan(modules.switches);
+  const planProblems = draftPlanProblems(plan);
+  if (planProblems.length > 0)
+    throw configError("invalid_draft_plan", planProblems.join("; "), planProblems);
+  // In the order a new project is filled in: routes, the round cap, the goal.
+  const composed = plan.map((def) => {
+    const composition = composeRules(layers, def.stage, def.role, locked);
+    if (!composition.route) throw noRoute(composition, `the ${def.id} step`);
+    adapterFor(composition.route.kind);
+    return { def, composition, route: composition.route };
+  });
+  const capInfo = reviewLoopCap(layers);
+  if (!capInfo) throw configError("no_round_cap", NO_DRAFT_CAP);
+  const setup = loadSetup(project);
+  const goal = draftGoal(story, setup);
+  const topic = storyBrief(layers).topic ?? story.topic ?? null;
+  const material = resolveMaterial(project, story, layers, write);
+  if (topic === null && material.length === 0) {
+    throw notReady(
+      "nothing_to_write_from",
+      `Story "${storyId}" has neither a topic nor material, so there is nothing to write from. ` +
+        `bungo story topic --story ${storyId} "<what it is about>"  ·  bungo story add-material --story ${storyId} <path>...`,
+    );
+  }
+  const standard = loadStandard(project);
+  const warnings: string[] = [];
+  const everySkill = [...new Set(composed.flatMap((c) => c.composition.skills.map((s) => s.id)))];
+  let sources: SkillSources | null = null;
+  const closures = new Map<DraftStepId, { selected: string[]; needed: string[] }>();
+  if (everySkill.length > 0) {
+    if (!lock)
+      throw conflict(
+        "no_lock",
+        `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`,
+      );
+    sources = loadSources(project);
+    const all = new Set<string>();
+    for (const item of composed) {
+      const closure = skillClosure(
+        lock,
+        item.composition.skills.map((s) => s.id),
+      );
+      const needed = [...closure.selected, ...closure.referenced];
+      closures.set(item.def.id, { selected: closure.selected, needed });
+      for (const id of needed) all.add(id);
+      for (const warning of closure.warnings)
+        if (!warnings.includes(warning)) warnings.push(warning);
+    }
+    const ids = [...all];
+    const drift = verifyLock(lock, observeSkills(project, sources, ids), ids);
+    if (drift.length > 0) {
+      throw conflict(
+        "lock_drift",
+        `Skills differ from the lock. \`draft\` never rewrites the lock; review and run \`bungo lock\`.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
+        drift,
+      );
+    }
+  }
+  const steps: StepSetup[] = composed.map((item) => {
+    const closure = closures.get(item.def.id) ?? { selected: [], needed: [] };
+    return {
+      ...item,
+      skills: closure.needed.map((id) => {
+        const entry = (lock as SkillsLock).skills[id];
+        if (!entry) throw conflict("skill_not_locked", `Skill "${id}" has no lock entry.`);
+        return {
+          id,
+          axis: entry.axis,
+          why: closure.selected.includes(id) ? ("selected" as const) : ("referenced" as const),
+          entry: entry.entry,
+          path: `packet/skills/${entry.source.root}/${entry.source.path}`,
+          skill_sha256: entry.skill_sha256,
+          tree_sha256: entry.tree_sha256,
+        };
+      }),
+    };
+  });
+  // What would stop the staged copy stage only warns here: a round is always
+  // shown to the person, and they are the one who decides about the voice.
+  const writer = steps.find((s) => s.def.id === "write") as StepSetup;
+  const setupCheck = checkSetup(
+    project,
+    setup,
+    lock,
+    sources,
+    "copy",
+    writer.composition.skills.map((s) => s.id),
+  );
+  warnings.push(...setupCheck.warnings, ...setupCheck.blockers.map((b) => b.message));
+  warnings.push(...standardWarnings(standard));
+  const hints: string[] = [];
+  if (!standard) hints.push(STANDARD_HINT);
+  if (!genre)
+    hints.push(
+      'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
+    );
+  const loop = draftState(story, capInfo.max_rounds);
+  return {
+    project,
+    story,
+    layers,
+    genre,
+    modules,
+    topic,
+    material,
+    goal,
+    standard,
+    cap: {
+      max_rounds: capInfo.max_rounds,
+      from: `${capInfo.from.layer}:${capInfo.from.layer_id}`,
+    },
+    steps,
+    lock,
+    sources,
+    loop,
+    round: loop.rounds.length + 1,
+    warnings,
+    hints,
+  };
+}
+
+function routeText(route: RouteSpec): string {
+  return `${route.kind} ${route.model} (${route.effort})`;
+}
+
+/** What was assembled for a round, for the person to read. Not a question. */
+function assemblyLines(deps: Deps, asm: Assembly): string[] {
+  const writer = asm.steps.find((s) => s.def.id === "write") as StepSetup;
+  const reviewer = asm.steps.find((s) => s.def.id === "review") as StepSetup;
+  const selected = (step: StepSetup, axis: string): string[] =>
+    step.skills.filter((s) => s.why === "selected" && s.axis === axis).map((s) => s.id);
+  const list = (ids: string[]): string => (ids.length > 0 ? ids.join(", ") : "none");
+  const writerIds = new Set(writer.skills.filter((s) => s.why === "selected").map((s) => s.id));
+  const reviewerOnly = reviewer.skills
+    .filter((s) => s.why === "selected" && !writerIds.has(s.id))
+    .map((s) => `${s.id} [${s.axis}]`);
+  const genre = asm.genre;
+  const lines = [
+    `Draft round ${asm.round} of ${asm.cap.max_rounds} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
+    `  genre:       ${
+      genre
+        ? `${genre.id}${genre.kind !== undefined ? ` (kind: ${genre.kind})` : ""}, declared in ${genre.from.layer}:${genre.from.layer_id}, chosen by ${genre.chosen_by.layer}:${genre.chosen_by.layer_id}`
+        : "none named"
+    }`,
+    `  topic:       ${asm.topic ?? "none; the material says what it is about"}`,
+    `  material:    ${
+      asm.material.length > 0
+        ? asm.material.map((m) => `${m.name} (${m.kind}, ${sizeText(m.bytes)})`).join(", ")
+        : "none"
+    }`,
+    `  goal:        ${asm.goal.from === "story" ? "this piece's own" : "the project's default"}, recorded ${stamp(asm.goal.recorded_at, deps.timeZone)}`,
+    `                 for: ${asm.goal.answers.audience}`,
+    `                 to do: ${asm.goal.answers.desired_action}`,
+    `                 takes away: ${asm.goal.answers.takeaway}`,
+    `  principles:  ${list(selected(writer, "principles"))}`,
+    `  style:       ${list(selected(writer, "style"))}`,
+    `  route:       ${list(selected(writer, "route"))}`,
+    ...(reviewerOnly.length > 0 ? [`  reviewer +:  ${reviewerOnly.join(", ")}`] : []),
+    `  modules:     ${moduleLine(asm.modules)}`,
+    `  standard:    ${
+      asm.standard
+        ? `"${asm.standard.title}" (${asm.standard.bars.map((b) => b.id).join(", ")}); the reviewer notes each bar`
+        : "none; the reviewer judges from the principles and the goal"
+    }`,
+    `  round cap:   ${asm.cap.max_rounds} (review_loop.max_rounds, ${asm.cap.from})`,
+    `  steps:       ${asm.steps.map((s) => `${s.def.id}: ${routeText(s.route)}`).join("  →  ")}`,
+  ];
+  if (asm.loop.reaction) {
+    const reaction = asm.loop.reaction;
+    lines.push(
+      `  you said:    "${brief(reaction.words, 160)}"`,
+      `  direction:   ${reaction.direction.from === "none" ? "none chosen; your words are the direction" : directionLabel(reaction.direction)}`,
+    );
+  }
+  return lines;
+}
+
+interface HeldStep {
+  run: DraftRunFile;
+  frozen: string;
+}
+
+/** Which earlier steps of a round a step reads. */
+const STEP_READS: Record<DraftStepId, DraftStepId[]> = {
+  research: [],
+  outline: ["research"],
+  write: ["research", "outline"],
+  "fact-check": ["write", "research"],
+  review: ["write", "research", "outline", "fact-check"],
+};
+
+function stripRun<T extends { run_id: string }>(target: T): Omit<T, "run_id"> {
+  const { run_id: _ignored, ...rest } = target;
+  return rest;
+}
+
+/** The contract of one draft step, for the host's check of its candidate dir. */
+function draftCollectSpec(
+  run: DraftRunFile,
+): Pick<CollectSpec<DraftRunFile>, "required" | "optional" | "contract" | "environment"> {
+  const def = draftStep(run.step);
+  return {
+    required: def.required,
+    optional: def.optional,
+    contract: (candidateDir) => {
+      const doc = readCandidateJson(candidateDir, def.required[0] ?? "");
+      const targets = run.review_targets.map(stripRun);
+      switch (run.step) {
+        case "research":
+          return validateContract("research", doc, { goalId: run.goal_id, reviewTargets: [] });
+        case "outline":
+          return validateOutline(doc);
+        case "write":
+          return validateVariants(doc, run.goal_id);
+        case "fact-check":
+          return validateFactCheck(doc, { targets, variantIds: run.variant_ids });
+        case "review":
+          return validateDraftReview(doc, {
+            targets,
+            variantIds: run.variant_ids,
+            barIds: run.bar_ids,
+          });
+      }
+    },
+    environment: () => [],
+  };
+}
+
+interface StepPlan {
+  inputs: PacketInput[];
+  texts: RunDirPlan["texts"];
+  copies: RunDirPlan["copies"];
+  reviewTargets: DraftRunFile["review_targets"];
+  variantIds: string[];
+  material: PacketDraft["material"];
+  reaction?: PacketDraft["reaction"];
+  sha256: string;
+}
+
+/** Everything one step of a round is given. Nothing is written here. */
+function planStep(
+  asm: Assembly,
+  step: StepSetup,
+  held: ReadonlyMap<DraftStepId, HeldStep>,
+): StepPlan {
+  const inputs: PacketInput[] = [];
+  const texts: RunDirPlan["texts"] = [];
+  const copies: RunDirPlan["copies"] = [];
+  const addText = (name: string, to: string, value: unknown): void => {
+    const text = `${JSON.stringify(value, null, 2)}\n`;
+    texts.push({ to, text });
+    inputs.push({ name, path: to, sha256: sha256(text) });
+  };
+  const addDir = (label: string, dir: string): void => {
+    for (const entry of scanDir(dir)) {
+      if (entry.type !== "file" || entry.path === RESULT_FILE) continue;
+      const to = `packet/inputs/${label}/${entry.path}`;
+      copies.push({ from: path.join(dir, ...entry.path.split("/")), to });
+      inputs.push({ name: `${label}/${entry.path}`, path: to, sha256: entry.sha256 as string });
+    }
+  };
+  addText("goal", "packet/inputs/goal.json", asm.goal);
+  const material: PacketDraft["material"] = [];
+  for (const item of asm.material) {
+    const to = `packet/inputs/material/${item.name}`;
+    copies.push({ from: item.file, to });
+    inputs.push({ name: `material/${item.name}`, path: to, sha256: item.sha256 });
+    material.push({ input: `material/${item.name}`, kind: item.kind });
+  }
+  for (const earlier of STEP_READS[step.def.id]) {
+    const done = held.get(earlier);
+    if (done) addDir(earlier, done.frozen);
+  }
+  const standard = asm.standard ? standardView(asm.standard) : null;
+  if (standard && (step.def.id === "write" || step.def.id === "review"))
+    addText("standard", "packet/inputs/standard.json", standard);
+  let reaction: PacketDraft["reaction"];
+  const said = asm.loop.reaction;
+  const previous = asm.loop.latest;
+  if (said && previous && (step.def.id === "write" || step.def.id === "review")) {
+    addText("reaction", "packet/inputs/reaction.json", rewriteBrief(said));
+    for (const ref of previous.runs) {
+      if (ref.step === "research" || ref.step === "outline") continue;
+      addDir(
+        `previous/${ref.step}`,
+        path.join(asm.project.root, ...ref.evidence.split("/"), "candidate"),
+      );
+    }
+    reaction = {
+      input: "reaction",
+      words: said.words,
+      direction: said.direction.from === "none" ? null : directionLabel(said.direction),
+      previous: "previous",
+    };
+  }
+  const written = held.get("write");
+  const reads = step.def.kind === "review" && written !== undefined;
+  const reviewTargets: DraftRunFile["review_targets"] = reads
+    ? [
+        {
+          role: written.run.role,
+          attempt_id: attemptId(written.run),
+          tree_sha256: written.run.tree_sha256 as string,
+          run_id: written.run.run_id,
+        },
+      ]
+    : [];
+  const variantIds = reads
+    ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? "")).map(
+        (v) => v.id,
+      )
+    : [];
+  const digest = digestJson({
+    step: step.def.id,
+    round: asm.round,
+    inputs: inputs.map((i) => ({ name: i.name, sha256: i.sha256 })),
+    composition: step.composition.sha256,
+    route: step.route,
+    topic: asm.topic,
+    genre: packetGenre(asm.genre),
+    review_targets: reviewTargets.map(stripRun),
+  });
+  return {
+    inputs,
+    texts,
+    copies,
+    reviewTargets,
+    variantIds,
+    material,
+    ...(reaction ? { reaction } : {}),
+    sha256: digest,
+  };
+}
+
+function firstMessageFor(identity: { run_id: string; round: number; attempt: number }): string {
+  return `Read packet/prompt.md in this directory and do exactly what it says. This is attempt ${attemptId(identity)}.`;
+}
+
+/** Build the packet, the prompt and the argv of one step. Nothing is written. */
+function buildStep(
+  deps: Deps,
+  asm: Assembly,
+  step: StepSetup,
+  plan: StepPlan,
+  attempt: number,
+): {
+  runId: string;
+  nonce: string;
+  candidateDir: string;
+  packet: WorkPacket;
+  package_sha256: string;
+  prompt: string;
+  argv: string[];
+} {
+  const now = deps.now().toISOString();
+  const runId = `${now.slice(0, 10).replaceAll("-", "")}-draft-${step.def.id}-${deps.randomHex(8)}`;
+  const nonce = deps.randomHex(32);
+  const candidateDir = candidateRel(asm.round, attempt);
+  const view = asm.standard ? standardView(asm.standard) : null;
+  const draft: PacketDraft = {
+    round: asm.round,
+    step: step.def.id,
+    rounds: { used: asm.round, max: asm.cap.max_rounds },
+    ...draftBounds(),
+    modules: asm.modules.switches,
+    material: plan.material,
+    ...(plan.reaction ? { reaction: plan.reaction } : {}),
+  };
+  const { packet, package_sha256 } = buildDraftPacket({
+    runId,
+    round: asm.round,
+    attempt,
+    nonce,
+    story: asm.story.id,
+    step: step.def,
+    expectedRevision: asm.story.revision,
+    route: step.route,
+    hardRules: step.composition.hard_rules,
+    skills: step.skills,
+    goal: { id: asm.goal.id, answers: asm.goal.answers, recorded_at: asm.goal.recorded_at },
+    topic: asm.topic,
+    genre: packetGenre(asm.genre),
+    draft,
+    inputs: plan.inputs,
+    reviewTargets: plan.reviewTargets.map(stripRun),
+    candidateDir,
+    ...(view && asm.standard
+      ? { standard: { view, sha256: standardDigest(asm.standard), input: "standard" } }
+      : {}),
+  });
+  const shape = step.def.id === "review" && view ? DRAFT_REVIEW_SHAPE_WITH_BARS : step.def.shape;
+  const prompt = renderPrompt(packet, package_sha256, shape);
+  const argv = adapterFor(step.route.kind).buildArgv({
+    model: step.route.model,
+    effort: step.route.effort,
+    permissions: { sandbox: "agent-default", network: step.def.network },
+    firstMessage: firstMessageFor({ run_id: runId, round: asm.round, attempt }),
+    cwd: runDirOf(asm.project, runId),
+  });
+  return { runId, nonce, candidateDir, packet, package_sha256, prompt, argv };
+}
+
+/** Thrown when a step of a round could not be finished; the round stays open and can be run again. */
+function stepFailed(code: string, lines: string[], details?: unknown): BungoError {
+  return checkFailed(code, lines.join("\n"), details);
+}
+
+/**
+ * Run one step of a round to a held, verified candidate: reuse a result that
+ * was already collected for the same inputs, pick up a run that is still in
+ * flight, or dispatch a new attempt and wait for it.
+ */
+async function runStep(
+  deps: Deps,
+  hc: HcClient,
+  asm: Assembly,
+  step: StepSetup,
+  held: ReadonlyMap<DraftStepId, HeldStep>,
+): Promise<HeldStep> {
+  const project = asm.project;
+  const name = step.def.id;
+  const plan = planStep(asm, step, held);
+  const earlier = listDraftRuns(project, asm.story.id).filter(
+    (r) => r.round === asm.round && r.step === name,
+  );
+  const reusable = earlier.findLast(
+    (r) => r.state === "held" && r.tree_sha256 !== undefined && r.inputs_sha256 === plan.sha256,
+  );
+  if (reusable) {
+    const frozen = frozenDir(project, reusable.run_id);
+    if (candidateDigest(scanDir(frozen)) === reusable.tree_sha256) {
+      say(deps, `${name}: using the result already collected (run ${reusable.run_id})`);
+      return { run: reusable, frozen };
+    }
+  }
+  const watch = watchOptions(project);
+  let run = earlier.findLast((r) => IN_FLIGHT.includes(r.state)) ?? null;
+  if (run && run.terminal.address === undefined) {
+    // The start was never confirmed. Look for it by label before deciding anything.
+    const found = (await hc.list({ bungo_attempt: attemptId(run) }))[0];
+    if (found) {
+      run = saveRun(
+        project,
+        { ...run, terminal: { ...run.terminal, address: found.address } },
+        "dispatched",
+        `reconciled: found terminal ${found.address} by label`,
+        deps.now().toISOString(),
+      );
+    } else {
+      saveRun(
+        project,
+        run,
+        "failed",
+        "reconciled: hc has no terminal for this attempt; it never started",
+        deps.now().toISOString(),
+      );
+      run = null;
+    }
+  }
+  if (run) {
+    say(deps, `${name}: picking up run ${run.run_id} (terminal ${run.terminal.address})`);
+  } else {
+    const attempt = earlier.length + 1;
+    const built = buildStep(deps, asm, step, plan, attempt);
+    const warnings: string[] = [];
+    const { runDir, discoverable } = prepareRunDir(
+      deps,
+      project,
+      adapterFor(step.route.kind),
+      {
+        runId: built.runId,
+        candidateDir: built.candidateDir,
+        packet: built.packet,
+        prompt: built.prompt,
+        texts: plan.texts,
+        copies: plan.copies,
+        skills: step.skills,
+        lock: asm.lock,
+        sources: asm.sources,
+      },
+      warnings,
+    );
+    const at = deps.now().toISOString();
+    const identity = { run_id: built.runId, round: asm.round, attempt };
+    const prepared: DraftRunFile = {
+      schema: "bungo-draft-run/v1",
+      run_id: built.runId,
+      story: asm.story.id,
+      step: name,
+      stage: step.def.stage,
+      role: step.def.role,
+      round: asm.round,
+      attempt,
+      nonce: built.nonce,
+      package_sha256: built.package_sha256,
+      inputs_sha256: plan.sha256,
+      state: "prepared",
+      created_at: at,
+      updated_at: at,
+      run_dir: runDir,
+      candidate_dir: built.candidateDir,
+      route: built.packet.route,
+      argv: built.argv,
+      terminal: {
+        name: terminalName(`draft-${name}`, built.runId, asm.round, attempt),
+        labels: {
+          ...hcConfig(project).labels,
+          bungo_run: built.runId,
+          bungo_attempt: attemptId(identity),
+          bungo_story: asm.story.id,
+          bungo_stage: "draft",
+          bungo_step: name,
+          bungo_role: step.def.role,
+        },
+      },
+      skills: step.skills,
+      inputs: built.packet.inputs,
+      review_targets: plan.reviewTargets,
+      goal_id: asm.goal.id,
+      bar_ids: asm.standard && name === "review" ? asm.standard.bars.map((b) => b.id) : [],
+      variant_ids: plan.variantIds,
+      discoverable,
+      warnings,
+      history: [{ at, state: "prepared", note: "intent saved before contacting hc" }],
+    };
+    writeJson(stateFile(project, built.runId), prepared);
+    say(deps, `${name}: starting ${routeText(step.route)}, attempt ${attempt}`);
+    run = await launchRun(deps, project, hc, prepared);
+    if (run.state === "delivery_uncertain") {
+      throw notReady(
+        "delivery_uncertain",
+        `The connection to hc dropped while the ${name} step was starting. It may or may not be running. Run \`bungo draft --story ${asm.story.id}\` again: it looks for the terminal before it starts anything.`,
+        { run_id: run.run_id },
+      );
+    }
+    if (run.state !== "dispatched") {
+      throw stepFailed(
+        "agent_not_started",
+        [
+          `The ${name} step did not start, so bungo is not waiting for it.`,
+          ...notStartedLines(run),
+          `Fix the cause and run \`bungo draft --story ${asm.story.id}\` again; steps that are already done are kept.`,
+        ],
+        { run_id: run.run_id, screen: run.start_screen ?? [] },
+      );
+    }
+    say(
+      deps,
+      `${name}: at work in terminal ${run.terminal.address}${run.terminal.trust_confirmed === true ? " (confirmed its folder-trust dialog for this run dir)" : ""}`,
+    );
+  }
+  const address = run.terminal.address as string;
+  const waited = await waitForResult(
+    hc,
+    {
+      address,
+      runId: run.run_id,
+      candidateDir: path.join(run.run_dir, ...run.candidate_dir.split("/")),
+    },
+    deps,
+    {
+      timeoutMs: watch.waitTimeoutMs,
+      pollMs: watch.pollMs,
+      onWaiting: (ms) => say(deps, `${name}: still at work (${Math.round(ms / 60000)} min)`),
+    },
+  );
+  if (waited.outcome === "timeout") {
+    throw notReady(
+      "still_working",
+      `The ${name} step is still working after ${Math.round(watch.waitTimeoutMs / 60000)} minutes (run ${run.run_id}, terminal ${address}). It was left running. Run \`bungo draft --story ${asm.story.id}\` again to keep waiting for it.`,
+      { run_id: run.run_id },
+    );
+  }
+  if (waited.outcome === "ended_without_result") {
+    run = saveRun(
+      project,
+      run,
+      "failed",
+      `terminal ended (${waited.terminal?.state ?? "gone"}) without a result file for this attempt`,
+      deps.now().toISOString(),
+    );
+    throw stepFailed("no_result", [
+      `The ${name} step ended without a result (run ${run.run_id}).`,
+      `Run \`bungo draft --story ${asm.story.id}\` again for another attempt; steps that are already done are kept.`,
+    ]);
+  }
+  const checked = verifyAndFreeze(deps, project, run, draftCollectSpec(run));
+  if (hcConfig(project).keep_terminals !== true) await hc.kill(address).catch(() => undefined);
+  if (checked.problems.length > 0) {
+    throw stepFailed(
+      "draft_step_rejected",
+      [
+        `What the ${name} step handed in was rejected (run ${run.run_id}):`,
+        ...checked.problems.map((p) => `  - ${p}`),
+        `Run \`bungo draft --story ${asm.story.id}\` again for another attempt; steps that are already done are kept.`,
+      ],
+      checked.problems,
+    );
+  }
+  say(deps, `${name}: done, verified and held (tree ${(checked.tree as string).slice(0, 12)})`);
+  return { run: checked.run, frozen: checked.frozen as string };
+}
+
+interface RoundContent {
+  variants: Variant[];
+  review: DraftReviewDoc;
+  factCheck: FactCheckDoc | null;
+}
+
+/** Read a recorded round from the evidence the host filed, refusing bytes that changed since. */
+function readRound(project: Project, record: DraftRecord): RoundContent {
+  const read = (step: DraftStepId): unknown => {
+    const ref = record.runs.find((r) => r.step === step);
+    if (!ref) return null;
+    const dir = path.join(project.root, ...ref.evidence.split("/"), "candidate");
+    if (candidateDigest(scanDir(dir)) !== ref.tree_sha256) {
+      throw conflict(
+        "evidence_changed",
+        `The evidence of the ${step} step of round ${record.round} (${ref.evidence}) no longer matches its recorded digest. It will not be used.`,
+      );
+    }
+    return readCandidateJson(dir, draftStep(step).required[0] ?? "");
+  };
+  return {
+    variants: variantsOf(read("write")),
+    review: read("review") as DraftReviewDoc,
+    factCheck: read("fact-check") as FactCheckDoc | null,
+  };
+}
+
+function directionLines(directions: readonly Direction[]): string[] {
+  return directions.map((d, i) => `  ${i + 1}. ${d.label}: ${d.change}`);
+}
+
+/** A round as the person reads it: the variants, then the reviewer's short notes. */
+function roundLines(content: RoundContent, standardTitle: string | null): string[] {
+  const lines: string[] = [];
+  for (const variant of content.variants) {
+    lines.push(`── Variant ${variant.id}: ${variant.approach} ──`, variant.text.trimEnd(), "");
+  }
+  const review = content.review;
+  lines.push("── Reviewer's notes (an independent run; it wrote none of the above) ──");
+  lines.push(`Principles for this genre (${review.principles.fit}): ${review.principles.notes}`);
+  lines.push(`Content for the goal (${review.goal.fit}): ${review.goal.notes}`);
+  for (const note of review.variants) lines.push(`  ${note.id}: ${note.notes}`);
+  if (review.bars && review.bars.length > 0) {
+    lines.push(`Against the standard${standardTitle !== null ? ` "${standardTitle}"` : ""}:`);
+    for (const bar of review.bars) lines.push(`  ${bar.bar}: ${bar.notes}`);
+  }
+  if (content.factCheck) {
+    const claims = content.factCheck.claims;
+    const open = claims.filter((c) => c.status !== "supported");
+    lines.push(
+      `Fact check: ${claims.length} claim(s) checked, ${open.length} without a supporting source.`,
+    );
+    for (const claim of open)
+      lines.push(
+        `  ${claim.variant} (${claim.status}): ${claim.sentence}${claim.note !== undefined && claim.note !== "" ? ` — ${claim.note}` : ""}`,
+      );
+  }
+  lines.push("Directions the next round could take:", ...directionLines(review.directions));
+  return lines;
+}
+
+function compoundingLine(project: Project, layers: readonly LayerRules[]): string {
+  const setup = loadSetup(project);
+  const status = principlesUpdate(
+    reactionsSinceUpdate(setup.voiceLog, loadPrinciplesUpdates(project)).length,
+    compoundingThreshold(layers),
+  );
+  if (status.due)
+    return `Voice log: ${status.reactions} reaction(s) since the last principles update, which reaches the project's threshold (${status.threshold}). A principles update is due: bungo setup assist principles`;
+  return status.threshold !== null
+    ? `Voice log: ${status.reactions} reaction(s) since the last principles update; one is due at ${status.threshold}.`
+    : `Voice log: ${status.reactions} reaction(s) since the last principles update. The project sets no threshold ("compounding": {"reactions_before_update": <n>} in a rules layer), so bungo only reports the count.`;
+}
+
+function loadPrinciplesUpdates(project: Project): PrinciplesUpdate[] {
+  const file = readJsonIfExists(setupFiles(project).principlesUpdates) as
+    | PrinciplesUpdateFile
+    | undefined;
+  return file?.updates ?? [];
+}
+
+export interface DraftOptions {
+  dryRun: boolean;
+}
+
+/**
+ * `bungo draft`: write one round, end to end, in the foreground. It puts
+ * the genre's principles and the goal together from the project's settings
+ * and shows them without asking; a writer writes two or three variants in
+ * one packet; one independent review pass reads them; and the variants are
+ * printed with the reviewer's notes. Nothing here is a gate in front of the
+ * person: they read the drafts and answer with `bungo feel` or `bungo accept`.
+ */
+export async function cmdDraft(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: DraftOptions,
+): Promise<CommandResult> {
+  if (!options.dryRun) requireHost(deps.env, "Writing a draft round");
+  const project = openProject(projectDir ?? deps.cwd);
+  const asm = assembleDraft(project, storyId, !options.dryRun);
+  const assembled = assemblyLines(deps, asm);
+  const assembly = {
+    story: storyId,
+    round: asm.round,
+    max_rounds: asm.cap.max_rounds,
+    genre: packetGenre(asm.genre),
+    topic: asm.topic,
+    material: asm.material.map(({ file: _file, ...rest }) => rest),
+    goal: asm.goal,
+    modules: asm.modules.switches,
+    standard: asm.standard
+      ? {
+          title: asm.standard.title,
+          sha256: standardDigest(asm.standard),
+          bars: asm.standard.bars.map((b) => b.id),
+        }
+      : null,
+    steps: asm.steps.map((s) => ({
+      step: s.def.id,
+      role: s.def.role,
+      route: s.route,
+      skills: s.skills.filter((k) => k.why === "selected").map((k) => ({ id: k.id, axis: k.axis })),
+    })),
+    warnings: asm.warnings,
+    hints: asm.hints,
+  };
+  const notes = [
+    ...asm.warnings.map((w) => `Warning: ${w}`),
+    ...asm.hints.map((h) => `Hint: ${h}`),
+  ];
+
+  const loop = asm.loop;
+  const stop = (code: string, message: string): BungoError =>
+    notReady(code, message, { draft: { rounds: loop.rounds.length, next: loop.next } });
+  if (loop.next === "feel") {
+    throw stop(
+      "waiting_for_reaction",
+      `Round ${loop.rounds.length} of story "${storyId}" is written and waits for you. Say how it reads: bungo feel --story ${storyId} (or take one: bungo accept --story ${storyId}). The next round is written from your words.`,
+    );
+  }
+  if (loop.next === "accepted") {
+    throw stop(
+      "already_accepted",
+      `You accepted variant ${loop.acceptance?.variant ?? ""} of round ${loop.rounds.length}. To reopen the piece, say what should change: bungo feel --story ${storyId}`,
+    );
+  }
+  if (loop.next === "cap") {
+    throw stop(
+      "round_cap_reached",
+      `${loop.rounds.length} round(s) are written, which is the project's cap (review_loop.max_rounds = ${asm.cap.max_rounds}, ${asm.cap.from}). Accept the current draft: bungo accept --story ${storyId}, or raise the cap in a rules layer. Your last reaction is on record and goes into the next round.`,
+    );
+  }
+
+  if (options.dryRun) {
+    const held = new Map<DraftStepId, HeldStep>();
+    const first = asm.steps[0] as StepSetup;
+    const built = buildStep(deps, asm, first, planStep(asm, first, held), 1);
+    return {
+      exit: 0,
+      data: {
+        dry_run: true,
+        assembly,
+        packet: built.packet,
+        package_sha256: built.package_sha256,
+        argv: built.argv,
+      },
+      text: [
+        "Dry run: nothing was written and hc was not contacted.",
+        ...assembled,
+        `Would start with the ${first.def.id} step. argv: ${JSON.stringify(built.argv)}`,
+        ...notes,
+      ],
+    };
+  }
+
+  const began = deps.now();
+  for (const line of assembled) deps.progress(line);
+  for (const line of notes) deps.progress(line);
+  let hc: HcClient;
+  try {
+    hc = await deps.connectHc(hcConfig(project));
+  } catch (error) {
+    throw notReady(
+      "hc_unreachable",
+      `Could not reach hc (${error instanceof Error ? error.message : String(error)}). Nothing was started.`,
+    );
+  }
+  const held = new Map<DraftStepId, HeldStep>();
+  try {
+    for (const step of asm.steps) held.set(step.def.id, await runStep(deps, hc, asm, step, held));
+  } catch (error) {
+    // A round whose review did not finish is not on record. The person still
+    // sees what was written, marked as not yet reviewed.
+    const written = held.get("write");
+    if (error instanceof BungoError && written && !held.has("review")) {
+      const variants = variantsOf(
+        readCandidateJson(written.frozen, draftStep("write").required[0] ?? ""),
+      );
+      for (const variant of variants) {
+        deps.progress(`── Variant ${variant.id}: ${variant.approach} (not yet reviewed) ──`);
+        deps.progress(variant.text.trimEnd());
+        deps.progress("");
+      }
+      deps.progress(
+        "These variants are written but not yet reviewed, so the round is not on record. Run the same command again to finish it.",
+      );
+    }
+    // A lost connection leaves the run where it is; the next `draft` picks it up.
+    if (error instanceof HcTransportError || error instanceof HcRpcError) {
+      throw notReady(
+        "hc_lost",
+        `The connection to hc was lost while the round was being written (${error.message}). Nothing was recorded and nothing is lost: run \`bungo draft --story ${storyId}\` again and it picks up where it stopped.`,
+      );
+    }
+    throw error;
+  } finally {
+    await hc.close().catch(() => undefined);
+  }
+
+  // File the round: evidence for each step, then one record on the ledger.
+  const current = loadStory(project, storyId);
+  const now = draftState(current, asm.cap.max_rounds);
+  if (now.rounds.length !== loop.rounds.length || now.reaction?.id !== loop.reaction?.id) {
+    throw conflict(
+      "story_moved",
+      `Story "${storyId}" changed while the round was being written. Nothing was recorded; the collected steps are kept. Run \`bungo draft --story ${storyId}\` again.`,
+    );
+  }
+  const at = deps.now().toISOString();
+  const runs: DraftRunRef[] = asm.steps.map((step) => {
+    const done = held.get(step.def.id) as HeldStep;
+    return {
+      step: step.def.id,
+      role: step.def.role,
+      run_id: done.run.run_id,
+      attempt_id: attemptId(done.run),
+      tree_sha256: done.run.tree_sha256 as string,
+      evidence: fileEvidence(project, done.run, done.frozen),
+    };
+  });
+  const written = held.get("write") as HeldStep;
+  const variants = variantsOf(
+    readCandidateJson(written.frozen, draftStep("write").required[0] ?? ""),
+  );
+  const record: DraftRecord = {
+    type: "draft",
+    id: `draft-r${asm.round}-${deps.randomHex(8)}`,
+    stage: "copy",
+    round: asm.round,
+    runs,
+    goal: {
+      id: asm.goal.id,
+      sha256: digestJson({ id: asm.goal.id, answers: asm.goal.answers }),
+      from: asm.goal.from,
+    },
+    genre: asm.genre?.id ?? null,
+    modules: asm.modules.switches,
+    variants: variants.map((v) => v.id),
+    ...(loop.reaction ? { answers: loop.reaction.id } : {}),
+    recorded_at: at,
+  };
+  const story = appendRecords(project, storyId, current.revision, [record]);
+  for (const done of held.values()) {
+    saveRun(
+      project,
+      { ...done.run, draft_record: record.id },
+      "adopted",
+      `filed as part of ${record.id} at revision ${story.revision}`,
+      at,
+    );
+  }
+  const content = readRound(project, record);
+  const atCap = asm.round >= asm.cap.max_rounds;
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      round: asm.round,
+      max_rounds: asm.cap.max_rounds,
+      revision: story.revision,
+      draft: record,
+      variants: content.variants,
+      review: content.review,
+      fact_check: content.factCheck,
+      assembly,
+      next: {
+        feel: `bungo feel --story ${storyId}`,
+        accept: `bungo accept --story ${storyId} --variant <id>`,
+      },
+    },
+    text: [
+      `Round ${asm.round} of ${asm.cap.max_rounds}, story ${storyId}. Written ${clock(began, deps.timeZone)} to ${clock(deps.now(), deps.timeZone)} (${elapsed(began, deps.now())}).`,
+      "",
+      ...roundLines(content, asm.standard?.title ?? null),
+      "",
+      ...asm.hints.map((h) => `Hint: ${h}`),
+      compoundingLine(project, asm.layers),
+      ...(atCap
+        ? [
+            `This was round ${asm.round}, the last the project's cap allows. You can still say how it reads; to go on after that, accept one or raise the cap.`,
+          ]
+        : []),
+      `Next: say how it reads, in your own words: bungo feel --story ${storyId}`,
+      `  or take one as it is: bungo accept --story ${storyId} --variant <id>`,
+    ],
+  };
+}
+
+/**
+ * `bungo feel`: the person says how the latest round reads, in their own
+ * words, and may pick one of the directions the reviewer offered or type
+ * one. The words are recorded exactly as typed, appended to the project's
+ * voice log, and become the direction of the next round.
+ */
+export async function cmdFeel(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+): Promise<CommandResult> {
+  const project = openProject(projectDir ?? deps.cwd);
+  requirePerson(deps.human, deps.env, "Recording how a draft reads");
+  const story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const cap = reviewLoopCap(layers)?.max_rounds ?? null;
+  const loop = draftState(story, cap);
+  const latest = loop.latest;
+  if (!latest) {
+    throw notReady(
+      "no_draft",
+      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+    );
+  }
+  const content = readRound(project, latest);
+  const standard = loadStandard(project);
+  heading(
+    deps.human,
+    `How does it read? Story ${storyId}, round ${latest.round}${cap !== null ? ` of ${cap}` : ""}`,
+    ["Your words are recorded exactly as typed, and the next round is written from them.", ""],
+  );
+  for (const line of roundLines(content, standard?.title ?? null)) deps.human.say(line);
+  deps.human.say("");
+  const words = await deps.human.ask("How does it read? Say it in your own words.");
+  if (words.trim() === "")
+    throw notReady("reaction_empty", "No answer was typed. Nothing was recorded.");
+  const answer = await deps.human.ask(
+    "Where should the next round go? Type the number of a direction above, type a direction of your own, or press Enter for none.",
+  );
+  const direction = parseDirection(answer, content.review.directions);
+  const directionText =
+    direction.from === "reviewer"
+      ? `${direction.label} (offered by the reviewer)`
+      : direction.from === "person"
+        ? `"${brief(direction.words)}" (your own)`
+        : "none; your words are the direction";
+  const typed = await confirm(
+    deps.human,
+    [`how it reads: "${brief(words, 200)}"`, `direction for the next round: ${directionText}`],
+    "reaction_declined",
+  );
+  const at = deps.now().toISOString();
+  const record: ReactionRecord = {
+    type: "reaction",
+    id: `reaction-r${latest.round}-${deps.randomHex(8)}`,
+    stage: "copy",
+    draft: latest.id,
+    round: latest.round,
+    words,
+    direction,
+    source: HUMAN_SOURCE,
+    recorded_at: at,
+  };
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  const setup = loadSetup(project);
+  const entry: VoiceLogEntry = {
+    id: `vl-${deps.randomHex(8)}`,
+    kind: "reaction",
+    direction: directionLabel(direction),
+    words,
+    origin: {
+      run_id: latest.runs.find((r) => r.step === "write")?.run_id ?? "",
+      ref: `story/${storyId}/${record.id}`,
+      story: storyId,
+      round: latest.round,
+    },
+    confirmation: typed,
+    source: HUMAN_SOURCE,
+    recorded_at: at,
+  };
+  const log: VoiceLogFile = {
+    schema: "bungo-voice-log/v1",
+    entries: [...setup.voiceLog, entry],
+  };
+  writeJson(setupFiles(project).voiceLog, log);
+  const after = draftState(next, cap);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      reaction: record,
+      revision: next.revision,
+      voice_log_entry: entry.id,
+      draft: { rounds: after.rounds.length, next: after.next },
+    },
+    text: [
+      ...recorded(
+        [
+          `your reaction to round ${latest.round} of story ${storyId} (${record.id}, revision ${next.revision})`,
+          `the same words in the project's voice log (${SETUP_REL}/voice-log.json)`,
+        ],
+        [
+          after.next === "cap"
+            ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} and then run bungo draft --story ${storyId}`
+            : `bungo draft --story ${storyId}   (the next round is written from your words)`,
+        ],
+      ),
+      compoundingLine(project, layers),
+    ],
+  };
+}
+
+export interface AcceptOptions {
+  variant?: string;
+}
+
+/**
+ * `bungo accept`: the person takes one variant of the latest round as the
+ * piece. It is their decision, recorded from a terminal, at any round: when
+ * they are happy with it, or when the round cap is reached. It publishes
+ * nothing.
+ */
+export async function cmdAccept(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: AcceptOptions,
+): Promise<CommandResult> {
+  const project = openProject(projectDir ?? deps.cwd);
+  requirePerson(deps.human, deps.env, "Accepting a draft");
+  const story = loadStory(project, storyId);
+  const cap = reviewLoopCap(loadLayers(project, story))?.max_rounds ?? null;
+  const loop = draftState(story, cap);
+  const latest = loop.latest;
+  if (!latest) {
+    throw notReady(
+      "no_draft",
+      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+    );
+  }
+  const content = readRound(project, latest);
+  const ids = content.variants.map((v) => v.id);
+  let chosen = options.variant !== undefined ? parseVariant(options.variant, ids) : null;
+  if (options.variant !== undefined && chosen === null)
+    throw configError(
+      "unknown_variant",
+      `Round ${latest.round} has no variant "${options.variant}". Variants: ${ids.join(", ")}.`,
+    );
+  heading(
+    deps.human,
+    `Accept a draft. Story ${storyId}, round ${latest.round}${cap !== null ? ` of ${cap}` : ""}`,
+    ["Accepting is your decision and it is recorded as yours. It publishes nothing."],
+  );
+  if (chosen === null) {
+    for (const [i, variant] of content.variants.entries())
+      deps.human.say(`  ${i + 1}. ${variant.id}: ${variant.approach}`);
+    const answer = await deps.human.ask("Which variant do you accept? Type its id or its number.");
+    chosen = parseVariant(answer, ids);
+    if (chosen === null)
+      throw notReady(
+        "variant_unclear",
+        `"${answer}" is not one of the variants (${ids.join(", ")}). Nothing was recorded.`,
+      );
+  }
+  const variant = content.variants.find((v) => v.id === chosen) as Variant;
+  deps.human.say(`── Variant ${variant.id}: ${variant.approach} ──`);
+  deps.human.say(variant.text.trimEnd());
+  deps.human.say("");
+  const verbatim = await deps.human.ask(
+    "Anything you want to say about it? Your words are kept as typed. Press Enter to skip.",
+  );
+  await confirm(
+    deps.human,
+    [
+      `you accept variant ${variant.id} of round ${latest.round} as the copy of story ${storyId}`,
+      ...(verbatim.trim() !== "" ? [`your words: "${brief(verbatim, 200)}"`] : []),
+    ],
+    "acceptance_declined",
+  );
+  const at = deps.now().toISOString();
+  const output = `${ROADMAP_DIR}/stories/${storyId}/accepted/copy.md`;
+  writeFileAtomic(path.join(project.root, ...output.split("/")), `${variant.text.trimEnd()}\n`);
+  const record: AcceptanceRecord = {
+    type: "acceptance",
+    id: `acceptance-r${latest.round}-${deps.randomHex(8)}`,
+    stage: "copy",
+    draft: latest.id,
+    round: latest.round,
+    variant: variant.id,
+    verbatim,
+    bound_sha256: latest.runs.find((r) => r.step === "write")?.tree_sha256 ?? "",
+    output,
+    source: HUMAN_SOURCE,
+    recorded_at: at,
+  };
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  return {
+    exit: 0,
+    data: { story: storyId, acceptance: record, revision: next.revision, output },
+    text: recorded(
+      [
+        `you accepted variant ${variant.id} of round ${latest.round} of story ${storyId} (${record.id}, revision ${next.revision})`,
+        `the accepted text is in ${output}`,
+      ],
+      [
+        "publishing is yours to do; bungo publishes nothing.",
+        `to reopen the piece, say what should change: bungo feel --story ${storyId}`,
+      ],
+    ),
+  };
 }

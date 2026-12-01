@@ -6,9 +6,11 @@
 import { attemptId, type AttemptIdentity, type ReviewTarget } from "./contracts.ts";
 import type { Composition, HardRule, RouteSpec } from "./compose.ts";
 import { digestJson } from "./digest.ts";
+import { DIRECTIONS, type DraftStepDef, type DraftStepId, VARIANTS } from "./draft.ts";
 import {
   type Axis,
   CORE_GATE_INDEPENDENT_REVIEW,
+  type ModuleSwitches,
   RESULT_FILE,
   type RoleDef,
   type RoleId,
@@ -24,12 +26,15 @@ import type { Bar, StandardView } from "./standard.ts";
  *   meet      this role's draft is scored against it
  *   evidence  this role fetches the data its data-backed bars are judged from
  *   know      the role works from material that was scored against it
+ *   aim       draft loop: the writer is told what the person holds copy to
+ *   notes     draft loop: the reviewer says in a note how the drafts stand
+ *             against each bar; nothing is passed or failed
  */
 export interface PacketStandard {
   sha256: string;
   title: string;
   bars: Bar[];
-  use: "score" | "meet" | "evidence" | "know";
+  use: "score" | "meet" | "evidence" | "know" | "aim" | "notes";
   /** Name of the packet input that holds it. */
   input: string;
 }
@@ -63,6 +68,38 @@ export interface PacketInput {
   sha256: string;
 }
 
+/** The genre a piece is written in, as the project's layers declare it. */
+export interface PacketGenre {
+  id: string;
+  kind?: string;
+  description?: string;
+}
+
+/** Set on the packets of a draft round. */
+export interface PacketDraft {
+  round: number;
+  step: DraftStepId;
+  /** Rounds written so far, this one included, and the project's cap. */
+  rounds: { used: number; max: number };
+  /** How many variants the writer hands in, and how many directions the reviewer offers. */
+  variants: { min: number; max: number };
+  directions: { min: number; max: number };
+  modules: ModuleSwitches;
+  /** The files the piece is written from: packet inputs, by name. */
+  material: { input: string; kind: string }[];
+  /** From the second round on: what the person said about the previous one. */
+  reaction?: {
+    /** Name of the packet input that holds it. */
+    input: string;
+    /** The person's own words, unedited. */
+    words: string;
+    /** The direction they chose, in a few words; null when they chose none. */
+    direction: string | null;
+    /** Prefix of the packet inputs that hold the previous round. */
+    previous: string;
+  };
+}
+
 export interface WorkPacket {
   schema: "bungo-work-packet/v1";
   identity: Omit<AttemptIdentity, "package_sha256"> & { attempt_id: string };
@@ -82,6 +119,16 @@ export interface WorkPacket {
    * For setup work: the project's default goal.
    */
   goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null;
+  /** What the piece is about, when the story says. A stage that needs a topic is not dispatched without one. */
+  topic?: string | null;
+  /** The genre the piece is written in; null when the project names none. */
+  genre?: PacketGenre | null;
+  /** Present on the packets of a draft round. */
+  draft?: PacketDraft;
+  /** voice-check: the grid that is compared, as the host laid it out. */
+  scope?: { input: string; sentences: number; skills: number; known: number };
+  /** Proposals of the same kind that did not pass review, for the next one to improve on. */
+  earlier?: { input: string; failed: number };
   inputs: PacketInput[];
   inputs_sha256: string;
   /** For review roles: exactly what is being reviewed. */
@@ -123,6 +170,8 @@ export interface BuildPacketInput {
   /** The project's standard and the input it travels as, when the stage is scored. */
   standard?: { view: StandardView; sha256: string; input: string; scores: boolean };
   revision?: PacketRevision;
+  topic?: string | null;
+  genre?: PacketGenre | null;
 }
 
 function standardUse(role: RoleDef, scores: boolean): PacketStandard["use"] {
@@ -156,6 +205,8 @@ export function buildPacket(input: BuildPacketInput): {
     goal: input.goal
       ? { id: input.goal.id, answers: input.goal.answers, recorded_at: input.goal.recorded_at }
       : null,
+    ...(input.topic !== undefined ? { topic: input.topic } : {}),
+    ...(input.genre !== undefined ? { genre: input.genre } : {}),
     inputs: input.inputs,
     inputs_sha256: input.inputsSha256,
     review_targets: input.reviewTargets,
@@ -208,6 +259,9 @@ export interface BuildSetupPacketInput {
   inputs: PacketInput[];
   reviewTargets: ReviewTarget[];
   candidateDir: string;
+  genre?: PacketGenre | null;
+  scope?: WorkPacket["scope"];
+  earlier?: WorkPacket["earlier"];
 }
 
 /** A setup packet has the same shape and the same limits as any other packet. */
@@ -234,6 +288,9 @@ export function buildSetupPacket(input: BuildSetupPacketInput): {
     skills: input.skills,
     hard_rules: input.hardRules.map((r) => ({ id: r.id, text: r.text })),
     goal: input.goal,
+    ...(input.genre !== undefined ? { genre: input.genre } : {}),
+    ...(input.scope ? { scope: input.scope } : {}),
+    ...(input.earlier ? { earlier: input.earlier } : {}),
     inputs: input.inputs,
     inputs_sha256: digestJson(input.inputs),
     review_targets: input.reviewTargets,
@@ -252,6 +309,94 @@ export function buildSetupPacket(input: BuildSetupPacketInput): {
     },
     gates:
       input.task.kind === "content"
+        ? [{ id: CORE_GATE_INDEPENDENT_REVIEW, source: "core" as const }]
+        : [],
+  };
+  return { packet, package_sha256: digestJson(packet) };
+}
+
+export interface BuildDraftPacketInput {
+  runId: string;
+  round: number;
+  attempt: number;
+  nonce: string;
+  story: string;
+  step: DraftStepDef;
+  expectedRevision: number;
+  route: RouteSpec;
+  hardRules: readonly HardRule[];
+  skills: PacketSkill[];
+  goal: WorkPacket["goal"];
+  topic: string | null;
+  genre: PacketGenre | null;
+  draft: PacketDraft;
+  inputs: PacketInput[];
+  reviewTargets: ReviewTarget[];
+  candidateDir: string;
+  /** The project's scoring standard, when it has one. A draft round does not need one. */
+  standard?: { view: StandardView; sha256: string; input: string };
+}
+
+/**
+ * The packet of one step of a draft round. Same shape and same limits as any
+ * other packet; `attempt` counts attempts of this step in this round.
+ */
+export function buildDraftPacket(input: BuildDraftPacketInput): {
+  packet: WorkPacket;
+  package_sha256: string;
+} {
+  const identity = {
+    run_id: input.runId,
+    round: input.round,
+    attempt: input.attempt,
+    nonce: input.nonce,
+  };
+  const packet: WorkPacket = {
+    schema: "bungo-work-packet/v1",
+    identity: { ...identity, attempt_id: attemptId(identity) },
+    story: input.story,
+    stage: input.step.stage,
+    role: input.step.role,
+    task: input.step.task,
+    expected_revision: input.expectedRevision,
+    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    skills: input.skills,
+    hard_rules: input.hardRules.map((r) => ({ id: r.id, text: r.text })),
+    goal: input.goal,
+    topic: input.topic,
+    genre: input.genre,
+    draft: input.draft,
+    inputs: input.inputs,
+    inputs_sha256: digestJson(input.inputs),
+    review_targets: input.reviewTargets,
+    ...(input.standard && (input.step.id === "write" || input.step.id === "review")
+      ? {
+          standard: {
+            sha256: input.standard.sha256,
+            title: input.standard.view.title,
+            bars: input.standard.view.bars,
+            use: input.step.id === "review" ? ("notes" as const) : ("aim" as const),
+            input: input.standard.input,
+          },
+        }
+      : {}),
+    permissions: {
+      write_root: input.candidateDir,
+      ledger_write: false,
+      approval_write: false,
+      publish: false,
+      subagents: false,
+    },
+    output: {
+      dir: input.candidateDir,
+      result: RESULT_FILE,
+      required: [...input.step.required],
+      optional: [...input.step.optional],
+    },
+    // Every draft is reviewed by a run that did not write it. This is derived
+    // from the plan of the round, never from a setting.
+    gates:
+      input.step.kind === "content"
         ? [{ id: CORE_GATE_INDEPENDENT_REVIEW, source: "core" as const }]
         : [],
   };
@@ -277,6 +422,14 @@ const STANDARD_USE_TEXT: Record<PacketStandard["use"], string[]> = {
     "When the data cannot be fetched, say so plainly. Never estimate or invent a number.",
   ],
   know: ["The draft you work from was scored against these bars by an independent reviewer."],
+  aim: [
+    "This is what the person holds this project's copy to. Aim at it.",
+    "The bars say how good the piece has to be, not how to build it. There are no fixed copy or hook types, and every piece is still decided from the goal.",
+  ],
+  notes: [
+    "Say in `bars` how the drafts stand against each bar, in one short note per bar. Nothing is passed or failed here: the person reads the drafts either way.",
+    "Never supply, round or estimate a number yourself. When a bar needs data you were not given, say that it could not be judged.",
+  ],
 };
 
 /** Shape of each contract's main output file, shown in the prompt. */
@@ -292,20 +445,53 @@ export const CONTRACT_HINTS: Record<RoleDef["contract"], string> = {
   generic: '{"schema":"<name>/v1", "...": "..."}',
 };
 
+function nonBlank(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+/** The bounds a draft packet carries, in one place. */
+export function draftBounds(): Pick<PacketDraft, "variants" | "directions"> {
+  return {
+    variants: { min: VARIANTS.min, max: VARIANTS.max },
+    directions: { min: DIRECTIONS.min, max: DIRECTIONS.max },
+  };
+}
+
 /** Render the first message for the agent. Paths are relative to the run dir, which is its cwd. */
 export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: string): string {
   const lines: string[] = [];
   const id = packet.identity;
   const setup = packet.setup_task !== undefined;
+  const draft = packet.draft;
   lines.push(`# bungo work packet ${id.attempt_id}`, "");
   lines.push(
     setup
       ? `You are the **${packet.role}** for project setup, task \`${packet.setup_task}\`. ` +
           "The person leads this setup and you assist: what you write is a proposal, never their words or their choice."
-      : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
+      : draft
+        ? `You are the **${packet.role}** for draft round ${draft.round} of story \`${packet.story}\` (step \`${draft.step}\`). ` +
+          "A person reads what this round produces and says how it reads; nothing here is final until they accept it."
+        : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
     "",
   );
   lines.push("## Task", "", packet.task, "");
+  if (nonBlank(packet.topic)) lines.push("## Topic", "", packet.topic, "");
+  if (packet.genre) {
+    const genre = packet.genre;
+    lines.push("## Genre", "");
+    lines.push(
+      `\`${genre.id}\`${nonBlank(genre.kind) ? ` (kind: ${genre.kind})` : ""}${nonBlank(genre.description) ? `: ${genre.description}` : ""}`,
+      "The genre is the project's own description of what it writes. Write and judge for this genre.",
+      "",
+    );
+  } else if (draft) {
+    lines.push(
+      "## Genre",
+      "",
+      "The project names no genre for this piece. Work from the goal and the topic.",
+      "",
+    );
+  }
   if (packet.goal) {
     lines.push(
       setup && packet.goal.id === SETUP_DEFAULT_GOAL
@@ -324,6 +510,49 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
         "",
       );
     }
+  }
+  if (draft?.reaction) {
+    const reaction = draft.reaction;
+    lines.push("## What the person said about the previous round", "");
+    lines.push(...reaction.words.split("\n").map((line) => `> ${line}`), "");
+    lines.push(
+      reaction.direction !== null
+        ? `The direction they chose for this round: ${reaction.direction}`
+        : "They chose no direction; their words above are the direction.",
+      `These are the person's own words (input \`${reaction.input}\`). The previous round's variants and the reviewer's notes on them are among your inputs under \`${reaction.previous}/\`.`,
+      packet.review_targets.length > 0
+        ? "This round was written in answer to those words. Say in your notes whether it answers them."
+        : "Write this round from those words: keep what they liked and change what they did not. Their words outrank the reviewer's notes.",
+      "",
+    );
+  }
+  if (draft && draft.material.length > 0) {
+    lines.push("## Material", "");
+    for (const item of draft.material) lines.push(`- ${item.kind}: input \`${item.input}\``);
+    lines.push(
+      "",
+      "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic.",
+      "",
+    );
+  }
+  if (packet.scope) {
+    lines.push("## Scope of this check", "");
+    lines.push(
+      `The input \`${packet.scope.input}\` lays out exactly what is compared: ${packet.scope.sentences} voice sentence(s), each with an id, against ${packet.scope.skills} skill(s). Go through every voice sentence against every skill, in that order, and nothing else.`,
+      "Name a voice sentence by its id from that input, and quote the other sentence exactly as it is written, whole.",
+      packet.scope.known > 0
+        ? `${packet.scope.known} pair(s) are already on record there. When a pair you find is one of them, repeat it with the same quotes; do not report it again under different wording.`
+        : "No pair is on record yet.",
+      "",
+    );
+  }
+  if (packet.earlier) {
+    lines.push("## Earlier proposals that did not pass review", "");
+    lines.push(
+      `${packet.earlier.failed} earlier proposal(s) failed their independent review. The input \`${packet.earlier.input}\` holds each one with the reviewer's findings.`,
+      "Read them first. Do not hand in the same thing again: answer every finding, and keep what the reviewer did not object to.",
+      "",
+    );
   }
   lines.push("## Skills to read", "");
   if (packet.skills.length === 0) lines.push("None were composed for this role.", "");
@@ -393,6 +622,16 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     `Required: ${packet.output.required.map((f) => `\`${f}\``).join(", ")}. Optional: ${packet.output.optional.map((f) => `\`${f}\``).join(", ") || "none"}.`,
   );
   lines.push("No other files, no subfolders, no links.", "");
+  if (draft?.step === "write")
+    lines.push(
+      `Hand in ${draft.variants.min} to ${draft.variants.max} variants. This is round ${draft.rounds.used} of the ${draft.rounds.max} the project allows.`,
+      "",
+    );
+  if (draft?.step === "review")
+    lines.push(
+      `Offer ${draft.directions.min} to ${draft.directions.max} directions. Keep every note short: the person reads them next to the drafts.`,
+      "",
+    );
   lines.push(
     `Shape of \`${packet.output.required[0] ?? "the output"}\`:`,
     "",
