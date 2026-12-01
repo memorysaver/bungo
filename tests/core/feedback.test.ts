@@ -266,6 +266,18 @@ describe("the reviewer speaks to every entry of the person's feedback", () => {
     expect(judge(review({ feedback: vague }), plain).join("\n")).toContain(
       "answered must be one of answered, partly, not",
     );
+    // Each entry is spoken to once, for the variants there are and no others.
+    const twice = answered(plain);
+    twice.push(...answered(plain));
+    twice[0]?.variants.push(
+      { id: "v2", answered: "not", note: "again" },
+      { id: "v9", answered: "not", note: "no such variant" },
+    );
+    expect(judge(review({ feedback: twice }), plain)).toEqual([
+      'feedback speaks to entry "f1" more than once',
+      'feedback on entry "f1" speaks to variant "v2" more than once',
+      'feedback on entry "f1" names "v9", which is not one of the variants',
+    ]);
     // A round that answers no feedback asks for none of this.
     expect(
       validateDraftReview(review({}), { targets: TARGETS, variantIds: ["v1", "v2"], barIds: [] }),
@@ -298,6 +310,10 @@ describe("the reviewer speaks to every entry of the person's feedback", () => {
     expect(
       judge(review({ feedback: answered(), rhetoric: [{ ...lines[0], quote: "" }] })).join("\n"),
     ).toContain("is marked traced and needs material and quote");
+    // A letter or two is "in" any variant and names no line.
+    expect(
+      judge(review({ feedback: answered(), rhetoric: [{ ...lines[1], line: "A" }] })).join("\n"),
+    ).toContain("rhetoric[0].line is too short to name a line of the variant");
     expect(
       judge(review({ feedback: answered(), rhetoric: [{ ...lines[1], entry: "f1" }] })).join("\n"),
     ).toContain("must be a rhetoric entry that needs source quotes (f2)");
@@ -349,6 +365,10 @@ describe("the host looks every cited quote up itself", () => {
       "rejected:quote_too_short",
       "rejected:reviewer",
     ]);
+    // Quote marks are markup, not words: they do not pad a quote up to the length that counts.
+    expect(
+      checkAnchors([line({ material: "talks.md", quote: "> > > > > e" })], materials),
+    ).toMatchObject([{ status: "rejected", why: "quote_too_short" }]);
   });
 });
 

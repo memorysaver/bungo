@@ -73,6 +73,8 @@ export const MAX_FEEDBACK_NOTE = 400;
  * checked: a word or two can be found in any text and proves nothing.
  */
 export const MIN_SOURCE_QUOTE = 6;
+/** A "line" of a draft shorter than this, counted without spaces, is found in any text and names nothing. */
+export const MIN_RHETORIC_LINE = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -100,8 +102,17 @@ export function quotedIn(text: string, quote: string): boolean {
  * the words of the file.
  */
 export function quotedInMaterial(text: string, quote: string): boolean {
-  const unmarked = (value: string): string => value.replace(/^[ \t]*(?:>[ \t]?)+/gm, "");
   return quotedIn(unmarked(text), unmarked(quote));
+}
+
+/** A text without the quote marks a markdown file puts in front of a quoted line. */
+function unmarked(value: string): string {
+  return value.replace(/^[ \t]*(?:>[ \t]?)+/gm, "");
+}
+
+/** How many characters of a cited quote are words of the file: no whitespace, no quote marks. */
+export function quoteLength(quote: string): number {
+  return tight(unmarked(quote)).length;
 }
 
 /**
@@ -530,6 +541,17 @@ export function validateReviewFeedback(
       continue;
     }
     const per = Array.isArray(hit["variants"]) ? hit["variants"] : [];
+    if (list.filter((item) => isRecord(item) && item["entry"] === entry.id).length > 1)
+      problems.push(`feedback speaks to entry "${entry.id}" more than once`);
+    const named = per.map((v) => (isRecord(v) ? String(v["id"]) : ""));
+    for (const id of new Set(named)) {
+      if (!variantIds.includes(id))
+        problems.push(
+          `feedback on entry "${entry.id}" names "${id}", which is not one of the variants`,
+        );
+      else if (named.filter((n) => n === id).length > 1)
+        problems.push(`feedback on entry "${entry.id}" speaks to variant "${id}" more than once`);
+    }
     for (const id of variantIds) {
       const said = per.find((v) => isRecord(v) && v["id"] === id);
       const at = `feedback on entry "${entry.id}", variant "${id}"`;
@@ -571,6 +593,8 @@ export function validateReviewFeedback(
       continue;
     }
     if (!nonEmpty(line["line"])) problems.push(`${at} needs line: the rhetorical line as written`);
+    else if (tight(line["line"]).length < MIN_RHETORIC_LINE)
+      problems.push(`${at}.line is too short to name a line of the variant; give the whole line`);
     else if (!quotedIn(variant.text, line["line"]))
       problems.push(
         `${at}.line is not in variant "${variant.id}" as it is written; copy it exactly`,
@@ -677,7 +701,7 @@ export function checkAnchors(
       return { ...base, status: "rejected" as const, why: "reviewer" as const };
     const file = materialNamed(materials, line.material ?? "");
     if (!file) return { ...base, status: "rejected" as const, why: "unknown_material" as const };
-    if (tight(line.quote ?? "").length < MIN_SOURCE_QUOTE)
+    if (quoteLength(line.quote ?? "") < MIN_SOURCE_QUOTE)
       return { ...base, status: "rejected" as const, why: "quote_too_short" as const };
     if (!quotedInMaterial(file.text, line.quote ?? ""))
       return { ...base, status: "rejected" as const, why: "quote_not_found" as const };

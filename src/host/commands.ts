@@ -74,11 +74,13 @@ import {
   anchoredEntries,
   anchorReason,
   checkAnchors,
+  disowned,
   EXTRACTION_SHAPE,
   extractionOf,
   type ExtractionRef,
   FEEDBACK_FIELDS,
   feedbackBrief,
+  feedbackConfirmed,
   type FeedbackEntry,
   type FeedbackField,
   feedbackOf,
@@ -635,8 +637,13 @@ function draftLoopLines(
   story?: Story,
 ): string[] {
   const replays = story ? unconfirmedReplays(story) : [];
+  const setAside =
+    story && loop.latest
+      ? replayNotes(story, loop.latest, storyId).filter((line) => line.includes("NOT yours"))
+      : [];
   return [
     ...loopLines(storyId, loop, maxRounds),
+    ...setAside.map((line) => `Draft loop: round ${loop.rounds.length}: ${line}`),
     ...replays.map(
       (r) =>
         `Draft loop: what was said about round ${r.round} is a replay${r.source.kind === "replay" ? ` (from "${r.source.said_at}")` : ""} that nobody confirmed. The person confirms it or sets it aside at a terminal: bungo feel --story ${storyId}`,
@@ -4709,6 +4716,27 @@ function entryCounts(entries: readonly { field: FeedbackField }[]): string {
     .join(" · ");
 }
 
+/**
+ * What a person should know about a round that was written from a replay:
+ * that nobody confirmed it, or that they have since said the words are not
+ * theirs. A round stays on record either way; this is what keeps it marked.
+ */
+function replayNotes(story: Story, round: DraftRecord, storyId: string): string[] {
+  const from = story.records.find(
+    (r): r is ReactionRecord => r.type === "reaction" && r.id === round.answers,
+  );
+  if (from?.source.kind !== "replay") return [];
+  if (disowned(story, from.id))
+    return [
+      `this round was written from replayed words (from "${from.source.said_at}") that you said at a terminal are NOT yours. It does not answer anything you said.`,
+    ];
+  return feedbackConfirmed(feedbackOf(story, from.id))
+    ? []
+    : [
+        `this round was written from feedback that was ${replayMark(from.source)}. To go through it first: bungo feel --story ${storyId}`,
+      ];
+}
+
 /** How a replay is named wherever its words or entries are shown. */
 function replayMark(source: ReplaySource): string {
   return `REPLAYED from "${source.said_at}", not confirmed at a terminal`;
@@ -5737,10 +5765,17 @@ export async function cmdDraft(
             draftStep("review").required[0] ?? "",
           ),
         ),
-        asm.material.map((item) => ({
-          name: item.name,
-          text: fs.readFileSync(item.file, "utf8"),
-        })),
+        asm.material.map((item) => {
+          // The copy is hashed again here: quotes are only looked up in the
+          // bytes the round was written from.
+          if (hashFile(item.file) !== item.sha256) {
+            throw conflict(
+              "material_changed",
+              `The host's copy of material "${item.name}" changed while the round was being written, so the reviewer's quotes cannot be checked against it. Nothing was recorded. Run \`bungo draft --story ${storyId}\` again.`,
+            );
+          }
+          return { name: item.name, text: fs.readFileSync(item.file, "utf8") };
+        }),
       )
     : null;
   const record: DraftRecord = {
@@ -6231,10 +6266,14 @@ async function editEntry(human: HumanInput, entry: FeedbackEntry): Promise<Feedb
     )
       .trim()
       .toLowerCase();
+    const yes = need === "y" || need === "yes";
+    const no = need === "n" || need === "no";
+    // An answer that is neither changes nothing: a typo never switches the check off.
+    if (need !== "" && !yes && !no)
+      human.say(`  Not y or n, so it stays ${was.requires_source_quote ? "yes" : "no"}.`);
     anchor = {
       description: tied === "" ? was.description : tied.toLowerCase() === "none" ? "" : tied,
-      requires_source_quote:
-        need === "" ? was.requires_source_quote : need === "y" || need === "yes",
+      requires_source_quote: yes ? true : no ? false : was.requires_source_quote,
     };
   }
   const changed =
@@ -6285,7 +6324,9 @@ async function goThroughEntries(
     if (answered) kept.push(await typedEntry(human, item.field, answer, "answered"));
   }
   human.say("");
-  for (let asked = 0; asked < FEEDBACK_FIELDS.length * 4; asked++) {
+  const most = FEEDBACK_FIELDS.length * 4;
+  for (let asked = 0; asked < most; asked++) {
+    if (asked === most - 1) human.say("  This is the last one that can be added in this sitting.");
     const answer = await human.ask(ADD_QUESTION);
     if (answer.trim() === "") break;
     const added = parseAddition(answer);
@@ -6479,6 +6520,7 @@ async function confirmReaction(
     }
   }
   let proposal: Proposal;
+  let unread: string | null = null;
   if (earlier) {
     proposal = {
       entries: earlier.entries,
@@ -6493,9 +6535,23 @@ async function confirmReaction(
     deps.progress(
       "Reading your words for what they come down to. An agent proposes; you decide. This takes a few minutes.",
     );
-    proposal = await runExtraction(deps, project, story, layers, reaction, extractor);
+    try {
+      proposal = await runExtraction(deps, project, story, layers, reaction, extractor);
+    } catch (error) {
+      // A replay has to stay confirmable when no agent can read it: the
+      // person is at the terminal now. Typed words are picked up again later.
+      if (!replay || !(error instanceof BungoError)) throw error;
+      unread = error.message;
+      proposal = { entries: [], questions: [], run: null, filed: null };
+    }
   }
   heading(deps.human, `What your words come down to. Story ${storyId}, round ${reaction.round}`, [
+    ...(unread !== null
+      ? [
+          `No agent could read the words for entries: ${unread}`,
+          "You can still confirm the words and add entries yourself, or cancel at the end and run this again later.",
+        ]
+      : []),
     proposal.entries.length > 0
       ? `An agent read your words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it.`
       : "No entry is proposed. You can add your own.",
@@ -6540,6 +6596,8 @@ async function confirmReaction(
 }
 
 function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean): string {
+  if (after.next === "accepted")
+    return `you accepted variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
   return after.next === "cap"
     ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} and then run bungo draft --story ${storyId}`
     : after.next === "feel"
@@ -6618,7 +6676,10 @@ export async function cmdFeel(
     text.push(...step.lines);
   }
   const loop = draftState(story, cap);
-  if (confirmed && loop.next !== "feel") {
+  // Done here only when what was just settled is the reaction the next round
+  // answers. A round that still waits, or a piece the person accepted and may
+  // want to reopen, goes on to "How does it read?" as it always does.
+  if (confirmed && loop.reaction?.id === confirmed.reaction) {
     return done(0, { feedback: confirmed }, [
       `Next: ${nextAfterFeel(storyId, loop, confirmed.entries.length > 0)}`,
     ]);
@@ -6634,15 +6695,33 @@ export async function cmdFeel(
     !("missing" in extractor)
   ) {
     deps.human.say(
-      `What you said about round ${open.round} is on record: "${brief(open.words, 160)}". Going on from there.`,
+      `What you said about round ${open.round} is on record: "${brief(open.words, 160)}". Its entries were never gone through.`,
     );
-    const step = await confirmReaction(deps, project, story, layers, open, extractor);
-    if (step) {
-      story = step.story;
-      return done(0, { reaction: open, feedback: step.record }, [
-        ...step.lines,
-        `Next: ${nextAfterFeel(storyId, draftState(story, cap), step.record.entries.length > 0)}`,
-      ]);
+    const instead = (
+      await deps.human.ask(
+        "Press Enter to go through what it comes down to, or type new to say something else about the round instead.",
+      )
+    )
+      .trim()
+      .toLowerCase();
+    if (instead !== "new") {
+      try {
+        const step = await confirmReaction(deps, project, story, layers, open, extractor);
+        if (step) {
+          story = step.story;
+          return done(0, { reaction: open, feedback: step.record }, [
+            ...step.lines,
+            `Next: ${nextAfterFeel(storyId, draftState(story, cap), step.record.entries.length > 0)}`,
+          ]);
+        }
+      } catch (error) {
+        if (!(error instanceof BungoError)) throw error;
+        return done(3, { reaction: open, feedback: null, entries_problem: error.code }, [
+          `No entries were recorded: ${error.message}`,
+          `Next: bungo feel --story ${storyId}   (your words are on record; type new there to say something else instead)`,
+          `  or write the next round from the words alone: bungo draft --story ${storyId}`,
+        ]);
+      }
     }
   }
 
@@ -6656,9 +6735,18 @@ export async function cmdFeel(
   );
   for (const line of roundLines(content, standard?.title ?? null)) deps.human.say(line);
   deps.human.say("");
+  // Something may already be recorded in this sitting (a replay settled above).
+  // Then stopping here is not "nothing was recorded": say what was, and what was not.
+  const stopped = (why: string): CommandResult =>
+    done(3, { feedback: confirmed, reaction: null }, [
+      `No reaction to round ${latest.round} was recorded: ${why}`,
+      `Next: bungo feel --story ${storyId}   (round ${latest.round} still waits for what you say)`,
+    ]);
   const words = await deps.human.ask("How does it read? Say it in your own words.");
-  if (words.trim() === "")
+  if (words.trim() === "") {
+    if (text.length > 0) return stopped("no answer was typed.");
     throw notReady("reaction_empty", "No answer was typed. Nothing was recorded.");
+  }
   const answer = await deps.human.ask(
     "Where should the next round go? Type the number of a direction above, type a direction of your own, or press Enter for none.",
   );
@@ -6669,11 +6757,17 @@ export async function cmdFeel(
       : direction.from === "person"
         ? `"${brief(direction.words)}" (your own)`
         : "none; your words are the direction";
-  const typed = await confirm(
-    deps.human,
-    [`how it reads: "${brief(words, 200)}"`, `direction for the next round: ${directionText}`],
-    "reaction_declined",
-  );
+  let typed: string;
+  try {
+    typed = await confirm(
+      deps.human,
+      [`how it reads: "${brief(words, 200)}"`, `direction for the next round: ${directionText}`],
+      "reaction_declined",
+    );
+  } catch (error) {
+    if (text.length > 0 && error instanceof BungoError) return stopped("you cancelled it.");
+    throw error;
+  }
   const at = deps.now().toISOString();
   const record: ReactionRecord = {
     type: "reaction",
@@ -6810,6 +6904,26 @@ async function feelReplay(
     );
   }
   const digest = sha256(words);
+  // What a person set aside at a terminal stays set aside: the same words are
+  // not replayed again, and a round they rejected a replay for takes only
+  // what they type. Otherwise every visit to say "not mine" would buy one more
+  // replayed round.
+  const rejected = story.records.filter(
+    (r): r is ReactionRecord =>
+      r.type === "reaction" && r.source.kind === "replay" && disowned(story, r.id),
+  );
+  if (rejected.some((r) => r.source.kind === "replay" && r.source.file_sha256 === digest)) {
+    throw notReady(
+      "replay_disowned",
+      `The person said at a terminal that these words are not theirs. They are not replayed again. What they think of round ${latest.round} is theirs to type: bungo feel --story ${storyId}`,
+    );
+  }
+  if (rejected.some((r) => r.draft === latest.id)) {
+    throw notReady(
+      "replay_disowned",
+      `The person set a replay about round ${latest.round} aside at a terminal. This round takes only what they type: bungo feel --story ${storyId}`,
+    );
+  }
   const pending = unconfirmedReplays(story);
   const last = pending[pending.length - 1];
   // The same file again, for the same round, with nothing taken from it yet:
@@ -6856,16 +6970,28 @@ async function feelReplay(
         : `Round ${latest.round} of story "${storyId}" already has what the person said about it, typed at a terminal. A replay does not take the place of that.`,
     );
   }
+  // A replay that is picked up keeps the source it was recorded with: where
+  // the person said it does not change because the command is run again.
+  const source: ReplaySource =
+    resumed?.source.kind === "replay"
+      ? resumed.source
+      : {
+          kind: "replay",
+          channel: "file",
+          said_at: said,
+          file_sha256: digest,
+          recorded_by: "bungo-host",
+        };
   // The file is named the way it was given: that is what the person who ran this typed.
-  const banner = replayBanner(options.replay, said);
+  const banner = [
+    ...replayBanner(options.replay, source.said_at),
+    ...(source.said_at !== said
+      ? [
+          `!! This replay is already on record as said at "${source.said_at}". That stays; "${said}" was not recorded.`,
+        ]
+      : []),
+  ];
   for (const line of banner) deps.progress(line);
-  const source: ReplaySource = {
-    kind: "replay",
-    channel: "file",
-    said_at: said,
-    file_sha256: digest,
-    recorded_by: "bungo-host",
-  };
   const reaction: ReactionRecord = resumed ?? {
     type: "reaction",
     id: `reaction-r${latest.round}-${deps.randomHex(8)}`,
@@ -6913,7 +7039,7 @@ async function feelReplay(
       layers,
       reaction,
       extractor,
-      `bungo feel --story ${storyId} --replay ${options.replay} --replay-source "${said}"`,
+      `bungo feel --story ${storyId} --replay ${options.replay} --replay-source "${source.said_at}"`,
     );
     const filed = fileFeedback(deps, project, storyId, reaction, proposal, {
       status: "unconfirmed-replay",
@@ -6981,12 +7107,9 @@ export async function cmdAccept(
     `Accept a draft. Story ${storyId}, round ${latest.round}${cap !== null ? ` of ${cap}` : ""}`,
     ["Accepting is your decision and it is recorded as yours. It publishes nothing."],
   );
-  // The person is told when what they are about to accept was written from a replay nobody confirmed.
-  const answered = unconfirmedReplays(story).find((r) => r.id === latest.answers);
-  if (answered?.source.kind === "replay")
-    deps.human.say(
-      `Note: this round was written from feedback that was ${replayMark(answered.source)}. To go through it first: bungo feel --story ${storyId}`,
-    );
+  // The person is told when what they are about to accept was written from a
+  // replay nobody confirmed, or from one they have since said is not theirs.
+  for (const line of replayNotes(story, latest, storyId)) deps.human.say(`Note: ${line}`);
   if (chosen === null) {
     for (const [i, variant] of content.variants.entries())
       deps.human.say(`  ${i + 1}. ${variant.id}: ${variant.approach}`);

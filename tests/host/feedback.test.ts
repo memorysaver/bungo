@@ -521,12 +521,15 @@ describe("feel can be picked up again, and an extractor cannot bring words of it
       questions: FIELD_QUESTIONS.filter((q) => q.field !== "rationale"),
     });
     world.human.asked.length = 0;
-    world.human.answers.push("y", "", "", "", "", "", "y");
+    world.human.answers.push("", "y", "", "", "", "", "", "y");
     const again = await cmdFeel(world.deps, world.root, QUICK);
     expect(again.exit).toBe(0);
     expect(world.human.asked).not.toContain("How does it read? Say it in your own words.");
     expect(world.human.said.join("\n")).toContain(
-      'What you said about round 1 is on record: "v2 is closer.". Going on from there.',
+      'What you said about round 1 is on record: "v2 is closer.". Its entries were never gone through.',
+    );
+    expect(world.human.asked[0]).toBe(
+      "Press Enter to go through what it comes down to, or type new to say something else about the round instead.",
     );
     expect(feelRuns().map((r) => `${r.attempt}:${r.state}`)).toEqual(["1:invalid", "2:adopted"]);
     expect(story().records.map((r) => r["type"])).toEqual(["draft", "reaction", "feedback"]);
@@ -543,10 +546,45 @@ describe("feel can be picked up again, and an extractor cannot bring words of it
     expect(story().records.map((r) => r["type"])).toEqual(["draft", "reaction"]);
     expect(readVoiceLog(world).map((e) => e["kind"])).toEqual(["reaction"]);
     world.progress.length = 0;
-    world.human.answers.push("y", "y", "y", "y", "y", "y", "y", "", "y");
+    world.human.answers.push("", "y", "y", "y", "y", "y", "y", "y", "", "y");
     expect((await cmdFeel(world.deps, world.root, QUICK)).exit).toBe(0);
     expect(shown()).toContain("extract: using the result already collected");
     expect(script.played?.filter((step) => step === "extract")).toHaveLength(1);
+  });
+
+  test("an extractor that cannot run never locks feel: the words stay, the person can say something else, and nothing is thrown away", async () => {
+    draftAgent(world, { extraction });
+    await draft();
+    world.hc.failConnect = true;
+    world.human.answers.push("It drags.", "", "y");
+    const first = await cmdFeel(world.deps, world.root, QUICK);
+    expect(first.exit).toBe(3);
+    expect(all(first)).toContain("No entries were recorded: Could not reach hc");
+    // Again, with hc still down: going through the entries fails the same way, and says so.
+    world.human.answers.push("");
+    const second = await cmdFeel(world.deps, world.root, QUICK);
+    expect(second.exit).toBe(3);
+    expect(all(second)).toContain("type new there to say something else instead");
+    // The person is not stuck with the first words: "new" takes a different reaction.
+    world.human.answers.push("new", "On second thought, v1 is the one.", "", "y");
+    const third = await cmdFeel(world.deps, world.root, QUICK);
+    expect(all(third)).toContain("Recorded: your reaction to round 1 of story quick-story");
+    expect(story().records.map((r) => r["type"])).toEqual(["draft", "reaction", "reaction"]);
+    expect(story().records[2]).toMatchObject({ words: "On second thought, v1 is the one." });
+  });
+
+  test("rewording a rhetoric entry: an answer that is neither y nor n leaves its source-quote rule as it was", async () => {
+    draftAgent(world, { extraction });
+    await draft();
+    typeTheFeedback(["y", "y", "y", "e", "", "", "nope", "y", "y", "y", "", "y"]);
+    await cmdFeel(world.deps, world.root, QUICK);
+    expect(world.human.said.join("\n")).toContain("Not y or n, so it stays yes.");
+    const feedback = story().records[2] as { entries: Record<string, unknown>[] };
+    expect(feedback.entries[3]).toMatchObject({
+      field: "rhetoric",
+      origin: "extracted",
+      anchor: { requires_source_quote: true },
+    });
   });
 
   test("without a route for the extractor nothing is dispatched: the words are recorded as before, and bungo says what is missing", async () => {
@@ -886,6 +924,101 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     expect(prompt).toContain("> Not what I said. v1 is fine.");
     expect(prompt).not.toContain("副標要講");
     expect(readVoiceLog(world).map((e) => e["words"])).toEqual(["Not what I said. v1 is fine."]);
+  });
+
+  test("what the person set aside stays set aside: the same words are not replayed again, and that round takes only what they type", async () => {
+    await replay();
+    world.human.interactive = true;
+    // Not mine; record that. Then nothing more: no reaction of their own yet.
+    world.human.answers.push("n", "y", "");
+    const result = await cmdFeel(world.deps, world.root, QUICK);
+    // Setting the replay aside was recorded, and the command says so even though no reaction followed.
+    expect(result.exit).toBe(3);
+    expect(all(result)).toContain("Recorded: the replayed words about round 1 are not yours");
+    expect(all(result)).toContain("No reaction to round 1 was recorded: no answer was typed.");
+    expect(story().records.map((r) => r["type"])).toEqual([
+      "draft",
+      "reaction",
+      "feedback",
+      "feedback",
+    ]);
+    world.human.interactive = false;
+    expect(await code(() => replay())).toBe("replay_disowned/3");
+    const other = path.join(world.root, "other.txt");
+    fs.writeFileSync(other, "v2 is closer.\n");
+    expect(
+      await code(() =>
+        cmdFeel(world.deps, world.root, QUICK, { replay: other, replaySource: "another chat" }),
+      ),
+    ).toBe("replay_disowned/3");
+    expect(await code(() => draft())).toBe("waiting_for_reaction/3");
+  });
+
+  test("a round written from a replay stays marked when the person later says the words are not theirs", async () => {
+    await replay();
+    await draft();
+    world.human.interactive = true;
+    world.human.answers.push("n", "y", "");
+    await cmdFeel(world.deps, world.root, QUICK);
+    expect(all(cmdNext(world.deps, world.root, QUICK))).toContain(
+      `Draft loop: round 2: this round was written from replayed words (from "${SAID_AT}") that you said at a terminal are NOT yours.`,
+    );
+    world.human.said.length = 0;
+    world.human.answers.push("", "n");
+    await code(() => cmdAccept(world.deps, world.root, QUICK, { variant: "v1" }));
+    expect(world.human.said.join("\n")).toContain(
+      "Note: this round was written from replayed words",
+    );
+  });
+
+  test("a replay can be confirmed while no agent can read it: the person is at the terminal now", async () => {
+    world.hc.failConnect = true;
+    expect((await replay()).exit).toBe(3);
+    world.human.interactive = true;
+    world.human.said.length = 0;
+    world.human.answers.push("y", "4 在 AI 時代，我們到底要不要做自己的軟體工廠。", "", "y");
+    const result = await cmdFeel(world.deps, world.root, QUICK);
+    expect(result.exit).toBe(0);
+    expect(world.human.said.join("\n")).toContain(
+      "No agent could read the words for entries: Could not reach hc",
+    );
+    expect(story().records.at(-1)).toMatchObject({
+      type: "feedback",
+      status: "confirmed",
+      source: { kind: "human" },
+      entries: [{ field: "own_version", origin: "added" }],
+    });
+  });
+
+  test("settling a replay on a piece that was accepted since goes on to ask how it reads, as feel always does there", async () => {
+    await replay();
+    await draft();
+    world.human.interactive = true;
+    world.human.answers.push("", "y");
+    await cmdAccept(world.deps, world.root, QUICK, { variant: "v1" });
+    world.human.asked.length = 0;
+    // Confirm the replay about round 1 (keep all seven), then say nothing new about the accepted round.
+    world.human.answers.push("y", "y", "y", "y", "y", "y", "y", "y", "", "y", "");
+    const result = await cmdFeel(world.deps, world.root, QUICK);
+    expect(world.human.asked).toContain("How does it read? Say it in your own words.");
+    expect(all(result)).toContain("Recorded: 7 entries you confirmed");
+    expect(all(result)).toContain("No reaction to round 2 was recorded");
+    expect(all(result)).not.toContain("the writer answers each entry");
+  });
+
+  test("a replay that is picked up keeps the source it was recorded with", async () => {
+    world.hc.failConnect = true;
+    await replay();
+    world.hc.failConnect = false;
+    world.progress.length = 0;
+    const again = await replay("some other place");
+    expect(again.exit).toBe(0);
+    expect(shown()).toContain(
+      `!! This replay is already on record as said at "${SAID_AT}". That stays; "some other place" was not recorded.`,
+    );
+    const [, reaction, feedback] = story().records as Record<string, unknown>[];
+    expect(reaction).toMatchObject({ source: { said_at: SAID_AT } });
+    expect(feedback).toMatchObject({ source: { said_at: SAID_AT } });
   });
 
   test("the command line takes the replay as two flags and says so in its help", async () => {
