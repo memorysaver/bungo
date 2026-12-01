@@ -260,7 +260,9 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   }
   lines.push(
     "",
-    "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
+    packet.setup_task === "voice-check"
+      ? "Read exactly these copies. Where the voice and another skill disagree is what you report; do not settle it."
+      : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
     "",
   );
   if (packet.hard_rules.length > 0) {

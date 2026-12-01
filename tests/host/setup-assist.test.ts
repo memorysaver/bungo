@@ -289,6 +289,17 @@ describe("contrasting sample lines pass independent review before the person see
     );
   });
 
+  test("held sample lines that changed in host storage are neither reviewed nor shown", async () => {
+    const samples = await assist("samples");
+    await answer(samples, "samples.json", samplesDoc());
+    const frozen = path.join(world.root, ".bungo", "runs", samples, "frozen", "samples.json");
+    fs.writeFileSync(frozen, fs.readFileSync(frozen, "utf8").replace("Go watch.", "Go now."));
+    expect(
+      await code(() => cmdSetup(world.deps, world.root, "assist", { task: "samples-review" })),
+    ).toBe("frozen_changed/4");
+    expect(world.hc.terminals).toHaveLength(1);
+  });
+
   test("a failed review keeps the lines from the person; a new set is needed", async () => {
     const samples = await assist("samples");
     await answer(samples, "samples.json", samplesDoc());
@@ -514,6 +525,8 @@ describe("contradictions between the voice and principles or route skills", () =
     ).toBe(true);
     const prompt = fs.readFileSync(path.join(run.run_dir, "packet", "prompt.md"), "utf8");
     expect(prompt).toContain("Do not pick a side");
+    expect(prompt).toContain("Where the voice and another skill disagree is what you report");
+    expect(prompt).not.toContain("report it as a blocker");
 
     // A flag has to quote both sentences as they are written.
     const bad = await answer(

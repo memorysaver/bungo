@@ -1756,6 +1756,8 @@ async function setupAssist(
             : "These sample lines failed their independent review. Run `bungo setup assist samples` for a new set.",
         );
       }
+      // Refuses a frozen candidate that no longer matches its recorded digest.
+      frozenDoc(project, samples);
       const frozen = frozenDir(project, samples.run_id);
       for (const entry of scanDir(frozen)) {
         if (entry.type !== "file" || entry.path === RESULT_FILE) continue;
