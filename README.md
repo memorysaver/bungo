@@ -12,7 +12,9 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: version 0.5.0. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+> Status: version 0.6.0. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+
+> For agents: this page is a short overview for people. The agent that drives bungo reads `bungo --help` (a command map) and `bungo --skill` (the bundled skill, with a procedure for each part of the work).
 
 ## Why
 
@@ -38,7 +40,7 @@ Copy is written in a loop of three commands. One command writes a round, one ind
 - `bungo feel` records how the round reads, in your own words, with a direction for the next one. The next round is written from that; a round is never followed by another without your reaction.
 - `bungo accept` is your decision that one variant is the piece. Nothing is final before it, and it publishes nothing.
 - How many rounds are written is the project's setting. At that cap you accept the current draft or raise the cap.
-- Goals, reactions and acceptances are recorded only from a person at a terminal; an agent relaying "it's been approved" does not count. The one exception is labelled as what it is: `bungo feel --replay` records what you already said somewhere else as a replay, and a replay confirms nothing.
+- Goals, reactions and acceptances are your own words. You type them at a terminal, or the agent you talk to passes them on word for word and says where you said them (`--relayed-from`, `--verbatim`); a relayed record is marked as relayed and counts as yours. An agent's summary or its own wording does not belong there, and an agent that bungo started for a run can record nothing as yours.
 - Every reaction is kept in the project's voice log, and enough of them make an update of the project's principles due, which you confirm edit by edit.
 
 ### Optional modules and the staged path
@@ -55,7 +57,7 @@ topic → outline → copy → script → social → ready → published → lea
 - With topic research on, a topic must pass a trend check and receive a GO before any final title, cover text or hook is written.
 - Every stage that is on must pass its checks before moving on; jumping straight to a later stage does not bypass earlier gates.
 - Reviews always happen in a separate context; a writer never reviews their own draft. This has no switch, on either path.
-- Publishing requires human approval; an agent relaying "it's been approved" does not count.
+- Publishing requires human approval, recorded from a person at a terminal.
 - After release, bungo records observations and rule proposals only; it never edits active rules directly.
 
 ## Main commands
@@ -64,20 +66,22 @@ topic → outline → copy → script → social → ready → published → lea
 bungo init --story <id> --topic "<text>"          # Lay out a project and a first story
 bungo story add-material --story <id> <path>...   # Attach what the piece is written from
 bungo draft --story <id>                          # Write one round and have it reviewed
+bungo round --story <id>                          # Print the latest round again
 bungo feel --story <id>                           # (you) Say how it reads, pick a direction,
                                                   #       then keep, edit or delete what it comes down to
-bungo feel --story <id> --replay <file> --replay-source "<where it was said>"
-                                                  # Record what you already said elsewhere, as a labelled replay
+bungo feel --story <id> --relayed-from chat --verbatim "<your exact words>"
+                                                  # The same, passed on by the agent you talk to
 bungo accept --story <id> [--variant <id>]        # (you) Take one variant as the piece
+bungo --skill                                     # For agents: the bundled skill; --skill <name> for one procedure
 ```
 
 `init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic.
 
-`draft` is what dispatches work. It assembles the genre's principles, the goal, the round cap and the routes from the project's settings and shows them without asking. Then it freezes inputs and skills, hands each step to an agent, checks that the agent really started, validates what it wrote, and writes the round to the ledger. It runs in the foreground and can be run again: finished steps are kept, the brief and what was fetched included. `feel` and `accept` need a person at a terminal; `feel --replay`, described below, is the labelled exception.
+`draft` is what dispatches work. It assembles the genre's principles, the goal, the round cap and the routes from the project's settings and shows them without asking. Then it freezes inputs and skills, hands each step to an agent, checks that the agent really started, validates what it wrote, and writes the round to the ledger. It runs in the foreground and can be run again: finished steps are kept, the brief and what was fetched included. `goal`, `feel` and `accept` record your own words: typed at a terminal, or relayed word for word by the agent you talk to.
 
 `feel` keeps your words exactly as typed. When the project routes an extractor (`"feel.extractor"` under `routing`), an agent then proposes what the words come down to in five fields: how you read the material, why you decided what you decided, rhetoric you want and what it is tied to, the version you had in mind, and what you say you have not seen. Each entry is shown next to the words it was taken from, and you keep, edit or delete it, answer or skip one short question per empty field, and add your own. The next round's writer has to answer every entry, and the reviewer says for each entry whether each variant did. When you tie rhetoric to what the sources say, every rhetorical line needs a real quote from the material: bungo looks each cited quote up itself and prints the lines without one as rejected.
 
-`feel --replay` is for feedback you already gave somewhere else, such as in a chat. It records those words as a replay with where they were said, and never as typed at the terminal. It confirms nothing: the entries taken from it stay unconfirmed, nothing of it reaches the voice log, and a second replay is refused until you run `bungo feel` at a terminal, where you confirm the replayed words and entries or set them aside.
+`feel --replay <file> --replay-source "<where>"` is the older path, for words the running agent did not hear from you itself, such as an old log. It records them as a replay, never as yours. It confirms nothing: the entries taken from it stay unconfirmed, nothing of it reaches the voice log, and a second replay is refused until you confirm the first or set it aside, at a terminal or in an answer your agent relays.
 
 For the staged path:
 
@@ -86,7 +90,7 @@ bungo next --story <id>            # Show what to do next (preview only, starts 
 bungo run <stage> --story <id>     # Build this stage's work package and hand it to hc
 bungo collect --run <id>           # Check what the agent wrote and hold it if valid
 bungo adopt --run <id> --expect <revision>   # Write a held result to the ledger
-bungo approve --story <id> --gate <gate>     # (you) Record your decision for a gate
+bungo approve --story <id> --gate <gate>     # (you, at a terminal) Record your decision for a gate
 ```
 
 `next` reads the ledger, says where the draft loop stands, finds the earliest unmet condition of the staged path, and reports the next step and the skills it will apply. `run` freezes inputs and skills and hands them to an agent; `collect` validates the candidate outputs, and `adopt` writes back to the ledger only if they pass.

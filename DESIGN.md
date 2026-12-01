@@ -453,6 +453,81 @@ Limits of D-9:
 - The fill step and the optional `research` step are different things on the same role: `research` looks up what a piece needs before it is written and is not given the gap list.
 - None of it has run with real agents yet. How well a real agent finds a comment, a timestamp or a transcript, and how long it takes, is not known.
 
+### D-10: a person's words relayed by the agent they talk to count as theirs (0.6.0)
+
+Owner decision, 2026-12-01. It reverses a decision that had stood since D-1: that a goal, a reaction and an acceptance are recorded only from a person at a terminal, with the labelled replay of D-6 as the one narrow exception.
+
+The owner's usage model, in their words: 「我要的使用情境就是我跟 main agent 講，你利用 bungo 組合維護文案，並且發給 hc 呼叫 multi agent 來撰寫，驗證也靠 agent。 所以 cli 本身應該要導引你 也要導引 hc 呼叫起來的 coding agent 。」 And who that main agent is, as the owner then made clear: the channel's own agent, which goes through the whole flow with bungo itself, with nobody to hand the work to. The person talks to one agent, their channel's own. That agent drives bungo, and nobody sits at a terminal. Under the old rule every round stopped until the person opened a terminal and typed again what they had already said in the chat, or their words went in as a replay that confirmed nothing and could not be followed by a second one. The rule protected the person's words from being written by an agent; in this model it mostly kept the person's own words out.
+
+**What changed.** `goal`, `feel` and `accept` take the person's words relayed:
+
+```text
+bungo goal   --story <id> --relayed-from "<where>" --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
+bungo feel   --story <id> --relayed-from "<where>" --verbatim "<their words>" [--direction "<number, id or their words>"]
+bungo feel   --story <id> --relayed-from "<where>" --verbatim "<their answer>" [--keep <numbers|all>] [--edit "<n>=<their words>"]... [--add "<field>=<their words>"]... | --no-entries
+bungo accept --story <id> --variant <id> --relayed-from "<where>" --verbatim "<their words>"
+```
+
+`--verbatim-file <path>` takes words that do not fit a flag. Typing at a terminal still works and is unchanged.
+
+**A relayed record is the person's own.** Its source is `{"kind": "relayed", "channel": "relay", "said_at": "<where>", "words_sha256": "<digest of the exact words>", "recorded_by": "bungo-host"}`. Everything that asked "did a person say this" now asks `fromPerson`, which is true for `human` and for `relayed` and false for `replay`. So relayed words count the same as typed ones everywhere: the loop moves on, the next round is written from them with nothing marked as unconfirmed, the words and the confirmed `rationale` and `rhetoric` entries go to the voice log, and they count towards a principles update and may seed another story. → `RelayedSource`, `PersonSource`, `fromPerson` in `src/core/next.ts`; `relayedSource`, `requireRelay` in `src/host/human.ts`; `relayed`, `feelRelayed`, `relayedEntries` in `src/host/commands.ts`.
+
+**What is still refused.**
+
+- A relay without the words, or without where they were said (`relay_needs_verbatim`, `relay_needs_source`). The source is always stated and always recorded.
+- A relay from inside a run. A shell that belongs to a run bungo started cannot record anything as the person's (`host_only`), so a writer, a reviewer or a fetching agent still cannot produce a person's words. Only the agent that drives bungo can.
+- Choosing for the person. `accept` needs the variant named (`variant_required`); it is not read out of their words. A direction is recorded only when one is given.
+- Keeping an agent's reading by default. The extractor's entries are still a proposal: after the words are recorded, the entries are printed with numbers for the agent to read back, and only what the person decided is recorded, with the words in which they said so. An entry that is not named is dropped (`--keep`, `--edit`, `--add`, `--no-entries`). An extractor entry still has to quote a span of the words, and the host still looks it up.
+- A summary. Every message, the help and the bundled skill say the same thing: pass on the person's exact words, never a summary, a tidied version or your own wording.
+
+**What bungo cannot check, said plainly.** It cannot tell a quote from a paraphrase, or a relayed sentence from an invented one. At a terminal the TTY was the signal that a person typed; here there is no such signal. What is left is that the record says it was relayed, from where and with which digest, that the round shown to the person and the voice log carry that source, and that the agent that relays is the one the person talks to and can be asked. That is a weaker guarantee than before, and it is the one the owner chose: an agent they talk to directly is trusted to pass on their words. Workers started by bungo are not.
+
+**Replay.** `feel --replay <file> --replay-source "<where>"` stays, unchanged, as the legacy path for words the running agent did not hear from the person itself, such as an old log. It still records them as a replay, confirms nothing and cannot follow another unconfirmed replay. I kept it and did not make it an alias for a relay, because the two say different things about where the words come from: "the person told me this" and "this file says the person said this". For what a person tells their agent, a relay is the right command and a replay is no longer needed. A replay nobody confirmed can now be settled without a terminal: the agent shows the person the words and relays the answer with `--replayed-words mine` (plus what they decided about the entries) or `--replayed-words not-mine`. A relayed reaction is refused while a replay is unconfirmed (`replay_unconfirmed`), as it is at a terminal.
+
+**What still needs a terminal.** `bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`, `principles`, and `bungo approve` on the staged path. They were not part of this decision. None of them is needed for a draft loop once a story has a goal, which `bungo goal` records relayed.
+
+→ tests in `tests/host/relay.test.ts`.
+
+Limits of D-10:
+
+- Nothing proves that relayed words are the person's. See above.
+- A goal is relayed as three answers, one flag each. There is no single `--verbatim` for a goal, and the project's default goal (`bungo setup goal`) is still typed.
+- Going through the entries is two commands, and the second one names entries by the numbers the first one printed. If the extractor is run again in between and proposes differently, the numbers are those of the latest proposal; the result of a held run is reused, so in practice they do not move.
+- `--add` for a `rhetoric` entry takes no condition; `--needs-source-quote` sets the one flag for every rhetoric entry added in that command.
+- The read-back is the agent's to do. bungo prints the entries and cannot see whether the person was shown them.
+
+### D-11: the CLI guides the agent: a command map for help, and a skill bundled in the executable (0.6.0)
+
+Owner decision, 2026-12-01, from the same usage model as D-10. 「所以我一直以為有 —skills 的存在就是在導引你，讓你知道怎麼用 bungo」 and then: 「所以我建議不需要給人看的 —help —skills 就可以了」. The reader of the CLI's guidance is an agent: the main agent that drives bungo, and the coding agents hc starts for it. The help had grown into a tutorial for a person at a terminal, and `--skill` printed one flat manual.
+
+**`bungo --help` is a command map.** "Start here" (`next`, `status`), then the groups of the work (set up a project, material, the draft loop, the staged path), one line per command, the options, a few examples, the exit codes, and a closing block:
+
+```text
+For coding agents:
+  bungo --skill                 Read the bundled SKILL.md and discover project procedures
+  bungo --skill <name>          Read one procedure: setup, material, draft, feel, accept
+  bungo --skill --ref <name>    Read a reference: settings, json, worker
+```
+
+`bungo <command> --help` gives the exact arguments of one command, every form of it, and ends with the same block. The prose about models, genres, rounds and modules moved to the reference `settings`. → `COMMAND_GROUPS`, `renderHelp`, `renderCommandHelp` in `src/help.ts`.
+
+**`bungo --skill [NAME] [--ref NAME|PATH]` prints guidance straight from the executable.** With no name, the main skill: a `SKILL.md` with frontmatter (`name`, `description`) and a body. With a name, one procedure. With `--ref`, a supporting reference, by name or by its path in the skill folder. `--skills` is read as `--skill`. It needs no project, no network and no key. After `setup`, `--skill <id>` still names a skill of the project, as before. The files are Markdown in `src/skill/`, imported as text and bundled into `dist/cli.mjs` (`pack.loader` in `vite.config.ts`; a small plugin there does the same for the tests). They replace the operating manual. → `src/skill/`, `src/skill/index.ts`.
+
+**Who the main skill is written for.** A channel agent that is itself the main agent. It talks to its own person, runs `draft`, `feel` and `accept` itself, reads the round back, and passes on its person's words. There is no copy editor step and no hand-off to another agent in between, and the skill says so. It tells the agent to read the project's own `AGENTS.md` and `README.md` first, to ask `bungo next` and `bungo status` where things stand when it comes back, which command each state calls for, to use `--json` when the lines leave something out, how to relay words (D-10), when to stop and ask its person, and what it never does (write the copy, pick a model, fill a gap, choose a variant).
+
+**One source for what a worker is told.** An agent inside a run is told what to do by its packet (`packet/prompt.md`), which the code builds. The reference `worker` does not repeat the packet: it says the packet is the authority, gives the few things that hold for every run, and one line per step. A test checks that those lines agree with the step definitions.
+
+**The guidance is held to the code.** Tests check that every command and every flag the skills and the usage lines name exists in the CLI, that the steps, modules, feedback fields, stages and route keys they list are the code's own lists, that every command on the map answers to `--help`, and that `--help` ends with the agent block. → `tests/skill.test.ts`.
+
+**`bungo round`.** An agent that comes back to a project has to be able to read a round to its person without writing a new one. `bungo round --story <id>` prints the latest round from the record, as `draft` printed it, and `--json` carries the same keys. It reads only.
+
+Limits of D-11:
+
+- The skills describe; they do not check. An agent that does not read them is held only by what the commands refuse.
+- The tests compare names (commands, flags, steps, fields). They cannot tell whether a sentence of guidance is still true.
+- `bungo round` shows the latest round only.
+- The per-command help lists arguments and a few notes. Error codes are named in the procedures, not listed exhaustively.
+
 ## 3. Review findings → decisions
 
 Numbers and titles follow the review.
@@ -529,7 +604,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | "Condensed" hard rules in the prompt | Hard rules are quoted from the layers verbatim; skills are given by path and digest | fixed   |
 | Work done by the caller itself       | No way to record it                                                                 | not yet |
 
-**19. `--skills` clashes with "print the manual" — fixed.** Selection is `--with`; `bungo --skill` prints the operating manual.
+**19. `--skills` clashes with "print the manual" — fixed.** Selection is `--with`; `bungo --skill` prints the guidance for agents (since 0.6.0 a bundled skill with procedures and references, and `--skills` is read as `--skill`; see D-11).
 
 ### Pitfalls listed by the review
 
@@ -543,7 +618,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | Three digests for one third-party skill           | not yet                                                                                                                           |
 | Reading files while they are still written        | handled locally: collect waits while the agent reports "working", and re-hashes the frozen copy                                   |
 
-## 4. Status at 0.5.0
+## 4. Status at 0.6.0
 
 | Item                                                        | Status  | What is missing                                                                                                     |
 | ----------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -566,7 +641,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | 17. Gates that live in issue labels and the editor's words  | not yet | bungo reads only its ledger                                                                                         |
 | 18. Small contradictions                                    | partial | production steps are not stages; work done by the caller itself cannot be recorded                                  |
 | 19. `--skills` vs "print the manual"                        | fixed   |                                                                                                                     |
-| D-1. The goal comes from the person; no fixed types         | fixed   | a TTY is the signal that a person typed it; `draft` uses the project's default goal without asking again            |
+| D-1. The goal comes from the person; no fixed types         | fixed   | typed at a TTY, or relayed word for word by the person's agent (D-10); `draft` uses the project's default goal      |
 | D-2. The system recommends; the person confirms or tweaks   | fixed   | in the draft loop a tweak becomes the next round; on the staged path it is still recorded as words                  |
 | D-3. Agent-assisted setup flow                              | fixed   |                                                                                                                     |
 | D-3. Sample lines reviewed before the person sees them      | fixed   |                                                                                                                     |
@@ -585,7 +660,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | D-5. Optional modules, off by default, by project and genre | fixed   | one genre per story                                                                                                 |
 | D-5. The review gives notes on two questions, not a verdict | fixed   | whether the notes and directions are specific depends on the reviewer                                               |
 | D-5. Existing material, copied and hashed                   | fixed   | text and other files are copied as they are; nothing is converted                                                   |
-| D-5. `feel`: the person's words become the next round       | fixed   | a TTY is the signal that a person typed them                                                                        |
+| D-5. `feel`: the person's words become the next round       | fixed   | typed at a TTY, or relayed word for word by the person's agent (D-10)                                               |
 | D-5. `accept`: the person's decision, at any round          | partial | the accepted copy does not feed the staged script and social stages                                                 |
 | D-5. Compounding: reactions, threshold, principle edits     | partial | the host applies an edit only to a skill kept in the project, on an exact single match                              |
 | D-5. Unattended agents, trust dialog, first-output check    | partial | exercised once for agy and claude; codex's flags and the dialog fallback are not; the check is a heuristic          |
@@ -599,9 +674,17 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | D-6. Replay of feedback already given, labelled             | partial | bungo cannot check that the file holds what the person said; one unconfirmed replay at a time                       |
 | D-7. Persona as a skill on its own axis; none shipped       | partial | not composed for setup tasks; the extractor takes the persona composed for every role                               |
 | D-8. A brief before writing: reader card and material check | partial | fake agents only; the card is one agent's reading, shown and not reviewed; the claim list may be incomplete         |
-| D-8. Gaps are shown and never filled; the writer's rule     | partial | fake agents only; the rule is an instruction, checked afterwards by the reviewer and by the person                  |
+| D-8. Gaps are shown; the writer's rule                      | partial | filled only by the fill step when its module is on (D-9); the rule is an instruction, checked by the reviewer       |
 | D-8. Reader value in the review, rejected terms printed     | partial | fake agents only; the host checks the quotes of paragraphs and terms, not that every paragraph was gone through     |
 | D-8. The principles are a skill the genre composes          | fixed   | one example skill in the sample project; a project writes its own                                                   |
+| D-9. Fill step: an agent fetches the sources for the gaps   | partial | fake agents only; the host checks a passage against the copy the agent saved and does not open the source itself    |
+| D-9. Fetched passages attached as material, with provenance | fixed   | one file per round; the saved copies stay in the run's evidence                                                     |
+| D-9. Re-check by another role; host looks the quote up      | partial | fake agents only; it answers only the gaps that got passages                                                        |
+| D-9. Fill caps are the project's; unattended, never a gate  | fixed   | one fetch per round; a gap left unfilled is not tried again in the same round                                       |
+| D-10. Relayed words count as the person's own               | partial | goal, feel and accept; bungo cannot tell a quote from a paraphrase; setup commands and `approve` still need a TTY   |
+| D-10. A replay can be confirmed by a relayed answer         | fixed   | `feel --replay` stays as the legacy path for words the agent did not hear itself                                    |
+| D-11. Help as a command map; a skill bundled in the CLI     | fixed   | tests hold names to the code, not the truth of each sentence                                                        |
+| D-11. `bungo round` prints the latest round again           | fixed   | the latest round only                                                                                               |
 | Pitfalls listed by the review                               | partial | see the table in section 3; a draft step's terminal is ended once its result is collected                           |
 
 ## 5. Known limits
