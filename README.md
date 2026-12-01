@@ -33,7 +33,7 @@ draft → feel → draft → … → accept
 Copy is written in a loop of three commands. One command writes a round, one independent review pass reads it, and you answer with how it reads.
 
 - `bungo draft` writes one round: a writer writes two or three variants in one work package, and a reviewer that did not write them reads exactly those variants.
-- Before the writer starts, a brief is made and shown to you without waiting for you: a reader card (who reads the piece, what they already know, what they should walk away with) and a check of the material that lists what it explains and what it only names. bungo does not research to fill a gap; the writer has to explain a thing from the material or leave it out.
+- Before the writer starts, a brief is made and shown to you without waiting for you: a reader card (who reads the piece, what they already know, what they should walk away with) and a check of the material that lists what it explains and what it only names. With the `fill` module on, bungo then sends an agent to the original sources for the gaps: it brings back the passages that explain them, each with its address, where in the source it is and the day it was fetched; bungo looks every passage up in the copy of the source the agent saved, attaches what holds to the story as material, and has those gaps checked again before the writer starts. A gap nobody could fill stays a gap, with the reason, and the writer has to explain a thing from the material or leave it out. With the module off nothing is fetched.
 - The review gives short notes on three questions: do the principles fit this genre, is the content right for its goal, and what does the reader gain from each paragraph. Terms the copy uses and never explains are printed as rejected. It never passes or fails a round, and you always see the drafts.
 - `bungo feel` records how the round reads, in your own words, with a direction for the next one. The next round is written from that; a round is never followed by another without your reaction.
 - `bungo accept` is your decision that one variant is the piece. Nothing is final before it, and it publishes nothing.
@@ -43,9 +43,9 @@ Copy is written in a loop of three commands. One command writes a round, one ind
 
 ### Optional modules and the staged path
 
-Topic research, outline and fact check are optional modules. They are off until the project's rule layers switch them on, for the whole project, for a genre or for one story. With a module on, `bungo draft` runs its step in the same round.
+Topic research, outline, fact check and fill are optional modules. They are off until the project's rule layers switch them on, for the whole project, for a genre or for one story. With a module on, `bungo draft` runs its step in the same round. The fill step also needs to be told what it may spend (`"fill": {"max_attempts": n, "max_gaps": n}` in a rule layer); bungo has no number of its own.
 
-The same switches open the stages of the staged path, for projects that want to go one stage at a time:
+The research, outline and fact-check switches also open the stages of the staged path, for projects that want to go one stage at a time:
 
 ```text
 topic → outline → copy → script → social → ready → published → learned
@@ -73,7 +73,7 @@ bungo accept --story <id> [--variant <id>]        # (you) Take one variant as th
 
 `init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic.
 
-`draft` is what dispatches work. It assembles the genre's principles, the goal, the round cap and the routes from the project's settings and shows them without asking. Then it freezes inputs and skills, hands each step to an agent, checks that the agent really started, validates what it wrote, and writes the round to the ledger. It runs in the foreground and can be run again: finished steps are kept, the brief included. `feel` and `accept` need a person at a terminal; `feel --replay`, described below, is the labelled exception.
+`draft` is what dispatches work. It assembles the genre's principles, the goal, the round cap and the routes from the project's settings and shows them without asking. Then it freezes inputs and skills, hands each step to an agent, checks that the agent really started, validates what it wrote, and writes the round to the ledger. It runs in the foreground and can be run again: finished steps are kept, the brief and what was fetched included. `feel` and `accept` need a person at a terminal; `feel --replay`, described below, is the labelled exception.
 
 `feel` keeps your words exactly as typed. When the project routes an extractor (`"feel.extractor"` under `routing`), an agent then proposes what the words come down to in five fields: how you read the material, why you decided what you decided, rhetoric you want and what it is tied to, the version you had in mind, and what you say you have not seen. Each entry is shown next to the words it was taken from, and you keep, edit or delete it, answer or skip one short question per empty field, and add your own. The next round's writer has to answer every entry, and the reviewer says for each entry whether each variant did. When you tie rhetoric to what the sources say, every rhetorical line needs a real quote from the material: bungo looks each cited quote up itself and prints the lines without one as rejected.
 
