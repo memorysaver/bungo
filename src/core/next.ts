@@ -9,6 +9,7 @@
 import { attemptId, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
 import type { AcceptanceRecord, DraftRecord, ReactionRecord } from "./draft.ts";
+import type { FeedbackRecord } from "./feedback.ts";
 import {
   CORE_GATE_INDEPENDENT_REVIEW,
   GOAL_QUESTION_TEXT,
@@ -30,6 +31,25 @@ export interface HumanSource {
   channel: "tty";
   recorded_by: "bungo-host";
 }
+
+/**
+ * Words a person said somewhere else and that were read from a file, labelled
+ * as such. Nobody typed or confirmed them at a terminal, so a record with this
+ * source is never a person's confirmation: it can feed the next round, marked
+ * as replayed, and nothing more.
+ */
+export interface ReplaySource {
+  kind: "replay";
+  channel: "file";
+  /** Where the person said it, as stated by whoever ran the replay. */
+  said_at: string;
+  /** Digest of the file the words were read from. */
+  file_sha256: string;
+  recorded_by: "bungo-host";
+}
+
+/** Where the words of a reaction come from: typed at a terminal, or replayed and labelled. */
+export type WordsSource = HumanSource | ReplaySource;
 
 export interface GoalRecord {
   type: "goal";
@@ -93,6 +113,7 @@ export type LedgerRecord =
   | AdoptionRecord
   | DraftRecord
   | ReactionRecord
+  | FeedbackRecord
   | AcceptanceRecord;
 
 /** A file a story is written from, as the host copied and hashed it into the story's evidence. */

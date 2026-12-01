@@ -381,6 +381,8 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
         ],
       };
       break;
+    default:
+      throw new Error(`the staged path has no role "${run.role}"`);
   }
   writeCandidate(world, runId, file, doc);
   writeCandidate(world, runId, "result.json", resultFor(run, [file]));

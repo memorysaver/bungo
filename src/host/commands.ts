@@ -13,6 +13,7 @@ import { adapterFor, type AgentAdapter, SCRUBBED_ENV } from "../adapters/index.t
 import {
   addedGatesFor,
   type Composition,
+  composeFeel,
   composeRules,
   compoundingThreshold,
   invocationLayer,
@@ -43,8 +44,8 @@ import {
   type AcceptanceRecord,
   type Direction,
   directionLabel,
-  DRAFT_REVIEW_SHAPE_WITH_BARS,
   type DraftRecord,
+  draftReviewShape,
   type DraftReviewDoc,
   type DraftRunRef,
   draftPlan,
@@ -69,6 +70,33 @@ import {
   variantsOf,
 } from "../core/draft.ts";
 import {
+  type AnchorLine,
+  anchoredEntries,
+  anchorReason,
+  checkAnchors,
+  EXTRACTION_SHAPE,
+  extractionOf,
+  type ExtractionRef,
+  FEEDBACK_FIELDS,
+  feedbackBrief,
+  type FeedbackEntry,
+  type FeedbackField,
+  feedbackOf,
+  type FeedbackRecord,
+  FIELD_TEXT,
+  isAccumulating,
+  kindsToCompare,
+  materialReadings,
+  parseAddition,
+  reviewFeedbackOf,
+  reviewRhetoricOf,
+  type RhetoricAnchor,
+  type Seed,
+  seedReason,
+  unconfirmedReplays,
+  validateExtraction,
+} from "../core/feedback.ts";
+import {
   BungoError,
   checkFailed,
   configError,
@@ -87,6 +115,8 @@ import {
 import {
   applyModules,
   assertModel,
+  FEEL_ROLE,
+  FEEL_SCOPE,
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
   type GoalQuestion,
@@ -112,17 +142,20 @@ import {
   IN_FLIGHT,
   type LedgerRecord,
   type NextStep,
+  type ReplaySource,
   type ReviewRecord,
   type Story,
   type StoryMaterial,
 } from "../core/next.ts";
 import {
   buildDraftPacket,
+  buildFeelPacket,
   buildPacket,
   buildSetupPacket,
   CONTRACT_HINTS,
   draftBounds,
   type PacketDraft,
+  type PacketFeedback,
   type PacketGenre,
   type PacketInput,
   type PacketRevision,
@@ -142,6 +175,7 @@ import {
   openContradictions,
   parseChoice,
   parseLogAnswer,
+  pointsSinceUpdate,
   type PrinciplesUpdate,
   type PrinciplesUpdateFile,
   reactionsSinceUpdate,
@@ -229,6 +263,7 @@ import {
   type HcConfig,
   hcConfig,
   LEDGER_DIR,
+  listStoryIds,
   loadLayers,
   loadLock,
   loadSharedLayer,
@@ -246,10 +281,13 @@ import {
   type AnyRun,
   candidateRel,
   type DraftRunFile,
+  type FeelRunFile,
   frozenDir,
   isDraftRun,
+  isFeelRun,
   isSetupRun,
   listDraftRuns,
+  listFeelRuns,
   listRuns,
   listSetupRuns,
   loadAnyRun,
@@ -278,7 +316,7 @@ import {
   voiceFlags,
   type WaiverFile,
 } from "./setup.ts";
-import { brief, confirm, heading, recorded, yesNo } from "./ux.ts";
+import { brief, confirm, heading, keepEditDelete, recorded, yesNo } from "./ux.ts";
 import { confirmStarted, screenTail, WATCH_DEFAULTS, waitForResult } from "./watch.ts";
 
 export interface Deps {
@@ -502,7 +540,7 @@ export function cmdNext(
   };
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
-    ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds),
+    ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
     ...describeStep(step).map((line) => `  ${line}`),
@@ -590,7 +628,23 @@ function draftNextCommand(storyId: string, loop: DraftState): string {
 }
 
 /** Where a story stands in the draft loop, in a line or two. */
-function draftLoopLines(storyId: string, loop: DraftState, maxRounds: number | null): string[] {
+function draftLoopLines(
+  storyId: string,
+  loop: DraftState,
+  maxRounds: number | null,
+  story?: Story,
+): string[] {
+  const replays = story ? unconfirmedReplays(story) : [];
+  return [
+    ...loopLines(storyId, loop, maxRounds),
+    ...replays.map(
+      (r) =>
+        `Draft loop: what was said about round ${r.round} is a replay${r.source.kind === "replay" ? ` (from "${r.source.said_at}")` : ""} that nobody confirmed. The person confirms it or sets it aside at a terminal: bungo feel --story ${storyId}`,
+    ),
+  ];
+}
+
+function loopLines(storyId: string, loop: DraftState, maxRounds: number | null): string[] {
   const of = maxRounds !== null ? ` of ${maxRounds}` : "";
   switch (loop.next) {
     case "draft":
@@ -1289,6 +1343,7 @@ export function cmdStatus(
       : [
           ...listRuns(project, filter.story),
           ...listDraftRuns(project, filter.story),
+          ...listFeelRuns(project, filter.story),
           ...(filter.story === undefined ? listSetupRuns(project) : []),
         ].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
   const rows = runs.map((r) => ({
@@ -1362,13 +1417,24 @@ export async function cmdCollect(
     return collectRun(deps, project, loaded, options, setupCollectSpec(project, loaded));
   if (isDraftRun(loaded)) {
     return collectRun(deps, project, loaded, options, {
-      ...draftCollectSpec(loaded),
+      ...draftCollectSpec(project, loaded),
       held: (run) => ({
         run,
         lines: [`To go on with the round: bungo draft --story ${run.story}`],
         data: {},
       }),
       alreadyHeld: `To go on with the round: bungo draft --story ${loaded.story}`,
+    });
+  }
+  if (isFeelRun(loaded)) {
+    return collectRun(deps, project, loaded, options, {
+      ...feelCollectSpec(project, loaded),
+      held: (run) => ({
+        run,
+        lines: [`What it proposes is not recorded yet. To go on: bungo feel --story ${run.story}`],
+        data: {},
+      }),
+      alreadyHeld: `To go on: bungo feel --story ${loaded.story}`,
     });
   }
   const role = roleDef(loaded.stage, loaded.role);
@@ -1688,7 +1754,11 @@ function evidenceRel(story: string, runId: string): string {
  * manifest holds no absolute path: the run dir in the argv is written as a
  * placeholder.
  */
-function fileEvidence(project: Project, run: RunStateFile | DraftRunFile, frozen: string): string {
+function fileEvidence(
+  project: Project,
+  run: RunStateFile | DraftRunFile | FeelRunFile,
+  frozen: string,
+): string {
   const evidence = evidenceRel(run.story, run.run_id);
   const evidenceDir = path.join(project.root, ...evidence.split("/"));
   copyFiles(
@@ -1706,13 +1776,14 @@ function fileEvidence(project: Project, run: RunStateFile | DraftRunFile, frozen
     stage: run.stage,
     role: run.role,
     ...(isDraftRun(run) ? { draft: { round: run.round, step: run.step } } : {}),
+    ...(isFeelRun(run) ? { feel: { round: run.round, reaction: run.reaction } } : {}),
     route: run.route,
     argv: run.argv.map((arg) => arg.split(run.run_dir).join("<run-dir>")),
     package_sha256: run.package_sha256,
     inputs_sha256: run.inputs_sha256,
     tree_sha256: run.tree_sha256,
     hc: run.hc ?? null,
-    standard_sha256: isDraftRun(run) ? null : (run.standard_sha256 ?? null),
+    standard_sha256: isDraftRun(run) || isFeelRun(run) ? null : (run.standard_sha256 ?? null),
     skills_selected_by_bungo: run.skills,
     visible_in_environment: run.discoverable,
     inputs: run.inputs,
@@ -2244,7 +2315,11 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
         case "principles": {
           const skills = principleTexts(project, loaded);
           return skills
-            ? validatePrinciplesProposal(doc, { skills, entryIds: loaded.context.entries ?? [] })
+            ? validatePrinciplesProposal(doc, {
+                skills,
+                entryIds: loaded.context.entries ?? [],
+                points: loaded.context.points ?? [],
+              })
             : [
                 "a principle skill changed since this proposal was dispatched; run `bungo setup assist principles` again",
               ];
@@ -2413,6 +2488,20 @@ function lockedSkill(lock: SkillsLock, id: string): PacketSkill {
     path: `packet/skills/${item.source.root}/${item.source.path}`,
     skill_sha256: item.skill_sha256,
     tree_sha256: item.tree_sha256,
+  };
+}
+
+/** One confirmed point of a reaction, as a principles proposal and its review are given it. */
+function pointView(entry: VoiceLogEntry): Record<string, unknown> {
+  return {
+    id: entry.id,
+    kind: entry.kind,
+    says: entry.direction,
+    words: entry.words,
+    ...(entry.anchor ? { anchor: entry.anchor } : {}),
+    story: entry.origin.story ?? null,
+    round: entry.origin.round ?? null,
+    reaction: entry.origin.reaction ?? null,
   };
 }
 
@@ -2587,7 +2676,11 @@ async function setupAssist(
     case "principles": {
       const updates = loadPrinciplesUpdates(project);
       const reactions = reactionsSinceUpdate(setup.voiceLog, updates);
-      if (reactions.length === 0)
+      // Single points a person confirmed from their reactions: a rationale, a
+      // rhetoric preference. Whether two of them say the same thing is this
+      // task's to propose; the host only hands them over with their kind.
+      const points = pointsSinceUpdate(setup.voiceLog, updates);
+      if (reactions.length === 0 && points.length === 0)
         throw notReady(
           "no_reactions",
           "No reaction is in the voice log since the last principles update. Reactions are recorded by `bungo feel`.",
@@ -2629,8 +2722,14 @@ async function setupAssist(
           round: e.origin.round ?? null,
           recorded_at: e.recorded_at,
         })),
+        points: points.map(pointView),
       });
-      context.entries = reactions.map((e) => e.id);
+      context.entries = [...reactions, ...points].map((e) => e.id);
+      context.points = points.map((e) => ({
+        id: e.id,
+        kind: e.kind,
+        reaction: e.origin.reaction ?? e.id,
+      }));
       context.principles = ids.map((id) => ({
         id,
         tree_sha256: (locked.skills[id] as SkillsLock["skills"][string]).tree_sha256,
@@ -2713,8 +2812,11 @@ async function setupAssist(
           schema: "bungo-voice-log-reactions/v1",
           note: "Each entry is what the person typed after reading a round of drafts, unedited, and the direction they chose.",
           entries: setup.voiceLog
-            .filter((e) => handed.has(e.id))
+            .filter((e) => handed.has(e.id) && !isAccumulating(e.kind))
             .map((e) => ({ id: e.id, words: e.words, direction: e.direction })),
+          points: setup.voiceLog
+            .filter((e) => handed.has(e.id) && isAccumulating(e.kind))
+            .map(pointView),
         });
       }
       // Refuses a frozen candidate that no longer matches its recorded digest.
@@ -3098,6 +3200,7 @@ export async function cmdSetup(
                   ? `not due: ${compounding.reactions} reaction(s) since the last one, due at ${compounding.threshold}`
                   : `${compounding.reactions} reaction(s) since the last one; the project sets no threshold ("compounding" in a rules layer), so bungo only reports the count`
             }${updates.length > 0 ? `; last confirmed ${when(updates[updates.length - 1]?.recorded_at)}` : ""}`,
+            ...recurrenceLines(project).map((line) => `  came back?: ${line}`),
             ...(proposals.length > 0
               ? proposalLines(proposals).map((line) => `  voice update: ${line}`)
               : [
@@ -3527,6 +3630,7 @@ export async function cmdSetup(
     const contract = validatePrinciplesProposal(doc, {
       skills: given,
       entryIds: proposal.context.entries ?? [],
+      points: proposal.context.points ?? [],
     });
     if (contract.length > 0)
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
@@ -3542,7 +3646,7 @@ export async function cmdSetup(
         .filter((e): e is VoiceLogEntry => e !== undefined);
       deps.human.say(
         [
-          `${edit.id}: ${edit.change} in ${edit.skill}`,
+          `${edit.id}: ${edit.change} in ${edit.skill}${edit.recurs !== undefined ? ` (a ${edit.recurs} that came back)` : ""}`,
           ...(edit.find !== undefined ? [`  now:  ${edit.find}`] : []),
           ...(edit.text !== undefined ? [`  new:  ${edit.text}`] : []),
           "  it rests on what you said:",
@@ -4033,7 +4137,7 @@ export function cmdStory(
           (m) =>
             `  material: ${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})`,
         ),
-        ...draftLoopLines(id, loop, ctx.maxRounds),
+        ...draftLoopLines(id, loop, ctx.maxRounds, ctx.story),
       ],
     };
   }
@@ -4381,9 +4485,52 @@ interface Assembly {
   lock: SkillsLock | null;
   sources: SkillSources | null;
   loop: DraftState;
+  /** What the reaction this round answers comes down to, entry by entry; null when it was not taken apart. */
+  feedback: FeedbackRecord | null;
+  /** How the person read the material of similar pieces, offered to the writer. */
+  seeds: Seed[];
   round: number;
   warnings: string[];
   hints: string[];
+}
+
+/**
+ * Readings of the material of other stories, offered to this one. The rule
+ * is one a person can check: the other story is written in the same genre,
+ * its topic shares at least one term with this one, and a person confirmed
+ * the reading at a terminal. A story that has a reading of its own gets none.
+ */
+function findSeeds(
+  project: Project,
+  story: Story,
+  genre: string | null,
+  topic: string | null,
+  feedback: FeedbackRecord | null,
+): Seed[] {
+  if (genre === null || topic === null) return [];
+  if (materialReadings(story).length > 0) return [];
+  if (feedback?.entries.some((e) => e.field === "material_reading")) return [];
+  const seeds: Seed[] = [];
+  for (const id of listStoryIds(project)) {
+    if (id === story.id) continue;
+    try {
+      const other = loadStory(project, id);
+      const entries = materialReadings(other);
+      if (entries.length === 0) continue;
+      const layers = loadLayers(project, other);
+      const otherTopic = storyBrief(layers).topic ?? other.topic ?? null;
+      const because = seedReason(
+        { genre, topic },
+        { genre: resolveGenre(layers)?.id ?? null, topic: otherTopic },
+      );
+      if (because && otherTopic !== null)
+        seeds.push({ story: id, topic: otherTopic, because, entries });
+    } catch (error) {
+      // A story that does not load is not a source of seeds; it is not this story's problem.
+      if (!(error instanceof BungoError)) throw error;
+    }
+  }
+  return seeds;
 }
 
 /** The goal a round is written for: this piece's own when it has one, else the project's default. */
@@ -4517,6 +4664,12 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
       'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
     );
   const loop = draftState(story, capInfo.max_rounds);
+  const feedback = loop.reaction ? feedbackOf(story, loop.reaction.id) : null;
+  if (loop.reaction && !feedback && composeFeel(layers, locked).route)
+    hints.push(
+      `What you said about round ${loop.reaction.round} was not taken apart into entries, so this round is written from the words alone. To go through them first: bungo feel --story ${storyId}`,
+    );
+  const seeds = findSeeds(project, story, genre?.id ?? null, topic, feedback);
   return {
     project,
     story,
@@ -4535,10 +4688,28 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
     lock,
     sources,
     loop,
+    feedback,
+    seeds,
     round: loop.rounds.length + 1,
     warnings,
     hints,
   };
+}
+
+/** How many entries a feedback record holds, by field, in a few words. */
+function entryCounts(entries: readonly { field: FeedbackField }[]): string {
+  return FEEDBACK_FIELDS.map((field) => ({
+    field,
+    count: entries.filter((e) => e.field === field).length,
+  }))
+    .filter((f) => f.count > 0)
+    .map((f) => `${f.count} ${f.field}`)
+    .join(" · ");
+}
+
+/** How a replay is named wherever its words or entries are shown. */
+function replayMark(source: ReplaySource): string {
+  return `REPLAYED from "${source.said_at}", not confirmed at a terminal`;
 }
 
 function routeText(route: RouteSpec): string {
@@ -4590,10 +4761,31 @@ function assemblyLines(deps: Deps, asm: Assembly): string[] {
   if (asm.loop.reaction) {
     const reaction = asm.loop.reaction;
     lines.push(
-      `  you said:    "${brief(reaction.words, 160)}"`,
+      `  you said:    "${brief(reaction.words, 160)}"${reaction.source.kind === "replay" ? `  (${replayMark(reaction.source)})` : ""}`,
       `  direction:   ${reaction.direction.from === "none" ? "none chosen; your words are the direction" : directionLabel(reaction.direction)}`,
     );
+    const feedback = asm.feedback;
+    if (feedback)
+      lines.push(
+        `  feedback:    ${
+          feedback.entries.length > 0
+            ? `${feedback.entries.length} entr${feedback.entries.length === 1 ? "y" : "ies"} (${entryCounts(feedback.entries)})`
+            : "no entry"
+        }, ${feedback.status === "confirmed" ? "confirmed at a terminal" : "taken from the replay by an agent, UNCONFIRMED"}; the writer answers each, the reviewer checks each`,
+      );
+    const anchored = feedback ? anchoredEntries(feedback.entries) : [];
+    if (anchored.length > 0)
+      lines.push(
+        "  rhetoric:    every rhetorical line needs a real quote in the material; lines without one are rejected",
+      );
   }
+  for (const seed of asm.seeds)
+    lines.push(
+      `  seed:        how you read the material of story ${seed.story} is offered to the writer (same genre ${seed.because.genre}; both topics mention ${seed.because.terms
+        .slice(0, 4)
+        .map((t) => `"${t}"`)
+        .join(", ")})`,
+    );
   return lines;
 }
 
@@ -4618,6 +4810,7 @@ function stripRun<T extends { run_id: string }>(target: T): Omit<T, "run_id"> {
 
 /** The contract of one draft step, for the host's check of its candidate dir. */
 function draftCollectSpec(
+  project: Project,
   run: DraftRunFile,
 ): Pick<CollectSpec<DraftRunFile>, "required" | "optional" | "contract" | "environment"> {
   const def = draftStep(run.step);
@@ -4636,12 +4829,30 @@ function draftCollectSpec(
           return validateVariants(doc, run.goal_id);
         case "fact-check":
           return validateFactCheck(doc, { targets, variantIds: run.variant_ids });
-        case "review":
+        case "review": {
+          // What a review says about single lines is checked against the
+          // variants as the host holds them, never against the agent's copy.
+          const writer = run.review_targets[0];
+          const entries = run.feedback_entries ?? [];
           return validateDraftReview(doc, {
             targets,
             variantIds: run.variant_ids,
             barIds: run.bar_ids,
+            ...(entries.length > 0 && writer
+              ? {
+                  feedback: {
+                    entries,
+                    variants: variantsOf(
+                      readCandidateJson(
+                        frozenDir(project, writer.run_id),
+                        draftStep("write").required[0] ?? "",
+                      ),
+                    ),
+                  },
+                }
+              : {}),
           });
+        }
       }
     },
     environment: () => [],
@@ -4656,6 +4867,8 @@ interface StepPlan {
   variantIds: string[];
   material: PacketDraft["material"];
   reaction?: PacketDraft["reaction"];
+  feedback?: PacketFeedback;
+  seeds?: PacketDraft["seeds"];
   sha256: string;
 }
 
@@ -4713,6 +4926,37 @@ function planStep(
       words: said.words,
       direction: said.direction.from === "none" ? null : directionLabel(said.direction),
       previous: "previous",
+      ...(said.source.kind === "replay" ? { replayed_from: said.source.said_at } : {}),
+    };
+  }
+  // What the reaction comes down to, entry by entry: the writer answers each,
+  // and the reviewer says for each whether the drafts did.
+  let feedback: PacketFeedback | undefined;
+  const record = asm.feedback;
+  if (
+    record &&
+    record.entries.length > 0 &&
+    (step.def.id === "write" || step.def.id === "review")
+  ) {
+    const given = feedbackBrief(record);
+    addText("feedback", "packet/inputs/feedback.json", given);
+    feedback = {
+      input: "feedback",
+      status: given.status,
+      ...(given.replayed_from !== undefined ? { replayed_from: given.replayed_from } : {}),
+      entries: given.entries,
+    };
+  }
+  let seeds: PacketDraft["seeds"];
+  if (asm.seeds.length > 0 && step.def.id === "write") {
+    addText("seeds", "packet/inputs/seeds.json", {
+      schema: "bungo-seeds/v1",
+      note: "How the person read the material of other pieces, as they confirmed it at a terminal. Each is about its own piece, not this one.",
+      seeds: asm.seeds,
+    });
+    seeds = {
+      input: "seeds",
+      from: asm.seeds.map((seed) => ({ story: seed.story, because: seed.because })),
     };
   }
   const written = held.get("write");
@@ -4750,6 +4994,8 @@ function planStep(
     variantIds,
     material,
     ...(reaction ? { reaction } : {}),
+    ...(feedback ? { feedback } : {}),
+    ...(seeds ? { seeds } : {}),
     sha256: digest,
   };
 }
@@ -4787,6 +5033,8 @@ function buildStep(
     modules: asm.modules.switches,
     material: plan.material,
     ...(plan.reaction ? { reaction: plan.reaction } : {}),
+    ...(plan.feedback ? { feedback: plan.feedback } : {}),
+    ...(plan.seeds ? { seeds: plan.seeds } : {}),
   };
   const { packet, package_sha256 } = buildDraftPacket({
     runId,
@@ -4810,7 +5058,10 @@ function buildStep(
       ? { standard: { view, sha256: standardDigest(asm.standard), input: "standard" } }
       : {}),
   });
-  const shape = step.def.id === "review" && view ? DRAFT_REVIEW_SHAPE_WITH_BARS : step.def.shape;
+  const shape =
+    step.def.id === "review"
+      ? draftReviewShape({ bars: view !== null, feedback: plan.feedback?.entries ?? [] })
+      : step.def.shape;
   const prompt = renderPrompt(packet, package_sha256, shape);
   const argv = adapterFor(step.route.kind).buildArgv({
     model: step.route.model,
@@ -4827,6 +5078,203 @@ function stepFailed(code: string, lines: string[], details?: unknown): BungoErro
   return checkFailed(code, lines.join("\n"), details);
 }
 
+/** How a run is talked about while the host starts it and waits for it. */
+interface RunTalk {
+  /** Short tag in front of a progress line: "write", "review", "extract". */
+  tag: string;
+  /** What the work is called in a sentence: "write step", "reading of your words". */
+  what: string;
+  /** The command that picks the work up again. */
+  again: string;
+  /** What a person can count on when they run it again. */
+  kept: string;
+  /** The error code when what was handed in is rejected. */
+  rejected: string;
+}
+
+/**
+ * A run that is still in flight, made sure of. When its start was never
+ * confirmed, its terminal is looked for by label before anything is decided:
+ * found, the run goes on; not found, it never started.
+ */
+async function reconcileInFlight<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  hc: HcClient,
+  found: T | null,
+): Promise<T | null> {
+  if (!found || found.terminal.address !== undefined) return found;
+  const terminal = (await hc.list({ bungo_attempt: attemptId(found) }))[0];
+  if (terminal) {
+    return saveRun(
+      project,
+      { ...found, terminal: { ...found.terminal, address: terminal.address } },
+      "dispatched",
+      `reconciled: found terminal ${terminal.address} by label`,
+      deps.now().toISOString(),
+    );
+  }
+  saveRun(
+    project,
+    found,
+    "failed",
+    "reconciled: hc has no terminal for this attempt; it never started",
+    deps.now().toISOString(),
+  );
+  return null;
+}
+
+/** A run whose inputs changed since it was started: its result would be about something else, so it is ended. */
+async function endStaleRun(
+  deps: Deps,
+  project: Project,
+  hc: HcClient,
+  run: AnyRun,
+  talk: RunTalk,
+): Promise<void> {
+  if (run.terminal.address !== undefined)
+    await hc.kill(run.terminal.address).catch(() => undefined);
+  saveRun(
+    project,
+    run,
+    "failed",
+    "what the step is given changed since this run was started; its terminal was ended",
+    deps.now().toISOString(),
+  );
+  say(deps, `${talk.tag}: run ${run.run_id} was started from other inputs; ended it`);
+}
+
+/** Start a prepared run and make sure the agent is at work, or fail with what is on its screen. */
+async function launchChecked<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  hc: HcClient,
+  prepared: T,
+  talk: RunTalk,
+): Promise<T> {
+  say(deps, `${talk.tag}: starting ${routeText(prepared.route)}, attempt ${prepared.attempt}`);
+  const run = await launchRun(deps, project, hc, prepared);
+  if (run.state === "delivery_uncertain") {
+    throw notReady(
+      "delivery_uncertain",
+      `The connection to hc dropped while the ${talk.what} was starting. It may or may not be running. Run \`${talk.again}\` again: it looks for the terminal before it starts anything.`,
+      { run_id: run.run_id },
+    );
+  }
+  if (run.state !== "dispatched") {
+    throw stepFailed(
+      "agent_not_started",
+      [
+        `The ${talk.what} did not start, so bungo is not waiting for it.`,
+        ...notStartedLines(run),
+        `Fix the cause and run \`${talk.again}\` again; ${talk.kept}.`,
+      ],
+      { run_id: run.run_id, screen: run.start_screen ?? [] },
+    );
+  }
+  say(
+    deps,
+    `${talk.tag}: at work in terminal ${run.terminal.address}${run.terminal.trust_confirmed === true ? " (confirmed its folder-trust dialog for this run dir)" : ""}`,
+  );
+  return run;
+}
+
+/**
+ * Wait for a run that is at work, then check what it left exactly as
+ * `collect` does and freeze it. Returns the held run, or fails with what a
+ * person needs to know; the run can always be picked up again.
+ */
+async function awaitHeld<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  hc: HcClient,
+  started: T,
+  talk: RunTalk,
+  spec: Pick<CollectSpec<T>, "required" | "optional" | "contract" | "environment">,
+): Promise<{ run: T; frozen: string }> {
+  let run = started;
+  const watch = watchOptions(project);
+  const address = run.terminal.address as string;
+  const waited = await waitForResult(
+    hc,
+    {
+      address,
+      runId: run.run_id,
+      candidateDir: path.join(run.run_dir, ...run.candidate_dir.split("/")),
+    },
+    deps,
+    {
+      timeoutMs: watch.waitTimeoutMs,
+      pollMs: watch.pollMs,
+      onWaiting: (ms) => say(deps, `${talk.tag}: still at work (${Math.round(ms / 60000)} min)`),
+    },
+  );
+  if (waited.outcome === "timeout") {
+    throw notReady(
+      "still_working",
+      `The ${talk.what} is still working after ${Math.round(watch.waitTimeoutMs / 60000)} minutes (run ${run.run_id}, terminal ${address}). It was left running. Run \`${talk.again}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run the same command again: a new attempt is started.`,
+      { run_id: run.run_id },
+    );
+  }
+  if (waited.outcome === "stopped_without_result") {
+    // The agent says it is no longer working and left no result: it will not
+    // write one on its own. End it, so the next run can start a new attempt.
+    const screen = screenTail(
+      await hc.read(address, 0).then(
+        (r) => r.text,
+        () => "",
+      ),
+    );
+    await hc.kill(address).catch(() => undefined);
+    run = saveRun(
+      project,
+      { ...run, start_screen: screen },
+      "failed",
+      `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; its terminal ${address} was ended`,
+      deps.now().toISOString(),
+    );
+    throw stepFailed(
+      "no_result",
+      [
+        `The ${talk.what} stopped without a result (run ${run.run_id}); its terminal was ended.`,
+        ...(screen.length > 0
+          ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
+          : []),
+        `Run \`${talk.again}\` again for another attempt; ${talk.kept}.`,
+      ],
+      { run_id: run.run_id, screen },
+    );
+  }
+  if (waited.outcome === "ended_without_result") {
+    run = saveRun(
+      project,
+      run,
+      "failed",
+      `terminal ended (${waited.terminal?.state ?? "gone"}) without a result file for this attempt`,
+      deps.now().toISOString(),
+    );
+    throw stepFailed("no_result", [
+      `The ${talk.what} ended without a result (run ${run.run_id}).`,
+      `Run \`${talk.again}\` again for another attempt; ${talk.kept}.`,
+    ]);
+  }
+  const checked = verifyAndFreeze(deps, project, run, spec);
+  if (hcConfig(project).keep_terminals !== true) await hc.kill(address).catch(() => undefined);
+  if (checked.problems.length > 0) {
+    throw stepFailed(
+      talk.rejected,
+      [
+        `What the ${talk.what} handed in was rejected (run ${run.run_id}):`,
+        ...checked.problems.map((p) => `  - ${p}`),
+        `Run \`${talk.again}\` again for another attempt; ${talk.kept}.`,
+      ],
+      checked.problems,
+    );
+  }
+  say(deps, `${talk.tag}: done, verified and held (tree ${(checked.tree as string).slice(0, 12)})`);
+  return { run: checked.run, frozen: checked.frozen as string };
+}
+
 /**
  * Run one step of a round to a held, verified candidate: reuse a result that
  * was already collected for the same inputs, pick up a run that is still in
@@ -4841,6 +5289,13 @@ async function runStep(
 ): Promise<HeldStep> {
   const project = asm.project;
   const name = step.def.id;
+  const talk: RunTalk = {
+    tag: name,
+    what: `${name} step`,
+    again: `bungo draft --story ${asm.story.id}`,
+    kept: "steps that are already done are kept",
+    rejected: "draft_step_rejected",
+  };
   const plan = planStep(asm, step, held);
   const earlier = listDraftRuns(project, asm.story.id).filter(
     (r) => r.round === asm.round && r.step === name,
@@ -4855,44 +5310,17 @@ async function runStep(
       return { run: reusable, frozen };
     }
   }
-  const watch = watchOptions(project);
-  let run = earlier.findLast((r) => IN_FLIGHT.includes(r.state)) ?? null;
-  if (run && run.terminal.address === undefined) {
-    // The start was never confirmed. Look for it by label before deciding anything.
-    const found = (await hc.list({ bungo_attempt: attemptId(run) }))[0];
-    if (found) {
-      run = saveRun(
-        project,
-        { ...run, terminal: { ...run.terminal, address: found.address } },
-        "dispatched",
-        `reconciled: found terminal ${found.address} by label`,
-        deps.now().toISOString(),
-      );
-    } else {
-      saveRun(
-        project,
-        run,
-        "failed",
-        "reconciled: hc has no terminal for this attempt; it never started",
-        deps.now().toISOString(),
-      );
-      run = null;
-    }
-  }
+  let run = await reconcileInFlight(
+    deps,
+    project,
+    hc,
+    earlier.findLast((r) => IN_FLIGHT.includes(r.state)) ?? null,
+  );
   if (run && run.inputs_sha256 !== plan.sha256) {
     // What this step is given changed since that run was started (a new
     // reaction, another topic, a rewritten draft). Its result would be about
     // something else, so it is ended and the step starts again.
-    if (run.terminal.address !== undefined)
-      await hc.kill(run.terminal.address).catch(() => undefined);
-    saveRun(
-      project,
-      run,
-      "failed",
-      "what the step is given changed since this run was started; its terminal was ended",
-      deps.now().toISOString(),
-    );
-    say(deps, `${name}: run ${run.run_id} was started from other inputs; ended it`);
+    await endStaleRun(deps, project, hc, run, talk);
     run = null;
   }
   if (run) {
@@ -4957,125 +5385,29 @@ async function runStep(
       goal_id: asm.goal.id,
       bar_ids: asm.standard && name === "review" ? asm.standard.bars.map((b) => b.id) : [],
       variant_ids: plan.variantIds,
+      ...(name === "review" && plan.feedback ? { feedback_entries: plan.feedback.entries } : {}),
       discoverable,
       warnings,
       history: [{ at, state: "prepared", note: "intent saved before contacting hc" }],
     };
     writeJson(stateFile(project, built.runId), prepared);
-    say(deps, `${name}: starting ${routeText(step.route)}, attempt ${attempt}`);
-    run = await launchRun(deps, project, hc, prepared);
-    if (run.state === "delivery_uncertain") {
-      throw notReady(
-        "delivery_uncertain",
-        `The connection to hc dropped while the ${name} step was starting. It may or may not be running. Run \`bungo draft --story ${asm.story.id}\` again: it looks for the terminal before it starts anything.`,
-        { run_id: run.run_id },
-      );
-    }
-    if (run.state !== "dispatched") {
-      throw stepFailed(
-        "agent_not_started",
-        [
-          `The ${name} step did not start, so bungo is not waiting for it.`,
-          ...notStartedLines(run),
-          `Fix the cause and run \`bungo draft --story ${asm.story.id}\` again; steps that are already done are kept.`,
-        ],
-        { run_id: run.run_id, screen: run.start_screen ?? [] },
-      );
-    }
-    say(
-      deps,
-      `${name}: at work in terminal ${run.terminal.address}${run.terminal.trust_confirmed === true ? " (confirmed its folder-trust dialog for this run dir)" : ""}`,
-    );
+    run = await launchChecked(deps, project, hc, prepared, talk);
   }
-  const address = run.terminal.address as string;
-  const waited = await waitForResult(
-    hc,
-    {
-      address,
-      runId: run.run_id,
-      candidateDir: path.join(run.run_dir, ...run.candidate_dir.split("/")),
-    },
-    deps,
-    {
-      timeoutMs: watch.waitTimeoutMs,
-      pollMs: watch.pollMs,
-      onWaiting: (ms) => say(deps, `${name}: still at work (${Math.round(ms / 60000)} min)`),
-    },
-  );
-  if (waited.outcome === "timeout") {
-    throw notReady(
-      "still_working",
-      `The ${name} step is still working after ${Math.round(watch.waitTimeoutMs / 60000)} minutes (run ${run.run_id}, terminal ${address}). It was left running. Run \`bungo draft --story ${asm.story.id}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run draft again: a new attempt is started.`,
-      { run_id: run.run_id },
-    );
-  }
-  if (waited.outcome === "stopped_without_result") {
-    // The agent says it is no longer working and left no result: it will not
-    // write one on its own. End it, so the next run can start a new attempt.
-    const screen = screenTail(
-      await hc.read(address, 0).then(
-        (r) => r.text,
-        () => "",
-      ),
-    );
-    await hc.kill(address).catch(() => undefined);
-    run = saveRun(
-      project,
-      { ...run, start_screen: screen },
-      "failed",
-      `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; its terminal ${address} was ended`,
-      deps.now().toISOString(),
-    );
-    throw stepFailed(
-      "no_result",
-      [
-        `The ${name} step stopped without a result (run ${run.run_id}); its terminal was ended.`,
-        ...(screen.length > 0
-          ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
-          : []),
-        `Run \`bungo draft --story ${asm.story.id}\` again for another attempt; steps that are already done are kept.`,
-      ],
-      { run_id: run.run_id, screen },
-    );
-  }
-  if (waited.outcome === "ended_without_result") {
-    run = saveRun(
-      project,
-      run,
-      "failed",
-      `terminal ended (${waited.terminal?.state ?? "gone"}) without a result file for this attempt`,
-      deps.now().toISOString(),
-    );
-    throw stepFailed("no_result", [
-      `The ${name} step ended without a result (run ${run.run_id}).`,
-      `Run \`bungo draft --story ${asm.story.id}\` again for another attempt; steps that are already done are kept.`,
-    ]);
-  }
-  const checked = verifyAndFreeze(deps, project, run, draftCollectSpec(run));
-  if (hcConfig(project).keep_terminals !== true) await hc.kill(address).catch(() => undefined);
-  if (checked.problems.length > 0) {
-    throw stepFailed(
-      "draft_step_rejected",
-      [
-        `What the ${name} step handed in was rejected (run ${run.run_id}):`,
-        ...checked.problems.map((p) => `  - ${p}`),
-        `Run \`bungo draft --story ${asm.story.id}\` again for another attempt; steps that are already done are kept.`,
-      ],
-      checked.problems,
-    );
-  }
-  say(deps, `${name}: done, verified and held (tree ${(checked.tree as string).slice(0, 12)})`);
-  return { run: checked.run, frozen: checked.frozen as string };
+  return awaitHeld(deps, project, hc, run, talk, draftCollectSpec(project, run));
 }
 
 interface RoundContent {
   variants: Variant[];
   review: DraftReviewDoc;
   factCheck: FactCheckDoc | null;
+  /** The feedback the round was written to answer; null for a round that had none. */
+  feedback: FeedbackRecord | null;
+  /** The host's own check of the source quotes behind the rhetorical lines. */
+  rhetoric: AnchorLine[];
 }
 
 /** Read a recorded round from the evidence the host filed, refusing bytes that changed since. */
-function readRound(project: Project, record: DraftRecord): RoundContent {
+function readRound(project: Project, record: DraftRecord, story: Story): RoundContent {
   const read = (step: DraftStepId): unknown => {
     const ref = record.runs.find((r) => r.step === step);
     if (!ref) return null;
@@ -5097,7 +5429,57 @@ function readRound(project: Project, record: DraftRecord): RoundContent {
     variants: variantsOf(read("write")),
     review: read("review") as DraftReviewDoc,
     factCheck: read("fact-check") as FactCheckDoc | null,
+    feedback:
+      story.records.find(
+        (r): r is FeedbackRecord => r.type === "feedback" && r.id === record.feedback,
+      ) ?? null,
+    rhetoric: record.rhetoric_check ?? [],
   };
+}
+
+/** What the reviewer says about each entry of the person's feedback, variant by variant. */
+function feedbackAnswerLines(content: RoundContent): string[] {
+  const feedback = content.feedback;
+  const said = reviewFeedbackOf(content.review);
+  if (!feedback || feedback.entries.length === 0 || said.length === 0) return [];
+  const lines = [
+    feedback.status === "confirmed"
+      ? "── Your feedback, entry by entry: did each variant answer it? ──"
+      : `── The replayed feedback, entry by entry (${feedback.source.kind === "replay" ? replayMark(feedback.source) : "not confirmed"}) ──`,
+  ];
+  for (const entry of feedback.entries) {
+    lines.push(`${FIELD_TEXT[entry.field].label}: ${brief(entry.text, 160)}`);
+    for (const variant of said.find((item) => item.entry === entry.id)?.variants ?? [])
+      lines.push(`  ${variant.id} ${variant.answered}: ${variant.note}`);
+  }
+  return lines;
+}
+
+/** The rhetorical lines of a round, with the rejected ones first and plain to see. */
+function rhetoricLines(content: RoundContent): string[] {
+  const needed = content.feedback
+    ? anchoredEntries(feedbackBrief(content.feedback).entries).length > 0
+    : false;
+  if (!needed) return [];
+  const rejected = content.rhetoric.filter((line) => line.status === "rejected");
+  const traced = content.rhetoric.filter((line) => line.status === "traced");
+  const lines = ["── Rhetoric check: every rhetorical line needs a real quote in the material ──"];
+  if (content.rhetoric.length === 0)
+    lines.push("The reviewer reported no rhetorical line in any variant.");
+  if (rejected.length > 0) {
+    lines.push(`REJECTED, no source quote: ${rejected.length} line(s)`);
+    for (const line of rejected)
+      lines.push(`  ✗ ${line.variant}: "${line.line}"`, `      ${anchorReason(line)}`);
+  }
+  if (traced.length > 0) {
+    lines.push(`Traced to the material: ${traced.length} line(s)`);
+    for (const line of traced)
+      lines.push(
+        `  ✓ ${line.variant}: "${line.line}"`,
+        `      ${line.material ?? ""}: "${line.quote ?? ""}"`,
+      );
+  }
+  return lines;
 }
 
 function directionLines(directions: readonly Direction[]): string[] {
@@ -5130,6 +5512,7 @@ function roundLines(content: RoundContent, standardTitle: string | null): string
         `  ${claim.variant} (${claim.status}): ${claim.sentence}${claim.note !== undefined && claim.note !== "" ? ` — ${claim.note}` : ""}`,
       );
   }
+  lines.push(...feedbackAnswerLines(content), ...rhetoricLines(content));
   lines.push("Directions the next round could take:", ...directionLines(review.directions));
   return lines;
 }
@@ -5330,6 +5713,25 @@ export async function cmdDraft(
   const variants = variantsOf(
     readCandidateJson(written.frozen, draftStep("write").required[0] ?? ""),
   );
+  // A reviewer's word that a quote is in the material is not enough. Every
+  // quote it cited is looked up here, in the copies this round was written from.
+  const needsQuotes = asm.feedback
+    ? anchoredEntries(feedbackBrief(asm.feedback).entries).length > 0
+    : false;
+  const rhetoric = needsQuotes
+    ? checkAnchors(
+        reviewRhetoricOf(
+          readCandidateJson(
+            (held.get("review") as HeldStep).frozen,
+            draftStep("review").required[0] ?? "",
+          ),
+        ),
+        asm.material.map((item) => ({
+          name: item.name,
+          text: fs.readFileSync(item.file, "utf8"),
+        })),
+      )
+    : null;
   const record: DraftRecord = {
     type: "draft",
     id: `draft-r${asm.round}-${deps.randomHex(8)}`,
@@ -5345,6 +5747,8 @@ export async function cmdDraft(
     modules: asm.modules.switches,
     variants: variants.map((v) => v.id),
     ...(loop.reaction ? { answers: loop.reaction.id } : {}),
+    ...(asm.feedback ? { feedback: asm.feedback.id } : {}),
+    ...(rhetoric !== null ? { rhetoric_check: rhetoric } : {}),
     recorded_at: at,
   };
   const story = appendRecords(project, storyId, current.revision, [record]);
@@ -5357,8 +5761,9 @@ export async function cmdDraft(
       at,
     );
   }
-  const content = readRound(project, record);
+  const content = readRound(project, record, story);
   const atCap = asm.round >= asm.cap.max_rounds;
+  const rejected = content.rhetoric.filter((line) => line.status === "rejected");
   return {
     exit: 0,
     data: {
@@ -5370,6 +5775,11 @@ export async function cmdDraft(
       variants: content.variants,
       review: content.review,
       fact_check: content.factCheck,
+      feedback: content.feedback
+        ? { id: content.feedback.id, status: content.feedback.status }
+        : null,
+      rhetoric_check: content.rhetoric,
+      rejected_lines: rejected,
       assembly,
       next: {
         feel: `bungo feel --story ${storyId}`,
@@ -5382,6 +5792,11 @@ export async function cmdDraft(
       ...roundLines(content, asm.standard?.title ?? null),
       "",
       ...asm.hints.map((h) => `Hint: ${h}`),
+      ...(rejected.length > 0
+        ? [
+            `${rejected.length} rhetorical line(s) rest on no real quote in the material and are rejected; they are listed above under "Rhetoric check".`,
+          ]
+        : []),
       compoundingLine(project, asm.layers),
       ...(atCap
         ? [
@@ -5394,31 +5809,812 @@ export async function cmdDraft(
   };
 }
 
+// ---------------------------------------------------------------------------
+// feel: the person's words, and what they come down to
+// ---------------------------------------------------------------------------
+
+const MAX_REPLAY_BYTES = 256 * 1024;
+
+const SOURCE_QUOTE_QUESTION =
+  "Must every rhetorical line rest on a real quote in the material? [y] yes  ·  [n] no";
+
+const ADD_QUESTION =
+  "Anything to add? Type a field number and your words (1 material · 2 why · 3 rhetoric · 4 your version · 5 not seen), like `2 because ...`. Press Enter to finish.";
+
+/** The extractor of `bungo feel`, as the project's layers route and compose it. */
+interface FeelExtractor {
+  route: RouteSpec;
+  skills: PacketSkill[];
+  composition: string;
+  lock: SkillsLock | null;
+  sources: SkillSources | null;
+}
+
+/**
+ * The extractor the project set up, or why there is none. Like every role it
+ * runs only on a route a rules layer names: without one the person's words
+ * are recorded and nothing is taken from them.
+ */
+function feelExtractor(
+  project: Project,
+  layers: readonly LayerRules[],
+): FeelExtractor | { missing: string } {
+  const lock = loadLock(project);
+  const composition = composeFeel(layers, lockedInfo(lock));
+  if (!composition.route) {
+    return {
+      missing:
+        composition.route_placeholder !== undefined
+          ? `The extractor's route is still a placeholder (${composition.route_placeholder} in ${RULES_DIR}/layers/), so the words were not taken apart into entries. Fill in kind, model and effort; bungo does not pick a model.`
+          : `No route is configured for the extractor, so the words were not taken apart into entries. To have that done, add "${FEEL_SCOPE}.${FEEL_ROLE}" to "routing" in a rules layer; bungo does not pick a model.`,
+    };
+  }
+  adapterFor(composition.route.kind);
+  const ids = composition.skills.map((skill) => skill.id);
+  let sources: SkillSources | null = null;
+  let skills: PacketSkill[] = [];
+  if (ids.length > 0) {
+    if (!lock)
+      throw conflict(
+        "no_lock",
+        `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`,
+      );
+    sources = loadSources(project);
+    const closure = skillClosure(lock, ids);
+    const needed = [...closure.selected, ...closure.referenced];
+    const drift = verifyLock(lock, observeSkills(project, sources, needed), needed);
+    if (drift.length > 0) {
+      throw conflict(
+        "lock_drift",
+        `Skills differ from the lock. Review and run \`bungo lock\` first.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
+        drift,
+      );
+    }
+    skills = needed.map((id) => ({
+      ...lockedSkill(lock, id),
+      why: closure.selected.includes(id) ? ("selected" as const) : ("referenced" as const),
+    }));
+  }
+  return {
+    route: {
+      kind: composition.route.kind,
+      model: composition.route.model,
+      effort: composition.route.effort,
+    },
+    skills,
+    composition: composition.sha256,
+    lock,
+    sources,
+  };
+}
+
+/** The contract of an extractor run: it may quote only the words the ledger holds for its reaction. */
+function feelCollectSpec(
+  project: Project,
+  run: FeelRunFile,
+): Pick<CollectSpec<FeelRunFile>, "required" | "optional" | "contract" | "environment"> {
+  return {
+    required: ["feedback.json"],
+    optional: ["notes.md"],
+    contract: (candidateDir) => {
+      const reaction = loadStory(project, run.story).records.find(
+        (r): r is ReactionRecord => r.type === "reaction" && r.id === run.reaction,
+      );
+      return reaction
+        ? validateExtraction(readCandidateJson(candidateDir, "feedback.json"), {
+            reactionId: reaction.id,
+            words: reaction.words,
+          })
+        : ["the reaction this run read is no longer on the ledger"];
+    },
+    environment: () => [],
+  };
+}
+
+interface Proposal {
+  entries: FeedbackEntry[];
+  questions: { field: FeedbackField; question: string }[];
+  /** The extractor run behind the entries, held and not yet filed; null when there is none to file. */
+  run: { run: FeelRunFile; frozen: string } | null;
+  /** The extraction a record on the ledger already names. */
+  filed: ExtractionRef | null;
+}
+
+/**
+ * Have the extractor read one reaction, in the foreground, with the same
+ * launch, first-output check and wait as a draft step. A result already held
+ * for the same inputs is reused; a run still at work is picked up.
+ */
+async function runExtraction(
+  deps: Deps,
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+  reaction: ReactionRecord,
+  extractor: FeelExtractor,
+): Promise<Proposal> {
+  const talk: RunTalk = {
+    tag: "extract",
+    what: "reading of the words",
+    again: `bungo feel --story ${story.id}`,
+    kept: "the words are on record and are not asked for again",
+    rejected: "extraction_rejected",
+  };
+  const draft = story.records.find(
+    (r): r is DraftRecord => r.type === "draft" && r.id === reaction.draft,
+  );
+  const inputs: PacketInput[] = [];
+  const texts: RunDirPlan["texts"] = [];
+  const copies: RunDirPlan["copies"] = [];
+  const replay = reaction.source.kind === "replay" ? reaction.source : null;
+  const words = `${JSON.stringify(
+    {
+      schema: "bungo-reaction-words/v1",
+      reaction: reaction.id,
+      round: reaction.round,
+      words: reaction.words,
+      ...(replay ? { replayed_from: replay.said_at } : {}),
+    },
+    null,
+    2,
+  )}\n`;
+  texts.push({ to: "packet/inputs/reaction.json", text: words });
+  inputs.push({ name: "reaction", path: "packet/inputs/reaction.json", sha256: sha256(words) });
+  for (const ref of draft?.runs ?? []) {
+    if (ref.step !== "write" && ref.step !== "review") continue;
+    const dir = path.join(project.root, ...ref.evidence.split("/"), "candidate");
+    for (const entry of scanDir(dir)) {
+      if (entry.type !== "file" || entry.path === RESULT_FILE) continue;
+      const to = `packet/inputs/previous/${ref.step}/${entry.path}`;
+      copies.push({ from: path.join(dir, ...entry.path.split("/")), to });
+      inputs.push({
+        name: `previous/${ref.step}/${entry.path}`,
+        path: to,
+        sha256: entry.sha256 as string,
+      });
+    }
+  }
+  const topic = storyBrief(layers).topic ?? story.topic ?? null;
+  const genre = packetGenre(resolveGenre(layers));
+  const digest = digestJson({
+    reaction: reaction.id,
+    inputs: inputs.map((i) => ({ name: i.name, sha256: i.sha256 })),
+    composition: extractor.composition,
+    route: extractor.route,
+    topic,
+    genre,
+  });
+  const read = (held: { run: FeelRunFile; frozen: string }): Proposal => ({
+    ...extractionOf(readCandidateJson(held.frozen, "feedback.json"), reaction.words),
+    run: held,
+    filed: null,
+  });
+  const earlier = listFeelRuns(project, story.id).filter((r) => r.reaction === reaction.id);
+  const reusable = earlier.findLast(
+    (r) => r.state === "held" && r.tree_sha256 !== undefined && r.inputs_sha256 === digest,
+  );
+  if (reusable) {
+    const frozen = frozenDir(project, reusable.run_id);
+    if (candidateDigest(scanDir(frozen)) === reusable.tree_sha256) {
+      say(deps, `extract: using the result already collected (run ${reusable.run_id})`);
+      return read({ run: reusable, frozen });
+    }
+  }
+  let hc: HcClient;
+  try {
+    hc = await deps.connectHc(hcConfig(project));
+  } catch (error) {
+    throw notReady(
+      "hc_unreachable",
+      `Could not reach hc (${error instanceof Error ? error.message : String(error)}), so the words were not read for entries. Nothing was started.`,
+    );
+  }
+  try {
+    let run = await reconcileInFlight(
+      deps,
+      project,
+      hc,
+      earlier.findLast((r) => IN_FLIGHT.includes(r.state)) ?? null,
+    );
+    if (run && run.inputs_sha256 !== digest) {
+      await endStaleRun(deps, project, hc, run, talk);
+      run = null;
+    }
+    if (run) {
+      say(deps, `extract: picking up run ${run.run_id} (terminal ${run.terminal.address})`);
+    } else {
+      const now = deps.now().toISOString();
+      const attempt = earlier.length + 1;
+      const runId = `${now.slice(0, 10).replaceAll("-", "")}-${FEEL_SCOPE}-extract-${deps.randomHex(8)}`;
+      const nonce = deps.randomHex(32);
+      const candidateDir = candidateRel(reaction.round, attempt);
+      const { packet, package_sha256 } = buildFeelPacket({
+        runId,
+        round: reaction.round,
+        attempt,
+        nonce,
+        story: story.id,
+        expectedRevision: story.revision,
+        route: extractor.route,
+        skills: extractor.skills,
+        topic,
+        genre,
+        feel: {
+          reaction: reaction.id,
+          round: reaction.round,
+          input: "reaction",
+          words: reaction.words,
+          previous: "previous",
+          ...(replay ? { replayed_from: replay.said_at } : {}),
+        },
+        inputs,
+        candidateDir,
+      });
+      const identity = { run_id: runId, round: reaction.round, attempt };
+      const adapter = adapterFor(extractor.route.kind);
+      const warnings: string[] = [];
+      const { runDir, discoverable } = prepareRunDir(
+        deps,
+        project,
+        adapter,
+        {
+          runId,
+          candidateDir,
+          packet,
+          prompt: renderPrompt(packet, package_sha256, EXTRACTION_SHAPE),
+          texts,
+          copies,
+          skills: extractor.skills,
+          lock: extractor.lock,
+          sources: extractor.sources,
+        },
+        warnings,
+      );
+      const prepared: FeelRunFile = {
+        schema: "bungo-feel-run/v1",
+        run_id: runId,
+        story: story.id,
+        stage: FEEL_SCOPE,
+        role: FEEL_ROLE,
+        reaction: reaction.id,
+        round: reaction.round,
+        attempt,
+        nonce,
+        package_sha256,
+        inputs_sha256: digest,
+        state: "prepared",
+        created_at: now,
+        updated_at: now,
+        run_dir: runDir,
+        candidate_dir: candidateDir,
+        route: packet.route,
+        argv: adapter.buildArgv({
+          model: extractor.route.model,
+          effort: extractor.route.effort,
+          // The extractor works from the words in its packet and looks nothing up.
+          permissions: { sandbox: "agent-default", network: false },
+          firstMessage: firstMessageFor(identity),
+          cwd: runDirOf(project, runId),
+        }),
+        terminal: {
+          name: terminalName(`${FEEL_SCOPE}-extract`, runId, reaction.round, attempt),
+          labels: {
+            ...hcConfig(project).labels,
+            bungo_run: runId,
+            bungo_attempt: attemptId(identity),
+            bungo_story: story.id,
+            bungo_stage: FEEL_SCOPE,
+            bungo_role: FEEL_ROLE,
+          },
+        },
+        skills: extractor.skills,
+        inputs: packet.inputs,
+        review_targets: [],
+        discoverable,
+        warnings,
+        history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
+      };
+      writeJson(stateFile(project, runId), prepared);
+      run = await launchChecked(deps, project, hc, prepared, talk);
+    }
+    return read(await awaitHeld(deps, project, hc, run, talk, feelCollectSpec(project, run)));
+  } catch (error) {
+    if (error instanceof HcTransportError || error instanceof HcRpcError) {
+      throw notReady(
+        "hc_lost",
+        `The connection to hc was lost while the words were being read (${error.message}). Run \`${talk.again}\` again and it picks up where it stopped; ${talk.kept}.`,
+      );
+    }
+    throw error;
+  } finally {
+    await hc.close().catch(() => undefined);
+  }
+}
+
+/** One proposed entry, as the person is shown it. */
+function entryLines(entry: FeedbackEntry): string[] {
+  const own = entry.field === "own_version";
+  const lines: string[] = [];
+  if (entry.quote !== null && entry.quote !== entry.text)
+    lines.push(`  your words: "${brief(entry.quote, 240)}"`);
+  lines.push(`  ${own ? "your line: " : "reads as:  "} ${entry.text}`);
+  if (entry.anchor) {
+    lines.push(
+      `  tied to:    ${entry.anchor.description !== "" ? entry.anchor.description : "no condition"}`,
+      `  every rhetorical line must rest on a real quote in the material: ${entry.anchor.requires_source_quote ? "yes" : "no"}`,
+    );
+  }
+  return lines;
+}
+
+function entrySummary(entry: FeedbackEntry): string {
+  const anchor = entry.anchor
+    ? ` (tied to: ${entry.anchor.description !== "" ? entry.anchor.description : "no condition"}; needs a source quote: ${entry.anchor.requires_source_quote ? "yes" : "no"})`
+    : "";
+  return `${FIELD_TEXT[entry.field].label}: ${brief(entry.text, 160)}${anchor}`;
+}
+
+/** An entry in the person's own typing: an answer to a question, or one they add. */
+async function typedEntry(
+  human: HumanInput,
+  field: FeedbackField,
+  words: string,
+  origin: "answered" | "added",
+): Promise<FeedbackEntry> {
+  return {
+    id: "",
+    field,
+    text: words,
+    quote: null,
+    origin,
+    ...(field === "rhetoric"
+      ? {
+          anchor: {
+            description: "",
+            requires_source_quote: await yesNo(human, SOURCE_QUOTE_QUESTION),
+          },
+        }
+      : {}),
+  };
+}
+
+async function editEntry(human: HumanInput, entry: FeedbackEntry): Promise<FeedbackEntry> {
+  const words = await human.ask(
+    "Say it the way you mean it. Press Enter to leave the wording as it is.",
+  );
+  const text = words.trim() === "" ? entry.text : words;
+  let anchor = entry.anchor;
+  if (entry.field === "rhetoric") {
+    const was: RhetoricAnchor = entry.anchor ?? { description: "", requires_source_quote: false };
+    const tied = (
+      await human.ask(
+        `What is it tied to? Press Enter to keep "${was.description !== "" ? was.description : "no condition"}"; type none for no condition.`,
+      )
+    ).trim();
+    const need = (
+      await human.ask(
+        `${SOURCE_QUOTE_QUESTION}  ·  Enter keeps ${was.requires_source_quote ? "yes" : "no"}`,
+      )
+    )
+      .trim()
+      .toLowerCase();
+    anchor = {
+      description: tied === "" ? was.description : tied.toLowerCase() === "none" ? "" : tied,
+      requires_source_quote:
+        need === "" ? was.requires_source_quote : need === "y" || need === "yes",
+    };
+  }
+  const changed =
+    text !== entry.text ||
+    anchor?.description !== entry.anchor?.description ||
+    anchor?.requires_source_quote !== entry.anchor?.requires_source_quote;
+  if (!changed) return entry;
+  return {
+    ...entry,
+    text,
+    ...(anchor ? { anchor } : {}),
+    origin: "edited",
+    proposed: entry.proposed ?? {
+      text: entry.text,
+      ...(entry.anchor ? { anchor: entry.anchor } : {}),
+    },
+  };
+}
+
+/**
+ * The person goes through what was proposed: keeps, rewords or deletes each
+ * entry, answers or skips one short question per field that came back empty,
+ * and adds what is missing. Only what comes out of here is theirs.
+ */
+async function goThroughEntries(
+  deps: Deps,
+  proposal: Pick<Proposal, "entries" | "questions">,
+): Promise<{ entries: FeedbackEntry[]; questions: FeedbackRecord["questions"] }> {
+  const human = deps.human;
+  const kept: FeedbackEntry[] = [];
+  for (const [i, entry] of proposal.entries.entries()) {
+    const choice = await keepEditDelete(human, [
+      "",
+      `${i + 1} of ${proposal.entries.length} · ${FIELD_TEXT[entry.field].label}`,
+      ...entryLines(entry),
+    ]);
+    if (choice === "keep") kept.push(entry);
+    else if (choice === "edit") kept.push(await editEntry(human, entry));
+  }
+  const questions: FeedbackRecord["questions"] = [];
+  for (const item of proposal.questions) {
+    human.say("");
+    const answer = await human.ask(
+      `${FIELD_TEXT[item.field].label}: ${item.question}  (press Enter to skip)`,
+    );
+    const answered = answer.trim() !== "";
+    questions.push({ field: item.field, question: item.question, answered });
+    if (answered) kept.push(await typedEntry(human, item.field, answer, "answered"));
+  }
+  human.say("");
+  for (let asked = 0; asked < FEEDBACK_FIELDS.length * 4; asked++) {
+    const answer = await human.ask(ADD_QUESTION);
+    if (answer.trim() === "") break;
+    const added = parseAddition(answer);
+    if (!added) {
+      human.say("  Start with a field number from 1 to 5, then your words.");
+      continue;
+    }
+    kept.push(await typedEntry(human, added.field, added.words, "added"));
+  }
+  return { entries: kept.map((entry, i) => ({ ...entry, id: `f${i + 1}` })), questions };
+}
+
+/**
+ * Write a feedback record: the evidence of the extractor run, the record on
+ * the ledger, and, for entries a person confirmed, the rationale and rhetoric
+ * entries in the project's voice log. Unconfirmed entries are never filed there.
+ */
+function fileFeedback(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  reaction: ReactionRecord,
+  proposal: Pick<Proposal, "run" | "filed">,
+  recordOf: Pick<FeedbackRecord, "status" | "entries" | "questions" | "source"> & {
+    confirms?: string;
+    /** What the person typed to confirm; kept with every voice-log entry. */
+    confirmation?: string;
+  },
+): { record: FeedbackRecord; story: Story; logged: VoiceLogEntry[] } {
+  const at = deps.now().toISOString();
+  const held = proposal.run;
+  const extraction: ExtractionRef | null = held
+    ? {
+        run_id: held.run.run_id,
+        attempt_id: attemptId(held.run),
+        tree_sha256: held.run.tree_sha256 as string,
+        evidence: fileEvidence(project, held.run, held.frozen),
+      }
+    : proposal.filed;
+  const record: FeedbackRecord = {
+    type: "feedback",
+    id: `feedback-r${reaction.round}-${deps.randomHex(8)}`,
+    stage: "copy",
+    reaction: reaction.id,
+    draft: reaction.draft,
+    round: reaction.round,
+    status: recordOf.status,
+    entries: recordOf.entries,
+    questions: recordOf.questions,
+    extraction,
+    ...(recordOf.confirms !== undefined ? { confirms: recordOf.confirms } : {}),
+    source: recordOf.source,
+    recorded_at: at,
+  };
+  const story = appendRecords(project, storyId, loadStory(project, storyId).revision, [record]);
+  if (held)
+    saveRun(
+      project,
+      { ...held.run, feedback_record: record.id },
+      "adopted",
+      `filed as part of ${record.id} at revision ${story.revision}`,
+      at,
+    );
+  const logged: VoiceLogEntry[] = [];
+  if (record.status === "confirmed" && record.source.kind === "human") {
+    const replayed = reaction.source.kind === "replay";
+    const origin = {
+      run_id: extraction?.run_id ?? "",
+      story: storyId,
+      round: reaction.round,
+      reaction: reaction.id,
+      ...(replayed ? { replayed: true } : {}),
+    };
+    const confirmation = recordOf.confirmation ?? "";
+    // The words of a replay enter the voice log only now, when a person said they are theirs.
+    if (replayed)
+      logged.push({
+        id: `vl-${deps.randomHex(8)}`,
+        kind: "reaction",
+        direction: directionLabel(reaction.direction),
+        words: reaction.words,
+        origin: { ...origin, ref: `story/${storyId}/${reaction.id}` },
+        confirmation,
+        source: HUMAN_SOURCE,
+        recorded_at: at,
+      });
+    for (const entry of record.entries) {
+      if (!isAccumulating(entry.field)) continue;
+      logged.push({
+        id: `vl-${deps.randomHex(8)}`,
+        kind: entry.field,
+        direction: entry.text,
+        words: entry.quote ?? entry.text,
+        origin: { ...origin, ref: `story/${storyId}/${record.id}/${entry.id}` },
+        ...(entry.anchor ? { anchor: entry.anchor } : {}),
+        ...(entry.origin === "extracted"
+          ? { agent_note: "the wording of this entry is the extractor's; the person kept it" }
+          : {}),
+        confirmation,
+        source: HUMAN_SOURCE,
+        recorded_at: at,
+      });
+    }
+    if (logged.length > 0) {
+      const log: VoiceLogFile = {
+        schema: "bungo-voice-log/v1",
+        entries: [...loadSetup(project).voiceLog, ...logged],
+      };
+      writeJson(setupFiles(project).voiceLog, log);
+    }
+  }
+  return { record, story, logged };
+}
+
+/**
+ * Whether single points of the same kind are on record from two or more
+ * reactions. The host only counts. Whether two of them say the same thing is
+ * for an agent to propose, another to review and the person to confirm.
+ */
+function recurrenceLines(project: Project): string[] {
+  const points = pointsSinceUpdate(loadSetup(project).voiceLog, loadPrinciplesUpdates(project));
+  const kinds = kindsToCompare(
+    points.map((e) => ({ kind: e.kind, reaction: e.origin.reaction ?? e.id })),
+  );
+  return kinds.length > 0
+    ? [
+        `${kinds.map((k) => `${k.entries} ${k.kind} entries from ${k.reactions} reactions`).join(" and ")} are on record since the last principles update. If one of them came back, it belongs in the principles: bungo setup assist principles has an agent compare them and propose it, another review it, and you confirm it.`,
+      ]
+    : [];
+}
+
+interface FeelStep {
+  record: FeedbackRecord;
+  story: Story;
+  lines: string[];
+}
+
+/**
+ * Take one reaction apart with the person: have the extractor read it (or
+ * take what an earlier, unconfirmed record proposed), let the person go
+ * through the entries, and write what they confirmed.
+ */
+async function confirmReaction(
+  deps: Deps,
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+  reaction: ReactionRecord,
+  extractor: FeelExtractor | { missing: string },
+): Promise<FeelStep | null> {
+  const storyId = story.id;
+  const replay = reaction.source.kind === "replay" ? reaction.source : null;
+  const earlier = feedbackOf(story, reaction.id);
+  if (replay) {
+    heading(deps.human, `Replayed feedback to confirm. Story ${storyId}, round ${reaction.round}`, [
+      `These words were read from a file and recorded as said at: "${replay.said_at}". Nobody has confirmed them at a terminal.`,
+      "",
+      ...reaction.words.split("\n").map((line) => `> ${line}`),
+      "",
+    ]);
+    if (!(await yesNo(deps.human, "Are these your words, as you said them?"))) {
+      await confirm(
+        deps.human,
+        [
+          `these replayed words are NOT yours; they are set aside and round ${reaction.round} waits for what you say`,
+        ],
+        "feedback_declined",
+      );
+      const set = fileFeedback(
+        deps,
+        project,
+        storyId,
+        reaction,
+        { run: null, filed: earlier?.extraction ?? null },
+        {
+          status: "disowned",
+          entries: [],
+          questions: [],
+          source: HUMAN_SOURCE,
+          ...(earlier ? { confirms: earlier.id } : {}),
+        },
+      );
+      return {
+        record: set.record,
+        story: set.story,
+        lines: recorded(
+          [`the replayed words about round ${reaction.round} are not yours; they are set aside`],
+          [],
+        ),
+      };
+    }
+  }
+  let proposal: Proposal;
+  if (earlier) {
+    proposal = {
+      entries: earlier.entries,
+      questions: earlier.questions.filter((q) => !q.answered),
+      run: null,
+      filed: earlier.extraction,
+    };
+  } else if ("missing" in extractor) {
+    if (!replay) return null;
+    proposal = { entries: [], questions: [], run: null, filed: null };
+  } else {
+    deps.progress(
+      "Reading your words for what they come down to. An agent proposes; you decide. This takes a few minutes.",
+    );
+    proposal = await runExtraction(deps, project, story, layers, reaction, extractor);
+  }
+  heading(deps.human, `What your words come down to. Story ${storyId}, round ${reaction.round}`, [
+    proposal.entries.length > 0
+      ? `An agent read your words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it.`
+      : "No entry is proposed. You can add your own.",
+  ]);
+  const went = await goThroughEntries(deps, proposal);
+  const confirmation = await confirm(
+    deps.human,
+    [
+      ...(replay
+        ? [`the words replayed from "${replay.said_at}" are yours: "${brief(reaction.words, 160)}"`]
+        : []),
+      ...(went.entries.length > 0
+        ? went.entries.map(entrySummary)
+        : ["no entry; your words stand as they are"]),
+    ],
+    "feedback_declined",
+  );
+  const filed = fileFeedback(deps, project, storyId, reaction, proposal, {
+    status: "confirmed",
+    entries: went.entries,
+    questions: went.questions,
+    source: HUMAN_SOURCE,
+    ...(earlier ? { confirms: earlier.id } : {}),
+    confirmation,
+  });
+  const points = filed.logged.filter((e) => isAccumulating(e.kind));
+  return {
+    record: filed.record,
+    story: filed.story,
+    lines: recorded(
+      [
+        `${went.entries.length} entr${went.entries.length === 1 ? "y" : "ies"} you confirmed${went.entries.length > 0 ? ` (${entryCounts(went.entries)})` : ""}, for round ${reaction.round} of story ${storyId}`,
+        ...(points.length > 0
+          ? [
+              `${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log`,
+            ]
+          : []),
+      ],
+      [],
+    ),
+  };
+}
+
+function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean): string {
+  return after.next === "cap"
+    ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} and then run bungo draft --story ${storyId}`
+    : after.next === "feel"
+      ? `bungo feel --story ${storyId}   (round ${after.rounds.length} waits for what you say)`
+      : withEntries
+        ? `bungo draft --story ${storyId}   (the writer answers each entry; the reviewer checks each)`
+        : `bungo draft --story ${storyId}   (the next round is written from your words)`;
+}
+
+export interface FeelOptions {
+  /** A file that holds what the person already said somewhere else. */
+  replay?: string;
+  /** Where they said it. Required with `replay`. */
+  replaySource?: string;
+}
+
 /**
  * `bungo feel`: the person says how the latest round reads, in their own
  * words, and may pick one of the directions the reviewer offered or type
- * one. The words are recorded exactly as typed, appended to the project's
- * voice log, and become the direction of the next round.
+ * one. The words are recorded exactly as typed, first. Then, when the
+ * project routes an extractor, an agent proposes what the words come down
+ * to in five fields, and the person keeps, rewords, deletes or adds entries
+ * before anything of that is recorded.
+ *
+ * With `--replay <file> --replay-source <where>` it records words the person
+ * already said somewhere else. That path is labelled as a replay everywhere,
+ * confirms nothing, and is described in `feelReplay`.
  */
 export async function cmdFeel(
   deps: Deps,
   projectDir: string | undefined,
   storyId: string,
+  options: FeelOptions = {},
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
+  if (options.replay !== undefined || options.replaySource !== undefined)
+    return feelReplay(deps, project, storyId, options);
   requirePerson(deps.human, deps.env, "Recording how a draft reads");
-  const story = loadStory(project, storyId);
+  let story = loadStory(project, storyId);
   const layers = loadLayers(project, story);
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
-  const loop = draftState(story, cap);
-  const latest = loop.latest;
+  const latest = draftState(story, cap).latest;
   if (!latest) {
     throw notReady(
       "no_draft",
       `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
     );
   }
-  const content = readRound(project, latest);
+  const extractor = feelExtractor(project, layers);
+  const text: string[] = [];
+  const done = (
+    exit: ExitCode,
+    data: Record<string, unknown>,
+    lines: readonly string[],
+  ): CommandResult => {
+    const after = draftState(story, cap);
+    return {
+      exit,
+      data: {
+        story: storyId,
+        revision: story.revision,
+        draft: { rounds: after.rounds.length, next: after.next },
+        ...data,
+      },
+      text: [...text, ...lines, compoundingLine(project, layers), ...recurrenceLines(project)],
+    };
+  };
+
+  // 1. Feedback that was replayed and that nobody has confirmed comes first.
+  let confirmed: FeedbackRecord | null = null;
+  for (const replayed of unconfirmedReplays(story)) {
+    const step = await confirmReaction(deps, project, story, layers, replayed, extractor);
+    if (!step) continue;
+    story = step.story;
+    confirmed = step.record;
+    text.push(...step.lines);
+  }
+  const loop = draftState(story, cap);
+  if (confirmed && loop.next !== "feel") {
+    return done(0, { feedback: confirmed }, [
+      `Next: ${nextAfterFeel(storyId, loop, confirmed.entries.length > 0)}`,
+    ]);
+  }
+
+  // 2. Words already typed about this round, whose entries were never gone through.
+  const open = loop.reaction;
+  if (
+    !confirmed &&
+    open &&
+    open.source.kind === "human" &&
+    feedbackOf(story, open.id) === null &&
+    !("missing" in extractor)
+  ) {
+    deps.human.say(
+      `What you said about round ${open.round} is on record: "${brief(open.words, 160)}". Going on from there.`,
+    );
+    const step = await confirmReaction(deps, project, story, layers, open, extractor);
+    if (step) {
+      story = step.story;
+      return done(0, { reaction: open, feedback: step.record }, [
+        ...step.lines,
+        `Next: ${nextAfterFeel(storyId, draftState(story, cap), step.record.entries.length > 0)}`,
+      ]);
+    }
+  }
+
+  // 3. A new reaction: the words first, exactly as typed.
+  const content = readRound(project, latest, story);
   const standard = loadStandard(project);
   heading(
     deps.human,
@@ -5457,7 +6653,7 @@ export async function cmdFeel(
     source: HUMAN_SOURCE,
     recorded_at: at,
   };
-  const next = appendRecords(project, storyId, story.revision, [record]);
+  story = appendRecords(project, storyId, story.revision, [record]);
   const setup = loadSetup(project);
   const entry: VoiceLogEntry = {
     id: `vl-${deps.randomHex(8)}`,
@@ -5479,31 +6675,208 @@ export async function cmdFeel(
     entries: [...setup.voiceLog, entry],
   };
   writeJson(setupFiles(project).voiceLog, log);
-  const after = draftState(next, cap);
-  return {
-    exit: 0,
+  const wordsRecorded = recorded(
+    [
+      `your reaction to round ${latest.round} of story ${storyId} (${record.id}, revision ${story.revision})`,
+      `the same words in the project's voice log (${SETUP_REL}/voice-log.json)`,
+    ],
+    [],
+  );
+  const data = { reaction: record, voice_log_entry: entry.id };
+  if ("missing" in extractor) {
+    return done(0, { ...data, feedback: null }, [
+      ...wordsRecorded,
+      `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
+    ]);
+  }
+  // The words are on record whatever happens next. Taking them apart can be
+  // picked up again with the same command.
+  for (const line of wordsRecorded) deps.human.say(line);
+  try {
+    const step = await confirmReaction(deps, project, story, layers, record, extractor);
+    if (step) {
+      story = step.story;
+      return done(0, { ...data, feedback: step.record }, [
+        ...wordsRecorded,
+        ...step.lines,
+        `Next: ${nextAfterFeel(storyId, draftState(story, cap), step.record.entries.length > 0)}`,
+      ]);
+    }
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return done(3, { ...data, feedback: null, entries_problem: error.code }, [
+      ...wordsRecorded,
+      `No entries were recorded: ${error.message}`,
+      `Next: bungo feel --story ${storyId}   (it goes on from your words; they are not asked for again)`,
+      `  or write the next round from the words alone: bungo draft --story ${storyId}`,
+    ]);
+  }
+  return done(0, { ...data, feedback: null }, [
+    ...wordsRecorded,
+    `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
+  ]);
+}
+
+/** The banner a replay carries wherever it is printed. */
+function replayBanner(file: string, source: string): string[] {
+  return [
+    "!! REPLAY: these words were NOT typed at this terminal.",
+    `!! They were read from ${file} and are recorded as said at: "${source}".`,
+    "!! bungo cannot check that. A replay is never the person's confirmation: the next round may be",
+    "!! written from it, marked as replayed, and nothing else follows from it until they confirm it.",
+  ];
+}
+
+/**
+ * `bungo feel --replay <file> --replay-source <where>`: record what a person
+ * already said somewhere else, labelled as a replay.
+ *
+ * A person's words are recorded only from a person at a terminal; this is
+ * the one, narrow exception, for words they did say, elsewhere. It records
+ * the reaction with a replay source, never a human one; it runs the
+ * extractor and keeps what it proposes as `unconfirmed-replay`; it puts
+ * nothing in the voice log, so it never counts towards a principles update;
+ * and it cannot follow another replay nobody confirmed, so a story is never
+ * written round after round without the person at a terminal.
+ */
+async function feelReplay(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  options: FeelOptions,
+): Promise<CommandResult> {
+  requireHost(deps.env, "Replaying what a person said");
+  const said = options.replaySource?.trim() ?? "";
+  if (options.replay === undefined || said === "") {
+    throw configError(
+      "replay_needs_source",
+      'A replay needs both the file and where the person said it: bungo feel --story <id> --replay <file> --replay-source "<where it was said>".',
+    );
+  }
+  const file = path.resolve(deps.cwd, options.replay);
+  if (!exists(file) || !fs.statSync(file).isFile())
+    throw configError("replay_missing", `There is no file "${options.replay}" to replay.`);
+  if (fs.statSync(file).size > MAX_REPLAY_BYTES)
+    throw configError(
+      "replay_too_large",
+      `"${options.replay}" is larger than ${MAX_REPLAY_BYTES / 1024} kB; a replay is what a person said about one round.`,
+    );
+  const words = fs.readFileSync(file, "utf8");
+  if (words.trim() === "")
+    throw configError("replay_empty", `"${options.replay}" is empty. Nothing was recorded.`);
+  let story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const cap = reviewLoopCap(layers)?.max_rounds ?? null;
+  const loop = draftState(story, cap);
+  const latest = loop.latest;
+  if (!latest) {
+    throw notReady(
+      "no_draft",
+      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+    );
+  }
+  const digest = sha256(words);
+  const pending = unconfirmedReplays(story);
+  const last = pending[pending.length - 1];
+  // The same file again, for the same round, with nothing taken from it yet:
+  // that is the earlier replay being picked up, not a second one.
+  const resumed =
+    last !== undefined &&
+    last.source.kind === "replay" &&
+    last.source.file_sha256 === digest &&
+    last.draft === latest.id &&
+    feedbackOf(story, last.id) === null
+      ? last
+      : null;
+  if (pending.length > 0 && !resumed) {
+    const earlier = pending[0] as ReactionRecord;
+    throw notReady(
+      "replay_unconfirmed",
+      `Feedback on round ${earlier.round} of story "${storyId}" was already replayed${earlier.source.kind === "replay" ? ` (from "${earlier.source.said_at}")` : ""}, and nobody has confirmed it at a terminal. A second replay is refused, so a story is never written round after round without the person: they confirm the first one, or set it aside, with \`bungo feel --story ${storyId}\` at a terminal.`,
+    );
+  }
+  if (!resumed && loop.next !== "feel") {
+    throw notReady(
+      "replay_not_waiting",
+      loop.next === "accepted"
+        ? `The person accepted round ${latest.round} of story "${storyId}" at a terminal. A replay does not reopen it; they do, with \`bungo feel --story ${storyId}\`.`
+        : `Round ${latest.round} of story "${storyId}" already has what the person said about it, typed at a terminal. A replay does not take the place of that.`,
+    );
+  }
+  const shown = path.relative(deps.cwd, file) || path.basename(file);
+  const banner = replayBanner(shown.split(path.sep).join("/"), said);
+  for (const line of banner) deps.progress(line);
+  const source: ReplaySource = {
+    kind: "replay",
+    channel: "file",
+    said_at: said,
+    file_sha256: digest,
+    recorded_by: "bungo-host",
+  };
+  const reaction: ReactionRecord = resumed ?? {
+    type: "reaction",
+    id: `reaction-r${latest.round}-${deps.randomHex(8)}`,
+    stage: "copy",
+    draft: latest.id,
+    round: latest.round,
+    words,
+    // Choosing a direction is the person's to do at a terminal; a replay chooses none.
+    direction: { from: "none" },
+    source,
+    recorded_at: deps.now().toISOString(),
+  };
+  if (!resumed) story = appendRecords(project, storyId, story.revision, [reaction]);
+  const wordsRecorded = [
+    `Recorded as a REPLAY, not as typed: the words about round ${latest.round} of story ${storyId}, exactly as the file has them.`,
+    "Not recorded: any confirmation, any choice of direction, anything in the voice log.",
+  ];
+  const next = [
+    `Next: bungo draft --story ${storyId}   (the round is written from the replay, marked as replayed and unconfirmed)`,
+    `Next, the person at a terminal: bungo feel --story ${storyId}   (they confirm, reword or set aside what was replayed)`,
+  ];
+  const result = (
+    exit: ExitCode,
+    feedback: FeedbackRecord | null,
+    lines: readonly string[],
+  ): CommandResult => ({
+    exit,
     data: {
       story: storyId,
-      reaction: record,
-      revision: next.revision,
-      voice_log_entry: entry.id,
-      draft: { rounds: after.rounds.length, next: after.next },
+      replay: true,
+      reaction,
+      feedback,
+      revision: story.revision,
+      draft: { rounds: loop.rounds.length, next: draftState(story, cap).next },
     },
-    text: [
-      ...recorded(
-        [
-          `your reaction to round ${latest.round} of story ${storyId} (${record.id}, revision ${next.revision})`,
-          `the same words in the project's voice log (${SETUP_REL}/voice-log.json)`,
-        ],
-        [
-          after.next === "cap"
-            ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} and then run bungo draft --story ${storyId}`
-            : `bungo draft --story ${storyId}   (the next round is written from your words)`,
-        ],
-      ),
-      compoundingLine(project, layers),
-    ],
-  };
+    text: [...banner, ...wordsRecorded, ...lines, ...next],
+  });
+  const extractor = feelExtractor(project, layers);
+  if ("missing" in extractor) return result(0, null, [extractor.missing]);
+  try {
+    const proposal = await runExtraction(deps, project, story, layers, reaction, extractor);
+    const filed = fileFeedback(deps, project, storyId, reaction, proposal, {
+      status: "unconfirmed-replay",
+      entries: proposal.entries,
+      questions: proposal.questions.map((q) => ({ ...q, answered: false })),
+      source,
+    });
+    story = filed.story;
+    return result(0, filed.record, [
+      `Recorded as UNCONFIRMED (replay): ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"} an agent took from those words${proposal.entries.length > 0 ? ` (${entryCounts(proposal.entries)})` : ""}. Nobody confirmed them.`,
+      ...proposal.entries.map((entry) => `  ${entrySummary(entry)}`),
+      ...(proposal.questions.length > 0
+        ? [
+            `${proposal.questions.length} field(s) came back empty; the person is asked about them when they confirm.`,
+          ]
+        : []),
+    ]);
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return result(3, null, [
+      `No entries were taken from the words: ${error.message}`,
+      `To try again, run the same replay command: it picks the earlier replay up and records nothing twice.`,
+    ]);
+  }
 }
 
 export interface AcceptOptions {
@@ -5534,7 +6907,7 @@ export async function cmdAccept(
       `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
     );
   }
-  const content = readRound(project, latest);
+  const content = readRound(project, latest, story);
   const ids = content.variants.map((v) => v.id);
   let chosen = options.variant !== undefined ? parseVariant(options.variant, ids) : null;
   if (options.variant !== undefined && chosen === null)

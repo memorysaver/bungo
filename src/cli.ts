@@ -71,8 +71,22 @@ The draft loop
                                  them give short notes
       [--dry-run]                show what would be assembled; start nothing
   feel --story <id>              (you, at a terminal) say how the round reads
-                                 in your own words and pick a direction; the
-                                 next round is written from that
+                                 in your own words and pick a direction. Your
+                                 words are kept as typed. With an extractor
+                                 routed ("feel.extractor"), an agent then
+                                 proposes what they come down to in five
+                                 fields (how you read the material, why you
+                                 decided, rhetoric and what it is tied to,
+                                 your own version, what you have not seen);
+                                 you keep, edit, delete or add each entry.
+                                 The next round answers every entry
+      --replay <file> --replay-source "<where it was said>"
+                                 record what the person ALREADY said somewhere
+                                 else, labelled as a replay. It confirms
+                                 nothing: entries stay unconfirmed, nothing
+                                 goes to the voice log, and a second replay
+                                 in a row is refused until the person runs
+                                 feel at a terminal
   accept --story <id> [--variant <id>]
                                  (you, at a terminal) take one variant as the
                                  piece. It is your decision; it publishes
@@ -171,8 +185,13 @@ recorded and what comes next. Times are shown in local time with the zone.
 Stages: topic, outline, copy, script, social, ready, published, learned
 Models: bungo names none. Each role's agent, model and effort come from
         "routing" in the project's story-rules layers ("copy.writer" and
-        "copy.reviewer" for a draft round); a role without a route is not
-        dispatched.
+        "copy.reviewer" for a draft round, "feel.extractor" for taking your
+        words apart); a role without a route is not dispatched.
+Skills: a skill sits on one axis: route, style, principles or persona. A
+        persona skill says how an agent talks to you about the work (its
+        notes, questions, read-backs), never how the copy reads. bungo ships
+        none: a project composes one in a layer, a genre or a role where it
+        fits, swaps it, or leaves it out.
 Genres: bungo knows none. A project declares its genres under "genres" in a
         rules layer and chooses one with "genre"; a genre can carry its own
         principle skills and switch modules.
@@ -197,6 +216,13 @@ export const MANUAL = `bungo operating manual (for agents)
    \`bungo feel\` (how it reads, in their words) and \`bungo accept\`. Those
    commands need a person at a terminal; nothing you write is read as their
    words. Do not answer for them.
+   When the person already told you how it reads somewhere else, and only
+   then, you may record exactly what they said with \`bungo feel --story
+   <id> --replay <file> --replay-source "<where they said it>"\`. Put their
+   words in the file unchanged: do not tidy, shorten, translate or add to
+   them, and never write what you think they would say. A replay is labelled
+   as one, confirms nothing, and a second one in a row is refused: tell the
+   person to run \`bungo feel\` at a terminal.
 3. Do not run \`bungo draft\` again before the person has reacted: it refuses
    (exit 3) and names the command they run.
 4. If draft says the round cap is reached, tell the person: they accept the
@@ -212,7 +238,11 @@ export const MANUAL = `bungo operating manual (for agents)
 8. If you are the reviewer of a draft round: give short notes on two things
    only, whether the principles fit this genre and whether the content is
    right for the goal, and offer three or four directions that are about
-   these drafts. You do not pass or fail anything.
+   these drafts. You do not pass or fail anything. When the packet lists
+   entries of the person's feedback, say for each entry and each variant
+   whether it was answered; when an entry needs source quotes, give every
+   rhetorical line with the file and the exact words it rests on, or mark it
+   rejected. bungo looks every quote up itself.
 9. Do not edit story-ledger/, story-rules/ or evidence. bungo checks.
 10. Project setup is led by the person. You may run \`bungo setup status\`,
    \`bungo setup lint\`, \`bungo setup assist <task>\` and \`bungo collect\`.
@@ -258,6 +288,8 @@ const VALUE_FLAGS = new Set([
   "variant",
   "brand",
   "series",
+  "replay",
+  "replay-source",
 ]);
 const BOOLEAN_FLAGS = new Set(["json", "dry-run", "check", "offline", "help", "version", "skill"]);
 
@@ -410,14 +442,20 @@ export async function main(
           dryRun: parsed.flags.has("dry-run"),
         });
         break;
-      case "feel":
+      case "feel": {
         noExtraWords(
           parsed,
           1,
           "feel takes --story <id>; your words are asked for at the terminal",
         );
-        result = await cmdFeel(deps, project, need(parsed, "story"));
+        const replay = one(parsed, "replay");
+        const replaySource = one(parsed, "replay-source");
+        result = await cmdFeel(deps, project, need(parsed, "story"), {
+          ...(replay !== undefined ? { replay } : {}),
+          ...(replaySource !== undefined ? { replaySource } : {}),
+        });
         break;
+      }
       case "accept": {
         noExtraWords(parsed, 1, "accept takes --story <id> and --variant <id>");
         const variant = one(parsed, "variant");

@@ -28,6 +28,7 @@
  */
 import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
+import { type AccumulatingField, isAccumulating, type RhetoricAnchor } from "./feedback.ts";
 import type { Axis, RoleId, RoleKind } from "./model.ts";
 import type { HumanSource } from "./next.ts";
 
@@ -167,6 +168,9 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     task:
       "Read the person's reactions in the voice log in your inputs. Each is what they said, in their own words, after reading a round of drafts. " +
       "Where several reactions point the same way, propose an edit to one of the principle skills listed below, so that the next piece starts closer to what this person wants. " +
+      "The input may also list single points the person confirmed from those reactions, each with its kind: a rationale (why they decided something) or a rhetoric preference (with the condition it is tied to). " +
+      "When two points of the same kind, from two different reactions, say the same thing in whatever words, that point has come back: propose adding it to the principles, name both in `because` and set `recurs` to their kind. " +
+      "Judge by what they mean, not by shared wording, and keep a rhetoric preference together with its condition. Two points that only sound alike have not come back. " +
       "An edit adds a passage, replaces one or removes one. Quote the passage you replace or remove exactly as it is written, on one line. " +
       "Name the voice-log entries each edit rests on, and propose nothing their words do not support. Propose an empty list when nothing is supported yet. " +
       "A principle says what good copy is like for this project: it is not a formula, a template or a fixed copy or hook type. " +
@@ -175,7 +179,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     required: ["principles-proposal.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-principles-proposal/v1","edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids>"],"note":"<why these reactions point this way>"}]}',
+      '{"schema":"bungo-principles-proposal/v1","edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids>"],"recurs":"<only for a point that came back: rationale|rhetoric>","note":"<why these reactions point this way>"}]}',
   },
   {
     id: "principles-review",
@@ -185,6 +189,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
       "Review the proposed principle edits in your inputs as a reader who has not seen how they were written. " +
       "You run in your own context and you are never their author. For each edit check that the voice-log entries it names really say what it claims, " +
       "that it goes no further than the person's words, that it does not contradict another principle or the voice, " +
+      "that two points an edit says have come back really say the same thing and are not just worded alike, " +
       "that a passage it replaces or removes is quoted exactly, and that it is a principle and not a formula, a template or a fixed copy or hook type. " +
       "Pass only when the person could safely confirm any of the edits. Report findings; do not edit them.",
     reviews: ["principles"],
@@ -353,8 +358,11 @@ export interface VoiceLogEntry {
    * "choice": the person picked a sample line. "feedback": something they
    * said elsewhere, proposed as an entry by an agent and confirmed by them.
    * "reaction": what they said after reading a round of drafts, filed as it is.
+   * "rationale", "rhetoric": one point of a reaction, confirmed by the person
+   * field by field: why they decided something, or a rhetorical preference
+   * with the condition it is tied to.
    */
-  kind: "choice" | "feedback" | "reaction";
+  kind: "choice" | "feedback" | "reaction" | AccumulatingField;
   /** Which way the entry points, in a few plain words, as the person confirmed it. */
   direction: string;
   /** The line the person picked, or the words they said, unedited. */
@@ -371,7 +379,13 @@ export interface VoiceLogEntry {
     /** For reactions: the story and the round the words are about. */
     story?: string;
     round?: number;
+    /** For a point of a reaction: the reaction it was taken from. */
+    reaction?: string;
+    /** True when the words were first replayed from elsewhere and confirmed at a terminal later. */
+    replayed?: boolean;
   };
+  /** For a rhetoric preference: the condition it is tied to. */
+  anchor?: RhetoricAnchor;
   /** The proposing agent's note. Never the person's words. */
   agent_note?: string;
   /** What the person typed to confirm the entry. */
@@ -412,8 +426,9 @@ export function voiceUpdateProposals(
   const groups = new Map<string, VoiceUpdateProposal>();
   for (const entry of entries) {
     if (entry.source?.kind !== "human") continue;
-    // Reactions to drafts add up to a principles update instead (see reactionsSinceUpdate).
-    if (entry.kind === "reaction") continue;
+    // Reactions to drafts, and the points taken from them, add up to a
+    // principles update instead (see reactionsSinceUpdate, pointsSinceUpdate).
+    if (entry.kind === "reaction" || isAccumulating(entry.kind)) continue;
     if (since !== null && entry.recorded_at <= since) continue;
     const key = directionKey(entry.direction);
     const group = groups.get(key) ?? { direction: entry.direction, count: 0, entries: [] };
@@ -836,13 +851,19 @@ export function mergeFlags(
   return out;
 }
 
-/** The skills a voice is compared with: everything locked on the principles and route axes. */
+/**
+ * The skills a voice is compared with: everything locked on the principles
+ * and route axes. A persona says how an agent talks to the person, not how
+ * the copy reads, so it cannot contradict the voice and is not compared.
+ */
 export function skillsToCheck(
   locked: Readonly<Record<string, { axis: Axis; tree_sha256: string }>>,
   voiceSkill: string,
 ): { id: string; tree_sha256: string }[] {
   return Object.entries(locked)
-    .filter(([id, info]) => id !== voiceSkill && info.axis !== "style")
+    .filter(
+      ([id, info]) => id !== voiceSkill && (info.axis === "principles" || info.axis === "route"),
+    )
     .map(([id, info]) => ({ id, tree_sha256: info.tree_sha256 }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
@@ -901,6 +922,8 @@ export interface PrincipleEdit {
   text?: string;
   /** Ids of the voice-log entries the edit rests on. */
   because: string[];
+  /** Set when the edit says a point of this kind came back: two entries, two reactions, one meaning. */
+  recurs?: AccumulatingField;
   note: string;
 }
 
@@ -922,7 +945,12 @@ function occurrences(texts: readonly string[], needle: string): number {
  */
 export function validatePrinciplesProposal(
   raw: unknown,
-  expected: { skills: readonly SkillText[]; entryIds: readonly string[] },
+  expected: {
+    skills: readonly SkillText[];
+    entryIds: readonly string[];
+    /** The single points among the entries, with their kind and the reaction each was taken from. */
+    points?: readonly { id: string; kind: string; reaction: string }[];
+  },
 ): string[] {
   if (!isRecord(raw)) return ["principles-proposal.json is not a JSON object"];
   const problems: string[] = [];
@@ -967,6 +995,22 @@ export function validatePrinciplesProposal(
       !because.every((id) => typeof id === "string" && expected.entryIds.includes(id))
     )
       problems.push(`${at}.because must name voice-log entries from the input, at least one`);
+    const recurs = edit["recurs"];
+    if (recurs !== undefined && recurs !== null) {
+      if (typeof recurs !== "string" || !isAccumulating(recurs))
+        problems.push(`${at}.recurs must be rationale or rhetoric, or left out`);
+      else {
+        // A point has come back only when the same kind was said in two
+        // different reactions. Two points taken from one reaction are one saying.
+        const named = (expected.points ?? []).filter(
+          (p) => p.kind === recurs && Array.isArray(because) && because.includes(p.id),
+        );
+        if (new Set(named.map((p) => p.reaction)).size < 2)
+          problems.push(
+            `${at}.recurs says a ${recurs} came back, so because must name ${recurs} entries from at least two different reactions`,
+          );
+      }
+    }
     if (!nonEmpty(edit["note"])) problems.push(`${at} needs a note`);
   }
   for (const where of abolishedKeys(raw))
@@ -984,6 +1028,9 @@ export function editsOf(raw: unknown): PrincipleEdit[] {
     ...(typeof e["find"] === "string" ? { find: e["find"] } : {}),
     ...(typeof e["text"] === "string" ? { text: e["text"] } : {}),
     because: (e["because"] as string[]).slice(),
+    ...(typeof e["recurs"] === "string" && isAccumulating(e["recurs"])
+      ? { recurs: e["recurs"] }
+      : {}),
     note: String(e["note"]),
   }));
 }
@@ -1038,5 +1085,19 @@ export function reactionsSinceUpdate(
   const answered = new Set(updates.flatMap((update) => update.entries ?? []));
   return entries.filter(
     (e) => e.kind === "reaction" && e.source?.kind === "human" && !answered.has(e.id),
+  );
+}
+
+/**
+ * Single points of reactions (a rationale, a rhetoric preference) that a
+ * person confirmed and no principles update was made from yet.
+ */
+export function pointsSinceUpdate(
+  entries: readonly VoiceLogEntry[],
+  updates: readonly PrinciplesUpdate[],
+): VoiceLogEntry[] {
+  const answered = new Set(updates.flatMap((update) => update.entries ?? []));
+  return entries.filter(
+    (e) => isAccumulating(e.kind) && e.source?.kind === "human" && !answered.has(e.id),
   );
 }

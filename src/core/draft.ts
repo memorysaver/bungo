@@ -17,8 +17,19 @@
  */
 import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
 import { sha256 } from "./digest.ts";
+import {
+  type AnchorLine,
+  anchoredEntries,
+  type BriefEntry,
+  disowned,
+  REVIEW_FEEDBACK_SHAPE,
+  REVIEW_RHETORIC_SHAPE,
+  type ReviewFeedbackItem,
+  type ReviewRhetoricLine,
+  validateReviewFeedback,
+} from "./feedback.ts";
 import type { ModuleId, ModuleSwitches, RoleId, RoleKind, StageId } from "./model.ts";
-import type { HumanSource, Story } from "./next.ts";
+import type { HumanSource, Story, WordsSource } from "./next.ts";
 
 export const DRAFT_STEP_IDS = ["research", "outline", "write", "fact-check", "review"] as const;
 export type DraftStepId = (typeof DRAFT_STEP_IDS)[number];
@@ -60,6 +71,18 @@ export const DRAFT_REVIEW_SHAPE =
 
 /** The same shape with one note per bar, for a project that has a scoring standard. */
 export const DRAFT_REVIEW_SHAPE_WITH_BARS = `${DRAFT_REVIEW_SHAPE.slice(0, -1)},"bars":[{"bar":"<bar id>","notes":"<short: how the drafts stand against this bar>"}]}`;
+
+/**
+ * The shape a reviewer is shown for this round: the notes every review has,
+ * one note per bar when the project has a standard, and, from the second
+ * round on, what it says about each entry of the person's feedback.
+ */
+export function draftReviewShape(has: { bars: boolean; feedback: readonly BriefEntry[] }): string {
+  const parts = [(has.bars ? DRAFT_REVIEW_SHAPE_WITH_BARS : DRAFT_REVIEW_SHAPE).slice(0, -1)];
+  if (has.feedback.length > 0) parts.push(REVIEW_FEEDBACK_SHAPE);
+  if (anchoredEntries(has.feedback).length > 0) parts.push(REVIEW_RHETORIC_SHAPE);
+  return `${parts.join(",")}}`;
+}
 
 export const DRAFT_STEPS: readonly DraftStepDef[] = [
   {
@@ -273,6 +296,10 @@ export interface DraftReviewDoc {
   directions: Direction[];
   /** One note per bar, when the project has a scoring standard. Notes, not scores. */
   bars?: { bar: string; notes: string }[];
+  /** Per entry of the person's feedback and per variant: did the variant answer it. */
+  feedback?: ReviewFeedbackItem[];
+  /** Every rhetorical line, traced to a quote in the material or rejected, when an entry asks for that. */
+  rhetoric?: ReviewRhetoricLine[];
 }
 
 function noteProblems(raw: unknown, at: string): string[] {
@@ -293,6 +320,8 @@ export function validateDraftReview(
     variantIds: readonly string[];
     /** Bar ids of the project's scoring standard; empty when it has none. */
     barIds: readonly string[];
+    /** The entries of the person's feedback the round answers, and the variants as the host holds them. */
+    feedback?: { entries: readonly BriefEntry[]; variants: readonly Variant[] };
   },
 ): string[] {
   if (!isRecord(raw)) return ["review.json is not a JSON object"];
@@ -359,6 +388,7 @@ export function validateDraftReview(
       else problems.push(...noteProblems(hit["notes"], `the note on bar "${id}"`));
     }
   }
+  if (expected.feedback) problems.push(...validateReviewFeedback(raw, expected.feedback));
   for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
   return problems;
 }
@@ -464,6 +494,13 @@ export interface DraftRecord {
   variants: string[];
   /** The reaction this round answers; absent for the first round. */
   answers?: string;
+  /** The feedback record whose entries the round was given; absent when the reaction has none. */
+  feedback?: string;
+  /**
+   * The host's own check of the source quotes the reviewer cited for the
+   * rhetorical lines, made against the material the round was written from.
+   */
+  rhetoric_check?: AnchorLine[];
   recorded_at: string;
 }
 
@@ -478,7 +515,12 @@ export interface ReactionRecord {
   /** The person's own words, unedited. */
   words: string;
   direction: ChosenDirection;
-  source: HumanSource;
+  /**
+   * Typed by the person at a terminal, or replayed from a record of what
+   * they said elsewhere and labelled as that. A replay is never a
+   * confirmation; see `ReplaySource`.
+   */
+  source: WordsSource;
   recorded_at: string;
 }
 
@@ -532,9 +574,13 @@ export function draftState(story: Pick<Story, "records">, maxRounds: number | nu
   const latest = rounds[rounds.length - 1] ?? null;
   if (!latest) return { rounds, latest, reaction: null, acceptance: null, next: "draft" };
   const after = story.records.slice(story.records.indexOf(latest) + 1);
-  const human = (r: { source?: HumanSource }): boolean => r.source?.kind === "human";
+  const human = (r: { source?: WordsSource }): boolean => r.source?.kind === "human";
+  // A replayed reaction moves the loop on like a typed one: the next round
+  // may be written from it, marked as replayed. It confirms nothing.
+  const said = (r: { source?: WordsSource }): boolean => human(r) || r.source?.kind === "replay";
   const reactions = after.filter(
-    (r): r is ReactionRecord => r.type === "reaction" && r.draft === latest.id && human(r),
+    (r): r is ReactionRecord =>
+      r.type === "reaction" && r.draft === latest.id && said(r) && !disowned(story, r.id),
   );
   const acceptances = after.filter(
     (r): r is AcceptanceRecord => r.type === "acceptance" && r.draft === latest.id && human(r),
@@ -596,17 +642,23 @@ export interface RewriteBrief {
   /** The person's own words, unedited. */
   words: string;
   direction: ChosenDirection;
+  /** For a replay: where the person said it, as stated by whoever ran the replay. */
+  replayed_from?: string;
   note: string;
 }
 
 export function rewriteBrief(reaction: ReactionRecord): RewriteBrief {
+  const replay = reaction.source.kind === "replay" ? reaction.source : null;
   return {
     schema: "bungo-reaction/v1",
     reaction: reaction.id,
     round: reaction.round,
     words: reaction.words,
     direction: reaction.direction,
-    note: "The words are the person's own, typed at a terminal after reading the previous round. They outrank the reviewer's notes.",
+    ...(replay ? { replayed_from: replay.said_at } : {}),
+    note: replay
+      ? "The words were replayed from a record of what the person said elsewhere. Nobody typed or confirmed them at a terminal. They still outrank the reviewer's notes."
+      : "The words are the person's own, typed at a terminal after reading the previous round. They outrank the reviewer's notes.",
   };
 }
 

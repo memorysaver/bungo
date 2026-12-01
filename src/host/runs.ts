@@ -15,8 +15,9 @@ import * as path from "node:path";
 import type { RouteSpec } from "../core/compose.ts";
 import type { ReviewTarget } from "../core/contracts.ts";
 import type { DraftStepId } from "../core/draft.ts";
+import type { BriefEntry } from "../core/feedback.ts";
 import { configError } from "../core/errors.ts";
-import type { GoalQuestion, RoleId, StageId } from "../core/model.ts";
+import type { FEEL_SCOPE, GoalQuestion, RoleId, StageId } from "../core/model.ts";
 import type { RunState, RunSummary } from "../core/next.ts";
 import type { PacketInput, PacketSkill } from "../core/packet.ts";
 import type { SetupTaskId } from "../core/setup.ts";
@@ -95,6 +96,8 @@ export interface SetupRunFile extends RunCore {
     refs?: string[];
     /** principles: the voice-log entries handed out, and the principle skills that may be edited. */
     entries?: string[];
+    /** principles: the single points among those entries, with their kind and the reaction each came from. */
+    points?: { id: string; kind: string; reaction: string }[];
     principles?: { id: string; tree_sha256: string }[];
     /** standard, standard-review: the goal the standards are proposed for. */
     goal?: {
@@ -122,9 +125,24 @@ export interface DraftRunFile extends RunCore {
   variant_ids: string[];
   /** Set once the round is on the ledger. */
   draft_record?: string;
+  /** For the review of a round that answers feedback: the entries it has to speak to. */
+  feedback_entries?: BriefEntry[];
 }
 
-export type AnyRun = RunStateFile | SetupRunFile | DraftRunFile;
+/** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */
+export interface FeelRunFile extends RunCore {
+  schema: "bungo-feel-run/v1";
+  story: string;
+  stage: typeof FEEL_SCOPE;
+  /** The reaction record whose words the run was given. */
+  reaction: string;
+  /** Digest of everything the run was given. A held run is reused only for the same inputs. */
+  inputs_sha256: string;
+  /** Set once what it proposed is on the ledger. */
+  feedback_record?: string;
+}
+
+export type AnyRun = RunStateFile | SetupRunFile | DraftRunFile | FeelRunFile;
 
 export function runsDir(project: Project): string {
   return path.join(project.state, "runs");
@@ -146,6 +164,10 @@ export function isDraftRun(run: AnyRun): run is DraftRunFile {
   return run.schema === "bungo-draft-run/v1";
 }
 
+export function isFeelRun(run: AnyRun): run is FeelRunFile {
+  return run.schema === "bungo-feel-run/v1";
+}
+
 export function loadAnyRun(project: Project, runId: string): AnyRun {
   const file = stateFile(project, runId);
   if (!exists(file)) throw configError("unknown_run", `No run "${runId}" in this project.`);
@@ -165,6 +187,12 @@ export function loadRun(project: Project, runId: string): RunStateFile {
     throw configError(
       "draft_run",
       `Run "${runId}" is the ${run.step} step of draft round ${run.round} of story "${run.story}". \`bungo draft --story ${run.story}\` picks it up.`,
+    );
+  }
+  if (isFeelRun(run)) {
+    throw configError(
+      "feel_run",
+      `Run "${runId}" reads what a person said about round ${run.round} of story "${run.story}". \`bungo feel --story ${run.story}\` picks it up.`,
     );
   }
   return run;
@@ -210,7 +238,17 @@ function allRuns(project: Project): AnyRun[] {
 export function listRuns(project: Project, story?: string): RunStateFile[] {
   return allRuns(project).filter(
     (run): run is RunStateFile =>
-      !isSetupRun(run) && !isDraftRun(run) && (story === undefined || run.story === story),
+      !isSetupRun(run) &&
+      !isDraftRun(run) &&
+      !isFeelRun(run) &&
+      (story === undefined || run.story === story),
+  );
+}
+
+/** Runs of the extractor, oldest first. */
+export function listFeelRuns(project: Project, story?: string): FeelRunFile[] {
+  return allRuns(project).filter(
+    (run): run is FeelRunFile => isFeelRun(run) && (story === undefined || run.story === story),
   );
 }
 

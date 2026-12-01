@@ -20,6 +20,8 @@ import {
   AXES,
   type Axis,
   CORE_GATE_INDEPENDENT_REVIEW,
+  FEEL_ROLE,
+  FEEL_SCOPE,
   isModule,
   isRole,
   isStage,
@@ -114,7 +116,8 @@ export interface LayerRules extends ScopeRules {
   required_gates?: Partial<Record<StageId, string[]>>;
   /**
    * Agent route per role, keyed "<stage>.<role>" or "<role>"; "setup.<role>"
-   * for project setup work. This is the only place a model is ever named:
+   * for project setup work, and "feel.extractor" for the role that reads a
+   * person's reaction. This is the only place a model is ever named:
    * bungo has no default route, and a role without one is not dispatched.
    */
   routing?: Record<string, RouteSpec>;
@@ -496,6 +499,13 @@ function checkRouteKey(key: string, where: string): void {
   const parts = key.split(".");
   if (parts.length === 1 && isRole(key)) return;
   const [stage, role] = parts;
+  if (parts.length === 2 && stage === FEEL_SCOPE) {
+    if (role === FEEL_ROLE) return;
+    throw configError(
+      "unknown_role",
+      `${where}: "${FEEL_SCOPE}" has one role, "${FEEL_ROLE}"; "${key}" is not a route.`,
+    );
+  }
   if (parts.length === 2 && stage === SETUP_SCOPE && role !== undefined && isRole(role)) {
     if (setupRoles().includes(role)) return;
     throw configError(
@@ -515,7 +525,7 @@ function checkRouteKey(key: string, where: string): void {
   }
   throw configError(
     "unknown_role",
-    `${where}: "${key}" is not "<role>", "<stage>.<role>" or "${SETUP_SCOPE}.<role>".`,
+    `${where}: "${key}" is not "<role>", "<stage>.<role>", "${SETUP_SCOPE}.<role>" or "${FEEL_SCOPE}.${FEEL_ROLE}".`,
   );
 }
 
@@ -685,6 +695,38 @@ export function composeRules(
   locked: Readonly<Record<string, LockedSkillInfo>> = {},
 ): Composition {
   roleDef(stage, role);
+  return { stage, role, ...composeScoped(layers, locked, { stage, role }) };
+}
+
+/** What is composed for the role that reads a person's reaction to a round. */
+export type FeelComposition = Omit<Composition, "stage" | "added_gates">;
+
+/**
+ * Composition for the extractor of `bungo feel`. It belongs to no stage, so
+ * only what the layers and the genre say for every role applies to it, and
+ * it writes no copy: of those skills it is given the ones on the persona
+ * axis, which say how to talk to the person. Its route is "extractor" or
+ * "feel.extractor"; there is no fallback.
+ */
+export function composeFeel(
+  layers: readonly LayerRules[],
+  locked: Readonly<Record<string, LockedSkillInfo>> = {},
+): FeelComposition {
+  const { added_gates: _unused, ...composed } = composeScoped(layers, locked, {
+    stage: null,
+    role: FEEL_ROLE,
+    keep: (axis) => axis === "persona",
+  });
+  return { role: FEEL_ROLE, ...composed };
+}
+
+function composeScoped(
+  layers: readonly LayerRules[],
+  locked: Readonly<Record<string, LockedSkillInfo>>,
+  target: { stage: StageId | null; role: RoleId; keep?: (axis: Axis) => boolean },
+): Omit<Composition, "stage" | "role"> {
+  const { stage, role } = target;
+  const scope = stage ?? FEEL_SCOPE;
   checkOrder(layers);
   const genre = resolveGenre(layers);
 
@@ -760,9 +802,11 @@ export function composeRules(
     // still remove one with a stated reason.
     if (genre && genre.from.layer === layer.layer && genre.from.layer_id === layer.id)
       applyScope({ skills: genre.skills }, genre.from);
-    const stageRules = layer.stages?.[stage];
-    applyScope(stageRules, { ...base, scope: `stages.${stage}` });
-    applyScope(stageRules?.roles?.[role], { ...base, scope: `stages.${stage}.roles.${role}` });
+    if (stage !== null) {
+      const stageRules = layer.stages?.[stage];
+      applyScope(stageRules, { ...base, scope: `stages.${stage}` });
+      applyScope(stageRules?.roles?.[role], { ...base, scope: `stages.${stage}.roles.${role}` });
+    }
 
     for (const rule of layer.hard_rules ?? []) {
       const existing = hardRules.get(rule.id);
@@ -774,11 +818,11 @@ export function composeRules(
       }
       if (!existing) hardRules.set(rule.id, { ...rule, from: base });
     }
-    for (const gate of layer.required_gates?.[stage] ?? []) {
+    for (const gate of stage !== null ? (layer.required_gates?.[stage] ?? []) : []) {
       if (gate === CORE_GATE_INDEPENDENT_REVIEW) continue;
       if (!addedGates.includes(gate)) addedGates.push(gate);
     }
-    for (const key of [role, `${stage}.${role}`]) {
+    for (const key of [role, `${scope}.${role}`]) {
       const spec = layer.routing?.[key];
       if (spec === undefined) continue;
       if (isPlaceholderRoute(spec)) {
@@ -795,7 +839,8 @@ export function composeRules(
     }
   }
 
-  const composed = [...skills.values()];
+  const keep = target.keep;
+  const composed = [...skills.values()].filter((s) => keep === undefined || keep(s.axis));
   const sha256 = digestJson({
     skills: composed.map((s) => ({
       id: s.id,
@@ -806,8 +851,6 @@ export function composeRules(
     added_gates: addedGates,
   });
   return {
-    stage,
-    role,
     skills: composed,
     removed,
     hard_rules: [...hardRules.values()],

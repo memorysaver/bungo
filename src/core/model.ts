@@ -30,10 +30,29 @@ export const ROLES = [
   "fact-checker",
   "reviewer",
   "recommender",
+  "extractor",
 ] as const;
 export type RoleId = (typeof ROLES)[number];
 
-export const AXES = ["route", "style", "principles"] as const;
+/**
+ * The scope of the one role that belongs to no stage: the extractor reads
+ * what a person said about a round (`bungo feel`) and proposes what it comes
+ * down to, field by field. Routing key: "feel.extractor" or "extractor".
+ */
+export const FEEL_SCOPE = "feel";
+export const FEEL_ROLE: RoleId = "extractor";
+
+/**
+ * The axes a skill can sit on.
+ *   route       how a kind of work is done
+ *   style       how the copy sounds: the voice
+ *   principles  what good copy is like for this project
+ *   persona     how an agent talks to the person about the work: its notes,
+ *               questions and read-backs. Never the copy itself. A project
+ *               composes one where it fits and leaves it out where it does
+ *               not; bungo has none of its own.
+ */
+export const AXES = ["route", "style", "principles", "persona"] as const;
 export type Axis = (typeof AXES)[number];
 
 /**

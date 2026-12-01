@@ -8,8 +8,18 @@ import type { Composition, HardRule, RouteSpec } from "./compose.ts";
 import { digestJson } from "./digest.ts";
 import { DIRECTIONS, type DraftStepDef, type DraftStepId, VARIANTS } from "./draft.ts";
 import {
+  anchoredEntries,
+  type BriefEntry,
+  FEEDBACK_FIELDS,
+  type FeedbackRecord,
+  FIELD_TEXT,
+  type Seed,
+} from "./feedback.ts";
+import {
   type Axis,
   CORE_GATE_INDEPENDENT_REVIEW,
+  FEEL_ROLE,
+  FEEL_SCOPE,
   type ModuleSwitches,
   RESULT_FILE,
   type RoleDef,
@@ -97,7 +107,37 @@ export interface PacketDraft {
     direction: string | null;
     /** Prefix of the packet inputs that hold the previous round. */
     previous: string;
+    /** Set when the words were replayed from elsewhere and nobody confirmed them at a terminal. */
+    replayed_from?: string;
   };
+  /** What that reaction comes down to, entry by entry, when it was taken apart. */
+  feedback?: PacketFeedback;
+  /** How the person read the material of similar pieces, offered as a start. */
+  seeds?: { input: string; from: Pick<Seed, "story" | "because">[] };
+}
+
+export interface PacketFeedback {
+  /** Name of the packet input that holds it. */
+  input: string;
+  /** "confirmed" by a person at a terminal, or an "unconfirmed-replay". */
+  status: FeedbackRecord["status"];
+  replayed_from?: string;
+  entries: BriefEntry[];
+}
+
+/** Set on the packet of the extractor that reads a person's reaction. */
+export interface PacketFeel {
+  /** The reaction record the words belong to. */
+  reaction: string;
+  /** The round the person read. */
+  round: number;
+  /** Name of the packet input that holds the words. */
+  input: string;
+  /** The person's own words, unedited. */
+  words: string;
+  /** Prefix of the packet inputs that hold the round they read. */
+  previous: string;
+  replayed_from?: string;
 }
 
 export interface WorkPacket {
@@ -105,7 +145,7 @@ export interface WorkPacket {
   identity: Omit<AttemptIdentity, "package_sha256"> & { attempt_id: string };
   /** Null for project setup work, which belongs to no story. */
   story: string | null;
-  stage: StageId | typeof SETUP_SCOPE;
+  stage: StageId | typeof SETUP_SCOPE | typeof FEEL_SCOPE;
   /** Set for project setup work only. */
   setup_task?: SetupTaskId;
   role: RoleId;
@@ -125,6 +165,8 @@ export interface WorkPacket {
   genre?: PacketGenre | null;
   /** Present on the packets of a draft round. */
   draft?: PacketDraft;
+  /** Present on the packet of the extractor that reads a person's reaction. */
+  feel?: PacketFeel;
   /** voice-check: the grid that is compared, as the host laid it out. */
   scope?: { input: string; sentences: number; skills: number; known: number };
   /** Proposals of the same kind that did not pass review, for the next one to improve on. */
@@ -403,6 +445,108 @@ export function buildDraftPacket(input: BuildDraftPacketInput): {
   return { packet, package_sha256: digestJson(packet) };
 }
 
+/** What the extractor of `bungo feel` is asked to do. Process only: nothing here says what a reaction should hold. */
+export const EXTRACTOR_TASK =
+  "Read what the person said about the round of drafts, in their own words, and propose what it comes down to in the five fields below. " +
+  "You propose and the person decides: they keep, reword or delete every entry at a terminal, and nothing you write is recorded as their words. " +
+  "Take only what their words hold. Every entry quotes the exact span it comes from; an entry without a span in their words is rejected. " +
+  "Do not complete a thought they left open, do not fill in what they say they have not seen, and do not judge the drafts yourself. " +
+  "For each field their words hold nothing for, ask one short question they can answer in a line or skip. " +
+  "Write entries and questions in the language the person wrote in.";
+
+export interface BuildFeelPacketInput {
+  runId: string;
+  round: number;
+  attempt: number;
+  nonce: string;
+  story: string;
+  expectedRevision: number;
+  route: RouteSpec;
+  skills: PacketSkill[];
+  topic: string | null;
+  genre: PacketGenre | null;
+  feel: PacketFeel;
+  inputs: PacketInput[];
+  candidateDir: string;
+}
+
+/** The packet of the extractor. Same shape and same limits as any other packet. */
+export function buildFeelPacket(input: BuildFeelPacketInput): {
+  packet: WorkPacket;
+  package_sha256: string;
+} {
+  const identity = {
+    run_id: input.runId,
+    round: input.round,
+    attempt: input.attempt,
+    nonce: input.nonce,
+  };
+  const packet: WorkPacket = {
+    schema: "bungo-work-packet/v1",
+    identity: { ...identity, attempt_id: attemptId(identity) },
+    story: input.story,
+    stage: FEEL_SCOPE,
+    role: FEEL_ROLE,
+    task: EXTRACTOR_TASK,
+    expected_revision: input.expectedRevision,
+    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    skills: input.skills,
+    hard_rules: [],
+    goal: null,
+    topic: input.topic,
+    genre: input.genre,
+    feel: input.feel,
+    inputs: input.inputs,
+    inputs_sha256: digestJson(input.inputs),
+    review_targets: [],
+    permissions: {
+      write_root: input.candidateDir,
+      ledger_write: false,
+      approval_write: false,
+      publish: false,
+      subagents: false,
+    },
+    output: {
+      dir: input.candidateDir,
+      result: RESULT_FILE,
+      required: ["feedback.json"],
+      optional: ["notes.md"],
+    },
+    // What the extractor hands in is a proposal. Its gate is the person, who
+    // goes through every entry at a terminal; that is not a setting either.
+    gates: [],
+  };
+  return { packet, package_sha256: digestJson(packet) };
+}
+
+/** The entries of the person's feedback, as a prompt lists them. */
+function feedbackLines(feedback: PacketFeedback): string[] {
+  const lines: string[] = [];
+  for (const entry of feedback.entries) {
+    lines.push(`- \`${entry.id}\` [${FIELD_TEXT[entry.field].label}] ${entry.text}`);
+    if (entry.quote !== null && entry.quote !== entry.text)
+      lines.push(
+        ...entry.quote.split("\n").map((line, i) => `  ${i === 0 ? "their words: " : ""}> ${line}`),
+      );
+    if (entry.anchor) {
+      if (entry.anchor.description !== "")
+        lines.push(`  tied to this condition: ${entry.anchor.description}`);
+      lines.push(
+        entry.anchor.requires_source_quote
+          ? "  needs a source quote: every rhetorical line has to rest on a real quote in the material"
+          : "  needs no source quote",
+      );
+    }
+  }
+  return lines;
+}
+
+function feedbackStatusLine(feedback: PacketFeedback): string {
+  return feedback.status === "confirmed"
+    ? `The person went through these entries at a terminal and kept, reworded or added each one (input \`${feedback.input}\`).`
+    : `These entries were taken by an agent from words that were replayed from a record of what the person said elsewhere${feedback.replayed_from !== undefined ? ` (${feedback.replayed_from})` : ""}. Nobody confirmed them at a terminal (input \`${feedback.input}\`). Work from them as a reading of the person's words, and say in your notes that they are unconfirmed.`;
+}
+
 /** Id a setup packet's goal carries when it is the project's default goal rather than one piece's. */
 export const SETUP_DEFAULT_GOAL = "setup-default-goal";
 
@@ -463,6 +607,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   const id = packet.identity;
   const setup = packet.setup_task !== undefined;
   const draft = packet.draft;
+  const feel = packet.feel;
   lines.push(`# bungo work packet ${id.attempt_id}`, "");
   lines.push(
     setup
@@ -471,7 +616,10 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       : draft
         ? `You are the **${packet.role}** for draft round ${draft.round} of story \`${packet.story}\` (step \`${draft.step}\`). ` +
           "A person reads what this round produces and says how it reads; nothing here is final until they accept it."
-        : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
+        : feel
+          ? `You are the **${packet.role}** for what a person said about draft round ${feel.round} of story \`${packet.story}\`. ` +
+            "What you write is a proposal the person goes through at a terminal, entry by entry."
+          : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
     "",
   );
   lines.push("## Task", "", packet.task, "");
@@ -511,10 +659,37 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       );
     }
   }
+  if (feel) {
+    lines.push(`## What the person said about round ${feel.round}`, "");
+    lines.push(...feel.words.split("\n").map((line) => `> ${line}`), "");
+    lines.push(
+      feel.replayed_from !== undefined
+        ? `These words were replayed from a record of what the person said elsewhere (${feel.replayed_from}). They are the same words in the input \`${feel.input}\`; quote from them exactly.`
+        : `These are the person's own words, typed at a terminal (input \`${feel.input}\`); quote from them exactly.`,
+      `The round they read, its variants and the reviewer's notes, is among your inputs under \`${feel.previous}/\`, so you can tell what "v1" or "the second one" refers to. Take nothing from there as the person's words.`,
+      "",
+    );
+    lines.push("## The five fields", "");
+    for (const field of FEEDBACK_FIELDS) lines.push(`- \`${field}\`: ${FIELD_TEXT[field].means}`);
+    lines.push(
+      "",
+      "A field may hold several entries, or none. One span of their words may feed entries in two fields.",
+      "`rhetoric`: give the preference in `text` and what it is tied to in `anchor.description`. Set `anchor.requires_source_quote` to true only when the person ties the rhetoric to what the sources or the people in the material actually say.",
+      "`own_version`: `text` is their line itself, copied character for character. A version they only describe is not one; ask for it instead.",
+      "`blind_spots`: only what they say they have not seen or do not know. Do not fill it in.",
+      "For every field you found nothing for, give one question in `questions`. Keep it to one short line.",
+      "",
+    );
+  }
   if (draft?.reaction) {
     const reaction = draft.reaction;
     lines.push("## What the person said about the previous round", "");
     lines.push(...reaction.words.split("\n").map((line) => `> ${line}`), "");
+    if (reaction.replayed_from !== undefined)
+      lines.push(
+        `These words were replayed from a record of what the person said elsewhere (${reaction.replayed_from}). Nobody typed or confirmed them at a terminal.`,
+        "",
+      );
     lines.push(
       reaction.direction !== null
         ? `The direction they chose for this round: ${reaction.direction}`
@@ -523,6 +698,52 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       packet.review_targets.length > 0
         ? "This round was written in answer to those words. Say in your notes whether it answers them."
         : "Write this round from those words: keep what they liked and change what they did not. Their words outrank the reviewer's notes.",
+      "",
+    );
+  }
+  if (draft?.feedback && draft.feedback.entries.length > 0) {
+    const feedback = draft.feedback;
+    const anchored = anchoredEntries(feedback.entries);
+    if (draft.step === "review") {
+      lines.push("## The person's feedback, entry by entry", "");
+      lines.push(feedbackStatusLine(feedback), "", ...feedbackLines(feedback), "");
+      lines.push(
+        "In `feedback`, say for every entry and for every variant whether the variant answered it: `answered`, `partly` or `not`, with a short note. These are notes like your others: nothing is passed or failed.",
+      );
+      if (anchored.length > 0)
+        lines.push(
+          `${anchored.map((e) => `\`${e.id}\``).join(", ")} need${anchored.length === 1 ? "s" : ""} a source quote. Go through every rhetorical line of every variant: a line that works by a figure of speech, a contrast, a claim put in someone's mouth, and not by plain statement.`,
+          "In `rhetoric`, give each such line exactly as the variant has it, then either `traced` with the material input and the exact words in it that the line rests on, or `rejected` when the material has no such words.",
+          "Copy every quote character for character. The host looks each one up in its own copy of the material, and a quote it cannot find there counts as made up. Do not stretch a quote to fit a line, and do not cite your own summary of the material.",
+        );
+      lines.push("");
+    } else if (draft.step === "write") {
+      lines.push("## What the person's feedback comes down to: answer each of these", "");
+      lines.push(feedbackStatusLine(feedback), "", ...feedbackLines(feedback), "");
+      for (const field of FEEDBACK_FIELDS) {
+        if (feedback.entries.some((e) => e.field === field))
+          lines.push(`[${FIELD_TEXT[field].label}] ${FIELD_TEXT[field].next}`);
+      }
+      lines.push(
+        "",
+        "Every variant answers every entry. An independent reviewer goes through them one by one and says, for each variant, whether it did.",
+      );
+      if (anchored.length > 0)
+        lines.push(
+          "The reviewer also looks up, for every rhetorical line, the real quote in the material it rests on, and the host checks that quote against the file. A rhetorical line with no such quote is rejected and shown to the person as rejected. Write only rhetoric you can point to a quote for.",
+        );
+      lines.push("");
+    }
+  }
+  if (draft?.seeds && draft.step === "write") {
+    lines.push("## How the person read the material of similar pieces", "");
+    for (const seed of draft.seeds.from)
+      lines.push(
+        `- story \`${seed.story}\`: same genre (\`${seed.because.genre}\`), and the topics share ${seed.because.terms.map((t) => `"${t}"`).join(", ")}`,
+      );
+    lines.push(
+      "",
+      `The input \`${draft.seeds.input}\` holds what the person confirmed about how they read the material of those pieces. It is about another piece: use it as a start where it fits this material, and leave it where it does not. What the person says about this piece outranks it.`,
       "",
     );
   }
@@ -568,6 +789,11 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
     "",
   );
+  if (packet.skills.some((skill) => skill.axis === "persona" && skill.why === "selected"))
+    lines.push(
+      "A skill marked [persona] is about how you talk to the person in what they read from you: your notes, questions and read-backs. It is not about the copy, which follows the style and principles skills.",
+      "",
+    );
   if (packet.standard) {
     lines.push("## Scoring standard", "");
     lines.push(
