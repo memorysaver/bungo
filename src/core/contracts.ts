@@ -1,0 +1,352 @@
+/**
+ * What a worker hands back, and how the host decides whether to believe it.
+ * Everything a worker writes is untrusted input. Nothing here reads files;
+ * the host passes in what it found.
+ */
+import { posix } from "node:path";
+import { type FileDigest, treeDigest } from "./digest.ts";
+import { type ContractId, RESULT_FILE } from "./model.ts";
+
+/** One attempt of one packet. A result that does not carry exactly this is rejected. */
+export interface AttemptIdentity {
+  run_id: string;
+  round: number;
+  attempt: number;
+  nonce: string;
+  package_sha256: string;
+}
+
+export function attemptId(identity: { run_id: string; round: number; attempt: number }): string {
+  return `${identity.run_id}.r${identity.round}.a${identity.attempt}`;
+}
+
+export interface CandidateEntry {
+  /** Path relative to the candidate dir, forward slashes. */
+  path: string;
+  type: "file" | "dir" | "symlink" | "other";
+  size: number;
+  /** Hard link count for files. */
+  nlink: number;
+  sha256?: string;
+}
+
+export interface CandidateRules {
+  required: readonly string[];
+  optional: readonly string[];
+  maxFileBytes: number;
+  maxFiles: number;
+}
+
+export const DEFAULT_CANDIDATE_LIMITS = { maxFileBytes: 5 * 1024 * 1024, maxFiles: 64 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function unsafePath(path: string): string | null {
+  if (path === "" || path.includes("\0")) return "empty or contains NUL";
+  if (path.includes("\\")) return "contains a backslash";
+  if (path.startsWith("/") || /^[a-zA-Z]:/.test(path)) return "is absolute";
+  const normal = posix.normalize(path);
+  if (normal === ".." || normal.startsWith("../")) return "escapes the candidate dir";
+  if (normal !== path) return "is not in normal form";
+  return null;
+}
+
+/**
+ * Check the listing of a candidate dir before anything in it is read as
+ * content: no links, no special files, no path tricks, no unexpected files.
+ */
+export function verifyCandidate(
+  entries: readonly CandidateEntry[],
+  rules: CandidateRules,
+): string[] {
+  const problems: string[] = [];
+  const allowed = new Set([RESULT_FILE, ...rules.required, ...rules.optional]);
+  const files = entries.filter((e) => e.type !== "dir");
+  if (files.length > rules.maxFiles)
+    problems.push(`too many files (${files.length} > ${rules.maxFiles})`);
+  for (const entry of entries) {
+    const bad = unsafePath(entry.path);
+    if (bad) {
+      problems.push(`path "${entry.path}" ${bad}`);
+      continue;
+    }
+    if (entry.type === "symlink") problems.push(`"${entry.path}" is a symlink`);
+    else if (entry.type === "other") problems.push(`"${entry.path}" is not a regular file`);
+    else if (entry.type === "dir") problems.push(`unexpected directory "${entry.path}"`);
+    else {
+      if (entry.nlink > 1) problems.push(`"${entry.path}" has more than one hard link`);
+      if (entry.size > rules.maxFileBytes)
+        problems.push(`"${entry.path}" is larger than ${rules.maxFileBytes} bytes`);
+      if (!allowed.has(entry.path)) problems.push(`unexpected file "${entry.path}"`);
+    }
+  }
+  const present = new Set(files.filter((e) => e.type === "file").map((e) => e.path));
+  for (const path of [RESULT_FILE, ...rules.required]) {
+    if (!present.has(path)) problems.push(`missing required file "${path}"`);
+  }
+  return problems;
+}
+
+/** Digest of the candidate, over the files the host hashed itself. result.json is not part of it. */
+export function candidateDigest(entries: readonly CandidateEntry[]): string {
+  const files: FileDigest[] = entries
+    .filter((e) => e.type === "file" && e.path !== RESULT_FILE && e.sha256 !== undefined)
+    .map((e) => ({ path: e.path, size: e.size, sha256: e.sha256 as string }));
+  return treeDigest(files);
+}
+
+export interface WorkerResult {
+  schema: "bungo-worker-result/v1";
+  run_id: string;
+  round: number;
+  attempt: number;
+  nonce: string;
+  package_sha256: string;
+  outcome: "done" | "blocked" | "error";
+  artifacts: { path: string }[];
+  blockers: string[];
+}
+
+/** Reject results from another run, another round, another attempt, or another packet. */
+export function validateResult(
+  raw: unknown,
+  expected: AttemptIdentity,
+  present: readonly string[],
+): string[] {
+  const problems: string[] = [];
+  if (!isRecord(raw)) return ["result.json is not a JSON object"];
+  if (raw["schema"] !== "bungo-worker-result/v1")
+    problems.push('schema must be "bungo-worker-result/v1"');
+  const same = (key: keyof AttemptIdentity, label: string): void => {
+    if (raw[key] !== expected[key]) {
+      problems.push(
+        `${label} mismatch: result has ${JSON.stringify(raw[key])}, this attempt is ${JSON.stringify(expected[key])}`,
+      );
+    }
+  };
+  same("run_id", "run id");
+  same("round", "round");
+  same("attempt", "attempt");
+  same("nonce", "nonce");
+  same("package_sha256", "package digest");
+  if (raw["outcome"] !== "done" && raw["outcome"] !== "blocked" && raw["outcome"] !== "error") {
+    problems.push("outcome must be done, blocked or error");
+  }
+  const artifacts = raw["artifacts"];
+  if (!Array.isArray(artifacts)) problems.push("artifacts must be a list");
+  else {
+    for (const item of artifacts) {
+      const path = isRecord(item) ? item["path"] : undefined;
+      if (typeof path !== "string") problems.push("each artifact needs a path");
+      else if (unsafePath(path)) problems.push(`artifact path "${path}" ${unsafePath(path)}`);
+      else if (!present.includes(path))
+        problems.push(`artifact "${path}" is not in the candidate dir`);
+    }
+  }
+  return problems;
+}
+
+/** Field names from the abolished fixed copy/hook type vocabularies. */
+const ABOLISHED_KEYS = ["hook_type", "hook_types", "copy_type", "title_template", "hook_template"];
+
+/** Find abolished fixed-type fields anywhere in a value. */
+export function abolishedKeys(value: unknown, at = "$"): string[] {
+  if (Array.isArray(value)) return value.flatMap((item, i) => abolishedKeys(item, `${at}[${i}]`));
+  if (!isRecord(value)) return [];
+  const out: string[] = [];
+  for (const [key, inner] of Object.entries(value)) {
+    if (ABOLISHED_KEYS.includes(key)) out.push(`${at}.${key}`);
+    out.push(...abolishedKeys(inner, `${at}.${key}`));
+  }
+  return out;
+}
+
+function nonEmpty(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+export interface ReviewTarget {
+  role: string;
+  attempt_id: string;
+  tree_sha256: string;
+}
+
+export interface ReviewDoc {
+  schema: "bungo-review/v1";
+  verdict: "pass" | "fail";
+  reviewed: ReviewTarget[];
+  findings: { target: string; problem: string }[];
+  /** Rewrites offered by the reviewer. `serves_goal` is free text naming the confirmed goal it serves. */
+  cards: { target: string; rewrite: string; serves_goal: string }[];
+}
+
+/** A review counts only for the exact bytes it names. */
+export function validateReview(raw: unknown, targets: readonly ReviewTarget[]): string[] {
+  if (!isRecord(raw)) return ["review.json is not a JSON object"];
+  const problems: string[] = [];
+  if (raw["schema"] !== "bungo-review/v1") problems.push('schema must be "bungo-review/v1"');
+  if (raw["verdict"] !== "pass" && raw["verdict"] !== "fail")
+    problems.push("verdict must be pass or fail");
+  const reviewed = Array.isArray(raw["reviewed"]) ? raw["reviewed"] : [];
+  for (const target of targets) {
+    const hit = reviewed.find((r) => isRecord(r) && r["role"] === target.role);
+    if (!isRecord(hit)) problems.push(`review does not cover role "${target.role}"`);
+    else if (hit["attempt_id"] !== target.attempt_id || hit["tree_sha256"] !== target.tree_sha256) {
+      problems.push(
+        `review of "${target.role}" names a different attempt or digest than the one it was given`,
+      );
+    }
+  }
+  const findings = raw["findings"];
+  if (!Array.isArray(findings)) problems.push("findings must be a list");
+  else if (raw["verdict"] === "fail" && findings.length === 0)
+    problems.push("a failing review needs at least one finding");
+  const cards = raw["cards"];
+  if (cards !== undefined && !Array.isArray(cards)) problems.push("cards must be a list");
+  for (const [i, card] of (Array.isArray(cards) ? cards : []).entries()) {
+    if (!isRecord(card) || !nonEmpty(card["rewrite"])) problems.push(`cards[${i}] needs a rewrite`);
+    else if (!nonEmpty(card["serves_goal"])) {
+      problems.push(`cards[${i}] needs serves_goal: say which confirmed goal the rewrite serves`);
+    }
+  }
+  for (const where of abolishedKeys(raw))
+    problems.push(`${where}: fixed copy and hook types are abolished`);
+  return problems;
+}
+
+/**
+ * A recommendation answers a "how should this be written" question so the
+ * person does not have to: one default with its reason and sources, plus one
+ * or two alternatives.
+ */
+export function validateRecommendations(raw: unknown, goalId: string | null): string[] {
+  if (!isRecord(raw)) return ["recommendations.json is not a JSON object"];
+  const problems: string[] = [];
+  if (raw["schema"] !== "bungo-recommendations/v1")
+    problems.push('schema must be "bungo-recommendations/v1"');
+  if (goalId !== null && raw["goal_ref"] !== goalId) {
+    problems.push(`goal_ref must be the confirmed goal "${goalId}"`);
+  }
+  const items = raw["items"];
+  if (!Array.isArray(items) || items.length === 0) problems.push("items must be a non-empty list");
+  for (const [i, item] of (Array.isArray(items) ? items : []).entries()) {
+    const at = `items[${i}]`;
+    if (!isRecord(item)) {
+      problems.push(`${at} is not an object`);
+      continue;
+    }
+    if (!nonEmpty(item["question"])) problems.push(`${at} needs the question it answers`);
+    if (!nonEmpty(item["serves_goal"])) problems.push(`${at} needs serves_goal`);
+    const def = item["default"];
+    if (!isRecord(def) || !nonEmpty(def["text"]) || !nonEmpty(def["rationale"])) {
+      problems.push(`${at}.default needs text and rationale`);
+    }
+    const sources = item["sources"];
+    const hasSources =
+      Array.isArray(sources) &&
+      sources.length > 0 &&
+      sources.every((s) => isRecord(s) && nonEmpty(s["ref"]));
+    if (!hasSources && !nonEmpty(item["no_data_reason"])) {
+      problems.push(`${at} needs sources, or no_data_reason saying plainly that there is no data`);
+    }
+    const alternatives = item["alternatives"];
+    if (!Array.isArray(alternatives) || alternatives.length < 1 || alternatives.length > 2) {
+      problems.push(`${at} needs one or two alternatives`);
+    } else if (
+      !alternatives.every((a) => isRecord(a) && nonEmpty(a["text"]) && nonEmpty(a["rationale"]))
+    ) {
+      problems.push(`${at}.alternatives each need text and rationale`);
+    }
+  }
+  for (const where of abolishedKeys(raw))
+    problems.push(`${where}: fixed copy and hook types are abolished`);
+  return problems;
+}
+
+function validateResearch(raw: unknown): string[] {
+  if (!isRecord(raw)) return ["research.json is not a JSON object"];
+  const problems: string[] = [];
+  if (raw["schema"] !== "bungo-research/v1") problems.push('schema must be "bungo-research/v1"');
+  const findings = raw["findings"];
+  if (!Array.isArray(findings)) problems.push("findings must be a list");
+  for (const [i, finding] of (Array.isArray(findings) ? findings : []).entries()) {
+    if (!isRecord(finding) || !nonEmpty(finding["claim"]))
+      problems.push(`findings[${i}] needs a claim`);
+    else if (!Array.isArray(finding["sources"]))
+      problems.push(`findings[${i}] needs a sources list (empty when there is none)`);
+  }
+  return [
+    ...problems,
+    ...abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`),
+  ];
+}
+
+function validateDraft(raw: unknown, goalId: string | null): string[] {
+  if (!isRecord(raw)) return ["draft.json is not a JSON object"];
+  const problems: string[] = [];
+  if (raw["schema"] !== "bungo-draft/v1") problems.push('schema must be "bungo-draft/v1"');
+  if (goalId !== null && raw["goal_ref"] !== goalId)
+    problems.push(`goal_ref must be the confirmed goal "${goalId}"`);
+  if (!Array.isArray(raw["pieces"]) || raw["pieces"].length === 0)
+    problems.push("pieces must be a non-empty list");
+  return [
+    ...problems,
+    ...abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`),
+  ];
+}
+
+export interface ContractContext {
+  /** Id of the confirmed goal this stage works from, when the stage has one. */
+  goalId: string | null;
+  /** For review contracts: exactly what the reviewer was given. */
+  reviewTargets: readonly ReviewTarget[];
+}
+
+/** Validate the main output file of a role against its contract. */
+export function validateContract(
+  contract: ContractId,
+  raw: unknown,
+  context: ContractContext,
+): string[] {
+  switch (contract) {
+    case "research":
+      return validateResearch(raw);
+    case "draft":
+      return validateDraft(raw, context.goalId);
+    case "review":
+      return validateReview(raw, context.reviewTargets);
+    case "recommendations":
+      return validateRecommendations(raw, context.goalId);
+    case "generic":
+      return isRecord(raw)
+        ? abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`)
+        : ["output is not a JSON object"];
+  }
+}
+
+export interface TerminalObservation {
+  /** hc's lifecycle state for the terminal's program, e.g. "live". */
+  state: string;
+  /** Status the agent reported about itself, or null when it reports none. */
+  status: string | null;
+}
+
+/**
+ * Decide what to do at collect time. The result file for this exact attempt
+ * is the completion signal, so agents that report no status still complete.
+ * A terminal saying "done" is never enough on its own.
+ */
+export function judgeCompletion(
+  resultPresent: boolean,
+  terminal: TerminalObservation | null,
+): "collect" | "running" | "ended_without_result" {
+  if (resultPresent) {
+    return terminal !== null && terminal.state === "live" && terminal.status === "working"
+      ? "running"
+      : "collect";
+  }
+  if (terminal !== null && terminal.state !== "live") return "ended_without_result";
+  return "running";
+}
