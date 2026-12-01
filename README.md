@@ -12,7 +12,7 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: version 0.3.0. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+> Status: version 0.4.0. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
 
 ## Why
 
@@ -63,13 +63,20 @@ topic → outline → copy → script → social → ready → published → lea
 bungo init --story <id> --topic "<text>"          # Lay out a project and a first story
 bungo story add-material --story <id> <path>...   # Attach what the piece is written from
 bungo draft --story <id>                          # Write one round and have it reviewed
-bungo feel --story <id>                           # (you) Say how it reads, pick a direction
+bungo feel --story <id>                           # (you) Say how it reads, pick a direction,
+                                                  #       then keep, edit or delete what it comes down to
+bungo feel --story <id> --replay <file> --replay-source "<where it was said>"
+                                                  # Record what you already said elsewhere, as a labelled replay
 bungo accept --story <id> [--variant <id>]        # (you) Take one variant as the piece
 ```
 
 `init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic.
 
 `draft` is what dispatches work. It assembles the genre's principles, the goal, the round cap and the routes from the project's settings and shows them without asking. Then it freezes inputs and skills, hands each step to an agent, checks that the agent really started, validates what it wrote, and writes the round to the ledger. It runs in the foreground and can be run again: finished steps are kept. `feel` and `accept` need a person at a terminal.
+
+`feel` keeps your words exactly as typed. When the project routes an extractor (`"feel.extractor"` under `routing`), an agent then proposes what the words come down to in five fields: how you read the material, why you decided what you decided, rhetoric you want and what it is tied to, the version you had in mind, and what you say you have not seen. Each entry is shown next to the words it was taken from, and you keep, edit or delete it, answer or skip one short question per empty field, and add your own. The next round's writer has to answer every entry, and the reviewer says for each entry whether each variant did. When you tie rhetoric to what the sources say, every rhetorical line needs a real quote from the material: bungo looks each cited quote up itself and prints the lines without one as rejected.
+
+`feel --replay` is for feedback you already gave somewhere else, such as in a chat. It records those words as a replay with where they were said, and never as typed at the terminal. It confirms nothing: the entries taken from it stay unconfirmed, nothing of it reaches the voice log, and a second replay is refused until you run `bungo feel` at a terminal, where you confirm the replayed words and entries or set them aside.
 
 For the staged path:
 
@@ -92,6 +99,8 @@ The skills used at each stage are split into three axes:
 | `route` | What this step does, who does it, and what it delivers | copy first draft, fact check, independent review |
 | `style` | The voice, visuals and format of a brand or channel | indiehack in Chinese voice, Kinetic Light |
 | `principles` | Quality floors that apply across stages | unslop, question-title principle, spoken on-screen text |
+
+Since 0.4.0 there is a fourth axis, `persona`: how an agent talks to you about the work (its notes, questions and read-backs), never how the copy reads. bungo ships none. A project composes a persona skill where it fits, for a layer, a genre or a single role, swaps it for another, or leaves it out; `tests/fixtures/sample-project` has one example.
 
 Composition layers from the outside in: **shared → brand/channel → series → story**, with each layer's stage-specific settings applied on top.
 

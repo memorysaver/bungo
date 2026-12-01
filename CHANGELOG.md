@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.4.0 (2026-12-01)
+
+The first real round of drafts was read, and the feedback on it showed what one free-text reaction and one picked direction lose. This version keeps the words as they are and takes them apart into entries the next round has to answer. It also makes the tone agents use with you a skill a project composes. None of it has run with real agents yet: it is tested with a fake hc and a fake agent.
+
+### Added
+
+- **`bungo feel` takes your words apart, after it has recorded them.** Your words are kept exactly as typed, as before. With an extractor routed (`"feel.extractor"` or `"extractor"` under `routing`), an agent then proposes what they come down to in five fields: `material_reading` (how you read the material), `rationale` (why you decided), `rhetoric` (a preference and the condition it is tied to), `own_version` (your own title or line, word for word) and `blind_spots` (what you say you have not seen). The extractor runs in the foreground like a draft step. Without a route nothing is dispatched and `feel` works as in 0.3.0.
+- **Every entry quotes the span of your words it comes from, and bungo looks the span up.** An entry whose quote is not in your words is rejected, and so is a "version you had in mind" that you did not write.
+- **You go through the entries at the terminal.** Each is shown next to your own words: `[y] keep · [e] edit · [d] delete`. Nothing is kept by default. For each field that came back empty you are asked one short question and may skip it. You can add entries of your own. One confirmation records them. If you cancel, your words stay on record and the same command goes on from them.
+- **The next round answers each entry.** The writer's packet lists every entry and what it asks for. The reviewer says, for every entry and every variant, `answered`, `partly` or `not`, with a short note, and `draft` prints that entry by entry. These are notes: nothing is passed or failed.
+- **Rhetoric tied to the sources is checked against the sources.** A rhetoric entry carries its condition as data: a description and whether every rhetorical line needs a real quote from the material. When it does, the reviewer gives each such line with the file and the exact words it rests on, or marks it rejected. bungo then looks every cited quote up in its own copy of the material. A quote that is not there is reported as made up, and `draft` prints all rejected lines first.
+- **`bungo feel --replay <file> --replay-source "<where it was said>"`.** Records feedback you already gave somewhere else, labelled as a replay. It is recorded with a replay source, never as typed. What the extractor takes from it is `unconfirmed (replay)`. Nothing of it reaches the voice log or a principles update. The next round may be written from it and says so everywhere. A second replay in a row is refused. `bungo feel` at a terminal lets you confirm the replayed words and entries, or say they are not yours.
+- **Rationale and rhetoric accumulate.** Confirmed entries of these two kinds go to the voice log with their kind. When one kind is on record from two or more reactions, bungo says so. `bungo setup assist principles` is then given those points; an edit may say one came back only when it names entries from two different reactions, a reviewer checks that they mean the same, and you confirm the edit.
+- **Seeds.** A confirmed reading of one story's material is offered to the writer of another story in the same genre whose topic shares a term with it, until that story has a reading of its own. `draft` prints a `seed:` line with the reason.
+- **A fourth skill axis, `persona`.** A persona skill says how an agent talks to you about the work: its notes, questions and read-backs. It is composed like any skill (project, brand, series, genre, story or one role), swapped by naming another, removed with a reason, and absent unless a layer composes one. bungo ships none. The sample project has an example, `house/persona-friend`: talk like a friend, loose in form and strict in facts, with good and bad examples in zh-TW and English.
+- `draft` shows what a round is written from: the entries by field, whether they are confirmed, the rhetoric rule, any seed, and the persona.
+- `accept` tells you when the round in front of you was written from a replay nobody confirmed.
+- `status` and `collect` know the extractor's runs.
+
+### Changed
+
+- **`AGENTS.md` rule 4 has one narrow exception**, the labelled replay above. Rules 9 and 13 name the extractor and the recurrence. Rules 16 (a quote is checked, not believed) and 17 (a persona is a skill, not a rule of the code) are new.
+- A persona is not compared with the voice in the voice check.
+- The voice log has two more kinds of entry, `rationale` and `rhetoric`. They count towards a principles update and not towards a voice update.
+
+### Upgrading from 0.3.0
+
+- A 0.3.0 project runs unchanged. Nothing is extracted until you add a route for the extractor to a rules layer, for example `"feel.extractor": {"kind": "<agent CLI>", "model": "<your model>", "effort": "<effort>"}`.
+- To use a persona: add the skill folder, declare it in `story-rules/skill-sources.json` with `"axis": "persona"`, name it under `skills.persona` in a layer or a genre, and run `bungo lock`.
+
 ## 0.3.0 (2026-12-01)
 
 A redesign of how copy is written. A real piece taken through 0.2.0 needed more than two hours and never reached a line of copy. Copy is now written in a loop of three commands: `bungo draft` writes a round and has it reviewed, `bungo feel` records how it reads to you, `bungo accept` takes a variant. `DESIGN.md` has the decision (D-5), what it changes in the earlier ones, the status table and the known limits.

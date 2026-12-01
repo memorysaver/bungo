@@ -22,6 +22,12 @@ There are two stories:
 
 These things in it are the project's own choices, which bungo never fills in:
 
+- `story-rules/skills/persona-friend/` is an example persona: a skill on the
+  `persona` axis that says how an agent talks to the person about the work
+  (loose in form, strict in facts), never how the copy reads. The layer of
+  `quick-story` composes it (`"skills": {"persona": [...]}`); `demo-story`
+  has none. To swap it, name another persona skill there; to switch it off,
+  take the line out. bungo ships no persona of its own.
 - `story-rules/layers/shared.json` names the agent route of every role
   (`routing`), how many rounds are written before a person has to accept or
   raise the cap (`review_loop`), the genres the project writes in (`genres`,
