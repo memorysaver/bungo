@@ -2,9 +2,22 @@
 
 bungo is a Node CLI that helps AI agents write copy. One command (`bungo draft`) makes a brief (who reads the piece, and what the material explains or only names), has an agent fetch the original sources for what is only named when a project switches that on, writes a round of variants and has it reviewed; a person says how it reads (`bungo feel`) and accepts one (`bungo accept`), typed at a terminal or passed on word for word by the agent they talk to. bungo decides which skills apply, checks what agents hand in, and is the only writer of the ledger. Its help and its bundled skill (`bungo --skill`) are written for agents. Read `README.md` for the goals and `DESIGN.md` for the decisions and what is still open (D-5 is the draft loop, D-6 structured feedback, D-7 the persona axis, D-8 the brief and reader value, D-9 the fill step, D-10 relayed words, D-11 help and the bundled skill).
 
+## Install
+
+Node 24.11 or later. Install from GitHub (not from the npm registry):
+
+```bash
+npx github:memorysaver/bungo#v0.6.1 --help
+npm i -g github:memorysaver/bungo#v0.6.1
+```
+
+`npx` runs it once. The global install puts `bungo` on your PATH (`bungo --help`, `bungo --skill`).
+
+The commands below are for work on this repository itself.
+
 ## Build, test, check
 
-The toolchain is Vite+ (`vite-plus`, installed as a dev dependency). There is no global `vp`; run it through npm.
+The toolchain is Vite+ (`vite-plus`). There is no global `vp`; run it through npm.
 
 ```bash
 npm install          # once
@@ -20,7 +33,7 @@ node dist/cli.mjs story show --story quick-story --project tests/fixtures/sample
 
 Before you hand work back: `npx vp test` passes, `npx vp check` is clean, `npx vp pack` builds. Configuration for all three lives in `vite.config.ts`; do not add separate config files for the formatter, the linter, the test runner or the bundler.
 
-Node 24.11 or later. No runtime dependencies: keep it that way unless the owner agrees.
+Node 24.11 or later. The CLI itself has no runtime dependencies. `scripts/prepare.mjs` installs `vite-plus` when a git install needs to build the binary; do not add runtime dependencies unless the owner agrees.
 
 ## Layout
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1 (2026-12-02)
+
+Install from GitHub, without a publish to the npm registry. A `prepare` script builds the single-file CLI so a git install produces the binary.
+
+### Changed
+
+- The package name is `@memorysaver/bungo`. The command is still `bungo`.
+- `npx github:memorysaver/bungo#v0.6.1 --help` runs it once; `npm i -g github:memorysaver/bungo#v0.6.1` puts `bungo` on the PATH.
+
 ## 0.6.0 (2026-12-01)
 
 The third real round had a reader card and a list of six gaps, and then the work left bungo: the list was carried by hand to another researcher. The owner's goal is the opposite. They talk to one agent, their channel's own; that agent drives bungo, bungo starts the agents that fetch, write and check, and the person only reads and says how it reads. This version does three things for that: bungo fetches the sources for the gaps itself, the person's words can be passed on by the agent they talk to, and the CLI's help and guidance are written for agents. Nothing of it has run with real agents yet: it is tested with a fake hc and a fake agent.
