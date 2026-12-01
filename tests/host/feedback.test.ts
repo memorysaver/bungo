@@ -563,6 +563,9 @@ describe("feel can be picked up again, and an extractor cannot bring words of it
     expect(result.data["feedback"]).toBeNull();
     expect(story().records.map((r) => r["type"])).toEqual(["draft", "reaction"]);
     expect(all(result)).toContain("the next round is written from your words");
+    expect(all(result)).toContain(
+      'Hint: No route is configured for the extractor, so the words were not taken apart into entries. To have that done, add "feel.extractor" to "routing" in a rules layer; bungo does not pick a model.',
+    );
     // A placeholder names nothing, so it routes nothing either.
     editShared(world, (layer) => {
       (layer["routing"] as Record<string, unknown>)["feel.extractor"] = {
@@ -575,7 +578,8 @@ describe("feel can be picked up again, and an extractor cannot bring words of it
     world.human.answers.push("Better.", "", "y");
     expect((await cmdFeel(world.deps, world.root, QUICK)).data["feedback"]).toBeNull();
     expect(world.hc.terminals.map((t) => t.params.labels["bungo_stage"])).not.toContain("feel");
-    // An agent bungo has no adapter for is refused, never swapped.
+    // An agent bungo has no adapter for is never swapped for another. The person's words are
+    // recorded all the same: how the extractor is set up never holds them up.
     editShared(world, (layer) => {
       (layer["routing"] as Record<string, unknown>)["feel.extractor"] = {
         kind: "grok",
@@ -583,7 +587,13 @@ describe("feel can be picked up again, and an extractor cannot bring words of it
         effort: "high",
       };
     });
-    expect(await code(() => cmdFeel(world.deps, world.root, QUICK))).toBe("unknown_agent/2");
+    await draft();
+    world.human.answers.push("Closer.", "", "y");
+    const odd = await cmdFeel(world.deps, world.root, QUICK);
+    expect(odd.exit).toBe(0);
+    expect(all(odd)).toContain("Recorded: your reaction to round 3 of story quick-story");
+    expect(all(odd)).toContain("Hint: The extractor could not be set up");
+    expect(world.hc.terminals.map((t) => t.params.labels["bungo_stage"])).not.toContain("feel");
   });
 });
 
@@ -647,6 +657,9 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     ).toBe("no_reactions/3");
     expect(all(cmdNext(world.deps, world.root, QUICK))).toContain(
       `what was said about round 1 is a replay (from "${SAID_AT}") that nobody confirmed`,
+    );
+    expect(all(cmdNext(world.deps, world.root, QUICK))).toContain(
+      "Draft loop: round 1 of 3 has a replayed reaction.",
     );
   });
 
@@ -719,6 +732,33 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     );
     // The rhetoric check runs on replayed entries too: the condition is the person's, said elsewhere.
     expect(all(second)).toContain("REJECTED, no source quote: 2 line(s)");
+    // Someone who is about to accept that round is told what it was written from.
+    world.human.interactive = true;
+    world.human.said.length = 0;
+    world.human.answers.push("", "n");
+    expect(await code(() => cmdAccept(world.deps, world.root, QUICK, { variant: "v1" }))).toBe(
+      "acceptance_declined/3",
+    );
+    expect(world.human.said.join("\n")).toContain(
+      `Note: this round was written from feedback that was REPLAYED from "${SAID_AT}", not confirmed at a terminal.`,
+    );
+  });
+
+  test("a replay whose extraction fails keeps the words, exits as unfinished, and is picked up by the same command", async () => {
+    world.hc.failConnect = true;
+    const first = await replay();
+    expect(first.exit).toBe(3);
+    expect(all(first)).toContain("Recorded as a REPLAY, not as typed");
+    expect(all(first)).toContain("No entries were taken from the words: Could not reach hc");
+    expect(story().records.map((r) => r["type"])).toEqual(["draft", "reaction"]);
+    expect(all(await draft(QUICK, true))).toContain(
+      "Hint: The replayed words about round 1 were not taken apart into entries",
+    );
+    world.hc.failConnect = false;
+    const again = await replay();
+    expect(again.exit).toBe(0);
+    // One reaction, not two: the same file for the same round is the same replay.
+    expect(story().records.map((r) => r["type"])).toEqual(["draft", "reaction", "feedback"]);
   });
 
   test("a second replay in a row is refused: a story is never written round after round without the person", async () => {

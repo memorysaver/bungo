@@ -519,6 +519,14 @@ export function buildFeelPacket(input: BuildFeelPacketInput): {
   return { packet, package_sha256: digestJson(packet) };
 }
 
+/** A person's words as a quoted block, line for line, without the empty lines a file ends on. */
+function quoted(words: string): string[] {
+  return words
+    .replace(/\s+$/, "")
+    .split("\n")
+    .map((line) => `> ${line}`);
+}
+
 /** The entries of the person's feedback, as a prompt lists them. */
 function feedbackLines(feedback: PacketFeedback): string[] {
   const lines: string[] = [];
@@ -661,7 +669,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   }
   if (feel) {
     lines.push(`## What the person said about round ${feel.round}`, "");
-    lines.push(...feel.words.split("\n").map((line) => `> ${line}`), "");
+    lines.push(...quoted(feel.words), "");
     lines.push(
       feel.replayed_from !== undefined
         ? `These words were replayed from a record of what the person said elsewhere (${feel.replayed_from}). They are the same words in the input \`${feel.input}\`; quote from them exactly.`
@@ -684,7 +692,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   if (draft?.reaction) {
     const reaction = draft.reaction;
     lines.push("## What the person said about the previous round", "");
-    lines.push(...reaction.words.split("\n").map((line) => `> ${line}`), "");
+    lines.push(...quoted(reaction.words), "");
     if (reaction.replayed_from !== undefined)
       lines.push(
         `These words were replayed from a record of what the person said elsewhere (${reaction.replayed_from}). Nobody typed or confirmed them at a terminal.`,

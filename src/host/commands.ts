@@ -650,7 +650,7 @@ function loopLines(storyId: string, loop: DraftState, maxRounds: number | null):
     case "draft":
       return loop.latest
         ? [
-            `Draft loop: round ${loop.rounds.length}${of} has your reaction. For the next round: bungo draft --story ${storyId}`,
+            `Draft loop: round ${loop.rounds.length}${of} has ${loop.reaction?.source.kind === "replay" ? "a replayed reaction" : "your reaction"}. For the next round: bungo draft --story ${storyId}`,
           ]
         : [`Draft loop: no round yet. To write one: bungo draft --story ${storyId}`];
     case "feel":
@@ -4667,7 +4667,9 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
   const feedback = loop.reaction ? feedbackOf(story, loop.reaction.id) : null;
   if (loop.reaction && !feedback && composeFeel(layers, locked).route)
     hints.push(
-      `What you said about round ${loop.reaction.round} was not taken apart into entries, so this round is written from the words alone. To go through them first: bungo feel --story ${storyId}`,
+      loop.reaction.source.kind === "replay"
+        ? `The replayed words about round ${loop.reaction.round} were not taken apart into entries, so this round is written from the words alone. To have that done first, run the same \`bungo feel --replay\` command again; it picks the replay up.`
+        : `What you said about round ${loop.reaction.round} was not taken apart into entries, so this round is written from the words alone. To go through them first: bungo feel --story ${storyId}`,
     );
   const seeds = findSeeds(project, story, genre?.id ?? null, topic, feedback);
   return {
@@ -5897,6 +5899,26 @@ function feelExtractor(
   };
 }
 
+/**
+ * The same, for a command that records words first. A person's words are
+ * never held up by how the extractor is set up: a route that names an agent
+ * bungo has no adapter for, or a persona skill that differs from the lock,
+ * is a reason nothing was taken from the words, said after they are recorded.
+ */
+function extractorOrWhy(
+  project: Project,
+  layers: readonly LayerRules[],
+): FeelExtractor | { missing: string } {
+  try {
+    return feelExtractor(project, layers);
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return {
+      missing: `The extractor could not be set up, so the words were not taken apart into entries: ${error.message}`,
+    };
+  }
+}
+
 /** The contract of an extractor run: it may quote only the words the ledger holds for its reaction. */
 function feelCollectSpec(
   project: Project,
@@ -5941,11 +5963,13 @@ async function runExtraction(
   layers: readonly LayerRules[],
   reaction: ReactionRecord,
   extractor: FeelExtractor,
+  /** The command that picks this up again; a replay is picked up by the same replay command. */
+  again = `bungo feel --story ${story.id}`,
 ): Promise<Proposal> {
   const talk: RunTalk = {
     tag: "extract",
     what: "reading of the words",
-    again: `bungo feel --story ${story.id}`,
+    again,
     kept: "the words are on record and are not asked for again",
     rejected: "extraction_rejected",
   };
@@ -6564,7 +6588,7 @@ export async function cmdFeel(
       `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
     );
   }
-  const extractor = feelExtractor(project, layers);
+  const extractor = extractorOrWhy(project, layers);
   const text: string[] = [];
   const done = (
     exit: ExitCode,
@@ -6695,6 +6719,7 @@ export async function cmdFeel(
   if ("missing" in extractor) {
     return done(0, { ...data, feedback: null }, [
       ...wordsRecorded,
+      `Hint: ${extractor.missing}`,
       `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
     ]);
   }
@@ -6831,8 +6856,8 @@ async function feelReplay(
         : `Round ${latest.round} of story "${storyId}" already has what the person said about it, typed at a terminal. A replay does not take the place of that.`,
     );
   }
-  const shown = path.relative(deps.cwd, file) || path.basename(file);
-  const banner = replayBanner(shown.split(path.sep).join("/"), said);
+  // The file is named the way it was given: that is what the person who ran this typed.
+  const banner = replayBanner(options.replay, said);
   for (const line of banner) deps.progress(line);
   const source: ReplaySource = {
     kind: "replay",
@@ -6878,10 +6903,18 @@ async function feelReplay(
     },
     text: [...banner, ...wordsRecorded, ...lines, ...next],
   });
-  const extractor = feelExtractor(project, layers);
+  const extractor = extractorOrWhy(project, layers);
   if ("missing" in extractor) return result(0, null, [extractor.missing]);
   try {
-    const proposal = await runExtraction(deps, project, story, layers, reaction, extractor);
+    const proposal = await runExtraction(
+      deps,
+      project,
+      story,
+      layers,
+      reaction,
+      extractor,
+      `bungo feel --story ${storyId} --replay ${options.replay} --replay-source "${said}"`,
+    );
     const filed = fileFeedback(deps, project, storyId, reaction, proposal, {
       status: "unconfirmed-replay",
       entries: proposal.entries,
@@ -6902,7 +6935,7 @@ async function feelReplay(
     if (!(error instanceof BungoError)) throw error;
     return result(3, null, [
       `No entries were taken from the words: ${error.message}`,
-      `To try again, run the same replay command: it picks the earlier replay up and records nothing twice.`,
+      "The same replay command picks the earlier replay up and records nothing twice.",
     ]);
   }
 }
@@ -6948,6 +6981,12 @@ export async function cmdAccept(
     `Accept a draft. Story ${storyId}, round ${latest.round}${cap !== null ? ` of ${cap}` : ""}`,
     ["Accepting is your decision and it is recorded as yours. It publishes nothing."],
   );
+  // The person is told when what they are about to accept was written from a replay nobody confirmed.
+  const answered = unconfirmedReplays(story).find((r) => r.id === latest.answers);
+  if (answered?.source.kind === "replay")
+    deps.human.say(
+      `Note: this round was written from feedback that was ${replayMark(answered.source)}. To go through it first: bungo feel --story ${storyId}`,
+    );
   if (chosen === null) {
     for (const [i, variant] of content.variants.entries())
       deps.human.say(`  ${i + 1}. ${variant.id}: ${variant.approach}`);
