@@ -30,7 +30,7 @@ import {
 import { ttyHuman } from "./host/human.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 
 export const HELP = `bungo ${VERSION} — helps AI agents write copy
 
@@ -66,9 +66,13 @@ The draft loop
   draft --story <id>             write one round, start to finish, and print
                                  it: assemble the genre's principles and the
                                  goal from the project's settings (shown, not
-                                 asked), have a writer write two or three
-                                 variants, have a reviewer who did not write
-                                 them give short notes
+                                 asked), make a brief (who reads the piece,
+                                 and what the material explains or only
+                                 names; shown, not asked), have a writer
+                                 write two or three variants, have a reviewer
+                                 who did not write them give short notes,
+                                 among them what each paragraph gives the
+                                 reader
       [--dry-run]                show what would be assembled; start nothing
   feel --story <id>              (you, at a terminal) say how the round reads
                                  in your own words and pick a direction. Your
@@ -212,6 +216,10 @@ export const MANUAL = `bungo operating manual (for agents)
    stderr and the variants with the reviewer's notes on stdout. It is safe to
    run again: steps that are done are kept, and a step still at work is
    picked up, never started twice.
+   A round starts with a brief: a reader card and a list of what the material
+   explains and what it only names (the gaps). Both are printed for the
+   person and nothing waits for them. Show them the gaps; do not fill one in,
+   and do not look anything up to fill one: getting more material is theirs.
 2. When a round is printed, stop and show it to the person. Only they can run
    \`bungo feel\` (how it reads, in their words) and \`bungo accept\`. Those
    commands need a person at a terminal; nothing you write is read as their
@@ -235,10 +243,15 @@ export const MANUAL = `bungo operating manual (for agents)
 7. If you are the worker inside a run: read packet/prompt.md, read the skills
    it lists from the paths it gives, write only inside your candidate folder,
    and write result.json last with the identity values from the prompt.
-8. If you are the reviewer of a draft round: give short notes on two things
-   only, whether the principles fit this genre and whether the content is
-   right for the goal, and offer three or four directions that are about
-   these drafts. You do not pass or fail anything. When the packet lists
+8. If you are the reviewer of a draft round: give short notes on three
+   things only, whether the principles fit this genre, whether the content
+   is right for the goal, and what the reader on the reader card gains from
+   each paragraph, and offer three or four directions that are about these
+   drafts. List every term, name or stance the copy uses and never explains,
+   copied as written. You do not pass or fail anything. If you are the writer:
+   explain a stance from what you were given or leave it out, and never make
+   an explanation up. If the step is the brief: write no copy, quote the
+   material exactly, and mark what it only names as a gap. When the packet lists
    entries of the person's feedback, say for each entry and each variant
    whether it was answered; when an entry needs source quotes, give every
    rhetorical line with the file and the exact words it rests on, or mark it

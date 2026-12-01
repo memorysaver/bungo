@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.5.0 (2026-12-01)
+
+The second real round was read. Every rhetorical line in it traced to the material, and it still told its reader nothing: the material only named the stances it relayed, the writer strung the names together, and the review checked sources without asking what a reader gains. The owner's question about one of its lines was "what does that even mean?". This version puts a brief in front of every round, gives the writer a rule to explain a thing or leave it out, and has the review say what each paragraph gives the reader. `DESIGN.md` has the decision (D-8). None of it has run with real agents yet: it is tested with a fake hc and a fake agent.
+
+### Added
+
+- **A brief before anything is written.** `bungo draft` starts every round with a step called `brief`: one agent run that writes no copy and hands in a reader card and a material check. It runs as the reviewer's role, on the route of `copy.reviewer`, in a run of its own; there is no new routing key, and it is never the writer's role.
+- **The reader card.** Who reads the piece, what they already know, what they should walk away with as concrete takeaways, and what the card rests on. It starts from your goal; what the goal leaves open is the agent's reading of the material, and is marked as that. The card is printed as written by an agent, never as your words.
+- **The material check, with its gap list.** Every stance, claim or term the piece is likely to lean on is either explained, with the file and the exact passage that says how it works or gives an example, or a gap, with what is missing, which files were looked in and what to go and get. bungo looks every cited passage up in its own copy of the material; one it cannot find turns the claim into a gap and you are told the passage is not there.
+- **Shown, not gated.** The card and the gaps are printed as soon as the brief is in, while the writer works, and again at the top of the printed round. Nothing is asked and nothing waits for you. To correct the card, say so in `bungo feel`: the next round's brief is made from your words and the previous card.
+- **bungo does not research to fill a gap.** The brief step looks nothing up. The gap list says what to get; attaching it (`bungo story add-material`) and writing another round is yours to decide.
+- **The writer explains it or leaves it out.** The writer's packet carries the reader card, the checked claims and the gaps, and one hard rule, `explain-or-leave-out`: no stance, term or position is named unless the copy also says concretely how it works or gives the example, from what the writer was given; what is only named is left out; an explanation is never made up.
+- **Reader value in the review.** A third question after principles and goal. For every variant the reviewer goes through the copy paragraph by paragraph and says whether the reader on the card gains something (`yes`, `partly`, `no`, with a note), and lists every term, name or stance the copy uses that this reader could not explain afterwards (`unexplained`, or `not_in_material`). bungo checks that each paragraph and term is in the variant as written. `draft` prints the rejected terms first, then every paragraph per variant. These are notes: nothing is passed or failed, and the round still goes to you.
+- **An example principle skill, `house/reader-first`, in the sample project.** How to explain well is a principle, so it is a skill a project composes, not text in the code. Its guiding line is kept word for word: 「用講故事的形式講解一次，精彩深刻一點，要有記憶點。」 (explain each idea once, in the form of a story; make it vivid and make it go deep; give it something the reader will remember). It says what a reader card holds, that a view may be used only when the material holds its mechanism and an example or evidence, that the situation comes before the name, that each paragraph introduces a view, explains concretely what it means and ties it to what the reader gains, and how a reviewer judges each paragraph and flags a list-like run of name-drops. It names an exemplar, the video 「重新思考 Claude Code 的最佳實踐｜Anthropic 工程師 Lydia Hallie」 (ADAM LIL, <https://youtu.be/JEQmOjb80A8>), read from its description and chapter list only. The sample's genre `explainer` composes it, so the brief, the writer and the reviewer are all given it.
+- The `draft` record on the ledger holds `reader` and `material_check`; `draft --json` adds `reader`, `material_check`, `gaps`, `reader_value` and `rejected_terms`.
+- `tests/fixtures/feedback/round2-reaction.txt`: what was said about the second real round, kept byte for byte.
+
+### Changed
+
+- **A round is three agent runs with every module off**, where it was two: brief, write, review. The brief is bounded (at most 24 claims, short lines) and is expected to take two to four minutes on the reviewer's route; that is an estimate, not a measurement. The round cap is still the only cost control.
+- The reviewer's task says "three things only", and its packet carries the reader card and the gaps.
+- `bungo draft --dry-run` shows the brief's packet, since that is the first step now.
+- A run that is picked up again keeps the brief like any finished step and shows the card again.
+- **`AGENTS.md`**: rule 16 covers the passages a brief cites and the paragraphs and terms a reviewer names; rules 18 (the brief is shown, never a gate, and a gap is never filled) and 19 (how to write well is a skill, not a rule of the code) are new.
+- **`README.md`**: the skill axes are four, not three; where it said a person's words come only from a terminal, it now names the labelled replay as the one exception.
+
+### Upgrading from 0.4.0
+
+- A 0.4.0 project runs unchanged and needs no new setting: the brief uses the route of `copy.reviewer`. Each round takes one more agent run.
+- Rounds already on the ledger are read as they are: they have no reader card and no reader-value notes, and none are made up for them.
+- To use the example principle: copy `tests/fixtures/sample-project/story-rules/skills/reader-first/` into your skills folder, declare it in `story-rules/skill-sources.json` with `"axis": "principles"`, name it under `skills.principles` of a layer or a genre, and run `bungo lock`. Without a principle skill of this kind the steps still run; the agents are then told only what the packet says.
+
 ## 0.4.0 (2026-12-01)
 
 The first real round of drafts was read, and the feedback on it showed what one free-text reaction and one picked direction lose. This version keeps the words as they are and takes them apart into entries the next round has to answer. It also makes the tone agents use with you a skill a project composes. None of it has run with real agents yet: it is tested with a fake hc and a fake agent.
