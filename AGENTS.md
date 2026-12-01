@@ -1,6 +1,6 @@
 # AGENTS.md
 
-bungo is a Node CLI that helps AI agents write copy. It decides what step comes next, which skills apply to it, and whether a result can be adopted. Read `README.md` for the goals and `DESIGN.md` for the decisions and what is still open.
+bungo is a Node CLI that helps AI agents write copy. One command (`bungo draft`) writes a round of variants and has it reviewed; a person says how it reads (`bungo feel`) and accepts one (`bungo accept`). bungo decides which skills apply, checks what agents hand in, and is the only writer of the ledger. Read `README.md` for the goals and `DESIGN.md` for the decisions and what is still open (D-5 is the draft loop).
 
 ## Build, test, check
 
@@ -14,6 +14,7 @@ npx vp check --fix   # apply formatting and safe lint fixes
 npx vp pack          # build the single-file CLI into dist/cli.mjs
 node dist/cli.mjs --help
 node dist/cli.mjs next --story demo-story --project tests/fixtures/sample-project
+node dist/cli.mjs story show --story quick-story --project tests/fixtures/sample-project
 ```
 
 Before you hand work back: `npx vp test` passes, `npx vp check` is clean, `npx vp pack` builds. Configuration for all three lives in `vite.config.ts`; do not add separate config files for the formatter, the linter, the test runner or the bundler.
@@ -23,10 +24,11 @@ Node 24.11 or later. No runtime dependencies: keep it that way unless the owner 
 ## Layout
 
 ```text
-src/core/       pure logic over in-memory data
-src/host/       file system, run state, ledger, lock and setup IO, the commands
+src/core/       pure logic over in-memory data (draft.ts is the draft loop)
+src/host/       file system, run state, ledger, lock and setup IO, the commands;
+                watch.ts looks at a started terminal, ux.ts is how a person is asked
 src/hc/         HcClient: stdio JSON-RPC through `hc connect`, behind an interface
-src/adapters/   agent adapters: {model, effort, permissions} -> argv
+src/adapters/   agent adapters: {model, effort, permissions, cwd} -> argv
 src/cli.ts      argument parsing and exit codes
 tests/          tests, plus tests/fixtures/sample-project (a small project to try the CLI on)
 decisions/      decision records, e.g. the skill inventory
@@ -38,7 +40,7 @@ CHANGELOG.md    one entry per version
 
 1. **Core is pure.** Nothing under `src/core/` touches the file system, starts a process, opens a connection or reads the environment. It may import `node:crypto` and `node:path` for hashing and path arithmetic, and other files in `src/core/`. A test enforces this. If core needs something from disk, the host reads it and passes it in.
 2. **Only the host writes state.** The ledger, the skills lock, setup files and evidence are written by `src/host/commands.ts` and nowhere else. Workers write only inside their attempt's candidate dir, and the host checks that dir before reading anything from it.
-3. **Gates only get stronger.** Independent review and the copy-stage goal are gates in core. Do not add a setting, flag or packet field that turns a gate off. Rule layers may add gates and hard rules; they cannot remove them.
+3. **Every draft is reviewed by someone else, and only a person makes it final.** Two things have no switch: every draft is read by an independent review (a separate run, never the writer's role), and a draft is final only when a person accepts it at a terminal. Do not add a setting, flag, module or packet field that turns either off. A review gives notes; it never keeps drafts from the person and never stands in for their acceptance. Topic research, outline and fact check are optional modules: off unless a project's rules layers switch them on, for the project, for a genre or for one story (`modules`). Add an optional step as a module and never make one a precondition of `draft`. On the staged path, rule layers may still add gates and hard rules and cannot remove them.
 4. **A person's words come from a person.** Goals, approvals and setup answers are recorded only by commands that need someone at a terminal. Never add a flag or file input that lets them be supplied non-interactively.
 5. **No fixed copy or hook types.** No `hook_type`-style enum in any schema, no title or hook templates in code or default rules. Each piece is decided from the confirmed goal.
 6. **bungo's rules dir is `story-rules/`.** Do not introduce another name for it, and do not name bungo concepts after another tool's directories.
@@ -48,7 +50,9 @@ CHANGELOG.md    one entry per version
 10. **Agents never write `story-rules/`.** An agent's setup work is a candidate like any other. What a person said or chose is written by the host from a command that needs them at a terminal.
 11. **The version has one value.** `package.json` and `VERSION` in `src/cli.ts` must agree, and `CHANGELOG.md` needs an entry for it; `tests/version.test.ts` checks.
 12. **The fixture is byte-exact.** `tests/fixtures/sample-project` is excluded from formatting because its skills are locked by digest. After changing a fixture skill, regenerate its lock with `node dist/cli.mjs lock --project tests/fixtures/sample-project` and commit both.
-13. **bungo has no scoring standard and no round cap.** The standard a draft is scored against comes from the project's `story-rules/setup/standard.json`, and the review-round cap from `review_loop` in its rules layers. Do not add a default bar, a threshold, an award or benchmark name, or a fallback number to the code; a scored stage without a standard, and a review without a cap, is not dispatched. A data-backed bar never passes without evidence the research recorded, and passing a review never stands in for a person's approval.
+13. **bungo has no scoring standard, no round cap and no threshold.** The standard copy is held to comes from the project's `story-rules/setup/standard.json`, the round cap from `review_loop` in its rules layers, and the number of reactions that makes a principles update due from `compounding`. Do not add a default bar, a threshold, an award or benchmark name, or a fallback number to the code. Without a cap no draft round is written and no review is dispatched. A standard is optional for `draft` (the reviewer then judges from the principles and the goal, and bungo says so); the staged copy stage is still not dispatched without one. Without a `compounding` threshold bungo only reports the count. A data-backed bar never passes without evidence the research recorded, and no review ever stands in for a person's acceptance.
+14. **bungo knows no genre.** Genres, their kinds, their principle skills and their module switches are declared in a project's rules layers (`genres`, `genre`). Do not add a genre list to the code and do not branch on a genre's kind: a kind is a word told to the agents. A test checks.
+15. **Agent CLI flags are read, not guessed.** An adapter's flags come from that CLI's own `--help`. Every adapter passes its CLI's flag for running without permission prompts, because nobody sits at a worker's terminal. The host answers one dialog only: a folder-trust dialog an adapter declares, in the terminal of a run dir the host itself created. Anything else on a screen is shown to the person, never typed at.
 
 ## Public repository rules
 

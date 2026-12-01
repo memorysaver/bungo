@@ -1,8 +1,10 @@
 # Design decisions
 
-This file records what bungo has decided up to version 0.2.0, and maps every finding of the 2026-12-01 design review to a decision and to the code and tests that carry it. `README.md` states the goals; this file states how they are met so far and what is still open. Section 4 is the status at 0.2.0 in one table; section 5 lists the known limits.
+This file records what bungo has decided up to version 0.3.0, and maps every finding of the 2026-12-01 design review to a decision and to the code and tests that carry it. `README.md` states the goals; this file states how they are met so far and what is still open. Section 4 is the status at 0.3.0 in one table; section 5 lists the known limits.
 
-0.2.0 added one owner decision (D-4, the scoring standard and the review loop) and changed one answer under D-3 (a voice check that is missing or out of date now blocks). Everything else stands as it did in 0.1.0.
+0.2.0 added one owner decision (D-4, the scoring standard and the review loop) and changed one answer under D-3 (a voice check that is missing or out of date now blocks).
+
+0.3.0 is a redesign (D-5). A real piece was taken through 0.2.0: it took over two hours and never reached a line of copy. Topic research went through three review rounds, the scoring-standard proposal failed review twice, an outline that already existed had to be written again, a review loop had no way to say "accept this as it is", and an agent's folder-trust dialog stalled runs. The owner's conclusion: bungo is not deterministic code generation; what matters most is how the copy feels to a person and whether it is aligned with them, and two hours per version without knowing its quality costs too much. So the copy path is now one command that writes a round, one independent review pass that gives notes, and the person's own words about how it reads. D-5 says what changed in D-1 to D-4 and in the review findings; where an older section describes the staged path, it still holds for that path.
 
 Status words: **fixed** means implemented and tested; **partial** means the main risk is handled and a named part is not; **not yet** means nothing in the code addresses it.
 
@@ -24,19 +26,32 @@ Status words: **fixed** means implemented and tested; **partial** means the main
 | ready              |                         |                                              | `publish-approved`         |
 | published, learned | not driven by bungo yet |                                              |                            |
 
-Every role that writes content has at least one reviewer role in the same stage. A stage model that breaks this is rejected (`modelProblems` in `src/core/model.ts`).
+Every role that writes content has at least one reviewer role in the same stage. A stage model that breaks this is rejected (`modelProblems` in `src/core/model.ts`). This table is the staged path. Since 0.3.0 copy is written with the draft loop, and the topic and outline stages run only when their module is on (see "Two paths" below and D-5).
 
 The copy stage is **scored**: its reviewer scores the draft against the project's scoring standard, and every role of the stage is given that standard (D-4). A scored stage must have a reviewer that reviews a draft and a human gate after it; a model without either is rejected.
 
+### Two paths
+
+Since 0.3.0 a story can be worked on in two ways. They share the layers, the skills lock, the write boundary and the ledger.
+
+- **The draft loop** (D-5) is how copy is written: `bungo draft` → `bungo feel` → `bungo draft` → … → `bungo accept`. One command runs a round in the foreground. Its ledger records are `draft`, `reaction` and `acceptance`.
+- **The staged path** is the stage table above, driven step by step with `next`, `run`, `collect`, `adopt` and `approve`. It is kept for projects that want a stage at a time. The topic and outline stages, and the script stage's fact-checker, belong to optional modules and are passed over while their module is off.
+
+**Optional modules** are `research`, `outline` and `fact_check`. Every one is off unless a rules layer switches it on with `"modules": {"research": true}`. The switches apply in this order, the later one winning: the project's layers (shared, brand, series), then the genre, then the story's own layer. So a project can switch a module on, a genre can rule it out for everything written in it, and one story can still say otherwise. In a draft round a module that is on adds its step to the same command (research and outline before the writer, the fact check after it). On the staged path the same switch opens the stage. Independent review is not a module and has no switch.
+
+**Genres** are the project's. A layer declares them under `genres`, each with a free word for its `kind`, an optional description, the principle skills that belong to it (`skills`) and the modules it switches (`modules`); `genre` names the one that applies, the latest layer that names one winning. A genre's skills are composed for every role of a story in that genre. bungo has no genre list, and the code never tests a kind: a genre whose kind is fiction skips the fact check because its own entry says `"modules": {"fact_check": false}`. → `resolveGenre`, `resolveModules`, `composeRules` in `src/core/compose.ts`; `applyModules` in `src/core/model.ts`; tests "optional modules…" and "genres are the project's…" in `tests/core/draft.test.ts` and `tests/host/draft.test.ts`.
+
 ### Who writes what
 
-| Place                                       | Written by                                                                                         | Holds                                                            |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `story-rules/`                              | the host only (`bungo lock`, `bungo setup`, and `bungo collect` for voice-check flags), and people | rule layers, skill sources, skills lock, setup, scoring standard |
-| `story-ledger/`                             | the host only                                                                                      | the single source of state: goals, approvals, reviews, adoptions |
-| `story-roadmap/…/evidence/runs/<run>/`      | the host only, at adoption                                                                         | the verified candidate and a manifest                            |
-| `.bungo/`                                   | the host only                                                                                      | config, run states, frozen candidates (runtime)                  |
-| `<runs root>/<run>/attempts/<n>/candidate/` | the worker                                                                                         | the only place a worker's files are read from                    |
+| Place                                       | Written by                                                                                                                                   | Holds                                                                                                                                             |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `story-rules/`                              | the host only (`bungo init`, `bungo lock`, `bungo setup`, `bungo feel` for the voice log, `bungo collect` for voice-check flags), and people | rule layers, skill sources, skills lock, setup, scoring standard, voice log                                                                       |
+| `story-ledger/`                             | the host only                                                                                                                                | the single source of state: goals, approvals, reviews, adoptions, draft rounds, reactions, acceptances; a story's topic and its attached material |
+| `story-roadmap/…/evidence/runs/<run>/`      | the host only, at adoption or when a draft round is filed                                                                                    | the verified candidate and a manifest                                                                                                             |
+| `story-roadmap/…/material/`                 | the host only (`bungo story add-material`, `bungo init`, `bungo draft`)                                                                      | the host's copy of every file a story is written from, named by its digest                                                                        |
+| `story-roadmap/…/accepted/copy.md`          | the host only (`bungo accept`)                                                                                                               | the text of the variant the person accepted                                                                                                       |
+| `.bungo/`                                   | the host only                                                                                                                                | config, run states, frozen candidates (runtime)                                                                                                   |
+| `<runs root>/<run>/attempts/<n>/candidate/` | the worker                                                                                                                                   | the only place a worker's files are read from                                                                                                     |
 
 A worker's cwd is an isolated run dir outside the project. Goals and approvals can only be recorded by a command that needs a person at a terminal; nothing a worker writes is ever read as one. Agents never write `story-rules/`: an agent's setup work is a candidate like any other, and the host writes what follows from it (section 2, D-3).
 
@@ -48,6 +63,8 @@ Code: `composeRules`, `setupRoute`, `parseLayer` (`src/core/compose.ts`); `cmdRu
 ### The scoring standard and the round cap are the project's too
 
 What a draft is scored against, and how many failed review rounds send it back before a person takes over, are configuration of each project in the same sense as routing. The standard is read from `story-rules/setup/standard.json` and the cap from `review_loop.max_rounds` in the rules layers. bungo has neither: no default bars, no benchmark name, no threshold, no fallback number. A scored stage with no standard is not dispatched (`no_standard`, exit 2), and a review with no cap is not dispatched (`no_round_cap`, exit 2). D-4 has the details. (Owner decision, 2026-12-01.)
+
+In the draft loop (D-5) the same cap counts rounds, since each round has exactly one review pass: no round is written without a cap, and at the cap the person accepts or raises it. A standard is optional there. The number of reactions that makes a principles update due is the project's as well (`compounding.reactions_before_update`), and so are its genres.
 
 ### Files are JSON
 
@@ -110,9 +127,9 @@ Once setup has started, the copy stage needs both the confirmed default goal and
 
 **Voice update.** bungo proposes that the voice be updated only when three confirmed entries point the same way (same direction, ignoring case and spacing) since the voice was last confirmed. Confirming the voice again, changed or not, answers the proposal. → tests "a voice update is proposed only after three entries pointing the same way".
 
-**Contradiction check.** A reviewer run gets the locked voice and every locked principles and route skill, and reports contradictions by quoting both sentences; a flag whose quotes are not in the files, or a check whose skills changed while it ran, is rejected. Flags are recorded in `story-rules/setup/voice-check.json` at collect (raising a flag needs no confirmation; deciding one does). A flag is identified by its two sentences. A live, undecided flag blocks composing the voice and confirming it. `bungo setup decide --flag <id>` records the person's decision in their words, and the same pair is not flagged again unless either wording changes; rewording a sentence ends its flag. A later check cannot make a live flag disappear. → `flagStatuses`, `mergeFlags`, `checkSetup`; tests "contradictions between the voice and principles or route skills".
+**Contradiction check.** A reviewer run gets the locked voice and every locked principles and route skill, and reports contradictions by quoting both sentences; a flag whose quotes are not in the files, or a check whose skills changed while it ran, is rejected. Flags are recorded in `story-rules/setup/voice-check.json` at collect (raising a flag needs no confirmation; deciding one does). A flag is identified by its two sentences. Since 0.3.0 the host lays out the scope of a check (every voice sentence with an id, the skills, the pairs already on record), takes both sentences of a flag in its own split of the text, and treats a pair raised again under a shorter quote as the flag already on record, so reruns no longer produce a different set of flags for the same pairs (D-5). A live, undecided flag blocks composing the voice and confirming it. `bungo setup decide --flag <id>` records the person's decision in their words, and the same pair is not flagged again unless either wording changes; rewording a sentence ends its flag. A later check cannot make a live flag disappear. → `flagStatuses`, `mergeFlags`, `checkSetup`; tests "contradictions between the voice and principles or route skills".
 
-**The check is required (owner answer for 0.2.0).** In 0.1.0 a check that was never run, or was out of date, only warned. It now blocks: once setup has a confirmed voice, copy, script and social work is not composed until a check is on record that covers the voice and every principles and route skill exactly as they are locked now. The two cases have their own codes, `voice_check_missing` and `voice_check_stale` (exit 3), and the message names the commands to run. A voice with nothing to be compared with (no principles or route skill is locked) is not held up, because that check cannot be run. A project that never ran setup is still let through with a warning (answer 8). → `voiceCheckState` in `src/core/setup.ts`, `checkSetup` in `src/host/setup.ts`; tests "a voice check that was never run, or is out of date, blocks copy and says what to run" and "a voice with nothing to be compared with…" in `tests/host/lock-setup.test.ts`.
+**The check is required on the staged path (owner answer for 0.2.0; narrowed in 0.3.0).** `bungo draft` only warns about a missing or stale check and about undecided contradictions; what follows holds for the staged copy, script and social stages. In 0.1.0 a check that was never run, or was out of date, only warned. It now blocks: once setup has a confirmed voice, copy, script and social work is not composed until a check is on record that covers the voice and every principles and route skill exactly as they are locked now. The two cases have their own codes, `voice_check_missing` and `voice_check_stale` (exit 3), and the message names the commands to run. A voice with nothing to be compared with (no principles or route skill is locked) is not held up, because that check cannot be run. A project that never ran setup is still let through with a warning (answer 8). → `voiceCheckState` in `src/core/setup.ts`, `checkSetup` in `src/host/setup.ts`; tests "a voice check that was never run, or is out of date, blocks copy and says what to run" and "a voice with nothing to be compared with…" in `tests/host/lock-setup.test.ts`.
 
 Flags are still written to `story-rules/setup/voice-check.json` by the host at collect, without a confirmation step (owner answer: keep). bungo still only reports that a voice update is due and leaves the new text to the person, and setup work is still routed by `setup.<role>`, then `<role>`, from the shared layer (owner answers: keep).
 
@@ -181,6 +198,73 @@ Limits of D-4:
 - At the terminal a person can keep, drop or reword the bars of a proposed standard. Adding a bar means editing the file or asking for a new proposal.
 - A reason is checked to be one line; whether it is a good reason is the reviewer's and the person's call.
 
+### D-5: the draft loop: one command writes, one review pass notes, the person says how it reads (0.3.0)
+
+Owner decision, 2026-12-01, after the real test described at the top of this file. It replaces the gate-by-gate copy path as the way copy is written. The staged path stays for the optional modules.
+
+**One command drafts.** `bungo draft --story <id>` runs a whole round in the foreground:
+
+| Step              | What happens                                                                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| assemble          | From the project's own settings: the genre, the modules, the skills by axis (the genre's principle skills included), the routes, the goal, the scoring standard if there is one, the round cap, the story's topic and material. It is printed and nothing is asked. |
+| research, outline | Only with their module on. Each is one run whose result goes to the steps after it.                                                                                                                                                                                 |
+| write             | The writer (`copy.writer`) writes two or three variants in one packet, each with one line on what it tries.                                                                                                                                                         |
+| fact-check        | Only with its module on: every factual sentence of every variant against the material and the research.                                                                                                                                                             |
+| review            | One pass by the reviewer (`copy.reviewer`), in its own run, of exactly the writer's bytes.                                                                                                                                                                          |
+| file and print    | The host files evidence for every step, appends one `draft` record to the ledger, and prints the variants with the reviewer's notes.                                                                                                                                |
+
+For every step the host builds the packet, starts the agent through hc, checks that it really started, waits, verifies the candidate dir exactly as `collect` does, and freezes it. Progress lines carry local time with the zone. The command can be run again at any point: a step whose result is already held for the same inputs is reused, a step that is still at work is waited for again, and nothing is started twice. The target is about ten minutes for a round with every module off, which is two agent runs. → `cmdDraft`, `assembleDraft`, `runStep` in `src/host/commands.ts`; `draftPlan`, `DRAFT_STEPS` in `src/core/draft.ts`; `buildDraftPacket` in `src/core/packet.ts`; tests "draft: one command writes a round, end to end" and "a round can be picked up again" in `tests/host/draft.test.ts`.
+
+**The review gives notes, not a verdict.** The reviewer judges two things only: (a) whether the aesthetic principles are the right ones for this genre and well combined in these drafts, and (b) whether the content is right for its goal. It answers each with `yes`, `partly` or `no` and a short note, adds a short note per variant and, when the project has a standard, a note per bar. Nothing in a draft review passes or fails, and the person sees the drafts whatever it says. What stays fixed: the review is a different run with a different role than the writer, it counts only for the bytes it names, and a round whose review did not finish is not on record (the variants are still shown, marked as not yet reviewed, and neither `feel` nor `accept` is offered until the review is in). → `validateDraftReview`, `draftPlanProblems`; tests "what a draft round hands in" in `tests/core/draft.test.ts`.
+
+**The person's feeling is the core.** `bungo feel --story <id>` needs a person at a terminal. It shows the latest round, asks "How does it read?" in free words, and offers the three or four directions the reviewer wrote for these drafts (the reviewer's contract asks for directions about these drafts; there is no list in the code). The person picks one by number, types their own, or picks none. Their words are recorded exactly as typed in a `reaction` record with a human source. The next round's packet carries the words, the chosen direction and the previous round (its variants and the notes on them), and the prompt says that the person's words outrank the reviewer's notes. A round is never followed by another without a reaction: `draft` refuses and names the command. This is what the yes-or-no gates of the copy path were replaced with. → `cmdFeel`; `draftState`, `parseDirection`, `rewriteBrief`; tests "feel: the person says how it reads…".
+
+**Accepting.** `bungo accept --story <id> [--variant <id>]` needs a person at a terminal. It records an `acceptance` bound to the writer's bytes and writes the accepted text to `story-roadmap/stories/<id>/accepted/copy.md`. It works at any round, including at the cap, and it publishes nothing. A reaction after an acceptance reopens the piece. → `cmdAccept`; tests "the round cap is the project's, and accepting is the person's".
+
+**The round cap.** `review_loop.max_rounds` is how many rounds are written. Without it no round is written (`no_round_cap`). At the cap `draft` refuses (`round_cap_reached`) and says the two things the person can do: accept the current draft, or raise the cap in a rules layer. There is no money budget and no number in the code.
+
+**Existing material.** A story has a `topic` and material: files it is written from, such as an existing script, an outline or notes. Material is attached with `bungo story add-material` or `bungo init --material`, or named in the story's own layer (`"material": [{"path": …, "kind": …}]`, next to `"topic"`). The host copies every file into the story's evidence under its digest, and a packet reads the host's copy, so the bytes a round was written from stay on record and a later change to the original changes nothing. The writer is told to work from the material and not to start again from the topic. A stage that researches a topic is not dispatched without one (`topic_missing`), and every story packet carries the topic. → `resolveMaterial`, `attachMaterial`, `cmdStory`; tests "existing material is used directly and kept reproducible".
+
+**Compounding.** Every reaction is also appended, as typed, to the project's voice log (`story-rules/setup/voice-log.json`, kind `reaction`). bungo counts the reactions since the last principles update. With `"compounding": {"reactions_before_update": n}` in a rules layer it says when an update is due; without it, it only reports the count. An update goes through the machinery setup already had: `bungo setup assist principles` has a writer propose edits to the principle skills (add, replace or remove a passage, each resting on named voice-log entries), `bungo setup assist principles-review` has a reviewer check exactly that proposal in its own run, and `bungo setup principles` shows the person each edit with their own words from the record. The host writes a confirmed edit into the skill file when the skill lives in the project, and only where the quoted passage is found exactly once; then the person reviews the change and runs `bungo lock`. → `validatePrinciplesProposal`, `applyPrincipleEdit`, `reactionsSinceUpdate` in `src/core/setup.ts`; tests in `tests/host/compounding.test.ts`.
+
+**What D-5 changes in the earlier decisions.**
+
+| Earlier decision                                                    | In 0.3.0                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-1: the goal comes from the person, as a gate before any copy role | The goal still comes only from a person at a terminal. `draft` takes the piece's own goal when it has one and the project's default goal otherwise, without asking again. With neither, nothing is written (`goal_missing`).                                                                                                  |
+| D-2: the system recommends, the person confirms or tweaks           | In the draft loop the variants are the recommendation and the reaction is the tweak, and the tweak now becomes the next round. The recommender role remains on the staged path.                                                                                                                                               |
+| D-3: a missing or stale voice check blocks copy                     | It still holds up the staged copy stage. `draft` only warns: about the check, undecided contradictions, an unconfirmed or changed voice. A warning never stops a round.                                                                                                                                                       |
+| D-3: a flag is identified by its two sentences                      | It still is, and both sentences are now taken in the host's own split of the text. The check is given an explicit scope: every voice sentence with an id, the skills it is compared with, and the pairs already on record. A pair raised again, even under a shorter quote, is the same flag and keeps the person's decision. |
+| D-4: copy work needs a standard                                     | The staged copy stage still does. `draft` does not: without one the reviewer judges from the principles and the goal, and `draft` prints a one-line hint. With one, the reviewer notes each bar; no bar passes or fails a round.                                                                                              |
+| D-4: a second standard proposal starts from nothing                 | A proposal is given the genre, the principle skills (copied into its packet) and every earlier proposal that failed review with the reviewer's findings. The reviewer is given the same genre and principles.                                                                                                                 |
+| D-4: at the cap the step is `blocked` and no command goes further   | In the draft loop the person accepts the current draft with `bungo accept`. The staged path's hand-off is unchanged.                                                                                                                                                                                                          |
+| Finding 1: adapters pass no flag by default                         | Every adapter now passes its CLI's flag for running without permission prompts (owner decision; nobody sits at a worker's terminal). The write boundary is still the host's check of the candidate dir and does not rely on any flag.                                                                                         |
+| Finding 3: `run` returns at once                                    | `run` and `setup assist` return once the agent is seen at work, or fail with what is on its screen. `draft` is a foreground command by design and can be picked up again.                                                                                                                                                     |
+| Finding 16: independent review as a switch                          | Still no switch. Modules can be switched; the review of a draft cannot. `skip_review` and similar layer keys are still rejected by name, and `modules` accepts only the three module names.                                                                                                                                   |
+
+**Starting agents (the blockers of the real test).**
+
+- _Unattended runs._ `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox` (or `-s <mode> -a never` when a sandbox is asked for) and `agy --dangerously-skip-permissions`, each read from the CLI's own `--help`.
+- _Folder trust._ `agy --help` has no trust flag, but it has `--settings` (settings for this session only, never saved) and its settings file has `trustedWorkspaces`. The adapter passes `--settings '{"trustedWorkspaces":["<run dir>"]}'`: it trusts the one folder the host created for this run. As a second line, should the dialog still open, the host confirms it with Enter: only a dialog the adapter declares, only when its text is on screen, only in the terminal whose `bungo_run` label is this run's, and at most three times.
+- _First-output check._ After a launch the host looks at the terminal until the agent reports itself working, its screen changes twice, or a file appears in its candidate dir. When none of that happens in time (`hc.start_timeout_seconds`, 180 by default), the run is failed, its terminal is ended, and the last lines of its screen are printed. Nothing waits on an agent that never started.
+- _Names and labels._ Terminal names are at most 32 characters (`b-<tag>-<8 hex of the run id>-r<round>a<attempt>`); the readable parts are in the labels. A project can add its own labels with `"hc": {"labels": {…}}` in `.bungo/config.json`; labels starting with `bungo_` are bungo's.
+
+→ `src/adapters/index.ts`; `confirmStarted`, `waitForResult` in `src/host/watch.ts`; `launchRun` in `src/host/commands.ts`; `terminalName` in `src/core/draft.ts`; tests "hc: an agent that does not start is not waited for" and "agent adapters".
+
+**The terminal experience.** Every command that records what a person says works the same way (`src/host/ux.ts`): a heading, questions answered in the person's own words, then what is about to be recorded and one confirmation, `[y] record · [n] cancel`, where anything but `y` or `yes` cancels and nothing is written; it ends with `Recorded: …` and `Next: …` lines. Times shown to a person are local time with the zone named (`src/host/clock.ts`); records on disk keep ISO UTC. `bungo … | head` ends quietly. `bungo init` lays out a project with the two routes a draft round needs as placeholders the person fills in; it names no model, sets no cap unless given one, and writes no goal (with a person at the terminal it offers to ask for the default goal right away). → tests in `tests/host/init.test.ts`.
+
+Limits of D-5:
+
+- The loop has been run with a fake agent only. Whether a real writer hands in useful variants within ten minutes, and whether a real reviewer's directions are specific, is unproven.
+- The first-output check is a heuristic. A CLI that redraws a waiting screen could be taken for an agent at work; then the round stops at the wait timeout instead of the start timeout.
+- The trust setting for agy was read from its help and its settings file, not exercised. The dialog text the host looks for (`trust this folder`) is the one seen in the real test.
+- Only agy has a dialog the host may confirm. A first-run dialog of another CLI fails the run with the screen shown, and the person answers it once by hand.
+- The accepted copy does not feed the staged script and social stages. Those still follow the staged copy stage.
+- The host applies a confirmed principle edit only to a skill kept in the project, and only on an exact, single match. Other edits are recorded and left to the person.
+- The round count is per story and never starts over; a story that reached its cap needs the cap raised to be written further.
+- Steps of a round run one after another. The fact check and the review are not run side by side.
+- One genre applies to a story. A piece cannot be in two.
+
 ## 3. Review findings → decisions
 
 Numbers and titles follow the review.
@@ -188,7 +272,7 @@ Numbers and titles follow the review.
 ### High
 
 **1. Write boundary relies on agent flags the reference repo forbids — fixed (host-verified); prevention at OS level not yet.**
-The boundary does not depend on any agent flag. Adapters pass no sandbox flag by default. Workers get an isolated cwd outside the project and one candidate dir per attempt. At collect the host lists the candidate dir without following links and rejects symlinks, hard links, special files, subdirectories, path escapes, unexpected, missing and oversized files; then copies the verified files into host-owned storage and re-hashes the copy. Only `adopt`, `goal`, `approve`, `lock` and `setup` write protected state, and they refuse to run inside a worker's environment. The host also notices a ledger file that changed during a run without a host write.
+The boundary does not depend on any agent flag. Adapters pass no sandbox flag by default. (Since 0.3.0 every adapter passes its CLI's flag for running without permission prompts, by owner decision: see D-5. The boundary still does not rely on it.) Workers get an isolated cwd outside the project and one candidate dir per attempt. At collect the host lists the candidate dir without following links and rejects symlinks, hard links, special files, subdirectories, path escapes, unexpected, missing and oversized files; then copies the verified files into host-owned storage and re-hashes the copy. Only `adopt`, `goal`, `approve`, `lock` and `setup` write protected state, and they refuse to run inside a worker's environment. The host also notices a ledger file that changed during a run without a host write.
 Code: `verifyCandidate` (`src/core/contracts.ts`), `scanDir`/`copyFiles` (`src/host/fsio.ts`), `cmdCollect`/`cmdAdopt` (`src/host/commands.ts`), `requireHost` (`src/host/human.ts`), `SCRUBBED_ENV` (`src/adapters/index.ts`). Tests: "write boundary is enforced by the host" (9 tests).
 Open: nothing stops a worker process from writing elsewhere on disk or calling hc itself; the host only refuses to read or adopt it. hc variables are blanked in the worker's environment, and the "worker cannot list terminals" probe the review asked for is not implemented.
 
@@ -197,7 +281,7 @@ One model (section 1). Skills attach per role: `stages.<stage>.roles.<role>.skil
 Code: `src/core/model.ts`, `parseLayer`/`composeRules` (`src/core/compose.ts`). Tests: `tests/core/model.test.ts` "stage -> roles -> work packets"; `tests/core/compose.test.ts` "unknown stages, roles…", "role settings apply only to that role".
 
 **3. `run` is a long foreground command with no way back in — fixed.**
-`run` saves the intent, hands the packet to hc and returns at once (exit 3, run id). `status` reads local state. `collect` (alias `resume`) reconciles with hc by label, checks the candidate and is safe to repeat. `adopt --expect <revision>` is a separate step. `next` reports a run in flight from local state and never connects to hc; `run --dry-run` connects to nothing and writes nothing. A dropped connection while starting becomes `delivery_uncertain` and is reconciled, never re-sent.
+`run` saves the intent, hands the packet to hc and returns at once (exit 3, run id). (Since 0.3.0 it returns once the agent is seen at work, or fails with what is on its screen; `bungo draft` is a foreground command by owner decision and can be picked up again: see D-5.) `status` reads local state. `collect` (alias `resume`) reconciles with hc by label, checks the candidate and is safe to repeat. `adopt --expect <revision>` is a separate step. `next` reports a run in flight from local state and never connects to hc; `run --dry-run` connects to nothing and writes nothing. A dropped connection while starting becomes `delivery_uncertain` and is reconciled, never re-sent.
 Code: `cmdRun`, `cmdStatus`, `cmdCollect`, `cmdAdopt`; `src/host/runs.ts`. Tests: "run returns at once and can be picked up again" (8 tests), "next is a pure preview".
 
 **4. A revision round can pick up the previous round's result — fixed.**
@@ -230,7 +314,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 
 **11. Paragraph-level overrides — not yet.** Composition works on whole skills.
 
-**12. Template vs direct argv — partial.** Direct argv is the one path. The run state and the evidence manifest record the argv that was sent, built from the route in the packet. hc templates are not used. hc's `first_message` answer is saved in the run state, but nothing acts on `sent: false` yet; in practice a missing first message shows up as a run that never produces the result file carrying the attempt's nonce.
+**12. Template vs direct argv — partial.** Direct argv is the one path. The run state and the evidence manifest record the argv that was sent, built from the route in the packet. hc templates are not used. hc's `first_message` answer is saved in the run state, but nothing acts on `sent: false` yet; in practice a missing first message shows up as a run that never produces the result file carrying the attempt's nonce. Since 0.3.0 the first-output check catches it at the start: an agent that shows no sign of work is failed with its screen printed (D-5).
 
 **13. Agents that report no status — fixed.** Completion is the result file for this exact attempt with the required files; a status of "working" only delays collection. `judgeCompletion`; test "completion is judged from the result file…".
 
@@ -261,79 +345,91 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 
 ### Pitfalls listed by the review
 
-| Pitfall                                           | Status                                                                                          |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Evidence grows with a copy of every skill per run | fixed: evidence holds the candidate and a manifest of digests; skills are not copied            |
-| RPC logs could capture secrets from `env`         | not applicable yet: no RPC log is written; the only `env` sent blanks variables                 |
-| `--expect` only protects one checkout             | not yet                                                                                         |
-| A second routing source for production work       | not yet (production is out of scope)                                                            |
-| Terminals stay after adoption                     | not yet: the host does not kill or remove terminals                                             |
-| Three digests for one third-party skill           | not yet                                                                                         |
-| Reading files while they are still written        | handled locally: collect waits while the agent reports "working", and re-hashes the frozen copy |
+| Pitfall                                           | Status                                                                                                                            |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Evidence grows with a copy of every skill per run | fixed: evidence holds the candidate and a manifest of digests; skills are not copied                                              |
+| RPC logs could capture secrets from `env`         | not applicable yet: no RPC log is written; the only `env` sent blanks variables                                                   |
+| `--expect` only protects one checkout             | not yet                                                                                                                           |
+| A second routing source for production work       | not yet (production is out of scope)                                                                                              |
+| Terminals stay after adoption                     | partial: `bungo draft` ends a step's terminal once its result is collected (unless `hc.keep_terminals`); the staged path does not |
+| Three digests for one third-party skill           | not yet                                                                                                                           |
+| Reading files while they are still written        | handled locally: collect waits while the agent reports "working", and re-hashes the frozen copy                                   |
 
-## 4. Status at 0.2.0
+## 4. Status at 0.3.0
 
-| Item                                                        | Status  | What is missing                                                                                             |
-| ----------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------- |
-| 1. Write boundary relies on agent flags                     | fixed   | host-verified only; nothing at OS level stops a worker writing elsewhere; the "cannot list terminals" probe |
-| 2. stage / role / step keys                                 | fixed   |                                                                                                             |
-| 3. `run` as a long foreground command                       | fixed   |                                                                                                             |
-| 4. A revision round picking up the previous result          | fixed   | revising inside the same terminal is not offered                                                            |
-| 5. Skill inventory against an old checkout                  | fixed   |                                                                                                             |
-| 6. Locking with cross-skill references                      | fixed   |                                                                                                             |
-| 7. The agent loads more than bungo records                  | partial | a mode for work that must run inside the channel repo, next to that repo's own router                       |
-| 8. Lock lifecycle and ownership                             | fixed   | reusing the reference repo's third-party lock; a lock update flow through review                            |
-| 9. Rules dir name                                           | fixed   |                                                                                                             |
-| 10. Three axes vs five layers                               | partial | the mapping is a proposal in the inventory; it has not been applied to the reference skill set              |
-| 11. Paragraph-level overrides                               | not yet | composition works on whole skills                                                                           |
-| 12. Template vs direct argv                                 | partial | nothing acts on hc's `first_message.sent: false`                                                            |
-| 13. Agents that report no status                            | fixed   |                                                                                                             |
-| 14. `--skills` semantics and hard skills                    | fixed   |                                                                                                             |
-| 15. Skills in the settings schema; naming a style           | partial | the other per-stage settings of the design draft                                                            |
-| 16. Independent review as a switch                          | fixed   |                                                                                                             |
-| 17. Gates that live in issue labels and the editor's words  | not yet | bungo reads only its ledger                                                                                 |
-| 18. Small contradictions                                    | partial | production steps are not stages; work done by the caller itself cannot be recorded                          |
-| 19. `--skills` vs "print the manual"                        | fixed   |                                                                                                             |
-| D-1. The goal comes from the person; no fixed types         | fixed   | a TTY is the signal that a person typed it                                                                  |
-| D-2. The system recommends; the person confirms or tweaks   | partial | a tweak is recorded as words; it is not turned into a new adopted text                                      |
-| D-3. Agent-assisted setup flow                              | fixed   |                                                                                                             |
-| D-3. Sample lines reviewed before the person sees them      | fixed   |                                                                                                             |
-| D-3. Voice log: proposed, confirmed, host-written           | fixed   | skipped proposals come back                                                                                 |
-| D-3. Voice update only after three same-direction entries   | fixed   | bungo says an update is due; the person writes the new text                                                 |
-| D-3. Contradiction check between voice and principles/route | fixed   | since 0.2.0 a missing or out-of-date check blocks; whether a contradiction is found depends on the reviewer |
-| D-3. Voice as a locked style skill; axis lint; default goal | fixed   | "keep the old result anyway" after a voice change; several brands in one repo                               |
-| Model routing is per-project configuration                  | fixed   |                                                                                                             |
-| D-4. The scoring standard is per-project; no default        | fixed   | one standard per project; only the copy stage is scored                                                     |
-| D-4. Recommend flow: propose, review, person chooses        | fixed   | a person can keep, drop or reword bars, not add one                                                         |
-| D-4. Data-backed bars need real evidence                    | partial | the host checks that evidence points at a source the research recorded, not that it was really fetched      |
-| D-4. Review loop with the notes going back                  | fixed   |                                                                                                             |
-| D-4. Round cap is the project's; hand-off at the cap        | partial | the hand-off is a stop with the notes; no command takes the draft further                                   |
-| D-4. Passing the loop is not an approval                    | fixed   |                                                                                                             |
-| Pitfalls listed by the review                               | partial | see the table in section 3                                                                                  |
+| Item                                                        | Status  | What is missing                                                                                                     |
+| ----------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| 1. Write boundary relies on agent flags                     | fixed   | host-verified only; adapters now pass the unattended flag, which the boundary does not rely on; nothing at OS level |
+| 2. stage / role / step keys                                 | fixed   |                                                                                                                     |
+| 3. `run` as a long foreground command                       | fixed   | `run` returns once the agent is seen at work; `draft` is foreground by decision and can be picked up again          |
+| 4. A revision round picking up the previous result          | fixed   | revising inside the same terminal is not offered                                                                    |
+| 5. Skill inventory against an old checkout                  | fixed   |                                                                                                                     |
+| 6. Locking with cross-skill references                      | fixed   |                                                                                                                     |
+| 7. The agent loads more than bungo records                  | partial | a mode for work that must run inside the channel repo, next to that repo's own router                               |
+| 8. Lock lifecycle and ownership                             | fixed   | reusing the reference repo's third-party lock; a lock update flow through review                                    |
+| 9. Rules dir name                                           | fixed   |                                                                                                                     |
+| 10. Three axes vs five layers                               | partial | the mapping is a proposal in the inventory; it has not been applied to the reference skill set                      |
+| 11. Paragraph-level overrides                               | not yet | composition works on whole skills                                                                                   |
+| 12. Template vs direct argv                                 | partial | hc templates are not used; a first message that never lands is now caught by the first-output check                 |
+| 13. Agents that report no status                            | fixed   | the start check also accepts a changing screen or a first file                                                      |
+| 14. `--skills` semantics and hard skills                    | fixed   |                                                                                                                     |
+| 15. Skills in the settings schema; naming a style           | partial | the other per-stage settings of the design draft                                                                    |
+| 16. Independent review as a switch                          | fixed   | modules have switches; the review of a draft has none                                                               |
+| 17. Gates that live in issue labels and the editor's words  | not yet | bungo reads only its ledger                                                                                         |
+| 18. Small contradictions                                    | partial | production steps are not stages; work done by the caller itself cannot be recorded                                  |
+| 19. `--skills` vs "print the manual"                        | fixed   |                                                                                                                     |
+| D-1. The goal comes from the person; no fixed types         | fixed   | a TTY is the signal that a person typed it; `draft` uses the project's default goal without asking again            |
+| D-2. The system recommends; the person confirms or tweaks   | fixed   | in the draft loop a tweak becomes the next round; on the staged path it is still recorded as words                  |
+| D-3. Agent-assisted setup flow                              | fixed   |                                                                                                                     |
+| D-3. Sample lines reviewed before the person sees them      | fixed   |                                                                                                                     |
+| D-3. Voice log: proposed, confirmed, host-written           | fixed   | skipped proposals come back; reactions to drafts are filed as they are                                              |
+| D-3. Voice update only after three same-direction entries   | fixed   | bungo says an update is due; the person writes the new text                                                         |
+| D-3. Contradiction check between voice and principles/route | fixed   | explicit scope and stable identities since 0.3.0; it holds up the staged copy stage and only warns in `draft`       |
+| D-3. Voice as a locked style skill; axis lint; default goal | fixed   | "keep the old result anyway" after a voice change; several brands in one repo                                       |
+| Model routing is per-project configuration                  | fixed   | `init` writes placeholders; a placeholder routes nothing                                                            |
+| D-4. The scoring standard is per-project; no default        | fixed   | one standard per project; optional for `draft`, required by the staged copy stage                                   |
+| D-4. Recommend flow: propose, review, person chooses        | fixed   | a person can keep, drop or reword bars, not add one; a second proposal is given the first one's findings            |
+| D-4. Data-backed bars need real evidence                    | partial | staged path only; in `draft` a bar gets a note and the reviewer says when it could not be judged                    |
+| D-4. Review loop with the notes going back                  | fixed   | staged path; in `draft` the person's words go back, with the notes                                                  |
+| D-4. Round cap is the project's; hand-off at the cap        | fixed   | in `draft` the person accepts with `bungo accept`; the staged hand-off is still a stop                              |
+| D-4. Passing the loop is not an approval                    | fixed   |                                                                                                                     |
+| D-5. One command drafts a round, end to end                 | fixed   | run with a fake agent only; steps run one after another                                                             |
+| D-5. Optional modules, off by default, by project and genre | fixed   | one genre per story                                                                                                 |
+| D-5. The review gives notes on two questions, not a verdict | fixed   | whether the notes and directions are specific depends on the reviewer                                               |
+| D-5. Existing material, copied and hashed                   | fixed   | text and other files are copied as they are; nothing is converted                                                   |
+| D-5. `feel`: the person's words become the next round       | fixed   | a TTY is the signal that a person typed them                                                                        |
+| D-5. `accept`: the person's decision, at any round          | partial | the accepted copy does not feed the staged script and social stages                                                 |
+| D-5. Compounding: reactions, threshold, principle edits     | partial | the host applies an edit only to a skill kept in the project, on an exact single match                              |
+| D-5. Unattended agents, trust dialog, first-output check    | partial | flags and the agy trust setting were read from the CLIs, not exercised; the check is a heuristic                    |
+| D-5. `init`, short terminal names, labels, local time, pipe | fixed   |                                                                                                                     |
+| D-5. One way of asking and confirming at the terminal       | fixed   |                                                                                                                     |
+| Pitfalls listed by the review                               | partial | see the table in section 3; a draft step's terminal is ended once its result is collected                           |
 
 ## 5. Known limits
 
-What is true of 0.2.0 and easy to assume otherwise:
+What is true of 0.3.0 and easy to assume otherwise:
 
-- **hc has not been driven for real.** The stdio JSON-RPC client is tested against an in-memory transport and a fake client only. It has not been run against a live hc core, so the method names, the answer shapes and the reconcile-by-label path are unproven outside the tests.
-- **The agent CLIs have not been driven for real either.** Each adapter's argv is checked by unit tests against what this repo believes the CLI accepts, not by starting `claude`, `codex` or `agy`.
-- **The write boundary is checked, not enforced.** The host refuses to read or adopt anything outside an attempt's candidate dir. Nothing at OS level stops a worker process from writing elsewhere or from calling hc itself; hc variables are only blanked in its environment.
-- **A TTY is the signal for "a person typed this".** Together with the host-only environment check it makes recording a goal, an approval or a setup answer by accident hard. It is not proof of a human.
-- **Repo mode is missing (item 7).** Agents run in an isolated run dir. Work that has to run inside the channel repo, where the agent would also load that repo's own instructions, is refused or warned about, not supported.
+- **The draft loop has not been run with real agents.** It is tested with a fake hc and a fake agent that hand in well-formed files. The ten-minute target, the usefulness of two or three variants and the quality of a reviewer's notes and directions are unproven.
+- **hc has been driven for real only on the staged path of 0.2.0**, through a shim that shortened names and added the unattended flags. 0.3.0 does both itself, and adds `terminal.read`, `terminal.keys` and `terminal.kill` to what it calls; those calls are tested against the fake only. The method names and parameters were read from `hc schema`.
+- **The agent CLIs' flags were read, not exercised.** Each adapter's argv is checked by unit tests against what the CLI's `--help` says. The agy trust setting comes from its help text and its settings file.
+- **The first-output check is a heuristic.** It accepts an agent that reports itself working, a screen that changes twice, or a first file. A waiting screen that redraws could pass it; then the round stops at the wait timeout (`hc.wait_timeout_seconds`, 30 minutes by default) with the run left in place.
+- **Only agy's folder-trust dialog is answered by the host.** Any other dialog fails the run with the screen shown.
+- **The write boundary is checked, not enforced.** The host refuses to read or adopt anything outside an attempt's candidate dir. Agents now run with their permission prompts off, so nothing but the isolated run dir and the host's check stands between a worker and the rest of the disk. hc variables are only blanked in its environment.
+- **A TTY is the signal for "a person typed this".** Together with the host-only environment check it makes recording a goal, a reaction, an acceptance or a setup answer by accident hard. It is not proof of a human.
+- **A review does not gate a draft round.** That is the design: the person reads every round. What is enforced is that the review exists, comes from another run and role, and names the writer's exact bytes.
+- **The accepted copy stops at `accepted/copy.md`.** The staged script and social stages do not read it; they still need the staged copy stage. `published` and `learned` are not driven, and bungo publishes nothing.
+- **The staged path is kept, not polished.** Its copy stage still needs a scoring standard and a current voice check, its review loop still hands a draft to a person by stopping, and its count of failed rounds does not start over.
+- **Repo mode is missing (item 7).** Agents run in an isolated run dir. Work that has to run inside the channel repo is refused or warned about, not supported.
 - **No Grok adapter.** Adapters exist for `claude`, `codex` and `agy`. An unknown agent is an error, never a substitution.
-- **No model is ever chosen by bungo.** A project that has not written `routing` for a role cannot dispatch it. That is intended; it also means there is no quick start without writing a rules layer.
-- **No scaffolding.** There is no `init`: `story-rules/`, the layers, `skill-sources.json` and each story file in `story-ledger/stories/` are created by hand. `tests/fixtures/sample-project` shows the shape.
-- **`published` and `learned` are not driven**, and bungo publishes nothing.
-- **No scoring standard and no round cap come with bungo.** A project that has not chosen a standard cannot start copy work, and one that has not set `review_loop.max_rounds` cannot dispatch any review. That is intended; like routing, it means there is no quick start. A project that used 0.1.0 has to add both, and copy work in flight from 0.1.0 is stale.
-- **The scoring loop has not been run with real agents.** It is tested with a fake agent that writes well-formed scores. How well a real reviewer scores against a bar, and whether a real researcher fetches the data a bar asks for, is unproven.
-- **Evidence is checked for where it points, not for whether it is true.** A data-backed bar passes only with evidence that names a source the reviewed research recorded. The host cannot tell whether that research run really fetched the data. Limits of D-4 lists the rest: one standard per project, only the copy stage scored, no way to add a bar at the terminal.
-- **Handing a draft to a person is a stop.** At the cap the step is `blocked` and says where the reviewer's notes are. Nothing in the CLI lifts it; the person raises the cap in the rules layer, changes the goal or the standard, or works outside bungo. The count of failed rounds does not start over.
-- **The attempt cap is still fixed** at 2 failed attempts per round. It guards against retrying a broken run and is not the review loop's cap. Setup tasks have no cap: each one is started by an explicit command.
-- **A standard written by hand is accepted.** Like a layer, `story-rules/setup/standard.json` can be written by a person; bungo reports that it carries no record of being chosen at a terminal and uses it.
+- **No model, cap, standard, genre or threshold comes with bungo.** `bungo init` writes the two routes of a draft round as placeholders and lists what a person has to fill in. Until then nothing is dispatched. That is intended.
+- **One genre per story, one standard per project, one setup per repo.**
+- **Evidence is checked for where it points, not for whether it is true** (staged path, D-4). In a draft round a bar gets a note only.
+- **The attempt cap of the staged path is still fixed** at 2 failed attempts per round. A draft step has no attempt cap: every new attempt is a person running `bungo draft` again.
+- **Principle edits are applied narrowly.** The host writes a confirmed edit only into a skill kept in the project, where the quoted passage is found exactly once. The person still reviews the change and runs `bungo lock`; until then `draft` stops on lock drift.
+- **A standard written by hand is accepted**, and so is a layer: bungo reports that a standard carries no record of being chosen at a terminal and uses it.
 - **Setup limits** are listed under D-3: the new voice text is the person's to write, a contradiction is found only if the reviewing agent finds it, and the keyword lint matches wording, not meaning.
-- **A recommendation tweak stays words (D-2).** The next stage's writer receives the adopted recommendation and the person's words; bungo does not merge them.
-- **Local only.** No remote hosts, no hc events or framed mode. The client uses line-delimited JSON-RPC and the methods `hello`, `terminal.run`, `terminal.get`, `terminal.list` (plus `read`, `interrupt`, `kill`, unused by commands so far). Terminals are not killed or removed after adoption.
-- **`--expect` protects one checkout.** Two checkouts of the same project can both adopt.
+- **Local only.** No remote hosts, no hc events or framed mode. The client uses line-delimited JSON-RPC and the methods `hello`, `terminal.run`, `terminal.get`, `terminal.list`, `terminal.read`, `terminal.keys` and `terminal.kill` (plus `interrupt`, unused). Staged-path terminals are not ended after adoption.
+- **`--expect` protects one checkout.** Two checkouts of the same project can both adopt, and both can file a draft round.
 - **Rule files are JSON only.** YAML authoring is not offered.
 - **Not published as a package.** `dist/cli.mjs` is built locally with `npx vp pack`.
 
@@ -342,3 +438,5 @@ What is true of 0.2.0 and easy to assume otherwise:
 The project is a Vite+ project (`vite-plus` 1.8.0 as a dev dependency, run through `npx vp`): `vp pack` builds `src/cli.ts` into the single file `dist/cli.mjs`, `vp test` runs the tests, `vp check` formats, lints and type-checks. Configuration is in `vite.config.ts`.
 
 The version has one value. `package.json` holds it, `VERSION` in `src/cli.ts` repeats it for `bungo --version`, and a test (`tests/version.test.ts`) fails when the two, or the top entry of `CHANGELOG.md`, disagree.
+
+Vite+ keys and flags are read from `npx vp help <command>` and the Vite+ docs, not guessed. 0.3.0 changed none of them.
