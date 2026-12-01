@@ -1,0 +1,310 @@
+#!/usr/bin/env node
+/**
+ * bungo CLI entry. Parses arguments, wires the real dependencies and prints
+ * one result: JSON on stdout with --json, otherwise plain lines. Progress and
+ * questions for the person go to stderr.
+ */
+import { randomBytes } from "node:crypto";
+import * as os from "node:os";
+import { BungoError, configError, type ExitCode } from "./core/errors.ts";
+import { JsonRpcHcClient } from "./hc/jsonrpc.ts";
+import { connectHc } from "./hc/stdio.ts";
+import {
+  cmdAdopt,
+  cmdApprove,
+  cmdCollect,
+  cmdGoal,
+  cmdLock,
+  cmdNext,
+  cmdRun,
+  cmdSetup,
+  cmdStatus,
+  type CommandResult,
+  type Deps,
+} from "./host/commands.ts";
+import { ttyHuman } from "./host/human.ts";
+
+export const VERSION = "0.1.0";
+
+export const HELP = `bungo ${VERSION} — helps AI agents write copy
+
+bungo decides what step comes next, which skills apply to it, and whether a
+result can be adopted. Agents write drafts into a candidate folder; only bungo
+writes the ledger.
+
+Usage: bungo <command> [options]
+
+See where a story stands
+  next --story <id>              what comes next and the skills it applies
+                                 (preview only: starts nothing, writes nothing)
+  status [--story <id>] [--run <id>]
+                                 runs bungo knows about (does not contact hc)
+
+Do the work
+  run <stage> --story <id>       build the next role's work packet, hand it to
+                                 hc, and return at once with a run id
+      [--role <role>]            must be the role that is next
+      [--with <axis>=<skill>]    add a skill for this run (can only add)
+      [--dry-run]                show the packet; contact nothing, write nothing
+  collect --run <id>             pick a run up again: reconcile with hc, check
+                                 the candidate folder, hold it if valid
+      [--offline]                judge from the files alone
+  resume --run <id>              same as collect
+  adopt --run <id> --expect <revision>
+                                 write a held result to the ledger, if its
+                                 gates hold now
+
+A person at a terminal
+  goal --story <id> [--stage copy]
+                                 record who the piece is for, what they should
+                                 do and what they take away, in your own words
+  approve --story <id> --gate <gate>
+                                 record your decision for the pending gate
+  setup status|lint|goal|voice|keep [--skill <id>] [--sentence <sha256 prefix>]
+                                 project setup: default goal, confirmed voice,
+                                 and rule-like sentences flagged in the voice
+
+Skills
+  lock                           write story-rules/skills-lock.json from the
+                                 skills on disk (the only command that does)
+  lock --check                   compare the lock with the skills on disk
+
+Options
+  --project <dir>                project root (default: found from the cwd)
+  --json                         print one JSON result on stdout
+  -h, --help                     this text
+  -V, --version                  version
+  --skill                        print the operating manual for agents
+
+Stages: topic, outline, copy, script, social, ready, published, learned
+Exit codes: 0 ok · 1 a check failed · 2 bad arguments or config ·
+            3 waiting on a person, a run or evidence · 4 conflict
+`;
+
+export const MANUAL = `bungo operating manual (for agents)
+
+1. Ask \`bungo next --story <id> --json\` what comes next. Do what it says and
+   nothing else. It never starts anything.
+2. When the next action is "human", stop and tell the person the command to
+   run. You cannot record a goal or an approval yourself: those commands need
+   a person at a terminal, and results you write are never read as approvals.
+3. When it is "dispatch", run the printed \`bungo run ...\` command. It returns
+   at once with a run id (exit 3 means "in progress", not failure).
+4. When it is "wait", run \`bungo collect --run <id>\`. Repeat later while it
+   says the run is still working. Never start the same work twice.
+5. When it is "adopt", run the printed \`bungo adopt ...\` command.
+6. If you are the worker inside a run: read packet/prompt.md, read the skills
+   it lists from the paths it gives, write only inside your candidate folder,
+   and write result.json last with the identity values from the prompt.
+7. Do not edit story-ledger/, story-rules/ or evidence. bungo checks.
+`;
+
+interface Parsed {
+  positional: string[];
+  flags: Map<string, string[]>;
+}
+
+const VALUE_FLAGS = new Set([
+  "story",
+  "run",
+  "role",
+  "with",
+  "expect",
+  "project",
+  "stage",
+  "gate",
+  "skill-id",
+  "sentence",
+]);
+const BOOLEAN_FLAGS = new Set(["json", "dry-run", "check", "offline", "help", "version", "skill"]);
+
+function parseArgs(argv: readonly string[]): Parsed {
+  const positional: string[] = [];
+  const flags = new Map<string, string[]>();
+  const push = (name: string, value: string): void => {
+    flags.set(name, [...(flags.get(name) ?? []), value]);
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg === "-h") push("help", "");
+    else if (arg === "-V") push("version", "");
+    else if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+      if (BOOLEAN_FLAGS.has(name) && !(name === "skill" && positional[0] === "setup")) {
+        push(name, "");
+      } else if (VALUE_FLAGS.has(name) || name === "skill") {
+        const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
+        if (value === undefined) throw configError("missing_value", `--${name} needs a value.`);
+        push(name === "skill" ? "skill-id" : name, value);
+      } else throw configError("unknown_option", `Unknown option --${name}. See bungo --help.`);
+    } else positional.push(arg);
+  }
+  return { positional, flags };
+}
+
+function one(parsed: Parsed, name: string): string | undefined {
+  const values = parsed.flags.get(name);
+  return values?.[values.length - 1];
+}
+
+function need(parsed: Parsed, name: string): string {
+  const value = one(parsed, name);
+  if (value === undefined)
+    throw configError("missing_option", `--${name} is required. See bungo --help.`);
+  return value;
+}
+
+export function realDeps(): Deps {
+  return {
+    cwd: process.cwd(),
+    env: process.env,
+    home: os.homedir(),
+    now: () => new Date(),
+    randomHex: (length) =>
+      randomBytes(Math.ceil(length / 2))
+        .toString("hex")
+        .slice(0, length),
+    connectHc: (config) => Promise.resolve(new JsonRpcHcClient(connectHc(config))),
+    human: ttyHuman(),
+  };
+}
+
+export async function main(
+  argv: readonly string[],
+  deps: Deps,
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<ExitCode> {
+  let json = argv.includes("--json");
+  try {
+    const parsed = parseArgs(argv);
+    json = parsed.flags.has("json");
+    const command = parsed.positional[0];
+    if (parsed.flags.has("version")) {
+      out(VERSION);
+      return 0;
+    }
+    if (parsed.flags.has("skill") && command === undefined) {
+      out(MANUAL);
+      return 0;
+    }
+    if (parsed.flags.has("help") || command === undefined) {
+      out(HELP);
+      return 0;
+    }
+    const project = one(parsed, "project");
+    let result: CommandResult;
+    switch (command) {
+      case "next":
+        result = cmdNext(deps, project, need(parsed, "story"));
+        break;
+      case "run": {
+        const stage = parsed.positional[1];
+        if (stage === undefined)
+          throw configError("missing_stage", "run needs a stage: bungo run <stage> --story <id>.");
+        const role = one(parsed, "role");
+        result = await cmdRun(deps, project, stage, need(parsed, "story"), {
+          ...(role !== undefined ? { role } : {}),
+          with: parsed.flags.get("with") ?? [],
+          dryRun: parsed.flags.has("dry-run"),
+        });
+        break;
+      }
+      case "status": {
+        const story = one(parsed, "story");
+        const run = one(parsed, "run");
+        result = cmdStatus(deps, project, {
+          ...(story !== undefined ? { story } : {}),
+          ...(run !== undefined ? { run } : {}),
+        });
+        break;
+      }
+      case "collect":
+      case "resume":
+        result = await cmdCollect(deps, project, need(parsed, "run"), {
+          offline: parsed.flags.has("offline"),
+        });
+        break;
+      case "adopt": {
+        const expect = one(parsed, "expect");
+        if (expect !== undefined && !/^\d+$/.test(expect))
+          throw configError("invalid_expect", "--expect takes a revision number.");
+        result = cmdAdopt(
+          deps,
+          project,
+          need(parsed, "run"),
+          expect === undefined ? undefined : Number(expect),
+        );
+        break;
+      }
+      case "lock":
+        result = cmdLock(deps, project, { check: parsed.flags.has("check") });
+        break;
+      case "goal":
+        result = await cmdGoal(
+          deps,
+          project,
+          need(parsed, "story"),
+          one(parsed, "stage") ?? "copy",
+        );
+        break;
+      case "approve":
+        result = await cmdApprove(deps, project, need(parsed, "story"), need(parsed, "gate"));
+        break;
+      case "setup": {
+        const skill = one(parsed, "skill-id");
+        const sentence = one(parsed, "sentence");
+        result = await cmdSetup(deps, project, parsed.positional[1] ?? "status", {
+          ...(skill !== undefined ? { skill } : {}),
+          ...(sentence !== undefined ? { sentence } : {}),
+        });
+        break;
+      }
+      default:
+        throw configError("unknown_command", `Unknown command "${command}". See bungo --help.`);
+    }
+    if (json)
+      out(JSON.stringify({ ok: result.exit === 0, exit: result.exit, ...result.data }, null, 2));
+    else for (const line of result.text) out(line);
+    return result.exit;
+  } catch (error) {
+    if (error instanceof BungoError) {
+      if (json)
+        out(
+          JSON.stringify(
+            {
+              ok: false,
+              exit: error.exit,
+              error: { code: error.code, message: error.message, details: error.details ?? null },
+            },
+            null,
+            2,
+          ),
+        );
+      else err(`bungo: ${error.message}`);
+      return error.exit;
+    }
+    throw error;
+  }
+}
+
+const entry = process.argv[1] ?? "";
+if (/(?:^|[\\/])(?:cli\.(?:mjs|js|ts)|bungo)$/.test(entry)) {
+  main(
+    process.argv.slice(2),
+    realDeps(),
+    (line) => process.stdout.write(`${line}\n`),
+    (line) => process.stderr.write(`${line}\n`),
+  ).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error: unknown) => {
+      process.stderr.write(
+        `bungo: unexpected error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+      );
+      process.exitCode = 2;
+    },
+  );
+}
