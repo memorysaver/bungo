@@ -327,8 +327,45 @@ const VALUE_FLAGS = new Set([
   "series",
   "replay",
   "replay-source",
+  "relayed-from",
+  "verbatim",
+  "verbatim-file",
+  "direction",
+  "keep",
+  "edit",
+  "add",
+  "replayed-words",
+  "audience",
+  "desired-action",
+  "takeaway",
 ]);
-const BOOLEAN_FLAGS = new Set(["json", "dry-run", "check", "offline", "help", "version", "skill"]);
+const BOOLEAN_FLAGS = new Set([
+  "json",
+  "dry-run",
+  "check",
+  "offline",
+  "help",
+  "version",
+  "skill",
+  "no-entries",
+  "needs-source-quote",
+]);
+
+/** The flags every command that takes a person's relayed words shares. */
+function relayFlags(parsed: Parsed): {
+  relayedFrom?: string;
+  verbatim?: string;
+  verbatimFile?: string;
+} {
+  const relayedFrom = one(parsed, "relayed-from");
+  const verbatim = one(parsed, "verbatim");
+  const verbatimFile = one(parsed, "verbatim-file");
+  return {
+    ...(relayedFrom !== undefined ? { relayedFrom } : {}),
+    ...(verbatim !== undefined ? { verbatim } : {}),
+    ...(verbatimFile !== undefined ? { verbatimFile } : {}),
+  };
+}
 
 function parseArgs(argv: readonly string[]): Parsed {
   const positional: string[] = [];
@@ -487,21 +524,29 @@ export async function main(
         );
         const replay = one(parsed, "replay");
         const replaySource = one(parsed, "replay-source");
+        const direction = one(parsed, "direction");
+        const replayedWords = one(parsed, "replayed-words");
         result = await cmdFeel(deps, project, need(parsed, "story"), {
           ...(replay !== undefined ? { replay } : {}),
           ...(replaySource !== undefined ? { replaySource } : {}),
+          ...relayFlags(parsed),
+          ...(direction !== undefined ? { direction } : {}),
+          ...(parsed.flags.has("keep") ? { keep: parsed.flags.get("keep") ?? [] } : {}),
+          ...(parsed.flags.has("edit") ? { edit: parsed.flags.get("edit") ?? [] } : {}),
+          ...(parsed.flags.has("add") ? { add: parsed.flags.get("add") ?? [] } : {}),
+          ...(parsed.flags.has("no-entries") ? { noEntries: true } : {}),
+          ...(parsed.flags.has("needs-source-quote") ? { needsSourceQuote: true } : {}),
+          ...(replayedWords !== undefined ? { replayedWords } : {}),
         });
         break;
       }
       case "accept": {
         noExtraWords(parsed, 1, "accept takes --story <id> and --variant <id>");
         const variant = one(parsed, "variant");
-        result = await cmdAccept(
-          deps,
-          project,
-          need(parsed, "story"),
-          variant !== undefined ? { variant } : {},
-        );
+        result = await cmdAccept(deps, project, need(parsed, "story"), {
+          ...(variant !== undefined ? { variant } : {}),
+          ...relayFlags(parsed),
+        });
         break;
       }
       case "next":
@@ -549,14 +594,26 @@ export async function main(
       case "lock":
         result = cmdLock(deps, project, { check: parsed.flags.has("check") });
         break;
-      case "goal":
+      case "goal": {
+        const audience = one(parsed, "audience");
+        const desiredAction = one(parsed, "desired-action");
+        const takeaway = one(parsed, "takeaway");
         result = await cmdGoal(
           deps,
           project,
           need(parsed, "story"),
           one(parsed, "stage") ?? "copy",
+          {
+            ...relayFlags(parsed),
+            answers: {
+              ...(audience !== undefined ? { audience } : {}),
+              ...(desiredAction !== undefined ? { desired_action: desiredAction } : {}),
+              ...(takeaway !== undefined ? { takeaway } : {}),
+            },
+          },
         );
         break;
+      }
       case "approve":
         result = await cmdApprove(deps, project, need(parsed, "story"), need(parsed, "gate"));
         break;

@@ -17,7 +17,7 @@ import {
 } from "../core/axislint.ts";
 import { lockedInfo, type SkillsLock } from "../core/lock.ts";
 import type { GoalQuestion, StageId } from "../core/model.ts";
-import type { ApprovalRecord, HumanSource } from "../core/next.ts";
+import { type ApprovalRecord, fromPerson, type HumanSource } from "../core/next.ts";
 import {
   type FlagStatus,
   flagStatuses,
@@ -212,7 +212,7 @@ export function personWords(project: Project, setup: Setup): PersonWords[] {
     for (const record of loadStory(project, id).records) {
       // What a person said when they accepted a draft is theirs too. Reactions
       // to drafts are not listed: they are filed in the voice log as they are.
-      if (record.type === "acceptance" && record.source?.kind === "human") {
+      if (record.type === "acceptance" && fromPerson(record.source)) {
         if (record.verbatim.trim() !== "")
           out.push({ ref: `story/${id}/${record.id}`, kind: "acceptance", text: record.verbatim });
         continue;

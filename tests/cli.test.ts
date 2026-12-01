@@ -203,6 +203,6 @@ describe("cli", () => {
     world.human.interactive = false;
     const result = await run(["goal", "--story", STORY], world);
     expect(result.code).toBe(3);
-    expect(result.err).toContain("needs someone at a terminal");
+    expect(result.err).toContain("Nobody is at a terminal here");
   });
 });

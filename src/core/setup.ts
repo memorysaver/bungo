@@ -30,7 +30,7 @@ import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
 import { type AccumulatingField, isAccumulating, type RhetoricAnchor } from "./feedback.ts";
 import type { Axis, RoleId, RoleKind } from "./model.ts";
-import type { HumanSource } from "./next.ts";
+import { fromPerson, type HumanSource, type PersonSource } from "./next.ts";
 
 /** Scope name used in routing keys (`setup.<role>`), labels and run ids. */
 export const SETUP_SCOPE = "setup";
@@ -388,9 +388,9 @@ export interface VoiceLogEntry {
   anchor?: RhetoricAnchor;
   /** The proposing agent's note. Never the person's words. */
   agent_note?: string;
-  /** What the person typed to confirm the entry. */
+  /** What the person typed, or said and had relayed, to confirm the entry. */
   confirmation: string;
-  source: HumanSource;
+  source: PersonSource;
   recorded_at: string;
 }
 
@@ -425,7 +425,7 @@ export function voiceUpdateProposals(
 ): VoiceUpdateProposal[] {
   const groups = new Map<string, VoiceUpdateProposal>();
   for (const entry of entries) {
-    if (entry.source?.kind !== "human") continue;
+    if (!fromPerson(entry.source)) continue;
     // Reactions to drafts, and the points taken from them, add up to a
     // principles update instead (see reactionsSinceUpdate, pointsSinceUpdate).
     if (entry.kind === "reaction" || isAccumulating(entry.kind)) continue;
@@ -1084,7 +1084,7 @@ export function reactionsSinceUpdate(
 ): VoiceLogEntry[] {
   const answered = new Set(updates.flatMap((update) => update.entries ?? []));
   return entries.filter(
-    (e) => e.kind === "reaction" && e.source?.kind === "human" && !answered.has(e.id),
+    (e) => e.kind === "reaction" && fromPerson(e.source) && !answered.has(e.id),
   );
 }
 
@@ -1098,6 +1098,6 @@ export function pointsSinceUpdate(
 ): VoiceLogEntry[] {
   const answered = new Set(updates.flatMap((update) => update.entries ?? []));
   return entries.filter(
-    (e) => isAccumulating(e.kind) && e.source?.kind === "human" && !answered.has(e.id),
+    (e) => isAccumulating(e.kind) && fromPerson(e.source) && !answered.has(e.id),
   );
 }

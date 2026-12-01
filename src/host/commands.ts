@@ -182,6 +182,8 @@ import {
   type ReviewRecord,
   type Story,
   type FetchedProvenance,
+  fromPerson,
+  type PersonSource,
   type StoryMaterial,
 } from "../core/next.ts";
 import {
@@ -289,7 +291,16 @@ import {
   writeFileAtomic,
   writeJson,
 } from "./fsio.ts";
-import { HUMAN_SOURCE, type HumanInput, requireHost, requirePerson, RUN_ENV } from "./human.ts";
+import {
+  HUMAN_SOURCE,
+  type HumanInput,
+  relayedSource,
+  requireHost,
+  requirePerson,
+  requireRelay,
+  RUN_ENV,
+  sourceText,
+} from "./human.ts";
 import {
   externalDigest,
   loadSources,
@@ -2077,24 +2088,145 @@ async function askAnswers(
   return { answers, fromDefault };
 }
 
-/** `bungo goal`: record the person's goal for a piece, in their own words. Required before any copy draft. */
+/**
+ * What a command is given when the person's words are relayed by the agent
+ * they talk to, and not typed at a terminal.
+ */
+export interface RelayOptions {
+  /** Where the person said it: "chat", a channel, a call. Required for a relay. */
+  relayedFrom?: string;
+  /** The person's exact words. */
+  verbatim?: string;
+  /** A file that holds the person's exact words, for words that do not fit a flag. */
+  verbatimFile?: string;
+}
+
+const MAX_RELAY_BYTES = 256 * 1024;
+
+/** How the relayed form of a command is written, for messages that name it. */
+const RELAY_HINT = '--relayed-from "<where they said it>" --verbatim "<their exact words>"';
+
+/**
+ * The person's words as an agent relayed them, with where they were said.
+ * Null when the command was given no relay at all. The words are taken as
+ * they are: bungo cannot tell a quote from a summary, so the one who relays
+ * is told, every time, that only the person's exact words belong here.
+ */
+function relayed(
+  deps: Deps,
+  options: RelayOptions,
+  action: string,
+): { from: string; words: string } | null {
+  if (
+    options.relayedFrom === undefined &&
+    options.verbatim === undefined &&
+    options.verbatimFile === undefined
+  )
+    return null;
+  const from = requireRelay(deps.env, action, options.relayedFrom);
+  if (options.verbatim !== undefined && options.verbatimFile !== undefined)
+    throw configError(
+      "relay_one_verbatim",
+      "Give the person's words once: as --verbatim, or in a file with --verbatim-file.",
+    );
+  let words = options.verbatim;
+  if (options.verbatimFile !== undefined) {
+    const file = path.resolve(deps.cwd, options.verbatimFile);
+    if (!exists(file) || !fs.statSync(file).isFile())
+      throw configError("relay_missing", `There is no file "${options.verbatimFile}".`);
+    if (fs.statSync(file).size > MAX_RELAY_BYTES)
+      throw configError(
+        "relay_too_large",
+        `"${options.verbatimFile}" is larger than ${MAX_RELAY_BYTES / 1024} kB.`,
+      );
+    words = fs.readFileSync(file, "utf8").replace(/\s+$/, "");
+  }
+  if (words === undefined || words.trim() === "")
+    throw configError(
+      "relay_needs_verbatim",
+      `${action} from relayed words needs the words themselves: --verbatim "<their exact words>" or --verbatim-file <file>. Pass on what the person said, word for word; a summary or your own wording is not theirs. Nothing was recorded.`,
+    );
+  return { from, words };
+}
+
+export interface GoalOptions extends RelayOptions {
+  /** The person's answers to the three questions of a goal, word for word. */
+  answers?: Partial<Record<GoalQuestion, string>>;
+}
+
+/** The flag each answer of a goal is relayed with. */
+export const GOAL_FLAGS: Record<GoalQuestion, string> = {
+  audience: "audience",
+  desired_action: "desired-action",
+  takeaway: "takeaway",
+};
+
+/**
+ * `bungo goal`: record the person's goal for a piece, in their own words.
+ * Required before any copy draft. The words are typed at a terminal, or
+ * relayed word for word by the agent the person talks to.
+ */
 export async function cmdGoal(
   deps: Deps,
   projectDir: string | undefined,
   storyId: string,
   stageArg: string,
+  options: GoalOptions = {},
 ): Promise<CommandResult> {
   if (!isStage(stageArg)) throw configError("unknown_stage", `Unknown stage "${stageArg}".`);
   const project = openProject(projectDir ?? deps.cwd);
   if (!stageDef(stageArg).before.some((g) => g.kind === "goal")) {
     throw configError("no_goal_gate", `Stage "${stageArg}" does not take a goal.`);
   }
-  requirePerson(deps.human, deps.env, "Recording a goal");
+  const given = GOAL_QUESTIONS.filter((q) => (options.answers?.[q] ?? "").trim() !== "");
+  const relayGiven =
+    options.relayedFrom !== undefined ||
+    options.verbatim !== undefined ||
+    options.verbatimFile !== undefined ||
+    given.length > 0;
+  const goalRelay = `bungo goal --story ${storyId} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`;
+  let answers: Record<GoalQuestion, string>;
+  let fromDefault: GoalQuestion[];
+  let source: PersonSource = HUMAN_SOURCE;
   const story = loadStory(project, storyId);
   const setup = loadSetup(project);
-  heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
-  const { answers, fromDefault } = await askAnswers(deps.human, setup.goal?.answers ?? null);
-  await confirm(deps.human, goalSummary(answers), "goal_declined");
+  if (relayGiven) {
+    const from = requireRelay(deps.env, "Recording a goal", options.relayedFrom);
+    if (options.verbatim !== undefined || options.verbatimFile !== undefined)
+      throw configError(
+        "goal_takes_answers",
+        `A goal is three answers, so each is relayed with its own flag: ${goalRelay}`,
+      );
+    if (given.length === 0)
+      throw configError(
+        "relay_needs_verbatim",
+        `Recording a goal from relayed words needs the words themselves: ${goalRelay}. Pass on what the person said, word for word. Nothing was recorded.`,
+      );
+    answers = {} as Record<GoalQuestion, string>;
+    fromDefault = [];
+    for (const question of GOAL_QUESTIONS) {
+      const said = options.answers?.[question];
+      if (said !== undefined && said.trim() !== "") answers[question] = said;
+      else if (setup.goal?.answers[question] !== undefined) {
+        // An answer the person did not give for this piece stays the project's default, as at a terminal.
+        answers[question] = setup.goal.answers[question];
+        fromDefault.push(question);
+      } else
+        throw configError(
+          "goal_incomplete",
+          `No answer for "${GOAL_QUESTION_TEXT[question]}" (--${GOAL_FLAGS[question]}), and the project has no default goal to keep. Nothing was recorded.`,
+        );
+    }
+    source = relayedSource(
+      from,
+      JSON.stringify(given.map((question) => [question, answers[question]])),
+    );
+  } else {
+    requirePerson(deps.human, deps.env, "Recording a goal", goalRelay);
+    heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
+    ({ answers, fromDefault } = await askAnswers(deps.human, setup.goal?.answers ?? null));
+    await confirm(deps.human, goalSummary(answers), "goal_declined");
+  }
   const at = deps.now().toISOString();
   const record: GoalRecord & { kept_project_default: GoalQuestion[] } = {
     type: "goal",
@@ -2102,7 +2234,7 @@ export async function cmdGoal(
     stage: stageArg,
     answers,
     kept_project_default: fromDefault,
-    source: HUMAN_SOURCE,
+    source,
     recorded_at: at,
   };
   const next = appendRecords(project, storyId, story.revision, [record]);
@@ -2110,7 +2242,10 @@ export async function cmdGoal(
     exit: 0,
     data: { story: storyId, goal: record, revision: next.revision },
     text: recorded(
-      [`goal ${record.id} for story ${storyId} (revision ${next.revision})`],
+      [
+        `goal ${record.id} for story ${storyId} (revision ${next.revision}), ${sourceText(source)}`,
+        ...(source.kind === "relayed" ? goalSummary(answers) : []),
+      ],
       [`bungo draft --story ${storyId}   (or, on the staged path: bungo next --story ${storyId})`],
     ),
   };
@@ -3074,7 +3209,7 @@ function standardGoal(
 ): NonNullable<SetupRunFile["context"]["goal"]> {
   if (storyId !== undefined) {
     const goals = loadStory(project, storyId).records.filter(
-      (r): r is GoalRecord => r.type === "goal" && r.source?.kind === "human",
+      (r): r is GoalRecord => r.type === "goal" && fromPerson(r.source),
     );
     const goal = goals[goals.length - 1];
     if (!goal)
@@ -4606,7 +4741,7 @@ function findSeeds(
 /** The goal a round is written for: this piece's own when it has one, else the project's default. */
 function draftGoal(story: Story, setup: Setup): DraftGoal {
   const goals = story.records.filter(
-    (r): r is GoalRecord => r.type === "goal" && r.stage === "copy" && r.source?.kind === "human",
+    (r): r is GoalRecord => r.type === "goal" && r.stage === "copy" && fromPerson(r.source),
   );
   const own = goals[goals.length - 1];
   if (own) return { id: own.id, answers: own.answers, recorded_at: own.recorded_at, from: "story" };
@@ -7230,7 +7365,8 @@ function fileFeedback(
       at,
     );
   const logged: VoiceLogEntry[] = [];
-  if (record.status === "confirmed" && record.source.kind === "human") {
+  if (record.status === "confirmed" && fromPerson(record.source)) {
+    const person = record.source as PersonSource;
     const replayed = reaction.source.kind === "replay";
     const origin = {
       run_id: extraction?.run_id ?? "",
@@ -7249,7 +7385,7 @@ function fileFeedback(
         words: reaction.words,
         origin: { ...origin, ref: `story/${storyId}/${reaction.id}` },
         confirmation,
-        source: HUMAN_SOURCE,
+        source: person,
         recorded_at: at,
       });
     for (const entry of record.entries) {
@@ -7265,7 +7401,7 @@ function fileFeedback(
           ? { agent_note: "the wording of this entry is the extractor's; the person kept it" }
           : {}),
         confirmation,
-        source: HUMAN_SOURCE,
+        source: person,
         recorded_at: at,
       });
     }
@@ -7446,11 +7582,25 @@ function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean)
         : `bungo draft --story ${storyId}   (the next round is written from your words)`;
 }
 
-export interface FeelOptions {
+export interface FeelOptions extends RelayOptions {
   /** A file that holds what the person already said somewhere else. */
   replay?: string;
   /** Where they said it. Required with `replay`. */
   replaySource?: string;
+  /** Relayed: the direction the person chose, as a number or id of an offered one, or in their own words. */
+  direction?: string;
+  /** Relayed: the proposed entries the person keeps, by number; "all" keeps every one. */
+  keep?: string[];
+  /** Relayed: "<number>=<their words>" for a proposed entry the person reworded. */
+  edit?: string[];
+  /** Relayed: "<field>=<their words>" for an entry the person adds. */
+  add?: string[];
+  /** Relayed: the person keeps none of the proposed entries and adds none. */
+  noEntries?: boolean;
+  /** Relayed: for an added rhetoric entry, the person wants every rhetorical line to rest on a real quote. */
+  needsSourceQuote?: boolean;
+  /** Relayed: what the person said about a replay nobody confirmed: the words are theirs, or not. */
+  replayedWords?: string;
 }
 
 /**
@@ -7474,7 +7624,14 @@ export async function cmdFeel(
   const project = openProject(projectDir ?? deps.cwd);
   if (options.replay !== undefined || options.replaySource !== undefined)
     return feelReplay(deps, project, storyId, options);
-  requirePerson(deps.human, deps.env, "Recording how a draft reads");
+  const relay = relayed(deps, options, "Recording how a draft reads");
+  if (relay) return feelRelayed(deps, project, storyId, options, relay);
+  requirePerson(
+    deps.human,
+    deps.env,
+    "Recording how a draft reads",
+    `bungo feel --story ${storyId} ${RELAY_HINT}`,
+  );
   let story = loadStory(project, storyId);
   const layers = loadLayers(project, story);
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
@@ -7529,7 +7686,7 @@ export async function cmdFeel(
   if (
     !confirmed &&
     open &&
-    open.source.kind === "human" &&
+    fromPerson(open.source) &&
     feedbackOf(story, open.id) === null &&
     !("missing" in extractor)
   ) {
@@ -7682,6 +7839,378 @@ export async function cmdFeel(
     ...wordsRecorded,
     `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
   ]);
+}
+
+/** One proposed entry as the agent reads it back to its person, with the number it is answered by. */
+function readBackLines(proposal: Pick<Proposal, "entries" | "questions">): string[] {
+  const lines: string[] = [];
+  for (const [i, entry] of proposal.entries.entries())
+    lines.push(
+      `  ${i + 1}. ${FIELD_TEXT[entry.field].label}`,
+      ...entryLines(entry).map((l) => `  ${l}`),
+    );
+  for (const item of proposal.questions)
+    lines.push(`  ?  ${FIELD_TEXT[item.field].label} (\`${item.field}\`): ${item.question}`);
+  return lines;
+}
+
+/**
+ * What the person decided about the proposed entries, as it was relayed:
+ * which they keep, which they reworded and what they add. Nothing is kept by
+ * default: an entry that is not named is dropped.
+ */
+function relayedEntries(
+  proposal: Pick<Proposal, "entries" | "questions">,
+  options: FeelOptions,
+): { entries: FeedbackEntry[]; questions: FeedbackRecord["questions"] } {
+  const count = proposal.entries.length;
+  const numbered = (text: string, flag: string): number => {
+    const n = /^\d+$/.test(text.trim()) ? Number(text.trim()) : 0;
+    if (n < 1 || n > count)
+      throw configError(
+        "unknown_entry",
+        `--${flag} names entry "${text.trim()}", and ${count === 0 ? "no entry is proposed" : `the proposed entries are numbered 1 to ${count}`}. Nothing was recorded.`,
+      );
+    return n - 1;
+  };
+  const kept = new Map<number, FeedbackEntry>();
+  for (const item of (options.keep ?? []).flatMap((value) => value.split(","))) {
+    if (item.trim() === "") continue;
+    if (item.trim().toLowerCase() === "all") {
+      for (const [i, entry] of proposal.entries.entries()) if (!kept.has(i)) kept.set(i, entry);
+      continue;
+    }
+    const at = numbered(item, "keep");
+    if (!kept.has(at)) kept.set(at, proposal.entries[at] as FeedbackEntry);
+  }
+  for (const item of options.edit ?? []) {
+    const eq = item.indexOf("=");
+    const words = eq === -1 ? "" : item.slice(eq + 1);
+    if (eq === -1 || words.trim() === "")
+      throw configError(
+        "invalid_edit",
+        `--edit takes "<number>=<their words>", the entry as the person reworded it. Nothing was recorded.`,
+      );
+    const at = numbered(item.slice(0, eq), "edit");
+    const entry = proposal.entries[at] as FeedbackEntry;
+    kept.set(at, {
+      ...entry,
+      text: words,
+      origin: "edited",
+      proposed: entry.proposed ?? {
+        text: entry.text,
+        ...(entry.anchor ? { anchor: entry.anchor } : {}),
+      },
+    });
+  }
+  const added: FeedbackEntry[] = [];
+  for (const item of options.add ?? []) {
+    const eq = item.indexOf("=");
+    const said = eq === -1 ? null : parseAddition(`${item.slice(0, eq)}: ${item.slice(eq + 1)}`);
+    if (!said)
+      throw configError(
+        "invalid_addition",
+        `--add takes "<field>=<their words>", with the field one of ${FEEDBACK_FIELDS.join(", ")}. Nothing was recorded.`,
+      );
+    const asked = proposal.questions.some((q) => q.field === said.field);
+    added.push({
+      id: "",
+      field: said.field,
+      text: said.words,
+      quote: null,
+      origin: asked ? "answered" : "added",
+      ...(said.field === "rhetoric"
+        ? {
+            anchor: {
+              description: "",
+              requires_source_quote: options.needsSourceQuote === true,
+            },
+          }
+        : {}),
+    });
+  }
+  const entries = [...[...kept.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]), ...added];
+  return {
+    entries: entries.map((entry, i) => ({ ...entry, id: `f${i + 1}` })),
+    questions: proposal.questions.map((q) => ({
+      ...q,
+      answered: added.some((entry) => entry.field === q.field),
+    })),
+  };
+}
+
+/**
+ * `bungo feel --relayed-from <where> --verbatim <words>`: what the person
+ * said about the round, passed on word for word by the agent they talk to.
+ * It is recorded as theirs and counts exactly like words typed at a
+ * terminal: it moves the loop on, it goes into the voice log, and what it
+ * comes down to can become a principle.
+ *
+ * It is two commands, like the two sittings at a terminal:
+ *   the words     `--verbatim` holds how the round reads; `--direction` the
+ *                 direction they chose. The extractor then proposes entries,
+ *                 which are printed for the agent to read back.
+ *   the entries   `--keep`, `--edit`, `--add` or `--no-entries` hold what the
+ *                 person decided about them, and `--verbatim` the words in
+ *                 which they said so. An entry that is not named is dropped.
+ * A replay nobody confirmed is settled the same way, with
+ * `--replayed-words mine` or `not-mine`.
+ */
+async function feelRelayed(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  options: FeelOptions,
+  relay: { from: string; words: string },
+): Promise<CommandResult> {
+  let story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const cap = reviewLoopCap(layers)?.max_rounds ?? null;
+  const latest = draftState(story, cap).latest;
+  if (!latest) {
+    throw notReady(
+      "no_draft",
+      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+    );
+  }
+  const source = relayedSource(relay.from, relay.words);
+  const extractor = extractorOrWhy(project, layers);
+  const deciding =
+    (options.keep ?? []).length > 0 ||
+    (options.edit ?? []).length > 0 ||
+    (options.add ?? []).length > 0 ||
+    options.noEntries === true;
+  const entryFlags =
+    '--keep <numbers|all>, --edit "<number>=<their words>", --add "<field>=<their words>" or --no-entries';
+  const again = `bungo feel --story ${storyId} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>"`;
+  const done = (
+    exit: ExitCode,
+    data: Record<string, unknown>,
+    lines: readonly string[],
+  ): CommandResult => {
+    const after = draftState(story, cap);
+    return {
+      exit,
+      data: {
+        story: storyId,
+        relayed: true,
+        revision: story.revision,
+        draft: { rounds: after.rounds.length, next: after.next },
+        ...data,
+      },
+      text: [...lines, compoundingLine(project, layers), ...recurrenceLines(project)],
+    };
+  };
+  const filedLines = (filed: ReturnType<typeof fileFeedback>, round: number): string[] => {
+    const points = filed.logged.filter((e) => isAccumulating(e.kind));
+    const entries = filed.record.entries;
+    return recorded(
+      [
+        `${entries.length} entr${entries.length === 1 ? "y" : "ies"} the person confirmed${entries.length > 0 ? ` (${entryCounts(entries)})` : ""}, for round ${round} of story ${storyId}, ${sourceText(source)}`,
+        ...entries.map((entry) => `  ${entrySummary(entry)}`),
+        ...(points.length > 0
+          ? [
+              `${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log`,
+            ]
+          : []),
+      ],
+      [],
+    );
+  };
+
+  // 1. A replay nobody confirmed comes first, as it does at a terminal.
+  const replayed = unconfirmedReplays(story)[0];
+  if (replayed) {
+    const said = replayed.source.kind === "replay" ? replayed.source.said_at : "";
+    const earlier = feedbackOf(story, replayed.id);
+    const proposal: Proposal = {
+      entries: earlier?.entries ?? [],
+      questions: (earlier?.questions ?? []).filter((q) => !q.answered),
+      run: null,
+      filed: earlier?.extraction ?? null,
+    };
+    const answer = options.replayedWords?.trim().toLowerCase();
+    if (answer !== "mine" && answer !== "not-mine") {
+      throw notReady(
+        "replay_unconfirmed",
+        [
+          `Words about round ${replayed.round} of story "${storyId}" were replayed from "${said}" and the person has not confirmed them. That comes first. Show them the words and what was taken from them, and ask whether the words are theirs:`,
+          ...replayed.words.split("\n").map((line) => `  > ${line}`),
+          ...readBackLines(proposal),
+          `Then relay their answer: ${again} --replayed-words mine   with ${entryFlags}`,
+          `  or, when they say the words are not theirs: ${again} --replayed-words not-mine`,
+          "Nothing was recorded.",
+        ].join("\n"),
+      );
+    }
+    if (answer === "not-mine") {
+      const set = fileFeedback(
+        deps,
+        project,
+        storyId,
+        replayed,
+        { run: null, filed: earlier?.extraction ?? null },
+        {
+          status: "disowned",
+          entries: [],
+          questions: [],
+          source,
+          ...(earlier ? { confirms: earlier.id } : {}),
+        },
+      );
+      story = set.story;
+      return done(0, { feedback: set.record }, [
+        ...recorded(
+          [
+            `the replayed words about round ${replayed.round} are not the person's (${sourceText(source)}); they are set aside`,
+          ],
+          [],
+        ),
+        `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
+      ]);
+    }
+    if (!deciding)
+      throw configError(
+        "entries_undecided",
+        `The person says the replayed words are theirs. Say in the same command what they decided about the entries taken from them: ${entryFlags}. Nothing was recorded.`,
+      );
+    const went = relayedEntries(proposal, options);
+    const filed = fileFeedback(deps, project, storyId, replayed, proposal, {
+      status: "confirmed",
+      entries: went.entries,
+      questions: went.questions,
+      source,
+      ...(earlier ? { confirms: earlier.id } : {}),
+      confirmation: relay.words,
+    });
+    story = filed.story;
+    return done(0, { reaction: replayed, feedback: filed.record }, [
+      ...recorded(
+        [`the words replayed from "${said}" are the person's own, ${sourceText(source)}`],
+        [],
+      ),
+      ...filedLines(filed, replayed.round),
+      `Next: ${nextAfterFeel(storyId, draftState(story, cap), went.entries.length > 0)}`,
+    ]);
+  }
+  if (options.replayedWords !== undefined)
+    throw configError(
+      "no_replay_to_confirm",
+      `Story "${storyId}" has no replayed words waiting to be confirmed. Nothing was recorded.`,
+    );
+
+  // 2. What the person decided about the entries of words that are on record.
+  const loop = draftState(story, cap);
+  const open = loop.reaction;
+  if (deciding) {
+    if (!open || !fromPerson(open.source) || feedbackOf(story, open.id) !== null)
+      throw notReady(
+        "no_entries_to_decide",
+        `No words of the person about round ${latest.round} are waiting for their entries to be decided. Record how the round reads first: bungo feel --story ${storyId} ${RELAY_HINT}`,
+      );
+    const proposal: Proposal =
+      "missing" in extractor
+        ? { entries: [], questions: [], run: null, filed: null }
+        : await runExtraction(deps, project, story, layers, open, extractor, again);
+    const went = relayedEntries(proposal, options);
+    const filed = fileFeedback(deps, project, storyId, open, proposal, {
+      status: "confirmed",
+      entries: went.entries,
+      questions: went.questions,
+      source,
+      confirmation: relay.words,
+    });
+    story = filed.story;
+    return done(0, { reaction: open, feedback: filed.record }, [
+      ...filedLines(filed, open.round),
+      `Next: ${nextAfterFeel(storyId, draftState(story, cap), went.entries.length > 0)}`,
+    ]);
+  }
+
+  // 3. A new reaction: the words first, exactly as they were relayed.
+  const content = readRound(project, latest, story);
+  const direction = parseDirection(options.direction ?? "", content.review.directions);
+  const at = deps.now().toISOString();
+  const record: ReactionRecord = {
+    type: "reaction",
+    id: `reaction-r${latest.round}-${deps.randomHex(8)}`,
+    stage: "copy",
+    draft: latest.id,
+    round: latest.round,
+    words: relay.words,
+    direction,
+    source,
+    recorded_at: at,
+  };
+  story = appendRecords(project, storyId, story.revision, [record]);
+  const entry: VoiceLogEntry = {
+    id: `vl-${deps.randomHex(8)}`,
+    kind: "reaction",
+    direction: directionLabel(direction),
+    words: relay.words,
+    origin: {
+      run_id: latest.runs.find((r) => r.step === "write")?.run_id ?? "",
+      ref: `story/${storyId}/${record.id}`,
+      story: storyId,
+      round: latest.round,
+    },
+    confirmation: sourceText(source),
+    source,
+    recorded_at: at,
+  };
+  const log: VoiceLogFile = {
+    schema: "bungo-voice-log/v1",
+    entries: [...loadSetup(project).voiceLog, entry],
+  };
+  writeJson(setupFiles(project).voiceLog, log);
+  const wordsRecorded = recorded(
+    [
+      `the person's reaction to round ${latest.round} of story ${storyId} (${record.id}, revision ${story.revision}), ${sourceText(source)}: "${brief(relay.words, 200)}"`,
+      `direction for the next round: ${direction.from === "reviewer" ? `${direction.label} (offered by the reviewer)` : direction.from === "person" ? `"${brief(direction.words)}" (their own)` : "none; their words are the direction"}`,
+      `the same words in the project's voice log (${SETUP_REL}/voice-log.json)`,
+    ],
+    [],
+  );
+  const data = { reaction: record, voice_log_entry: entry.id };
+  if ("missing" in extractor) {
+    return done(0, { ...data, feedback: null, proposal: null }, [
+      ...wordsRecorded,
+      `Hint: ${extractor.missing}`,
+      `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
+    ]);
+  }
+  deps.progress(
+    "Reading the words for what they come down to. An agent proposes; the person decides. This takes a few minutes.",
+  );
+  try {
+    const proposal = await runExtraction(deps, project, story, layers, record, extractor, again);
+    return done(
+      0,
+      {
+        ...data,
+        feedback: null,
+        proposal: { entries: proposal.entries, questions: proposal.questions },
+      },
+      [
+        ...wordsRecorded,
+        proposal.entries.length > 0
+          ? `An agent read the words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until the person keeps it. Read these back to them, each with their own words next to it:`
+          : "An agent read the words and proposes no entry.",
+        ...readBackLines(proposal),
+        `Next: relay what they decide, with the words in which they said so: ${again}   with ${entryFlags}`,
+        '  An entry you do not name is dropped. A `?` line is a question for them: relay an answer with --add "<field>=<their words>".',
+        `  or write the next round from the words alone: bungo draft --story ${storyId}`,
+      ],
+    );
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return done(3, { ...data, feedback: null, proposal: null, entries_problem: error.code }, [
+      ...wordsRecorded,
+      `No entries were proposed: ${error.message}`,
+      `Next: write the next round from the words alone: bungo draft --story ${storyId}`,
+      `  or have the words read again and relay what the person decides: ${again}   with ${entryFlags}`,
+    ]);
+  }
 }
 
 /** The banner a replay carries wherever it is printed. */
@@ -7905,7 +8434,7 @@ async function feelReplay(
   }
 }
 
-export interface AcceptOptions {
+export interface AcceptOptions extends RelayOptions {
   variant?: string;
 }
 
@@ -7922,7 +8451,14 @@ export async function cmdAccept(
   options: AcceptOptions,
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
-  requirePerson(deps.human, deps.env, "Accepting a draft");
+  const relay = relayed(deps, options, "Accepting a draft");
+  if (!relay)
+    requirePerson(
+      deps.human,
+      deps.env,
+      "Accepting a draft",
+      `bungo accept --story ${storyId} --variant <id> ${RELAY_HINT}`,
+    );
   const story = loadStory(project, storyId);
   const cap = reviewLoopCap(loadLayers(project, story))?.max_rounds ?? null;
   const loop = draftState(story, cap);
@@ -7941,40 +8477,57 @@ export async function cmdAccept(
       "unknown_variant",
       `Round ${latest.round} has no variant "${options.variant}". Variants: ${ids.join(", ")}.`,
     );
-  heading(
-    deps.human,
-    `Accept a draft. Story ${storyId}, round ${latest.round}${cap !== null ? ` of ${cap}` : ""}`,
-    ["Accepting is your decision and it is recorded as yours. It publishes nothing."],
-  );
-  // The person is told when what they are about to accept was written from a
-  // replay nobody confirmed, or from one they have since said is not theirs.
-  for (const line of replayNotes(story, latest, storyId)) deps.human.say(`Note: ${line}`);
-  if (chosen === null) {
-    for (const [i, variant] of content.variants.entries())
-      deps.human.say(`  ${i + 1}. ${variant.id}: ${variant.approach}`);
-    const answer = await deps.human.ask("Which variant do you accept? Type its id or its number.");
-    chosen = parseVariant(answer, ids);
+  const notes = replayNotes(story, latest, storyId);
+  let verbatim: string;
+  let source: PersonSource = HUMAN_SOURCE;
+  if (relay) {
+    // Which variant the person takes is theirs to say; it is not read out of their words.
     if (chosen === null)
-      throw notReady(
-        "variant_unclear",
-        `"${answer}" is not one of the variants (${ids.join(", ")}). Nothing was recorded.`,
+      throw configError(
+        "variant_required",
+        `Say which variant the person accepted: --variant <id>. Round ${latest.round} has ${ids.join(", ")}. Nothing was recorded.`,
       );
+    verbatim = relay.words;
+    source = relayedSource(relay.from, relay.words);
+  } else {
+    heading(
+      deps.human,
+      `Accept a draft. Story ${storyId}, round ${latest.round}${cap !== null ? ` of ${cap}` : ""}`,
+      ["Accepting is your decision and it is recorded as yours. It publishes nothing."],
+    );
+    // The person is told when what they are about to accept was written from a
+    // replay nobody confirmed, or from one they have since said is not theirs.
+    for (const line of notes) deps.human.say(`Note: ${line}`);
+    if (chosen === null) {
+      for (const [i, variant] of content.variants.entries())
+        deps.human.say(`  ${i + 1}. ${variant.id}: ${variant.approach}`);
+      const answer = await deps.human.ask(
+        "Which variant do you accept? Type its id or its number.",
+      );
+      chosen = parseVariant(answer, ids);
+      if (chosen === null)
+        throw notReady(
+          "variant_unclear",
+          `"${answer}" is not one of the variants (${ids.join(", ")}). Nothing was recorded.`,
+        );
+    }
+    const shown = content.variants.find((v) => v.id === chosen) as Variant;
+    deps.human.say(`── Variant ${shown.id}: ${shown.approach} ──`);
+    deps.human.say(shown.text.trimEnd());
+    deps.human.say("");
+    verbatim = await deps.human.ask(
+      "Anything you want to say about it? Your words are kept as typed. Press Enter to skip.",
+    );
+    await confirm(
+      deps.human,
+      [
+        `you accept variant ${shown.id} of round ${latest.round} as the copy of story ${storyId}`,
+        ...(verbatim.trim() !== "" ? [`your words: "${brief(verbatim, 200)}"`] : []),
+      ],
+      "acceptance_declined",
+    );
   }
   const variant = content.variants.find((v) => v.id === chosen) as Variant;
-  deps.human.say(`── Variant ${variant.id}: ${variant.approach} ──`);
-  deps.human.say(variant.text.trimEnd());
-  deps.human.say("");
-  const verbatim = await deps.human.ask(
-    "Anything you want to say about it? Your words are kept as typed. Press Enter to skip.",
-  );
-  await confirm(
-    deps.human,
-    [
-      `you accept variant ${variant.id} of round ${latest.round} as the copy of story ${storyId}`,
-      ...(verbatim.trim() !== "" ? [`your words: "${brief(verbatim, 200)}"`] : []),
-    ],
-    "acceptance_declined",
-  );
   const at = deps.now().toISOString();
   const output = `${ROADMAP_DIR}/stories/${storyId}/accepted/copy.md`;
   const record: AcceptanceRecord = {
@@ -7987,7 +8540,7 @@ export async function cmdAccept(
     verbatim,
     bound_sha256: latest.runs.find((r) => r.step === "write")?.tree_sha256 ?? "",
     output,
-    source: HUMAN_SOURCE,
+    source,
     recorded_at: at,
   };
   // The ledger first: the file only ever holds a variant the ledger records as accepted.
@@ -7996,15 +8549,21 @@ export async function cmdAccept(
   return {
     exit: 0,
     data: { story: storyId, acceptance: record, revision: next.revision, output },
-    text: recorded(
-      [
-        `you accepted variant ${variant.id} of round ${latest.round} of story ${storyId} (${record.id}, revision ${next.revision})`,
-        `the accepted text is in ${output}`,
-      ],
-      [
-        "publishing is yours to do; bungo publishes nothing.",
-        `to reopen the piece, say what should change: bungo feel --story ${storyId}`,
-      ],
-    ),
+    text: [
+      // Relayed: there was no terminal to say this at, so it is said here for the agent to pass on.
+      ...(relay ? notes.map((line) => `Note for the person: ${line}`) : []),
+      ...recorded(
+        [
+          relay
+            ? `the person accepted variant ${variant.id} of round ${latest.round} of story ${storyId} (${record.id}, revision ${next.revision}), ${sourceText(source)}: "${brief(verbatim, 200)}"`
+            : `you accepted variant ${variant.id} of round ${latest.round} of story ${storyId} (${record.id}, revision ${next.revision})`,
+          `the accepted text is in ${output}`,
+        ],
+        [
+          "publishing is yours to do; bungo publishes nothing.",
+          `to reopen the piece, say what should change: bungo feel --story ${storyId}`,
+        ],
+      ),
+    ],
   };
 }

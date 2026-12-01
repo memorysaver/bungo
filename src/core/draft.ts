@@ -50,7 +50,7 @@ import {
   validateReviewFeedback,
 } from "./feedback.ts";
 import type { ModuleId, ModuleSwitches, RoleId, RoleKind, StageId } from "./model.ts";
-import type { HumanSource, Story, WordsSource } from "./next.ts";
+import { fromPerson, type PersonSource, type Story, type WordsSource } from "./next.ts";
 
 export const DRAFT_STEP_IDS = [
   "brief",
@@ -692,7 +692,7 @@ export interface AcceptanceRecord {
   bound_sha256: string;
   /** Where the host wrote the accepted text, relative to the project root. */
   output: string;
-  source: HumanSource;
+  source: PersonSource;
   recorded_at: string;
 }
 
@@ -722,7 +722,8 @@ export function draftState(story: Pick<Story, "records">, maxRounds: number | nu
   const latest = rounds[rounds.length - 1] ?? null;
   if (!latest) return { rounds, latest, reaction: null, acceptance: null, next: "draft" };
   const after = story.records.slice(story.records.indexOf(latest) + 1);
-  const human = (r: { source?: WordsSource }): boolean => r.source?.kind === "human";
+  // Typed at a terminal or relayed word for word: both are the person's own.
+  const human = (r: { source?: WordsSource }): boolean => fromPerson(r.source);
   // A replayed reaction moves the loop on like a typed one: the next round
   // may be written from it, marked as replayed. It confirms nothing.
   const said = (r: { source?: WordsSource }): boolean => human(r) || r.source?.kind === "replay";
@@ -805,8 +806,8 @@ export function rewriteBrief(reaction: ReactionRecord): RewriteBrief {
     direction: reaction.direction,
     ...(replay ? { replayed_from: replay.said_at } : {}),
     note: replay
-      ? "The words were replayed from a record of what the person said elsewhere. Nobody typed or confirmed them at a terminal. They still outrank the reviewer's notes."
-      : "The words are the person's own, typed at a terminal after reading the previous round. They outrank the reviewer's notes.",
+      ? "The words were replayed from a record of what the person said elsewhere. The person has not confirmed them. They still outrank the reviewer's notes."
+      : "The words are the person's own, said after reading the previous round. They outrank the reviewer's notes.",
   };
 }
 

@@ -18,7 +18,7 @@
  */
 import { abolishedKeys } from "./contracts.ts";
 import type { ReactionRecord, Variant } from "./draft.ts";
-import type { LedgerRecord, WordsSource } from "./next.ts";
+import { fromPerson, type LedgerRecord, type WordsSource } from "./next.ts";
 
 export const FEEDBACK_FIELDS = [
   "material_reading",
@@ -228,9 +228,9 @@ export function feedbackOf(
   return all[all.length - 1] ?? null;
 }
 
-/** True when a person confirmed, at a terminal, what this reaction comes down to. */
+/** True when a person confirmed what this reaction comes down to, at a terminal or through the agent they talk to. */
 export function feedbackConfirmed(record: FeedbackRecord | null): boolean {
-  return record !== null && record.status === "confirmed" && record.source.kind === "human";
+  return record !== null && record.status === "confirmed" && fromPerson(record.source);
 }
 
 /** True when a person said at a terminal that the replayed words of this reaction are not theirs. */
@@ -498,8 +498,8 @@ export function feedbackBrief(record: FeedbackRecord): FeedbackBrief {
     })),
     note:
       record.status === "confirmed"
-        ? "A person went through these entries at a terminal: kept, reworded or added each one. They outrank the reviewer's notes."
-        : "These entries were taken by an agent from words that were replayed from a record of what the person said elsewhere. Nobody confirmed them at a terminal. Work from them, and treat them as a reading of the person's words, not as their confirmation.",
+        ? "The person went through these entries: kept, reworded or added each one. They outrank the reviewer's notes."
+        : "These entries were taken by an agent from words that were replayed from a record of what the person said elsewhere. The person has not confirmed them. Work from them, and treat them as a reading of the person's words, not as their confirmation.",
   };
 }
 

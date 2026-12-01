@@ -706,7 +706,7 @@ describe("what the packets say about feedback", () => {
     expect(prompt).toContain("needs a source quote");
     expect(prompt).toContain("Every variant answers every entry.");
     expect(prompt).toContain("A rhetorical line with no such quote is rejected");
-    expect(prompt).toContain("The person went through these entries at a terminal");
+    expect(prompt).toContain("The person went through these entries and kept");
   });
 
   test("the reviewer is told to speak to each entry and to cite the quote behind every rhetorical line", () => {
@@ -721,6 +721,6 @@ describe("what the packets say about feedback", () => {
     expect(prompt).toContain("a quote it cannot find there counts as made up");
     // A replay is named as one to every agent that reads it.
     expect(prompt).toContain("replayed from a record of what the person said elsewhere (a chat)");
-    expect(prompt).toContain("Nobody confirmed them at a terminal");
+    expect(prompt).toContain("The person has not confirmed them");
   });
 });

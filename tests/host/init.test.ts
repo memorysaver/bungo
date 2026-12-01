@@ -396,7 +396,7 @@ describe("the new commands on the command line", () => {
     for (const command of ["feel", "accept"]) {
       const refused = await cli([command, "--story", QUICK], world.root);
       expect(refused.code).toBe(3);
-      expect(refused.err).toContain("needs someone at a terminal");
+      expect(refused.err).toContain("Nobody is at a terminal here");
     }
     world.human.interactive = true;
     await recordSetupGoal(world);

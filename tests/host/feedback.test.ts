@@ -800,9 +800,9 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     for (const run of [writer, reviewer]) {
       const prompt = promptOf(world, run?.run_id as string);
       expect(prompt).toContain(
-        `These words were replayed from a record of what the person said elsewhere (${SAID_AT}). Nobody typed or confirmed them at a terminal.`,
+        `These words were replayed from a record of what the person said elsewhere (${SAID_AT}). The person has not confirmed them.`,
       );
-      expect(prompt).toContain("Nobody confirmed them at a terminal (input `feedback`)");
+      expect(prompt).toContain("The person has not confirmed them (input `feedback`)");
     }
     expect(all(second)).toContain(
       `── The replayed feedback, entry by entry (REPLAYED from "${SAID_AT}", not confirmed at a terminal) ──`,

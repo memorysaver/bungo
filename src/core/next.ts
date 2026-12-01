@@ -25,11 +25,37 @@ import {
 } from "./model.ts";
 import type { BarResult } from "./standard.ts";
 
-/** Records about what a person said can only carry this source. Workers cannot produce it. */
+/** What a person typed at a terminal carries this source. Workers cannot produce it. */
 export interface HumanSource {
   kind: "human";
   channel: "tty";
   recorded_by: "bungo-host";
+}
+
+/**
+ * What a person said to the agent they work with, passed on by that agent
+ * word for word. It counts as the person's own words, exactly like what they
+ * type at a terminal: the agent that drives bungo is the one the person
+ * talks to. The record says that it was relayed, where the person said it,
+ * and the digest of the exact words that were passed on. A worker inside a
+ * run cannot produce it.
+ */
+export interface RelayedSource {
+  kind: "relayed";
+  channel: "relay";
+  /** Where the person said it, as stated by the agent that relayed it. */
+  said_at: string;
+  /** Digest of the exact words that were relayed. */
+  words_sha256: string;
+  recorded_by: "bungo-host";
+}
+
+/** A person's own words: typed at a terminal, or relayed word for word by the agent they talk to. */
+export type PersonSource = HumanSource | RelayedSource;
+
+/** True for a record that holds a person's own words, typed or relayed. A replay is not one. */
+export function fromPerson(source: { kind?: string } | null | undefined): boolean {
+  return source?.kind === "human" || source?.kind === "relayed";
 }
 
 /**
@@ -48,8 +74,8 @@ export interface ReplaySource {
   recorded_by: "bungo-host";
 }
 
-/** Where the words of a reaction come from: typed at a terminal, or replayed and labelled. */
-export type WordsSource = HumanSource | ReplaySource;
+/** Where the words of a reaction come from: the person (typed or relayed), or a replay, labelled. */
+export type WordsSource = PersonSource | ReplaySource;
 
 export interface GoalRecord {
   type: "goal";
@@ -57,7 +83,7 @@ export interface GoalRecord {
   stage: StageId;
   /** The person's own words, unedited. */
   answers: Record<GoalQuestion, string>;
-  source: HumanSource;
+  source: PersonSource;
   recorded_at: string;
 }
 
@@ -301,7 +327,7 @@ export function createEvaluator(ctx: DeriveContext) {
 
   const goalOf = (stage: StageId): GoalRecord | null => {
     const goals = story.records.filter(
-      (r): r is GoalRecord => r.type === "goal" && r.stage === stage && r.source?.kind === "human",
+      (r): r is GoalRecord => r.type === "goal" && r.stage === stage && fromPerson(r.source),
     );
     return goals[goals.length - 1] ?? null;
   };

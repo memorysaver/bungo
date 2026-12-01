@@ -515,7 +515,7 @@ export function buildDraftPacket(input: BuildDraftPacketInput): {
 /** What the extractor of `bungo feel` is asked to do. Process only: nothing here says what a reaction should hold. */
 export const EXTRACTOR_TASK =
   "Read what the person said about the round of drafts, in their own words, and propose what it comes down to in the five fields below. " +
-  "You propose and the person decides: they keep, reword or delete every entry at a terminal, and nothing you write is recorded as their words. " +
+  "You propose and the person decides: they keep, reword or delete every entry, and nothing you write is recorded as their words. " +
   "Take only what their words hold. Every entry quotes the exact span it comes from; an entry without a span in their words is rejected. " +
   "Do not complete a thought they left open, do not fill in what they say they have not seen, and do not judge the drafts yourself. " +
   "For each field their words hold nothing for, ask one short question they can answer in a line or skip. " +
@@ -618,8 +618,8 @@ function feedbackLines(feedback: PacketFeedback): string[] {
 
 function feedbackStatusLine(feedback: PacketFeedback): string {
   return feedback.status === "confirmed"
-    ? `The person went through these entries at a terminal and kept, reworded or added each one (input \`${feedback.input}\`).`
-    : `These entries were taken by an agent from words that were replayed from a record of what the person said elsewhere${feedback.replayed_from !== undefined ? ` (${feedback.replayed_from})` : ""}. Nobody confirmed them at a terminal (input \`${feedback.input}\`). Work from them as a reading of the person's words, and say in your notes that they are unconfirmed.`;
+    ? `The person went through these entries and kept, reworded or added each one (input \`${feedback.input}\`).`
+    : `These entries were taken by an agent from words that were replayed from a record of what the person said elsewhere${feedback.replayed_from !== undefined ? ` (${feedback.replayed_from})` : ""}. The person has not confirmed them (input \`${feedback.input}\`). Work from them as a reading of the person's words, and say in your notes that they are unconfirmed.`;
 }
 
 function claimLine(claim: CheckedClaim): string {
@@ -882,7 +882,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
           "A person reads what this round produces and says how it reads; nothing here is final until they accept it."
         : feel
           ? `You are the **${packet.role}** for what a person said about draft round ${feel.round} of story \`${packet.story}\`. ` +
-            "What you write is a proposal the person goes through at a terminal, entry by entry."
+            "What you write is a proposal the person goes through, entry by entry."
           : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
     "",
   );
@@ -929,7 +929,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     lines.push(
       feel.replayed_from !== undefined
         ? `These words were replayed from a record of what the person said elsewhere (${feel.replayed_from}). They are the same words in the input \`${feel.input}\`; quote from them exactly.`
-        : `These are the person's own words, typed at a terminal (input \`${feel.input}\`); quote from them exactly.`,
+        : `These are the person's own words (input \`${feel.input}\`); quote from them exactly.`,
       `The round they read, its variants and the reviewer's notes, is among your inputs under \`${feel.previous}/\`, so you can tell what "v1" or "the second one" refers to. Take nothing from there as the person's words.`,
       "",
     );
@@ -952,7 +952,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     lines.push(...quoted(reaction.words), "");
     if (reaction.replayed_from !== undefined)
       lines.push(
-        `These words were replayed from a record of what the person said elsewhere (${reaction.replayed_from}). Nobody typed or confirmed them at a terminal.`,
+        `These words were replayed from a record of what the person said elsewhere (${reaction.replayed_from}). The person has not confirmed them.`,
         "",
       );
     if (draft.step === "brief")
