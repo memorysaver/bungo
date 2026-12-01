@@ -8,6 +8,7 @@ Install from GitHub, without a publish to the npm registry. A `prepare` script b
 
 - The package name is `@memorysaver/bungo`. The command is still `bungo`.
 - `npx github:memorysaver/bungo#v0.6.1 --help` runs it once; `npm i -g github:memorysaver/bungo#v0.6.1` puts `bungo` on the PATH.
+- The tag includes the built `dist/cli.mjs`, so a GitHub tarball install has the binary even when install scripts do not rebuild it.
 
 ## 0.6.0 (2026-12-01)
 
