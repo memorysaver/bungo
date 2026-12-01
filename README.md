@@ -12,7 +12,7 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: version 0.6.1. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+> Status: version 0.6.2. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
 
 > For agents: this page is a short overview for people. The agent that drives bungo reads `bungo --help` (a command map) and `bungo --skill` (the bundled skill, with a procedure for each part of the work).
 
@@ -22,8 +22,8 @@ The AI agent writes the drafts. bungo decides what step comes next, which rules 
 Node 24.11 or later. Install from GitHub (not from the npm registry):
 
 ```bash
-npx github:memorysaver/bungo#v0.6.1 --help
-npm i -g github:memorysaver/bungo#v0.6.1
+npx github:memorysaver/bungo#v0.6.2 --help
+npm i -g github:memorysaver/bungo#v0.6.2
 ```
 
 `npx` runs it once. The global install puts `bungo` on your PATH. Then run `bungo --help` and `bungo --skill`.
@@ -75,7 +75,7 @@ topic → outline → copy → script → social → ready → published → lea
 ## Main commands
 
 ```text
-bungo init --story <id> --topic "<text>"          # Lay out a project and a first story
+bungo init --story <id> [--brand <id>] --topic "<text>"  # Lay out a project and a first story
 bungo story add-material --story <id> <path>...   # Attach what the piece is written from
 bungo draft --story <id>                          # Write one round and have it reviewed
 bungo round --story <id>                          # Print the latest round again
@@ -88,6 +88,12 @@ bungo --skill                                     # For agents: the bundled skil
 ```
 
 `init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic.
+
+At a terminal, `init` may ask: "Record the project's default goal now? It is five short answers." You can skip it and run `bungo setup goal` later at a terminal, or give a piece's goal with `bungo goal --story <id>`. Your agent can relay the three answers exactly with `--relayed-from`, `--audience`, `--desired-action` and `--takeaway`.
+
+Use `--brand <id>` on `bungo init` or `bungo story add` for a new story. Fresh `init` writes a minimal `story-rules/layers/brand/<id>.json` if it is missing and never overwrites one. For an existing story, run `bungo story brand --story <id> --brand <id>`; this needs no terminal, and the brand layer file must already exist. It must also exist when `init` only adds a story to an existing project.
+
+Before `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes, set `"review_loop": {"max_rounds": <n>}` in a rules layer, record a goal (`bungo setup goal` or `bungo goal --story <id>`), and give a topic or material (`bungo story topic` or `bungo story add-material`). Voice and the scoring standard are not required for `draft`. With fill on, also set the `copy.researcher` route and the fill caps. Register the skills you use as described below, then run `bungo lock`.
 
 `draft` is what dispatches work. It assembles the genre's principles, the goal, the round cap and the routes from the project's settings and shows them without asking. Then it freezes inputs and skills, hands each step to an agent, checks that the agent really started, validates what it wrote, and writes the round to the ledger. It runs in the foreground and can be run again: finished steps are kept, the brief and what was fetched included. `goal`, `feel` and `accept` record your own words: typed at a terminal, or relayed word for word by the agent you talk to.
 
@@ -122,6 +128,8 @@ bungo ships no persona and no writing principle of its own. A project composes a
 
 Composition layers from the outside in: **shared → brand/channel → series → story**, with each layer's stage-specific settings applied on top.
 
+For example, split `house/voice` (voice and channel visuals/format, `style`), `house/principles` (quality floors, `principles`) and `house/youtube-ops` (title and YouTube step procedures, `route`). In the brand layer, put `house/voice` in `stages.copy.skills.style`, `stages.script.skills.style` and `stages.social.skills.style`. Put `house/principles` in the shared layer's `skills.principles`, and `house/youtube-ops` in the roles that need it, such as `stages.copy.roles.writer.skills.route`.
+
 - Lists are unions; a skill missing from an upper layer does not remove a lower layer's requirement.
 - Removing a skill requires an explicit, stated reason.
 - Hard rules and required gates can only be strengthened, never removed.
@@ -131,7 +139,24 @@ The composed result is written into the work package, so the agent receives exac
 
 ## Version locking
 
-`story-rules/skills-lock.json` records each skill's source commit, the sha256 of its `SKILL.md`, and a digest of the whole folder (references, scripts, assets).
+Register skills in `story-rules/skill-sources.json`. An existing in-repo folder can be a second root alongside the default `house`:
+
+```json
+{
+  "schema": "bungo-skill-sources/v1",
+  "roots": {
+    "house": { "kind": "in-repo", "path": "story-rules/skills" },
+    "kit": { "kind": "in-repo", "path": "brand-kit" }
+  },
+  "skills": {
+    "house/voice": { "root": "kit", "path": "voice", "entry": "README.md", "axis": "style" }
+  }
+}
+```
+
+`root` names a configured root, whose location is relative to the project; `path` is the skill's folder inside it; `entry` is the file inside that folder (default `SKILL.md`); `axis` is `route`, `style`, `principles` or `persona`. One skill is one small subfolder with its entry. Do not register `path: "."` for a whole brand kit that also holds images and video.
+
+`bungo lock` records the whole skill folder, and the run packet copies it, assets included. Keep png, mp4 and other binaries outside the skill folder unless that skill actually needs them in the packet. `story-rules/skills-lock.json` records the source commit for git roots, the sha256 of the entry file, and a digest of the whole folder (references, scripts, assets).
 
 - Before each run, skills are frozen from the lock file and saved into that run's record.
 - A past run always remembers the versions it used; later skill updates never alter old records.

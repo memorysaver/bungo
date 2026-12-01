@@ -80,6 +80,37 @@ describe("lock entries", () => {
 });
 
 describe("references between skills", () => {
+  test.each([".", "./", "skills/.."])(
+    "a skill at %s keeps sibling references in its files and rejects links outside the root",
+    (path) => {
+      const rootSkill = skill(
+        "root",
+        {
+          "README.md":
+            "See [host](host.md), [mark](mark/README.md) and [social](../../social/SOCIAL.md).",
+          "host.md": "Host notes.",
+          "mark/README.md": "Mark notes.",
+        },
+        { source: { kind: "in-repo", root: "house", path }, entry: "README.md" },
+      );
+      const { lock, warnings } = buildLock([rootSkill]);
+      const entry = lock.skills["house/root"];
+      expect(entry?.external_refs).toEqual([]);
+      expect(entry?.skill_refs).toEqual([]);
+      expect(entry?.files.map((file) => file.path)).toEqual([
+        "README.md",
+        "host.md",
+        "mark/README.md",
+      ]);
+      expect(entry?.unresolved_refs).toEqual(["../../social/SOCIAL.md"]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('points outside root "house"');
+      expect(() =>
+        buildLock([rootSkill], { policy: { missing_skill_ref: "warn", out_of_root_ref: "error" } }),
+      ).toThrow(BungoError);
+    },
+  );
+
   const a = skill("a", {
     "SKILL.md":
       "See [b](../b/SKILL.md#part) and [the voice](../../social/voice.md) and [x](references/x.md).",

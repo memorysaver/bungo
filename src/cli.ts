@@ -33,7 +33,7 @@ import { commandHelp, COMMANDS, renderCommandHelp, renderHelp } from "./help.ts"
 import { MAIN_SKILL, procedure, PROCEDURES, reference, REFERENCES } from "./skill/index.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.6.1";
+export const VERSION = "0.6.2";
 
 /** `bungo --help`: the command map, for the agent that drives bungo. */
 export const HELP = renderHelp(VERSION);
@@ -235,6 +235,7 @@ export async function main(
         const story = one(parsed, "story");
         const topic = one(parsed, "topic");
         const kind = one(parsed, "kind");
+        const brand = one(parsed, "brand");
         const genre = one(parsed, "genre");
         const genreKind = one(parsed, "genre-kind");
         const maxRounds = one(parsed, "max-rounds");
@@ -245,6 +246,7 @@ export async function main(
           ...(topic !== undefined ? { topic } : {}),
           material: parsed.flags.get("material") ?? [],
           ...(kind !== undefined ? { kind } : {}),
+          ...(brand !== undefined ? { brand } : {}),
           ...(genre !== undefined ? { genre } : {}),
           ...(genreKind !== undefined ? { genreKind } : {}),
           ...(maxRounds !== undefined ? { maxRounds: Number(maxRounds) } : {}),
@@ -255,7 +257,7 @@ export async function main(
         const action = parsed.positional[1] ?? "show";
         const rest = parsed.positional.slice(2);
         const kind = one(parsed, "kind");
-        const brand = one(parsed, "brand");
+        const brand = action === "brand" ? need(parsed, "brand") : one(parsed, "brand");
         const series = one(parsed, "series");
         const flagTopic = one(parsed, "topic");
         // Bare words are the topic of `story topic` and the files of
@@ -266,7 +268,7 @@ export async function main(
             "Give the topic once: as --topic <text>, or as the words after the command. See bungo --help.",
           );
         if (action !== "topic" && action !== "add-material")
-          noExtraWords(parsed, 2, `story ${action} takes files as --material <path>`);
+          noExtraWords(parsed, 2, `story ${action} takes options only`);
         const topic = flagTopic ?? (action === "topic" ? rest.join(" ") : undefined);
         result = cmdStory(deps, project, action, {
           story: need(parsed, "story"),
