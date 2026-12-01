@@ -25,7 +25,7 @@ import {
 import { ttyHuman } from "./host/human.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 export const HELP = `bungo ${VERSION} — helps AI agents write copy
 

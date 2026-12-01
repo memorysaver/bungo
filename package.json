@@ -1,6 +1,6 @@
 {
   "name": "bungo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A system that helps AI agents write copy: next-step derivation, explicit skill composition, version locking and host-verified adoption.",
   "license": "MIT",
   "bin": {
