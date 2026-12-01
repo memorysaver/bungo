@@ -683,6 +683,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       "",
       "A field may hold several entries, or none. One span of their words may feed entries in two fields.",
       "`rhetoric`: give the preference in `text` and what it is tied to in `anchor.description`. Set `anchor.requires_source_quote` to true only when the person ties the rhetoric to what the sources or the people in the material actually say.",
+      "`anchor` belongs to `rhetoric` entries and to no other. Leave the key out of every other entry: do not add an empty one.",
       "`own_version`: `text` is their line itself, copied character for character. A version they only describe is not one; ask for it instead.",
       "`blind_spots`: only what they say they have not seen or do not know. Do not fill it in.",
       "For every field you found nothing for, give one question in `questions`. Keep it to one short line.",

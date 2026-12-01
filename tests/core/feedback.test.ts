@@ -130,16 +130,22 @@ describe("what an extractor hands in is checked against the words", () => {
         }),
       ).join("\n"),
     ).toContain("entries[3] is a rhetoric entry and needs anchor");
-    expect(
-      problems(
-        extract((doc) => {
-          (entriesOf(doc)[0] as Record<string, unknown>)["anchor"] = {
-            description: "",
-            requires_source_quote: false,
-          };
-        }),
-      ).join("\n"),
-    ).toContain("entries[0].anchor belongs to rhetoric entries only");
+    // An anchor that says something does not belong on another field.
+    for (const anchor of [
+      { description: "只能用受訪者的原話", requires_source_quote: false },
+      { description: "", requires_source_quote: true },
+      "none",
+    ]) {
+      expect(
+        problems(
+          extract((doc) => {
+            (entriesOf(doc)[0] as Record<string, unknown>)["anchor"] = anchor;
+          }),
+        ),
+      ).toEqual([
+        "entries[0].anchor belongs to rhetoric entries only; leave it out of a material_reading entry",
+      ]);
+    }
     expect(
       problems(
         extract((doc) => {
@@ -150,6 +156,45 @@ describe("what an extractor hands in is checked against the words", () => {
     expect(problems({ ...extract(), reaction: "another" }).join("\n")).toContain(
       "reaction must be the reaction this extraction was given",
     );
+  });
+
+  test("an empty anchor on an entry that is not about rhetoric is no anchor: what a real extractor handed in", () => {
+    // The first live run: the agent put the same empty anchor on every entry
+    // that is not about rhetoric, and the whole hand-in was rejected for it.
+    const EMPTY = { description: "", requires_source_quote: false };
+    const handedIn = extract((doc) => {
+      for (const entry of entriesOf(doc))
+        if (entry["field"] !== "rhetoric") entry["anchor"] = EMPTY;
+    });
+    expect(entriesOf(handedIn).filter((e) => e["anchor"] === EMPTY)).toHaveLength(6);
+    expect(problems(handedIn)).toEqual([]);
+    const { entries } = extractionOf(handedIn, WORDS);
+    // It is normalised away: only the rhetoric entry carries an anchor.
+    expect(entries.map((e) => `${e.field}:${e.anchor === undefined ? "none" : "anchor"}`)).toEqual([
+      "material_reading:none",
+      "rationale:none",
+      "own_version:none",
+      "rhetoric:anchor",
+      "blind_spots:none",
+      "own_version:none",
+      "rationale:none",
+    ]);
+    // Other spellings of "nothing" are read the same way.
+    for (const nothing of [null, {}, { description: "  " }, { requires_source_quote: false }]) {
+      expect(
+        problems(
+          extract((doc) => {
+            (entriesOf(doc)[0] as Record<string, unknown>)["anchor"] = nothing;
+          }),
+        ),
+      ).toEqual([]);
+    }
+    // On a rhetoric entry an empty anchor is a real answer: no condition, no source quote.
+    const loose = extract((doc) => {
+      (entriesOf(doc)[3] as Record<string, unknown>)["anchor"] = EMPTY;
+    });
+    expect(problems(loose)).toEqual([]);
+    expect(extractionOf(loose, WORDS).entries[3]?.anchor).toEqual(EMPTY);
   });
 
   test("every field that came back empty needs one short question, and a filled field takes none", () => {

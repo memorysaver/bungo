@@ -536,6 +536,45 @@ describe("feel can be picked up again, and an extractor cannot bring words of it
     expect(readVoiceLog(world).map((e) => e["kind"])).toEqual(["reaction", "rationale"]);
   });
 
+  test("an extractor that puts an empty anchor on every entry is not rejected for it, and is told to leave the key out", async () => {
+    // The shape the first real extractor handed in.
+    draftAgent(world, {
+      extraction: (feel) => {
+        const doc = extraction(feel) as { entries: Record<string, unknown>[] };
+        for (const entry of doc.entries)
+          if (entry["field"] !== "rhetoric")
+            entry["anchor"] = { description: "", requires_source_quote: false };
+        return doc;
+      },
+    });
+    await draft();
+    typeTheFeedback(["y", "y", "y", "y", "y", "y", "y", "", "y"]);
+    const result = await cmdFeel(world.deps, world.root, QUICK);
+    expect(result.exit).toBe(0);
+    expect(feelRuns().map((r) => r.state)).toEqual(["adopted"]);
+    const feedback = story().records[2] as { entries: Record<string, unknown>[] };
+    expect(
+      feedback.entries.filter((e) => e["anchor"] !== undefined).map((e) => e["field"]),
+    ).toEqual(["rhetoric"]);
+    // Only the rhetoric preference is filed with a condition, and only it is checked against the sources.
+    expect(
+      readVoiceLog(world)
+        .filter((e) => e["anchor"] !== undefined)
+        .map((e) => e["kind"]),
+    ).toEqual(["rhetoric"]);
+    const prompt = promptOf(world, feelRuns()[0]?.run_id as string);
+    expect(prompt).toContain(
+      "`anchor` belongs to `rhetoric` entries and to no other. Leave the key out of every other entry: do not add an empty one.",
+    );
+    // The shape shows an entry without the key, and the rhetoric entry with it.
+    expect(prompt).toContain(
+      '{"field":"material_reading|rationale|own_version|blind_spots","quote"',
+    );
+    expect(prompt).toContain(
+      '{"field":"rhetoric","quote":"<the exact span>","text":"<the preference>","anchor":{',
+    );
+  });
+
   test("cancelling at the last question records no entry; an extraction already held is reused, not run again", async () => {
     const script = draftAgent(world, { played: [], extraction });
     await draft();

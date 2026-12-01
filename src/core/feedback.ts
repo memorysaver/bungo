@@ -255,10 +255,11 @@ export function unconfirmedReplays(story: { records: readonly LedgerRecord[] }):
 
 export const EXTRACTION_SHAPE =
   '{"schema":"bungo-feedback-extract/v1","reaction":"<the reaction id you were given>",' +
-  '"entries":[{"field":"material_reading|rationale|rhetoric|own_version|blind_spots",' +
+  '"entries":[{"field":"material_reading|rationale|own_version|blind_spots",' +
   '"quote":"<the exact span of the person\'s words this comes from, copied character for character>",' +
-  '"text":"<what it says, in one or two plain sentences, in the person\'s language; for own_version: their line itself, word for word>",' +
-  '"anchor":{"description":"<rhetoric only: the condition the person ties it to, in their terms; empty when they named none>","requires_source_quote":true}}],' +
+  '"text":"<what it says, in one or two plain sentences, in the person\'s language; for own_version: their line itself, word for word>"},' +
+  '{"field":"rhetoric","quote":"<the exact span>","text":"<the preference>",' +
+  '"anchor":{"description":"<the condition the person ties it to, in their terms; empty when they named none>","requires_source_quote":true}}],' +
   '"questions":[{"field":"<a field you found nothing for>","question":"<one short question the person can answer in a line, or skip>"}]}';
 
 export interface ExtractionDoc {
@@ -277,6 +278,23 @@ function anchorProblems(raw: unknown, at: string): string[] {
   if (typeof raw["requires_source_quote"] !== "boolean")
     problems.push(`${at}.anchor.requires_source_quote must be true or false`);
   return problems;
+}
+
+/**
+ * True when an entry carries no anchor in effect: none at all, or the empty
+ * one an agent fills in for every entry because the shape shows the key (a
+ * blank description, and no source quote asked for). Such an anchor says
+ * nothing, so on an entry that is not about rhetoric it is read as absent.
+ * One that says something there is still an error.
+ */
+function noAnchor(raw: unknown): boolean {
+  if (raw === undefined || raw === null) return true;
+  if (!isRecord(raw)) return false;
+  const description = raw["description"];
+  const blank =
+    description === undefined || (typeof description === "string" && description.trim() === "");
+  const asks = raw["requires_source_quote"];
+  return blank && (asks === undefined || asks === false);
 }
 
 /**
@@ -328,8 +346,10 @@ export function validateExtraction(
         `${at}.text is the person's own version and must be their words, character for character; it is not in what they said`,
       );
     if (field === "rhetoric") problems.push(...anchorProblems(entry["anchor"], at));
-    else if (entry["anchor"] !== undefined)
-      problems.push(`${at}.anchor belongs to rhetoric entries only`);
+    else if (!noAnchor(entry["anchor"]))
+      problems.push(
+        `${at}.anchor belongs to rhetoric entries only; leave it out of a ${field} entry`,
+      );
     const key = `${field}\n${nonEmpty(quote) ? tight(quote) : ""}\n${nonEmpty(text) ? tight(text) : ""}`;
     if (seen.has(key)) problems.push(`${at} repeats an earlier entry`);
     seen.add(key);
