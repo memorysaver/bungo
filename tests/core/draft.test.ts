@@ -69,7 +69,7 @@ describe("optional modules: off unless the project's layers switch them", () => 
     const modules = resolveModules([layer("shared")]);
     expect(modules.switches).toEqual(modulesOff());
     expect(Object.values(modules.from)).toEqual(Array(3).fill("off by default"));
-    expect(draftPlan(modules.switches).map((s) => s.id)).toEqual(["write", "review"]);
+    expect(draftPlan(modules.switches).map((s) => s.id)).toEqual(["brief", "write", "review"]);
   });
 
   test("project first, then the genre, then the story: the more specific setting wins", () => {
@@ -109,8 +109,13 @@ describe("optional modules: off unless the project's layers switch them", () => 
           expect(plan.at(-1)?.id).toBe("review");
         }
     expect(draftPlan({ research: true, outline: true, fact_check: true }).map((s) => s.id)).toEqual(
-      ["research", "outline", "write", "fact-check", "review"],
+      ["brief", "research", "outline", "write", "fact-check", "review"],
     );
+    // The brief is made before the writer starts, by a role that is not the writer's. It has no switch either.
+    expect(draftPlanProblems(DRAFT_STEPS.filter((s) => s.id !== "brief"))).toContain(
+      "a round has no brief: no reader card and no check of the material",
+    );
+    expect(code(() => layer("shared", { modules: { brief: false } }))).toBe("unknown_module");
     expect(draftPlanProblems(DRAFT_STEPS.filter((s) => s.id !== "review"))).toContain(
       "a round has no independent review",
     );

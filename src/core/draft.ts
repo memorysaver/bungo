@@ -2,8 +2,10 @@
  * The draft loop: one command writes a round of variants, one independent
  * review pass gives short notes, and the person answers with how it reads.
  *
- *   draft   a writer writes two or three variants in one packet; a reviewer,
- *           in its own run, reads them and returns notes and a few directions
+ *   draft   a brief is made first (who reads the piece, and what the material
+ *           explains or only names); a writer writes two or three variants in
+ *           one packet; a reviewer, in its own run, reads them and returns
+ *           notes and a few directions
  *   feel    the person says how it reads, in their own words, and may pick a
  *           direction; the next round is written from that
  *   accept  the person accepts a variant; nothing is final before that
@@ -15,6 +17,15 @@
  * Optional modules add steps around the writer. They are off unless the
  * project's rules layers switch them on.
  */
+import {
+  BRIEF_FILE,
+  BRIEF_SHAPE,
+  type CheckedClaim,
+  type ReaderCard,
+  type ReaderValueItem,
+  REVIEW_READER_SHAPE,
+  validateReaderValue,
+} from "./brief.ts";
 import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
 import { sha256 } from "./digest.ts";
 import {
@@ -31,7 +42,14 @@ import {
 import type { ModuleId, ModuleSwitches, RoleId, RoleKind, StageId } from "./model.ts";
 import type { HumanSource, Story, WordsSource } from "./next.ts";
 
-export const DRAFT_STEP_IDS = ["research", "outline", "write", "fact-check", "review"] as const;
+export const DRAFT_STEP_IDS = [
+  "brief",
+  "research",
+  "outline",
+  "write",
+  "fact-check",
+  "review",
+] as const;
 export type DraftStepId = (typeof DRAFT_STEP_IDS)[number];
 
 /** How many variants a writer hands in for one round. */
@@ -74,17 +92,47 @@ export const DRAFT_REVIEW_SHAPE_WITH_BARS = `${DRAFT_REVIEW_SHAPE.slice(0, -1)},
 
 /**
  * The shape a reviewer is shown for this round: the notes every review has,
- * one note per bar when the project has a standard, and, from the second
- * round on, what it says about each entry of the person's feedback.
+ * what each paragraph gives the reader, one note per bar when the project has
+ * a standard, and, from the second round on, what it says about each entry of
+ * the person's feedback.
  */
-export function draftReviewShape(has: { bars: boolean; feedback: readonly BriefEntry[] }): string {
+export function draftReviewShape(has: {
+  bars: boolean;
+  feedback: readonly BriefEntry[];
+  reader?: boolean;
+}): string {
   const parts = [(has.bars ? DRAFT_REVIEW_SHAPE_WITH_BARS : DRAFT_REVIEW_SHAPE).slice(0, -1)];
+  if (has.reader === true) parts.push(REVIEW_READER_SHAPE);
   if (has.feedback.length > 0) parts.push(REVIEW_FEEDBACK_SHAPE);
   if (anchoredEntries(has.feedback).length > 0) parts.push(REVIEW_RHETORIC_SHAPE);
   return `${parts.join(",")}}`;
 }
 
 export const DRAFT_STEPS: readonly DraftStepDef[] = [
+  {
+    // Not a module: every round has it, and it is never a gate. It runs as
+    // the reviewer's role (its skills, its route), in a run of its own, and
+    // writes no copy.
+    id: "brief",
+    module: null,
+    stage: "copy",
+    role: "reviewer",
+    kind: "review",
+    task:
+      "Before anything is written, read the goal and the attached material the way the piece's reader will meet it, and hand in two things. Write no copy. " +
+      "(1) A reader card: who reads this piece, what they already know, and what they should walk away with, as concrete takeaways. " +
+      "Start from what the person said in the goal. Add from the material only what the goal leaves open, and say in `basis` which part is the person's and which is yours. " +
+      "(2) A material check: every stance, claim or term a piece on this topic is likely to lean on, and whose it is. " +
+      "For each, find the passage of the material that says concretely how it works or gives an example, and quote it exactly; " +
+      "when the material only names it, mark it a gap, say what is missing and what someone would have to go and get. " +
+      "Do not fill a gap yourself and do not look anything up: a gap is shown to the person as a gap. " +
+      "Apply the principle skills below for what a reader card holds and for when something counts as explained. " +
+      "Keep it short: the person reads it before the drafts.",
+    required: [BRIEF_FILE],
+    optional: ["notes.md"],
+    shape: BRIEF_SHAPE,
+    network: false,
+  },
   {
     id: "research",
     module: "research",
@@ -153,9 +201,10 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     role: "reviewer",
     kind: "review",
     task:
-      "Read the variants as a reader who has not seen how they were written. You run in your own context and you are never their author. Judge two things only. " +
+      "Read the variants as a reader who has not seen how they were written. You run in your own context and you are never their author. Judge three things only. " +
       "(a) Principles: are the aesthetic principles the right ones for this genre, and are they combined well in these drafts? " +
       "(b) Goal: is the content right for the goal the person set? " +
+      "(c) Reader: paragraph by paragraph, what does the reader on the reader card gain, and does the copy use a term, a name or a stance it never explains? " +
       "Give short notes, not a verdict: the person reads the drafts either way and decides by how they read. " +
       "Then offer three or four directions the next round could take. Each direction is about these drafts: say what would change and how it would read. " +
       "No general advice and no fixed list. Do not edit the drafts.",
@@ -175,11 +224,20 @@ export function draftPlan(modules: Readonly<ModuleSwitches>): DraftStepDef[] {
   return DRAFT_STEPS.filter((s) => s.module === null || modules[s.module]);
 }
 
-/** A draft round always has a writer and a reviewer that is not the writer. */
+/**
+ * A draft round always has a writer and a reviewer that is not the writer,
+ * and a brief that is made before the writer starts and is not the writer's.
+ */
 export function draftPlanProblems(plan: readonly DraftStepDef[]): string[] {
   const problems: string[] = [];
   const write = plan.find((s) => s.id === "write");
   const review = plan.find((s) => s.id === "review");
+  const brief = plan.find((s) => s.id === "brief");
+  if (!brief) problems.push("a round has no brief: no reader card and no check of the material");
+  if (brief && write && brief.role === write.role)
+    problems.push("the brief is made by the writer's role");
+  if (brief && write && plan.indexOf(brief) > plan.indexOf(write))
+    problems.push("the brief comes after the draft");
   if (!write) problems.push("a round has no writer");
   if (!review) problems.push("a round has no independent review");
   if (write && review && write.role === review.role)
@@ -300,6 +358,8 @@ export interface DraftReviewDoc {
   feedback?: ReviewFeedbackItem[];
   /** Every rhetorical line, traced to a quote in the material or rejected, when an entry asks for that. */
   rhetoric?: ReviewRhetoricLine[];
+  /** Per variant: what each paragraph gives the reader, and the terms it uses and never explains. */
+  reader_value?: ReaderValueItem[];
 }
 
 function noteProblems(raw: unknown, at: string): string[] {
@@ -322,6 +382,8 @@ export function validateDraftReview(
     barIds: readonly string[];
     /** The entries of the person's feedback the round answers, and the variants as the host holds them. */
     feedback?: { entries: readonly BriefEntry[]; variants: readonly Variant[] };
+    /** Set when the review was asked what each paragraph gives the reader: the variants as the host holds them. */
+    reader?: { variants: readonly Variant[] };
   },
 ): string[] {
   if (!isRecord(raw)) return ["review.json is not a JSON object"];
@@ -388,6 +450,7 @@ export function validateDraftReview(
       else problems.push(...noteProblems(hit["notes"], `the note on bar "${id}"`));
     }
   }
+  if (expected.reader) problems.push(...validateReaderValue(raw, expected.reader.variants));
   if (expected.feedback) problems.push(...validateReviewFeedback(raw, expected.feedback));
   for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
   return problems;
@@ -501,6 +564,17 @@ export interface DraftRecord {
    * rhetorical lines, made against the material the round was written from.
    */
   rhetoric_check?: AnchorLine[];
+  /**
+   * The reader card the round was written for. An agent wrote it from the
+   * goal and the material; it is not the person's words. Absent for rounds
+   * written before there was a brief.
+   */
+  reader?: ReaderCard;
+  /**
+   * What the round's material explains and what it only names, after the
+   * host looked every cited passage up in its own copy of the material.
+   */
+  material_check?: CheckedClaim[];
   recorded_at: string;
 }
 

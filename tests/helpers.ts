@@ -539,7 +539,25 @@ export interface DraftScript {
   rhetoric?: unknown[];
   /** Leave what the reviewer says about the person's feedback out of the review. */
   noFeedback?: boolean;
+  /** The reader card the brief step hands in, instead of the made-up one. */
+  reader?: Record<string, unknown>;
+  /** The claims the brief step hands in; none unless a test gives them. */
+  claims?: unknown[];
+  /** Make the brief step hand in a brief the host rejects. */
+  badBrief?: boolean;
+  /** What the reviewer says each variant gives the reader, instead of one paragraph that gains. */
+  readerValue?: (variant: { id: string; text: string }) => unknown;
+  /** Leave what the reviewer says about the reader out of the review. */
+  noReaderValue?: boolean;
 }
+
+/** The reader card the fake brief step writes when a test gives none. */
+export const READER = {
+  who: "Solo builders who ship small products on their own",
+  knows: ["What it is like to lose a morning to getting started"],
+  takeaways: ["One habit they can try tonight"],
+  basis: "The goal says who it is for; the takeaway is my reading of the notes.",
+};
 
 interface DraftPacketFile {
   identity: { run_id: string; round: number; attempt: number; nonce: string };
@@ -550,6 +568,7 @@ interface DraftPacketFile {
     feedback?: {
       entries: { id: string; field: string; anchor?: { requires_source_quote: boolean } }[];
     };
+    brief?: { input: string };
   };
   feel?: { reaction: string; words: string };
   output: { dir: string };
@@ -568,17 +587,27 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
   script.played?.push(step);
   const dir = path.join(cwd, ...packet.output.dir.split("/"));
   const label = `${script.text ?? "draft"} round ${packet.draft.round}`;
-  const variantIds = (): string[] => {
+  const variants = (): { id: string; text: string }[] => {
     const input = packet.inputs.find((i) => i.name === "write/variants.json");
     if (!input) return [];
     const doc = JSON.parse(fs.readFileSync(path.join(cwd, ...input.path.split("/")), "utf8")) as {
-      variants: { id: string }[];
+      variants: { id: string; text: string }[];
     };
-    return doc.variants.map((v) => v.id);
+    return doc.variants;
   };
+  const variantIds = (): string[] => variants().map((v) => v.id);
   let file: string;
   let doc: unknown;
   switch (step) {
+    case "brief":
+      file = "brief.json";
+      doc = {
+        schema: "bungo-brief/v1",
+        goal_ref: packet.goal?.id ?? null,
+        reader: script.badBrief === true ? { who: "" } : (script.reader ?? READER),
+        claims: script.claims ?? [],
+      };
+      break;
     case "research":
       file = "research.json";
       doc = {
@@ -639,6 +668,24 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
         directions: DIRECTIONS,
         ...(packet.standard
           ? { bars: packet.standard.bars.map((b) => ({ bar: b.id, notes: `${b.id}: close` })) }
+          : {}),
+        ...(packet.draft.brief && script.noReaderValue !== true
+          ? {
+              reader_value: variants().map(
+                (variant) =>
+                  script.readerValue?.(variant) ?? {
+                    variant: variant.id,
+                    paragraphs: [
+                      {
+                        starts: variant.text.split("\n")[0],
+                        gain: "yes",
+                        note: `${variant.id} opens on something the reader can use`,
+                      },
+                    ],
+                    rejected: [],
+                  },
+              ),
+            }
           : {}),
         ...(entries.length > 0
           ? {

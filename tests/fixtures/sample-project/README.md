@@ -16,7 +16,7 @@ There are two stories:
 - `quick-story` is written with the draft loop only. Its own layer
   (`story-rules/layers/story/quick-story.json`) gives it a topic, attaches
   `notes/quick-story-notes.md` as material and switches every optional module
-  off, so a round is a writer and a reviewer.
+  off, so a round is a brief, a writer and a reviewer.
 - `demo-story` has every optional module on, so the staged path
   (`next`, `run`, `collect`, `adopt`, `approve`) can be tried stage by stage.
 
@@ -28,6 +28,15 @@ These things in it are the project's own choices, which bungo never fills in:
   `quick-story` composes it (`"skills": {"persona": [...]}`); `demo-story`
   has none. To swap it, name another persona skill there; to switch it off,
   take the line out. bungo ships no persona of its own.
+- `story-rules/skills/reader-first/` is an example principle, for pieces that
+  relay other people's views: who the reader is, when a view may be used
+  (only with its mechanism and an example or evidence in the material), and
+  what every paragraph has to give the reader. Its guiding line is
+  「用講故事的形式講解一次，精彩深刻一點，要有記憶點。」 The genre `explainer`
+  composes it (`genres.explainer.skills.principles`), so the brief, the
+  writer and the reviewer of both stories are given it; `short-fiction` does
+  not. To swap it, name another principle skill there; to switch it off, take
+  it out of the list. bungo ships no writing principle of its own.
 - `story-rules/layers/shared.json` names the agent route of every role
   (`routing`), how many rounds are written before a person has to accept or
   raise the cap (`review_loop`), the genres the project writes in (`genres`,

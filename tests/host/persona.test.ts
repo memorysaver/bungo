@@ -78,8 +78,9 @@ describe("a persona is a skill a project composes, not a rule of bungo", () => {
     world.progress.length = 0;
     await draft();
     expect(world.progress.join("\n")).toContain(`persona:     ${FRIEND}`);
-    const [writer, reviewer] = listDraftRuns(openProject(world.root), QUICK);
-    for (const run of [writer, reviewer]) {
+    // The brief is a run of the reviewer's role, so it is given the same persona.
+    const [briefer, writer, reviewer] = listDraftRuns(openProject(world.root), QUICK);
+    for (const run of [briefer, writer, reviewer]) {
       expect(skillsOf(run?.run_id as string)).toContain(`persona:${FRIEND}`);
       const prompt = promptOf(world, run?.run_id as string);
       expect(prompt).toContain(
@@ -115,6 +116,7 @@ describe("a persona is a skill a project composes, not a rule of bungo", () => {
   test("where no layer composes one, there is none: no packet carries a persona and no prompt mentions one", async () => {
     // The sample's other story is composed without a persona.
     expect(await personas(STORY)).toEqual({
+      brief: [],
       research: [],
       outline: [],
       write: [],
@@ -130,7 +132,7 @@ describe("a persona is a skill a project composes, not a rule of bungo", () => {
     }
     // Taking it out of the layer switches it off for that story too.
     editLayer(world, `story/${QUICK}.json`, (layer) => delete layer["skills"]);
-    expect(await personas()).toEqual({ write: [], review: [] });
+    expect(await personas()).toEqual({ brief: [], write: [], review: [] });
     await draft();
     world.human.answers.push("It drags.", "", "y", "", "", "", "", "", "", "y");
     await cmdFeel(world.deps, world.root, QUICK);
@@ -145,21 +147,21 @@ describe("a persona is a skill a project composes, not a rule of bungo", () => {
     editLayer(world, `story/${QUICK}.json`, (layer) => {
       layer["skills"] = { persona: [FORMAL] };
     });
-    expect(await personas()).toEqual({ write: [FORMAL], review: [FORMAL] });
+    expect(await personas()).toEqual({ brief: [FORMAL], write: [FORMAL], review: [FORMAL] });
     // By genre: everything written in it, the other story included.
     editLayer(world, `story/${QUICK}.json`, (layer) => delete layer["skills"]);
     editShared(world, (layer) => {
       const genres = layer["genres"] as Record<string, { skills: Record<string, string[]> }>;
       (genres["explainer"] as { skills: Record<string, string[]> }).skills["persona"] = [FRIEND];
     });
-    expect(await personas()).toEqual({ write: [FRIEND], review: [FRIEND] });
+    expect(await personas()).toEqual({ brief: [FRIEND], write: [FRIEND], review: [FRIEND] });
     expect((await personas(STORY))["review"]).toEqual([FRIEND]);
     // A story takes the genre's persona out again, with a stated reason, like any other skill.
     editLayer(world, `story/${QUICK}.json`, (layer) => {
       layer["skills_remove"] = [{ id: FRIEND, reason: "this one is a formal report" }];
       layer["skills"] = { persona: [FORMAL] };
     });
-    expect(await personas()).toEqual({ write: [FORMAL], review: [FORMAL] });
+    expect(await personas()).toEqual({ brief: [FORMAL], write: [FORMAL], review: [FORMAL] });
     // For one role only: the reviewer's notes, and nobody else's.
     editLayer(world, `story/${QUICK}.json`, (layer) => {
       delete layer["skills"];
@@ -175,7 +177,8 @@ describe("a persona is a skill a project composes, not a rule of bungo", () => {
       const reviewer = stages["copy"]?.roles["reviewer"];
       if (reviewer) reviewer.skills["persona"] = [FORMAL];
     });
-    expect(await personas()).toEqual({ write: [], review: [FORMAL] });
+    // The brief is a run of that role, so it talks the same way.
+    expect(await personas()).toEqual({ brief: [FORMAL], write: [], review: [FORMAL] });
   });
 
   test("bungo ships none: the example lives in the sample project, and no source file holds a persona or assumes one", () => {

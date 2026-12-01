@@ -39,6 +39,19 @@ import {
   verifyCandidate,
 } from "../core/contracts.ts";
 import { type AxisFlag, unresolved } from "../core/axislint.ts";
+import {
+  BRIEF_FILE,
+  briefView,
+  checkBrief,
+  claimsOf,
+  EXPLAIN_OR_LEAVE_OUT,
+  gapReason,
+  readerOf,
+  readerValueOf,
+  type RoundBrief,
+  TERM_PROBLEM_TEXT,
+  validateBrief,
+} from "../core/brief.ts";
 import { digestJson, sha256 } from "../core/digest.ts";
 import {
   type AcceptanceRecord,
@@ -156,6 +169,7 @@ import {
   buildSetupPacket,
   CONTRACT_HINTS,
   draftBounds,
+  type PacketBrief,
   type PacketDraft,
   type PacketFeedback,
   type PacketGenre,
@@ -4835,6 +4849,7 @@ interface HeldStep {
 
 /** Which earlier steps of a round a step reads. */
 const STEP_READS: Record<DraftStepId, DraftStepId[]> = {
+  brief: [],
   research: [],
   outline: ["research"],
   write: ["research", "outline"],
@@ -4860,6 +4875,15 @@ function draftCollectSpec(
       const doc = readCandidateJson(candidateDir, def.required[0] ?? "");
       const targets = run.review_targets.map(stripRun);
       switch (run.step) {
+        case "brief":
+          // Whether the passages it cites are in the material is looked up
+          // after this, by the host, when the brief is handed on.
+          return validateBrief(doc, {
+            goalId: run.goal_id,
+            materialNames: run.inputs
+              .filter((input) => input.name.startsWith(MATERIAL_INPUT))
+              .map((input) => input.name.slice(MATERIAL_INPUT.length)),
+          });
         case "research":
           return validateContract("research", doc, { goalId: run.goal_id, reviewTargets: [] });
         case "outline":
@@ -4873,23 +4897,20 @@ function draftCollectSpec(
           // variants as the host holds them, never against the agent's copy.
           const writer = run.review_targets[0];
           const entries = run.feedback_entries ?? [];
+          const variants = writer
+            ? variantsOf(
+                readCandidateJson(
+                  frozenDir(project, writer.run_id),
+                  draftStep("write").required[0] ?? "",
+                ),
+              )
+            : [];
           return validateDraftReview(doc, {
             targets,
             variantIds: run.variant_ids,
             barIds: run.bar_ids,
-            ...(entries.length > 0 && writer
-              ? {
-                  feedback: {
-                    entries,
-                    variants: variantsOf(
-                      readCandidateJson(
-                        frozenDir(project, writer.run_id),
-                        draftStep("write").required[0] ?? "",
-                      ),
-                    ),
-                  },
-                }
-              : {}),
+            ...(run.reader_value === true && writer ? { reader: { variants } } : {}),
+            ...(entries.length > 0 && writer ? { feedback: { entries, variants } } : {}),
           });
         }
       }
@@ -4898,7 +4919,43 @@ function draftCollectSpec(
   };
 }
 
+/** How a material file is named among a packet's inputs. */
+const MATERIAL_INPUT = "material/";
+
+/**
+ * The material of a round as text, for looking quotes up in. Each copy is
+ * hashed again first: a quote is only looked up in the bytes the round is
+ * written from.
+ */
+function materialTexts(asm: Assembly): { name: string; text: string }[] {
+  return asm.material.map((item) => {
+    if (hashFile(item.file) !== item.sha256) {
+      throw conflict(
+        "material_changed",
+        `The host's copy of material "${item.name}" changed while the round was being written, so quotes cannot be checked against it. Nothing was recorded. Run \`bungo draft --story ${asm.story.id}\` again.`,
+      );
+    }
+    return { name: item.name, text: fs.readFileSync(item.file, "utf8") };
+  });
+}
+
+/**
+ * The brief of the round, once its step is held: the reader card as the
+ * agent wrote it, and its claims after the host looked every cited passage
+ * up in its own copy of the material.
+ */
+function heldBrief(asm: Assembly, held: ReadonlyMap<DraftStepId, HeldStep>): RoundBrief | null {
+  const done = held.get("brief");
+  if (!done) return null;
+  const doc = readCandidateJson(done.frozen, BRIEF_FILE);
+  return { reader: readerOf(doc), claims: checkBrief(claimsOf(doc), materialTexts(asm)) };
+}
+
+/** The steps that are handed the brief: the ones that plan, write or judge the copy. */
+const BRIEF_READERS: readonly DraftStepId[] = ["outline", "write", "review"];
+
 interface StepPlan {
+  brief?: PacketBrief;
   inputs: PacketInput[];
   texts: RunDirPlan["texts"];
   copies: RunDirPlan["copies"];
@@ -4936,10 +4993,18 @@ function planStep(
   addText("goal", "packet/inputs/goal.json", asm.goal);
   const material: PacketDraft["material"] = [];
   for (const item of asm.material) {
-    const to = `packet/inputs/material/${item.name}`;
+    const to = `packet/inputs/${MATERIAL_INPUT}${item.name}`;
     copies.push({ from: item.file, to });
-    inputs.push({ name: `material/${item.name}`, path: to, sha256: item.sha256 });
-    material.push({ input: `material/${item.name}`, kind: item.kind });
+    inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
+    material.push({ input: `${MATERIAL_INPUT}${item.name}`, kind: item.kind });
+  }
+  // The host's checked copy of the brief, never the agent's own file: a claim
+  // whose cited passage is not in the material travels as the gap it is.
+  let given: PacketBrief | undefined;
+  const made = BRIEF_READERS.includes(step.def.id) ? heldBrief(asm, held) : null;
+  if (made) {
+    addText("brief", "packet/inputs/brief.json", briefView(made, asm.round));
+    given = { input: "brief", reader: made.reader, claims: made.claims };
   }
   for (const earlier of STEP_READS[step.def.id]) {
     const done = held.get(earlier);
@@ -4951,10 +5016,39 @@ function planStep(
   let reaction: PacketDraft["reaction"];
   const said = asm.loop.reaction;
   const previous = asm.loop.latest;
+  if (said && previous && step.def.id === "brief") {
+    // The brief of the next round is made from what the person said about
+    // the last one: that is how they correct the reader card.
+    addText("reaction", "packet/inputs/reaction.json", rewriteBrief(said));
+    const wrote = previous.runs.find((ref) => ref.step === "write");
+    if (wrote)
+      addDir(
+        "previous/write",
+        path.join(asm.project.root, ...wrote.evidence.split("/"), "candidate"),
+      );
+    if (previous.reader)
+      addText(
+        "previous/brief",
+        "packet/inputs/previous/brief.json",
+        briefView(
+          { reader: previous.reader, claims: previous.material_check ?? [] },
+          previous.round,
+        ),
+      );
+    reaction = {
+      input: "reaction",
+      words: said.words,
+      direction: said.direction.from === "none" ? null : directionLabel(said.direction),
+      previous: "previous",
+      ...(said.source.kind === "replay" ? { replayed_from: said.source.said_at } : {}),
+      ...(previous.reader ? { brief: "previous/brief" } : {}),
+    };
+  }
   if (said && previous && (step.def.id === "write" || step.def.id === "review")) {
     addText("reaction", "packet/inputs/reaction.json", rewriteBrief(said));
     for (const ref of previous.runs) {
-      if (ref.step === "research" || ref.step === "outline") continue;
+      // The brief of the previous round is not handed on: this round has its own.
+      if (ref.step === "research" || ref.step === "outline" || ref.step === "brief") continue;
       addDir(
         `previous/${ref.step}`,
         path.join(asm.project.root, ...ref.evidence.split("/"), "candidate"),
@@ -4977,13 +5071,13 @@ function planStep(
     record.entries.length > 0 &&
     (step.def.id === "write" || step.def.id === "review")
   ) {
-    const given = feedbackBrief(record);
-    addText("feedback", "packet/inputs/feedback.json", given);
+    const entries = feedbackBrief(record);
+    addText("feedback", "packet/inputs/feedback.json", entries);
     feedback = {
       input: "feedback",
-      status: given.status,
-      ...(given.replayed_from !== undefined ? { replayed_from: given.replayed_from } : {}),
-      entries: given.entries,
+      status: entries.status,
+      ...(entries.replayed_from !== undefined ? { replayed_from: entries.replayed_from } : {}),
+      entries: entries.entries,
     };
   }
   let seeds: PacketDraft["seeds"];
@@ -5026,6 +5120,7 @@ function planStep(
     review_targets: reviewTargets.map(stripRun),
   });
   return {
+    ...(given ? { brief: given } : {}),
     inputs,
     texts,
     copies,
@@ -5074,6 +5169,7 @@ function buildStep(
     ...(plan.reaction ? { reaction: plan.reaction } : {}),
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
+    ...(plan.brief ? { brief: plan.brief } : {}),
   };
   const { packet, package_sha256 } = buildDraftPacket({
     runId,
@@ -5084,7 +5180,11 @@ function buildStep(
     step: step.def,
     expectedRevision: asm.story.revision,
     route: step.route,
-    hardRules: step.composition.hard_rules,
+    // The writer's own rule comes last, after the project's: it names the gaps listed in the prompt.
+    hardRules:
+      step.def.id === "write"
+        ? [...step.composition.hard_rules, EXPLAIN_OR_LEAVE_OUT]
+        : step.composition.hard_rules,
     skills: step.skills,
     goal: { id: asm.goal.id, answers: asm.goal.answers, recorded_at: asm.goal.recorded_at },
     topic: asm.topic,
@@ -5099,7 +5199,11 @@ function buildStep(
   });
   const shape =
     step.def.id === "review"
-      ? draftReviewShape({ bars: view !== null, feedback: plan.feedback?.entries ?? [] })
+      ? draftReviewShape({
+          bars: view !== null,
+          feedback: plan.feedback?.entries ?? [],
+          reader: plan.brief !== undefined,
+        })
       : step.def.shape;
   const prompt = renderPrompt(packet, package_sha256, shape);
   const argv = adapterFor(step.route.kind).buildArgv({
@@ -5425,6 +5529,7 @@ async function runStep(
       bar_ids: asm.standard && name === "review" ? asm.standard.bars.map((b) => b.id) : [],
       variant_ids: plan.variantIds,
       ...(name === "review" && plan.feedback ? { feedback_entries: plan.feedback.entries } : {}),
+      ...(name === "review" && plan.brief ? { reader_value: true } : {}),
       discoverable,
       warnings,
       history: [{ at, state: "prepared", note: "intent saved before contacting hc" }],
@@ -5443,6 +5548,8 @@ interface RoundContent {
   feedback: FeedbackRecord | null;
   /** The host's own check of the source quotes behind the rhetorical lines. */
   rhetoric: AnchorLine[];
+  /** The reader card and the material check the round was written from; null for a round that had none. */
+  brief: RoundBrief | null;
 }
 
 /** Read a recorded round from the evidence the host filed, refusing bytes that changed since. */
@@ -5473,7 +5580,84 @@ function readRound(project: Project, record: DraftRecord, story: Story): RoundCo
         (r): r is FeedbackRecord => r.type === "feedback" && r.id === record.feedback,
       ) ?? null,
     rhetoric: record.rhetoric_check ?? [],
+    brief: record.reader ? { reader: record.reader, claims: record.material_check ?? [] } : null,
   };
+}
+
+/**
+ * The reader card and the material check, as the person reads them. Shown,
+ * never asked about: nothing here waits for an answer.
+ */
+function briefLines(made: RoundBrief): string[] {
+  const reader = made.reader;
+  const gaps = made.claims.filter((c) => c.status === "gap");
+  const explained = made.claims.filter((c) => c.status === "explained");
+  const named = (claim: RoundBrief["claims"][number]): string =>
+    `${claim.id} ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
+  const lines = [
+    "── Reader card (written by an agent from your goal and the material; not your words) ──",
+    `Who reads it: ${reader.who}`,
+    "Already knows:",
+    ...reader.knows.map((line) => `  - ${line}`),
+    "Should walk away with:",
+    ...reader.takeaways.map((line, i) => `  ${i + 1}. ${line}`),
+    `Rests on: ${reader.basis}`,
+    "Nothing waits for you here. If the reader is someone else, say so when you say how the round reads; the next card is written from that.",
+    "── Material check: what the material explains, and what it only names ──",
+  ];
+  if (made.claims.length === 0)
+    lines.push("The brief lists no stance, claim or term the piece leans on.");
+  if (gaps.length > 0) {
+    lines.push(`GAPS, named but not explained: ${gaps.length} of ${made.claims.length}`);
+    for (const claim of gaps) {
+      lines.push(
+        `  ✗ ${named(claim)}`,
+        `      missing: ${gapReason(claim)}`,
+        `      looked in: ${claim.looked_in.length > 0 ? claim.looked_in.join(", ") : "nothing: no material is attached"}`,
+      );
+      if (claim.get !== undefined && claim.get !== "") lines.push(`      to get: ${claim.get}`);
+    }
+    lines.push(
+      "bungo does not research to fill a gap, and the writer is told to leave out what is only named. To have one in the piece, attach material that explains it (bungo story add-material) and write another round.",
+    );
+  } else if (made.claims.length > 0)
+    lines.push("No gap: the material explains every claim listed.");
+  if (explained.length > 0) {
+    lines.push(`Explained in the material: ${explained.length}`);
+    for (const claim of explained)
+      lines.push(
+        `  ✓ ${named(claim)}`,
+        `      ${claim.material ?? ""}: "${brief(claim.quote ?? "", 200)}"`,
+      );
+  }
+  return lines;
+}
+
+/** What the reviewer says each paragraph gives the reader, with the rejected terms first and plain to see. */
+function readerValueLines(content: RoundContent): string[] {
+  const said = readerValueOf(content.review);
+  if (said.length === 0) return [];
+  const rejected = said.flatMap((item) =>
+    item.rejected.map((term) => ({ variant: item.variant, ...term })),
+  );
+  const lines = ["── Reader value: what the reader on the card gains, paragraph by paragraph ──"];
+  if (rejected.length > 0) {
+    lines.push(`REJECTED, used without an explanation the reader can follow: ${rejected.length}`);
+    for (const term of rejected)
+      lines.push(
+        `  ✗ ${term.variant}: "${term.term}" (${TERM_PROBLEM_TEXT[term.why]}), in the paragraph "${brief(term.starts, 60)}"`,
+        `      ${term.note}`,
+      );
+  } else lines.push("No term, name or stance was rejected as unexplained.");
+  for (const item of said) {
+    const count = (gain: string): number => item.paragraphs.filter((p) => p.gain === gain).length;
+    lines.push(
+      `${item.variant}: ${item.paragraphs.length} paragraph(s): ${count("yes")} give the reader something, ${count("partly")} partly, ${count("no")} nothing`,
+    );
+    for (const paragraph of item.paragraphs)
+      lines.push(`  [${paragraph.gain}] "${brief(paragraph.starts, 60)}": ${paragraph.note}`);
+  }
+  return lines;
 }
 
 /** What the reviewer says about each entry of the person's feedback, variant by variant. */
@@ -5528,6 +5712,7 @@ function directionLines(directions: readonly Direction[]): string[] {
 /** A round as the person reads it: the variants, then the reviewer's short notes. */
 function roundLines(content: RoundContent, standardTitle: string | null): string[] {
   const lines: string[] = [];
+  if (content.brief) lines.push(...briefLines(content.brief), "");
   for (const variant of content.variants) {
     lines.push(`── Variant ${variant.id}: ${variant.approach} ──`, variant.text.trimEnd(), "");
   }
@@ -5551,7 +5736,11 @@ function roundLines(content: RoundContent, standardTitle: string | null): string
         `  ${claim.variant} (${claim.status}): ${claim.sentence}${claim.note !== undefined && claim.note !== "" ? ` — ${claim.note}` : ""}`,
       );
   }
-  lines.push(...feedbackAnswerLines(content), ...rhetoricLines(content));
+  lines.push(
+    ...readerValueLines(content),
+    ...feedbackAnswerLines(content),
+    ...rhetoricLines(content),
+  );
   lines.push("Directions the next round could take:", ...directionLines(review.directions));
   return lines;
 }
@@ -5686,7 +5875,13 @@ export async function cmdDraft(
   }
   const held = new Map<DraftStepId, HeldStep>();
   try {
-    for (const step of asm.steps) held.set(step.def.id, await runStep(deps, hc, asm, step, held));
+    for (const step of asm.steps) {
+      held.set(step.def.id, await runStep(deps, hc, asm, step, held));
+      // The reader card and the gaps are shown as soon as they exist, so they
+      // can be read while the writer is at work. Nothing waits for an answer.
+      const made = step.def.id === "brief" ? heldBrief(asm, held) : null;
+      if (made) for (const line of briefLines(made)) deps.progress(line);
+    }
   } catch (error) {
     // A round whose review did not finish is not on record. The person still
     // sees what was written, marked as not yet reviewed.
@@ -5765,19 +5960,12 @@ export async function cmdDraft(
             draftStep("review").required[0] ?? "",
           ),
         ),
-        asm.material.map((item) => {
-          // The copy is hashed again here: quotes are only looked up in the
-          // bytes the round was written from.
-          if (hashFile(item.file) !== item.sha256) {
-            throw conflict(
-              "material_changed",
-              `The host's copy of material "${item.name}" changed while the round was being written, so the reviewer's quotes cannot be checked against it. Nothing was recorded. Run \`bungo draft --story ${storyId}\` again.`,
-            );
-          }
-          return { name: item.name, text: fs.readFileSync(item.file, "utf8") };
-        }),
+        materialTexts(asm),
       )
     : null;
+  // The brief as the writer and the reviewer were given it, checked against
+  // the same bytes: the record holds what the host found, not what was claimed.
+  const made = heldBrief(asm, held);
   const record: DraftRecord = {
     type: "draft",
     id: `draft-r${asm.round}-${deps.randomHex(8)}`,
@@ -5795,6 +5983,7 @@ export async function cmdDraft(
     ...(loop.reaction ? { answers: loop.reaction.id } : {}),
     ...(asm.feedback ? { feedback: asm.feedback.id } : {}),
     ...(rhetoric !== null ? { rhetoric_check: rhetoric } : {}),
+    ...(made ? { reader: made.reader, material_check: made.claims } : {}),
     recorded_at: at,
   };
   const story = appendRecords(project, storyId, current.revision, [record]);
@@ -5810,6 +5999,11 @@ export async function cmdDraft(
   const content = readRound(project, record, story);
   const atCap = asm.round >= asm.cap.max_rounds;
   const rejected = content.rhetoric.filter((line) => line.status === "rejected");
+  const readerValue = readerValueOf(content.review);
+  const rejectedTerms = readerValue.flatMap((item) =>
+    item.rejected.map((term) => ({ variant: item.variant, ...term })),
+  );
+  const gaps = (content.brief?.claims ?? []).filter((claim) => claim.status === "gap");
   return {
     exit: 0,
     data: {
@@ -5826,6 +6020,11 @@ export async function cmdDraft(
         : null,
       rhetoric_check: content.rhetoric,
       rejected_lines: rejected,
+      reader: content.brief?.reader ?? null,
+      material_check: content.brief?.claims ?? [],
+      gaps,
+      reader_value: readerValue,
+      rejected_terms: rejectedTerms,
       assembly,
       next: {
         feel: `bungo feel --story ${storyId}`,
@@ -5841,6 +6040,16 @@ export async function cmdDraft(
       ...(rejected.length > 0
         ? [
             `${rejected.length} rhetorical line(s) rest on no real quote in the material and are rejected; they are listed above under "Rhetoric check".`,
+          ]
+        : []),
+      ...(gaps.length > 0
+        ? [
+            `${gaps.length} thing(s) the piece would lean on are only named in the material, not explained; they are listed above under "Material check", with what to go and get.`,
+          ]
+        : []),
+      ...(rejectedTerms.length > 0
+        ? [
+            `${rejectedTerms.length} term(s) are used without an explanation the reader can follow and are rejected; they are listed above under "Reader value".`,
           ]
         : []),
       compoundingLine(project, asm.layers),

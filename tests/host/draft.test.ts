@@ -67,6 +67,11 @@ function runsOf(story = QUICK) {
   return listDraftRuns(openProject(world.root), story);
 }
 
+/** The latest run of one step of a story's draft loop. */
+function runOf(step: string, story = QUICK) {
+  return runsOf(story).findLast((r) => r.step === step);
+}
+
 function setConfig(change: (config: Record<string, unknown>) => void): void {
   const file = path.join(world.root, ".bungo", "config.json");
   const config = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
@@ -111,20 +116,20 @@ describe("draft: one command writes a round, end to end", () => {
     expect(assembled).toContain('standard:    "Demo standard: craft and reach" (craft, reach)');
     expect(assembled).toContain("round cap:   3 (review_loop.max_rounds, shared:shared)");
     expect(assembled).toContain(
-      "steps:       write: agy example-draft-model-high (model-encoded)  →  review: claude example-writing-model (high)",
+      "steps:       brief: claude example-writing-model (high)  →  write: agy example-draft-model-high (model-encoded)  →  review: claude example-writing-model (high)",
     );
   });
 
   test("a writer writes two or three variants in one packet; a reviewer that did not write them reads exactly those bytes", async () => {
     const script = draftAgent(world, { played: [], variants: 3 });
     const result = await draft();
-    expect(script.played).toEqual(["write", "review"]);
-    const [writer, reviewer] = runsOf();
+    expect(script.played).toEqual(["brief", "write", "review"]);
+    const [, writer, reviewer] = runsOf();
     expect(writer?.role).toBe("writer");
     expect(reviewer?.role).toBe("reviewer");
     expect(reviewer?.run_id).not.toBe(writer?.run_id);
     // The reviewer's route is the project's, and is its own run in its own terminal.
-    expect(world.hc.terminals.map((t) => t.params.argv[0])).toEqual(["agy", "claude"]);
+    expect(world.hc.terminals.map((t) => t.params.argv[0])).toEqual(["claude", "agy", "claude"]);
     expect(reviewer?.review_targets).toEqual([
       {
         role: "writer",
@@ -154,6 +159,7 @@ describe("draft: one command writes a round, end to end", () => {
     expect(packet.inputs.map((i) => i.name)).toEqual([
       "goal",
       "material/quick-story-notes.md",
+      "brief",
       "standard",
     ]);
     const prompt = promptOf(world, writer?.run_id as string);
@@ -166,9 +172,10 @@ describe("draft: one command writes a round, end to end", () => {
     );
 
     const review = promptOf(world, reviewer?.run_id as string);
-    expect(review).toContain("Judge two things only");
+    expect(review).toContain("Judge three things only");
     expect(review).toContain("(a) Principles");
     expect(review).toContain("(b) Goal");
+    expect(review).toContain("(c) Reader");
     expect(review).toContain("Give short notes, not a verdict");
     expect(review).toContain("Offer 3 to 4 directions");
     expect(review).toContain("Nothing is passed or failed here");
@@ -215,6 +222,7 @@ describe("draft: one command writes a round, end to end", () => {
       variants: ["v1", "v2"],
     });
     expect(record.runs.map((r) => `${r.step}:${r.role}`)).toEqual([
+      "brief:reviewer",
       "write:writer",
       "review:reviewer",
     ]);
@@ -230,7 +238,7 @@ describe("draft: one command writes a round, end to end", () => {
         tree_sha256: run.tree_sha256,
       });
     }
-    expect(runsOf().map((r) => r.state)).toEqual(["adopted", "adopted"]);
+    expect(runsOf().map((r) => r.state)).toEqual(["adopted", "adopted", "adopted"]);
     expect((result.data["draft"] as { id: string }).id).toMatch(/^draft-r1-/);
     // The staged path does not see draft runs as copy-stage candidates.
     const next = cmdNext(world.deps, world.root, QUICK);
@@ -250,7 +258,8 @@ describe("draft: one command writes a round, end to end", () => {
     for (const line of steps) expect(line).toMatch(/^\[\d\d:\d\d:\d\d Asia\/Taipei\] /);
     expect(steps.join("\n")).toContain("write: starting agy example-draft-model-high");
     expect(steps.join("\n")).toContain("write: done, verified and held");
-    expect(steps.join("\n")).toContain("review: at work in terminal t2");
+    expect(steps.join("\n")).toContain("brief: done, verified and held");
+    expect(steps.join("\n")).toContain("review: at work in terminal t3");
     expect(shown()).not.toMatch(/\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/);
   });
 
@@ -263,6 +272,7 @@ describe("draft: one command writes a round, end to end", () => {
       round: 1,
       genre: { id: "explainer" },
       steps: [
+        { step: "brief", role: "reviewer" },
         { step: "write", role: "writer" },
         { step: "review", role: "reviewer" },
       ],
@@ -289,16 +299,19 @@ describe("draft: one command writes a round, end to end", () => {
       });
     }
     expect(world.hc.terminals.map((t) => t.params.name)).toEqual([
+      expect.stringMatching(/^b-draft-brief-[0-9a-f]{8}-r1a1$/),
       expect.stringMatching(/^b-draft-write-[0-9a-f]{8}-r1a1$/),
       expect.stringMatching(/^b-draft-review-[0-9a-f]{8}-r1a1$/),
     ]);
     expect(world.hc.terminals.map((t) => t.params.labels["bungo_step"])).toEqual([
+      "brief",
       "write",
       "review",
     ]);
     // Agents run unattended, and each terminal is ended once its result is collected.
-    expect(world.hc.terminals[0]?.params.argv).toContain("--dangerously-skip-permissions");
-    expect(world.hc.killed).toEqual(["t1", "t2"]);
+    for (const terminal of world.hc.terminals)
+      expect(terminal.params.argv).toContain("--dangerously-skip-permissions");
+    expect(world.hc.killed).toEqual(["t1", "t2", "t3"]);
     setConfig((config) => {
       config["hc"] = { executable: "hc", labels: { bungo_story: "mine" } };
     });
@@ -357,7 +370,7 @@ describe("draft works from the project's own choices and refuses to fill one in"
     expect(hints).toEqual([
       "Hint: No scoring standard is set, so the reviewer judged from the principles and the goal alone. To set one: bungo setup assist standard",
     ]);
-    const reviewer = runsOf()[1];
+    const reviewer = runOf("review");
     expect(packetOf(world, reviewer?.run_id as string)["standard"]).toBeUndefined();
     expect(all(result)).not.toContain("Against the standard");
   });
@@ -392,12 +405,12 @@ describe("optional modules are off by default and switched by the project's laye
 
   beforeEach(() => recordSetupGoal(world));
 
-  test("with no module switched on, a round is a writer and a reviewer, and the staged path starts at copy", async () => {
+  test("with no module switched on, a round is a brief, a writer and a reviewer, and the staged path starts at copy", async () => {
     editShared(world, (layer) => {
       delete layer["modules"];
       delete layer["genre"];
     });
-    expect(await steps(STORY)).toEqual(["write", "review"]);
+    expect(await steps(STORY)).toEqual(["brief", "write", "review"]);
     const next = cmdNext(world.deps, world.root, STORY);
     expect(next.data["stage"]).toBe("copy");
     expect(next.data["modules"]).toEqual({ research: false, outline: false, fact_check: false });
@@ -415,7 +428,14 @@ describe("optional modules are off by default and switched by the project's laye
 
   test("a project switches modules on, a genre switches them for what is written in it, and a story has the last word", async () => {
     // The sample project: research and outline on for the project, fact check on by the genre.
-    expect(await steps(STORY)).toEqual(["research", "outline", "write", "fact-check", "review"]);
+    expect(await steps(STORY)).toEqual([
+      "brief",
+      "research",
+      "outline",
+      "write",
+      "fact-check",
+      "review",
+    ]);
     expect(all(await draft(STORY, true))).toContain(
       "modules:     research on (shared:shared) · outline on (shared:shared) · fact_check on (genre explainer)",
     );
@@ -423,7 +443,7 @@ describe("optional modules are off by default and switched by the project's laye
     editLayer(world, "brand/demo-channel.json", (layer) => {
       layer["genre"] = "short-fiction";
     });
-    expect(await steps(STORY)).toEqual(["outline", "write", "review"]);
+    expect(await steps(STORY)).toEqual(["brief", "outline", "write", "review"]);
     expect(all(await draft(STORY, true))).toContain("genre:       short-fiction (kind: fiction)");
     // One story can still say otherwise.
     fs.mkdirSync(path.join(world.root, "story-rules", "layers", "story"), { recursive: true });
@@ -436,7 +456,7 @@ describe("optional modules are off by default and switched by the project's laye
         modules: { fact_check: true, outline: false },
       }),
     );
-    expect(await steps(STORY)).toEqual(["write", "fact-check", "review"]);
+    expect(await steps(STORY)).toEqual(["brief", "write", "fact-check", "review"]);
   });
 
   test("bungo knows no genre of its own: a genre no layer declares is an error, and independent review has no switch", async () => {
@@ -459,8 +479,16 @@ describe("optional modules are off by default and switched by the project's laye
   test("with every module on, one command still runs the whole round; each step is given what came before", async () => {
     const script = draftAgent(world, { played: [] });
     const result = await draft(STORY);
-    expect(script.played).toEqual(["research", "outline", "write", "fact-check", "review"]);
+    expect(script.played).toEqual([
+      "brief",
+      "research",
+      "outline",
+      "write",
+      "fact-check",
+      "review",
+    ]);
     expect(world.hc.terminals.map((t) => t.params.argv[0])).toEqual([
+      "claude",
       "codex",
       "claude",
       "agy",
@@ -472,17 +500,21 @@ describe("optional modules are off by default and switched by the project's laye
       (packetOf(world, byStep[step]?.run_id as string)["inputs"] as { name: string }[]).map(
         (i) => i.name,
       );
-    expect(names("outline")).toContain("research/research.json");
+    expect(names("outline")).toEqual(expect.arrayContaining(["brief", "research/research.json"]));
     expect(names("write")).toEqual(
-      expect.arrayContaining(["research/research.json", "outline/outline.json"]),
+      expect.arrayContaining(["brief", "research/research.json", "outline/outline.json"]),
     );
     expect(names("review")).toEqual(
-      expect.arrayContaining(["write/variants.json", "fact-check/fact-check.json"]),
+      expect.arrayContaining(["brief", "write/variants.json", "fact-check/fact-check.json"]),
     );
+    // The brief is made first and is not handed to the steps that only look things up.
+    expect(names("research")).not.toContain("brief");
+    expect(names("fact-check")).not.toContain("brief");
     expect(all(result)).toContain("Fact check: 1 claim(s) checked, 1 without a supporting source.");
     expect(all(result)).toContain("v1 (unsupported): Starting is the expensive part.");
     const record = readStoryOf(world, STORY).records[0] as { runs: { step: string }[] };
     expect(record.runs.map((r) => r.step)).toEqual([
+      "brief",
       "research",
       "outline",
       "write",
@@ -548,7 +580,7 @@ describe("existing material is used directly and kept reproducible", () => {
     fs.writeFileSync(script, "changed after it was attached\n");
     draftAgent(world);
     await draft();
-    const writer = runsOf()[0];
+    const writer = runOf("write");
     const packet = packetOf(world, writer?.run_id as string) as {
       inputs: { name: string; path: string; sha256: string }[];
       draft: { material: unknown[] };
@@ -587,7 +619,7 @@ describe("existing material is used directly and kept reproducible", () => {
     draftAgent(world);
     await draft();
     expect(fs.readFileSync(copy)).toEqual(source);
-    const writer = runsOf()[0];
+    const writer = runOf("write");
     const input = (
       packetOf(world, writer?.run_id as string)["inputs"] as { name: string; path: string }[]
     ).find((i) => i.name === "material/quick-story-notes.md");
@@ -706,7 +738,7 @@ describe("feel: the person says how it reads, and the next round is written from
       round: 2,
       answers: (story.records[1] as { id: string }).id,
     });
-    const [writer, reviewer] = runsOf().filter((r) => r.round === 2);
+    const [, writer, reviewer] = runsOf().filter((r) => r.round === 2);
     const packet = packetOf(world, writer?.run_id as string) as {
       draft: { reaction: Record<string, unknown>; rounds: unknown };
       inputs: { name: string; path: string }[];
@@ -813,7 +845,7 @@ describe("the round cap is the project's, and accepting is the person's", () => 
       "Record this? [y] record  ·  [n] cancel",
     ]);
     const story = readStoryOf(world, QUICK);
-    const writer = runsOf()[0];
+    const writer = runOf("write");
     expect(story.records.at(-1)).toMatchObject({
       type: "acceptance",
       round: 1,
@@ -872,7 +904,7 @@ describe("hc: an agent that does not start is not waited for", () => {
     }
     expect(`${failure?.code}/${failure?.exit}`).toBe("agent_not_started/1");
     expect(failure?.message).toContain(
-      "The write step did not start, so bungo is not waiting for it.",
+      "The brief step did not start, so bungo is not waiting for it.",
     );
     expect(failure?.message).toContain("nothing happened within 20 seconds");
     expect(failure?.message).toContain("What was on the agent's screen:");
@@ -910,8 +942,7 @@ describe("hc: an agent that does not start is not waited for", () => {
   });
 
   test("agy's folder-trust dialog is confirmed with enter: only that dialog, only in the run's own terminal", async () => {
-    world.hc.startStatus = null;
-    world.hc.screens = ["Do you trust this folder?\n  > Yes, I trust this folder\n    No"];
+    const dialog = "Do you trust this folder?\n  > Yes, I trust this folder\n    No";
     world.hc.onKeys = (address, keys) => {
       // Once confirmed, the dialog is gone and the agent gets to work.
       expect(keys).toEqual(["enter"]);
@@ -922,12 +953,15 @@ describe("hc: an agent that does not start is not waited for", () => {
     const script = draftAgent(world, { played: [] });
     const play = world.hc.onRun;
     // The writer is routed to agy in the sample project; hold its work back until the dialog is answered.
+    // The brief comes first, on another agent; the dialog is what the writer's terminal opens on.
     world.hc.onRun = (params, terminal) => {
       if (params.argv[0] !== "agy") play?.(params, terminal);
+      world.hc.startStatus = null;
+      world.hc.screens = [dialog];
     };
     const failed = await code(() => draft());
-    expect(world.hc.pressed).toEqual([{ address: "t1", keys: ["enter"] }]);
-    const writer = runsOf()[0];
+    expect(world.hc.pressed).toEqual([{ address: "t2", keys: ["enter"] }]);
+    const writer = runOf("write");
     expect(writer?.terminal.trust_confirmed).toBe(true);
     expect(writer?.argv).toEqual(
       expect.arrayContaining([
@@ -936,11 +970,11 @@ describe("hc: an agent that does not start is not waited for", () => {
       ]),
     );
     expect(shown()).toContain(
-      "write: at work in terminal t1 (confirmed its folder-trust dialog for this run dir)",
+      "write: at work in terminal t2 (confirmed its folder-trust dialog for this run dir)",
     );
     // The fake writer never wrote anything here, so the round stops at the writer.
     expect(failed).toBe("still_working/3");
-    expect(script.played).toEqual([]);
+    expect(script.played).toEqual(["brief"]);
   });
 
   test("the same words on another agent's screen are not answered: only an adapter that declares the dialog gets it confirmed", async () => {
@@ -955,8 +989,14 @@ describe("hc: an agent that does not start is not waited for", () => {
   });
 
   test("a trust dialog that stays open after it was confirmed fails the run instead of being pressed forever", async () => {
-    world.hc.startStatus = null;
-    world.hc.screens = ["Do you trust this folder?"];
+    // The brief is made first, on an agent that has no such dialog; the writer's agent opens on it.
+    draftAgent(world);
+    const play = world.hc.onRun;
+    world.hc.onRun = (params, terminal) => {
+      if (params.argv[0] !== "agy") play?.(params, terminal);
+      world.hc.startStatus = null;
+      world.hc.screens = ["Do you trust this folder?"];
+    };
     let failure: BungoError | null = null;
     try {
       await draft();
@@ -983,11 +1023,15 @@ describe("a round can be picked up again", () => {
   test("when the review is rejected the variants are still shown, the round is not on record, and the next run redoes only the review", async () => {
     const script = draftAgent(world, { played: [], badReview: true });
     expect(await code(() => draft())).toBe("draft_step_rejected/1");
-    expect(script.played).toEqual(["write", "review"]);
+    expect(script.played).toEqual(["brief", "write", "review"]);
     expect(shown()).toContain("── Variant v1: approach 1 of draft round 1 (not yet reviewed) ──");
     expect(shown()).toContain("These variants are written but not yet reviewed");
     expect(readStoryOf(world, QUICK).records).toEqual([]);
-    expect(runsOf().map((r) => `${r.step}:${r.state}`)).toEqual(["write:held", "review:invalid"]);
+    expect(runsOf().map((r) => `${r.step}:${r.state}`)).toEqual([
+      "brief:held",
+      "write:held",
+      "review:invalid",
+    ]);
     // No reaction and no acceptance without a reviewed round.
     expect(await code(() => cmdFeel(world.deps, world.root, QUICK))).toBe("no_draft/3");
     expect(await code(() => cmdAccept(world.deps, world.root, QUICK, {}))).toBe("no_draft/3");
@@ -997,10 +1041,12 @@ describe("a round can be picked up again", () => {
     world.progress.length = 0;
     const result = await draft();
     expect(script.played).toEqual(["review"]);
+    expect(shown()).toContain("brief: using the result already collected");
     expect(shown()).toContain("write: using the result already collected");
     expect(shown()).toContain("review: starting claude example-writing-model (high), attempt 2");
     expect(result.exit).toBe(0);
     expect(runsOf().map((r) => `${r.step}:${r.state}`)).toEqual([
+      "brief:adopted",
       "write:adopted",
       "review:invalid",
       "review:adopted",
@@ -1011,31 +1057,32 @@ describe("a round can be picked up again", () => {
     setConfig((config) => {
       config["hc"] = { executable: "hc", wait_timeout_seconds: 30, poll_seconds: 1 };
     });
-    // The writer starts working and does not finish in time.
+    // The first step starts working and does not finish in time.
     expect(await code(() => draft())).toBe("still_working/3");
     expect(world.hc.terminals).toHaveLength(1);
-    const writer = runsOf()[0];
-    expect(writer?.state).toBe("dispatched");
-    const waiting = await cmdCollect(world.deps, world.root, writer?.run_id as string, {
+    const first = runsOf()[0];
+    expect(first?.step).toBe("brief");
+    expect(first?.state).toBe("dispatched");
+    const waiting = await cmdCollect(world.deps, world.root, first?.run_id as string, {
       offline: false,
     });
     expect(waiting.exit).toBe(3);
-    // It finishes later; the next draft picks the same run up and goes on to the review.
+    // It finishes later; the next draft picks the same run up and goes on to the writer and the review.
     const script = draftAgent(world, { played: [] });
     const terminal = world.hc.terminals[0];
     world.hc.onRun?.(terminal?.params as never, terminal as never);
     world.progress.length = 0;
     const result = await draft();
-    expect(shown()).toContain(`write: picking up run ${writer?.run_id} (terminal t1)`);
-    expect(script.played).toEqual(["write", "review"]);
-    expect(world.hc.terminals).toHaveLength(2);
+    expect(shown()).toContain(`brief: picking up run ${first?.run_id} (terminal t1)`);
+    expect(script.played).toEqual(["brief", "write", "review"]);
+    expect(world.hc.terminals).toHaveLength(3);
     expect(result.exit).toBe(0);
   });
 
   test("a connection to hc that is lost mid-round loses nothing: the next draft picks the run up", async () => {
     const script = draftAgent(world, { played: [] });
     const play = world.hc.onRun;
-    // The writer starts, and then hc stops answering before it is done.
+    // The first step starts, and then hc stops answering before it is done.
     world.hc.onRun = null;
     const get = world.hc.get.bind(world.hc);
     let looks = 0;
@@ -1044,28 +1091,29 @@ describe("a round can be picked up again", () => {
     expect(await code(() => draft())).toBe("hc_lost/3");
     expect(runsOf().map((r) => r.state)).toEqual(["dispatched"]);
     expect(readStoryOf(world, QUICK).records).toEqual([]);
-    // hc is back and the writer has finished in the meantime.
+    // hc is back and that step has finished in the meantime.
     world.hc.get = get;
     world.hc.onRun = play;
     const terminal = world.hc.terminals[0];
     play?.(terminal?.params as never, terminal as never);
     expect((await draft()).exit).toBe(0);
-    expect(script.played).toEqual(["write", "review"]);
-    expect(world.hc.terminals).toHaveLength(2);
+    expect(script.played).toEqual(["brief", "write", "review"]);
+    expect(world.hc.terminals).toHaveLength(3);
   });
 
   test("a step still in flight is not picked up for other inputs: it is ended, and the round holds one draft and its own review", async () => {
     setConfig((config) => {
       config["hc"] = { executable: "hc", wait_timeout_seconds: 30, poll_seconds: 1 };
     });
-    // The writer hands in; the reviewer starts and does not finish in time.
+    // The brief and the writer hand in; the reviewer starts and does not finish in time.
     const script = draftAgent(world, { played: [] });
     const play = world.hc.onRun;
     world.hc.onRun = (params, terminal) => {
-      if (params.labels["bungo_step"] === "write") play?.(params, terminal);
+      if (params.labels["bungo_step"] !== "review") play?.(params, terminal);
     };
     expect(await code(() => draft())).toBe("still_working/3");
     expect(runsOf().map((r) => `${r.step}:${r.state}`)).toEqual([
+      "brief:held",
       "write:held",
       "review:dispatched",
     ]);
@@ -1077,21 +1125,23 @@ describe("a round can be picked up again", () => {
     world.progress.length = 0;
     script.played = [];
     const result = await draft();
-    expect(script.played).toEqual(["write", "review"]);
+    expect(script.played).toEqual(["brief", "write", "review"]);
     expect(shown()).toContain("was started from other inputs; ended it");
-    expect(world.hc.killed).toContain("t2");
+    expect(world.hc.killed).toContain("t3");
     const runs = runsOf();
     expect(runs.map((r) => `${r.step}:${r.state}`)).toEqual([
+      "brief:held",
       "write:held",
       "review:failed",
+      "brief:adopted",
       "write:adopted",
       "review:adopted",
     ]);
     // The recorded review is of the recorded draft, not of the earlier one.
     const record = (result.data["draft"] as { runs: { step: string; run_id: string }[] }).runs;
-    const writer = runs[2];
-    expect(record.map((r) => r.run_id)).toEqual([writer?.run_id, runs[3]?.run_id]);
-    expect(runs[3]?.review_targets[0]).toMatchObject({
+    const writer = runs[4];
+    expect(record.map((r) => r.run_id)).toEqual([runs[3]?.run_id, writer?.run_id, runs[5]?.run_id]);
+    expect(runs[5]?.review_targets[0]).toMatchObject({
       run_id: writer?.run_id,
       tree_sha256: writer?.tree_sha256,
     });
@@ -1117,7 +1167,7 @@ describe("a round can be picked up again", () => {
       failure = error as BungoError;
     }
     expect(`${failure?.code}/${failure?.exit}`).toBe("no_result/1");
-    expect(failure?.message).toContain("The write step stopped without a result");
+    expect(failure?.message).toContain("The brief step stopped without a result");
     expect(failure?.message).toContain("  | I am not sure what to do.");
     expect(world.hc.killed).toEqual(["t1"]);
     expect(runsOf().map((r) => r.state)).toEqual(["failed"]);
@@ -1126,8 +1176,9 @@ describe("a round can be picked up again", () => {
     draftAgent(world);
     expect((await draft()).exit).toBe(0);
     expect(runsOf().map((r) => `${r.step}:a${r.attempt}:${r.state}`)).toEqual([
-      "write:a1:failed",
-      "write:a2:adopted",
+      "brief:a1:failed",
+      "brief:a2:adopted",
+      "write:a1:adopted",
       "review:a1:adopted",
     ]);
   });
@@ -1152,10 +1203,12 @@ describe("a round can be picked up again", () => {
   test("a round whose evidence was reformatted can still be read: the host's own copy of the same bytes is used", async () => {
     draftAgent(world);
     await draft();
-    const record = readStoryOf(world, QUICK).records[0] as { runs: { evidence: string }[] };
+    const record = readStoryOf(world, QUICK).records[0] as {
+      runs: { step: string; evidence: string }[];
+    };
     const file = path.join(
       world.root,
-      ...(record.runs[0]?.evidence ?? "").split("/"),
+      ...(record.runs.find((r) => r.step === "write")?.evidence ?? "").split("/"),
       "candidate",
       "variants.json",
     );
@@ -1163,7 +1216,7 @@ describe("a round can be picked up again", () => {
     world.human.answers.push("Reads fine.", "", "y");
     expect((await cmdFeel(world.deps, world.root, QUICK)).exit).toBe(0);
     // With no copy of those bytes left, nothing else is read in their place.
-    const writer = runsOf()[0];
+    const writer = runOf("write");
     fs.rmSync(path.join(world.root, ".bungo", "runs", writer?.run_id as string, "frozen"), {
       recursive: true,
     });
@@ -1177,10 +1230,10 @@ describe("a round can be picked up again", () => {
     await code(() => draft());
     script.badReview = false;
     script.played = [];
-    // A new piece of material is a new input: the writer writes again.
+    // A new piece of material is a new input: the brief is made again, and the writer writes again.
     fs.writeFileSync(path.join(world.root, "more.md"), "one more note\n");
     cmdStory(world.deps, world.root, "add-material", { story: QUICK, material: ["more.md"] });
     await draft();
-    expect(script.played).toEqual(["write", "review"]);
+    expect(script.played).toEqual(["brief", "write", "review"]);
   });
 });

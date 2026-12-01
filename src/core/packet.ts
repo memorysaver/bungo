@@ -3,6 +3,13 @@
  * dispatch. The prompt is rendered from the packet, so the agent is told exact
  * skill paths and digests instead of discovering skills on its own.
  */
+import {
+  BRIEF_BOUNDS,
+  type CheckedClaim,
+  gapReason,
+  type ReaderCard,
+  TERM_PROBLEMS,
+} from "./brief.ts";
 import { attemptId, type AttemptIdentity, type ReviewTarget } from "./contracts.ts";
 import type { Composition, HardRule, RouteSpec } from "./compose.ts";
 import { digestJson } from "./digest.ts";
@@ -109,11 +116,24 @@ export interface PacketDraft {
     previous: string;
     /** Set when the words were replayed from elsewhere and nobody confirmed them at a terminal. */
     replayed_from?: string;
+    /** The brief step only: the packet input that holds the previous round's reader card and material check. */
+    brief?: string;
   };
   /** What that reaction comes down to, entry by entry, when it was taken apart. */
   feedback?: PacketFeedback;
+  /** The reader card and the material check of this round, for the steps that come after the brief. */
+  brief?: PacketBrief;
   /** How the person read the material of similar pieces, offered as a start. */
   seeds?: { input: string; from: Pick<Seed, "story" | "because">[] };
+}
+
+/** The brief of a round as a later step is given it: the host's checked copy, never the agent's own file. */
+export interface PacketBrief {
+  /** Name of the packet input that holds it. */
+  input: string;
+  reader: ReaderCard;
+  /** Every claim, after the host looked the cited passage up in its own copy of the material. */
+  claims: CheckedClaim[];
 }
 
 export interface PacketFeedback {
@@ -555,6 +575,74 @@ function feedbackStatusLine(feedback: PacketFeedback): string {
     : `These entries were taken by an agent from words that were replayed from a record of what the person said elsewhere${feedback.replayed_from !== undefined ? ` (${feedback.replayed_from})` : ""}. Nobody confirmed them at a terminal (input \`${feedback.input}\`). Work from them as a reading of the person's words, and say in your notes that they are unconfirmed.`;
 }
 
+function claimLine(claim: CheckedClaim): string {
+  return `- \`${claim.id}\` ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
+}
+
+/** The reader card and the material check, as the steps after the brief are shown them. */
+function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
+  const reader = brief.reader;
+  const lines = [
+    "## The reader",
+    "",
+    `An agent wrote this card before the round, from the person's goal and the material (input \`${brief.input}\`). It is not the person's words. The person sees it next to the drafts and corrects it by saying so.`,
+    "",
+    `- Who reads it: ${reader.who}`,
+    "- What they already know:",
+    ...reader.knows.map((line) => `  - ${line}`),
+    "- What they should walk away with:",
+    ...reader.takeaways.map((line, i) => `  ${i + 1}. ${line}`),
+    `- What the card rests on: ${reader.basis}`,
+    "",
+  ];
+  if (step === "write")
+    lines.push(
+      "Write for this reader. Do not explain what they already know, and do not assume what they do not. Every paragraph gives them something they can use: the reviewer says, paragraph by paragraph, what that is.",
+      "How a piece explains something well for this genre is for the principle skills to say, not for this packet. Apply them paragraph by paragraph.",
+      "",
+    );
+  if (step === "review") lines.push("Read every variant as this reader.", "");
+  const explained = brief.claims.filter((c) => c.status === "explained");
+  const gaps = brief.claims.filter((c) => c.status === "gap");
+  lines.push("## What the material explains, and what it only names", "");
+  if (brief.claims.length === 0)
+    lines.push("The brief lists no stance, claim or term the piece leans on.", "");
+  if (explained.length > 0) {
+    lines.push(
+      `Explained in the material (${explained.length}). The host found each passage in its own copy of the file:`,
+    );
+    for (const claim of explained)
+      lines.push(claimLine(claim), `  ${claim.material ?? ""}: "${claim.quote ?? ""}"`);
+    lines.push("");
+  }
+  if (gaps.length > 0) {
+    lines.push(`Gaps: named, and not explained (${gaps.length}):`);
+    for (const claim of gaps) {
+      lines.push(claimLine(claim), `  missing: ${gapReason(claim)}`);
+      if (claim.looked_in.length > 0) lines.push(`  looked in: ${claim.looked_in.join(", ")}`);
+    }
+    lines.push("");
+  }
+  if (step === "write")
+    lines.push(
+      'This list is where the brief looked; it is not a list of what you may say. The rule under "Hard rules" holds for everything you name.',
+      "The person is shown the gaps. Nobody expects you to close them: a piece that leaves a gap out is right, and a piece that explains one made the explanation up.",
+      "",
+    );
+  if (step === "review")
+    lines.push(
+      "## Reader value",
+      "",
+      "For every variant, go through the copy the reader will read, paragraph by paragraph. A title, a line that stands alone and a block of running text each count as one. Leave out labels and notes that are only for the person.",
+      "In `reader_value`, name each paragraph by its first words, copied exactly, and say whether the reader on the card gains something from it: `yes`, `partly` or `no`, with a short note that names the gain or what is missing.",
+      `In \`rejected\`, list every term, name or stance a paragraph uses that this reader could not explain to someone else after reading the piece: \`${TERM_PROBLEMS[0]}\` when the piece never says concretely what it means or how it works, \`${TERM_PROBLEMS[1]}\` when the piece does explain it and the explanation is not in the material. The gaps above are the first place to look. Copy the term exactly as the variant has it. An empty list means you found none.`,
+      "What counts as a gain, and how an idea has to be explained to count, is for the principle skills to say, not for this packet. Judge each paragraph by them, and say in the note which of their points it meets or misses.",
+      "The host checks that every paragraph and every term you name is in the variant as written. These are notes like your others: the person reads the drafts either way, and sees what you rejected marked as rejected.",
+      "",
+    );
+  return lines;
+}
+
 /** Id a setup packet's goal carries when it is the project's default goal rather than one piece's. */
 export const SETUP_DEFAULT_GOAL = "setup-default-goal";
 
@@ -699,16 +787,24 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
         `These words were replayed from a record of what the person said elsewhere (${reaction.replayed_from}). Nobody typed or confirmed them at a terminal.`,
         "",
       );
-    lines.push(
-      reaction.direction !== null
-        ? `The direction they chose for this round: ${reaction.direction}`
-        : "They chose no direction; their words above are the direction.",
-      `These are the person's own words (input \`${reaction.input}\`). The previous round's variants and the reviewer's notes on them are among your inputs under \`${reaction.previous}/\`.`,
-      packet.review_targets.length > 0
-        ? "This round was written in answer to those words. Say in your notes whether it answers them."
-        : "Write this round from those words: keep what they liked and change what they did not. Their words outrank the reviewer's notes.",
-      "",
-    );
+    if (draft.step === "brief")
+      lines.push(
+        `These are the person's own words (input \`${reaction.input}\`). The variants they read are among your inputs under \`${reaction.previous}/\`${reaction.brief !== undefined ? `, and the reader card and material check of that round are the input \`${reaction.brief}\`` : ""}.`,
+        "Where their words say who the reader is, what the reader already knows or what the piece should give them, change the card to match and say so in `basis`. Where they say nothing about it, keep the card as it was.",
+        "Where they say something was not explained, that is a claim to check again. Check the material as it is now: it may have been added to since.",
+        "",
+      );
+    else
+      lines.push(
+        reaction.direction !== null
+          ? `The direction they chose for this round: ${reaction.direction}`
+          : "They chose no direction; their words above are the direction.",
+        `These are the person's own words (input \`${reaction.input}\`). The previous round's variants and the reviewer's notes on them are among your inputs under \`${reaction.previous}/\`.`,
+        packet.review_targets.length > 0
+          ? "This round was written in answer to those words. Say in your notes whether it answers them."
+          : "Write this round from those words: keep what they liked and change what they did not. Their words outrank the reviewer's notes.",
+        "",
+      );
   }
   if (draft?.feedback && draft.feedback.entries.length > 0) {
     const feedback = draft.feedback;
@@ -761,10 +857,29 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     for (const item of draft.material) lines.push(`- ${item.kind}: input \`${item.input}\``);
     lines.push(
       "",
-      "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic.",
+      draft.step === "brief"
+        ? "This is what the piece will be written from. Name a file in `material` and `looked_in` exactly as it is listed here."
+        : "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic.",
+      "",
+    );
+  } else if (draft?.step === "brief") {
+    lines.push(
+      "## Material",
+      "",
+      "None is attached: the piece will be written from the topic and the goal alone. Every stance or term it would lean on is then a gap; list the ones a piece on this topic cannot do without, and leave `looked_in` empty.",
       "",
     );
   }
+  if (draft?.step === "brief")
+    lines.push(
+      "## How the brief is checked",
+      "",
+      "The host looks every `quote` up in its own copy of the file you name. Copy it character for character: a quote it cannot find there turns the claim into a gap, and the person is told that the cited passage does not exist.",
+      "A passage that only repeats the name of a stance does not explain it. Quote the words that say how it works, what was done or what happened.",
+      "The reader card is shown to the person as written by an agent. Do not put words in their mouth: `basis` says what is theirs (the goal) and what is your reading.",
+      "",
+    );
+  if (draft?.brief) lines.push(...briefSection(draft.brief, draft.step));
   if (packet.scope) {
     lines.push("## Scope of this check", "");
     lines.push(
@@ -865,6 +980,11 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   if (draft?.step === "review")
     lines.push(
       `Offer ${draft.directions.min} to ${draft.directions.max} directions. Keep every note short: the person reads them next to the drafts.`,
+      "",
+    );
+  if (draft?.step === "brief")
+    lines.push(
+      `Give ${BRIEF_BOUNDS.knows.min} to ${BRIEF_BOUNDS.knows.max} things the reader already knows, ${BRIEF_BOUNDS.takeaways.min} to ${BRIEF_BOUNDS.takeaways.max} takeaways and at most ${BRIEF_BOUNDS.claims.max} claims. Write the card and the claims in the language the piece is written in.`,
       "",
     );
   lines.push(

@@ -153,7 +153,7 @@ describe("init: a project to start from", () => {
     }
     expect(`${failure?.code}/${failure?.exit}`).toBe("route_not_filled/2");
     expect(failure?.message).toContain(
-      'The route for the write step is still a placeholder: "copy.writer" in shared:shared',
+      'The route for the brief step is still a placeholder: "copy.reviewer" in shared:shared',
     );
     expect(failure?.message).toContain("bungo does not pick a model");
     // The project still loads: the story can be looked at before the routes are filled in.
@@ -406,7 +406,7 @@ describe("the new commands on the command line", () => {
       ok: true,
       dry_run: true,
       assembly: { story: QUICK, round: 1, max_rounds: 3 },
-      packet: { role: "writer", draft: { step: "write" } },
+      packet: { role: "reviewer", draft: { step: "brief" } },
     });
     expect((await cli(["draft"], world.root)).code).toBe(2);
   });

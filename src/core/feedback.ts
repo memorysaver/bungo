@@ -690,7 +690,7 @@ export interface AnchorLine {
 }
 
 /** A material file by the name a packet carries it under, with or without the "material/" in front. */
-function materialNamed<T extends { name: string }>(
+export function materialNamed<T extends { name: string }>(
   materials: readonly T[],
   name: string,
 ): T | undefined {

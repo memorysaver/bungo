@@ -143,7 +143,7 @@ describe("feel: the words first, then what they come down to, entry by entry", (
     typeTheFeedback(GO_THROUGH);
     const result = await cmdFeel(world.deps, world.root, QUICK);
     expect(result.exit).toBe(0);
-    expect(script.played).toEqual(["write", "review", "extract"]);
+    expect(script.played).toEqual(["brief", "write", "review", "extract"]);
 
     // 1. The words are on the ledger exactly as typed, with a human source.
     const [, reaction, feedback] = story().records as Record<string, unknown>[];
@@ -293,7 +293,7 @@ describe("feel: the words first, then what they come down to, entry by entry", (
       "rhetoric:    every rhetorical line needs a real quote in the material; lines without one are rejected",
     );
 
-    const [writer, reviewer] = draftRuns(2);
+    const [, writer, reviewer] = draftRuns(2);
     const packet = packetOf(world, writer?.run_id as string) as {
       draft: { feedback: { status: string; entries: { id: string; field: string }[] } };
       inputs: { name: string; path: string }[];
@@ -788,7 +788,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     const second = await draft();
     expect(shown()).toContain(`(REPLAYED from "${SAID_AT}", not confirmed at a terminal)`);
     expect(shown()).toContain("taken from the replay by an agent, UNCONFIRMED");
-    const [writer, reviewer] = draftRuns(2);
+    const [, writer, reviewer] = draftRuns(2);
     const packet = packetOf(world, writer?.run_id as string) as {
       draft: { reaction: Record<string, unknown>; feedback: Record<string, unknown> };
     };
@@ -958,7 +958,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     });
     // The next round answers what the person typed, not the replay.
     await draft();
-    const writer = draftRuns(2)[0];
+    const writer = draftRuns(2).find((r) => r.step === "write");
     const prompt = promptOf(world, writer?.run_id as string);
     expect(prompt).toContain("> Not what I said. v1 is fine.");
     expect(prompt).not.toContain("副標要講");

@@ -127,6 +127,8 @@ export interface DraftRunFile extends RunCore {
   draft_record?: string;
   /** For the review of a round that answers feedback: the entries it has to speak to. */
   feedback_entries?: BriefEntry[];
+  /** For the review of a round that has a brief: it has to say what each paragraph gives the reader. */
+  reader_value?: boolean;
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */
