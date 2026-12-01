@@ -529,12 +529,29 @@ export interface DraftScript {
   badReview?: boolean;
   /** Steps the fake agent has played, in order. */
   played?: string[];
+  /** The complete text of each variant, in order, instead of the made-up ones. */
+  texts?: string[];
+  /** What the extractor hands in for a reaction; without it, one question per field and no entry. */
+  extraction?: (feel: { reaction: string; words: string }) => unknown;
+  /** How the reviewer says every entry of the person's feedback was answered. */
+  answered?: "answered" | "partly" | "not";
+  /** The rhetorical lines the reviewer reports, when an entry needs source quotes. */
+  rhetoric?: unknown[];
+  /** Leave what the reviewer says about the person's feedback out of the review. */
+  noFeedback?: boolean;
 }
 
 interface DraftPacketFile {
   identity: { run_id: string; round: number; attempt: number; nonce: string };
   goal: { id: string } | null;
-  draft?: { step: string; round: number };
+  draft?: {
+    step: string;
+    round: number;
+    feedback?: {
+      entries: { id: string; field: string; anchor?: { requires_source_quote: boolean } }[];
+    };
+  };
+  feel?: { reaction: string; words: string };
   output: { dir: string };
   review_targets: { role: string; attempt_id: string; tree_sha256: string }[];
   standard?: { bars: { id: string }[] };
@@ -587,7 +604,9 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
         variants: Array.from({ length: script.variants ?? 2 }, (_unused, i) => ({
           id: `v${i + 1}`,
           approach: `approach ${i + 1} of ${label}`,
-          text: `Variant ${i + 1} text, ${label}.\nSecond line of variant ${i + 1}.`,
+          text:
+            script.texts?.[i] ??
+            `Variant ${i + 1} text, ${label}.\nSecond line of variant ${i + 1}.`,
         })),
         open_questions: [],
       };
@@ -608,7 +627,8 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
         ],
       };
       break;
-    default:
+    default: {
+      const entries = script.noFeedback === true ? [] : (packet.draft.feedback?.entries ?? []);
       file = "review.json";
       doc = {
         schema: "bungo-draft-review/v1",
@@ -620,8 +640,35 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
         ...(packet.standard
           ? { bars: packet.standard.bars.map((b) => ({ bar: b.id, notes: `${b.id}: close` })) }
           : {}),
+        ...(entries.length > 0
+          ? {
+              feedback: entries.map((entry) => ({
+                entry: entry.id,
+                variants: variantIds().map((id) => ({
+                  id,
+                  answered: script.answered ?? "partly",
+                  note: `${id} on ${entry.id}`,
+                })),
+              })),
+            }
+          : {}),
+        ...(entries.some((entry) => entry.anchor?.requires_source_quote === true)
+          ? { rhetoric: script.rhetoric ?? [] }
+          : {}),
       };
+    }
   }
+  writeResult(dir, packet, text, file, doc);
+  return true;
+}
+
+function writeResult(
+  dir: string,
+  packet: DraftPacketFile,
+  packetText: string,
+  file: string,
+  doc: unknown,
+): void {
   fs.writeFileSync(path.join(dir, file), JSON.stringify(doc, null, 2));
   fs.writeFileSync(
     path.join(dir, "result.json"),
@@ -631,22 +678,47 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
       round: packet.identity.round,
       attempt: packet.identity.attempt,
       nonce: packet.identity.nonce,
-      package_sha256: digestJson(JSON.parse(text)),
+      package_sha256: digestJson(JSON.parse(packetText)),
       outcome: "done",
       artifacts: [{ path: file }],
       blockers: [],
     }),
   );
+}
+
+/** One short question per field: what an extractor hands in when the words hold nothing it can use. */
+export const FIELD_QUESTIONS = [
+  { field: "material_reading", question: "What is this piece about, as you read the material?" },
+  { field: "rationale", question: "Why that one?" },
+  { field: "rhetoric", question: "Any rhetoric you want, or want kept out?" },
+  { field: "own_version", question: "Did you have a line of your own in mind?" },
+  { field: "blind_spots", question: "Anything you have not seen that we should check?" },
+];
+
+/** Stand in for the extractor of `bungo feel`: read the packet in its cwd, write a candidate. */
+export function playFeelStep(cwd: string, script: DraftScript = {}): boolean {
+  const text = fs.readFileSync(path.join(cwd, "packet", "work-packet.json"), "utf8");
+  const packet = JSON.parse(text) as DraftPacketFile;
+  if (!packet.feel) return false;
+  script.played?.push("extract");
+  const doc = script.extraction?.(packet.feel) ?? {
+    schema: "bungo-feedback-extract/v1",
+    reaction: packet.feel.reaction,
+    entries: [],
+    questions: FIELD_QUESTIONS,
+  };
+  writeResult(path.join(cwd, ...packet.output.dir.split("/")), packet, text, "feedback.json", doc);
   return true;
 }
 
 /**
  * Let a well-behaved fake agent answer every draft step as soon as its
- * terminal starts. Runs that are not draft steps are left to the test.
+ * terminal starts, and the extractor of `bungo feel` too. Other runs are left to the test.
  */
 export function draftAgent(world: World, script: DraftScript = {}): DraftScript {
   world.hc.onRun = (params, terminal) => {
-    if (playDraftStep(params.cwd, script)) terminal.status = "done";
+    if (playDraftStep(params.cwd, script) || playFeelStep(params.cwd, script))
+      terminal.status = "done";
   };
   return script;
 }
@@ -693,4 +765,33 @@ export function packetOf(world: World, runId: string): Record<string, unknown> {
 export function promptOf(world: World, runId: string): string {
   const run = loadAnyRun(openProject(world.root), runId);
   return fs.readFileSync(path.join(run.run_dir, "packet", "prompt.md"), "utf8");
+}
+
+/** Where the feedback fixtures are: what a person really said about a round, and made-up source material. */
+export const FEEDBACK_FIXTURES = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "fixtures",
+  "feedback",
+);
+
+export function feedbackFixture(name: string): string {
+  return fs.readFileSync(path.join(FEEDBACK_FIXTURES, name), "utf8");
+}
+
+/** Route the extractor of `bungo feel` in this world's project. The sample project routes none. */
+export function routeExtractor(world: World): void {
+  editShared(world, (layer) => {
+    (layer["routing"] as Record<string, unknown>)["feel.extractor"] = {
+      kind: "claude",
+      model: "example-reading-model",
+      effort: "medium",
+    };
+  });
+}
+
+export function readVoiceLog(world: World): Record<string, unknown>[] {
+  const file = path.join(world.root, "story-rules", "setup", "voice-log.json");
+  return fs.existsSync(file)
+    ? (JSON.parse(fs.readFileSync(file, "utf8")) as { entries: Record<string, unknown>[] }).entries
+    : [];
 }

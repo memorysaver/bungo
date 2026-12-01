@@ -1,0 +1,46 @@
+{
+  "schema": "bungo-feedback-extract/v1",
+  "reaction": "<filled in by the test>",
+  "entries": [
+    {
+      "field": "material_reading",
+      "quote": "現在有兩派人對「要不要做軟體工廠跟 Claude Code」有不同看法，整支影片的衝突點就是兩派人的各種現身說法",
+      "text": "素材的衝突是兩派人對要不要做軟體工廠的看法不同，整支影片靠兩派各自的現身說法撐起來。"
+    },
+    {
+      "field": "rationale",
+      "quote": "所以文案從「軟體工廠 vs Claude Code」的對比開始",
+      "text": "因為衝突在兩派的對比，所以文案要從這個對比開始。"
+    },
+    {
+      "field": "own_version",
+      "quote": "副標要講：所以觀點有何不同？",
+      "text": "所以觀點有何不同？"
+    },
+    {
+      "field": "rhetoric",
+      "quote": "希望文案裡有修辭技巧，但必須基於這些人的現身說法",
+      "text": "文案要有修辭技巧。",
+      "anchor": {
+        "description": "必須基於這些人的現身說法",
+        "requires_source_quote": true
+      }
+    },
+    {
+      "field": "blind_spots",
+      "quote": "因為我本人沒看過這些人現身說法的實際內容",
+      "text": "本人沒看過這些人現身說法的實際內容，要從素材補上。"
+    },
+    {
+      "field": "own_version",
+      "quote": "我原本想直接用正面直球標題：「在 AI 時代，我們到底要不要做自己的軟體工廠。」",
+      "text": "在 AI 時代，我們到底要不要做自己的軟體工廠。"
+    },
+    {
+      "field": "rationale",
+      "quote": "我選的那版，主標接近 v1，副標不是 v1 的",
+      "text": "選的那版主標接近 v1，但副標不要 v1 的。"
+    }
+  ],
+  "questions": []
+}

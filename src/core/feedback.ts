@@ -94,6 +94,17 @@ export function quotedIn(text: string, quote: string): boolean {
 }
 
 /**
+ * True when the quote is in a material file. Besides whitespace, the quote
+ * marks a markdown file puts in front of a quoted line are left out on both
+ * sides: they are markup, and a quote that runs over two such lines is still
+ * the words of the file.
+ */
+export function quotedInMaterial(text: string, quote: string): boolean {
+  const unmarked = (value: string): string => value.replace(/^[ \t]*(?:>[ \t]?)+/gm, "");
+  return quotedIn(unmarked(text), unmarked(quote));
+}
+
+/**
  * Where a quote sits in a text, compared without whitespace so a quote that
  * was re-wrapped is still found. The result is the span in the text as it is,
  * so what is kept is the person's own characters and never the quote as an
@@ -668,7 +679,7 @@ export function checkAnchors(
     if (!file) return { ...base, status: "rejected" as const, why: "unknown_material" as const };
     if (tight(line.quote ?? "").length < MIN_SOURCE_QUOTE)
       return { ...base, status: "rejected" as const, why: "quote_too_short" as const };
-    if (!quotedIn(file.text, line.quote ?? ""))
+    if (!quotedInMaterial(file.text, line.quote ?? ""))
       return { ...base, status: "rejected" as const, why: "quote_not_found" as const };
     return { ...base, status: "traced" as const, material: file.name };
   });

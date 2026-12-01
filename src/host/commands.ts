@@ -4725,8 +4725,16 @@ function assemblyLines(deps: Deps, asm: Assembly): string[] {
   const list = (ids: string[]): string => (ids.length > 0 ? ids.join(", ") : "none");
   const writerIds = new Set(writer.skills.filter((s) => s.why === "selected").map((s) => s.id));
   const reviewerOnly = reviewer.skills
-    .filter((s) => s.why === "selected" && !writerIds.has(s.id))
+    .filter((s) => s.why === "selected" && !writerIds.has(s.id) && s.axis !== "persona")
     .map((s) => `${s.id} [${s.axis}]`);
+  // How the agents talk to the person, when the project composed a persona for any step.
+  const persona = [
+    ...new Set(
+      asm.steps.flatMap((step) =>
+        step.skills.filter((s) => s.why === "selected" && s.axis === "persona").map((s) => s.id),
+      ),
+    ),
+  ];
   const genre = asm.genre;
   const lines = [
     `Draft round ${asm.round} of ${asm.cap.max_rounds} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
@@ -4748,6 +4756,7 @@ function assemblyLines(deps: Deps, asm: Assembly): string[] {
     `  principles:  ${list(selected(writer, "principles"))}`,
     `  style:       ${list(selected(writer, "style"))}`,
     `  route:       ${list(selected(writer, "route"))}`,
+    ...(persona.length > 0 ? [`  persona:     ${persona.join(", ")}`] : []),
     ...(reviewerOnly.length > 0 ? [`  reviewer +:  ${reviewerOnly.join(", ")}`] : []),
     `  modules:     ${moduleLine(asm.modules)}`,
     `  standard:    ${
@@ -6780,14 +6789,33 @@ async function feelReplay(
   const last = pending[pending.length - 1];
   // The same file again, for the same round, with nothing taken from it yet:
   // that is the earlier replay being picked up, not a second one.
-  const resumed =
+  const same =
     last !== undefined &&
     last.source.kind === "replay" &&
     last.source.file_sha256 === digest &&
-    last.draft === latest.id &&
-    feedbackOf(story, last.id) === null
+    last.draft === latest.id
       ? last
       : null;
+  const taken = same ? feedbackOf(story, same.id) : null;
+  const resumed = same && taken === null ? same : null;
+  if (same && taken) {
+    return {
+      exit: 0,
+      data: {
+        story: storyId,
+        replay: true,
+        reaction: same,
+        feedback: taken,
+        revision: story.revision,
+        draft: { rounds: loop.rounds.length, next: loop.next },
+      },
+      text: [
+        `This replay is already on record for round ${same.round} of story ${storyId}, with ${taken.entries.length} unconfirmed entr${taken.entries.length === 1 ? "y" : "ies"}. Nothing was recorded again.`,
+        `Next: bungo draft --story ${storyId}   (the round is written from the replay, marked as replayed and unconfirmed)`,
+        `Next, the person at a terminal: bungo feel --story ${storyId}   (they confirm, reword or set aside what was replayed)`,
+      ],
+    };
+  }
   if (pending.length > 0 && !resumed) {
     const earlier = pending[0] as ReactionRecord;
     throw notReady(
