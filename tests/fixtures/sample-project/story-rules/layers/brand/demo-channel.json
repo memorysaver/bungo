@@ -1,0 +1,35 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "brand",
+  "id": "demo-channel",
+  "routing": {
+    "copy.writer": {
+      "kind": "agy",
+      "model": "example-draft-model-high",
+      "effort": "model-encoded"
+    }
+  },
+  "stages": {
+    "copy": {
+      "skills": {
+        "style": [
+          "house/voice-demo"
+        ]
+      }
+    },
+    "script": {
+      "skills": {
+        "style": [
+          "house/voice-demo"
+        ]
+      }
+    },
+    "social": {
+      "skills": {
+        "style": [
+          "house/voice-demo"
+        ]
+      }
+    }
+  }
+}

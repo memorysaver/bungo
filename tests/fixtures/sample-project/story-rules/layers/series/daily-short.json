@@ -1,0 +1,8 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "series",
+  "id": "daily-short",
+  "required_gates": {
+    "outline": ["format-chosen"]
+  }
+}

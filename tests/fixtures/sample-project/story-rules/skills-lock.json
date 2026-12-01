@@ -1,0 +1,153 @@
+{
+  "schema": "bungo-skills-lock/v1",
+  "written_by": "bungo lock",
+  "policy": {
+    "missing_skill_ref": "warn",
+    "out_of_root_ref": "warn"
+  },
+  "skills": {
+    "house/copy-draft": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "copy-draft"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "afd97fe1f1ba1b94f3abd6647ac1d7ea6055fba6cd58aab5582c29c0e24b2aee",
+      "tree_sha256": "4b7fc7f343d01e5e43e3e088c88192cab3eded038917742aec8c0926e70227c9",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 510,
+          "sha256": "afd97fe1f1ba1b94f3abd6647ac1d7ea6055fba6cd58aab5582c29c0e24b2aee"
+        },
+        {
+          "path": "references/output.md",
+          "size": 104,
+          "sha256": "30477f1cca01143a62ff05c8b2b466fb040bd61a5f9e91262a0e5343c9fa0080"
+        }
+      ],
+      "skill_refs": [
+        "house/fact-floor"
+      ],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/fact-floor": {
+      "axis": "principles",
+      "removable": false,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "fact-floor"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "6d4a2cf6a09550a51f947bb2236e27d06f4611a8604f7e9f83ac5acb691c0286",
+      "tree_sha256": "637fcddaa9f899c6a89522642d052178cf15fe5abddd350ae3044ac4552cc088",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 313,
+          "sha256": "6d4a2cf6a09550a51f947bb2236e27d06f4611a8604f7e9f83ac5acb691c0286"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/independent-review": {
+      "axis": "route",
+      "removable": false,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "independent-review"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "dce8553e4efa784890712933b8a6b7b20fd0bb8b62a31fb38bfcc5167de0fb44",
+      "tree_sha256": "7f1519e73db3a50d5378db8955f17b7baf5a8d088f939fd6996100793aa175b6",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 321,
+          "sha256": "dce8553e4efa784890712933b8a6b7b20fd0bb8b62a31fb38bfcc5167de0fb44"
+        }
+      ],
+      "skill_refs": [
+        "house/fact-floor"
+      ],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/research-basics": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "research-basics"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "0a8344d4dfd4daea83fce279ad26bc98a08590eb0bcae7b3e9800e7024beb34d",
+      "tree_sha256": "087af018c0bbdaed9138c0fac3c873ac3faeea0f1a35b6f43fd85362f2f964f8",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 428,
+          "sha256": "0a8344d4dfd4daea83fce279ad26bc98a08590eb0bcae7b3e9800e7024beb34d"
+        }
+      ],
+      "skill_refs": [
+        "house/source-notes"
+      ],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/source-notes": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "source-notes"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "6bdf64956603d21fe6f17f252d95ff92f96fce257501c17f2c2bafec1da4fe34",
+      "tree_sha256": "400b122434e7b014018f1bd187803d90c78c4105a2b9214a3af2c84e911bfed3",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 233,
+          "sha256": "6bdf64956603d21fe6f17f252d95ff92f96fce257501c17f2c2bafec1da4fe34"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/voice-demo": {
+      "axis": "style",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "voice-demo"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "cfdad65630fa0143f482a3588defb5d5c29335bd3625bdbd53bc3e81b22d77ad",
+      "tree_sha256": "751d4fbe57c898210c51e45d45176bff4b895a23c7ab1e1bb7ef8a8cd1e8d513",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 300,
+          "sha256": "cfdad65630fa0143f482a3588defb5d5c29335bd3625bdbd53bc3e81b22d77ad"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    }
+  }
+}

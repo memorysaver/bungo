@@ -1,0 +1,260 @@
+import { describe, expect, test } from "vite-plus/test";
+import { adapterFor, HEADLESS_FLAGS, MODEL_ENCODED } from "../../src/adapters/index.ts";
+import { BungoError } from "../../src/core/errors.ts";
+import { HcRpcError, HcTransportError } from "../../src/hc/client.ts";
+import { JsonRpcHcClient, type LineTransport } from "../../src/hc/jsonrpc.ts";
+
+/** An in-memory transport. No hc process is started by any test. */
+class FakeTransport implements LineTransport {
+  sent: Record<string, unknown>[] = [];
+  private lines: ((line: string) => void)[] = [];
+  private closes: ((reason: string) => void)[] = [];
+  reply: (message: Record<string, unknown>) => unknown = () => ({});
+
+  send(line: string): void {
+    const message = JSON.parse(line) as Record<string, unknown>;
+    this.sent.push(message);
+    const result = this.reply(message);
+    if (result === undefined) return;
+    queueMicrotask(() =>
+      this.push(JSON.stringify({ jsonrpc: "2.0", id: message["id"], ...(result as object) })),
+    );
+  }
+  push(line: string): void {
+    for (const handler of this.lines) handler(line);
+  }
+  drop(reason: string): void {
+    for (const handler of this.closes) handler(reason);
+  }
+  onLine(handler: (line: string) => void): void {
+    this.lines.push(handler);
+  }
+  onClose(handler: (reason: string) => void): void {
+    this.closes.push(handler);
+  }
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+describe("hc client over stdio JSON-RPC", () => {
+  test("hello negotiates plain mode, generation 1", async () => {
+    const transport = new FakeTransport();
+    transport.reply = () => ({
+      result: {
+        generation: 1,
+        version: "0.1.21",
+        core: { id: "core-1" },
+        framed: false,
+        methods: ["hello", "terminal.run"],
+        features: [],
+      },
+    });
+    const hello = await new JsonRpcHcClient(transport).hello();
+    expect(transport.sent[0]).toMatchObject({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "hello",
+      params: { generation: 1, framed: false },
+    });
+    expect(hello).toEqual({
+      version: "0.1.21",
+      generation: 1,
+      core_id: "core-1",
+      methods: ["hello", "terminal.run"],
+    });
+  });
+
+  test("run starts a background terminal that is neither kept nor tied to a parent", async () => {
+    const transport = new FakeTransport();
+    transport.reply = () => ({
+      result: {
+        address: "t7",
+        name: "n",
+        state: "live",
+        turn: 0,
+        labels: { bungo_run: "r" },
+        status: { state: "working" },
+        first_message: { sent: true, started: true, turn: 0 },
+      },
+    });
+    const result = await new JsonRpcHcClient(transport).run({
+      argv: ["agent", "hi"],
+      cwd: "run-dir",
+      name: "n",
+      labels: { bungo_run: "r" },
+      env: { A: "" },
+    });
+    expect(transport.sent[0]).toMatchObject({
+      method: "terminal.run",
+      params: {
+        argv: ["agent", "hi"],
+        cwd: "run-dir",
+        name: "n",
+        labels: { bungo_run: "r" },
+        env: { A: "" },
+        wait: false,
+        no_parent: true,
+        keep: false,
+        rm: false,
+      },
+    });
+    expect(result).toMatchObject({
+      address: "t7",
+      state: "live",
+      status: "working",
+      first_message: { sent: true, started: true, turn: 0 },
+    });
+  });
+
+  test("list asks for finished terminals too and filters by label; get reads one", async () => {
+    const transport = new FakeTransport();
+    transport.reply = (m) =>
+      m["method"] === "terminal.list"
+        ? {
+            result: {
+              terminals: [{ address: "t1", state: "finished", labels: {}, turn: 3 }],
+              hidden_finished: 0,
+              machines: [],
+            },
+          }
+        : { result: { address: "t1", state: "live", labels: {}, turn: 2, status: null } };
+    const client = new JsonRpcHcClient(transport);
+    expect(await client.list({ bungo_attempt: "a" })).toEqual([
+      expect.objectContaining({ address: "t1", state: "finished", turn: 3, status: null }),
+    ]);
+    expect(transport.sent[0]).toMatchObject({
+      params: { all: true, labels: { bungo_attempt: "a" } },
+    });
+    expect(await client.get("t1")).toMatchObject({ address: "t1", turn: 2, status: null });
+  });
+
+  test("an hc error carries its stable kind", async () => {
+    const transport = new FakeTransport();
+    transport.reply = () => ({
+      error: { code: -32000, message: "name already used", data: { kind: "name_taken" } },
+    });
+    const error = await new JsonRpcHcClient(transport).get("t1").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HcRpcError);
+    expect((error as HcRpcError).kind).toBe("name_taken");
+  });
+
+  test("a connection that closes mid-call is a transport error, distinct from an hc answer", async () => {
+    const transport = new FakeTransport();
+    transport.reply = () => undefined;
+    const client = new JsonRpcHcClient(transport);
+    const pending = client
+      .run({ argv: ["x"], cwd: ".", name: "n", labels: {}, env: {} })
+      .catch((e: unknown) => e);
+    transport.drop("exit 1");
+    expect(await pending).toBeInstanceOf(HcTransportError);
+    expect(await client.hello().catch((e: unknown) => e)).toBeInstanceOf(HcTransportError);
+  });
+
+  test("notifications and unrelated lines are ignored", async () => {
+    const transport = new FakeTransport();
+    transport.reply = () => {
+      transport.push(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { seq: 1 } }));
+      transport.push("not json");
+      return { result: { address: "t1", state: "live", labels: {}, turn: 0 } };
+    };
+    expect(await new JsonRpcHcClient(transport).get("t1")).toMatchObject({ address: "t1" });
+  });
+});
+
+describe("agent adapters", () => {
+  const launch = {
+    model: "some-model",
+    effort: "high",
+    permissions: { sandbox: "agent-default" as const, network: false },
+    firstMessage: "Read packet/prompt.md",
+  };
+
+  test("claude: model and effort explicit, interactive, prompt as the first message", () => {
+    expect(adapterFor("claude").buildArgv(launch)).toEqual([
+      "claude",
+      "--model",
+      "some-model",
+      "--effort",
+      "high",
+      "Read packet/prompt.md",
+    ]);
+  });
+
+  test("codex: no daemon, effort as config, search only when the role may use the network", () => {
+    expect(adapterFor("codex").buildArgv(launch)).toEqual([
+      "codex",
+      "--no-daemon",
+      "-m",
+      "some-model",
+      "-c",
+      "model_reasoning_effort=high",
+      "Read packet/prompt.md",
+    ]);
+    const argv = adapterFor("codex").buildArgv({
+      ...launch,
+      permissions: { sandbox: "workspace-write", network: true },
+    });
+    expect(argv).toEqual([
+      "codex",
+      "--no-daemon",
+      "-m",
+      "some-model",
+      "-c",
+      "model_reasoning_effort=high",
+      "-s",
+      "workspace-write",
+      "--search",
+      "Read packet/prompt.md",
+    ]);
+  });
+
+  test("agy: interactive prompt flag, effort carried by the model id and never passed as a flag", () => {
+    expect(adapterFor("agy").buildArgv({ ...launch, effort: MODEL_ENCODED })).toEqual([
+      "agy",
+      "--model",
+      "some-model",
+      "--prompt-interactive",
+      "Read packet/prompt.md",
+    ]);
+    expect(() => adapterFor("agy").buildArgv(launch)).toThrow(BungoError);
+  });
+
+  test("no sandbox flag is emitted by default, and no adapter ever emits a one-shot mode", () => {
+    for (const kind of ["claude", "codex", "agy"]) {
+      const argv = adapterFor(kind).buildArgv({
+        ...launch,
+        effort: kind === "agy" ? MODEL_ENCODED : "high",
+      });
+      expect(argv).not.toContain("-s");
+      expect(argv).not.toContain("--sandbox");
+      for (const flag of HEADLESS_FLAGS) expect(argv.slice(0, -1)).not.toContain(flag);
+    }
+  });
+
+  test("an adapter never claims a sandbox it does not have, picks a model, or stands in for another agent", () => {
+    expect(() =>
+      adapterFor("claude").buildArgv({
+        ...launch,
+        permissions: { sandbox: "read-only", network: false },
+      }),
+    ).toThrow(/sandbox/);
+    expect(() =>
+      adapterFor("agy").buildArgv({
+        ...launch,
+        effort: MODEL_ENCODED,
+        permissions: { sandbox: "workspace-write", network: false },
+      }),
+    ).toThrow(/sandbox/);
+    expect(() => adapterFor("codex").buildArgv({ ...launch, model: " " })).toThrow(
+      /model is required/,
+    );
+    expect(() => adapterFor("grok")).toThrow(/No adapter/);
+  });
+
+  test("each adapter says what its agent discovers on its own", () => {
+    expect(adapterFor("claude").discovery.ancestorFiles).toContain("CLAUDE.md");
+    expect(adapterFor("codex").discovery.ancestorFiles).toContain("AGENTS.md");
+    expect(adapterFor("agy").discovery.ancestorDirs).toContain(".agents/skills");
+  });
+});

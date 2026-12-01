@@ -1,0 +1,47 @@
+{
+  "schema": "bungo-skill-sources/v1",
+  "roots": {
+    "house": {
+      "kind": "in-repo",
+      "path": "story-rules/skills"
+    }
+  },
+  "policy": {
+    "missing_skill_ref": "warn",
+    "out_of_root_ref": "warn"
+  },
+  "skills": {
+    "house/research-basics": {
+      "root": "house",
+      "path": "research-basics",
+      "axis": "route"
+    },
+    "house/copy-draft": {
+      "root": "house",
+      "path": "copy-draft",
+      "axis": "route"
+    },
+    "house/independent-review": {
+      "root": "house",
+      "path": "independent-review",
+      "axis": "route",
+      "removable": false
+    },
+    "house/voice-demo": {
+      "root": "house",
+      "path": "voice-demo",
+      "axis": "style"
+    },
+    "house/fact-floor": {
+      "root": "house",
+      "path": "fact-floor",
+      "axis": "principles",
+      "removable": false
+    },
+    "house/source-notes": {
+      "root": "house",
+      "path": "source-notes",
+      "axis": "route"
+    }
+  }
+}

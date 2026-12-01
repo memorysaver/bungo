@@ -1,0 +1,41 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "shared",
+  "id": "shared",
+  "skills": {
+    "principles": ["house/fact-floor"]
+  },
+  "hard_rules": [
+    {
+      "id": "facts-from-sources",
+      "text": "Every factual sentence must be supported by a source in the adopted research."
+    },
+    {
+      "id": "writer-never-reviews",
+      "text": "The author of a piece never reviews it."
+    }
+  ],
+  "routing": {
+    "researcher": { "kind": "codex", "model": "example-research-model", "effort": "medium" },
+    "trend-checker": { "kind": "codex", "model": "example-research-model", "effort": "medium" },
+    "writer": { "kind": "claude", "model": "example-writing-model", "effort": "high" },
+    "reviewer": { "kind": "claude", "model": "example-writing-model", "effort": "high" },
+    "fact-checker": { "kind": "codex", "model": "example-research-model", "effort": "high" },
+    "recommender": { "kind": "claude", "model": "example-writing-model", "effort": "high" }
+  },
+  "stages": {
+    "topic": {
+      "roles": {
+        "researcher": { "skills": { "route": ["house/research-basics"] } },
+        "reviewer": { "skills": { "route": ["house/independent-review"] } }
+      }
+    },
+    "copy": {
+      "roles": {
+        "researcher": { "skills": { "route": ["house/research-basics"] } },
+        "writer": { "skills": { "route": ["house/copy-draft"] } },
+        "reviewer": { "skills": { "route": ["house/independent-review"] } }
+      }
+    }
+  }
+}
