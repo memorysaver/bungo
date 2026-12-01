@@ -30,7 +30,8 @@ src/adapters/   agent adapters: {model, effort, permissions} -> argv
 src/cli.ts      argument parsing and exit codes
 tests/          tests, plus tests/fixtures/sample-project (a small project to try the CLI on)
 decisions/      decision records, e.g. the skill inventory
-DESIGN.md       decisions and the review-finding map
+DESIGN.md       decisions, the review-finding map, status and known limits
+CHANGELOG.md    one entry per version
 ```
 
 ## Rules for this codebase
@@ -43,7 +44,10 @@ DESIGN.md       decisions and the review-finding map
 6. **bungo's rules dir is `story-rules/`.** Do not introduce another name for it, and do not name bungo concepts after another tool's directories.
 7. **hc is never started by tests.** Tests use the fake client in `tests/helpers.ts` and the in-memory transport in `tests/hc/`.
 8. **Do not guess Vite+ flags or config keys.** Read `npx vp help <command>` and the Vite+ docs first.
-9. **The fixture is byte-exact.** `tests/fixtures/sample-project` is excluded from formatting because its skills are locked by digest. After changing a fixture skill, regenerate its lock with `node dist/cli.mjs lock --project tests/fixtures/sample-project` and commit both.
+9. **bungo never picks a model.** Routes come from the `routing` block of a project's rules layers. Do not add a default route, a fallback model or a model name to the code; a role without a route is not dispatched.
+10. **Agents never write `story-rules/`.** An agent's setup work is a candidate like any other. What a person said or chose is written by the host from a command that needs them at a terminal.
+11. **The version has one value.** `package.json` and `VERSION` in `src/cli.ts` must agree, and `CHANGELOG.md` needs an entry for it; `tests/version.test.ts` checks.
+12. **The fixture is byte-exact.** `tests/fixtures/sample-project` is excluded from formatting because its skills are locked by digest. After changing a fixture skill, regenerate its lock with `node dist/cli.mjs lock --project tests/fixtures/sample-project` and commit both.
 
 ## Public repository rules
 

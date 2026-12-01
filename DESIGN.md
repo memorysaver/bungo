@@ -1,6 +1,6 @@
 # Design decisions
 
-This file records what the first implementation of bungo decided, and maps every finding of the 2026-12-01 design review to a decision and to the code and tests that carry it. `README.md` states the goals; this file states how they are met so far and what is still open.
+This file records what the first version of bungo (0.1.0) decided, and maps every finding of the 2026-12-01 design review to a decision and to the code and tests that carry it. `README.md` states the goals; this file states how they are met so far and what is still open. Section 4 is the status at 0.1.0 in one table; section 5 lists the known limits.
 
 Status words: **fixed** means implemented and tested; **partial** means the main risk is handled and a named part is not; **not yet** means nothing in the code addresses it.
 
@@ -26,15 +26,20 @@ Every role that writes content has at least one reviewer role in the same stage.
 
 ### Who writes what
 
-| Place                                       | Written by                                              | Holds                                                            |
-| ------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
-| `story-rules/`                              | the host only (`bungo lock`, `bungo setup`), and people | rule layers, skill sources, skills lock, setup                   |
-| `story-ledger/`                             | the host only                                           | the single source of state: goals, approvals, reviews, adoptions |
-| `story-roadmap/…/evidence/runs/<run>/`      | the host only, at adoption                              | the verified candidate and a manifest                            |
-| `.bungo/`                                   | the host only                                           | config, run states, frozen candidates (runtime)                  |
-| `<runs root>/<run>/attempts/<n>/candidate/` | the worker                                              | the only place a worker's files are read from                    |
+| Place                                       | Written by                                                                                         | Holds                                                            |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `story-rules/`                              | the host only (`bungo lock`, `bungo setup`, and `bungo collect` for voice-check flags), and people | rule layers, skill sources, skills lock, setup                   |
+| `story-ledger/`                             | the host only                                                                                      | the single source of state: goals, approvals, reviews, adoptions |
+| `story-roadmap/…/evidence/runs/<run>/`      | the host only, at adoption                                                                         | the verified candidate and a manifest                            |
+| `.bungo/`                                   | the host only                                                                                      | config, run states, frozen candidates (runtime)                  |
+| `<runs root>/<run>/attempts/<n>/candidate/` | the worker                                                                                         | the only place a worker's files are read from                    |
 
-A worker's cwd is an isolated run dir outside the project. Goals and approvals can only be recorded by a command that needs a person at a terminal; nothing a worker writes is ever read as one.
+A worker's cwd is an isolated run dir outside the project. Goals and approvals can only be recorded by a command that needs a person at a terminal; nothing a worker writes is ever read as one. Agents never write `story-rules/`: an agent's setup work is a candidate like any other, and the host writes what follows from it (section 2, D-3).
+
+### Model choice is the project's
+
+Which agent, model and effort does a role's work is configuration of each project, in the `routing` block of its own `story-rules` layers: `<role>`, `<stage>.<role>`, and `setup.<role>` for setup work. bungo only reads it. There is no default route and no fallback, and the code names no model as a route (the only model words in the source are the ones the voice lint looks for). A role with no route is not dispatched (`no_route`, exit 2, nothing started, nothing written), a route with a blank kind, model or effort is a config error, and an agent kind without an adapter is refused, never replaced. (Owner decision, 2026-12-01.)
+Code: `composeRules`, `setupRoute`, `parseLayer` (`src/core/compose.ts`); `cmdRun`, `setupAssist` (`src/host/commands.ts`); `adapterFor` (`src/adapters/index.ts`). Tests: `tests/routing.test.ts` (5 tests), "model choice belongs to the project" in `tests/core/setup.test.ts`, "routing is a value…" in `tests/core/compose.test.ts`.
 
 ### Files are JSON
 
@@ -60,25 +65,49 @@ Limit: a TTY check and a host-only environment check make it hard for an agent t
 
 Limit: a tweak is recorded as the person's words bound to the adopted recommendation. bungo does not yet turn "use the default but shorten the last line" into a new adopted text; the next stage's writer receives both.
 
-### D-3: project setup, voice as a style skill, axis lint
+### D-3: project setup, voice as a style skill, axis lint, voice log
 
-A project is one channel and one language. Setup files live in `story-rules/setup/` and are written by the host from a person's words. The person leads; an agent only assists.
+A project is one channel and one language. Setup files live in `story-rules/setup/` and are written by the host. The person leads; an agent only assists.
 
-| Owner answer | Decision                                                                                                                                                     | Status                                                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1            | The keyword lint only flags. Only an unresolved flag blocks. "This sentence stays" is recorded per sentence and not flagged again until its wording changes. | fixed: `src/core/axislint.ts`, `checkSetup` in `src/host/setup.ts`, `bungo setup lint` / `keep`                                                                 |
-| 2            | The project goal is a default; each piece still gets its own confirmation (Enter keeps a default, and the record says which answers were kept).              | fixed: `askAnswers`, `cmdGoal`, `bungo setup goal`                                                                                                              |
-| 3            | Project = one channel + one language.                                                                                                                        | fixed as recorded fields in `setup/goal.json`; one setup per repo. Several brands in one repo: not yet                                                          |
-| 4            | Path is `story-rules/setup/`.                                                                                                                                | fixed                                                                                                                                                           |
-| 5            | The voice is a locked skill on the style axis. Changing it makes copy work stale, and it must be confirmed again.                                            | fixed: `bungo setup voice`, `voice_changed` blocker. "Keep the old result anyway": not yet. "Propose an update after three same-direction log entries": not yet |
-| 6            | Voice-log entries are proposed by an agent as candidates, confirmed by the person, written by the host.                                                      | not yet                                                                                                                                                         |
-| 7            | Contrasting sample lines pass independent review before the person sees them.                                                                                | not yet (needs the setup packets below)                                                                                                                         |
-| 8            | Projects that never ran setup are allowed, with a warning.                                                                                                   | fixed: `checkSetup`; test "a project that never ran setup is allowed, with a warning"                                                                           |
-| 9            | The goal file is JSON.                                                                                                                                       | fixed                                                                                                                                                           |
+Setup is a project-level step, not a story stage. An agent's part is one of four **setup tasks**, each a work packet dispatched with `bungo setup assist <task>` and collected with `bungo collect`, through the same write boundary and result identity as story work. Roles come from the same closed list. The candidate of a setup task is a proposal; what a person said or chose is recorded only by a command that needs them at a terminal.
+
+| Setup task       | Role        | Candidate                                             | How it reaches the project                                              |
+| ---------------- | ----------- | ----------------------------------------------------- | ----------------------------------------------------------------------- |
+| `samples`        | writer      | `samples.json`: pairs of contrasting sample lines     | never directly; needs `samples-review`                                  |
+| `samples-review` | reviewer    | `review.json` naming exactly the held samples' bytes  | on a pass, `bungo setup choose` shows the pairs to the person           |
+| `voice-check`    | reviewer    | `voice-check.json`: contradictions, both sides quoted | flags are recorded at collect; the person decides each (`setup decide`) |
+| `voice-log`      | recommender | `voice-log.json`: proposed entries                    | the person confirms each one (`bungo setup log`)                        |
+
+| Owner answer | Decision                                                                                                                                                                                            | Status                                                                                                                                                                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0, 9         | Files the host validates are JSON, the goal file included.                                                                                                                                          | fixed                                                                                                                                                                                                                                           |
+| 1            | The keyword lint only flags. Only an unresolved flag blocks. "This sentence stays" is recorded per sentence and not flagged again until its wording changes.                                        | fixed: `src/core/axislint.ts`, `checkSetup` in `src/host/setup.ts`, `bungo setup lint` / `keep`                                                                                                                                                 |
+| 2            | The project goal is a default; each piece still gets its own confirmation (Enter keeps a default, and the record says which answers were kept).                                                     | fixed: `askAnswers`, `cmdGoal`, `bungo setup goal`                                                                                                                                                                                              |
+| 3            | Project = one channel + one language.                                                                                                                                                               | fixed as recorded fields in `setup/goal.json`; one setup per repo. Several brands in one repo: not yet                                                                                                                                          |
+| 4            | Path is `story-rules/setup/`.                                                                                                                                                                       | fixed                                                                                                                                                                                                                                           |
+| 5            | The voice is a locked skill on the style axis. Changing it makes copy work stale, and it must be confirmed again. A voice update is proposed only after three voice-log entries point the same way. | fixed: `bungo setup voice`, `voice_changed` blocker; `voiceUpdateProposals` (threshold 3, counted since the voice was last confirmed). "Keep the old result anyway": not yet. The new voice text is written by the person, not drafted by bungo |
+| 6            | Voice-log entries are proposed by an agent as candidates, confirmed by the person, written by the host.                                                                                             | fixed: task `voice-log`, `bungo setup log`, `story-rules/setup/voice-log.json`                                                                                                                                                                  |
+| 7            | Contrasting sample lines pass independent review before the person sees them.                                                                                                                       | fixed: tasks `samples` and `samples-review`, `independentReview`, `bungo setup choose`                                                                                                                                                          |
+| 8            | Projects that never ran setup are allowed, with a warning.                                                                                                                                          | fixed: `checkSetup`; test "a project that never ran setup is allowed, with a warning"                                                                                                                                                           |
 
 Once setup has started, the copy stage needs both the confirmed default goal and the confirmed voice, and the voice must be among the role's composed skills. → tests in `tests/host/lock-setup.test.ts` ("project setup: …").
 
-Not yet for D-3: agent-assisted setup packets (sample lines to choose from, reviewed first), the voice-log, the three-entry update rule, contradiction checks between a voice and principles or route skills (the lint finds rule-like sentences by wording only), and `writer brief gets goal + voice body only` as a per-reader split of a skill.
+**The agent-assisted flow.** The order is the person's; `bungo setup status` says what is waiting. A typical first setup: `setup goal` → `setup assist samples` → `setup assist samples-review` → `setup choose` → the person writes the voice skill → `bungo lock` → `setup assist voice-check --skill <id>` → `setup decide` for each flag → `setup voice --skill <id>`. → `setupAssist`, `setupCollectSpec`, `cmdSetup` in `src/host/commands.ts`; the task model and contracts in `src/core/setup.ts`; tests "project setup with an agent assisting: the person leads" in `tests/host/setup-assist.test.ts`.
+
+**Sample lines.** `bungo setup choose` is the only place sample lines are shown. It refuses until the latest held samples have a review that passed, came from a different run and a different role, and names the samples' attempt and tree digest. A failed review keeps them hidden; a new set is a new round and needs its own review. Each pick becomes a voice-log entry whose direction is the picked line's trait. → tests "contrasting sample lines pass independent review before the person sees them".
+
+**Voice log.** The host hands the agent the words a person already typed (approvals, "this sentence stays", contradiction decisions), each with a ref. A proposed entry must point at one of those refs; the host shows the person their own words from the record, not the agent's copy, and writes only the entries they confirm. Words already in the log are not handed out again. The voice log is never part of a story's work packet. → tests "voice log: an agent proposes, the person confirms, the host writes".
+
+**Voice update.** bungo proposes that the voice be updated only when three confirmed entries point the same way (same direction, ignoring case and spacing) since the voice was last confirmed. Confirming the voice again, changed or not, answers the proposal. → tests "a voice update is proposed only after three entries pointing the same way".
+
+**Contradiction check.** A reviewer run gets the locked voice and every locked principles and route skill, and reports contradictions by quoting both sentences; a flag whose quotes are not in the files, or a check whose skills changed while it ran, is rejected. Flags are recorded in `story-rules/setup/voice-check.json` at collect (raising a flag needs no confirmation; deciding one does). A flag is identified by its two sentences. A live, undecided flag blocks composing the voice and confirming it. `bungo setup decide --flag <id>` records the person's decision in their words, and the same pair is not flagged again unless either wording changes; rewording a sentence ends its flag. A later check cannot make a live flag disappear. → `flagStatuses`, `mergeFlags`, `checkSetup`; tests "contradictions between the voice and principles or route skills".
+
+Limits of D-3:
+
+- A check that was never run, or is out of date, only warns; it does not block. Whether a contradiction is found depends on the reviewing agent.
+- `writer brief gets goal + voice body only` as a per-reader split of a skill: not yet. What holds is that the voice log never enters a story packet.
+- A voice-log proposal the person skipped is proposed again next time.
+- Setup work is routed by the shared layer only, and there is one setup per repo.
 
 ## 3. Review findings → decisions
 
@@ -105,7 +134,7 @@ Code: `validateResult`, `attemptId`, `judgeCompletion` (`src/core/contracts.ts`)
 Not done: revising inside the same terminal with `terminal.send`. It is not needed by the model above and would need the turn check the review describes.
 
 **5. The skill inventory was written against an old checkout — fixed.**
-`decisions/skill-inventory.md` is regenerated against the reference repo's main (`ih-*` names, commit cited) and the global folder, and lists today's conflicts, starting with the copy first-draft route.
+`decisions/skill-inventory.md` is regenerated against the reference repo's main (`ih-*` names, commit cited) and the global folder, and lists the conflicts that exist between those sources today.
 
 **6. Dependency locking with cross-skill references — fixed.**
 Closure rules: only files inside a skill's own folder count in its tree digest; a link to another skill becomes an edge to that skill's own lock entry (not inlined, does not stop locking); a link to a non-skill file inside the same root is listed with its own digest; a link outside every root, or to an unregistered skill, is a warning or an error by policy (`missing_skill_ref`, `out_of_root_ref`). Skills named only in prose resolve through `name_aliases`. Referenced skills travel in the packet at the same relative place, marked `referenced`, and are verified like selected ones.
@@ -170,16 +199,63 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | Three digests for one third-party skill           | not yet                                                                                         |
 | Reading files while they are still written        | handled locally: collect waits while the agent reports "working", and re-hashes the frozen copy |
 
-## 4. Other things not done yet
+## 4. Status at 0.1.0
 
-- `published` and `learned` stages; publishing itself.
-- Remote hosts; hc events and framed mode. The client uses plain line-delimited JSON-RPC and the methods `hello`, `terminal.run`, `terminal.get`, `terminal.list` (plus `read`, `interrupt`, `kill`, unused by commands so far).
-- Caps from configuration. Defaults are 3 review rounds and 2 attempts per round; absent never means unlimited.
-- A Grok adapter. Adapters exist for `claude`, `codex` and `agy`; an unknown agent is an error, never a substitution.
-- YAML authoring for rule files.
+| Item                                                        | Status  | What is missing                                                                                             |
+| ----------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------- |
+| 1. Write boundary relies on agent flags                     | fixed   | host-verified only; nothing at OS level stops a worker writing elsewhere; the "cannot list terminals" probe |
+| 2. stage / role / step keys                                 | fixed   |                                                                                                             |
+| 3. `run` as a long foreground command                       | fixed   |                                                                                                             |
+| 4. A revision round picking up the previous result          | fixed   | revising inside the same terminal is not offered                                                            |
+| 5. Skill inventory against an old checkout                  | fixed   |                                                                                                             |
+| 6. Locking with cross-skill references                      | fixed   |                                                                                                             |
+| 7. The agent loads more than bungo records                  | partial | a mode for work that must run inside the channel repo, next to that repo's own router                       |
+| 8. Lock lifecycle and ownership                             | fixed   | reusing the reference repo's third-party lock; a lock update flow through review                            |
+| 9. Rules dir name                                           | fixed   |                                                                                                             |
+| 10. Three axes vs five layers                               | partial | the mapping is a proposal in the inventory; it has not been applied to the reference skill set              |
+| 11. Paragraph-level overrides                               | not yet | composition works on whole skills                                                                           |
+| 12. Template vs direct argv                                 | partial | nothing acts on hc's `first_message.sent: false`                                                            |
+| 13. Agents that report no status                            | fixed   |                                                                                                             |
+| 14. `--skills` semantics and hard skills                    | fixed   |                                                                                                             |
+| 15. Skills in the settings schema; naming a style           | partial | the other per-stage settings of the design draft                                                            |
+| 16. Independent review as a switch                          | fixed   |                                                                                                             |
+| 17. Gates that live in issue labels and the editor's words  | not yet | bungo reads only its ledger                                                                                 |
+| 18. Small contradictions                                    | partial | production steps are not stages; work done by the caller itself cannot be recorded                          |
+| 19. `--skills` vs "print the manual"                        | fixed   |                                                                                                             |
+| D-1. The goal comes from the person; no fixed types         | fixed   | a TTY is the signal that a person typed it                                                                  |
+| D-2. The system recommends; the person confirms or tweaks   | partial | a tweak is recorded as words; it is not turned into a new adopted text                                      |
+| D-3. Agent-assisted setup flow                              | fixed   |                                                                                                             |
+| D-3. Sample lines reviewed before the person sees them      | fixed   |                                                                                                             |
+| D-3. Voice log: proposed, confirmed, host-written           | fixed   | skipped proposals come back                                                                                 |
+| D-3. Voice update only after three same-direction entries   | fixed   | bungo says an update is due; the person writes the new text                                                 |
+| D-3. Contradiction check between voice and principles/route | partial | flags, blocking and decisions are done; a missing or out-of-date check only warns                           |
+| D-3. Voice as a locked style skill; axis lint; default goal | fixed   | "keep the old result anyway" after a voice change; several brands in one repo                               |
+| Model routing is per-project configuration                  | fixed   |                                                                                                             |
+| Pitfalls listed by the review                               | partial | see the table in section 3                                                                                  |
 
-## 5. Toolchain
+## 5. Known limits
+
+What is true of 0.1.0 and easy to assume otherwise:
+
+- **hc has not been driven for real.** The stdio JSON-RPC client is tested against an in-memory transport and a fake client only. It has not been run against a live hc core, so the method names, the answer shapes and the reconcile-by-label path are unproven outside the tests.
+- **The agent CLIs have not been driven for real either.** Each adapter's argv is checked by unit tests against what this repo believes the CLI accepts, not by starting `claude`, `codex` or `agy`.
+- **The write boundary is checked, not enforced.** The host refuses to read or adopt anything outside an attempt's candidate dir. Nothing at OS level stops a worker process from writing elsewhere or from calling hc itself; hc variables are only blanked in its environment.
+- **A TTY is the signal for "a person typed this".** Together with the host-only environment check it makes recording a goal, an approval or a setup answer by accident hard. It is not proof of a human.
+- **Repo mode is missing (item 7).** Agents run in an isolated run dir. Work that has to run inside the channel repo, where the agent would also load that repo's own instructions, is refused or warned about, not supported.
+- **No Grok adapter.** Adapters exist for `claude`, `codex` and `agy`. An unknown agent is an error, never a substitution.
+- **No model is ever chosen by bungo.** A project that has not written `routing` for a role cannot dispatch it. That is intended; it also means there is no quick start without writing a rules layer.
+- **No scaffolding.** There is no `init`: `story-rules/`, the layers, `skill-sources.json` and each story file in `story-ledger/stories/` are created by hand. `tests/fixtures/sample-project` shows the shape.
+- **`published` and `learned` are not driven**, and bungo publishes nothing.
+- **Caps are fixed.** 3 review rounds and 2 attempts per round; they cannot be configured, and nothing in the CLI lifts a `blocked` step. Setup tasks have no cap: each one is started by an explicit command.
+- **Setup limits** are listed under D-3: an absent or out-of-date voice check only warns, the new voice text is the person's to write, a contradiction is found only if the reviewing agent finds it, and the keyword lint matches wording, not meaning.
+- **A recommendation tweak stays words (D-2).** The next stage's writer receives the adopted recommendation and the person's words; bungo does not merge them.
+- **Local only.** No remote hosts, no hc events or framed mode. The client uses line-delimited JSON-RPC and the methods `hello`, `terminal.run`, `terminal.get`, `terminal.list` (plus `read`, `interrupt`, `kill`, unused by commands so far). Terminals are not killed or removed after adoption.
+- **`--expect` protects one checkout.** Two checkouts of the same project can both adopt.
+- **Rule files are JSON only.** YAML authoring is not offered.
+- **Not published as a package.** `dist/cli.mjs` is built locally with `npx vp pack`.
+
+## 6. Toolchain
 
 The project is a Vite+ project (`vite-plus` 1.8.0 as a dev dependency, run through `npx vp`): `vp pack` builds `src/cli.ts` into the single file `dist/cli.mjs`, `vp test` runs the tests, `vp check` formats, lints and type-checks. Configuration is in `vite.config.ts`.
 
-Two sentences in `README.md` describe the state before this work and were left for the owner to update: the status line ("not yet implemented") and the line that names a different bundler.
+The version has one value. `package.json` holds it, `VERSION` in `src/cli.ts` repeats it for `bungo --version`, and a test (`tests/version.test.ts`) fails when the two, or the top entry of `CHANGELOG.md`, disagree.
