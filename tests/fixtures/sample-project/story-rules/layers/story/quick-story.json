@@ -4,5 +4,6 @@
   "id": "quick-story",
   "topic": "One habit that keeps a solo product moving",
   "material": [{ "path": "notes/quick-story-notes.md", "kind": "notes" }],
-  "modules": { "research": false, "outline": false, "fact_check": false }
+  "modules": { "research": false, "outline": false, "fact_check": false },
+  "skills": { "persona": ["house/persona-friend"] }
 }

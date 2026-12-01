@@ -42,6 +42,11 @@
       "root": "house",
       "path": "source-notes",
       "axis": "route"
+    },
+    "house/persona-friend": {
+      "root": "house",
+      "path": "persona-friend",
+      "axis": "persona"
     }
   }
 }

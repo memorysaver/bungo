@@ -81,6 +81,28 @@
       "external_refs": [],
       "unresolved_refs": []
     },
+    "house/persona-friend": {
+      "axis": "persona",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "persona-friend"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "789a2fd04ba903f1c65ab8c72f46a3b90bbdd3a2061cd85cb4777f2d52457bc4",
+      "tree_sha256": "cac62e941b8cbe2dd4bdede057ae6f570d8bb78b9a7db791f20050d84f3007f5",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 4671,
+          "sha256": "789a2fd04ba903f1c65ab8c72f46a3b90bbdd3a2061cd85cb4777f2d52457bc4"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
     "house/research-basics": {
       "axis": "route",
       "removable": true,
