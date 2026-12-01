@@ -176,7 +176,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "bungo accept --story <id> [--variant <id>]   (the person, at a terminal)",
         ],
         notes: [
-          "The variant is the one the person named. The accepted text is written to story-roadmap/stories/<id>/accepted/copy.md.",
+          "Relayed words are the person's exact words, never a summary. The variant is the one they named; it is not chosen for them.",
+          "The accepted text is written to story-roadmap/stories/<id>/accepted/copy.md.",
         ],
         skill: "accept",
       },

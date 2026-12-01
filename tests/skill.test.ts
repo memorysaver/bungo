@@ -100,6 +100,15 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
     expect(unknown.err).toContain('Unknown command "frobnicate"');
   });
 
+  test("every command that takes relayed words says they are the person's exact words, never a summary", () => {
+    const relaying = COMMANDS.filter((c) => c.usage.some((u) => u.includes("--relayed-from")));
+    expect(relaying.map((c) => c.name)).toEqual(["goal", "feel", "accept"]);
+    for (const command of relaying)
+      expect(command.notes.join(" "), command.name).toContain(
+        "the person's exact words, never a summary",
+      );
+  });
+
   test("every flag a usage line names is one the CLI takes", () => {
     for (const command of COMMANDS)
       for (const flag of flagsNamed(`\`${command.usage.join(" ")}\``))
