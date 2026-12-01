@@ -1375,7 +1375,7 @@ export async function cmdSetup(
   }
 
   if (action === "voice") {
-    requirePerson(deps.human, deps.env, "Confirming the voice");
+    requirePerson(deps.human, deps.env, "Recording the voice confirmation");
     if (voiceSkill === undefined)
       throw configError("skill_required", "setup voice needs --skill <id> the first time.");
     const lock = loadLock(project);
@@ -1412,7 +1412,7 @@ export async function cmdSetup(
       `Is the text of "${voiceSkill}" how you want this project to speak? Answer in your own words.`,
     );
     const confirm = await deps.human.ask(
-      "Record these words as confirming the voice? Type yes to record.",
+      "Record these words as your confirmation of the voice? Type yes to record.",
     );
     if (verbatim.trim() === "" || confirm.trim().toLowerCase() !== "yes")
       throw notReady("voice_declined", "Not recorded.");

@@ -1,5 +1,5 @@
 /**
- * The one naming model used everywhere: stage -> roles -> work packets.
+ * The one set of names used everywhere: stage -> roles -> work packets.
  *
  * - A stage is a step in a story's life (`story.stage`).
  * - A role is who does one piece of work inside a stage. Skills, agent routes

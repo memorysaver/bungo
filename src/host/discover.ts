@@ -5,7 +5,7 @@
  * ancestors and the home directory. The host runs agents in an isolated run
  * dir so the ancestor set is empty, and records whatever is still visible, so
  * a run's record separates "selected by bungo" from "visible in the
- * environment" instead of claiming the first is everything.
+ * environment" instead of treating the first as everything.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";

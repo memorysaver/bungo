@@ -178,7 +178,7 @@ export interface ReviewDoc {
   verdict: "pass" | "fail";
   reviewed: ReviewTarget[];
   findings: { target: string; problem: string }[];
-  /** Rewrites offered by the reviewer. `serves_goal` is free text naming the confirmed goal it serves. */
+  /** Rewrites offered by the reviewer. `serves_goal` is free text that says which confirmed goal it serves. */
   cards: { target: string; rewrite: string; serves_goal: string }[];
 }
 
