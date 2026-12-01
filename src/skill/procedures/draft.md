@@ -1,0 +1,72 @@
+---
+name: bungo-draft
+description: Run one draft round with bungo, read it to your person, and know what each part of it means.
+---
+
+# Draft
+
+```text
+bungo draft --story <id> --dry-run
+bungo draft --story <id>
+```
+
+It runs in the foreground until the round is written and reviewed. Progress
+is on stderr; the round is on stdout. Let it run: a round takes ten to
+forty minutes, and longer with the fill step. Nobody is asked anything.
+
+## What runs
+
+| Step      | What it does                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |
+| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |
+| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |
+| `write`   | a writer writes two or three variants                                                          |
+| `review`  | a reviewer that did not write them gives notes and three or four directions                    |
+
+With the modules `research`, `outline` and `fact_check` on, their steps run
+in the same round.
+
+## If it stops
+
+Run the same command again. Finished steps are kept, a step still at work
+is picked up, and nothing is started twice.
+
+- exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.
+- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the
+  reasons are listed. Run it again for another attempt of that step only.
+- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask
+  your person how it reads. See the procedure `feel`.
+- exit 3, `round_cap_reached`: tell your person. They accept one, or they
+  raise the cap.
+- exit 2: a setting is missing. The message says which. See the reference `settings`.
+
+## Read the round to your person
+
+`bungo round --story <id>` prints the latest round again at any time.
+Show your person these parts, in this order, and say what each is:
+
+1. **Reader card.** Who the piece is written for. An agent wrote it from
+   their goal and the material; it is not their words. Ask whether that is
+   the reader they mean.
+2. **Fetched for the gaps** (when the fill step ran). For each gap: the
+   source, its address, where in it, and the passage. bungo found each
+   passage in the copy of the source the fetching agent saved; it did not
+   open the source itself. Give your person the addresses.
+3. **Material check.** What is explained, and the gaps that are left, each
+   with why. Gaps are left out of the piece.
+4. **The variants**, in full, each with its one line on what it tries. Do
+   not shorten or rewrite them.
+5. **The reviewer's notes**, and what it rejected: terms used and never
+   explained, rhetorical lines with no real quote behind them.
+6. **The directions** the next round could take, with their numbers.
+
+Then ask: how does it read? Do not suggest an answer.
+
+## What you do not do with a round
+
+- Do not pick the variant, fix a line or merge two variants.
+- Do not start the next round. `bungo draft` refuses until your person has
+  said how this one reads.
+- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;
+  your person decides by how it reads.

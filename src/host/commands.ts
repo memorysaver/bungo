@@ -696,7 +696,7 @@ function draftLoopLines(
     ...setAside.map((line) => `Draft loop: round ${loop.rounds.length}: ${line}`),
     ...replays.map(
       (r) =>
-        `Draft loop: what was said about round ${r.round} is a replay${r.source.kind === "replay" ? ` (from "${r.source.said_at}")` : ""} that nobody confirmed. The person confirms it or sets it aside at a terminal: bungo feel --story ${storyId}`,
+        `Draft loop: what was said about round ${r.round} is a replay${r.source.kind === "replay" ? ` (from "${r.source.said_at}")` : ""} that nobody confirmed. The person confirms it or sets it aside: bungo feel --story ${storyId} (at a terminal, or relayed with --replayed-words)`,
     ),
   ];
 }
@@ -4936,7 +4936,7 @@ function replayNotes(story: Story, round: DraftRecord, storyId: string): string[
   if (from?.source.kind !== "replay") return [];
   if (disowned(story, from.id))
     return [
-      `this round was written from replayed words (from "${from.source.said_at}") that you said at a terminal are NOT yours. It does not answer anything you said.`,
+      `this round was written from replayed words (from "${from.source.said_at}") that you said are NOT yours. It does not answer anything you said.`,
     ];
   return feedbackConfirmed(feedbackOf(story, from.id))
     ? []
@@ -4947,7 +4947,7 @@ function replayNotes(story: Story, round: DraftRecord, storyId: string): string[
 
 /** How a replay is named wherever its words or entries are shown. */
 function replayMark(source: ReplaySource): string {
-  return `REPLAYED from "${source.said_at}", not confirmed at a terminal`;
+  return `REPLAYED from "${source.said_at}", not confirmed by the person`;
 }
 
 function routeText(route: RouteSpec): string {
@@ -5026,7 +5026,7 @@ function assemblyLines(deps: Deps, asm: Assembly): string[] {
           feedback.entries.length > 0
             ? `${feedback.entries.length} entr${feedback.entries.length === 1 ? "y" : "ies"} (${entryCounts(feedback.entries)})`
             : "no entry"
-        }, ${feedback.status === "confirmed" ? "confirmed at a terminal" : "taken from the replay by an agent, UNCONFIRMED"}; the writer answers each, the reviewer checks each`,
+        }, ${feedback.status === "confirmed" ? "confirmed by the person" : "taken from the replay by an agent, UNCONFIRMED"}; the writer answers each, the reviewer checks each`,
       );
     const anchored = feedback ? anchoredEntries(feedback.entries) : [];
     if (anchored.length > 0)
@@ -5422,7 +5422,7 @@ function planStep(
   if (asm.seeds.length > 0 && step.def.id === "write") {
     addText("seeds", "packet/inputs/seeds.json", {
       schema: "bungo-seeds/v1",
-      note: "How the person read the material of other pieces, as they confirmed it at a terminal. Each is about its own piece, not this one.",
+      note: "How the person read the material of other pieces, as they confirmed it. Each is about its own piece, not this one.",
       seeds: asm.seeds,
     });
     seeds = {
@@ -6469,6 +6469,68 @@ function loadPrinciplesUpdates(project: Project): PrinciplesUpdate[] {
     | PrinciplesUpdateFile
     | undefined;
   return file?.updates ?? [];
+}
+
+/**
+ * `bungo round`: print the latest round of a story again, from the record:
+ * the reader card, what was fetched, the material check, the variants and
+ * the reviewer's notes. It starts nothing and writes nothing; it is how an
+ * agent that comes back to a project reads a round to its person.
+ */
+export function cmdRound(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+): CommandResult {
+  const project = openProject(projectDir ?? deps.cwd);
+  const story = loadStory(project, storyId);
+  const cap = reviewLoopCap(loadLayers(project, story))?.max_rounds ?? null;
+  const loop = draftState(story, cap);
+  const latest = loop.latest;
+  if (!latest) {
+    throw notReady(
+      "no_draft",
+      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+    );
+  }
+  const content = readRound(project, latest, story);
+  const standard = loadStandard(project);
+  const readerValue = readerValueOf(content.review);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      round: latest.round,
+      max_rounds: cap,
+      revision: story.revision,
+      draft: latest,
+      variants: content.variants,
+      review: content.review,
+      fact_check: content.factCheck,
+      feedback: content.feedback
+        ? { id: content.feedback.id, status: content.feedback.status }
+        : null,
+      rhetoric_check: content.rhetoric,
+      rejected_lines: content.rhetoric.filter((line) => line.status === "rejected"),
+      reader: content.brief?.reader ?? null,
+      material_check: content.brief?.claims ?? [],
+      gaps: (content.brief?.claims ?? []).filter((claim) => claim.status === "gap"),
+      fill: content.fill,
+      reader_value: readerValue,
+      rejected_terms: readerValue.flatMap((item) =>
+        item.rejected.map((term) => ({ variant: item.variant, ...term })),
+      ),
+      next: { state: loop.next, command: draftNextCommand(storyId, loop) },
+    },
+    text: [
+      `Round ${latest.round}${cap !== null ? ` of ${cap}` : ""}, story ${storyId}. Recorded ${stamp(latest.recorded_at, deps.timeZone)}.`,
+      "",
+      ...roundLines(content, standard?.title ?? null),
+      "",
+      ...replayNotes(story, latest, storyId).map((line) => `Note: ${line}`),
+      ...draftLoopLines(storyId, loop, cap, story),
+    ],
+  };
 }
 
 export interface DraftOptions {
@@ -8283,13 +8345,13 @@ async function feelReplay(
   if (rejected.some((r) => r.source.kind === "replay" && r.source.file_sha256 === digest)) {
     throw notReady(
       "replay_disowned",
-      `The person said at a terminal that these words are not theirs. They are not replayed again. What they think of round ${latest.round} is theirs to type: bungo feel --story ${storyId}`,
+      `The person said that these words are not theirs. They are not replayed again. What they think of round ${latest.round} is theirs to say: bungo feel --story ${storyId}`,
     );
   }
   if (rejected.some((r) => r.draft === latest.id)) {
     throw notReady(
       "replay_disowned",
-      `The person set a replay about round ${latest.round} aside at a terminal. This round takes only what they type: bungo feel --story ${storyId}`,
+      `The person set a replay about round ${latest.round} aside. This round takes only what they say themselves: bungo feel --story ${storyId}`,
     );
   }
   const pending = unconfirmedReplays(story);
@@ -8319,7 +8381,7 @@ async function feelReplay(
       text: [
         `This replay is already on record for round ${same.round} of story ${storyId}, with ${taken.entries.length} unconfirmed entr${taken.entries.length === 1 ? "y" : "ies"}. Nothing was recorded again.`,
         `Next: bungo draft --story ${storyId}   (the round is written from the replay, marked as replayed and unconfirmed)`,
-        `Next, the person at a terminal: bungo feel --story ${storyId}   (they confirm, reword or set aside what was replayed)`,
+        `Next, the person: bungo feel --story ${storyId}   (they confirm, reword or set aside what was replayed; at a terminal, or relayed with --replayed-words mine|not-mine)`,
       ],
     };
   }
@@ -8327,15 +8389,15 @@ async function feelReplay(
     const earlier = pending[0] as ReactionRecord;
     throw notReady(
       "replay_unconfirmed",
-      `Feedback on round ${earlier.round} of story "${storyId}" was already replayed${earlier.source.kind === "replay" ? ` (from "${earlier.source.said_at}")` : ""}, and nobody has confirmed it at a terminal. A second replay is refused, so a story is never written round after round without the person: they confirm the first one, or set it aside, with \`bungo feel --story ${storyId}\` at a terminal.`,
+      `Feedback on round ${earlier.round} of story "${storyId}" was already replayed${earlier.source.kind === "replay" ? ` (from "${earlier.source.said_at}")` : ""}, and the person has not confirmed it. A second replay is refused, so a story is never written round after round without the person: they confirm the first one, or set it aside, with \`bungo feel --story ${storyId}\`, at a terminal or relayed with --replayed-words.`,
     );
   }
   if (!resumed && loop.next !== "feel") {
     throw notReady(
       "replay_not_waiting",
       loop.next === "accepted"
-        ? `The person accepted round ${latest.round} of story "${storyId}" at a terminal. A replay does not reopen it; they do, with \`bungo feel --story ${storyId}\`.`
-        : `Round ${latest.round} of story "${storyId}" already has what the person said about it, typed at a terminal. A replay does not take the place of that.`,
+        ? `The person accepted round ${latest.round} of story "${storyId}". A replay does not reopen it; they do, with \`bungo feel --story ${storyId}\`.`
+        : `Round ${latest.round} of story "${storyId}" already has what the person said about it. A replay does not take the place of that.`,
     );
   }
   // A replay that is picked up keeps the source it was recorded with: where
@@ -8379,7 +8441,7 @@ async function feelReplay(
   ];
   const next = [
     `Next: bungo draft --story ${storyId}   (the round is written from the replay, marked as replayed and unconfirmed)`,
-    `Next, the person at a terminal: bungo feel --story ${storyId}   (they confirm, reword or set aside what was replayed)`,
+    `Next, the person: bungo feel --story ${storyId}   (they confirm, reword or set aside what was replayed; at a terminal, or relayed with --replayed-words mine|not-mine)`,
   ];
   const result = (
     exit: ExitCode,

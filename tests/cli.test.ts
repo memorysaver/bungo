@@ -22,24 +22,24 @@ async function run(
 }
 
 describe("cli", () => {
-  test("--help lists the commands; no arguments shows the same", async () => {
+  test("--help is a command map for agents; no arguments shows the same", async () => {
     const help = await run(["--help"]);
     expect(help.code).toBe(0);
     expect(help.out).toBe(HELP);
+    expect(help.out.split("\n")[0]).toContain(`bungo ${VERSION}`);
     for (const word of [
-      "init [--story <id>]",
-      "story add-material --story <id> <path>...",
-      "draft --story <id>",
-      "feel --story <id>",
-      "accept --story <id> [--variant <id>]",
-      "next --story",
-      "run <stage> --story",
-      "collect --run",
-      "adopt --run",
-      "lock",
-      "goal --story",
-      "approve --story",
-      "setup",
+      "Usage: bungo <command> [options]",
+      "Start here:",
+      "  next        ",
+      "The draft loop:",
+      "  draft       ",
+      "  feel        ",
+      "  accept      ",
+      "  story       ",
+      "  setup       ",
+      "Options:",
+      "Examples:",
+      "Exit codes: 0 ok",
     ]) {
       expect(help.out).toContain(word);
     }
@@ -47,30 +47,30 @@ describe("cli", () => {
     expect((await run(["--version"])).out).toBe(VERSION);
   });
 
-  test("setup: the help lists every action, and an agent's part is told apart from the person's", async () => {
-    const help = (await run(["--help"])).out;
+  test("setup: its help tells an agent's part from the person's, and the commands answer", async () => {
+    const help = (await run(["setup", "--help"])).out;
     for (const word of [
-      "setup goal",
-      "setup voice",
-      "setup keep --sentence",
-      "setup choose",
-      "setup log",
-      "setup decide --flag",
-      "setup status",
-      "setup lint",
-      "setup assist <task>",
+      "bungo setup status",
+      "bungo setup lint [--skill <id>]",
+      "bungo setup assist <task>",
       "samples-review",
       "voice-check",
       "voice-log",
-      "setup principles",
+      "standard-review",
       "principles-review",
-      "bungo names none",
+      "bungo setup goal",
+      "bungo setup voice [--skill <id>]",
+      "bungo setup keep --sentence <sha256 prefix>",
+      "bungo setup choose",
+      "bungo setup log",
+      "bungo setup decide --flag <id prefix>",
+      "bungo setup standard",
+      "bungo setup principles",
+      "status, lint and assist are an agent's to run",
+      "record the person's own choices and need them at a terminal",
     ]) {
       expect(help).toContain(word);
     }
-    const manual = (await run(["--skill"])).out;
-    expect(manual).toContain("Project setup is led by the person");
-    expect(manual).toContain("bungo never picks a model");
     const status = await run(["setup", "status", "--project", FIXTURE, "--json"]);
     expect(JSON.parse(status.out)).toMatchObject({
       ok: true,
@@ -80,6 +80,7 @@ describe("cli", () => {
     });
     expect((await run(["setup", "assist", "nope", "--project", FIXTURE])).code).toBe(2);
     expect((await run(["setup", "frobnicate", "--project", FIXTURE])).code).toBe(2);
+    // After `setup`, --skill names a skill of the project; it does not print the guidance.
     const dry = await run([
       "setup",
       "assist",
@@ -98,23 +99,10 @@ describe("cli", () => {
     });
   });
 
-  test("scoring: the help says whose the standard and the cap are, and lists the recommend flow", async () => {
-    const help = (await run(["--help"])).out;
-    for (const word of [
-      "setup standard",
-      "standard [--story <id>]",
-      "standard-review",
-      "bungo has no round cap and no scoring standard of its own",
-      '"review_loop": {"max_rounds": n}',
-      "A standard is\n        optional for draft",
-      "nothing is final until you accept it",
-    ]) {
-      expect(help).toContain(word);
-    }
-    const manual = (await run(["--skill"])).out;
-    expect(manual).toContain("A scoring standard is optional for draft");
-    expect(manual).toContain("Do not write one yourself");
-    expect(manual).toContain("You do not pass or fail anything");
+  test("scoring: the standard is the project's, proposed by an agent and chosen by the person", async () => {
+    const settings = (await run(["--skill", "--ref", "settings"])).out;
+    expect(settings).toContain("bungo has no defaults for any of these");
+    expect(settings).toContain('"review_loop": { "max_rounds": 3 }');
     const status = JSON.parse(
       (await run(["setup", "status", "--project", FIXTURE, "--json"])).out,
     ) as {
@@ -148,12 +136,6 @@ describe("cli", () => {
     const choose = await run(["setup", "standard"], world);
     expect(choose.code).toBe(3);
     expect(choose.err).toContain("needs someone at a terminal");
-  });
-
-  test("--skill prints the operating manual rather than selecting skills", async () => {
-    const manual = await run(["--skill"]);
-    expect(manual.code).toBe(0);
-    expect(manual.out).toContain("operating manual");
   });
 
   test("next against the sample project, as text and as one JSON document", async () => {

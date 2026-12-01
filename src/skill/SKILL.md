@@ -1,0 +1,120 @@
+---
+name: bungo
+description: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.
+---
+
+# bungo
+
+bungo is a CLI that writes copy with agents. You drive it. Your person talks
+to you and to nobody else: there is no editor in between and no other agent
+to hand the work to. bungo starts the agents that write and check, through
+hc, and keeps the record. You run the commands, read the results to your
+person, and pass on what they say, word for word.
+
+## Start here
+
+1. Read the project's own `AGENTS.md` and `README.md` first. They say what
+   the project is and what your person expects.
+2. When you come back to a project, ask where things stand before you do
+   anything: `bungo next --story <id>` and `bungo status`. Neither starts
+   or changes anything.
+3. Do the one command `next` names. Then read what it printed.
+
+`bungo --help` is the command map. `bungo <command> --help` gives the exact
+arguments of one command.
+
+## The loop
+
+```text
+goal → draft → (read it to your person) → feel → draft → … → accept
+```
+
+| `next` says       | Run                                 | Then                                                       |
+| ----------------- | ----------------------------------- | ---------------------------------------------------------- |
+| no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |
+| `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |
+| `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |
+| `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |
+| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |
+
+`bungo draft` runs a whole round without anybody watching: a brief (who
+reads the piece, and what the material explains or only names), a fetch of
+the original sources for what is only named when the project has the fill
+step on, two or three variants by a writer, and notes by a reviewer that did
+not write them. It takes minutes. It is safe to run again: finished steps are
+kept.
+
+## Your person's words
+
+A goal, how a round reads, and an acceptance are your person's to say. You
+pass them on; you never write them.
+
+- Pass on exactly what they said. Not a summary, not a tidied or translated
+  version, not what you think they meant, and never something they did not
+  say. If you are not sure what they meant, ask them; do not fill it in.
+- Always say where they said it: `--relayed-from "<where>"`, for example
+  `--relayed-from chat`.
+- Their words go in `--verbatim "<their exact words>"`, or in a file with
+  `--verbatim-file <path>` when they are long or have quotes in them.
+- The record says that the words were relayed, where from, and keeps a
+  digest of them. They count as your person's own.
+
+```text
+bungo goal   --story <id> --relayed-from chat --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
+bungo feel   --story <id> --relayed-from chat --verbatim "<their words>" [--direction "<a number above, or their words>"]
+bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their words>"
+```
+
+## When to stop and ask your person
+
+- A round was printed. Show it and ask how it reads. Do not answer for them
+  and do not start another round: `bungo draft` refuses until they have
+  reacted.
+- `next` says `cap`, or `draft` says the round cap is reached.
+- A command says a route is missing or still a placeholder, a cap is not
+  set, or the lock drifted. Those are project settings and they are your
+  person's: say what the message says, and change a setting only when they
+  tell you to.
+- A gap that is a decision about the piece ("editorial"), or one nobody
+  could fill. Tell them; do not fill it yourself.
+- Anything in `bungo setup` that is the person's part. See the procedure
+  `setup`.
+
+## What you never do
+
+- Write copy yourself in place of a round, or edit a variant.
+- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under
+  `story-roadmap/`. bungo is the only writer of the record.
+- Pick a model. Routes are named in the project's rules layers.
+- Fill a gap from what you know, or relay it to another agent. The fill step
+  does that, from the sources, when the project has it on.
+- Accept for your person, or choose the variant for them.
+
+## Reading results
+
+Every command prints plain lines. Add `--json` when you need what the lines
+leave out: ids, digests, every claim of the material check, the full text of
+each variant. Progress goes to stderr and the result to stdout. See the
+reference `json`.
+
+Exit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3
+waiting on a person, a run or evidence · 4 conflict. Exit 3 is not a
+failure: read the message, it names what is waited for.
+
+## Procedures
+
+Read one with `bungo --skill <name>`.
+
+- `setup`: start a project or a story: layout, routes, caps, the goal.
+- `material`: what a piece is written from, and how to attach it.
+- `draft`: run a round, read it to your person, and what each part means.
+- `feel`: record how a round reads, and what it comes down to.
+- `accept`: record that your person takes a variant as the piece.
+
+## References
+
+Read one with `bungo --skill --ref <name>`.
+
+- `settings`: the rules layers: routes, modules, the fill step, the caps.
+- `json`: what `--json` carries for each command.
+- `worker`: for an agent inside a run that bungo started, not for you.

@@ -1,0 +1,219 @@
+import { describe, expect, test } from "vite-plus/test";
+import { BOOLEAN_FLAGS, HELP, main, VALUE_FLAGS } from "../src/cli.ts";
+import { DRAFT_STEP_IDS, DRAFT_STEPS, draftStep } from "../src/core/draft.ts";
+import { FEEDBACK_FIELDS } from "../src/core/feedback.ts";
+import { UNFILLED_REASONS } from "../src/core/fill.ts";
+import { MODULES, STAGES } from "../src/core/model.ts";
+import { agentBlock, COMMAND_GROUPS, COMMANDS, renderCommandHelp } from "../src/help.ts";
+import { GOAL_FLAGS } from "../src/host/commands.ts";
+import { MAIN_SKILL, PROCEDURES, REFERENCES, type SkillDoc } from "../src/skill/index.ts";
+import { makeWorld } from "./helpers.ts";
+
+async function run(argv: string[]): Promise<{ code: number; out: string; err: string }> {
+  const world = makeWorld({ lock: false });
+  const out: string[] = [];
+  const err: string[] = [];
+  try {
+    const code = await main(
+      argv,
+      world.deps,
+      (l) => out.push(l),
+      (l) => err.push(l),
+    );
+    return { code, out: out.join("\n"), err: err.join("\n") };
+  } finally {
+    world.cleanup();
+  }
+}
+
+const DOCS: readonly SkillDoc[] = [MAIN_SKILL, ...PROCEDURES, ...REFERENCES];
+
+/** Everything a document puts in code: fenced blocks and `inline` spans. That is where commands and flags are named. */
+function code(text: string): string[] {
+  const fenced = [...text.matchAll(/```[a-z]*\n([\s\S]*?)```/g)].map((m) => m[1] ?? "");
+  const inline = [...text.replace(/```[\s\S]*?```/g, "").matchAll(/`([^`\n]+)`/g)].map(
+    (m) => m[1] ?? "",
+  );
+  return [...fenced, ...inline];
+}
+
+/** The commands a text names in code: the word after `bungo`. */
+function commandsNamed(text: string): string[] {
+  return [
+    ...new Set(
+      code(text).flatMap((c) => [...c.matchAll(/\bbungo ([a-z][a-z-]*)/g)].map((m) => m[1] ?? "")),
+    ),
+  ];
+}
+
+/** The long flags a text names in code. */
+function flagsNamed(text: string): string[] {
+  return [
+    ...new Set(
+      code(text).flatMap((c) =>
+        [...c.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map((m) => m[1] ?? ""),
+      ),
+    ),
+  ];
+}
+
+const KNOWN_FLAGS = new Set([...VALUE_FLAGS, ...BOOLEAN_FLAGS, "skills", "skill-id"]);
+
+describe("bungo --help: a command map for the agent that drives bungo", () => {
+  test("it ends with the block that says where an agent reads the rest", () => {
+    const block = agentBlock().join("\n");
+    expect(HELP.trimEnd().endsWith(block)).toBe(true);
+    expect(block).toContain("For coding agents:");
+    expect(block).toMatch(
+      /bungo --skill\s+Read the bundled SKILL\.md and discover project procedures/,
+    );
+    for (const doc of [...PROCEDURES, ...REFERENCES]) expect(block).toContain(doc.name);
+  });
+
+  test("it is grouped by stage, one line per command, and starts with where to start", () => {
+    expect(COMMAND_GROUPS[0]?.title).toBe("Start here");
+    expect(COMMAND_GROUPS[0]?.commands.map((c) => c.name)).toEqual(["next", "status"]);
+    for (const group of COMMAND_GROUPS) {
+      expect(HELP).toContain(`${group.title}:`);
+      for (const command of group.commands) {
+        const line = HELP.split("\n").find((l) => l.startsWith(`  ${command.name} `));
+        expect(line, command.name).toContain(command.summary);
+      }
+    }
+    // A map, not a tutorial: nothing in it runs over a line or two per command.
+    expect(HELP.split("\n").length).toBeLessThan(60);
+  });
+
+  test("every command on the map is one the CLI has, and `<command> --help` gives its exact arguments", async () => {
+    for (const command of COMMANDS) {
+      const help = await run([command.name, "--help"]);
+      expect(help.code, command.name).toBe(0);
+      expect(help.out).toBe(renderCommandHelp(command));
+      for (const usage of command.usage) expect(help.out).toContain(usage);
+      expect(help.out.trimEnd().endsWith(agentBlock().slice(1).join("\n"))).toBe(true);
+      // Without its arguments the command answers for itself; it is never an unknown one.
+      const bare = await run([command.name]);
+      expect(`${bare.out}\n${bare.err}`, command.name).not.toContain("Unknown command");
+    }
+    const unknown = await run(["frobnicate", "--help"]);
+    expect(unknown.code).toBe(2);
+    expect(unknown.err).toContain('Unknown command "frobnicate"');
+  });
+
+  test("every flag a usage line names is one the CLI takes", () => {
+    for (const command of COMMANDS)
+      for (const flag of flagsNamed(`\`${command.usage.join(" ")}\``))
+        expect(KNOWN_FLAGS.has(flag), `${command.name}: --${flag}`).toBe(true);
+    for (const flag of Object.values(GOAL_FLAGS)) expect(VALUE_FLAGS.has(flag)).toBe(true);
+  });
+});
+
+describe("bungo --skill: the guidance an agent reads straight from the executable", () => {
+  test("--skill prints the bundled SKILL.md, frontmatter first; --skills is the same", async () => {
+    const skill = await run(["--skill"]);
+    expect(skill.code).toBe(0);
+    expect(skill.out).toBe(MAIN_SKILL.text.trimEnd());
+    expect(skill.out.startsWith("---\nname: bungo\ndescription: ")).toBe(true);
+    expect((await run(["--skills"])).out).toBe(skill.out);
+    // It needs no project: the temp dir it ran in is not one.
+    expect(skill.err).toBe("");
+  });
+
+  test("--skill NAME prints a procedure, --ref NAME or PATH a reference, and a name that is not there is refused with the list", async () => {
+    for (const doc of PROCEDURES) {
+      const shown = await run(["--skill", doc.name]);
+      expect(shown.code, doc.name).toBe(0);
+      expect(shown.out).toBe(doc.text.trimEnd());
+      expect(shown.out).toMatch(/^---\nname: bungo-[a-z]+\ndescription: /);
+    }
+    for (const doc of REFERENCES) {
+      expect((await run(["--skill", "--ref", doc.name])).out).toBe(doc.text.trimEnd());
+      expect((await run(["--skill", "--ref", doc.path])).out).toBe(doc.text.trimEnd());
+    }
+    expect((await run(["--skills", "feel"])).out).toBe(
+      (PROCEDURES.find((d) => d.name === "feel") as SkillDoc).text.trimEnd(),
+    );
+    expect((await run(["--skill", "--ref", "procedures/draft.md"])).out).toContain("# Draft");
+    const none = await run(["--skill", "frobnicate"]);
+    expect(none.code).toBe(2);
+    expect(none.err).toContain("Procedures: setup, material, draft, feel, accept");
+    const noRef = await run(["--skill", "--ref", "nope"]);
+    expect(noRef.code).toBe(2);
+    expect(noRef.err).toContain("References: settings, json, worker");
+  });
+
+  test("the main skill lists every procedure and every reference, and says how to read one", () => {
+    const text = MAIN_SKILL.text;
+    for (const doc of PROCEDURES) expect(text).toContain(`- \`${doc.name}\`: `);
+    for (const doc of REFERENCES) expect(text).toContain(`- \`${doc.name}\`: `);
+    expect(text).toContain("bungo --skill <name>");
+    expect(text).toContain("bungo --skill --ref <name>");
+    // What it tells the agent first, and what it tells it about its person.
+    expect(text).toContain("Read the project's own `AGENTS.md` and `README.md` first.");
+    expect(text).toContain("`bungo next --story <id>` and `bungo status`");
+    expect(text).toContain("Add `--json` when you need what the lines");
+    expect(text).toContain("Pass on exactly what they said. Not a summary");
+    expect(text).toContain("## When to stop and ask your person");
+    // The agent is the one the person talks to: nobody stands in between.
+    expect(text).toContain("there is no editor in between and no other agent");
+  });
+
+  test("every command and every flag the skills name exists", () => {
+    const commands = new Set(COMMANDS.map((c) => c.name));
+    for (const doc of DOCS) {
+      for (const name of commandsNamed(doc.text))
+        expect(commands.has(name), `${doc.path} names \`bungo ${name}\``).toBe(true);
+      for (const flag of flagsNamed(doc.text))
+        expect(KNOWN_FLAGS.has(flag), `${doc.path} names --${flag}`).toBe(true);
+    }
+    // The loop the main skill draws is made of real commands, and none of them is left out.
+    for (const name of ["goal", "draft", "round", "feel", "accept", "next", "status"])
+      expect(
+        DOCS.some((doc) => commandsNamed(doc.text).includes(name)),
+        name,
+      ).toBe(true);
+  });
+
+  test("what the skills say about the code is what the code has", () => {
+    const text = (name: string): string =>
+      ([...PROCEDURES, ...REFERENCES].find((d) => d.name === name) as SkillDoc).text;
+    // The states `next` reports, as the main skill's table reads them.
+    for (const state of ["draft", "feel", "cap", "accepted"])
+      expect(MAIN_SKILL.text).toContain(`| \`${state}\``);
+    // The steps of a round: the draft procedure and the worker reference name the ones a round has.
+    const steps = [...text("draft").matchAll(/^\| `([a-z-]+)`/gm)].map((m) => m[1]);
+    expect(steps).toEqual(["brief", "fill", "recheck", "write", "review"]);
+    for (const step of steps) expect(DRAFT_STEP_IDS).toContain(step);
+    for (const step of steps) expect(text("worker")).toContain(`- \`${step}\`: `);
+    // Modules, fields, reasons and stages are the code's own lists.
+    for (const module of MODULES) expect(text("settings")).toContain(`"${module}"`);
+    for (const field of FEEDBACK_FIELDS) expect(text("feel")).toContain(`\`${field}\``);
+    expect(UNFILLED_REASONS).toContain("editorial");
+    expect(MAIN_SKILL.text).toContain('("editorial")');
+    const stages = COMMANDS.find((c) => c.name === "run")?.notes.join(" ") ?? "";
+    for (const stage of STAGES) expect(stages).toContain(stage);
+    // The roles the settings reference routes are the roles the steps run as.
+    for (const step of DRAFT_STEPS.filter((s) => steps.includes(s.id)))
+      expect(text("settings")).toContain(`"${step.stage}.${step.role}"`);
+    expect(text("settings")).toContain('"feel.extractor"');
+    expect(text("settings")).toContain('"fill": { "max_attempts": 2, "max_gaps": 8 }');
+  });
+
+  test("the worker reference defers to the packet, and agrees with what a packet tells a worker", () => {
+    const worker = (REFERENCES.find((d) => d.name === "worker") as SkillDoc).text;
+    expect(worker).toContain("Where\nanything here differs from your packet, the packet is right.");
+    // The same rules, in the words the step definitions and the prompt use.
+    expect(draftStep("brief").task).toContain("Write no copy.");
+    expect(worker).toContain("Write no copy");
+    expect(draftStep("fill").task).toContain("take nothing from memory");
+    expect(worker).toContain("Never write a passage from memory.");
+    expect(draftStep("review").task).toContain("Give short notes, not a verdict");
+    expect(worker).toContain("`review`: notes, not a verdict.");
+    expect(draftStep("write").task).toContain("two or three variants");
+    expect(worker).toContain("`write`: two or three variants.");
+    // Only the fill step, and the optional lookups, reach the network; the worker reference says the brief looks nothing up.
+    expect(draftStep("brief").network).toBe(false);
+    expect(worker).toContain("look nothing up");
+    expect(draftStep("fill").network).toBe(true);
+  });
+});

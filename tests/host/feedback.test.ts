@@ -287,7 +287,7 @@ describe("feel: the words first, then what they come down to, entry by entry", (
 
     // Shown, not asked: what the round is written from.
     expect(shown()).toContain(
-      "feedback:    7 entries (1 material_reading · 2 rationale · 1 rhetoric · 2 own_version · 1 blind_spots), confirmed at a terminal; the writer answers each, the reviewer checks each",
+      "feedback:    7 entries (1 material_reading · 2 rationale · 1 rhetoric · 2 own_version · 1 blind_spots), confirmed by the person; the writer answers each, the reviewer checks each",
     );
     expect(shown()).toContain(
       "rhetoric:    every rhetorical line needs a real quote in the material; lines without one are rejected",
@@ -724,7 +724,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     expect(text).toContain(
       "Recorded as UNCONFIRMED (replay): 7 entries an agent took from those words",
     );
-    expect(text).toContain("Next, the person at a terminal: bungo feel --story quick-story");
+    expect(text).toContain("Next, the person: bungo feel --story quick-story");
     // Nothing of it reaches the voice log, so it can never count towards a principles update.
     expect(readVoiceLog(world)).toEqual([]);
     const status = await cmdSetup(world.deps, world.root, "status", {});
@@ -786,7 +786,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     await replay();
     world.progress.length = 0;
     const second = await draft();
-    expect(shown()).toContain(`(REPLAYED from "${SAID_AT}", not confirmed at a terminal)`);
+    expect(shown()).toContain(`(REPLAYED from "${SAID_AT}", not confirmed by the person)`);
     expect(shown()).toContain("taken from the replay by an agent, UNCONFIRMED");
     const [, writer, reviewer] = draftRuns(2);
     const packet = packetOf(world, writer?.run_id as string) as {
@@ -805,7 +805,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
       expect(prompt).toContain("The person has not confirmed them (input `feedback`)");
     }
     expect(all(second)).toContain(
-      `── The replayed feedback, entry by entry (REPLAYED from "${SAID_AT}", not confirmed at a terminal) ──`,
+      `── The replayed feedback, entry by entry (REPLAYED from "${SAID_AT}", not confirmed by the person) ──`,
     );
     // The rhetoric check runs on replayed entries too: the condition is the person's, said elsewhere.
     expect(all(second)).toContain("REJECTED, no source quote: 2 line(s)");
@@ -817,7 +817,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
       "acceptance_declined/3",
     );
     expect(world.human.said.join("\n")).toContain(
-      `Note: this round was written from feedback that was REPLAYED from "${SAID_AT}", not confirmed at a terminal.`,
+      `Note: this round was written from feedback that was REPLAYED from "${SAID_AT}", not confirmed by the person.`,
     );
   });
 
@@ -851,7 +851,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
       failure = error as BungoError;
     }
     expect(`${failure?.code}/${failure?.exit}`).toBe("replay_unconfirmed/3");
-    expect(failure?.message).toContain("nobody has confirmed it at a terminal");
+    expect(failure?.message).toContain("the person has not confirmed it");
     expect(failure?.message).toContain("bungo feel --story quick-story");
     expect(story().records.map((r) => r["type"])).toEqual([
       "draft",
@@ -910,7 +910,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     // The next round carries them as confirmed, and another replay may follow a later round.
     world.progress.length = 0;
     await draft();
-    expect(shown()).toContain("confirmed at a terminal");
+    expect(shown()).toContain("confirmed by the person");
     world.human.interactive = false;
     expect((await replay("a later chat")).exit).toBe(0);
   });
@@ -1000,7 +1000,7 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     world.human.answers.push("n", "y", "");
     await cmdFeel(world.deps, world.root, QUICK);
     expect(all(cmdNext(world.deps, world.root, QUICK))).toContain(
-      `Draft loop: round 2: this round was written from replayed words (from "${SAID_AT}") that you said at a terminal are NOT yours.`,
+      `Draft loop: round 2: this round was written from replayed words (from "${SAID_AT}") that you said are NOT yours.`,
     );
     world.human.said.length = 0;
     world.human.answers.push("", "n");
@@ -1082,13 +1082,21 @@ describe("replay: words the person already said elsewhere, labelled, never a con
     expect(out.join("\n")).toContain("!! REPLAY");
     const help: string[] = [];
     await main(
-      ["--help"],
+      ["feel", "--help"],
       world.deps,
       (line) => help.push(line),
       () => undefined,
     );
-    expect(help.join("\n")).toContain('--replay <file> --replay-source "<where it was said>"');
-    expect(help.join("\n")).toContain("feel.extractor");
+    expect(help.join("\n")).toContain('--replay <file> --replay-source "<where>"');
+    expect(help.join("\n")).toContain("legacy: words nobody confirmed");
+    const settings: string[] = [];
+    await main(
+      ["--skill", "--ref", "settings"],
+      world.deps,
+      (line) => settings.push(line),
+      () => undefined,
+    );
+    expect(settings.join("\n")).toContain("feel.extractor");
   });
 });
 

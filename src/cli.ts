@@ -20,6 +20,7 @@ import {
   cmdInit,
   cmdLock,
   cmdNext,
+  cmdRound,
   cmdRun,
   cmdSetup,
   cmdStatus,
@@ -28,283 +29,22 @@ import {
   type Deps,
 } from "./host/commands.ts";
 import { ttyHuman } from "./host/human.ts";
+import { commandHelp, COMMANDS, renderCommandHelp, renderHelp } from "./help.ts";
+import { MAIN_SKILL, procedure, PROCEDURES, reference, REFERENCES } from "./skill/index.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
 export const VERSION = "0.5.0";
 
-export const HELP = `bungo ${VERSION} — helps AI agents write copy
-
-One command writes a round of drafts, one independent review pass reads it,
-and you answer with how it reads. Agents write into a candidate folder; only
-bungo writes the ledger; only you accept a draft.
-
-Usage: bungo <command> [options]
-
-Start
-  init [--story <id>] [--topic <text>] [--material <path>]...
-                                 lay out a project and a first story. Routes
-                                 are written as placeholders for you to fill
-                                 in: bungo names no model
-      [--kind <word>]            what the material is: script, outline, notes
-      [--genre <id>] [--genre-kind <word>]
-                                 declare the genre the project writes in
-      [--max-rounds <n>]         the project's round cap, if you know it
-  story add --story <id> [--topic <text>] [--material <path>]...
-                                 a new story in this project
-      [--kind <word>] [--brand <id>] [--series <id>]
-                                 what the material is; the brand and series
-                                 layers the story is composed with
-  story add-material --story <id> <path>... [--kind <word>]
-                                 attach what the piece is written from (an
-                                 existing script, an outline, notes); bungo
-                                 copies and hashes it into the story's evidence
-  story topic --story <id> <text>
-                                 say what the piece is about
-  story show --story <id>        the story as bungo sees it
-
-The draft loop
-  draft --story <id>             write one round, start to finish, and print
-                                 it: assemble the genre's principles and the
-                                 goal from the project's settings (shown, not
-                                 asked), make a brief (who reads the piece,
-                                 and what the material explains or only
-                                 names; shown, not asked), with the fill
-                                 module on send an agent to the original
-                                 sources for what is only named and check the
-                                 material again, have a writer write two or
-                                 three variants, have a reviewer who did not
-                                 write them give short notes, among them what
-                                 each paragraph gives the reader
-      [--dry-run]                show what would be assembled, and how the
-                                 fill step's agent would be started; start
-                                 nothing
-  feel --story <id>              (you, at a terminal) say how the round reads
-                                 in your own words and pick a direction. Your
-                                 words are kept as typed. With an extractor
-                                 routed ("feel.extractor"), an agent then
-                                 proposes what they come down to in five
-                                 fields (how you read the material, why you
-                                 decided, rhetoric and what it is tied to,
-                                 your own version, what you have not seen);
-                                 you keep, edit, delete or add each entry.
-                                 The next round answers every entry
-      --replay <file> --replay-source "<where it was said>"
-                                 record what the person ALREADY said somewhere
-                                 else, labelled as a replay. It confirms
-                                 nothing: entries stay unconfirmed, nothing
-                                 goes to the voice log, and a second replay
-                                 in a row is refused until the person runs
-                                 feel at a terminal
-  accept --story <id> [--variant <id>]
-                                 (you, at a terminal) take one variant as the
-                                 piece. It is your decision; it publishes
-                                 nothing
-
-See where things stand
-  next --story <id>              the draft loop and the staged path, and the
-                                 skills the next staged step applies
-                                 (preview only: starts nothing, writes nothing)
-  status [--story <id>] [--run <id>]
-                                 runs bungo knows about (does not contact hc)
-
-Optional modules and the staged path
-  Topic research, outline, fact check and fill are optional modules. They are
-  off until a rules layer switches them on ("modules": {"research": true}),
-  for the project, for a genre or for one story. With a module on, draft runs
-  its step in the same round.
-  fill: when the brief finds gaps, an agent (the route of "copy.researcher")
-  goes to the original sources, with network access, and hands in the
-  passages that explain them, each with its address, where in the source it
-  is and the day it was fetched, next to a saved copy of the source. bungo
-  looks every passage up in that copy, attaches what holds to the story as
-  material of the kind "fetched", and has the reviewer's role check those
-  gaps again. A gap nobody could fill stays a gap, with the reason, and the
-  writer leaves it out. It needs "fill": {"max_attempts": n, "max_gaps": n}
-  in a rules layer; bungo has no number of its own.
-  The research, outline and fact_check switches also open the stages of the
-  staged path, which is driven step by step:
-  run <stage> --story <id>       build the next role's work packet, hand it to
-                                 hc, and return once the agent is seen at work
-      [--role <role>]            must be the role that is next
-      [--with <axis>=<skill>]    add a skill for this run (can only add)
-      [--dry-run]                show the packet; contact nothing, write nothing
-  collect --run <id>             pick a run up again: reconcile with hc, check
-                                 the candidate folder, hold it if valid
-      [--offline]                judge from the files alone
-  resume --run <id>              same as collect
-  adopt --run <id> --expect <revision>
-                                 write a held result to the ledger, if its
-                                 gates hold now
-  goal --story <id> [--stage copy]
-                                 (you) give one piece its own goal instead of
-                                 the project's default
-  approve --story <id> --gate <gate>
-                                 (you) record your decision for the pending gate
-
-Project setup (you lead; an agent assists)
-  setup status                   where setup stands and what is waiting
-  setup goal                     (you) the project's default goal: channel,
-                                 language and three answers
-  setup voice [--skill <id>]     (you) confirm the text of the voice skill
-  setup lint [--skill <id>]      flag rule-like sentences in the voice
-  setup keep --sentence <sha256 prefix>
-                                 (you) "this sentence stays", for a voice
-                                 sentence the lint flagged as rule-like
-  setup choose                   (you) pick from sample lines that passed review
-  setup log                      (you) confirm voice-log entries an agent
-                                 proposed
-  setup decide --flag <id prefix>
-                                 (you) decide a contradiction between the voice
-                                 and a principles or route skill
-  setup standard                 (you) choose the project's scoring standard
-                                 from proposals that passed review; keep, drop
-                                 or reword each bar
-  setup principles               (you) confirm principle edits proposed from
-                                 your reactions; bungo writes the confirmed
-                                 ones into skills kept in this project
-  setup assist <task> [--dry-run]
-                                 hand one setup task to an agent; its result is
-                                 a proposal, collected with collect --run <id>
-      samples                    contrasting sample lines for the person
-      samples-review             independent review of those lines (required
-                                 before anyone is shown them)
-      voice-check [--skill <id>] compare every voice sentence with the
-                                 principles and route skills; contradictions
-                                 become flags. It never blocks draft
-      voice-log                  propose voice-log entries from words the
-                                 person already said
-      standard [--story <id>]    propose a recommended scoring standard and one
-                                 or two alternatives, for the project's genre,
-                                 principles and goal; a second proposal is
-                                 given the first one's review findings
-      standard-review            independent review of that proposal (required
-                                 before anyone is shown it)
-      principles                 propose edits to the principle skills from
-                                 the reactions in the voice log
-      principles-review          independent review of those edits (required
-                                 before anyone is shown them)
-
-Skills
-  lock                           write story-rules/skills-lock.json from the
-                                 skills on disk (the only command that does)
-  lock --check                   compare the lock with the skills on disk
-
-Options
-  --project <dir>                project root (default: found from the cwd)
-  --json                         print one JSON result on stdout
-  -h, --help                     this text
-  -V, --version                  version
-  --skill                        print the operating manual for agents
-
-Every command that records what you say asks the same way: your words are
-kept as typed, then "Record this? [y] record · [n] cancel", then what was
-recorded and what comes next. Times are shown in local time with the zone.
-
-Stages: topic, outline, copy, script, social, ready, published, learned
-Models: bungo names none. Each role's agent, model and effort come from
-        "routing" in the project's story-rules layers ("copy.writer" and
-        "copy.reviewer" for a draft round, "feel.extractor" for taking your
-        words apart); a role without a route is not dispatched.
-Skills: a skill sits on one axis: route, style, principles or persona. A
-        persona skill says how an agent talks to you about the work (its
-        notes, questions, read-backs), never how the copy reads. bungo ships
-        none: a project composes one in a layer, a genre or a role where it
-        fits, swaps it, or leaves it out.
-Genres: bungo knows none. A project declares its genres under "genres" in a
-        rules layer and chooses one with "genre"; a genre can carry its own
-        principle skills and switch modules.
-Rounds: bungo has no round cap and no scoring standard of its own. A round
-        is written only while fewer than "review_loop": {"max_rounds": n}
-        rounds exist; at the cap you accept or raise it. The fill step is
-        capped the same way, by "fill" in a rules layer. A standard is
-        optional for draft: without one the reviewer judges from the
-        principles and the goal. A review never passes or fails a draft in
-        front of you, and nothing is final until you accept it.
-Exit codes: 0 ok · 1 a check failed · 2 bad arguments or config ·
-            3 waiting on a person, a run or evidence · 4 conflict
-`;
-
-export const MANUAL = `bungo operating manual (for agents)
-
-1. To write copy for a story, run \`bungo draft --story <id>\`. It runs in
-   the foreground until the round is written and reviewed, prints progress on
-   stderr and the variants with the reviewer's notes on stdout. It is safe to
-   run again: steps that are done are kept, and a step still at work is
-   picked up, never started twice.
-   A round starts with a brief: a reader card and a list of what the material
-   explains and what it only names (the gaps). Both are printed for the
-   person and nothing waits for them. With the fill module on, bungo itself
-   sends an agent to the original sources for the gaps, checks every passage
-   it hands in, attaches what holds as material and has the gaps checked
-   again, all inside the same command. Show the person what was fetched and
-   what stayed a gap. Do not fill a gap yourself and do not relay one to
-   another agent: with the module off, getting more material is the person's.
-2. When a round is printed, stop and show it to the person. Only they can run
-   \`bungo feel\` (how it reads, in their words) and \`bungo accept\`. Those
-   commands need a person at a terminal; nothing you write is read as their
-   words. Do not answer for them.
-   When the person already told you how it reads somewhere else, and only
-   then, you may record exactly what they said with \`bungo feel --story
-   <id> --replay <file> --replay-source "<where they said it>"\`. Put their
-   words in the file unchanged: do not tidy, shorten, translate or add to
-   them, and never write what you think they would say. A replay is labelled
-   as one, confirms nothing, and a second one in a row is refused: tell the
-   person to run \`bungo feel\` at a terminal.
-3. Do not run \`bungo draft\` again before the person has reacted: it refuses
-   (exit 3) and names the command they run.
-4. If draft says the round cap is reached, tell the person: they accept the
-   current draft or raise the cap in a rules layer. Do not raise it yourself.
-5. bungo never picks a model. Routes come from the project's rules layers; if
-   a role has no route, or a route is still a placeholder, say so and stop.
-6. A story is written from its topic and its attached material. To attach an
-   existing script, outline or notes: \`bungo story add-material --story <id>
-   <path>...\`. Do not paste material into a prompt yourself.
-7. If you are the worker inside a run: read packet/prompt.md, read the skills
-   it lists from the paths it gives, write only inside your candidate folder,
-   and write result.json last with the identity values from the prompt.
-8. If you are the reviewer of a draft round: give short notes on three
-   things only, whether the principles fit this genre, whether the content
-   is right for the goal, and what the reader on the reader card gains from
-   each paragraph, and offer three or four directions that are about these
-   drafts. List every term, name or stance the copy uses and never explains,
-   copied as written. You do not pass or fail anything. If you are the writer:
-   explain a stance from what you were given or leave it out, and never make
-   an explanation up. If the step is the brief: write no copy, quote the
-   material exactly, and mark what it only names as a gap. If the step is the
-   fill: go to the original source, save its text as you retrieved it, quote
-   it exactly with its address and where in it the words are, and mark what
-   you cannot retrieve as unfilled with the reason; never write a passage
-   from memory. If the step is the re-check: say for each gap whether what
-   was fetched explains it, and quote the words. When the packet lists
-   entries of the person's feedback, say for each entry and each variant
-   whether it was answered; when an entry needs source quotes, give every
-   rhetorical line with the file and the exact words it rests on, or mark it
-   rejected. bungo looks every quote up itself.
-9. Do not edit story-ledger/, story-rules/ or evidence. bungo checks.
-10. Project setup is led by the person. You may run \`bungo setup status\`,
-   \`bungo setup lint\`, \`bungo setup assist <task>\` and \`bungo collect\`.
-   What a setup run writes is a proposal. Only the person can run setup goal,
-   voice, keep, choose, log, decide, standard and principles; tell them the
-   command and stop.
-11. A scoring standard is optional for draft. When the person wants one, run
-   \`bungo setup assist standard\`, then \`bungo setup assist
-   standard-review\`, collect both, and tell them to run \`bungo setup
-   standard\`. Do not write one yourself.
-12. When bungo says a principles update is due, run \`bungo setup assist
-   principles\`, then \`bungo setup assist principles-review\`, collect both,
-   and tell the person to run \`bungo setup principles\`.
-13. The staged path (\`next\`, \`run\`, \`collect\`, \`adopt\`) drives the
-   optional modules step by step when a project wants that. Ask \`bungo next
-   --story <id> --json\` what comes next and do only that. \`run\` returns
-   with a run id once the agent is seen at work (exit 3 means "in progress").
-`;
+/** `bungo --help`: the command map, for the agent that drives bungo. */
+export const HELP = renderHelp(VERSION);
 
 interface Parsed {
   positional: string[];
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set([
+/** Flags that take a value. A test holds the help and the skills to these. */
+export const VALUE_FLAGS = new Set([
   "story",
   "run",
   "role",
@@ -338,8 +78,9 @@ const VALUE_FLAGS = new Set([
   "audience",
   "desired-action",
   "takeaway",
+  "ref",
 ]);
-const BOOLEAN_FLAGS = new Set([
+export const BOOLEAN_FLAGS = new Set([
   "json",
   "dry-run",
   "check",
@@ -379,7 +120,9 @@ function parseArgs(argv: readonly string[]): Parsed {
     else if (arg === "-V") push("version", "");
     else if (arg.startsWith("--")) {
       const eq = arg.indexOf("=");
-      const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+      const typed = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+      // `--skills` is read as `--skill`: both are how people ask for the guidance.
+      const name = typed === "skills" ? "skill" : typed;
       if (BOOLEAN_FLAGS.has(name) && !(name === "skill" && positional[0] === "setup")) {
         push(name, "");
       } else if (VALUE_FLAGS.has(name) || name === "skill") {
@@ -448,12 +191,40 @@ export async function main(
       out(VERSION);
       return 0;
     }
-    if (parsed.flags.has("skill") && command === undefined) {
-      out(MANUAL);
+    // `bungo --skill [NAME] [--ref NAME|PATH]`: the bundled guidance for agents,
+    // printed as it is. It needs no project and no key. (`setup ... --skill <id>`
+    // is another thing: there the flag names a skill of the project.)
+    if (parsed.flags.has("skill") || parsed.flags.has("ref")) {
+      noExtraWords(parsed, 1, "--skill takes one name");
+      const ref = one(parsed, "ref");
+      const doc =
+        ref !== undefined
+          ? reference(ref)
+          : command !== undefined
+            ? procedure(command)
+            : MAIN_SKILL;
+      if (!doc)
+        throw configError(
+          ref !== undefined ? "unknown_reference" : "unknown_procedure",
+          ref !== undefined
+            ? `No reference "${ref}". References: ${REFERENCES.map((d) => d.name).join(", ")}. See bungo --skill.`
+            : `No procedure "${command ?? ""}". Procedures: ${PROCEDURES.map((d) => d.name).join(", ")}. See bungo --skill.`,
+        );
+      out(doc.text.trimEnd());
       return 0;
     }
     if (parsed.flags.has("help") || command === undefined) {
-      out(HELP);
+      if (command === undefined) {
+        out(HELP);
+        return 0;
+      }
+      const about = commandHelp(command);
+      if (!about)
+        throw configError(
+          "unknown_command",
+          `Unknown command "${command}". Commands: ${COMMANDS.map((c) => c.name).join(", ")}. See bungo --help.`,
+        );
+      out(renderCommandHelp(about));
       return 0;
     }
     const project = one(parsed, "project");
@@ -551,6 +322,10 @@ export async function main(
       }
       case "next":
         result = cmdNext(deps, project, need(parsed, "story"));
+        break;
+      case "round":
+        noExtraWords(parsed, 1, "round takes --story <id>");
+        result = cmdRound(deps, project, need(parsed, "story"));
         break;
       case "run": {
         const stage = parsed.positional[1];

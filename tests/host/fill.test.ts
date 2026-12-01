@@ -3,7 +3,13 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
 import { quotedInMaterial } from "../../src/core/feedback.ts";
-import { cmdDraft, cmdFeel, cmdStory, type CommandResult } from "../../src/host/commands.ts";
+import {
+  cmdDraft,
+  cmdFeel,
+  cmdRound,
+  cmdStory,
+  type CommandResult,
+} from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
 import { listDraftRuns } from "../../src/host/runs.ts";
 import {
@@ -768,5 +774,34 @@ describe("a round with a fill step can be run again", () => {
       "c2:explained",
       "c3:gap",
     ]);
+  });
+});
+
+describe("a round can be read again", () => {
+  test("`bungo round` prints the latest round from the record: the card, what was fetched, the check, the variants and the notes", async () => {
+    fillOn();
+    expect(await code(() => cmdRound(world.deps, world.root, QUICK))).toBe("no_draft/3");
+    draftAgent(world, { claims: CLAIMS, fetch: fetchOne });
+    const written = await draft();
+    const before = readStoryOf(world, QUICK).revision;
+    const again = cmdRound(world.deps, world.root, QUICK);
+    expect(again.exit).toBe(0);
+    const text = all(again);
+    expect(text).toContain("Round 1 of 3, story quick-story. Recorded ");
+    // The round itself, line for line, as `draft` printed it.
+    const from = (lines: string[]): string =>
+      lines.slice(lines.findIndex((l) => l.startsWith("── Reader card"))).join("\n");
+    const round = from(written.text).split("\nDirections the next round could take:")[0] as string;
+    expect(from(again.text)).toContain(round);
+    expect(text).toContain("Draft loop: round 1 of 3 waits for you.");
+    for (const key of ["variants", "review", "reader", "material_check", "gaps", "fill"])
+      expect(again.data[key], key).toEqual(written.data[key]);
+    expect(again.data["next"]).toEqual({
+      state: "feel",
+      command: "bungo feel --story quick-story",
+    });
+    // It reads; it writes nothing and starts nothing.
+    expect(readStoryOf(world, QUICK).revision).toBe(before);
+    expect(world.human.asked).toEqual([]);
   });
 });

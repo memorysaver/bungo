@@ -1,10 +1,24 @@
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
+  // The skill bungo carries for agents is kept as Markdown files and imported
+  // as text. The test runner reads them through this plugin; the bundler
+  // through `pack.loader` below.
+  plugins: [
+    {
+      name: "markdown-as-text",
+      transform(code: string, id: string) {
+        return id.endsWith(".md")
+          ? { code: `export default ${JSON.stringify(code)};`, map: null }
+          : null;
+      },
+    },
+  ],
   pack: {
     entry: ["src/cli.ts"],
     format: ["esm"],
     dts: false,
+    loader: { ".md": "text" },
   },
   test: {
     include: ["tests/**/*.test.ts"],

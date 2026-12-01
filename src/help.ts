@@ -1,0 +1,323 @@
+/**
+ * What `bungo --help` and `bungo <command> --help` print. It is written for
+ * the agent that drives bungo: a map of the commands by stage with one line
+ * each, the exact arguments of one command on request, and where the longer
+ * guidance is (`bungo --skill`). There is no tutorial here.
+ */
+import { PROCEDURES, REFERENCES } from "./skill/index.ts";
+
+export interface CommandHelp {
+  /** The first word after `bungo`. */
+  name: string;
+  /** One line: what it does. */
+  summary: string;
+  /** Every form of the command, with its exact arguments. */
+  usage: string[];
+  /** Short lines on what it prints, when it refuses, and what is whose. */
+  notes: string[];
+  /** The procedure that says more, when there is one. */
+  skill?: string;
+}
+
+export interface CommandGroup {
+  title: string;
+  commands: CommandHelp[];
+}
+
+const RELAY = '--relayed-from "<where>"';
+
+export const COMMAND_GROUPS: readonly CommandGroup[] = [
+  {
+    title: "Start here",
+    commands: [
+      {
+        name: "next",
+        summary: "where a piece stands and which command comes next; starts nothing",
+        usage: ["bungo next --story <id>"],
+        notes: [
+          "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted.",
+          "Also reports the staged path and the skills its next step applies.",
+        ],
+      },
+      {
+        name: "status",
+        summary: "the runs bungo knows about; does not contact hc",
+        usage: ["bungo status [--story <id>] [--run <id>]"],
+        notes: [],
+      },
+    ],
+  },
+  {
+    title: "Set up a project",
+    commands: [
+      {
+        name: "init",
+        summary: "lay out a project and a first story; routes are placeholders to fill in",
+        usage: [
+          "bungo init [--story <id>] [--topic <text>] [--material <path>]... [--kind <word>] [--genre <id>] [--genre-kind <word>] [--max-rounds <n>]",
+        ],
+        notes: [
+          "Names no model and sets no cap unless given one. Prints what is still to fill in.",
+        ],
+        skill: "setup",
+      },
+      {
+        name: "lock",
+        summary: "write the skills lock from the skills on disk, or compare the two",
+        usage: ["bungo lock", "bungo lock --check"],
+        notes: ["The only command that writes story-rules/skills-lock.json."],
+      },
+      {
+        name: "setup",
+        summary: "project setup: its state, an agent's proposals, and the person's choices",
+        usage: [
+          "bungo setup status",
+          "bungo setup lint [--skill <id>]",
+          "bungo setup assist <task> [--skill <id>] [--story <id>] [--dry-run]",
+          "    tasks: samples, samples-review, voice-check, voice-log, standard, standard-review, principles, principles-review",
+          "bungo setup goal",
+          "bungo setup voice [--skill <id>]",
+          "bungo setup keep --sentence <sha256 prefix>",
+          "bungo setup choose",
+          "bungo setup log",
+          "bungo setup decide --flag <id prefix>",
+          "bungo setup standard",
+          "bungo setup principles",
+        ],
+        notes: [
+          "status, lint and assist are an agent's to run; an assist run is collected with `bungo collect --run <id>` and is a proposal.",
+          "goal, voice, keep, choose, log, decide, standard and principles record the person's own choices and need them at a terminal.",
+          "None of them is needed for a first round once the story has a goal (`bungo goal`).",
+        ],
+        skill: "setup",
+      },
+    ],
+  },
+  {
+    title: "Material",
+    commands: [
+      {
+        name: "story",
+        summary: "a story, its topic and what it is written from",
+        usage: [
+          "bungo story add --story <id> [--topic <text>] [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]",
+          "bungo story add-material --story <id> <path>... [--kind <word>]",
+          "bungo story topic --story <id> <text>",
+          "bungo story show --story <id>",
+        ],
+        notes: [
+          "Material is copied and hashed into the story's evidence; the writer works from it.",
+          "The kind `fetched` is for what the fill step attaches and is refused here.",
+        ],
+        skill: "material",
+      },
+    ],
+  },
+  {
+    title: "The draft loop",
+    commands: [
+      {
+        name: "goal",
+        summary:
+          "the person's goal for one piece: who it is for, what they do, what they take away",
+        usage: [
+          `bungo goal --story <id> ${RELAY} --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"`,
+          "bungo goal --story <id>                 (the person, at a terminal)",
+        ],
+        notes: [
+          "Relayed words are the person's exact words, never a summary. An answer left out stays the project's default goal.",
+        ],
+        skill: "setup",
+      },
+      {
+        name: "draft",
+        summary: "write one round, unattended: brief, fill, write, review; prints it",
+        usage: ["bungo draft --story <id> [--dry-run]"],
+        notes: [
+          "Foreground; progress on stderr, the round on stdout. Safe to run again: finished steps are kept.",
+          "fill and recheck run only with the fill module on and a gap in the brief.",
+          "Refuses (exit 3) while the last round has no reaction, and at the round cap.",
+          "--dry-run shows what would be assembled and how the fill agent would be started; starts nothing.",
+        ],
+        skill: "draft",
+      },
+      {
+        name: "round",
+        summary:
+          "print the latest round again: reader card, what was fetched, gaps, variants, notes",
+        usage: ["bungo round --story <id>"],
+        notes: ["Reads the record only. --json carries the same keys as draft."],
+        skill: "draft",
+      },
+      {
+        name: "feel",
+        summary: "how the round reads, in the person's words; then what the words come down to",
+        usage: [
+          `bungo feel --story <id> ${RELAY} --verbatim "<their words>" [--direction "<number, id or their words>"]`,
+          `bungo feel --story <id> ${RELAY} --verbatim-file <path> [--direction ...]`,
+          `bungo feel --story <id> ${RELAY} --verbatim "<their answer>" [--keep <numbers|all>] [--edit "<number>=<their words>"]... [--add "<field>=<their words>"]... [--needs-source-quote]`,
+          `bungo feel --story <id> ${RELAY} --verbatim "<their answer>" --no-entries`,
+          `bungo feel --story <id> ${RELAY} --verbatim "<their answer>" --replayed-words mine|not-mine [--keep ...]`,
+          "bungo feel --story <id>                 (the person, at a terminal)",
+          'bungo feel --story <id> --replay <file> --replay-source "<where>"   (legacy: words nobody confirmed)',
+        ],
+        notes: [
+          "Relayed words are the person's exact words, never a summary; they count the same as typed words.",
+          "The first form records the words. With an extractor routed it then prints numbered entries to read back.",
+          "The --keep/--edit/--add form records what the person decided; an entry that is not named is dropped.",
+        ],
+        skill: "feel",
+      },
+      {
+        name: "accept",
+        summary: "the person takes one variant as the piece; publishes nothing",
+        usage: [
+          `bungo accept --story <id> --variant <id> ${RELAY} --verbatim "<their words>"`,
+          "bungo accept --story <id> [--variant <id>]   (the person, at a terminal)",
+        ],
+        notes: [
+          "The variant is the one the person named. The accepted text is written to story-roadmap/stories/<id>/accepted/copy.md.",
+        ],
+        skill: "accept",
+      },
+    ],
+  },
+  {
+    title: "The staged path (optional modules, one stage at a time)",
+    commands: [
+      {
+        name: "run",
+        summary: "build the next role's work packet and hand it to hc",
+        usage: [
+          "bungo run <stage> --story <id> [--role <role>] [--with <axis>=<skill>]... [--dry-run]",
+        ],
+        notes: [
+          "Stages: topic, outline, copy, script, social, ready, published, learned.",
+          "Returns once the agent is seen at work; exit 3 means in progress.",
+        ],
+      },
+      {
+        name: "collect",
+        summary: "pick a run up again: check what the agent wrote, hold it if valid",
+        usage: ["bungo collect --run <id> [--offline]", "bungo resume --run <id> [--offline]"],
+        notes: [],
+      },
+      {
+        name: "resume",
+        summary: "the same as collect",
+        usage: ["bungo resume --run <id> [--offline]"],
+        notes: [],
+      },
+      {
+        name: "adopt",
+        summary: "write a held result to the ledger, if its gates hold now",
+        usage: ["bungo adopt --run <id> --expect <revision>"],
+        notes: [],
+      },
+      {
+        name: "approve",
+        summary: "the person's decision for a gate of the staged path",
+        usage: ["bungo approve --story <id> --gate <gate>   (the person, at a terminal)"],
+        notes: [],
+      },
+    ],
+  },
+];
+
+export const COMMANDS: readonly CommandHelp[] = COMMAND_GROUPS.flatMap((group) => group.commands);
+
+export function commandHelp(name: string): CommandHelp | undefined {
+  return COMMANDS.find((command) => command.name === name);
+}
+
+const OPTIONS = [
+  ["--project <dir>", "project root (default: found from the current directory)"],
+  ["--json", "print one JSON document on stdout"],
+  ["-h, --help", "this map; after a command, its exact arguments"],
+  ["-V, --version", "version"],
+] as const;
+
+const EXAMPLES = [
+  "bungo next --story ep-12",
+  "bungo draft --story ep-12",
+  "bungo round --story ep-12 --json",
+  'bungo feel --story ep-12 --relayed-from chat --verbatim "<their exact words>"',
+  'bungo accept --story ep-12 --variant v2 --relayed-from chat --verbatim "<their exact words>"',
+];
+
+function column(left: string, right: string, width = 30): string {
+  return `  ${left.padEnd(width)}${right}`;
+}
+
+/** The block every help text ends with: where an agent reads the rest. */
+export function agentBlock(): string[] {
+  return [
+    "For coding agents:",
+    column("bungo --skill", "Read the bundled SKILL.md and discover project procedures"),
+    column(
+      "bungo --skill <name>",
+      `Read one procedure: ${PROCEDURES.map((doc) => doc.name).join(", ")}`,
+    ),
+    column(
+      "bungo --skill --ref <name>",
+      `Read a reference: ${REFERENCES.map((doc) => doc.name).join(", ")}`,
+    ),
+  ];
+}
+
+/** `bungo --help`: the command map. */
+export function renderHelp(version: string): string {
+  const lines = [
+    `bungo ${version} — writes copy with agents: one command drafts a round, the person says how it reads`,
+    "",
+    "Usage: bungo <command> [options]",
+    "       bungo <command> --help    exact arguments of one command",
+    "",
+  ];
+  for (const group of COMMAND_GROUPS) {
+    lines.push(`${group.title}:`);
+    for (const command of group.commands) lines.push(column(command.name, command.summary, 12));
+    lines.push("");
+  }
+  lines.push("Options:");
+  for (const [flag, what] of OPTIONS) lines.push(column(flag, what, 18));
+  lines.push("", "Examples:");
+  for (const example of EXAMPLES) lines.push(`  ${example}`);
+  lines.push(
+    "",
+    "Exit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3 waiting on a person, a run or evidence · 4 conflict",
+    "",
+    ...agentBlock(),
+    "",
+  );
+  return lines.join("\n");
+}
+
+/** `bungo <command> --help`: the exact arguments of one command. */
+export function renderCommandHelp(command: CommandHelp): string {
+  const lines = [`bungo ${command.name} — ${command.summary}`, "", "Usage:"];
+  for (const usage of command.usage) lines.push(`  ${usage}`);
+  lines.push("", "Every form also takes --project <dir> and --json.");
+  if (command.notes.length > 0) lines.push("", ...command.notes);
+  const block = agentBlock();
+  lines.push(
+    "",
+    block[0] as string,
+    ...(command.skill !== undefined
+      ? [column(`bungo --skill ${command.skill}`, "Read the procedure for this command")]
+      : []),
+    ...block.slice(1),
+    "",
+  );
+  return lines.join("\n");
+}
+
+/** The main skill with nothing added: it lists its own procedures and references. */
+export function listing(): string[] {
+  return [
+    "Procedures:",
+    ...PROCEDURES.map((doc) => column(doc.name, doc.summary, 12)),
+    "References:",
+    ...REFERENCES.map((doc) => column(doc.name, doc.summary, 12)),
+  ];
+}

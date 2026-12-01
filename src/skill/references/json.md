@@ -1,0 +1,37 @@
+---
+name: bungo-json
+description: What bungo prints with --json, command by command.
+---
+
+# --json
+
+Every command takes `--json` and then prints one JSON document on stdout:
+`{"ok": true|false, "exit": <code>, ...}`. On an error it carries
+`"error": {"code", "message", "details"}`. Progress stays on stderr.
+
+| Command           | Keys worth reading                                                                                                                                              |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `next`            | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `modules`, `warnings`                                                       |
+| `status`          | the runs bungo knows about, with their state                                                                                                                    |
+| `story show`      | `topic`, `genre`, `modules`, `material`, `draft`                                                                                                                |
+| `draft`           | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next` |
+| `draft --dry-run` | `assembly` (routes, modules, caps, steps), `fill` (how the fetching agent would be started)                                                                     |
+| `round`           | the same as `draft`, for a round that is already written                                                                                                        |
+| `feel`            | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                           |
+| `accept`          | `acceptance`, `output` (where the accepted text is)                                                                                                             |
+| `goal`            | `goal`                                                                                                                                                          |
+
+In `draft` and `round`:
+
+- `reader`: the reader card. `material_check`: every claim with `status`
+  `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).
+  `gaps` is the gaps alone.
+- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and
+  `passages`: `source.url`, `source.title`, `where`, `quote`,
+  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo
+  `rejected`. Null when nothing was fetched.
+- `review.directions`: the directions, in the order their numbers follow.
+
+A source of a person's words is `{"kind": "human"}` when typed at a
+terminal, `{"kind": "relayed", "said_at", "words_sha256"}` when you relayed
+them, and `{"kind": "replay", ...}` for unconfirmed words read from a file.
