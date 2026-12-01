@@ -1,5 +1,6 @@
 docs-draft/
 node_modules
-dist
+dist/*
+!dist/cli.mjs
 *.log
 .DS_Store
