@@ -106,7 +106,8 @@ import {
   VOICE_UPDATE_THRESHOLD,
   type VoiceCheckDecisionFile,
   type VoiceCheckRecord,
-  voiceCheckCurrent,
+  type VoiceCheckState,
+  voiceCheckState,
   type VoiceLogEntry,
   type VoiceLogFile,
   type VoiceLogProposal,
@@ -1991,10 +1992,17 @@ export async function cmdSetup(
       : null;
     const contradictions = sources ? contradictionStatus(project, sources, setup) : [];
     const undecided = openContradictions(contradictions);
-    const checkCurrent =
+    const checkState: VoiceCheckState | null =
       voiceSkill !== undefined && lock !== null
-        ? voiceCheckCurrent(setup.voiceCheck, lockedInfo(lock), voiceSkill)
-        : false;
+        ? voiceCheckState(setup.voiceCheck, lockedInfo(lock), voiceSkill)
+        : null;
+    const checkCurrent = checkState === "current";
+    const checkWords: Record<VoiceCheckState, string> = {
+      current: "current",
+      not_needed: "not needed (no principles or route skills are locked)",
+      never_run: "never run: copy is blocked until `bungo setup assist voice-check` has run",
+      stale: "out of date: copy is blocked until `bungo setup assist voice-check` has run again",
+    };
     const proposals = voiceUpdateProposals(setup.voiceLog, setup.voice?.recorded_at ?? null);
     const setupRuns = listSetupRuns(project);
     const inFlight = setupRuns.filter((r) => IN_FLIGHT.includes(r.state));
@@ -2031,7 +2039,7 @@ export async function cmdSetup(
             `  default goal: ${setup.goal ? `confirmed ${setup.goal.recorded_at} (${setup.goal.project.channel}, ${setup.goal.project.language})` : "not confirmed"}`,
             `  voice: ${setup.voice ? `${setup.voice.skill}, ${voiceCurrent ? "confirmed text is current" : "CHANGED since it was confirmed"}` : "not confirmed"}`,
             `  axis lint: ${flags.length} flagged, ${open.length} unresolved`,
-            `  voice check: ${setup.voiceCheck ? (checkCurrent ? "current" : "out of date") : "never run"}; ${contradictions.length} contradiction(s) on record, ${undecided.length} undecided`,
+            `  voice check: ${checkState === null ? "no voice named yet" : checkWords[checkState]}; ${contradictions.length} contradiction(s) on record, ${undecided.length} undecided`,
             ...contradictionLines(undecided),
             `  voice log: ${setup.voiceLog.length} confirmed entr${setup.voiceLog.length === 1 ? "y" : "ies"}`,
             ...(proposals.length > 0
@@ -2053,6 +2061,7 @@ export async function cmdSetup(
         voice_check: setup.voiceCheck
           ? { run_id: setup.voiceCheck.run_id, current: checkCurrent }
           : null,
+        voice_check_state: checkState,
         contradictions,
         contradictions_unresolved: undecided.length,
         voice_log_entries: setup.voiceLog.length,

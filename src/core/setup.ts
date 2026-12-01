@@ -578,6 +578,25 @@ export function skillsToCheck(
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+/**
+ * Where the voice check stands for the skills as they are locked now.
+ *   current     a recorded check covers exactly these skills
+ *   not_needed  nothing is locked on the principles or route axes, so there is nothing to compare
+ *   never_run   no check of this voice is on record
+ *   stale       a check is on record, but the voice or a skill it was compared with changed since
+ */
+export type VoiceCheckState = "current" | "not_needed" | "never_run" | "stale";
+
+export function voiceCheckState(
+  record: VoiceCheckRecord | null,
+  locked: Readonly<Record<string, { axis: Axis; tree_sha256: string }>>,
+  voiceSkill: string,
+): VoiceCheckState {
+  if (skillsToCheck(locked, voiceSkill).length === 0) return "not_needed";
+  if (voiceCheckCurrent(record, locked, voiceSkill)) return "current";
+  return record && record.voice.skill === voiceSkill ? "stale" : "never_run";
+}
+
 /** True when the recorded check covers the voice and the other skills exactly as they are locked now. */
 export function voiceCheckCurrent(
   record: VoiceCheckRecord | null,

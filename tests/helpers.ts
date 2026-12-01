@@ -19,11 +19,12 @@ import {
   cmdLock,
   cmdNext,
   cmdRun,
+  cmdSetup,
   type CommandResult,
   type Deps,
 } from "../src/host/commands.ts";
 import type { HumanInput } from "../src/host/human.ts";
-import { type AnyRun, loadAnyRun, loadRun } from "../src/host/runs.ts";
+import { type AnyRun, loadAnyRun, loadRun, type SetupRunFile } from "../src/host/runs.ts";
 import { openProject } from "../src/host/project.ts";
 
 export const FIXTURE = path.join(
@@ -336,6 +337,36 @@ export async function advance(
     } else throw new Error(`cannot advance past ${JSON.stringify(step)}`);
   }
   throw new Error("advance: limit reached");
+}
+
+/** Dispatch one setup task, let the fake agent write `doc` as `file`, and collect it. */
+export async function assistAndCollect(
+  world: World,
+  task: string,
+  file: string,
+  doc: (run: SetupRunFile) => unknown,
+  options: { skill?: string; story?: string } = {},
+): Promise<{ runId: string; collected: CommandResult }> {
+  const started = await cmdSetup(world.deps, world.root, "assist", { task, ...options });
+  const runId = runIdOf(started);
+  const run = loadAnyRun(openProject(world.root), runId) as SetupRunFile;
+  writeCandidate(world, runId, file, doc(run));
+  writeCandidate(world, runId, "result.json", resultFor(run, [file]));
+  world.hc.finishAll();
+  return { runId, collected: await cmdCollect(world.deps, world.root, runId, { offline: false }) };
+}
+
+/** Run the voice check with a reviewer that finds no contradiction, so the check is on record and current. */
+export async function cleanVoiceCheck(world: World, skill?: string): Promise<string> {
+  const { runId, collected } = await assistAndCollect(
+    world,
+    "voice-check",
+    "voice-check.json",
+    (run) => ({ schema: "bungo-voice-check/v1", voice: run.context.voice, flags: [] }),
+    skill !== undefined ? { skill } : {},
+  );
+  if (collected.exit !== 0) throw new Error(`voice check failed: ${collected.text.join(" | ")}`);
+  return runId;
 }
 
 export function readStory(world: World): { revision: number; records: Record<string, unknown>[] } {

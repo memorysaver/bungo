@@ -26,7 +26,7 @@ import {
   type VoiceCheckDecision,
   type VoiceCheckDecisionFile,
   type VoiceCheckRecord,
-  voiceCheckCurrent,
+  voiceCheckState,
   type VoiceLogEntry,
   type VoiceLogFile,
 } from "../core/setup.ts";
@@ -348,10 +348,23 @@ export function checkSetup(
         message: `${contradictions.length} contradiction(s) between the voice and other skills are undecided. Decide each with \`bungo setup decide --flag <id prefix>\`, or change the wording of either sentence.`,
         contradictions,
       });
-    } else if (lock && !voiceCheckCurrent(setup.voiceCheck, lockedInfo(lock), voice.skill)) {
-      warnings.push(
-        `The voice "${voice.skill}" has not been compared with the principles and route skills as they are now. Run \`bungo setup assist voice-check\`.`,
-      );
+    } else if (lock) {
+      // Owner decision for 0.2.0: a check that was never run, or is out of
+      // date, blocks. Only a project without any setup is let through.
+      const state = voiceCheckState(setup.voiceCheck, lockedInfo(lock), voice.skill);
+      const how =
+        "Run `bungo setup assist voice-check`, then `bungo collect --run <id>` when it is done, and decide any contradiction it reports with `bungo setup decide --flag <id prefix>`.";
+      if (state === "never_run") {
+        blockers.push({
+          code: "voice_check_missing",
+          message: `The voice "${voice.skill}" has never been compared with the principles and route skills, so copy is not composed with it yet. ${how}`,
+        });
+      } else if (state === "stale") {
+        blockers.push({
+          code: "voice_check_stale",
+          message: `The voice check is out of date: the voice "${voice.skill}", or a principles or route skill it was compared with, changed since it was run. ${how}`,
+        });
+      }
     }
   }
   return { warnings, blockers };
