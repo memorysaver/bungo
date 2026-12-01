@@ -33,7 +33,7 @@ node dist/cli.mjs story show --story quick-story --project tests/fixtures/sample
 
 Before you hand work back: `npx vp test` passes, `npx vp check` is clean, `npx vp pack` builds. Configuration for all three lives in `vite.config.ts`; do not add separate config files for the formatter, the linter, the test runner or the bundler.
 
-Node 24.11 or later. The CLI itself has no runtime dependencies. `scripts/prepare.mjs` installs `vite-plus` when a git install needs to build the binary; do not add runtime dependencies unless the owner agrees.
+Node 24.11 or later. The CLI itself has no runtime dependencies: keep it that way unless the owner agrees. The built `dist/cli.mjs` is in the tree so a GitHub install has the binary; rebuild it with `npx vp pack`.
 
 ## Layout
 
