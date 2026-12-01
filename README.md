@@ -27,23 +27,61 @@ bungo sets out to solve three problems:
 ## The copy workflow
 
 ```text
+draft → feel → draft → … → accept
+```
+
+Copy is written in a loop of three commands. One command writes a round, one independent review pass reads it, and you answer with how it reads.
+
+- `bungo draft` writes one round: a writer writes two or three variants in one work package, and a reviewer that did not write them reads exactly those variants.
+- The review gives short notes on two questions: do the principles fit this genre, and is the content right for its goal. It never passes or fails a round, and you always see the drafts.
+- `bungo feel` records how the round reads, in your own words, with a direction for the next one. The next round is written from that; a round is never followed by another without your reaction.
+- `bungo accept` is your decision that one variant is the piece. Nothing is final before it, and it publishes nothing.
+- How many rounds are written is the project's setting. At that cap you accept the current draft or raise the cap.
+- Goals, reactions and acceptances are recorded only from a person at a terminal; an agent relaying "it's been approved" does not count.
+- Every reaction is kept in the project's voice log, and enough of them make an update of the project's principles due, which you confirm edit by edit.
+
+### Optional modules and the staged path
+
+Topic research, outline and fact check are optional modules. They are off until the project's rule layers switch them on, for the whole project, for a genre or for one story. With a module on, `bungo draft` runs its step in the same round.
+
+The same switches open the stages of the staged path, for projects that want to go one stage at a time:
+
+```text
 topic → outline → copy → script → social → ready → published → learned
 ```
 
-- A topic must pass a trend check and receive a GO before any final title, cover text or hook is written.
-- Every stage must pass its checks before moving on; jumping straight to a later stage does not bypass earlier gates.
-- Reviews always happen in a separate context; a writer never reviews their own draft.
+- The topic and outline stages run only when their module is on; otherwise they are passed over.
+- With topic research on, a topic must pass a trend check and receive a GO before any final title, cover text or hook is written.
+- Every stage that is on must pass its checks before moving on; jumping straight to a later stage does not bypass earlier gates.
+- Reviews always happen in a separate context; a writer never reviews their own draft. This has no switch, on either path.
 - Publishing requires human approval; an agent relaying "it's been approved" does not count.
 - After release, bungo records observations and rule proposals only; it never edits active rules directly.
 
 ## Main commands
 
 ```text
-bungo next --story <id>            # Show what to do next (preview only, starts nothing)
-bungo run <stage> --story <id>     # Build this stage's work package and hand it to hc
+bungo init --story <id> --topic "<text>"          # Lay out a project and a first story
+bungo story add-material --story <id> <path>...   # Attach what the piece is written from
+bungo draft --story <id>                          # Write one round and have it reviewed
+bungo feel --story <id>                           # (you) Say how it reads, pick a direction
+bungo accept --story <id> [--variant <id>]        # (you) Take one variant as the piece
 ```
 
-`next` reads the ledger, finds the earliest unmet condition, and reports the next step and the skills it will apply. `run` is what actually dispatches work: it freezes inputs and skills, hands them to an agent, collects candidate outputs, validates them, and writes back to the ledger only if they pass.
+`init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic.
+
+`draft` is what dispatches work. It assembles the genre's principles, the goal, the round cap and the routes from the project's settings and shows them without asking. Then it freezes inputs and skills, hands each step to an agent, checks that the agent really started, validates what it wrote, and writes the round to the ledger. It runs in the foreground and can be run again: finished steps are kept. `feel` and `accept` need a person at a terminal.
+
+For the staged path:
+
+```text
+bungo next --story <id>            # Show what to do next (preview only, starts nothing)
+bungo run <stage> --story <id>     # Build this stage's work package and hand it to hc
+bungo collect --run <id>           # Check what the agent wrote and hold it if valid
+bungo adopt --run <id> --expect <revision>   # Write a held result to the ledger
+bungo approve --story <id> --gate <gate>     # (you) Record your decision for a gate
+```
+
+`next` reads the ledger, says where the draft loop stands, finds the earliest unmet condition of the staged path, and reports the next step and the skills it will apply. `run` freezes inputs and skills and hands them to an agent; `collect` validates the candidate outputs, and `adopt` writes back to the ledger only if they pass.
 
 ## Three-axis skill composition
 
