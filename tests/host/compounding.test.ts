@@ -95,7 +95,7 @@ describe("voice check: an explicit scope, stable identities, and decisions that 
     expect(packet.scope).toEqual({
       input: "voice-check-scope",
       sentences: 6,
-      skills: 5,
+      skills: 6,
       known: 0,
     });
     const scope = JSON.parse(packetFile(run, "inputs/voice-check-scope.json")) as {
@@ -113,7 +113,7 @@ describe("voice check: an explicit scope, stable identities, and decisions that 
     expect(scope.skills.map((s) => s.id)).toEqual(run.context.checked?.map((s) => s.id));
     const prompt = packetFile(run, "prompt.md");
     expect(prompt).toContain("## Scope of this check");
-    expect(prompt).toContain("6 voice sentence(s), each with an id, against 5 skill(s)");
+    expect(prompt).toContain("6 voice sentence(s), each with an id, against 6 skill(s)");
     expect(prompt).toContain("Name a voice sentence by its id");
     expect(prompt).toContain("a difference in emphasis is not one");
   });
@@ -227,7 +227,7 @@ describe("a standard proposal is given the genre, the principles and what earlie
     expect(packet["genre"]).toMatchObject({ id: "explainer", kind: "non-fiction" });
     expect(
       (packet["skills"] as { id: string; axis: string }[]).map((s) => `${s.axis}:${s.id}`),
-    ).toEqual(["principles:house/fact-floor"]);
+    ).toEqual(["principles:house/fact-floor", "principles:house/reader-first"]);
     expect(packet["earlier"]).toBeUndefined();
     const prompt = packetFile(run, "prompt.md");
     expect(prompt).toContain("## Genre");
@@ -373,7 +373,10 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     );
     const run = setupRun(proposal.runId);
     expect(run.role).toBe("writer");
-    expect(run.skills.map((s) => `${s.axis}:${s.id}`)).toEqual(["principles:house/fact-floor"]);
+    expect(run.skills.map((s) => `${s.axis}:${s.id}`)).toEqual([
+      "principles:house/fact-floor",
+      "principles:house/reader-first",
+    ]);
     const handed = JSON.parse(packetFile(run, "inputs/voice-log.json")) as {
       entries: { id: string; words: string; direction: string; story: string; round: number }[];
     };

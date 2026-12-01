@@ -536,6 +536,7 @@ describe("contradictions between the voice and principles or route skills", () =
       "route:house/copy-draft",
       "principles:house/fact-floor",
       "route:house/independent-review",
+      "principles:house/reader-first",
       "route:house/research-basics",
       "route:house/source-notes",
     ]);

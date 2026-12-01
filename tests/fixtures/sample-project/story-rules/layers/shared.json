@@ -28,7 +28,7 @@
     "explainer": {
       "kind": "non-fiction",
       "description": "Short pieces that explain one idea to people who build things.",
-      "skills": { "principles": ["house/fact-floor"] },
+      "skills": { "principles": ["house/fact-floor", "house/reader-first"] },
       "modules": { "fact_check": true }
     },
     "short-fiction": {

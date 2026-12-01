@@ -82,7 +82,11 @@ describe("next is a pure preview", () => {
     const skills = (result.data["skills"] as { id: string; axis: string }[]).map(
       (s) => `${s.axis}:${s.id}`,
     );
-    expect(skills).toEqual(["principles:house/fact-floor", "route:house/research-basics"]);
+    expect(skills).toEqual([
+      "principles:house/fact-floor",
+      "principles:house/reader-first",
+      "route:house/research-basics",
+    ]);
     expect(result.data["lock"]).toMatchObject({ status: "ok" });
     expect(world.hc.calls).toEqual([]);
     expect(fs.readdirSync(path.join(world.root, ".bungo"))).toEqual(before);
@@ -588,6 +592,7 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
     expect(prompt).toContain("There are no fixed copy or hook types");
     expect(run.skills.filter((s) => s.why === "selected").map((s) => `${s.axis}:${s.id}`)).toEqual([
       "principles:house/fact-floor",
+      "principles:house/reader-first",
       "route:house/copy-draft",
       "style:house/voice-demo",
     ]);
