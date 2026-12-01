@@ -15,6 +15,7 @@ import {
   type StageId,
 } from "./model.ts";
 import type { GoalRecord } from "./next.ts";
+import { SETUP_SCOPE, type SetupTaskDef, type SetupTaskId } from "./setup.ts";
 
 export interface PacketSkill {
   id: string;
@@ -38,15 +39,21 @@ export interface PacketInput {
 export interface WorkPacket {
   schema: "bungo-work-packet/v1";
   identity: Omit<AttemptIdentity, "package_sha256"> & { attempt_id: string };
-  story: string;
-  stage: StageId;
+  /** Null for project setup work, which belongs to no story. */
+  story: string | null;
+  stage: StageId | typeof SETUP_SCOPE;
+  /** Set for project setup work only. */
+  setup_task?: SetupTaskId;
   role: RoleId;
   task: string;
   expected_revision: number;
   route: RouteSpec;
   skills: PacketSkill[];
   hard_rules: HardRule[];
-  /** The person's confirmed goal, in their own words, when the stage has one. */
+  /**
+   * The person's confirmed goal, in their own words, when the stage has one.
+   * For setup work: the project's default goal.
+   */
   goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null;
   inputs: PacketInput[];
   inputs_sha256: string;
@@ -134,7 +141,72 @@ export function buildPacket(input: BuildPacketInput): {
   return { packet, package_sha256: digestJson(packet) };
 }
 
-const CONTRACT_HINTS: Record<RoleDef["contract"], string> = {
+export interface BuildSetupPacketInput {
+  runId: string;
+  round: number;
+  attempt: number;
+  nonce: string;
+  task: SetupTaskDef;
+  route: RouteSpec;
+  hardRules: readonly HardRule[];
+  skills: PacketSkill[];
+  /** The project's default goal, when the task works from it. */
+  goal: WorkPacket["goal"];
+  inputs: PacketInput[];
+  reviewTargets: ReviewTarget[];
+  candidateDir: string;
+}
+
+/** A setup packet has the same shape and the same limits as any other packet. */
+export function buildSetupPacket(input: BuildSetupPacketInput): {
+  packet: WorkPacket;
+  package_sha256: string;
+} {
+  const identity = {
+    run_id: input.runId,
+    round: input.round,
+    attempt: input.attempt,
+    nonce: input.nonce,
+  };
+  const packet: WorkPacket = {
+    schema: "bungo-work-packet/v1",
+    identity: { ...identity, attempt_id: attemptId(identity) },
+    story: null,
+    stage: SETUP_SCOPE,
+    setup_task: input.task.id,
+    role: input.task.role,
+    task: input.task.task,
+    expected_revision: 0,
+    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    skills: input.skills,
+    hard_rules: input.hardRules.map((r) => ({ id: r.id, text: r.text })),
+    goal: input.goal,
+    inputs: input.inputs,
+    inputs_sha256: digestJson(input.inputs),
+    review_targets: input.reviewTargets,
+    permissions: {
+      write_root: input.candidateDir,
+      ledger_write: false,
+      approval_write: false,
+      publish: false,
+      subagents: false,
+    },
+    output: {
+      dir: input.candidateDir,
+      result: RESULT_FILE,
+      required: [...input.task.required],
+      optional: [...input.task.optional],
+    },
+    gates:
+      input.task.kind === "content"
+        ? [{ id: CORE_GATE_INDEPENDENT_REVIEW, source: "core" as const }]
+        : [],
+  };
+  return { packet, package_sha256: digestJson(packet) };
+}
+
+/** Shape of each contract's main output file, shown in the prompt. */
+export const CONTRACT_HINTS: Record<RoleDef["contract"], string> = {
   research:
     '{"schema":"bungo-research/v1","goal_ref":"<goal id or null>","findings":[{"claim":"...","sources":[{"ref":"<url or citation>","note":"..."}]}],"examples":[{"text":"...","ref":"..."}]}',
   draft:
@@ -147,30 +219,37 @@ const CONTRACT_HINTS: Record<RoleDef["contract"], string> = {
 };
 
 /** Render the first message for the agent. Paths are relative to the run dir, which is its cwd. */
-export function renderPrompt(
-  packet: WorkPacket,
-  packageSha256: string,
-  contract: RoleDef["contract"],
-): string {
+export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: string): string {
   const lines: string[] = [];
   const id = packet.identity;
+  const setup = packet.setup_task !== undefined;
   lines.push(`# bungo work packet ${id.attempt_id}`, "");
   lines.push(
-    `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
+    setup
+      ? `You are the **${packet.role}** for project setup, task \`${packet.setup_task}\`. ` +
+          "The person leads this setup and you assist: what you write is a proposal, never their words or their choice."
+      : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
     "",
   );
   lines.push("## Task", "", packet.task, "");
   if (packet.goal) {
-    lines.push("## The goal, in the person's own words", "");
+    lines.push(
+      setup
+        ? "## The project's default goal, in the person's own words"
+        : "## The goal, in the person's own words",
+      "",
+    );
     lines.push(`- Who it is for: ${packet.goal.answers.audience}`);
     lines.push(`- What they should do: ${packet.goal.answers.desired_action}`);
     lines.push(`- What they take away: ${packet.goal.answers.takeaway}`);
-    lines.push(
-      "",
-      `Goal id: \`${packet.goal.id}\`. Decide every piece from this goal. There are no fixed copy or hook types.`,
-      "If something about how to write it is unclear, do not ask the person: record it as an open question.",
-      "",
-    );
+    lines.push("");
+    if (!setup) {
+      lines.push(
+        `Goal id: \`${packet.goal.id}\`. Decide every piece from this goal. There are no fixed copy or hook types.`,
+        "If something about how to write it is unclear, do not ask the person: record it as an open question.",
+        "",
+      );
+    }
   }
   lines.push("## Skills to read", "");
   if (packet.skills.length === 0) lines.push("None were composed for this role.", "");
@@ -219,7 +298,7 @@ export function renderPrompt(
     `Shape of \`${packet.output.required[0] ?? "the output"}\`:`,
     "",
     "```json",
-    CONTRACT_HINTS[contract],
+    shape,
     "```",
     "",
   );

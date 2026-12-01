@@ -18,21 +18,19 @@ import { configError } from "../core/errors.ts";
 import type { RoleId, StageId } from "../core/model.ts";
 import type { RunState, RunSummary } from "../core/next.ts";
 import type { PacketInput, PacketSkill } from "../core/packet.ts";
+import type { SetupTaskId } from "../core/setup.ts";
 import type { Discoverable } from "./discover.ts";
 import { exists, readJson, writeJson } from "./fsio.ts";
 import { checkId, type Project } from "./project.ts";
 
-export interface RunStateFile {
-  schema: "bungo-run/v1";
+/** What every run records, whether it works on a story or on project setup. */
+export interface RunCore {
   run_id: string;
-  story: string;
-  stage: StageId;
   role: RoleId;
   round: number;
   attempt: number;
   nonce: string;
   package_sha256: string;
-  inputs_sha256: string;
   state: RunState;
   created_at: string;
   updated_at: string;
@@ -42,8 +40,6 @@ export interface RunStateFile {
   candidate_dir: string;
   route: RouteSpec;
   argv: string[];
-  /** `--with` additions used for this run, so later derivations compose the same skills. */
-  with: string[];
   terminal: {
     name: string;
     labels: Record<string, string>;
@@ -56,16 +52,42 @@ export interface RunStateFile {
   skills: PacketSkill[];
   inputs: PacketInput[];
   review_targets: (ReviewTarget & { run_id: string })[];
-  goal_id: string | null;
   /** What the agent could load on its own in the run dir. */
   discoverable: Discoverable[];
-  /** Story revision and file digest when the run was prepared. */
-  protected: { story_revision: number; story_sha256: string };
   tree_sha256?: string;
   problems?: string[];
   warnings: string[];
   history: { at: string; state: RunState; note: string }[];
 }
+
+/** A run that works on one stage of one story. */
+export interface RunStateFile extends RunCore {
+  schema: "bungo-run/v1";
+  story: string;
+  stage: StageId;
+  inputs_sha256: string;
+  /** `--with` additions used for this run, so later derivations compose the same skills. */
+  with: string[];
+  goal_id: string | null;
+  /** Story revision and file digest when the run was prepared. */
+  protected: { story_revision: number; story_sha256: string };
+}
+
+/** A run that assists project setup. Its candidate is a proposal for the person. */
+export interface SetupRunFile extends RunCore {
+  schema: "bungo-setup-run/v1";
+  task: SetupTaskId;
+  /** What the host needs again when it checks the candidate. */
+  context: {
+    /** voice-check: the voice and the skills it was compared with, as locked at dispatch. */
+    voice?: { skill: string; tree_sha256: string };
+    checked?: { id: string; tree_sha256: string }[];
+    /** voice-log: the records whose words were handed out. */
+    refs?: string[];
+  };
+}
+
+export type AnyRun = RunStateFile | SetupRunFile;
 
 export function runsDir(project: Project): string {
   return path.join(project.state, "runs");
@@ -79,20 +101,36 @@ export function frozenDir(project: Project, runId: string): string {
   return path.join(runsDir(project), checkId("run", runId), "frozen");
 }
 
-export function loadRun(project: Project, runId: string): RunStateFile {
-  const file = stateFile(project, runId);
-  if (!exists(file)) throw configError("unknown_run", `No run "${runId}" in this project.`);
-  return readJson(file) as RunStateFile;
+export function isSetupRun(run: AnyRun): run is SetupRunFile {
+  return run.schema === "bungo-setup-run/v1";
 }
 
-export function saveRun(
+export function loadAnyRun(project: Project, runId: string): AnyRun {
+  const file = stateFile(project, runId);
+  if (!exists(file)) throw configError("unknown_run", `No run "${runId}" in this project.`);
+  return readJson(file) as AnyRun;
+}
+
+/** Load a run that works on a story. Setup runs are not story runs and cannot be adopted. */
+export function loadRun(project: Project, runId: string): RunStateFile {
+  const run = loadAnyRun(project, runId);
+  if (isSetupRun(run)) {
+    throw configError(
+      "setup_run",
+      `Run "${runId}" assists project setup (${run.task}); it belongs to no story. See \`bungo setup status\`.`,
+    );
+  }
+  return run;
+}
+
+export function saveRun<T extends AnyRun>(
   project: Project,
-  run: RunStateFile,
+  run: T,
   state: RunState,
   note: string,
   at: string,
-): RunStateFile {
-  const next: RunStateFile = {
+): T {
+  const next: T = {
     ...run,
     state,
     updated_at: at,
@@ -102,15 +140,13 @@ export function saveRun(
   return next;
 }
 
-export function listRuns(project: Project, story?: string): RunStateFile[] {
+function allRuns(project: Project): AnyRun[] {
   const dir = runsDir(project);
   if (!exists(dir)) return [];
-  const runs: RunStateFile[] = [];
+  const runs: AnyRun[] = [];
   for (const name of fs.readdirSync(dir)) {
     const file = path.join(dir, name, "state.json");
-    if (!exists(file)) continue;
-    const run = readJson(file) as RunStateFile;
-    if (story === undefined || run.story === story) runs.push(run);
+    if (exists(file)) runs.push(readJson(file) as AnyRun);
   }
   return runs.sort((a, b) =>
     a.created_at < b.created_at
@@ -120,6 +156,20 @@ export function listRuns(project: Project, story?: string): RunStateFile[] {
         : a.run_id < b.run_id
           ? -1
           : 1,
+  );
+}
+
+/** Story runs, oldest first. */
+export function listRuns(project: Project, story?: string): RunStateFile[] {
+  return allRuns(project).filter(
+    (run): run is RunStateFile => !isSetupRun(run) && (story === undefined || run.story === story),
+  );
+}
+
+/** Setup runs, oldest first. */
+export function listSetupRuns(project: Project, task?: SetupTaskId): SetupRunFile[] {
+  return allRuns(project).filter(
+    (run): run is SetupRunFile => isSetupRun(run) && (task === undefined || run.task === task),
   );
 }
 

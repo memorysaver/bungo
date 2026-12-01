@@ -9,7 +9,8 @@
  * not flagged again.
  *
  * Contradictions between a voice and the principles or route skills need a
- * reader's judgement and are not detected here.
+ * reader's judgement. They are not detected here: an independent reviewer
+ * looks for them in the `voice-check` setup task (see setup.ts).
  */
 import { sha256 } from "./digest.ts";
 

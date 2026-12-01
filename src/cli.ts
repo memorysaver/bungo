@@ -24,6 +24,7 @@ import {
 } from "./host/commands.ts";
 import { ttyHuman } from "./host/human.ts";
 
+/** Kept equal to the version in package.json; a test compares the two. */
 export const VERSION = "0.1.0";
 
 export const HELP = `bungo ${VERSION} — helps AI agents write copy
@@ -60,9 +61,31 @@ A person at a terminal
                                  do and what they take away, in your own words
   approve --story <id> --gate <gate>
                                  record your decision for the pending gate
-  setup status|lint|goal|voice|keep [--skill <id>] [--sentence <sha256 prefix>]
-                                 project setup: default goal, confirmed voice,
-                                 and rule-like sentences flagged in the voice
+  setup goal                     project setup: record the project's default
+                                 goal (channel, language, the three answers)
+  setup voice [--skill <id>]     confirm the text of the voice skill
+  setup keep --sentence <sha256 prefix>
+                                 "this sentence stays", for a voice sentence
+                                 the lint flagged as rule-like
+  setup choose                   pick from sample lines that passed review
+  setup log                      confirm voice-log entries an agent proposed
+  setup decide --flag <id prefix>
+                                 decide a contradiction between the voice and
+                                 a principles or route skill
+
+Project setup, with an agent assisting (the person leads)
+  setup status                   where setup stands and what is waiting
+  setup lint [--skill <id>]      flag rule-like sentences in the voice
+  setup assist <task> [--dry-run]
+                                 hand one setup task to an agent; its result is
+                                 a proposal, collected with collect --run <id>
+      samples                    contrasting sample lines for the person
+      samples-review             independent review of those lines (required
+                                 before anyone is shown them)
+      voice-check [--skill <id>] compare the voice with principles and route
+                                 skills; contradictions become flags
+      voice-log                  propose voice-log entries from words the
+                                 person already said
 
 Skills
   lock                           write story-rules/skills-lock.json from the
@@ -77,6 +100,9 @@ Options
   --skill                        print the operating manual for agents
 
 Stages: topic, outline, copy, script, social, ready, published, learned
+Models: bungo names none. Each role's agent, model and effort come from
+        "routing" in the project's story-rules layers; a role without a route
+        is not dispatched.
 Exit codes: 0 ok · 1 a check failed · 2 bad arguments or config ·
             3 waiting on a person, a run or evidence · 4 conflict
 `;
@@ -97,6 +123,12 @@ export const MANUAL = `bungo operating manual (for agents)
    it lists from the paths it gives, write only inside your candidate folder,
    and write result.json last with the identity values from the prompt.
 7. Do not edit story-ledger/, story-rules/ or evidence. bungo checks.
+8. Project setup is led by the person. You may run \`bungo setup status\`,
+   \`bungo setup lint\`, \`bungo setup assist <task>\` and \`bungo collect\`.
+   What a setup run writes is a proposal. Only the person can run setup goal,
+   voice, keep, choose, log and decide; tell them the command and stop.
+9. bungo never picks a model. Routes come from the project's rules layers; if a
+   role has no route, say so and stop rather than choosing one.
 `;
 
 interface Parsed {
@@ -115,6 +147,7 @@ const VALUE_FLAGS = new Set([
   "gate",
   "skill-id",
   "sentence",
+  "flag",
 ]);
 const BOOLEAN_FLAGS = new Set(["json", "dry-run", "check", "offline", "help", "version", "skill"]);
 
@@ -255,9 +288,14 @@ export async function main(
       case "setup": {
         const skill = one(parsed, "skill-id");
         const sentence = one(parsed, "sentence");
+        const flag = one(parsed, "flag");
+        const task = parsed.positional[2];
         result = await cmdSetup(deps, project, parsed.positional[1] ?? "status", {
           ...(skill !== undefined ? { skill } : {}),
           ...(sentence !== undefined ? { sentence } : {}),
+          ...(flag !== undefined ? { flag } : {}),
+          ...(task !== undefined ? { task } : {}),
+          dryRun: parsed.flags.has("dry-run"),
         });
         break;
       }

@@ -42,6 +42,55 @@ describe("cli", () => {
     expect((await run(["--version"])).out).toBe(VERSION);
   });
 
+  test("setup: the help lists every action, and an agent's part is told apart from the person's", async () => {
+    const help = (await run(["--help"])).out;
+    for (const word of [
+      "setup goal",
+      "setup voice",
+      "setup keep --sentence",
+      "setup choose",
+      "setup log",
+      "setup decide --flag",
+      "setup status",
+      "setup lint",
+      "setup assist <task>",
+      "samples-review",
+      "voice-check",
+      "voice-log",
+      "bungo names none",
+    ]) {
+      expect(help).toContain(word);
+    }
+    const manual = (await run(["--skill"])).out;
+    expect(manual).toContain("Project setup is led by the person");
+    expect(manual).toContain("bungo never picks a model");
+    const status = await run(["setup", "status", "--project", FIXTURE, "--json"]);
+    expect(JSON.parse(status.out)).toMatchObject({
+      ok: true,
+      started: false,
+      voice_update_proposals: [],
+      contradictions_unresolved: 0,
+    });
+    expect((await run(["setup", "assist", "nope", "--project", FIXTURE])).code).toBe(2);
+    expect((await run(["setup", "frobnicate", "--project", FIXTURE])).code).toBe(2);
+    const dry = await run([
+      "setup",
+      "assist",
+      "voice-check",
+      "--skill",
+      "house/voice-demo",
+      "--dry-run",
+      "--project",
+      FIXTURE,
+      "--json",
+    ]);
+    expect(dry.code).toBe(0);
+    expect(JSON.parse(dry.out)).toMatchObject({
+      dry_run: true,
+      packet: { stage: "setup", setup_task: "voice-check", role: "reviewer" },
+    });
+  });
+
   test("--skill prints the operating manual rather than selecting skills", async () => {
     const manual = await run(["--skill"]);
     expect(manual.code).toBe(0);

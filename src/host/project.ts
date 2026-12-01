@@ -141,13 +141,19 @@ function loadLayer(file: string, expected: LayerRules["layer"], label: string): 
   return layer;
 }
 
+/** The shared layer. Project setup reads its routing and hard rules from here only. */
+export function loadSharedLayer(project: Project): LayerRules {
+  const where = `${RULES_DIR}/layers/shared.json`;
+  const shared = path.join(project.rules, "layers", "shared.json");
+  if (!exists(shared)) throw configError("missing_layer", `${where} is required.`);
+  return loadLayer(shared, "shared", where);
+}
+
 /** Layers for a story, outside in: shared, then brand, series and story when they exist. */
 export function loadLayers(project: Project, story: Story): LayerRules[] {
   const base = path.join(project.rules, "layers");
   const rel = (...parts: string[]): string => [RULES_DIR, "layers", ...parts].join("/");
-  const shared = path.join(base, "shared.json");
-  if (!exists(shared)) throw configError("missing_layer", `${rel("shared.json")} is required.`);
-  const layers = [loadLayer(shared, "shared", rel("shared.json"))];
+  const layers = [loadSharedLayer(project)];
   if (story.brand !== undefined) {
     const file = path.join(base, "brand", `${checkId("brand", story.brand)}.json`);
     if (!exists(file))

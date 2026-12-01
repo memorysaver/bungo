@@ -9,13 +9,14 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { adapterFor, SCRUBBED_ENV } from "../adapters/index.ts";
+import { adapterFor, type AgentAdapter, SCRUBBED_ENV } from "../adapters/index.ts";
 import {
   addedGatesFor,
   type Composition,
   composeRules,
   invocationLayer,
   type LayerRules,
+  setupRoute,
 } from "../core/compose.ts";
 import {
   attemptId,
@@ -24,6 +25,7 @@ import {
   judgeCompletion,
   validateContract,
   validateResult,
+  validateReview,
   verifyCandidate,
 } from "../core/contracts.ts";
 import { type AxisFlag, unresolved } from "../core/axislint.ts";
@@ -64,12 +66,53 @@ import {
   createEvaluator,
   type Evaluator,
   type GoalRecord,
+  IN_FLIGHT,
   type LedgerRecord,
   type NextStep,
   type ReviewRecord,
   type Story,
 } from "../core/next.ts";
-import { buildPacket, type PacketInput, type PacketSkill, renderPrompt } from "../core/packet.ts";
+import {
+  buildPacket,
+  buildSetupPacket,
+  CONTRACT_HINTS,
+  type PacketInput,
+  type PacketSkill,
+  renderPrompt,
+  type WorkPacket,
+} from "../core/packet.ts";
+import {
+  type FlagStatus,
+  flagsFromCheck,
+  independentReview,
+  isSetupTask,
+  mergeFlags,
+  openContradictions,
+  parseChoice,
+  parseLogAnswer,
+  type ReviewOfRun,
+  type SamplesDoc,
+  SETUP_MODEL,
+  SETUP_SCOPE,
+  SETUP_TASKS,
+  setupModelProblems,
+  setupTaskDef,
+  type SetupTaskId,
+  type SkillText,
+  skillsToCheck,
+  validateSamples,
+  validateVoiceCheck,
+  validateVoiceLogProposal,
+  VOICE_UPDATE_THRESHOLD,
+  type VoiceCheckDecisionFile,
+  type VoiceCheckRecord,
+  voiceCheckCurrent,
+  type VoiceLogEntry,
+  type VoiceLogFile,
+  type VoiceLogProposal,
+  type VoiceUpdateProposal,
+  voiceUpdateProposals,
+} from "../core/setup.ts";
 import {
   type HcClient,
   HcRpcError,
@@ -77,7 +120,7 @@ import {
   HcTransportError,
   REQUIRED_METHODS,
 } from "../hc/client.ts";
-import { scanDiscoverable } from "./discover.ts";
+import { type Discoverable, scanDiscoverable } from "./discover.ts";
 import {
   copyFiles,
   ensureDir,
@@ -102,6 +145,7 @@ import {
   type BungoConfig,
   loadLayers,
   loadLock,
+  loadSharedLayer,
   loadStory,
   openProject,
   type Project,
@@ -110,22 +154,32 @@ import {
   storyFile,
 } from "./project.ts";
 import {
+  type AnyRun,
   candidateRel,
   frozenDir,
+  isSetupRun,
   listRuns,
+  listSetupRuns,
+  loadAnyRun,
   loadRun,
   type RunStateFile,
   runsRoot,
   saveRun,
+  type SetupRunFile,
   stateFile,
   summarize,
 } from "./runs.ts";
 import {
   checkSetup,
+  contradictionStatus,
   loadSetup,
+  personWords,
+  type Setup,
+  SETUP_REL,
   type SetupGoal,
   setupFiles,
   type SetupVoice,
+  skillText,
   voiceFlags,
   type WaiverFile,
 } from "./setup.ts";
@@ -290,6 +344,10 @@ export function cmdNext(
         ? `Route: ${composition.route.kind} ${composition.route.model} (${composition.route.effort})`
         : "Route: not configured for this role",
     );
+    if (!composition.route)
+      warnings.push(
+        `No agent route is configured for "${step.stage}.${step.role}". \`bungo run\` refuses to dispatch it until a rules layer names one; bungo does not pick a model.`,
+      );
     if (lock.status !== "ok")
       text.push(
         `Lock: ${lock.status}${lock.drift.map((d) => `\n  ${d.id}: ${d.detail}`).join("")}`,
@@ -374,7 +432,7 @@ export async function cmdRun(
   const setup = checkSetup(project, loadSetup(project), ctx.lock, sources, stage, closure.selected);
   const first = setup.blockers[0];
   if (first) {
-    if (first.code === "axis_lint_unresolved")
+    if (first.code === "axis_lint_unresolved" || first.code === "voice_contradictions_unresolved")
       throw checkFailed(first.code, first.message, setup.blockers);
     throw notReady(first.code, setup.blockers.map((b) => b.message).join(" "), setup.blockers);
   }
@@ -471,7 +529,7 @@ export async function cmdRun(
     candidateDir,
   });
   const identity = { run_id: runId, round: step.round, attempt: step.attempt };
-  const prompt = renderPrompt(packet, package_sha256, roleD.contract);
+  const prompt = renderPrompt(packet, package_sha256, CONTRACT_HINTS[roleD.contract]);
   const firstMessage = `Read packet/prompt.md in this directory and do exactly what it says. This is attempt ${attemptId(identity)}.`;
   const argv = adapter.buildArgv({
     model: composition.route.model,
@@ -496,59 +554,6 @@ export async function cmdRun(
     };
   }
 
-  // From here on the host writes. The run dir is the agent's cwd and must not sit inside the project.
-  const root = runsRoot(project);
-  const insideProject = path.relative(project.root, root);
-  if (
-    insideProject === "" ||
-    (!insideProject.startsWith("..") && !path.isAbsolute(insideProject))
-  ) {
-    throw configError(
-      "runs_root_in_project",
-      "runs_root must be outside the project, so the ledger and rules are not under an agent's cwd.",
-    );
-  }
-  const runDir = path.join(root, runId);
-  ensureDir(path.join(runDir, ...candidateDir.split("/")));
-  writeJson(path.join(runDir, "packet", "work-packet.json"), packet);
-  writeFileAtomic(path.join(runDir, "packet", "prompt.md"), prompt);
-  if (goalJson !== null)
-    writeFileAtomic(path.join(runDir, "packet", "inputs", "goal.json"), goalJson);
-  for (const copy of copies) {
-    ensureDir(path.dirname(path.join(runDir, ...copy.to.split("/"))));
-    fs.copyFileSync(copy.from, path.join(runDir, ...copy.to.split("/")));
-  }
-  for (const skill of skills) {
-    const entry = ctx.lock.skills[skill.id];
-    if (!entry) continue;
-    const from = path.join(
-      rootDir(project, sources, entry.source.root),
-      ...entry.source.path.split("/"),
-    );
-    copyFiles(
-      from,
-      path.join(runDir, ...skill.path.split("/")),
-      entry.files.map((f) => f.path),
-    );
-  }
-
-  const discoverable = scanDiscoverable(runDir, deps.home, adapter.discovery);
-  const ancestors = discoverable.filter((d) => d.scope === "ancestor");
-  if (ancestors.length > 0) {
-    const message = `The run dir is not isolated: the agent would load ${ancestors.map((d) => d.path).join(", ")} on its own.`;
-    if (project.config.isolation !== "warn")
-      throw configError(
-        "run_dir_not_isolated",
-        `${message} Set runs_root in .bungo/config.json to a clean location.`,
-      );
-    warnings.push(message);
-  }
-  const ambient = discoverable.filter((d) => d.scope === "home");
-  if (ambient.length > 0)
-    warnings.push(
-      `Visible to the agent besides the packet: ${ambient.map((d) => d.path).join(", ")} (recorded in the run state).`,
-    );
-
   const terminalName = `bungo-${runId}-r${step.round}a${step.attempt}`;
   const labels = {
     bungo_run: runId,
@@ -557,7 +562,24 @@ export async function cmdRun(
     bungo_stage: stage,
     bungo_role: role,
   };
-  let run: RunStateFile = {
+  const { runDir, discoverable } = prepareRunDir(
+    deps,
+    project,
+    adapter,
+    {
+      runId,
+      candidateDir,
+      packet,
+      prompt,
+      texts: goalJson !== null ? [{ to: "packet/inputs/goal.json", text: goalJson }] : [],
+      copies,
+      skills,
+      lock: ctx.lock,
+      sources,
+    },
+    warnings,
+  );
+  const run: RunStateFile = {
     schema: "bungo-run/v1",
     run_id: runId,
     story: storyId,
@@ -590,8 +612,100 @@ export async function cmdRun(
     history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
   };
   writeJson(stateFile(project, runId), run);
+  return dispatchResult(await startTerminal(deps, project, run), `${role} for ${stage}`, warnings);
+}
 
-  const env: Record<string, string> = { [RUN_ENV]: runId };
+interface RunDirPlan {
+  runId: string;
+  candidateDir: string;
+  packet: WorkPacket;
+  prompt: string;
+  /** Files the host writes as text. Paths are relative to the run dir. */
+  texts: { to: string; text: string }[];
+  /** Files copied from host-owned storage. */
+  copies: { from: string; to: string }[];
+  /** Skills copied from their locked sources. */
+  skills: PacketSkill[];
+  lock: SkillsLock | null;
+  sources: SkillSources | null;
+}
+
+/**
+ * Write a run dir: the packet, its inputs and the frozen skills. The run dir
+ * is the agent's cwd and must not sit inside the project. Adds to `warnings`.
+ */
+function prepareRunDir(
+  deps: Deps,
+  project: Project,
+  adapter: AgentAdapter,
+  plan: RunDirPlan,
+  warnings: string[],
+): { runDir: string; discoverable: Discoverable[] } {
+  const root = runsRoot(project);
+  const insideProject = path.relative(project.root, root);
+  if (
+    insideProject === "" ||
+    (!insideProject.startsWith("..") && !path.isAbsolute(insideProject))
+  ) {
+    throw configError(
+      "runs_root_in_project",
+      "runs_root must be outside the project, so the ledger and rules are not under an agent's cwd.",
+    );
+  }
+  const runDir = path.join(root, plan.runId);
+  const inRunDir = (rel: string): string => path.join(runDir, ...rel.split("/"));
+  ensureDir(inRunDir(plan.candidateDir));
+  writeJson(inRunDir("packet/work-packet.json"), plan.packet);
+  writeFileAtomic(inRunDir("packet/prompt.md"), plan.prompt);
+  for (const file of plan.texts) writeFileAtomic(inRunDir(file.to), file.text);
+  for (const copy of plan.copies) {
+    ensureDir(path.dirname(inRunDir(copy.to)));
+    fs.copyFileSync(copy.from, inRunDir(copy.to));
+  }
+  for (const skill of plan.skills) {
+    const entry = plan.lock?.skills[skill.id];
+    if (!entry || !plan.sources) continue;
+    const from = path.join(
+      rootDir(project, plan.sources, entry.source.root),
+      ...entry.source.path.split("/"),
+    );
+    copyFiles(
+      from,
+      inRunDir(skill.path),
+      entry.files.map((f) => f.path),
+    );
+  }
+
+  const discoverable = scanDiscoverable(runDir, deps.home, adapter.discovery);
+  const ancestors = discoverable.filter((d) => d.scope === "ancestor");
+  if (ancestors.length > 0) {
+    const message = `The run dir is not isolated: the agent would load ${ancestors.map((d) => d.path).join(", ")} on its own.`;
+    if (project.config.isolation !== "warn")
+      throw configError(
+        "run_dir_not_isolated",
+        `${message} Set runs_root in .bungo/config.json to a clean location.`,
+      );
+    warnings.push(message);
+  }
+  const ambient = discoverable.filter((d) => d.scope === "home");
+  if (ambient.length > 0)
+    warnings.push(
+      `Visible to the agent besides the packet: ${ambient.map((d) => d.path).join(", ")} (recorded in the run state).`,
+    );
+  return { runDir, discoverable };
+}
+
+/**
+ * Hand a prepared run to hc. The run state is already on disk, so whatever
+ * happens here can be reconciled later by `collect`.
+ */
+async function startTerminal<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  prepared: T,
+): Promise<T> {
+  let run = prepared;
+  const env: Record<string, string> = { [RUN_ENV]: run.run_id };
   for (const name of SCRUBBED_ENV) env[name] = "";
   let hc: HcClient | null = null;
   let sent = false;
@@ -610,12 +724,18 @@ export async function cmdRun(
       throw notReady(
         "hc_capability",
         `hc ${hello.version} does not offer ${lacking.join(", ")}. Nothing was started.`,
-        { run_id: runId },
+        { run_id: run.run_id },
       );
     }
     run = { ...run, hc: { version: hello.version, core_id: hello.core_id } };
     sent = true;
-    const started = await hc.run({ argv, cwd: runDir, name: terminalName, labels, env });
+    const started = await hc.run({
+      argv: run.argv,
+      cwd: run.run_dir,
+      name: run.terminal.name,
+      labels: run.terminal.labels,
+      env,
+    });
     run = {
       ...run,
       terminal: {
@@ -653,28 +773,32 @@ export async function cmdRun(
   } finally {
     if (hc) await hc.close().catch(() => undefined);
   }
+  return run;
+}
 
-  const collect = `bungo collect --run ${runId}`;
+/** What `run` and `setup assist` report after handing a run to hc. Exit 3: the work is in progress. */
+function dispatchResult(run: AnyRun, what: string, warnings: readonly string[]): CommandResult {
+  const collect = `bungo collect --run ${run.run_id}`;
   const text =
     run.state === "dispatched"
       ? [
-          `Dispatched ${role} for ${stage} as run ${runId} (terminal ${run.terminal.address}).`,
+          `Dispatched ${what} as run ${run.run_id} (terminal ${run.terminal.address}).`,
           `The agent works in the background. Later: ${collect}`,
         ]
       : run.state === "delivery_uncertain"
         ? [
-            `The connection dropped while starting run ${runId}. It may or may not be running.`,
+            `The connection dropped while starting run ${run.run_id}. It may or may not be running.`,
             `Do not start it again. Reconcile with: ${collect}`,
           ]
         : [
-            `Run ${runId} was not started: ${run.history[run.history.length - 1]?.note}`,
+            `Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`,
             `Fix the cause and run the same command again; a new attempt will be made.`,
           ];
   return {
     exit: 3,
     data: {
-      run_id: runId,
-      attempt_id: attemptId(identity),
+      run_id: run.run_id,
+      attempt_id: attemptId(run),
       run_state: run.state,
       next_action: run.state === "failed" ? "retry" : "collect",
       command: collect,
@@ -691,12 +815,19 @@ export function cmdStatus(
   filter: { story?: string; run?: string },
 ): CommandResult {
   const project = openProject(projectDir ?? deps.cwd);
-  const runs =
-    filter.run !== undefined ? [loadRun(project, filter.run)] : listRuns(project, filter.story);
+  const runs: AnyRun[] =
+    filter.run !== undefined
+      ? [loadAnyRun(project, filter.run)]
+      : filter.story !== undefined
+        ? listRuns(project, filter.story)
+        : [...listRuns(project), ...listSetupRuns(project)].sort((a, b) =>
+            a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
+          );
   const rows = runs.map((r) => ({
     run_id: r.run_id,
-    story: r.story,
-    stage: r.stage,
+    story: isSetupRun(r) ? null : r.story,
+    stage: isSetupRun(r) ? SETUP_SCOPE : r.stage,
+    ...(isSetupRun(r) ? { setup_task: r.task } : {}),
     role: r.role,
     attempt_id: attemptId(r),
     state: r.state,
@@ -711,7 +842,10 @@ export function cmdStatus(
     text:
       rows.length === 0
         ? ["No runs."]
-        : rows.map((r) => `${r.run_id}  ${r.stage}/${r.role}  ${r.state}  ${r.last_note}`),
+        : rows.map(
+            (r) =>
+              `${r.run_id}  ${r.stage}/${r.setup_task !== undefined ? `${r.setup_task} (${r.role})` : r.role}  ${r.state}  ${r.last_note}`,
+          ),
   };
 }
 
@@ -723,10 +857,28 @@ function readCandidateJson(dir: string, file: string): unknown {
   }
 }
 
+interface CollectSpec<T extends AnyRun> {
+  required: readonly string[];
+  optional: readonly string[];
+  /** Problems with the main output file, judged once the listing is known to be safe. */
+  contract: (candidateDir: string) => string[];
+  /** Problems that do not come from the candidate dir itself. */
+  environment: () => string[];
+  /** What the host does once the candidate is frozen and held. */
+  held: (
+    run: T,
+    frozen: string,
+    at: string,
+  ) => { run: T; lines: string[]; data: Record<string, unknown> };
+  /** What to say when the run was collected before. */
+  alreadyHeld: string;
+}
+
 /**
  * `bungo collect` (also `resume`): pick a run up again. Reconciles with hc,
  * checks the candidate dir, and freezes a valid candidate into host-owned
- * storage. Safe to repeat.
+ * storage. Safe to repeat. Story runs and setup runs are collected the same
+ * way; they differ in the contract and in what happens once the run is held.
  */
 export async function cmdCollect(
   deps: Deps,
@@ -736,7 +888,45 @@ export async function cmdCollect(
 ): Promise<CommandResult> {
   requireHost(deps.env, "Collecting a run");
   const project = openProject(projectDir ?? deps.cwd);
-  let run = loadRun(project, runId);
+  const loaded = loadAnyRun(project, runId);
+  if (isSetupRun(loaded))
+    return collectRun(deps, project, loaded, options, setupCollectSpec(project, loaded));
+  const role = roleDef(loaded.stage, loaded.role);
+  return collectRun(deps, project, loaded, options, {
+    required: role.required,
+    optional: role.optional,
+    contract: (candidateDir) => {
+      const main = role.required[0];
+      if (main === undefined || !main.endsWith(".json")) return [];
+      return validateContract(role.contract, readCandidateJson(candidateDir, main), {
+        goalId: loaded.goal_id,
+        reviewTargets: loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest),
+      });
+    },
+    environment: () => {
+      const story = loadStory(project, loaded.story);
+      return story.revision === loaded.protected.story_revision &&
+        hashFile(storyFile(project, loaded.story)) !== loaded.protected.story_sha256
+        ? ["the story's ledger file changed while this run was in flight, without a host write"]
+        : [];
+    },
+    held: (run) => {
+      const next = loadContext(project, run.story).evaluator.derive().step;
+      return { run, lines: describeStep(next), data: { next_action: next } };
+    },
+    alreadyHeld: `Next: bungo next --story ${loaded.story}`,
+  });
+}
+
+async function collectRun<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  loaded: T,
+  options: { offline: boolean },
+  spec: CollectSpec<T>,
+): Promise<CommandResult> {
+  let run = loaded;
+  const runId = run.run_id;
   const done = (
     exit: ExitCode,
     lines: string[],
@@ -753,10 +943,7 @@ export async function cmdCollect(
     text: lines,
   });
   if (run.state === "held")
-    return done(0, [
-      `Run ${runId} is already collected and held.`,
-      `Next: bungo next --story ${run.story}`,
-    ]);
+    return done(0, [`Run ${runId} is already collected and held.`, spec.alreadyHeld]);
   if (run.state === "adopted") return done(0, [`Run ${runId} is already adopted.`]);
   if (run.state === "invalid")
     return done(1, [
@@ -796,7 +983,7 @@ export async function cmdCollect(
             deps.now().toISOString(),
           );
           return done(1, [
-            `Run ${runId} never started (hc has no terminal for it). It is safe to run the stage again.`,
+            `Run ${runId} never started (hc has no terminal for it). It is safe to start it again.`,
           ]);
         }
       } else {
@@ -845,10 +1032,9 @@ export async function cmdCollect(
     return done(1, [`Run ${runId} ended without a result for attempt ${attemptId(run)}.`]);
   }
 
-  const role = roleDef(run.stage, run.role);
   const problems = verifyCandidate(entries, {
-    required: role.required,
-    optional: role.optional,
+    required: spec.required,
+    optional: spec.optional,
     ...DEFAULT_CANDIDATE_LIMITS,
   });
   if (problems.length === 0) {
@@ -863,26 +1049,9 @@ export async function cmdCollect(
     problems.push(
       ...validateResult(readCandidateJson(candidateDir, RESULT_FILE), identity, present),
     );
-    const main = role.required[0];
-    if (main !== undefined && main.endsWith(".json")) {
-      const targets = run.review_targets.map(({ run_id: _ignored, ...rest }) => rest);
-      problems.push(
-        ...validateContract(role.contract, readCandidateJson(candidateDir, main), {
-          goalId: run.goal_id,
-          reviewTargets: targets,
-        }),
-      );
-    }
+    problems.push(...spec.contract(candidateDir));
   }
-  const story = loadStory(project, run.story);
-  if (
-    story.revision === run.protected.story_revision &&
-    hashFile(storyFile(project, run.story)) !== run.protected.story_sha256
-  ) {
-    problems.push(
-      "the story's ledger file changed while this run was in flight, without a host write",
-    );
-  }
+  problems.push(...spec.environment());
   const at = deps.now().toISOString();
   if (problems.length > 0) {
     run = saveRun(
@@ -921,14 +1090,15 @@ export async function cmdCollect(
     `candidate verified and frozen (${tree.slice(0, 12)})`,
     at,
   );
-  const next = loadContext(project, run.story).evaluator.derive().step;
+  const after = spec.held(run, frozen, at);
+  run = after.run;
   return done(
     0,
     [
       `Run ${runId} collected: candidate verified and held (tree ${tree.slice(0, 12)}).`,
-      ...describeStep(next),
+      ...after.lines,
     ],
-    { tree_sha256: tree, next_action: next },
+    { tree_sha256: tree, ...after.data },
   );
 }
 
@@ -1292,12 +1462,515 @@ function flagLines(flags: readonly AxisFlag[]): string[] {
   );
 }
 
-/** `bungo setup <status|lint|goal|voice|keep>`: project setup for one channel and one language. */
+function contradictionLines(flags: readonly FlagStatus[]): string[] {
+  return flags.map(
+    (f) =>
+      `  ${f.id.slice(0, 12)}  voice: ${f.voice_sentence}\n      ${f.other_skill}: ${f.other_sentence}\n      problem: ${f.problem}\n      the reviewer suggests: ${f.recommendation}`,
+  );
+}
+
+function proposalLines(proposals: readonly VoiceUpdateProposal[]): string[] {
+  return proposals.map(
+    (p) =>
+      `${p.count} confirmed voice-log entries point the same way ("${p.direction}"). Consider updating the voice; then run \`bungo lock\` and \`bungo setup voice\`. Confirming the voice as it is also answers this.`,
+  );
+}
+
+/** The latest setup run of a task whose candidate is held and not yet taken up by a person. */
+function latestHeld(project: Project, task: SetupTaskId): SetupRunFile | null {
+  const held = listSetupRuns(project, task).filter(
+    (r) => r.state === "held" && r.tree_sha256 !== undefined,
+  );
+  return held[held.length - 1] ?? null;
+}
+
+/** Read a held setup candidate from host-owned storage, refusing one that changed since it was frozen. */
+function frozenDoc(project: Project, run: SetupRunFile): unknown {
+  const frozen = frozenDir(project, run.run_id);
+  if (candidateDigest(scanDir(frozen)) !== run.tree_sha256) {
+    throw conflict(
+      "frozen_changed",
+      `The frozen candidate of run ${run.run_id} no longer matches its recorded digest. It will not be used.`,
+    );
+  }
+  return readCandidateJson(frozen, setupTaskDef(run.task).required[0] ?? "");
+}
+
+interface SamplesReview extends ReviewOfRun {
+  findings: { target?: string; problem?: string }[];
+}
+
+/**
+ * The latest independent review of exactly these sample lines: a different
+ * run, a different role, naming this attempt and these bytes. Null when none.
+ */
+function samplesReview(project: Project, samples: SetupRunFile): SamplesReview | null {
+  const reviews: SamplesReview[] = [];
+  for (const run of listSetupRuns(project, "samples-review")) {
+    if ((run.state !== "held" && run.state !== "adopted") || run.tree_sha256 === undefined)
+      continue;
+    const targets = run.review_targets.map(({ run_id: _ignored, ...rest }) => rest);
+    const doc = frozenDoc(project, run);
+    if (validateReview(doc, targets).length > 0) continue;
+    const review = doc as { verdict: "pass" | "fail"; findings: SamplesReview["findings"] };
+    reviews.push({
+      run_id: run.run_id,
+      role: run.role,
+      targets,
+      verdict: review.verdict,
+      findings: review.findings,
+    });
+  }
+  return independentReview(
+    {
+      run_id: samples.run_id,
+      role: samples.role,
+      attempt_id: attemptId(samples),
+      tree_sha256: samples.tree_sha256 as string,
+    },
+    reviews,
+  );
+}
+
+/** The voice and the skills a voice-check run compared it with, read from disk; null when they changed since. */
+function voiceCheckTexts(
+  project: Project,
+  run: SetupRunFile,
+): { voice: SkillText; others: SkillText[] } | null {
+  const voice = run.context.voice;
+  const checked = run.context.checked ?? [];
+  const lock = loadLock(project);
+  if (!voice || !lock) return null;
+  const all = [{ id: voice.skill, tree_sha256: voice.tree_sha256 }, ...checked];
+  if (all.some((s) => lock.skills[s.id]?.tree_sha256 !== s.tree_sha256)) return null;
+  const sources = loadSources(project);
+  const ids = all.map((s) => s.id);
+  if (verifyLock(lock, observeSkills(project, sources, ids), ids).length > 0) return null;
+  return {
+    voice: skillText(project, sources, { id: voice.skill, tree_sha256: voice.tree_sha256 }),
+    others: checked.map((s) => skillText(project, sources, s)),
+  };
+}
+
+function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<SetupRunFile> {
+  const task = setupTaskDef(loaded.task);
+  const main = task.required[0] ?? "";
+  return {
+    required: task.required,
+    optional: task.optional,
+    contract: (candidateDir) => {
+      const doc = readCandidateJson(candidateDir, main);
+      switch (loaded.task) {
+        case "samples":
+          return validateSamples(doc);
+        case "samples-review":
+          return validateReview(
+            doc,
+            loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest),
+          );
+        case "voice-log":
+          return validateVoiceLogProposal(doc, loaded.context.refs ?? []);
+        case "voice-check": {
+          const expected = voiceCheckTexts(project, loaded);
+          return expected
+            ? validateVoiceCheck(doc, expected)
+            : [
+                "the voice or a skill it was compared with changed since this check was dispatched; run the check again",
+              ];
+        }
+      }
+    },
+    environment: () => [],
+    held: (run, frozen, at) => {
+      switch (run.task) {
+        case "samples":
+          return {
+            run,
+            lines: [
+              "The sample lines are held. They are not shown to anyone until an independent review passes.",
+              "Next: bungo setup assist samples-review",
+            ],
+            data: {},
+          };
+        case "samples-review": {
+          const review = readCandidateJson(frozen, main) as {
+            verdict: "pass" | "fail";
+            findings: { target?: string; problem?: string }[];
+          };
+          return {
+            run,
+            lines:
+              review.verdict === "pass"
+                ? [
+                    "The independent review of the sample lines passed.",
+                    "Next, a person at a terminal: bungo setup choose",
+                  ]
+                : [
+                    "The independent review of the sample lines failed; they will not be shown:",
+                    ...review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`),
+                    "Next: bungo setup assist samples (a new set)",
+                  ],
+            data: { verdict: review.verdict },
+          };
+        }
+        case "voice-log":
+          return {
+            run,
+            lines: [
+              "The proposed voice-log entries are held. Nothing is recorded until a person confirms each one.",
+              "Next, a person at a terminal: bungo setup log",
+            ],
+            data: {},
+          };
+        case "voice-check": {
+          // Findings are recorded as flags right away: raising a flag needs no
+          // confirmation, deciding one does.
+          const voice = run.context.voice as { skill: string; tree_sha256: string };
+          const setup = loadSetup(project);
+          const sources = loadSources(project);
+          const previous =
+            setup.voiceCheck?.voice.skill === voice.skill
+              ? contradictionStatus(project, sources, setup)
+              : [];
+          const record: VoiceCheckRecord = {
+            schema: "bungo-voice-check-record/v1",
+            voice,
+            checked: run.context.checked ?? [],
+            run_id: run.run_id,
+            attempt_id: attemptId(run),
+            recorded_at: at,
+            flags: mergeFlags(
+              previous,
+              flagsFromCheck(readCandidateJson(frozen, main), voice.skill),
+            ),
+          };
+          writeJson(setupFiles(project).voiceCheck, record);
+          const recorded = saveRun(
+            project,
+            run,
+            "adopted",
+            `${record.flags.length} flag(s) recorded in ${SETUP_REL}/voice-check.json`,
+            at,
+          );
+          const open = openContradictions(
+            contradictionStatus(project, sources, { ...setup, voiceCheck: record }),
+          );
+          return {
+            run: recorded,
+            lines: [
+              `Recorded the voice check: ${record.flags.length} contradiction(s) on record, ${open.length} undecided.`,
+              ...contradictionLines(open),
+              ...(open.length > 0
+                ? [
+                    "Undecided contradictions block composing the voice. A person decides each: bungo setup decide --flag <id prefix>",
+                  ]
+                : []),
+            ],
+            data: { flags: record.flags, unresolved: open.length },
+          };
+        }
+      }
+    },
+    alreadyHeld: "Next: bungo setup status",
+  };
+}
+
+/**
+ * `bungo setup assist <task>`: dispatch one setup task to an agent. The
+ * agent's candidate is a proposal. It becomes part of the project only
+ * through the person: `setup choose`, `setup log`, `setup decide`.
+ */
+async function setupAssist(
+  deps: Deps,
+  project: Project,
+  setup: Setup,
+  options: SetupOptions,
+): Promise<CommandResult> {
+  const taskArg = options.task;
+  if (taskArg === undefined || !isSetupTask(taskArg))
+    throw configError(
+      "unknown_setup_task",
+      `setup assist needs a task: ${SETUP_TASKS.join(", ")}.`,
+    );
+  const modelProblems = setupModelProblems(SETUP_MODEL);
+  if (modelProblems.length > 0)
+    throw configError("invalid_setup_model", modelProblems.join("; "), modelProblems);
+  const dryRun = options.dryRun === true;
+  if (!dryRun) requireHost(deps.env, "Dispatching setup work");
+  const task = setupTaskDef(taskArg);
+  const shared = loadSharedLayer(project);
+  const route = setupRoute(shared, task.role);
+  if (!route) {
+    throw configError(
+      "no_route",
+      `No agent route is configured for "${SETUP_SCOPE}.${task.role}" or "${task.role}" in ${RULES_DIR}/layers/shared.json. Add routing there; bungo does not pick a model.`,
+    );
+  }
+  const adapter = adapterFor(route.kind);
+  const earlier = listSetupRuns(project, task.id);
+  const flying = earlier.find((r) => IN_FLIGHT.includes(r.state));
+  if (flying) {
+    throw notReady(
+      "setup_run_in_flight",
+      `Setup run ${flying.run_id} (${task.id}) is ${flying.state}. Pick it up first: bungo collect --run ${flying.run_id}`,
+      { run_id: flying.run_id },
+    );
+  }
+
+  const inputs: PacketInput[] = [];
+  const texts: RunDirPlan["texts"] = [];
+  const copies: RunDirPlan["copies"] = [];
+  const context: SetupRunFile["context"] = {};
+  let skills: PacketSkill[] = [];
+  let goal: WorkPacket["goal"] = null;
+  let reviewTargets: SetupRunFile["review_targets"] = [];
+  let lock: SkillsLock | null = null;
+  let sources: SkillSources | null = null;
+
+  switch (task.id) {
+    case "samples":
+      if (!setup.goal)
+        throw notReady(
+          "setup_goal_missing",
+          "Sample lines are written for the project's audience. Run `bungo setup goal` first.",
+        );
+      goal = {
+        id: "setup-default-goal",
+        answers: setup.goal.answers,
+        recorded_at: setup.goal.recorded_at,
+      };
+      break;
+    case "samples-review": {
+      const samples = latestHeld(project, "samples");
+      if (!samples)
+        throw notReady(
+          "samples_missing",
+          "There are no collected sample lines to review. Run `bungo setup assist samples` and collect it first.",
+        );
+      const reviewed = samplesReview(project, samples);
+      if (reviewed) {
+        throw notReady(
+          "samples_already_reviewed",
+          reviewed.verdict === "pass"
+            ? "These sample lines already passed their independent review. A person can choose: `bungo setup choose`."
+            : "These sample lines failed their independent review. Run `bungo setup assist samples` for a new set.",
+        );
+      }
+      const frozen = frozenDir(project, samples.run_id);
+      for (const entry of scanDir(frozen)) {
+        if (entry.type !== "file" || entry.path === RESULT_FILE) continue;
+        const to = `packet/inputs/samples/${entry.path}`;
+        copies.push({ from: path.join(frozen, ...entry.path.split("/")), to });
+        inputs.push({ name: `samples/${entry.path}`, path: to, sha256: entry.sha256 as string });
+      }
+      reviewTargets = [
+        {
+          role: samples.role,
+          attempt_id: attemptId(samples),
+          tree_sha256: samples.tree_sha256 as string,
+          run_id: samples.run_id,
+        },
+      ];
+      break;
+    }
+    case "voice-check": {
+      const voiceSkill = options.skill ?? setup.voice?.skill;
+      if (voiceSkill === undefined)
+        throw configError(
+          "skill_required",
+          "setup assist voice-check needs --skill <id> before a voice is confirmed.",
+        );
+      lock = loadLock(project);
+      const entry = lock?.skills[voiceSkill];
+      if (!lock || !entry)
+        throw conflict(
+          "voice_not_locked",
+          `Skill "${voiceSkill}" has no lock entry. Run \`bungo lock\` first.`,
+        );
+      if (entry.axis !== "style")
+        throw configError(
+          "voice_wrong_axis",
+          `Skill "${voiceSkill}" is on the "${entry.axis}" axis; a voice belongs on "style".`,
+        );
+      const checked = skillsToCheck(lockedInfo(lock), voiceSkill);
+      if (checked.length === 0)
+        throw notReady(
+          "nothing_to_check",
+          "No principles or route skills are locked, so there is nothing to compare the voice with.",
+        );
+      sources = loadSources(project);
+      const ids = [voiceSkill, ...checked.map((s) => s.id)];
+      const drift = verifyLock(lock, observeSkills(project, sources, ids), ids);
+      if (drift.length > 0) {
+        throw conflict(
+          "lock_drift",
+          `Skills differ from the lock. Review and run \`bungo lock\` first.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
+          drift,
+        );
+      }
+      const locked = lock;
+      skills = ids.map((id) => {
+        const item = locked.skills[id] as SkillsLock["skills"][string];
+        return {
+          id,
+          axis: item.axis,
+          why: "selected" as const,
+          entry: item.entry,
+          path: `packet/skills/${item.source.root}/${item.source.path}`,
+          skill_sha256: item.skill_sha256,
+          tree_sha256: item.tree_sha256,
+        };
+      });
+      context.voice = { skill: voiceSkill, tree_sha256: entry.tree_sha256 };
+      context.checked = checked;
+      break;
+    }
+    case "voice-log": {
+      const logged = new Set(setup.voiceLog.map((e) => e.origin.ref));
+      const words = personWords(project, setup).filter((w) => !logged.has(w.ref));
+      if (words.length === 0)
+        throw notReady(
+          "no_words",
+          "Nothing a person said is on record that is not in the voice log already.",
+        );
+      const text = `${JSON.stringify(
+        {
+          schema: "bungo-person-words/v1",
+          existing_directions: [...new Set(setup.voiceLog.map((e) => e.direction))],
+          words,
+        },
+        null,
+        2,
+      )}\n`;
+      const to = "packet/inputs/person-words.json";
+      texts.push({ to, text });
+      inputs.push({ name: "person-words", path: to, sha256: sha256(text) });
+      context.refs = words.map((w) => w.ref);
+      break;
+    }
+  }
+
+  const now = deps.now().toISOString();
+  const round = earlier.filter((r) => r.state === "held" || r.state === "adopted").length + 1;
+  const attempt =
+    earlier.filter((r) => r.round === round && (r.state === "failed" || r.state === "invalid"))
+      .length + 1;
+  const runId = `${now.slice(0, 10).replaceAll("-", "")}-${SETUP_SCOPE}-${task.id}-${deps.randomHex(8)}`;
+  const nonce = deps.randomHex(32);
+  const candidateDir = candidateRel(round, attempt);
+  const { packet, package_sha256 } = buildSetupPacket({
+    runId,
+    round,
+    attempt,
+    nonce,
+    task,
+    route,
+    hardRules: shared.hard_rules ?? [],
+    skills,
+    goal,
+    inputs,
+    reviewTargets: reviewTargets.map(({ run_id: _ignored, ...rest }) => rest),
+    candidateDir,
+  });
+  const identity = { run_id: runId, round, attempt };
+  const prompt = renderPrompt(packet, package_sha256, task.shape);
+  const argv = adapter.buildArgv({
+    model: route.model,
+    effort: route.effort,
+    permissions: { sandbox: "agent-default", network: false },
+    firstMessage: `Read packet/prompt.md in this directory and do exactly what it says. This is attempt ${attemptId(identity)}.`,
+  });
+  const what = `${task.role} for setup task ${task.id}`;
+  if (dryRun) {
+    return {
+      exit: 0,
+      data: { dry_run: true, packet, package_sha256, argv },
+      text: [
+        "Dry run: nothing was written and hc was not contacted.",
+        `Would dispatch ${what} as ${attemptId(identity)}.`,
+        `argv: ${JSON.stringify(argv)}`,
+      ],
+    };
+  }
+
+  const warnings: string[] = [];
+  const { runDir, discoverable } = prepareRunDir(
+    deps,
+    project,
+    adapter,
+    { runId, candidateDir, packet, prompt, texts, copies, skills, lock, sources },
+    warnings,
+  );
+  const run: SetupRunFile = {
+    schema: "bungo-setup-run/v1",
+    run_id: runId,
+    task: task.id,
+    role: task.role,
+    round,
+    attempt,
+    nonce,
+    package_sha256,
+    state: "prepared",
+    created_at: now,
+    updated_at: now,
+    run_dir: runDir,
+    candidate_dir: candidateDir,
+    route: packet.route,
+    argv,
+    terminal: {
+      name: `bungo-${runId}-r${round}a${attempt}`,
+      labels: {
+        bungo_run: runId,
+        bungo_attempt: attemptId(identity),
+        bungo_stage: SETUP_SCOPE,
+        bungo_task: task.id,
+        bungo_role: task.role,
+      },
+    },
+    skills,
+    inputs: packet.inputs,
+    review_targets: reviewTargets,
+    discoverable,
+    context,
+    warnings,
+    history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
+  };
+  writeJson(stateFile(project, runId), run);
+  return dispatchResult(await startTerminal(deps, project, run), what, warnings);
+}
+
+export interface SetupOptions {
+  skill?: string;
+  sentence?: string;
+  /** `setup decide`: id prefix of the contradiction to decide. */
+  flag?: string;
+  /** `setup assist`: which task to hand to an agent. */
+  task?: string;
+  dryRun?: boolean;
+}
+
+export const SETUP_ACTIONS = [
+  "status",
+  "lint",
+  "goal",
+  "voice",
+  "keep",
+  "assist",
+  "choose",
+  "log",
+  "decide",
+] as const;
+
+/**
+ * `bungo setup <action>`: project setup for one channel and one language.
+ * The person leads. `assist` hands a task to an agent, whose output is a
+ * proposal; every other writing action needs the person at a terminal.
+ */
 export async function cmdSetup(
   deps: Deps,
   projectDir: string | undefined,
   action: string,
-  options: { skill?: string; sentence?: string },
+  options: SetupOptions,
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
   const setup = loadSetup(project);
@@ -1314,6 +1987,33 @@ export async function cmdSetup(
     const voiceCurrent = setup.voice
       ? lock?.skills[setup.voice.skill]?.tree_sha256 === setup.voice.confirmed_tree_sha256
       : null;
+    const contradictions = sources ? contradictionStatus(project, sources, setup) : [];
+    const undecided = openContradictions(contradictions);
+    const checkCurrent =
+      voiceSkill !== undefined && lock !== null
+        ? voiceCheckCurrent(setup.voiceCheck, lockedInfo(lock), voiceSkill)
+        : false;
+    const proposals = voiceUpdateProposals(setup.voiceLog, setup.voice?.recorded_at ?? null);
+    const setupRuns = listSetupRuns(project);
+    const inFlight = setupRuns.filter((r) => IN_FLIGHT.includes(r.state));
+    const waiting: string[] = [];
+    for (const run of inFlight)
+      waiting.push(
+        `run ${run.run_id} (${run.task}) is ${run.state}: bungo collect --run ${run.run_id}`,
+      );
+    const samples = latestHeld(project, "samples");
+    if (samples) {
+      const review = samplesReview(project, samples);
+      waiting.push(
+        review === null
+          ? "sample lines are held and not reviewed yet: bungo setup assist samples-review"
+          : review.verdict === "pass"
+            ? "sample lines passed their independent review; a person chooses: bungo setup choose"
+            : "sample lines failed their independent review: bungo setup assist samples (a new set)",
+      );
+    }
+    if (latestHeld(project, "voice-log"))
+      waiting.push("proposed voice-log entries wait for a person: bungo setup log");
     const text =
       action === "lint"
         ? [
@@ -1329,6 +2029,15 @@ export async function cmdSetup(
             `  default goal: ${setup.goal ? `confirmed ${setup.goal.recorded_at} (${setup.goal.project.channel}, ${setup.goal.project.language})` : "not confirmed"}`,
             `  voice: ${setup.voice ? `${setup.voice.skill}, ${voiceCurrent ? "confirmed text is current" : "CHANGED since it was confirmed"}` : "not confirmed"}`,
             `  axis lint: ${flags.length} flagged, ${open.length} unresolved`,
+            `  voice check: ${setup.voiceCheck ? (checkCurrent ? "current" : "out of date") : "never run"}; ${contradictions.length} contradiction(s) on record, ${undecided.length} undecided`,
+            ...contradictionLines(undecided),
+            `  voice log: ${setup.voiceLog.length} confirmed entr${setup.voiceLog.length === 1 ? "y" : "ies"}`,
+            ...(proposals.length > 0
+              ? proposalLines(proposals).map((line) => `  voice update: ${line}`)
+              : [
+                  `  voice update: none proposed (needs ${VOICE_UPDATE_THRESHOLD} confirmed entries pointing the same way)`,
+                ]),
+            ...waiting.map((line) => `  waiting: ${line}`),
           ];
     return {
       exit: action === "lint" && open.length > 0 ? 1 : 0,
@@ -1339,10 +2048,20 @@ export async function cmdSetup(
         voice_current: voiceCurrent,
         flags,
         unresolved: open.length,
+        voice_check: setup.voiceCheck
+          ? { run_id: setup.voiceCheck.run_id, current: checkCurrent }
+          : null,
+        contradictions,
+        contradictions_unresolved: undecided.length,
+        voice_log_entries: setup.voiceLog.length,
+        voice_update_proposals: proposals,
+        waiting,
       },
       text,
     };
   }
+
+  if (action === "assist") return setupAssist(deps, project, setup, options);
 
   if (action === "goal") {
     requirePerson(deps.human, deps.env, "Recording the project's default goal");
@@ -1406,6 +2125,17 @@ export async function cmdSetup(
         "axis_lint_unresolved",
         `${open.length} sentence(s) in the voice read like rules. Decide each one first:\n${flagLines(open).join("\n")}`,
         open,
+      );
+    }
+    const undecided =
+      setup.voiceCheck?.voice.skill === voiceSkill
+        ? openContradictions(contradictionStatus(project, sources, setup))
+        : [];
+    if (undecided.length > 0) {
+      throw checkFailed(
+        "voice_contradictions_unresolved",
+        `${undecided.length} contradiction(s) between the voice and other skills are undecided. Decide each one first with \`bungo setup decide --flag <id prefix>\`:\n${contradictionLines(undecided).join("\n")}`,
+        undecided,
       );
     }
     const verbatim = await deps.human.ask(
@@ -1480,8 +2210,192 @@ export async function cmdSetup(
     };
   }
 
+  if (action === "choose") {
+    requirePerson(deps.human, deps.env, "Recording which sample lines you prefer");
+    const samples = latestHeld(project, "samples");
+    if (!samples)
+      throw notReady(
+        "samples_missing",
+        "No sample lines are waiting. An agent can propose some: `bungo setup assist samples`.",
+      );
+    const review = samplesReview(project, samples);
+    if (!review)
+      throw notReady(
+        "samples_not_reviewed",
+        "The sample lines have not passed an independent review, so they are not shown. Run `bungo setup assist samples-review` and collect it first.",
+      );
+    if (review.verdict !== "pass") {
+      throw checkFailed(
+        "samples_review_failed",
+        `The sample lines failed their independent review, so they are not shown:\n${review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`).join("\n")}\nRun \`bungo setup assist samples\` for a new set.`,
+        review.findings,
+      );
+    }
+    const doc = frozenDoc(project, samples);
+    const contract = validateSamples(doc);
+    if (contract.length > 0)
+      throw checkFailed("contract", `The sample lines are not valid: ${contract.join("; ")}`);
+    const pairs = (doc as SamplesDoc).pairs;
+    deps.human.say(
+      `${pairs.length} pair(s) of sample lines, written by an agent and reviewed independently. Both lines of a pair say the same thing; pick the one that sounds more like how you want this project to speak.`,
+    );
+    const entries: VoiceLogEntry[] = [];
+    for (const pair of pairs) {
+      deps.human.say(
+        `${pair.id}: ${pair.says}\n  a) ${pair.a.text}   [${pair.a.trait}]\n  b) ${pair.b.text}   [${pair.b.trait}]`,
+      );
+      const answer = await deps.human.ask("Type a, b or neither. You can add why.");
+      const choice = parseChoice(answer);
+      if (choice === null)
+        throw notReady(
+          "choice_unclear",
+          `"${answer}" is not a, b or neither. Nothing was recorded.`,
+        );
+      if (choice === "skip") continue;
+      entries.push({
+        id: `vl-${deps.randomHex(8)}`,
+        kind: "choice",
+        direction: pair[choice].trait,
+        words: pair[choice].text,
+        origin: {
+          run_id: samples.run_id,
+          pair: pair.id,
+          chosen: choice,
+          review_run_id: review.run_id,
+        },
+        confirmation: answer,
+        source: HUMAN_SOURCE,
+        recorded_at: at,
+      });
+    }
+    const log: VoiceLogFile = {
+      schema: "bungo-voice-log/v1",
+      entries: [...setup.voiceLog, ...entries],
+    };
+    if (entries.length > 0) writeJson(files.voiceLog, log);
+    saveRun(project, samples, "adopted", `${entries.length} choice(s) recorded by a person`, at);
+    const proposals = voiceUpdateProposals(log.entries, setup.voice?.recorded_at ?? null);
+    return {
+      exit: 0,
+      data: { recorded: entries, voice_update_proposals: proposals },
+      text: [`Recorded ${entries.length} choice(s) in the voice log.`, ...proposalLines(proposals)],
+    };
+  }
+
+  if (action === "log") {
+    requirePerson(deps.human, deps.env, "Recording voice-log entries");
+    const run = latestHeld(project, "voice-log");
+    if (!run)
+      throw notReady(
+        "no_proposals",
+        "No proposed voice-log entries are waiting. An agent can propose some: `bungo setup assist voice-log`.",
+      );
+    const doc = frozenDoc(project, run);
+    const contract = validateVoiceLogProposal(doc, run.context.refs ?? []);
+    if (contract.length > 0)
+      throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
+    const onRecord = new Map(personWords(project, setup).map((w) => [w.ref, w]));
+    const entries: VoiceLogEntry[] = [];
+    deps.human.say(
+      "An agent proposes these voice-log entries from words you already said. Only what you confirm is recorded.",
+    );
+    for (const proposal of (doc as { entries: VoiceLogProposal[] }).entries) {
+      const words = onRecord.get(proposal.source_ref);
+      if (!words) {
+        deps.human.say(`Skipped: the record ${proposal.source_ref} is no longer there.`);
+        continue;
+      }
+      deps.human.say(
+        `You said (${words.ref}):\n  ${words.text}\nProposed direction: ${proposal.direction}\nThe agent's note: ${proposal.note}`,
+      );
+      const answer = await deps.human.ask(
+        "Record this in the voice log? Type yes, or `direction: <your words>` to file it under a different direction. Anything else skips it.",
+      );
+      const parsed = parseLogAnswer(answer, proposal.direction);
+      if (!parsed.record) continue;
+      entries.push({
+        id: `vl-${deps.randomHex(8)}`,
+        kind: "feedback",
+        direction: parsed.direction,
+        words: words.text,
+        origin: { run_id: run.run_id, ref: words.ref },
+        agent_note: proposal.note,
+        confirmation: answer,
+        source: HUMAN_SOURCE,
+        recorded_at: at,
+      });
+    }
+    const log: VoiceLogFile = {
+      schema: "bungo-voice-log/v1",
+      entries: [...setup.voiceLog, ...entries],
+    };
+    if (entries.length > 0) writeJson(files.voiceLog, log);
+    saveRun(project, run, "adopted", `${entries.length} entr(ies) confirmed by a person`, at);
+    const proposals = voiceUpdateProposals(log.entries, setup.voice?.recorded_at ?? null);
+    return {
+      exit: 0,
+      data: { recorded: entries, voice_update_proposals: proposals },
+      text: [
+        `Recorded ${entries.length} voice-log entr${entries.length === 1 ? "y" : "ies"}.`,
+        ...proposalLines(proposals),
+      ],
+    };
+  }
+
+  if (action === "decide") {
+    requirePerson(deps.human, deps.env, "Recording your decision about a contradiction");
+    if (options.flag === undefined)
+      throw configError(
+        "flag_required",
+        "setup decide needs --flag <id prefix>. See `bungo setup status`.",
+      );
+    const sources = loadSources(project);
+    const hits = openContradictions(contradictionStatus(project, sources, setup)).filter((f) =>
+      f.id.startsWith(options.flag as string),
+    );
+    const flag = hits[0];
+    if (!flag || hits.length > 1) {
+      throw configError(
+        "flag_not_found",
+        `"${options.flag}" does not name exactly one undecided contradiction. See \`bungo setup status\`.`,
+      );
+    }
+    deps.human.say(
+      `The voice and "${flag.other_skill}" disagree:\n  voice: ${flag.voice_sentence}\n  ${flag.other_skill}: ${flag.other_sentence}\nProblem: ${flag.problem}\nThe reviewer suggests: ${flag.recommendation}`,
+    );
+    const verbatim = await deps.human.ask(
+      "What do you decide? Answer in your own words: for example that both stay as they are, or which one gives way.",
+    );
+    if (verbatim.trim() === "")
+      throw notReady("decision_empty", "No answer was typed. Nothing was recorded.");
+    const file: VoiceCheckDecisionFile = {
+      schema: "bungo-voice-check-decisions/v1",
+      decisions: [
+        ...setup.decisions,
+        {
+          flag_id: flag.id,
+          voice_skill: (setup.voiceCheck as VoiceCheckRecord).voice.skill,
+          voice_sentence: flag.voice_sentence,
+          other_skill: flag.other_skill,
+          other_sentence: flag.other_sentence,
+          verbatim,
+          source: HUMAN_SOURCE,
+          recorded_at: at,
+        },
+      ],
+    };
+    writeJson(files.decisions, file);
+    return {
+      exit: 0,
+      data: { decided: flag },
+      text: [
+        "Recorded. This pair of sentences will not be flagged again unless the wording of either one changes.",
+      ],
+    };
+  }
+
   throw configError(
     "unknown_action",
-    `Unknown setup action "${action}". Use status, lint, goal, voice or keep.`,
+    `Unknown setup action "${action}". Use ${SETUP_ACTIONS.join(", ")}.`,
   );
 }

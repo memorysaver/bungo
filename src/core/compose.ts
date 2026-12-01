@@ -22,6 +22,7 @@ import {
   roleDef,
   type StageId,
 } from "./model.ts";
+import { SETUP_SCOPE, setupRoles } from "./setup.ts";
 
 export type SkillRef = string | { id: string; digest?: string };
 export type SkillSet = Partial<Record<Axis, SkillRef[]>>;
@@ -63,7 +64,11 @@ export interface LayerRules extends ScopeRules {
   hard_rules?: HardRule[];
   /** Extra human gates per stage. Additive only. */
   required_gates?: Partial<Record<StageId, string[]>>;
-  /** Agent route per role, keyed "<stage>.<role>" or "<role>". */
+  /**
+   * Agent route per role, keyed "<stage>.<role>" or "<role>"; "setup.<role>"
+   * for project setup work. This is the only place a model is ever named:
+   * bungo has no default route, and a role without one is not dispatched.
+   */
   routing?: Record<string, RouteSpec>;
   stages?: Partial<Record<StageId, StageRules>>;
 }
@@ -242,15 +247,11 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       throw configError("invalid_layer", `${where}.routing: expected an object.`);
     for (const [key, spec] of Object.entries(routing)) {
       checkRouteKey(key, `${where}.routing`);
-      if (
-        !isRecord(spec) ||
-        typeof spec["kind"] !== "string" ||
-        typeof spec["model"] !== "string" ||
-        typeof spec["effort"] !== "string"
-      ) {
+      const blank = (value: unknown): boolean => typeof value !== "string" || value.trim() === "";
+      if (!isRecord(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) {
         throw configError(
           "invalid_layer",
-          `${where}.routing.${key}: needs kind, model and effort.`,
+          `${where}.routing.${key}: needs kind, model and effort. bungo does not fill any of them in.`,
         );
       }
     }
@@ -305,6 +306,13 @@ function checkRouteKey(key: string, where: string): void {
   const parts = key.split(".");
   if (parts.length === 1 && isRole(key)) return;
   const [stage, role] = parts;
+  if (parts.length === 2 && stage === SETUP_SCOPE && role !== undefined && isRole(role)) {
+    if (setupRoles().includes(role)) return;
+    throw configError(
+      "unknown_role",
+      `${where}: project setup has no role "${role}". Roles: ${setupRoles().join(", ")}.`,
+    );
+  }
   if (
     parts.length === 2 &&
     stage !== undefined &&
@@ -315,7 +323,20 @@ function checkRouteKey(key: string, where: string): void {
     roleDef(stage, role);
     return;
   }
-  throw configError("unknown_role", `${where}: "${key}" is not "<role>" or "<stage>.<role>".`);
+  throw configError(
+    "unknown_role",
+    `${where}: "${key}" is not "<role>", "<stage>.<role>" or "${SETUP_SCOPE}.<role>".`,
+  );
+}
+
+/**
+ * The route for project setup work. Setup belongs to the project, not to a
+ * story, so only the shared layer is read: "setup.<role>", else "<role>".
+ * Undefined when the project configured neither; there is no fallback.
+ */
+export function setupRoute(shared: LayerRules, role: RoleId): RouteSpec | undefined {
+  const spec = shared.routing?.[`${SETUP_SCOPE}.${role}`] ?? shared.routing?.[role];
+  return spec ? { kind: spec.kind, model: spec.model, effort: spec.effort } : undefined;
 }
 
 function checkOrder(layers: readonly LayerRules[]): void {

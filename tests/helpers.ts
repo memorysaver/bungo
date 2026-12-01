@@ -23,7 +23,7 @@ import {
   type Deps,
 } from "../src/host/commands.ts";
 import type { HumanInput } from "../src/host/human.ts";
-import { loadRun, type RunStateFile } from "../src/host/runs.ts";
+import { type AnyRun, loadAnyRun, loadRun } from "../src/host/runs.ts";
 import { openProject } from "../src/host/project.ts";
 
 export const FIXTURE = path.join(
@@ -173,7 +173,7 @@ export function makeWorld(options: { lock?: boolean } = {}): World {
 }
 
 export function candidateDir(world: World, runId: string): string {
-  const run = loadRun(openProject(world.root), runId);
+  const run = loadAnyRun(openProject(world.root), runId);
   return path.join(run.run_dir, ...run.candidate_dir.split("/"));
 }
 
@@ -185,7 +185,7 @@ export function writeCandidate(world: World, runId: string, name: string, value:
 }
 
 export function resultFor(
-  run: RunStateFile,
+  run: AnyRun,
   artifacts: string[],
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
