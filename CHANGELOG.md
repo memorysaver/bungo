@@ -48,8 +48,9 @@ A redesign of how copy is written. A real piece taken through 0.2.0 needed more 
 
 ### Known limits
 
-- The draft loop is tested with a fake hc and a fake agent. It has not been run with real agents, so the ten-minute target and the quality of variants, notes and directions are unproven.
-- The agent flags and the agy trust setting were read from each CLI's help, not exercised. The first-output check is a heuristic.
+- One real round has run: `bungo draft` against a live hc core with an agy writer and a claude reviewer took 8m18s (write 5m41s, review 2m37s). First output was seen after about 4 seconds for both agents, no folder-trust dialog opened, and three variants were printed with notes and four directions. That is one round of one piece: it does not say how often the ten-minute target is met, or how good the variants and directions are.
+- Still tested with a fake hc and a fake agent only: `bungo feel` and `bungo accept`, a round written from a reaction, the principles update, the codex adapter, and the module steps (research, outline, fact check).
+- bungo's own answer to agy's folder-trust dialog has not been needed in a real run, so it is unexercised. The first-output check is a heuristic.
 - Only agy's folder-trust dialog is answered by bungo. Any other dialog fails the run with the screen shown.
 - The accepted copy does not feed the staged script and social stages.
 - bungo writes a confirmed principle edit only into a skill kept in the project, where the quoted passage is found exactly once.
