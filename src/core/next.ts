@@ -1,0 +1,695 @@
+/**
+ * Next-step derivation, staleness and adoption gates.
+ *
+ * State comes from two places only: the story's ledger records (written by the
+ * host) and the host's own run states. A stage label is never trusted on its
+ * own: every earlier stage is re-evaluated, so asking for a later stage cannot
+ * skip an earlier gate.
+ */
+import { attemptId, type ReviewTarget } from "./contracts.ts";
+import { digestJson } from "./digest.ts";
+import {
+  CORE_GATE_INDEPENDENT_REVIEW,
+  GOAL_QUESTION_TEXT,
+  type GoalQuestion,
+  type HumanGateDef,
+  type RoleDef,
+  type RoleId,
+  reviewersOf,
+  type StageDef,
+  type StageId,
+  STAGE_MODEL,
+  STAGES,
+} from "./model.ts";
+
+/** Records about what a person said can only carry this source. Workers cannot produce it. */
+export interface HumanSource {
+  kind: "human";
+  channel: "tty";
+  recorded_by: "bungo-host";
+}
+
+export interface GoalRecord {
+  type: "goal";
+  id: string;
+  stage: StageId;
+  /** The person's own words, unedited. */
+  answers: Record<GoalQuestion, string>;
+  source: HumanSource;
+  recorded_at: string;
+}
+
+export interface ApprovalRecord {
+  type: "approval";
+  id: string;
+  stage: StageId;
+  gate: string;
+  /** The person's own words, unedited. */
+  verbatim: string;
+  /** Seal of the stage content the words were given for. */
+  bound_sha256: string;
+  source: HumanSource;
+  recorded_at: string;
+}
+
+export interface ReviewRecord {
+  type: "review";
+  id: string;
+  stage: StageId;
+  reviewer_role: RoleId;
+  reviewer_run_id: string;
+  reviewer_attempt_id: string;
+  verdict: "pass" | "fail";
+  targets: (ReviewTarget & { run_id: string })[];
+  evidence: string;
+  recorded_at: string;
+}
+
+export interface AdoptionRecord {
+  type: "adoption";
+  id: string;
+  stage: StageId;
+  role: RoleId;
+  run_id: string;
+  attempt_id: string;
+  tree_sha256: string;
+  inputs_sha256: string;
+  package_sha256: string;
+  evidence: string;
+  recorded_at: string;
+}
+
+export type LedgerRecord = GoalRecord | ApprovalRecord | ReviewRecord | AdoptionRecord;
+
+export interface Story {
+  schema: "bungo-story/v1";
+  id: string;
+  brand?: string;
+  series?: string;
+  status: "active" | "on_hold" | "cancelled" | "archived";
+  /** Bumped by the host on every write. `adopt --expect` checks it. */
+  revision: number;
+  records: LedgerRecord[];
+}
+
+export type RunState =
+  | "prepared" // intent saved, nothing sent yet
+  | "dispatched" // hc accepted the terminal
+  | "delivery_uncertain" // the connection dropped while sending; reconcile before anything else
+  | "invalid" // collected, failed host validation
+  | "held" // collected and valid, frozen by the host, waiting for its gates
+  | "adopted"
+  | "failed"; // never started, or ended without a usable result
+
+export const IN_FLIGHT: readonly RunState[] = ["prepared", "dispatched", "delivery_uncertain"];
+
+export interface RunSummary {
+  run_id: string;
+  story: string;
+  stage: StageId;
+  role: RoleId;
+  round: number;
+  attempt: number;
+  state: RunState;
+  inputs_sha256: string;
+  /** Set once the host has frozen the candidate. */
+  tree_sha256?: string;
+  created_at: string;
+}
+
+export interface Caps {
+  max_rounds: number;
+  max_attempts: number;
+}
+
+/** Used when nothing else is configured. Absent never means unlimited. */
+export const DEFAULT_CAPS: Caps = { max_rounds: 3, max_attempts: 2 };
+
+export interface DeriveContext {
+  story: Story;
+  /** Host run states for this story, oldest first. */
+  runs: readonly RunSummary[];
+  /** Digest of the composed skills and hard rules for a role. */
+  compositionDigest: (stage: StageId, role: RoleId) => string;
+  /** Human gates configuration added to a stage. */
+  addedGates: (stage: StageId) => string[];
+  caps?: Caps;
+  model?: readonly StageDef[];
+}
+
+export interface Candidate {
+  role: RoleId;
+  run_id: string;
+  attempt_id: string;
+  tree_sha256: string;
+  from: "held" | "adopted";
+}
+
+export type NextStep =
+  | {
+      kind: "human";
+      stage: StageId;
+      gate: string;
+      record: "goal" | "approval";
+      questions: string[];
+      command: string;
+    }
+  | {
+      kind: "dispatch";
+      stage: StageId;
+      role: RoleId;
+      round: number;
+      attempt: number;
+      reason: "first" | "revision_after_review" | "inputs_changed" | "retry_after_failure";
+      command: string;
+    }
+  | { kind: "wait"; stage: StageId; role: RoleId; run_id: string; state: RunState; command: string }
+  | { kind: "adopt"; stage: StageId; role: RoleId; run_id: string; command: string }
+  | { kind: "blocked"; stage: StageId; role?: RoleId; reason: string }
+  | { kind: "unsupported"; stage: StageId; reason: string }
+  | { kind: "complete" };
+
+export interface RoleStatus {
+  role: RoleId;
+  status: "adopted" | "held" | "in_flight" | "reviewed" | "pending";
+  detail: string;
+}
+
+export interface StageStatus {
+  stage: StageId;
+  complete: boolean;
+  step?: NextStep;
+  roles: RoleStatus[];
+  /** Gates that apply to the stage and whether they hold now. */
+  gates: { id: string; source: "core" | "config"; satisfied: boolean }[];
+}
+
+export interface Derivation {
+  stage: StageId | null;
+  step: NextStep;
+  stages: StageStatus[];
+}
+
+const MISSING = "missing";
+
+export function createEvaluator(ctx: DeriveContext) {
+  const model = ctx.model ?? STAGE_MODEL;
+  const caps = ctx.caps ?? DEFAULT_CAPS;
+  const story = ctx.story;
+  const def = (stage: StageId): StageDef => model.find((s) => s.id === stage) as StageDef;
+  const inputsMemo = new Map<string, { items: Record<string, string>; sha256: string }>();
+  const sealMemo = new Map<StageId, string>();
+
+  const runsOf = (stage: StageId, role: RoleId): RunSummary[] =>
+    ctx.runs.filter((r) => r.story === story.id && r.stage === stage && r.role === role);
+
+  const goalOf = (stage: StageId): GoalRecord | null => {
+    const goals = story.records.filter(
+      (r): r is GoalRecord => r.type === "goal" && r.stage === stage && r.source?.kind === "human",
+    );
+    return goals[goals.length - 1] ?? null;
+  };
+
+  function expectedInputs(
+    stage: StageId,
+    role: RoleId,
+  ): { items: Record<string, string>; sha256: string } {
+    const key = `${stage}/${role}`;
+    const memo = inputsMemo.get(key);
+    if (memo) return memo;
+    const stageD = def(stage);
+    const roleD = stageD.roles.find((r) => r.id === role) as RoleDef;
+    const items: Record<string, string> = { composition: ctx.compositionDigest(stage, role) };
+    for (const earlier of STAGES.slice(0, STAGES.indexOf(stage)))
+      items[`stage:${earlier}`] = seal(earlier);
+    if (stageD.before.some((g) => g.kind === "goal")) {
+      const goal = goalOf(stage);
+      items["goal"] = goal ? digestJson({ id: goal.id, answers: goal.answers }) : MISSING;
+    }
+    for (const need of roleD.needs)
+      items[`need:${need}`] = candidateOf(stage, need)?.tree_sha256 ?? MISSING;
+    for (const need of roleD.needsAdopted)
+      items[`adopted:${need}`] = validAdoption(stage, need)?.tree_sha256 ?? MISSING;
+    const out = { items, sha256: digestJson(items) };
+    inputsMemo.set(key, out);
+    return out;
+  }
+
+  function validAdoption(stage: StageId, role: RoleId): AdoptionRecord | null {
+    const expected = expectedInputs(stage, role).sha256;
+    const adoptions = story.records.filter(
+      (r): r is AdoptionRecord => r.type === "adoption" && r.stage === stage && r.role === role,
+    );
+    const last = adoptions[adoptions.length - 1];
+    return last && last.inputs_sha256 === expected ? last : null;
+  }
+
+  function heldRun(stage: StageId, role: RoleId): RunSummary | null {
+    const expected = expectedInputs(stage, role).sha256;
+    const held = runsOf(stage, role).filter(
+      (r) => r.state === "held" && r.tree_sha256 !== undefined,
+    );
+    const last = held[held.length - 1];
+    return last && last.inputs_sha256 === expected ? last : null;
+  }
+
+  /** What a role currently offers: its valid adoption, else its latest valid held run. */
+  function candidateOf(stage: StageId, role: RoleId): Candidate | null {
+    const adoption = validAdoption(stage, role);
+    if (adoption) {
+      return {
+        role,
+        run_id: adoption.run_id,
+        attempt_id: adoption.attempt_id,
+        tree_sha256: adoption.tree_sha256,
+        from: "adopted",
+      };
+    }
+    const run = heldRun(stage, role);
+    if (!run) return null;
+    return {
+      role,
+      run_id: run.run_id,
+      attempt_id: attemptId(run),
+      tree_sha256: run.tree_sha256 as string,
+      from: "held",
+    };
+  }
+
+  /** Latest review by `reviewer` that names exactly these candidates. */
+  function reviewOf(
+    stage: StageId,
+    reviewer: RoleId,
+    targets: readonly Candidate[],
+  ): ReviewRecord | null {
+    const reviews = story.records.filter(
+      (r): r is ReviewRecord =>
+        r.type === "review" &&
+        r.stage === stage &&
+        r.reviewer_role === reviewer &&
+        targets.every((t) =>
+          r.targets.some(
+            (x) =>
+              x.role === t.role && x.attempt_id === t.attempt_id && x.tree_sha256 === t.tree_sha256,
+          ),
+        ),
+    );
+    return reviews[reviews.length - 1] ?? null;
+  }
+
+  /** A review of one candidate counts only when it comes from a different run. */
+  function reviewOfOne(stage: StageId, reviewer: RoleId, target: Candidate): ReviewRecord | null {
+    const review = reviewOf(stage, reviewer, [target]);
+    if (!review) return null;
+    if (
+      review.reviewer_run_id === target.run_id ||
+      review.reviewer_attempt_id === target.attempt_id
+    )
+      return null;
+    return review;
+  }
+
+  function reviewTargets(stage: StageId, reviewer: RoleId): Candidate[] | null {
+    const roleD = def(stage).roles.find((r) => r.id === reviewer) as RoleDef;
+    const out: Candidate[] = [];
+    for (const target of roleD.reviews) {
+      const candidate = candidateOf(stage, target);
+      if (!candidate) return null;
+      out.push(candidate);
+    }
+    return out;
+  }
+
+  /** Seal of everything a stage settled. Later stages and approvals bind to it. */
+  function seal(stage: StageId): string {
+    const memo = sealMemo.get(stage);
+    if (memo) return memo;
+    const stageD = def(stage);
+    const at = STAGES.indexOf(stage);
+    const roles: Record<string, string | null> = {};
+    for (const role of stageD.roles) {
+      if (role.kind === "review") continue;
+      roles[role.id] = validAdoption(stage, role.id)?.tree_sha256 ?? null;
+    }
+    const goal = stageD.before.some((g) => g.kind === "goal") ? goalOf(stage) : null;
+    const previous = STAGES[at - 1];
+    const out = digestJson({
+      stage,
+      upstream: previous !== undefined ? seal(previous) : null,
+      roles,
+      goal: goal ? digestJson({ id: goal.id, answers: goal.answers }) : null,
+    });
+    sealMemo.set(stage, out);
+    return out;
+  }
+
+  function approvalOf(stage: StageId, gate: string): ApprovalRecord | null {
+    const bound = seal(stage);
+    const approvals = story.records.filter(
+      (r): r is ApprovalRecord =>
+        r.type === "approval" &&
+        r.stage === stage &&
+        r.gate === gate &&
+        r.source?.kind === "human" &&
+        r.bound_sha256 === bound,
+    );
+    return approvals[approvals.length - 1] ?? null;
+  }
+
+  function dispatchStep(
+    stage: StageId,
+    role: RoleId,
+    reason: Extract<NextStep, { kind: "dispatch" }>["reason"],
+  ): NextStep {
+    const runs = runsOf(stage, role);
+    const delivered = runs.filter((r) => r.state === "held" || r.state === "adopted").length;
+    const round = delivered + 1;
+    const failedHere = runs.filter(
+      (r) => r.round === round && (r.state === "failed" || r.state === "invalid"),
+    ).length;
+    if (failedHere >= caps.max_attempts) {
+      return {
+        kind: "blocked",
+        stage,
+        role,
+        reason: `${failedHere} attempts of round ${round} failed (cap ${caps.max_attempts}). A person has to look before another attempt.`,
+      };
+    }
+    return {
+      kind: "dispatch",
+      stage,
+      role,
+      round,
+      attempt: failedHere + 1,
+      reason: failedHere > 0 ? "retry_after_failure" : reason,
+      command: `bungo run ${stage} --story ${story.id} --role ${role}`,
+    };
+  }
+
+  function humanStep(stage: StageId, gate: HumanGateDef): NextStep {
+    if (gate.kind === "goal") {
+      return {
+        kind: "human",
+        stage,
+        gate: gate.id,
+        record: "goal",
+        questions: gate.questions.map((q) => GOAL_QUESTION_TEXT[q as GoalQuestion] ?? q),
+        command: `bungo goal --story ${story.id} --stage ${stage}`,
+      };
+    }
+    return {
+      kind: "human",
+      stage,
+      gate: gate.id,
+      record: "approval",
+      questions: gate.questions,
+      command: `bungo approve --story ${story.id} --gate ${gate.id}`,
+    };
+  }
+
+  function evaluateStage(stage: StageId): StageStatus {
+    const stageD = def(stage);
+    const roles: RoleStatus[] = [];
+    let step: NextStep | undefined;
+    const setStep = (next: NextStep): void => {
+      step ??= next;
+    };
+    const gates: StageStatus["gates"] = [];
+
+    if (!stageD.supported) {
+      return {
+        stage,
+        complete: false,
+        step: {
+          kind: "unsupported",
+          stage,
+          reason: `bungo does not drive the "${stage}" stage yet.`,
+        },
+        roles,
+        gates,
+      };
+    }
+
+    for (const gate of stageD.before) {
+      const ok =
+        gate.kind === "goal" ? goalOf(stage) !== null : approvalOf(stage, gate.id) !== null;
+      gates.push({ id: gate.id, source: "core", satisfied: ok });
+      if (!ok) setStep(humanStep(stage, gate));
+    }
+
+    let reviewsHold = true;
+    for (const role of stageD.roles) {
+      const inFlight = runsOf(stage, role.id).find((r) => IN_FLIGHT.includes(r.state));
+      const waitStep = (run: RunSummary): NextStep => ({
+        kind: "wait",
+        stage,
+        role: role.id,
+        run_id: run.run_id,
+        state: run.state,
+        command: `bungo collect --run ${run.run_id}`,
+      });
+
+      if (role.kind === "review") {
+        const targets = reviewTargets(stage, role.id);
+        const review = targets ? reviewOf(stage, role.id, targets) : null;
+        if (review && targets && targets.every((t) => reviewOfOne(stage, role.id, t) !== null)) {
+          roles.push({ role: role.id, status: "reviewed", detail: `verdict ${review.verdict}` });
+          if (review.verdict !== "pass") reviewsHold = false;
+          continue;
+        }
+        reviewsHold = false;
+        if (inFlight) {
+          roles.push({ role: role.id, status: "in_flight", detail: inFlight.state });
+          setStep(waitStep(inFlight));
+          continue;
+        }
+        const held = heldRun(stage, role.id);
+        if (held) {
+          roles.push({
+            role: role.id,
+            status: "held",
+            detail: "review collected, not yet recorded",
+          });
+          setStep({
+            kind: "adopt",
+            stage,
+            role: role.id,
+            run_id: held.run_id,
+            command: `bungo adopt --run ${held.run_id} --expect ${story.revision}`,
+          });
+          continue;
+        }
+        roles.push({
+          role: role.id,
+          status: "pending",
+          detail: targets ? "ready to review" : "waiting for material",
+        });
+        if (targets) setStep(dispatchStep(stage, role.id, "first"));
+        continue;
+      }
+
+      if (validAdoption(stage, role.id)) {
+        roles.push({ role: role.id, status: "adopted", detail: "adopted for the current inputs" });
+        continue;
+      }
+      if (inFlight) {
+        roles.push({ role: role.id, status: "in_flight", detail: inFlight.state });
+        setStep(waitStep(inFlight));
+        continue;
+      }
+      const candidate = candidateOf(stage, role.id);
+      const stale = story.records.some(
+        (r) => r.type === "adoption" && r.stage === stage && r.role === role.id,
+      );
+      if (!candidate) {
+        const blockedOn = [
+          ...role.needs.filter((n) => !candidateOf(stage, n)),
+          ...role.needsAdopted.filter((n) => !validAdoption(stage, n)),
+        ];
+        roles.push({
+          role: role.id,
+          status: "pending",
+          detail:
+            blockedOn.length > 0 ? `waiting for ${blockedOn.join(", ")}` : "no valid candidate",
+        });
+        if (blockedOn.length === 0)
+          setStep(
+            dispatchStep(
+              stage,
+              role.id,
+              stale || runsOf(stage, role.id).some((r) => r.state === "held")
+                ? "inputs_changed"
+                : "first",
+            ),
+          );
+        continue;
+      }
+      const adoptStep: NextStep = {
+        kind: "adopt",
+        stage,
+        role: role.id,
+        run_id: candidate.run_id,
+        command: `bungo adopt --run ${candidate.run_id} --expect ${story.revision}`,
+      };
+      if (role.kind === "synthesis") {
+        roles.push({ role: role.id, status: "held", detail: "validated, ready to adopt" });
+        setStep(adoptStep);
+        continue;
+      }
+      const reviews = reviewersOf(stageD, role.id).map((v) => reviewOfOne(stage, v.id, candidate));
+      if (reviews.some((r) => r?.verdict === "fail")) {
+        const failed = story.records.filter(
+          (r) =>
+            r.type === "review" &&
+            r.stage === stage &&
+            r.verdict === "fail" &&
+            r.targets.some((t) => t.role === role.id),
+        ).length;
+        roles.push({
+          role: role.id,
+          status: "pending",
+          detail: "independent review failed; needs a revision",
+        });
+        if (failed >= caps.max_rounds) {
+          setStep({
+            kind: "blocked",
+            stage,
+            role: role.id,
+            reason: `${failed} review rounds failed (cap ${caps.max_rounds}). A person has to decide how to continue.`,
+          });
+        } else setStep(dispatchStep(stage, role.id, "revision_after_review"));
+        continue;
+      }
+      if (reviews.every((r) => r?.verdict === "pass")) {
+        roles.push({
+          role: role.id,
+          status: "held",
+          detail: "independent review passed, ready to adopt",
+        });
+        setStep(adoptStep);
+        continue;
+      }
+      roles.push({ role: role.id, status: "held", detail: "waiting for independent review" });
+    }
+
+    const contentRoles = stageD.roles.filter((r) => r.kind !== "review");
+    const rolesDone = contentRoles.every((r) => validAdoption(stage, r.id) !== null);
+    if (stageD.roles.some((r) => r.kind === "content")) {
+      gates.push({
+        id: CORE_GATE_INDEPENDENT_REVIEW,
+        source: "core",
+        satisfied: rolesDone && reviewsHold,
+      });
+    }
+    const after: { gate: HumanGateDef; source: "core" | "config" }[] = [
+      ...stageD.after.map((gate) => ({ gate, source: "core" as const })),
+      ...ctx
+        .addedGates(stage)
+        .filter((id) => !stageD.after.some((g) => g.id === id))
+        .map((id) => ({
+          gate: {
+            id,
+            kind: "approval" as const,
+            questions: [
+              `Gate "${id}" was added by the rules. Do you approve? Answer in your own words.`,
+            ],
+          },
+          source: "config" as const,
+        })),
+    ];
+    let afterDone = true;
+    for (const { gate, source } of after) {
+      const ok = rolesDone && approvalOf(stage, gate.id) !== null;
+      gates.push({ id: gate.id, source, satisfied: ok });
+      if (!ok) {
+        afterDone = false;
+        if (rolesDone) setStep(humanStep(stage, gate));
+      }
+    }
+    const complete = step === undefined && rolesDone && afterDone;
+    return { stage, complete, ...(step ? { step } : {}), roles, gates };
+  }
+
+  function derive(): Derivation {
+    const stages: StageStatus[] = [];
+    for (const stage of STAGES) {
+      const status = evaluateStage(stage);
+      stages.push(status);
+      if (!status.complete) {
+        return {
+          stage,
+          step: status.step ?? {
+            kind: "blocked",
+            stage,
+            reason: "No actionable step was found for this stage.",
+          },
+          stages,
+        };
+      }
+    }
+    return { stage: null, step: { kind: "complete" }, stages };
+  }
+
+  /** Re-derive, at adoption time, whether this held run may be adopted. Never trusts the packet. */
+  function adoptionProblems(run: RunSummary): string[] {
+    const problems: string[] = [];
+    const stageD = def(run.stage);
+    const roleD = stageD.roles.find((r) => r.id === run.role);
+    if (!roleD) return [`stage "${run.stage}" has no role "${run.role}"`];
+    if (run.state !== "held" || run.tree_sha256 === undefined)
+      problems.push(`run is "${run.state}", not held`);
+    const expected = expectedInputs(run.stage, run.role);
+    if (expected.sha256 !== run.inputs_sha256)
+      problems.push("stale: the inputs this run was built from have changed");
+    for (const [name, value] of Object.entries(expected.items)) {
+      if (value === MISSING) problems.push(`input "${name}" is missing`);
+    }
+    for (const gate of stageD.before) {
+      const ok =
+        gate.kind === "goal" ? goalOf(run.stage) !== null : approvalOf(run.stage, gate.id) !== null;
+      if (!ok) problems.push(`gate "${gate.id}" is not satisfied`);
+    }
+    if (roleD.kind === "content" && run.tree_sha256 !== undefined) {
+      const self: Candidate = {
+        role: run.role,
+        run_id: run.run_id,
+        attempt_id: attemptId(run),
+        tree_sha256: run.tree_sha256,
+        from: "held",
+      };
+      const reviewers = reviewersOf(stageD, run.role);
+      if (reviewers.length === 0)
+        problems.push(`${CORE_GATE_INDEPENDENT_REVIEW}: no reviewer role exists for "${run.role}"`);
+      for (const reviewer of reviewers) {
+        const review = reviewOfOne(run.stage, reviewer.id, self);
+        if (!review)
+          problems.push(
+            `${CORE_GATE_INDEPENDENT_REVIEW}: no review by "${reviewer.id}" of exactly this candidate, from a separate run`,
+          );
+        else if (review.verdict !== "pass")
+          problems.push(
+            `${CORE_GATE_INDEPENDENT_REVIEW}: "${reviewer.id}" did not pass this candidate`,
+          );
+      }
+    }
+    return problems;
+  }
+
+  return {
+    derive,
+    evaluateStage,
+    expectedInputs,
+    candidateOf,
+    validAdoption,
+    reviewTargets,
+    goalOf,
+    seal,
+    adoptionProblems,
+  };
+}
+
+export type Evaluator = ReturnType<typeof createEvaluator>;
+
+export function deriveNext(ctx: DeriveContext): Derivation {
+  return createEvaluator(ctx).derive();
+}

@@ -1,0 +1,9 @@
+{
+  "schema": "bungo-story/v1",
+  "id": "demo-story",
+  "brand": "demo-channel",
+  "series": "daily-short",
+  "status": "active",
+  "revision": 1,
+  "records": []
+}

@@ -1,0 +1,358 @@
+/**
+ * Project setup (one channel + one language): the person's default goal, the
+ * confirmed voice, the voice log, and their decisions about flagged voice
+ * sentences and contradictions. Files live in story-rules/setup/ and are
+ * written by the host only (in commands.ts). Everything a person said is
+ * recorded from words typed at a terminal; an agent's setup work reaches
+ * these files only through the person's confirmation. This module reads.
+ */
+import * as fs from "node:fs";
+import * as path from "node:path";
+import {
+  type AxisFlag,
+  type AxisWaiver,
+  frontmatterAxis,
+  lintVoice,
+  unresolved,
+} from "../core/axislint.ts";
+import { lockedInfo, type SkillsLock } from "../core/lock.ts";
+import type { GoalQuestion, StageId } from "../core/model.ts";
+import type { ApprovalRecord, HumanSource } from "../core/next.ts";
+import {
+  type FlagStatus,
+  flagStatuses,
+  openContradictions,
+  type SkillText,
+  type VoiceCheckDecision,
+  type VoiceCheckDecisionFile,
+  type VoiceCheckRecord,
+  voiceCheckCurrent,
+  type VoiceLogEntry,
+  type VoiceLogFile,
+} from "../core/setup.ts";
+import { exists, readJsonIfExists } from "./fsio.ts";
+import { rootDir, type SkillSources } from "./lock-io.ts";
+import { listStoryIds, loadStory, type Project, RULES_DIR } from "./project.ts";
+
+export interface SetupGoal {
+  schema: "bungo-setup-goal/v1";
+  project: { channel: string; language: string };
+  /** Defaults for each piece's goal. Each piece still gets its own confirmation. */
+  answers: Record<GoalQuestion, string>;
+  source: HumanSource;
+  recorded_at: string;
+}
+
+export interface SetupVoice {
+  schema: "bungo-setup-voice/v1";
+  /** Skill id of the voice. It is a locked skill on the style axis. */
+  skill: string;
+  /** Tree digest the person confirmed. A different locked digest needs a new confirmation. */
+  confirmed_tree_sha256: string;
+  verbatim: string;
+  source: HumanSource;
+  recorded_at: string;
+}
+
+export interface WaiverRecord extends AxisWaiver {
+  /** The person's words for "this sentence stays". */
+  verbatim: string;
+  source: HumanSource;
+  recorded_at: string;
+}
+
+export interface WaiverFile {
+  schema: "bungo-axis-waivers/v1";
+  waivers: WaiverRecord[];
+}
+
+export interface Setup {
+  goal: SetupGoal | null;
+  voice: SetupVoice | null;
+  waivers: WaiverRecord[];
+  extraTerms: string[];
+  /** Confirmed entries about how the person wants the project to sound. Never part of a story packet. */
+  voiceLog: VoiceLogEntry[];
+  /** The latest recorded comparison of the voice with principles and route skills. */
+  voiceCheck: VoiceCheckRecord | null;
+  /** The person's decisions about contradictions that check found. */
+  decisions: VoiceCheckDecision[];
+  /** False when setup was never run; such projects are allowed with a warning. */
+  started: boolean;
+}
+
+export const SETUP_REL = `${RULES_DIR}/setup`;
+
+export function setupFiles(project: Project): {
+  goal: string;
+  voice: string;
+  waivers: string;
+  lint: string;
+  voiceLog: string;
+  voiceCheck: string;
+  decisions: string;
+} {
+  return {
+    goal: path.join(project.setupDir, "goal.json"),
+    voice: path.join(project.setupDir, "voice.json"),
+    waivers: path.join(project.setupDir, "axis-waivers.json"),
+    lint: path.join(project.setupDir, "axis-lint.json"),
+    voiceLog: path.join(project.setupDir, "voice-log.json"),
+    voiceCheck: path.join(project.setupDir, "voice-check.json"),
+    decisions: path.join(project.setupDir, "voice-check-decisions.json"),
+  };
+}
+
+export function loadSetup(project: Project): Setup {
+  const files = setupFiles(project);
+  const goal = (readJsonIfExists(files.goal) ?? null) as SetupGoal | null;
+  const voice = (readJsonIfExists(files.voice) ?? null) as SetupVoice | null;
+  const waiverFile = readJsonIfExists(files.waivers) as WaiverFile | undefined;
+  const lint = readJsonIfExists(files.lint) as { extra_terms?: string[] } | undefined;
+  const log = readJsonIfExists(files.voiceLog) as VoiceLogFile | undefined;
+  const decisions = readJsonIfExists(files.decisions) as VoiceCheckDecisionFile | undefined;
+  return {
+    goal,
+    voice,
+    waivers: waiverFile?.waivers ?? [],
+    extraTerms: lint?.extra_terms ?? [],
+    voiceLog: log?.entries ?? [],
+    voiceCheck: (readJsonIfExists(files.voiceCheck) ?? null) as VoiceCheckRecord | null,
+    decisions: decisions?.decisions ?? [],
+    started: goal !== null || voice !== null,
+  };
+}
+
+/** The markdown files of a skill as they are on disk, with their paths inside the skill folder. */
+export function skillMarkdown(
+  project: Project,
+  sources: SkillSources,
+  skillId: string,
+): { path: string; text: string }[] {
+  const skill = sources.skills[skillId];
+  if (!skill) return [];
+  const dir = path.join(rootDir(project, sources, skill.root), ...skill.path.split("/"));
+  if (!exists(dir)) return [];
+  const files: { path: string; text: string }[] = [];
+  const walk = (at: string, rel: string): void => {
+    for (const name of fs.readdirSync(at).sort()) {
+      const full = path.join(at, name);
+      const stat = fs.lstatSync(full);
+      if (stat.isDirectory()) walk(full, `${rel}${name}/`);
+      else if (stat.isFile() && name.endsWith(".md"))
+        files.push({ path: `${rel}${name}`, text: fs.readFileSync(full, "utf8") });
+    }
+  };
+  walk(dir, "");
+  return files;
+}
+
+/** A skill's text for the voice check, with the digest it is locked at. */
+export function skillText(
+  project: Project,
+  sources: SkillSources,
+  entry: { id: string; tree_sha256: string },
+): SkillText {
+  return {
+    id: entry.id,
+    tree_sha256: entry.tree_sha256,
+    texts: skillMarkdown(project, sources, entry.id).map((f) => f.text),
+  };
+}
+
+/** Where every recorded contradiction stands now, judged against the files on disk. */
+export function contradictionStatus(
+  project: Project,
+  sources: SkillSources,
+  setup: Setup,
+): FlagStatus[] {
+  const record = setup.voiceCheck;
+  if (!record) return [];
+  const others: Record<string, string[]> = {};
+  for (const id of new Set(record.flags.map((f) => f.other_skill)))
+    others[id] = skillMarkdown(project, sources, id).map((f) => f.text);
+  return flagStatuses(record, setup.decisions, {
+    voice: skillMarkdown(project, sources, record.voice.skill).map((f) => f.text),
+    others,
+  });
+}
+
+export interface PersonWords {
+  /** Where the words are recorded: "story/<story id>/<record id>" or "setup/<kind>/<id>". */
+  ref: string;
+  kind: "approval" | "sentence-stays" | "contradiction-decision";
+  text: string;
+}
+
+/**
+ * Words a person typed that the host has on record and that may say something
+ * about how they want the project to sound. Only these can become voice-log
+ * entries; an agent cannot bring words of its own.
+ */
+export function personWords(project: Project, setup: Setup): PersonWords[] {
+  const out: PersonWords[] = [];
+  for (const id of listStoryIds(project)) {
+    for (const record of loadStory(project, id).records) {
+      if (record.type !== "approval" || record.source?.kind !== "human") continue;
+      const approval: ApprovalRecord = record;
+      out.push({ ref: `story/${id}/${approval.id}`, kind: "approval", text: approval.verbatim });
+    }
+  }
+  for (const waiver of setup.waivers) {
+    if (waiver.source?.kind !== "human") continue;
+    out.push({
+      ref: `setup/keep/${waiver.sentence_sha256.slice(0, 12)}`,
+      kind: "sentence-stays",
+      text: waiver.verbatim,
+    });
+  }
+  for (const decision of setup.decisions) {
+    if (decision.source?.kind !== "human") continue;
+    out.push({
+      ref: `setup/decide/${decision.flag_id.slice(0, 12)}`,
+      kind: "contradiction-decision",
+      text: decision.verbatim,
+    });
+  }
+  return out;
+}
+
+/** Run the axis lint over the markdown files of a voice skill as they are on disk. */
+export function voiceFlags(
+  project: Project,
+  sources: SkillSources,
+  skillId: string,
+  setup: Setup,
+): AxisFlag[] {
+  return lintVoice(
+    skillId,
+    skillMarkdown(project, sources, skillId),
+    setup.waivers,
+    setup.extraTerms,
+  );
+}
+
+export interface SetupCheck {
+  warnings: string[];
+  /** Things that stop a packet from being built until a person resolves them. */
+  blockers: {
+    code: string;
+    message: string;
+    flags?: AxisFlag[];
+    contradictions?: FlagStatus[];
+  }[];
+}
+
+const WRITING_STAGES: readonly StageId[] = ["copy", "script", "social"];
+
+/**
+ * Does project setup allow composing this role now?
+ * `selected` are the composed skill ids for the role.
+ */
+export function checkSetup(
+  project: Project,
+  setup: Setup,
+  lock: SkillsLock | null,
+  sources: SkillSources | null,
+  stage: StageId,
+  selected: readonly string[],
+): SetupCheck {
+  const warnings: string[] = [];
+  const blockers: SetupCheck["blockers"] = [];
+  if (!WRITING_STAGES.includes(stage)) return { warnings, blockers };
+  if (!setup.started) {
+    warnings.push(
+      `Project setup has not been run (${SETUP_REL}/ has no goal or voice). This is allowed for now; run \`bungo setup goal\` and \`bungo setup voice\` to confirm them.`,
+    );
+    return { warnings, blockers };
+  }
+  if (stage === "copy" && !setup.goal) {
+    blockers.push({
+      code: "setup_goal_missing",
+      message: "Project setup has a voice but no confirmed default goal. Run `bungo setup goal`.",
+    });
+  }
+  if (!setup.voice) {
+    if (stage === "copy") {
+      blockers.push({
+        code: "setup_voice_missing",
+        message:
+          "Project setup has a goal but no confirmed voice. Run `bungo setup voice --skill <id>`.",
+      });
+    }
+    return { warnings, blockers };
+  }
+  const voice = setup.voice;
+  if (!selected.includes(voice.skill)) {
+    if (stage === "copy") {
+      blockers.push({
+        code: "voice_not_composed",
+        message: `The confirmed voice "${voice.skill}" is not among this role's composed skills. Add it on the style axis in a rules layer.`,
+      });
+    }
+    return { warnings, blockers };
+  }
+  const entry = lock?.skills[voice.skill];
+  if (!entry) {
+    blockers.push({
+      code: "voice_not_locked",
+      message: `The voice "${voice.skill}" has no lock entry. Run \`bungo lock\`.`,
+    });
+    return { warnings, blockers };
+  }
+  if (entry.axis !== "style") {
+    blockers.push({
+      code: "voice_wrong_axis",
+      message: `The voice "${voice.skill}" is locked on the "${entry.axis}" axis; a voice belongs on "style".`,
+    });
+  }
+  if (entry.tree_sha256 !== voice.confirmed_tree_sha256) {
+    blockers.push({
+      code: "voice_changed",
+      message: `The voice "${voice.skill}" changed since it was confirmed. Work built on the old voice is stale. Run \`bungo setup voice --skill ${voice.skill}\` to confirm the new text, then decide whether to rerun.`,
+    });
+  }
+  if (sources) {
+    const skill = sources.skills[voice.skill];
+    if (skill) {
+      const entryFile = path.join(
+        rootDir(project, sources, skill.root),
+        ...skill.path.split("/"),
+        ...(skill.entry ?? "SKILL.md").split("/"),
+      );
+      const declared = exists(entryFile)
+        ? frontmatterAxis(fs.readFileSync(entryFile, "utf8"))
+        : null;
+      if (declared !== null && declared !== "style") {
+        blockers.push({
+          code: "voice_wrong_axis",
+          message: `The voice file declares axis "${declared}" in its frontmatter; a voice is "style".`,
+        });
+      }
+    }
+    const open = unresolved(voiceFlags(project, sources, voice.skill, setup));
+    if (open.length > 0) {
+      blockers.push({
+        code: "axis_lint_unresolved",
+        message: `${open.length} sentence(s) in the voice read like rules. Move each to principles or route, or record that it stays with \`bungo setup keep --sentence <sha256 prefix>\`.`,
+        flags: open,
+      });
+    }
+    const contradictions =
+      setup.voiceCheck?.voice.skill === voice.skill
+        ? openContradictions(contradictionStatus(project, sources, setup))
+        : [];
+    if (contradictions.length > 0) {
+      blockers.push({
+        code: "voice_contradictions_unresolved",
+        message: `${contradictions.length} contradiction(s) between the voice and other skills are undecided. Decide each with \`bungo setup decide --flag <id prefix>\`, or change the wording of either sentence.`,
+        contradictions,
+      });
+    } else if (lock && !voiceCheckCurrent(setup.voiceCheck, lockedInfo(lock), voice.skill)) {
+      warnings.push(
+        `The voice "${voice.skill}" has not been compared with the principles and route skills as they are now. Run \`bungo setup assist voice-check\`.`,
+      );
+    }
+  }
+  return { warnings, blockers };
+}
