@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/cover-ink-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/cover-paper-light.png">
+    <img src="assets/brand/cover-ink-dark.png" alt="bungo, written 文豪 in brush calligraphy" width="1280">
+  </picture>
+</p>
+
 # bungo
 
 bungo is a system that helps AI agents write copy, implemented as a single-file Node CLI. It walks an AI agent through producing copy step by step and adapts to a wide range of copywriting needs: from topic, title and hook to scripts and social posts, with a look back once the piece is live.
