@@ -12,7 +12,6 @@
   "type": "module",
   "scripts": {
     "build": "vp pack",
-    "prepare": "node scripts/prepare.mjs",
     "dev": "vp pack --watch",
     "test": "vp test",
     "check": "vp check",
