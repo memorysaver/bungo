@@ -11,8 +11,24 @@ The more specific layer wins. They are your person's choices: change one
 only when they tell you to, and tell them what you changed. After changing a
 skill, run `bungo lock`.
 
-bungo has no defaults for any of these. What is missing is reported by name,
-and nothing is dispatched until it is set.
+Before `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes
+(`init` writes empty placeholders), set `"review_loop": {"max_rounds": <n>}`
+in a rules layer, record a goal with `bungo setup goal` or
+`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or
+`bungo story add-material`. Voice and the scoring standard are optional for
+`draft`. With fill on, also set the `copy.researcher` route and fill caps.
+
+At a terminal, `init` may ask: "Record the project's default goal now? It is
+five short answers." It can be skipped; `bungo setup goal` records it later
+at a terminal. A piece's goal can be relayed word for word with
+`bungo goal --story <id>` and the flags in the `setup` procedure.
+
+`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`
+attach a brand to a new story. Fresh `init` writes a missing brand layer as
+a stub. To set or change an existing story's brand without a terminal:
+`bungo story brand --story <id> --brand <id>`. The layer at
+`story-rules/layers/brand/<id>.json` must already exist, as it must when
+`init` only adds a story to an existing project.
 
 ## Routes: which agent does what
 
@@ -67,6 +83,53 @@ A project declares its genres under `"genres"` and names one with
 Skills sit on four axes: `route` (what a step does), `style` (the voice),
 `principles` (quality floors), `persona` (how an agent talks to the person).
 bungo ships none; the project composes them by layer.
+
+## Register an existing skill folder
+
+Add a root alongside `house` in `story-rules/skill-sources.json`. Here
+`brand-kit` is an existing folder in the project:
+
+```json
+{
+  "schema": "bungo-skill-sources/v1",
+  "roots": {
+    "house": { "kind": "in-repo", "path": "story-rules/skills" },
+    "kit": { "kind": "in-repo", "path": "brand-kit" }
+  },
+  "skills": {
+    "house/voice": { "root": "kit", "path": "voice", "entry": "README.md", "axis": "style" },
+    "house/principles": { "root": "house", "path": "principles", "axis": "principles" },
+    "house/youtube-ops": { "root": "kit", "path": "youtube-ops", "axis": "route" }
+  }
+}
+```
+
+`root` names a configured root; its location is relative to the project.
+`path` is the skill's folder inside that root. `entry` is a file inside the
+skill folder, defaulting to `SKILL.md`. `axis` is one of `route`, `style`,
+`principles`, `persona`; the skill id's prefix does not choose its root.
+
+One skill is one small subfolder with its entry. Do not register `path: "."`
+for a whole brand kit that also holds images and video. `bungo lock` records
+the whole skill folder, and the run packet copies it, including assets.
+Keep binaries (png, mp4, and so on) outside the skill folder unless the
+skill actually needs them in the packet.
+
+Put voice and channel visuals/format on `style`, quality floors on
+`principles`, and title / YouTube operations (what a step does) on `route`.
+For the skills above, a brand layer can compose voice like this:
+
+```json
+"stages": {
+  "copy": { "skills": { "style": ["house/voice"] } },
+  "script": { "skills": { "style": ["house/voice"] } },
+  "social": { "skills": { "style": ["house/voice"] } }
+}
+```
+
+In the shared layer, use `"skills": {"principles": ["house/principles"]}`;
+compose `house/youtube-ops` under `stages.copy.roles.writer.skills.route`
+and other roles that need it. Run `bungo lock` and review the diff.
 
 ## See what a round would be assembled from
 

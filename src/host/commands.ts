@@ -4263,6 +4263,7 @@ function createStory(deps: Deps, project: Project, options: StoryOptions): Story
       `Story "${options.story}" already exists in ${LEDGER_DIR}/stories/. Nothing was changed.`,
     );
   const story = newStory(options);
+  if (story.brand !== undefined) requireBrandLayer(project, story.brand);
   const material = attachMaterial(
     project,
     story,
@@ -4280,6 +4281,7 @@ function createStory(deps: Deps, project: Project, options: StoryOptions): Story
 
 function storyLines(story: Story, topic: string | null): string[] {
   return [
+    ...(story.brand !== undefined ? [`  brand: ${story.brand}`] : []),
     `  topic: ${topic ?? "none yet"}`,
     ...(story.material ?? []).map(
       (m) =>
@@ -4289,7 +4291,13 @@ function storyLines(story: Story, topic: string | null): string[] {
   ];
 }
 
-export const STORY_ACTIONS = ["add", "add-material", "topic", "show"] as const;
+export const STORY_ACTIONS = ["add", "add-material", "topic", "brand", "show"] as const;
+
+function requireBrandLayer(project: Project, brand: string): void {
+  const rel = `${RULES_DIR}/layers/brand/${brand}.json`;
+  if (!exists(path.join(project.root, rel)))
+    throw configError("brand_layer_missing", `No layer for brand "${brand}". Write ${rel} first.`);
+}
 
 /**
  * `bungo story <action>`: what a piece is about and what it is written from.
@@ -4297,6 +4305,7 @@ export const STORY_ACTIONS = ["add", "add-material", "topic", "show"] as const;
  *   add-material  attach files (an existing script, an outline, notes); the
  *                 host copies and hashes them into the story's evidence
  *   topic         say what the piece is about
+ *   brand         attach an existing brand layer
  *   show          the story as bungo sees it
  */
 export function cmdStory(
@@ -4316,6 +4325,7 @@ export function cmdStory(
       data: {
         story: id,
         revision: ctx.story.revision,
+        ...(ctx.story.brand !== undefined ? { brand: ctx.story.brand } : {}),
         topic: ctx.topic,
         genre: packetGenre(ctx.genre),
         modules: ctx.modules.switches,
@@ -4324,6 +4334,7 @@ export function cmdStory(
       },
       text: [
         `Story ${id} (revision ${ctx.story.revision})`,
+        ...(ctx.story.brand !== undefined ? [`  brand: ${ctx.story.brand}`] : []),
         `  topic: ${ctx.topic ?? "none yet"}`,
         `  genre: ${ctx.genre ? `${ctx.genre.id}${ctx.genre.kind !== undefined ? ` (kind: ${ctx.genre.kind})` : ""}` : "none named"}`,
         `  modules: ${moduleLine(ctx.modules)}`,
@@ -4337,6 +4348,19 @@ export function cmdStory(
     };
   }
   requireHost(deps.env, "Changing a story");
+  if (action === "brand") {
+    if (options.brand === undefined)
+      throw configError("brand_required", "story brand needs --brand <id>.");
+    const brand = checkId("brand", options.brand);
+    const story = loadStory(project, id);
+    requireBrandLayer(project, brand);
+    const next = updateStory(project, id, story.revision, (current) => ({ ...current, brand }));
+    return {
+      exit: 0,
+      data: { story: id, revision: next.revision, brand },
+      text: [`Story ${id} uses brand ${brand}.`, `Next: bungo story show --story ${id}`],
+    };
+  }
   if (action === "add") {
     const story = createStory(deps, project, options);
     return {
@@ -4344,6 +4368,7 @@ export function cmdStory(
       data: {
         story: story.id,
         revision: story.revision,
+        ...(story.brand !== undefined ? { brand: story.brand } : {}),
         topic: story.topic ?? null,
         material: story.material ?? [],
       },
@@ -4419,6 +4444,7 @@ export function cmdStory(
 
 export interface InitOptions {
   story?: string;
+  brand?: string;
   topic?: string;
   material: string[];
   kind?: string;
@@ -4454,6 +4480,7 @@ export async function cmdInit(
   requireHost(deps.env, "Setting up a project");
   const root = path.resolve(projectDir ?? deps.cwd);
   const storyId = checkId("story", options.story ?? FIRST_STORY);
+  const brand = options.brand !== undefined ? checkId("brand", options.brand) : undefined;
   if (
     options.maxRounds !== undefined &&
     (!Number.isInteger(options.maxRounds) || options.maxRounds < 1)
@@ -4533,6 +4560,13 @@ export async function cmdInit(
       },
       created,
     );
+    if (brand !== undefined)
+      writeNew(
+        root,
+        `${RULES_DIR}/layers/brand/${brand}.json`,
+        { schema: "bungo-layer/v1", layer: "brand", id: brand },
+        created,
+      );
     for (const dir of [
       `${RULES_DIR}/skills`,
       `${RULES_DIR}/setup`,
@@ -4558,8 +4592,10 @@ export async function cmdInit(
     }
   }
   const project = openProject(root);
+  if (!fresh && brand !== undefined) requireBrandLayer(project, brand);
   const story = createStory(deps, project, {
     story: storyId,
+    ...(brand !== undefined ? { brand } : {}),
     material: options.material,
     ...(options.topic !== undefined ? { topic: options.topic } : {}),
     ...(options.kind !== undefined ? { kind: options.kind } : {}),

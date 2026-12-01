@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.2 (2026-12-02)
+
+### Added
+
+- `bungo init --brand <id>` attaches a brand to the first story and writes a stub brand layer for a fresh project. `bungo story brand --story <id> --brand <id>` attaches an existing brand layer without a terminal.
+- The bundled skill and README explain existing skill roots, what the whole skill folder puts in a run packet, the split between skill axes, and what a first draft needs.
+
+### Fixed
+
+- A skill at path `"."` keeps sibling references inside its folder instead of recording them as external references. Links outside the root stay unresolved.
+
 ## 0.6.1 (2026-12-02)
 
 Install from GitHub, without a publish to the npm registry. The tag includes the built `dist/cli.mjs`, so a git or GitHub tarball install has the binary.

@@ -312,6 +312,88 @@ describe("init: a project to start from", () => {
 });
 
 describe("the new commands on the command line", () => {
+  test("init --brand lays out a stub without a terminal and reuses it for later stories", async () => {
+    world.human.interactive = false;
+    const init = await cli(["init", "--story", "one", "--brand", "studio"]);
+    expect(init.code).toBe(0);
+    expect(json("story-ledger/stories/one.json")).toMatchObject({ brand: "studio" });
+    const layerPath = "story-rules/layers/brand/studio.json";
+    expect(json(layerPath)).toEqual({ schema: "bungo-layer/v1", layer: "brand", id: "studio" });
+    expect(init.out).toContain(`created ${layerPath}`);
+    expect(init.out).toContain("brand: studio");
+    expect(world.human.asked).toEqual([]);
+
+    const layer = { schema: "bungo-layer/v1", layer: "brand", id: "studio", skills: { style: [] } };
+    fs.writeFileSync(path.join(fresh, layerPath), JSON.stringify(layer));
+    const before = read(layerPath);
+    const added = await cli(["init", "--story", "two", "--brand", "studio", "--json"]);
+    expect(added.code).toBe(0);
+    expect(JSON.parse(added.out)).toMatchObject({ fresh: false, story: "two" });
+    expect(json("story-ledger/stories/two.json")).toMatchObject({ brand: "studio" });
+    expect(read(layerPath)).toBe(before);
+
+    const missing = await cli(["init", "--story", "three", "--brand", "missing"]);
+    expect(missing.code).toBe(2);
+    expect(missing.err).toContain("story-rules/layers/brand/missing.json");
+    expect(fs.existsSync(path.join(fresh, "story-ledger/stories/three.json"))).toBe(false);
+    expect(fs.existsSync(path.join(fresh, "story-rules/layers/brand/missing.json"))).toBe(false);
+
+    const addMissing = await cli(["story", "add", "--story", "four", "--brand", "missing"]);
+    expect(addMissing.code).toBe(2);
+    expect(addMissing.err).toContain("story-rules/layers/brand/missing.json");
+    expect(fs.existsSync(path.join(fresh, "story-ledger/stories/four.json"))).toBe(false);
+
+    const addedStory = await cli([
+      "story",
+      "add",
+      "--story",
+      "four",
+      "--brand",
+      "studio",
+      "--json",
+    ]);
+    expect(addedStory.code).toBe(0);
+    expect(JSON.parse(addedStory.out)).toMatchObject({ story: "four", brand: "studio" });
+    expect(json("story-ledger/stories/four.json")).toMatchObject({ brand: "studio" });
+  });
+
+  test("story brand attaches, repeats and changes an existing brand without a terminal", async () => {
+    world.human.interactive = false;
+    expect((await cli(["init", "--story", "one"])).code).toBe(0);
+    const dir = path.join(fresh, "story-rules/layers/brand");
+    fs.mkdirSync(dir);
+    for (const id of ["studio", "other"])
+      fs.writeFileSync(
+        path.join(dir, `${id}.json`),
+        JSON.stringify({ schema: "bungo-layer/v1", layer: "brand", id }),
+      );
+    for (const brand of ["studio", "studio", "other"]) {
+      const result = await cli(["story", "brand", "--story", "one", "--brand", brand, "--json"]);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.out)).toMatchObject({ ok: true, story: "one", brand });
+      expect(json("story-ledger/stories/one.json")).toMatchObject({ brand });
+      expect((await cli(["story", "show", "--story", "one"])).out).toContain(`brand: ${brand}`);
+      const show = await cli(["story", "show", "--story", "one", "--json"]);
+      expect(show.code).toBe(0);
+      expect(JSON.parse(show.out)).toMatchObject({ brand });
+    }
+    expect(world.human.asked).toEqual([]);
+
+    const before = read("story-ledger/stories/one.json");
+    const missing = await cli(["story", "brand", "--story", "one", "--brand", "missing"]);
+    expect(missing.code).toBe(2);
+    expect(missing.err).toContain("story-rules/layers/brand/missing.json");
+    expect(fs.existsSync(path.join(dir, "missing.json"))).toBe(false);
+    for (const args of [[], ["--brand", "../bad"], ["--brand", "studio", "extra"]])
+      expect((await cli(["story", "brand", "--story", "one", ...args])).code).toBe(2);
+    expect(read("story-ledger/stories/one.json")).toBe(before);
+  });
+
+  test("init refuses an invalid brand before writing the layout", async () => {
+    expect((await cli(["init", "--brand", "../bad"])).code).toBe(2);
+    expect(fs.readdirSync(fresh)).toEqual([]);
+  });
+
   test("init, story and draft --dry-run take their flags; the story's words can be given bare", async () => {
     world.human.interactive = false;
     const init = await cli([

@@ -54,10 +54,11 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         name: "init",
         summary: "lay out a project and a first story; routes are placeholders to fill in",
         usage: [
-          "bungo init [--story <id>] [--topic <text>] [--material <path>]... [--kind <word>] [--genre <id>] [--genre-kind <word>] [--max-rounds <n>]",
+          "bungo init [--story <id>] [--brand <id>] [--topic <text>] [--material <path>]... [--kind <word>] [--genre <id>] [--genre-kind <word>] [--max-rounds <n>]",
         ],
         notes: [
           "Names no model and sets no cap unless given one. Prints what is still to fill in.",
+          "--brand attaches a brand; a fresh project gets a stub layer. In an existing project the brand layer must exist.",
         ],
         skill: "setup",
       },
@@ -98,16 +99,18 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     commands: [
       {
         name: "story",
-        summary: "a story, its topic and what it is written from",
+        summary: "a story, its brand, its topic and what it is written from",
         usage: [
           "bungo story add --story <id> [--topic <text>] [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]",
           "bungo story add-material --story <id> <path>... [--kind <word>]",
           "bungo story topic --story <id> <text>",
+          "bungo story brand --story <id> --brand <id>",
           "bungo story show --story <id>",
         ],
         notes: [
           "Material is copied and hashed into the story's evidence; the writer works from it.",
           "The kind `fetched` is for what the fill step attaches and is refused here.",
+          "story brand takes flags only and needs no terminal; story-rules/layers/brand/<id>.json must already exist.",
         ],
         skill: "material",
       },

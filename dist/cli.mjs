@@ -4400,6 +4400,9 @@ function scanRelativeLinks(text) {
 	return out;
 }
 function inside(dir, path) {
+	dir = posix.normalize(dir).replace(/\/$/, "");
+	path = posix.normalize(path);
+	if (dir === ".") return !posix.isAbsolute(path) && path !== ".." && !path.startsWith("../");
 	return path === dir || path.startsWith(`${dir}/`);
 }
 function buildLock(observed, options = {}) {
@@ -9227,6 +9230,7 @@ function createStory(deps, project, options) {
 	const file = storyFile(project, options.story);
 	if (exists(file)) throw conflict("story_exists", `Story "${options.story}" already exists in ${LEDGER_DIR}/stories/. Nothing was changed.`);
 	const story = newStory(options);
+	if (story.brand !== void 0) requireBrandLayer(project, story.brand);
 	const material = attachMaterial(project, story, options.material.map((given) => ({
 		abs: path.resolve(deps.cwd, given),
 		shown: given,
@@ -9241,6 +9245,7 @@ function createStory(deps, project, options) {
 }
 function storyLines(story, topic) {
 	return [
+		...story.brand !== void 0 ? [`  brand: ${story.brand}`] : [],
 		`  topic: ${topic ?? "none yet"}`,
 		...(story.material ?? []).map((m) => `  material: ${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})`),
 		...(story.material ?? []).length === 0 ? ["  material: none attached"] : []
@@ -9250,14 +9255,20 @@ const STORY_ACTIONS = [
 	"add",
 	"add-material",
 	"topic",
+	"brand",
 	"show"
 ];
+function requireBrandLayer(project, brand) {
+	const rel = `${RULES_DIR}/layers/brand/${brand}.json`;
+	if (!exists(path.join(project.root, rel))) throw configError("brand_layer_missing", `No layer for brand "${brand}". Write ${rel} first.`);
+}
 /**
 * `bungo story <action>`: what a piece is about and what it is written from.
 *   add           a new story, with a topic and material when given
 *   add-material  attach files (an existing script, an outline, notes); the
 *                 host copies and hashes them into the story's evidence
 *   topic         say what the piece is about
+*   brand         attach an existing brand layer
 *   show          the story as bungo sees it
 */
 function cmdStory(deps, projectDir, action, options) {
@@ -9272,6 +9283,7 @@ function cmdStory(deps, projectDir, action, options) {
 			data: {
 				story: id,
 				revision: ctx.story.revision,
+				...ctx.story.brand !== void 0 ? { brand: ctx.story.brand } : {},
 				topic: ctx.topic,
 				genre: packetGenre(ctx.genre),
 				modules: ctx.modules.switches,
@@ -9283,6 +9295,7 @@ function cmdStory(deps, projectDir, action, options) {
 			},
 			text: [
 				`Story ${id} (revision ${ctx.story.revision})`,
+				...ctx.story.brand !== void 0 ? [`  brand: ${ctx.story.brand}`] : [],
 				`  topic: ${ctx.topic ?? "none yet"}`,
 				`  genre: ${ctx.genre ? `${ctx.genre.id}${ctx.genre.kind !== void 0 ? ` (kind: ${ctx.genre.kind})` : ""}` : "none named"}`,
 				`  modules: ${moduleLine(ctx.modules)}`,
@@ -9293,6 +9306,24 @@ function cmdStory(deps, projectDir, action, options) {
 		};
 	}
 	requireHost(deps.env, "Changing a story");
+	if (action === "brand") {
+		if (options.brand === void 0) throw configError("brand_required", "story brand needs --brand <id>.");
+		const brand = checkId("brand", options.brand);
+		const story = loadStory(project, id);
+		requireBrandLayer(project, brand);
+		return {
+			exit: 0,
+			data: {
+				story: id,
+				revision: updateStory(project, id, story.revision, (current) => ({
+					...current,
+					brand
+				})).revision,
+				brand
+			},
+			text: [`Story ${id} uses brand ${brand}.`, `Next: bungo story show --story ${id}`]
+		};
+	}
 	if (action === "add") {
 		const story = createStory(deps, project, options);
 		return {
@@ -9300,6 +9331,7 @@ function cmdStory(deps, projectDir, action, options) {
 			data: {
 				story: story.id,
 				revision: story.revision,
+				...story.brand !== void 0 ? { brand: story.brand } : {},
 				topic: story.topic ?? null,
 				material: story.material ?? []
 			},
@@ -9374,6 +9406,7 @@ async function cmdInit(deps, projectDir, options) {
 	requireHost(deps.env, "Setting up a project");
 	const root = path.resolve(projectDir ?? deps.cwd);
 	const storyId = checkId("story", options.story ?? FIRST_STORY);
+	const brand = options.brand !== void 0 ? checkId("brand", options.brand) : void 0;
 	if (options.maxRounds !== void 0 && (!Number.isInteger(options.maxRounds) || options.maxRounds < 1)) throw configError("invalid_max_rounds", "--max-rounds takes a whole number of at least 1.");
 	if (options.genre !== void 0 && !/^[a-z0-9][a-z0-9-]*$/.test(options.genre)) throw configError("invalid_genre", "A genre id uses lowercase letters, digits and \"-\".");
 	for (const given of options.material) readMaterial(path.resolve(deps.cwd, given), given);
@@ -9424,6 +9457,11 @@ async function cmdInit(deps, projectDir, options) {
 			} },
 			skills: {}
 		}, created);
+		if (brand !== void 0) writeNew(root, `${RULES_DIR}/layers/brand/${brand}.json`, {
+			schema: "bungo-layer/v1",
+			layer: "brand",
+			id: brand
+		}, created);
 		for (const dir of [
 			`${RULES_DIR}/skills`,
 			`${RULES_DIR}/setup`,
@@ -9446,8 +9484,10 @@ async function cmdInit(deps, projectDir, options) {
 		}
 	}
 	const project = openProject(root);
+	if (!fresh && brand !== void 0) requireBrandLayer(project, brand);
 	const story = createStory(deps, project, {
 		story: storyId,
+		...brand !== void 0 ? { brand } : {},
 		material: options.material,
 		...options.topic !== void 0 ? { topic: options.topic } : {},
 		...options.kind !== void 0 ? { kind: options.kind } : {}
@@ -12325,11 +12365,11 @@ var feel_default = "---\nname: bungo-feel\ndescription: Record how your person s
 // src/skill/procedures/material.md
 var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- A file that is already attached, byte for byte, is not attached twice.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each stance, claim or term the\npiece leans on is either explained (with the passage) or a gap (named, not\nexplained). With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
 // src/skill/procedures/setup.md
-var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. It names no model. Before a round can run,\nthe project's rules layers need (see the reference `settings`):\n\n- a route for `copy.writer` and for `copy.reviewer`;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n\nThese are your person's choices. Ask them, write what they tell you into\n`story-rules/layers/shared.json`, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\n```\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. Ask them the three\nquestions, and relay each answer word for word:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give for this piece stays the project's default goal,\nwhen the project has one. Without any goal `bungo draft` refuses\n(`goal_missing`).\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices and still need them at a\nterminal. Tell them the command and stop. None of them is needed for a\nfirst round once the story has a goal.\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
+var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister an existing in-repo folder as a second root in\n`story-rules/skill-sources.json`, alongside `house` at `story-rules/skills`.\nThe `settings` reference has the JSON shape: `root` names a configured root,\n`path` is a small skill folder within it, `entry` is its file (default\n`SKILL.md`), and `axis` is `route`, `style`, `principles` or `persona`.\n\nOne skill is one small subfolder with its entry. Do not use `path: \".\"` for\na whole brand kit with images and video: `bungo lock` records the whole\nskill folder and the run packet copies it, assets included. Keep png, mp4\nand other binaries outside it unless the skill needs them in the packet.\n\nFor example, put `house/voice` (voice and channel visuals/format) on `style`,\n`house/principles` (quality floors) on `principles`, and `house/youtube-ops`\n(title and YouTube step procedures) on `route`. Compose voice in the brand\nlayer's `stages.copy.skills.style`, `stages.script.skills.style` and\n`stages.social.skills.style`; put shared principles and role-specific\nprocedures where they apply. Then run `bungo lock` and review the diff.\n\n## The goal\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" The person can skip it and run `bungo setup goal`\nlater at a terminal, or give this piece's goal through `bungo goal`.\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. Ask them the three\nquestions, and relay each answer word for word:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give for this piece stays the project's default goal,\nwhen the project has one. Without any goal `bungo draft` refuses\n(`goal_missing`).\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices and still need them at a\nterminal. Tell them the command and stop. None of them is needed for a\nfirst round once the story has a goal.\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
 // src/skill/references/json.md
 var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command           | Keys worth reading                                                                                                                                              |\n| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `next`            | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `modules`, `warnings`                                                       |\n| `status`          | the runs bungo knows about, with their state                                                                                                                    |\n| `story show`      | `topic`, `genre`, `modules`, `material`, `draft`                                                                                                                |\n| `draft`           | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next` |\n| `draft --dry-run` | `assembly` (routes, modules, caps, steps), `fill` (how the fetching agent would be started)                                                                     |\n| `round`           | the same as `draft`, for a round that is already written                                                                                                        |\n| `feel`            | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                           |\n| `accept`          | `acceptance`, `output` (where the accepted text is)                                                                                                             |\n| `goal`            | `goal`                                                                                                                                                          |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).\n  `gaps` is the gaps alone.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\n";
 // src/skill/references/settings.md
-var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nbungo has no defaults for any of these. What is missing is reported by name,\nand nothing is dispatched until it is set.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`).\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- bungo never picks a model and never falls back to another agent.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
+var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped; `bungo setup goal` records it later\nat a terminal. A piece's goal can be relayed word for word with\n`bungo goal --story <id>` and the flags in the `setup` procedure.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`).\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- bungo never picks a model and never falls back to another agent.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Register an existing skill folder\n\nAdd a root alongside `house` in `story-rules/skill-sources.json`. Here\n`brand-kit` is an existing folder in the project:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"brand-kit\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"README.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": { \"root\": \"kit\", \"path\": \"youtube-ops\", \"axis\": \"route\" }\n  }\n}\n```\n\n`root` names a configured root; its location is relative to the project.\n`path` is the skill's folder inside that root. `entry` is a file inside the\nskill folder, defaulting to `SKILL.md`. `axis` is one of `route`, `style`,\n`principles`, `persona`; the skill id's prefix does not choose its root.\n\nOne skill is one small subfolder with its entry. Do not register `path: \".\"`\nfor a whole brand kit that also holds images and video. `bungo lock` records\nthe whole skill folder, and the run packet copies it, including assets.\nKeep binaries (png, mp4, and so on) outside the skill folder unless the\nskill actually needs them in the packet.\n\nPut voice and channel visuals/format on `style`, quality floors on\n`principles`, and title / YouTube operations (what a step does) on `route`.\nFor the skills above, a brand layer can compose voice like this:\n\n```json\n\"stages\": {\n  \"copy\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nIn the shared layer, use `\"skills\": {\"principles\": [\"house/principles\"]}`;\ncompose `house/youtube-ops` under `stages.copy.roles.writer.skills.route`\nand other roles that need it. Run `bungo lock` and review the diff.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
 // src/skill/references/worker.md
 var worker_default = "---\nname: bungo-worker\ndescription: For an agent that bungo started inside a run. Not for the agent that drives bungo.\n---\n\n# Inside a run\n\nYou were started by bungo in a folder of your own, with a first message\nthat names `packet/prompt.md`. That file is your whole task and the only\nauthority for it: it says what to write, what the output looks like, which\nskills to read and from which paths, and the rules that hold. Where\nanything here differs from your packet, the packet is right.\n\nWhat holds for every run:\n\n- Read `packet/prompt.md` and do exactly what it says. Read the skills it\n  lists from the paths it gives, and no others.\n- Write only inside the output folder the packet names. No other files, no\n  subfolders, no links.\n- Write `result.json` last, with the identity values the packet gives.\n- Do not start other agents. Do not ask the person anything: record a\n  question you could not settle where the packet says to.\n- You cannot approve, adopt or publish anything, and you cannot record\n  anything as the person's words. The host checks your files and decides.\n- Do not run `bungo goal`, `bungo feel` or `bungo accept`. They refuse\n  inside a run.\n\nWhat each step of a draft round is for (the packet has the details):\n\n- `brief`: the reader card and the material check. Write no copy, quote the\n  material exactly, mark what it only names as a gap, look nothing up.\n- `fill`: go to the original sources for the gaps you are given. Save the\n  text of each source as you retrieved it, quote it exactly, give its\n  address and where in it the words are. What you cannot retrieve is\n  unfilled, with the reason. Never write a passage from memory.\n- `recheck`: say for each gap whether what was fetched explains it, and\n  quote the words.\n- `write`: two or three variants. Explain a thing from what you were given\n  or leave it out; never make an explanation up.\n- `review`: notes, not a verdict. You did not write the drafts and you do\n  not edit them.\n\nbungo looks every quote up itself. A quote it cannot find is rejected.\n";
 // src/skill/index.ts
@@ -12442,8 +12482,8 @@ const COMMAND_GROUPS = [
 			{
 				name: "init",
 				summary: "lay out a project and a first story; routes are placeholders to fill in",
-				usage: ["bungo init [--story <id>] [--topic <text>] [--material <path>]... [--kind <word>] [--genre <id>] [--genre-kind <word>] [--max-rounds <n>]"],
-				notes: ["Names no model and sets no cap unless given one. Prints what is still to fill in."],
+				usage: ["bungo init [--story <id>] [--brand <id>] [--topic <text>] [--material <path>]... [--kind <word>] [--genre <id>] [--genre-kind <word>] [--max-rounds <n>]"],
+				notes: ["Names no model and sets no cap unless given one. Prints what is still to fill in.", "--brand attaches a brand; a fresh project gets a stub layer. In an existing project the brand layer must exist."],
 				skill: "setup"
 			},
 			{
@@ -12482,14 +12522,19 @@ const COMMAND_GROUPS = [
 		title: "Material",
 		commands: [{
 			name: "story",
-			summary: "a story, its topic and what it is written from",
+			summary: "a story, its brand, its topic and what it is written from",
 			usage: [
 				"bungo story add --story <id> [--topic <text>] [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]",
 				"bungo story add-material --story <id> <path>... [--kind <word>]",
 				"bungo story topic --story <id> <text>",
+				"bungo story brand --story <id> --brand <id>",
 				"bungo story show --story <id>"
 			],
-			notes: ["Material is copied and hashed into the story's evidence; the writer works from it.", "The kind `fetched` is for what the fill step attaches and is refused here."],
+			notes: [
+				"Material is copied and hashed into the story's evidence; the writer works from it.",
+				"The kind `fetched` is for what the fill step attaches and is refused here.",
+				"story brand takes flags only and needs no terminal; story-rules/layers/brand/<id>.json must already exist."
+			],
 			skill: "material"
 		}]
 	},
@@ -12657,7 +12702,7 @@ function renderCommandHelp(command) {
 * questions for the person go to stderr.
 */
 /** Kept equal to the version in package.json; a test compares the two. */
-const VERSION = "0.6.1";
+const VERSION = "0.6.2";
 /** `bungo --help`: the command map, for the agent that drives bungo. */
 const HELP = renderHelp(VERSION);
 /** Flags that take a value. A test holds the help and the skills to these. */
@@ -12811,6 +12856,7 @@ async function main(argv, deps, out, err) {
 				const story = one(parsed, "story");
 				const topic = one(parsed, "topic");
 				const kind = one(parsed, "kind");
+				const brand = one(parsed, "brand");
 				const genre = one(parsed, "genre");
 				const genreKind = one(parsed, "genre-kind");
 				const maxRounds = one(parsed, "max-rounds");
@@ -12820,6 +12866,7 @@ async function main(argv, deps, out, err) {
 					...topic !== void 0 ? { topic } : {},
 					material: parsed.flags.get("material") ?? [],
 					...kind !== void 0 ? { kind } : {},
+					...brand !== void 0 ? { brand } : {},
 					...genre !== void 0 ? { genre } : {},
 					...genreKind !== void 0 ? { genreKind } : {},
 					...maxRounds !== void 0 ? { maxRounds: Number(maxRounds) } : {}
@@ -12830,11 +12877,11 @@ async function main(argv, deps, out, err) {
 				const action = parsed.positional[1] ?? "show";
 				const rest = parsed.positional.slice(2);
 				const kind = one(parsed, "kind");
-				const brand = one(parsed, "brand");
+				const brand = action === "brand" ? need(parsed, "brand") : one(parsed, "brand");
 				const series = one(parsed, "series");
 				const flagTopic = one(parsed, "topic");
 				if (action === "topic" && flagTopic !== void 0 && rest.length > 0) throw configError("extra_arguments", "Give the topic once: as --topic <text>, or as the words after the command. See bungo --help.");
-				if (action !== "topic" && action !== "add-material") noExtraWords(parsed, 2, `story ${action} takes files as --material <path>`);
+				if (action !== "topic" && action !== "add-material") noExtraWords(parsed, 2, `story ${action} takes options only`);
 				const topic = flagTopic ?? (action === "topic" ? rest.join(" ") : void 0);
 				result = cmdStory(deps, project, action, {
 					story: need(parsed, "story"),

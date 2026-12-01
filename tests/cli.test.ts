@@ -101,7 +101,7 @@ describe("cli", () => {
 
   test("scoring: the standard is the project's, proposed by an agent and chosen by the person", async () => {
     const settings = (await run(["--skill", "--ref", "settings"])).out;
-    expect(settings).toContain("bungo has no defaults for any of these");
+    expect(settings).toContain("Voice and the scoring standard are optional for");
     expect(settings).toContain('"review_loop": { "max_rounds": 3 }');
     const status = JSON.parse(
       (await run(["setup", "status", "--project", FIXTURE, "--json"])).out,

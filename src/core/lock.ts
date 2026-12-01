@@ -102,6 +102,9 @@ export function scanRelativeLinks(text: string): string[] {
 }
 
 function inside(dir: string, path: string): boolean {
+  dir = posix.normalize(dir).replace(/\/$/, "");
+  path = posix.normalize(path);
+  if (dir === ".") return !posix.isAbsolute(path) && path !== ".." && !path.startsWith("../");
   return path === dir || path.startsWith(`${dir}/`);
 }
 
