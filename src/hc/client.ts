@@ -41,13 +41,28 @@ export interface HcClient {
   get(address: string): Promise<HcTerminal>;
   list(labels: Record<string, string>): Promise<HcTerminal[]>;
   read(address: string, lines: number): Promise<{ text: string; complete: boolean }>;
+  /** Press named keys in a terminal, e.g. ["enter"]. */
+  keys(address: string, keys: string[]): Promise<void>;
   interrupt(address: string): Promise<void>;
   kill(address: string): Promise<void>;
   close(): Promise<void>;
 }
 
-/** Methods a run needs. A core that lacks one cannot be used; bungo does not guess. */
-export const REQUIRED_METHODS = ["hello", "terminal.run", "terminal.get", "terminal.list"] as const;
+/**
+ * Methods a run needs. A core that lacks one cannot be used; bungo does not
+ * guess. `terminal.read` is how the host sees that an agent really started,
+ * `terminal.keys` answers a folder-trust dialog, and `terminal.kill` ends an
+ * agent the host gave up on, so none is left behind.
+ */
+export const REQUIRED_METHODS = [
+  "hello",
+  "terminal.run",
+  "terminal.get",
+  "terminal.list",
+  "terminal.read",
+  "terminal.keys",
+  "terminal.kill",
+] as const;
 
 /** hc answered with a JSON-RPC error. `kind` is hc's stable `data.kind`. */
 export class HcRpcError extends Error {

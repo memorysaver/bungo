@@ -3,6 +3,11 @@
  * CLI, always in interactive mode. An adapter never swaps the model, never
  * falls back to another agent, and never claims an isolation it cannot give:
  * the write boundary is enforced by the host when it checks the candidate dir.
+ *
+ * Nobody sits at a worker's terminal, so every adapter passes its CLI's flag
+ * for running without permission prompts. The flag names were read from each
+ * CLI's own `--help`. A worker runs in a run dir the host made for it, and
+ * the host reads nothing but its candidate dir.
  */
 import { configError } from "../core/errors.ts";
 
@@ -23,6 +28,22 @@ export interface AgentLaunch {
   permissions: AgentPermissions;
   /** First message, delivered as the agent's initial interactive prompt. */
   firstMessage: string;
+  /**
+   * The run dir the agent starts in. The host made it for this run. An
+   * adapter may tell its CLI to trust exactly this folder, and nothing else.
+   */
+  cwd: string;
+}
+
+/**
+ * A dialog an agent CLI may open before it reads its first message, which
+ * the host is allowed to answer for the run dir it created.
+ */
+export interface StartupDialog {
+  /** Text that is on screen while the dialog is open. Matched without regard to case. */
+  text: string;
+  /** Keys that confirm it. */
+  keys: string[];
 }
 
 export interface NativeDiscovery {
@@ -38,6 +59,10 @@ export interface AgentAdapter {
   kind: string;
   buildArgv(launch: AgentLaunch): string[];
   discovery: NativeDiscovery;
+  /** The CLI's flag for running without permission prompts, as its `--help` names it. */
+  unattendedFlag: string;
+  /** The "trust this folder" dialog of the CLI, when it has one the host may confirm. */
+  trustDialog?: StartupDialog;
 }
 
 /** Effort value meaning "the model id already says it"; adapters emit no effort flag for it. */
@@ -72,11 +97,12 @@ const claude: AgentAdapter = {
         'claude: no filesystem sandbox flag is used by this adapter. Use sandbox "agent-default"; the host checks the candidate dir.',
       );
     }
-    const argv = ["claude", "--model", launch.model];
+    const argv = ["claude", "--dangerously-skip-permissions", "--model", launch.model];
     if (launch.effort !== MODEL_ENCODED) argv.push("--effort", launch.effort);
     argv.push(launch.firstMessage);
     return argv;
   },
+  unattendedFlag: "--dangerously-skip-permissions",
   discovery: {
     ancestorFiles: ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"],
     ancestorDirs: [".claude/skills", ".agents/skills"],
@@ -91,11 +117,16 @@ const codex: AgentAdapter = {
     requireValue("codex", "effort", launch.effort);
     const argv = ["codex", "--no-daemon", "-m", launch.model];
     if (launch.effort !== MODEL_ENCODED) argv.push("-c", `model_reasoning_effort=${launch.effort}`);
-    if (launch.permissions.sandbox !== "agent-default") argv.push("-s", launch.permissions.sandbox);
+    // With a sandbox asked for, codex keeps it and only stops asking; without
+    // one, its own flag for unattended runs applies.
+    if (launch.permissions.sandbox !== "agent-default")
+      argv.push("-s", launch.permissions.sandbox, "-a", "never");
+    else argv.push("--dangerously-bypass-approvals-and-sandbox");
     if (launch.permissions.network) argv.push("--search");
     argv.push(launch.firstMessage);
     return argv;
   },
+  unattendedFlag: "--dangerously-bypass-approvals-and-sandbox",
   discovery: {
     ancestorFiles: ["AGENTS.md", "AGENTS.override.md"],
     ancestorDirs: [".agents/skills", ".codex/skills"],
@@ -119,8 +150,23 @@ const agy: AgentAdapter = {
         'agy: its sandbox flag does not map onto these modes. Use sandbox "agent-default"; the host checks the candidate dir.',
       );
     }
-    return ["agy", "--model", launch.model, "--prompt-interactive", launch.firstMessage];
+    // `--settings` holds for this session only and is never saved. The one
+    // key set here trusts the run dir the host created, and no other folder.
+    return [
+      "agy",
+      "--dangerously-skip-permissions",
+      "--settings",
+      JSON.stringify({ trustedWorkspaces: [launch.cwd] }),
+      "--model",
+      launch.model,
+      "--prompt-interactive",
+      launch.firstMessage,
+    ];
   },
+  unattendedFlag: "--dangerously-skip-permissions",
+  // Should the dialog still open for a new folder, the host confirms it: only
+  // this dialog, and only in the terminal of the run dir it created.
+  trustDialog: { text: "trust this folder", keys: ["enter"] },
   discovery: {
     ancestorFiles: ["AGENTS.md", "GEMINI.md"],
     ancestorDirs: [".agents/skills"],

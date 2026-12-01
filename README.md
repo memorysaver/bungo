@@ -12,7 +12,9 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: version 0.2.0. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+> Status: version 0.6.0. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+
+> For agents: this page is a short overview for people. The agent that drives bungo reads `bungo --help` (a command map) and `bungo --skill` (the bundled skill, with a procedure for each part of the work).
 
 ## Why
 
@@ -27,33 +29,84 @@ bungo sets out to solve three problems:
 ## The copy workflow
 
 ```text
+draft → feel → draft → … → accept
+```
+
+Copy is written in a loop of three commands. One command writes a round, one independent review pass reads it, and you answer with how it reads.
+
+- `bungo draft` writes one round: a writer writes two or three variants in one work package, and a reviewer that did not write them reads exactly those variants.
+- Before the writer starts, a brief is made and shown to you without waiting for you: a reader card (who reads the piece, what they already know, what they should walk away with) and a check of the material that lists what it explains and what it only names. With the `fill` module on, bungo then sends an agent to the original sources for the gaps: it brings back the passages that explain them, each with its address, where in the source it is and the day it was fetched; bungo looks every passage up in the copy of the source the agent saved, attaches what holds to the story as material, and has those gaps checked again before the writer starts. A gap nobody could fill stays a gap, with the reason, and the writer has to explain a thing from the material or leave it out. With the module off nothing is fetched.
+- The review gives short notes on three questions: do the principles fit this genre, is the content right for its goal, and what does the reader gain from each paragraph. Terms the copy uses and never explains are printed as rejected. It never passes or fails a round, and you always see the drafts.
+- `bungo feel` records how the round reads, in your own words, with a direction for the next one. The next round is written from that; a round is never followed by another without your reaction.
+- `bungo accept` is your decision that one variant is the piece. Nothing is final before it, and it publishes nothing.
+- How many rounds are written is the project's setting. At that cap you accept the current draft or raise the cap.
+- Goals, reactions and acceptances are your own words. You type them at a terminal, or the agent you talk to passes them on word for word and says where you said them (`--relayed-from`, `--verbatim`); a relayed record is marked as relayed and counts as yours. An agent's summary or its own wording does not belong there, and an agent that bungo started for a run can record nothing as yours.
+- Every reaction is kept in the project's voice log, and enough of them make an update of the project's principles due, which you confirm edit by edit.
+
+### Optional modules and the staged path
+
+Topic research, outline, fact check and fill are optional modules. They are off until the project's rule layers switch them on, for the whole project, for a genre or for one story. With a module on, `bungo draft` runs its step in the same round. The fill step also needs to be told what it may spend (`"fill": {"max_attempts": n, "max_gaps": n}` in a rule layer); bungo has no number of its own.
+
+The research, outline and fact-check switches also open the stages of the staged path, for projects that want to go one stage at a time:
+
+```text
 topic → outline → copy → script → social → ready → published → learned
 ```
 
-- A topic must pass a trend check and receive a GO before any final title, cover text or hook is written.
-- Every stage must pass its checks before moving on; jumping straight to a later stage does not bypass earlier gates.
-- Reviews always happen in a separate context; a writer never reviews their own draft.
-- Publishing requires human approval; an agent relaying "it's been approved" does not count.
+- The topic and outline stages run only when their module is on; otherwise they are passed over.
+- With topic research on, a topic must pass a trend check and receive a GO before any final title, cover text or hook is written.
+- Every stage that is on must pass its checks before moving on; jumping straight to a later stage does not bypass earlier gates.
+- Reviews always happen in a separate context; a writer never reviews their own draft. This has no switch, on either path.
+- Publishing requires human approval, recorded from a person at a terminal.
 - After release, bungo records observations and rule proposals only; it never edits active rules directly.
 
 ## Main commands
 
 ```text
-bungo next --story <id>            # Show what to do next (preview only, starts nothing)
-bungo run <stage> --story <id>     # Build this stage's work package and hand it to hc
+bungo init --story <id> --topic "<text>"          # Lay out a project and a first story
+bungo story add-material --story <id> <path>...   # Attach what the piece is written from
+bungo draft --story <id>                          # Write one round and have it reviewed
+bungo round --story <id>                          # Print the latest round again
+bungo feel --story <id>                           # (you) Say how it reads, pick a direction,
+                                                  #       then keep, edit or delete what it comes down to
+bungo feel --story <id> --relayed-from chat --verbatim "<your exact words>"
+                                                  # The same, passed on by the agent you talk to
+bungo accept --story <id> [--variant <id>]        # (you) Take one variant as the piece
+bungo --skill                                     # For agents: the bundled skill; --skill <name> for one procedure
 ```
 
-`next` reads the ledger, finds the earliest unmet condition, and reports the next step and the skills it will apply. `run` is what actually dispatches work: it freezes inputs and skills, hands them to an agent, collects candidate outputs, validates them, and writes back to the ledger only if they pass.
+`init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic.
 
-## Three-axis skill composition
+`draft` is what dispatches work. It assembles the genre's principles, the goal, the round cap and the routes from the project's settings and shows them without asking. Then it freezes inputs and skills, hands each step to an agent, checks that the agent really started, validates what it wrote, and writes the round to the ledger. It runs in the foreground and can be run again: finished steps are kept, the brief and what was fetched included. `goal`, `feel` and `accept` record your own words: typed at a terminal, or relayed word for word by the agent you talk to.
 
-The skills used at each stage are split into three axes:
+`feel` keeps your words exactly as typed. When the project routes an extractor (`"feel.extractor"` under `routing`), an agent then proposes what the words come down to in five fields: how you read the material, why you decided what you decided, rhetoric you want and what it is tied to, the version you had in mind, and what you say you have not seen. Each entry is shown next to the words it was taken from, and you keep, edit or delete it, answer or skip one short question per empty field, and add your own. The next round's writer has to answer every entry, and the reviewer says for each entry whether each variant did. When you tie rhetoric to what the sources say, every rhetorical line needs a real quote from the material: bungo looks each cited quote up itself and prints the lines without one as rejected.
+
+`feel --replay <file> --replay-source "<where>"` is the older path, for words the running agent did not hear from you itself, such as an old log. It records them as a replay, never as yours. It confirms nothing: the entries taken from it stay unconfirmed, nothing of it reaches the voice log, and a second replay is refused until you confirm the first or set it aside, at a terminal or in an answer your agent relays.
+
+For the staged path:
+
+```text
+bungo next --story <id>            # Show what to do next (preview only, starts nothing)
+bungo run <stage> --story <id>     # Build this stage's work package and hand it to hc
+bungo collect --run <id>           # Check what the agent wrote and hold it if valid
+bungo adopt --run <id> --expect <revision>   # Write a held result to the ledger
+bungo approve --story <id> --gate <gate>     # (you, at a terminal) Record your decision for a gate
+```
+
+`next` reads the ledger, says where the draft loop stands, finds the earliest unmet condition of the staged path, and reports the next step and the skills it will apply. `run` freezes inputs and skills and hands them to an agent; `collect` validates the candidate outputs, and `adopt` writes back to the ledger only if they pass.
+
+## Four-axis skill composition
+
+The skills used at each stage are split into four axes:
 
 | Axis | Responsibility | Examples |
 |---|---|---|
 | `route` | What this step does, who does it, and what it delivers | copy first draft, fact check, independent review |
 | `style` | The voice, visuals and format of a brand or channel | indiehack in Chinese voice, Kinetic Light |
 | `principles` | Quality floors that apply across stages | unslop, question-title principle, spoken on-screen text |
+| `persona` | How an agent talks to you about the work: its notes, questions and read-backs. Never how the copy reads | talk like a friend, loose in form and strict in facts |
+
+bungo ships no persona and no writing principle of its own. A project composes a skill where it fits, for a layer, a genre or a single role, swaps it for another, or leaves it out. `tests/fixtures/sample-project` has an example of each: a persona, and a principle for pieces that relay other people's views (who the reader is, when a view may be used, what every paragraph has to give).
 
 Composition layers from the outside in: **shared → brand/channel → series → story**, with each layer's stage-specific settings applied on top.
 

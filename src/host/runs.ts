@@ -14,8 +14,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { RouteSpec } from "../core/compose.ts";
 import type { ReviewTarget } from "../core/contracts.ts";
+import type { DraftStepId } from "../core/draft.ts";
+import type { BriefEntry } from "../core/feedback.ts";
+import type { FillGap } from "../core/fill.ts";
 import { configError } from "../core/errors.ts";
-import type { GoalQuestion, RoleId, StageId } from "../core/model.ts";
+import type { FEEL_SCOPE, GoalQuestion, RoleId, StageId } from "../core/model.ts";
 import type { RunState, RunSummary } from "../core/next.ts";
 import type { PacketInput, PacketSkill } from "../core/packet.ts";
 import type { SetupTaskId } from "../core/setup.ts";
@@ -47,6 +50,10 @@ export interface RunCore {
     /** Turn counter when the first message was delivered. */
     delivered_turn?: number;
     first_message_sent?: boolean;
+    /** How the host saw that the agent started: its status, its screen or its first file. */
+    started_by?: string;
+    /** True when the host confirmed the agent's folder-trust dialog for this run dir. */
+    trust_confirmed?: boolean;
   };
   hc?: { version: string; core_id: string | null };
   skills: PacketSkill[];
@@ -56,6 +63,8 @@ export interface RunCore {
   discoverable: Discoverable[];
   tree_sha256?: string;
   problems?: string[];
+  /** The last lines of the agent's screen, kept when it did not start. */
+  start_screen?: string[];
   warnings: string[];
   history: { at: string; state: RunState; note: string }[];
 }
@@ -86,6 +95,11 @@ export interface SetupRunFile extends RunCore {
     checked?: { id: string; tree_sha256: string }[];
     /** voice-log: the records whose words were handed out. */
     refs?: string[];
+    /** principles: the voice-log entries handed out, and the principle skills that may be edited. */
+    entries?: string[];
+    /** principles: the single points among those entries, with their kind and the reaction each came from. */
+    points?: { id: string; kind: string; reaction: string }[];
+    principles?: { id: string; tree_sha256: string }[];
     /** standard, standard-review: the goal the standards are proposed for. */
     goal?: {
       id: string;
@@ -97,7 +111,45 @@ export interface SetupRunFile extends RunCore {
   };
 }
 
-export type AnyRun = RunStateFile | SetupRunFile;
+/** A run of one step of a draft round. It is not part of the staged path. */
+export interface DraftRunFile extends RunCore {
+  schema: "bungo-draft-run/v1";
+  story: string;
+  step: DraftStepId;
+  stage: StageId;
+  /** Digest of everything the step was given. A held run is reused only for the same inputs. */
+  inputs_sha256: string;
+  goal_id: string | null;
+  /** Bar ids of the project's scoring standard the step was given; empty when it has none. */
+  bar_ids: string[];
+  /** For the steps that read the variants: their ids, as the host read them. */
+  variant_ids: string[];
+  /** Set once the round is on the ledger. */
+  draft_record?: string;
+  /** For the review of a round that answers feedback: the entries it has to speak to. */
+  feedback_entries?: BriefEntry[];
+  /** For the review of a round that has a brief: it has to say what each paragraph gives the reader. */
+  reader_value?: boolean;
+  /** For the fill step: the gaps it was sent to fetch for, as the host handed them out. */
+  fill_gaps?: FillGap[];
+  /** For the re-check step: the gaps that got passages, which it has to speak to. */
+  recheck_ids?: string[];
+}
+
+/** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */
+export interface FeelRunFile extends RunCore {
+  schema: "bungo-feel-run/v1";
+  story: string;
+  stage: typeof FEEL_SCOPE;
+  /** The reaction record whose words the run was given. */
+  reaction: string;
+  /** Digest of everything the run was given. A held run is reused only for the same inputs. */
+  inputs_sha256: string;
+  /** Set once what it proposed is on the ledger. */
+  feedback_record?: string;
+}
+
+export type AnyRun = RunStateFile | SetupRunFile | DraftRunFile | FeelRunFile;
 
 export function runsDir(project: Project): string {
   return path.join(project.state, "runs");
@@ -115,6 +167,14 @@ export function isSetupRun(run: AnyRun): run is SetupRunFile {
   return run.schema === "bungo-setup-run/v1";
 }
 
+export function isDraftRun(run: AnyRun): run is DraftRunFile {
+  return run.schema === "bungo-draft-run/v1";
+}
+
+export function isFeelRun(run: AnyRun): run is FeelRunFile {
+  return run.schema === "bungo-feel-run/v1";
+}
+
 export function loadAnyRun(project: Project, runId: string): AnyRun {
   const file = stateFile(project, runId);
   if (!exists(file)) throw configError("unknown_run", `No run "${runId}" in this project.`);
@@ -128,6 +188,18 @@ export function loadRun(project: Project, runId: string): RunStateFile {
     throw configError(
       "setup_run",
       `Run "${runId}" assists project setup (${run.task}); it belongs to no story. See \`bungo setup status\`.`,
+    );
+  }
+  if (isDraftRun(run)) {
+    throw configError(
+      "draft_run",
+      `Run "${runId}" is the ${run.step} step of draft round ${run.round} of story "${run.story}". \`bungo draft --story ${run.story}\` picks it up.`,
+    );
+  }
+  if (isFeelRun(run)) {
+    throw configError(
+      "feel_run",
+      `Run "${runId}" reads what a person said about round ${run.round} of story "${run.story}". \`bungo feel --story ${run.story}\` picks it up.`,
     );
   }
   return run;
@@ -172,7 +244,25 @@ function allRuns(project: Project): AnyRun[] {
 /** Story runs, oldest first. */
 export function listRuns(project: Project, story?: string): RunStateFile[] {
   return allRuns(project).filter(
-    (run): run is RunStateFile => !isSetupRun(run) && (story === undefined || run.story === story),
+    (run): run is RunStateFile =>
+      !isSetupRun(run) &&
+      !isDraftRun(run) &&
+      !isFeelRun(run) &&
+      (story === undefined || run.story === story),
+  );
+}
+
+/** Runs of the extractor, oldest first. */
+export function listFeelRuns(project: Project, story?: string): FeelRunFile[] {
+  return allRuns(project).filter(
+    (run): run is FeelRunFile => isFeelRun(run) && (story === undefined || run.story === story),
+  );
+}
+
+/** Runs of draft rounds, oldest first. */
+export function listDraftRuns(project: Project, story?: string): DraftRunFile[] {
+  return allRuns(project).filter(
+    (run): run is DraftRunFile => isDraftRun(run) && (story === undefined || run.story === story),
   );
 }
 

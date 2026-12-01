@@ -30,11 +30,59 @@ export const ROLES = [
   "fact-checker",
   "reviewer",
   "recommender",
+  "extractor",
 ] as const;
 export type RoleId = (typeof ROLES)[number];
 
-export const AXES = ["route", "style", "principles"] as const;
+/**
+ * The scope of the one role that belongs to no stage: the extractor reads
+ * what a person said about a round (`bungo feel`) and proposes what it comes
+ * down to, field by field. Routing key: "feel.extractor" or "extractor".
+ */
+export const FEEL_SCOPE = "feel";
+export const FEEL_ROLE: RoleId = "extractor";
+
+/**
+ * The axes a skill can sit on.
+ *   route       how a kind of work is done
+ *   style       how the copy sounds: the voice
+ *   principles  what good copy is like for this project
+ *   persona     how an agent talks to the person about the work: its notes,
+ *               questions and read-backs. Never the copy itself. A project
+ *               composes one where it fits and leaves it out where it does
+ *               not; bungo has none of its own.
+ */
+export const AXES = ["route", "style", "principles", "persona"] as const;
 export type Axis = (typeof AXES)[number];
+
+/**
+ * Optional modules. Each is off unless the project's rules layers switch it
+ * on, for the whole project, for a genre or for one story.
+ *   research    topic research before anything is written
+ *   outline     an outline before the copy
+ *   fact_check  a fact check of what was written
+ *   fill        an agent fetches the original sources for what the brief found
+ *               named and not explained, and the material check is made again
+ */
+export const MODULES = ["research", "outline", "fact_check", "fill"] as const;
+export type ModuleId = (typeof MODULES)[number];
+export type ModuleSwitches = Record<ModuleId, boolean>;
+
+export function isModule(value: string): value is ModuleId {
+  return (MODULES as readonly string[]).includes(value);
+}
+
+/**
+ * The kind of material bungo attaches itself: passages an agent fetched from
+ * the original sources for the gaps a brief found. The word is bungo's own;
+ * a person's material is never given it.
+ */
+export const FETCHED_KIND = "fetched";
+
+/** Every module off: what a project gets when its layers say nothing. */
+export function modulesOff(): ModuleSwitches {
+  return { research: false, outline: false, fact_check: false, fill: false };
+}
 
 /**
  * content   writes material that needs an independent review before adoption
@@ -78,6 +126,12 @@ export interface StageDef {
   after: HumanGateDef[];
   /** False for stages bungo does not drive yet. */
   supported: boolean;
+  /**
+   * True when the stage belongs to an optional module that is switched off.
+   * Such a stage is passed over: nothing in it is dispatched and nothing
+   * waits for it.
+   */
+  off?: boolean;
   /**
    * True when the stage's drafts are scored against the project's scoring
    * standard. Every role of such a stage is given the standard, and none is
@@ -273,6 +327,27 @@ export const STAGE_MODEL: readonly StageDef[] = [
   { id: "published", before: [], roles: [], after: [], supported: false },
   { id: "learned", before: [], roles: [], after: [], supported: false },
 ];
+
+/**
+ * The stage model with the project's module switches applied. The topic
+ * stage runs only with `research` on, the outline stage only with `outline`
+ * on, and the script stage's fact-checker only with `fact_check` on.
+ * Independent review is not a module: every stage that still has a content
+ * role keeps its reviewer.
+ */
+export function applyModules(
+  model: readonly StageDef[],
+  modules: Readonly<ModuleSwitches>,
+): StageDef[] {
+  return model.map((stage) => {
+    if (stage.id === "topic" && !modules.research) return { ...stage, off: true };
+    if (stage.id === "outline" && !modules.outline) return { ...stage, off: true };
+    if (!modules.fact_check && stage.roles.some((r) => r.id === "fact-checker")) {
+      return { ...stage, roles: stage.roles.filter((r) => r.id !== "fact-checker") };
+    }
+    return stage;
+  });
+}
 
 export function isStage(value: string): value is StageId {
   return (STAGES as readonly string[]).includes(value);

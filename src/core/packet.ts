@@ -3,12 +3,40 @@
  * dispatch. The prompt is rendered from the packet, so the agent is told exact
  * skill paths and digests instead of discovering skills on its own.
  */
+import {
+  BRIEF_BOUNDS,
+  type CheckedClaim,
+  gapReason,
+  type ReaderCard,
+  TERM_PROBLEMS,
+} from "./brief.ts";
 import { attemptId, type AttemptIdentity, type ReviewTarget } from "./contracts.ts";
 import type { Composition, HardRule, RouteSpec } from "./compose.ts";
 import { digestJson } from "./digest.ts";
+import { DIRECTIONS, type DraftStepDef, type DraftStepId, VARIANTS } from "./draft.ts";
+import {
+  FILL_BOUNDS,
+  type FillGap,
+  snapshotNames,
+  UNFILLED_REASONS,
+  UNFILLED_TEXT,
+  type UnfilledWhy,
+} from "./fill.ts";
+import {
+  anchoredEntries,
+  type BriefEntry,
+  FEEDBACK_FIELDS,
+  type FeedbackRecord,
+  FIELD_TEXT,
+  type Seed,
+} from "./feedback.ts";
 import {
   type Axis,
   CORE_GATE_INDEPENDENT_REVIEW,
+  FEEL_ROLE,
+  FEEL_SCOPE,
+  FETCHED_KIND,
+  type ModuleSwitches,
   RESULT_FILE,
   type RoleDef,
   type RoleId,
@@ -24,12 +52,15 @@ import type { Bar, StandardView } from "./standard.ts";
  *   meet      this role's draft is scored against it
  *   evidence  this role fetches the data its data-backed bars are judged from
  *   know      the role works from material that was scored against it
+ *   aim       draft loop: the writer is told what the person holds copy to
+ *   notes     draft loop: the reviewer says in a note how the drafts stand
+ *             against each bar; nothing is passed or failed
  */
 export interface PacketStandard {
   sha256: string;
   title: string;
   bars: Bar[];
-  use: "score" | "meet" | "evidence" | "know";
+  use: "score" | "meet" | "evidence" | "know" | "aim" | "notes";
   /** Name of the packet input that holds it. */
   input: string;
 }
@@ -63,12 +94,125 @@ export interface PacketInput {
   sha256: string;
 }
 
+/** The genre a piece is written in, as the project's layers declare it. */
+export interface PacketGenre {
+  id: string;
+  kind?: string;
+  description?: string;
+}
+
+/** Set on the packets of a draft round. */
+export interface PacketDraft {
+  round: number;
+  step: DraftStepId;
+  /** Rounds written so far, this one included, and the project's cap. */
+  rounds: { used: number; max: number };
+  /** How many variants the writer hands in, and how many directions the reviewer offers. */
+  variants: { min: number; max: number };
+  directions: { min: number; max: number };
+  modules: ModuleSwitches;
+  /** The files the piece is written from: packet inputs, by name. */
+  material: { input: string; kind: string }[];
+  /** From the second round on: what the person said about the previous one. */
+  reaction?: {
+    /** Name of the packet input that holds it. */
+    input: string;
+    /** The person's own words, unedited. */
+    words: string;
+    /** The direction they chose, in a few words; null when they chose none. */
+    direction: string | null;
+    /** Prefix of the packet inputs that hold the previous round. */
+    previous: string;
+    /** Set when the words were replayed from elsewhere and nobody confirmed them at a terminal. */
+    replayed_from?: string;
+    /** The brief step only: the packet input that holds the previous round's reader card and material check. */
+    brief?: string;
+  };
+  /** What that reaction comes down to, entry by entry, when it was taken apart. */
+  feedback?: PacketFeedback;
+  /** The reader card and the material check of this round, for the steps that come after the brief. */
+  brief?: PacketBrief;
+  /** How the person read the material of similar pieces, offered as a start. */
+  seeds?: { input: string; from: Pick<Seed, "story" | "because">[] };
+  /** The fill step only: the gaps it is sent to the sources for. */
+  fill?: PacketFill;
+  /** The re-check step only: the gaps that got passages. */
+  recheck?: PacketRecheck;
+  /** The steps after the fill step: what was fetched in this round, and what was not. */
+  fetched?: PacketFetched;
+}
+
+/** What the fill step is sent to fetch. */
+export interface PacketFill {
+  /** Name of the packet input that holds the gaps. */
+  input: string;
+  gaps: FillGap[];
+  /** The day by the host's clock (UTC), for `retrieved_at`. */
+  today: string;
+  /** What the host rejected in earlier attempts at the same gaps. */
+  rejected_before?: string[];
+}
+
+/** What the re-check step is asked about. */
+export interface PacketRecheck {
+  /** Name of the packet input that holds the host's check of what was fetched. */
+  input: string;
+  /** The material input the fetched passages are in. */
+  material: string;
+  gaps: { id: string; claim: string; who: string | null; missing: string; passages: number }[];
+  rejected_before?: string[];
+}
+
+/** What the writer and the reviewer are told about the fill step of their round. */
+export interface PacketFetched {
+  /** Name of the packet input that holds the host's check of what was fetched. */
+  input: string;
+  /** The material input the fetched passages are in; null when no passage held. */
+  material: string | null;
+  /** Ids of the gaps that got at least one passage. */
+  filled: string[];
+  unfilled: { id: string; why: UnfilledWhy }[];
+}
+
+/** The brief of a round as a later step is given it: the host's checked copy, never the agent's own file. */
+export interface PacketBrief {
+  /** Name of the packet input that holds it. */
+  input: string;
+  reader: ReaderCard;
+  /** Every claim, after the host looked the cited passage up in its own copy of the material. */
+  claims: CheckedClaim[];
+}
+
+export interface PacketFeedback {
+  /** Name of the packet input that holds it. */
+  input: string;
+  /** "confirmed" by a person at a terminal, or an "unconfirmed-replay". */
+  status: FeedbackRecord["status"];
+  replayed_from?: string;
+  entries: BriefEntry[];
+}
+
+/** Set on the packet of the extractor that reads a person's reaction. */
+export interface PacketFeel {
+  /** The reaction record the words belong to. */
+  reaction: string;
+  /** The round the person read. */
+  round: number;
+  /** Name of the packet input that holds the words. */
+  input: string;
+  /** The person's own words, unedited. */
+  words: string;
+  /** Prefix of the packet inputs that hold the round they read. */
+  previous: string;
+  replayed_from?: string;
+}
+
 export interface WorkPacket {
   schema: "bungo-work-packet/v1";
   identity: Omit<AttemptIdentity, "package_sha256"> & { attempt_id: string };
   /** Null for project setup work, which belongs to no story. */
   story: string | null;
-  stage: StageId | typeof SETUP_SCOPE;
+  stage: StageId | typeof SETUP_SCOPE | typeof FEEL_SCOPE;
   /** Set for project setup work only. */
   setup_task?: SetupTaskId;
   role: RoleId;
@@ -82,6 +226,18 @@ export interface WorkPacket {
    * For setup work: the project's default goal.
    */
   goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null;
+  /** What the piece is about, when the story says. A stage that needs a topic is not dispatched without one. */
+  topic?: string | null;
+  /** The genre the piece is written in; null when the project names none. */
+  genre?: PacketGenre | null;
+  /** Present on the packets of a draft round. */
+  draft?: PacketDraft;
+  /** Present on the packet of the extractor that reads a person's reaction. */
+  feel?: PacketFeel;
+  /** voice-check: the grid that is compared, as the host laid it out. */
+  scope?: { input: string; sentences: number; skills: number; known: number };
+  /** Proposals of the same kind that did not pass review, for the next one to improve on. */
+  earlier?: { input: string; failed: number };
   inputs: PacketInput[];
   inputs_sha256: string;
   /** For review roles: exactly what is being reviewed. */
@@ -123,6 +279,8 @@ export interface BuildPacketInput {
   /** The project's standard and the input it travels as, when the stage is scored. */
   standard?: { view: StandardView; sha256: string; input: string; scores: boolean };
   revision?: PacketRevision;
+  topic?: string | null;
+  genre?: PacketGenre | null;
 }
 
 function standardUse(role: RoleDef, scores: boolean): PacketStandard["use"] {
@@ -156,6 +314,8 @@ export function buildPacket(input: BuildPacketInput): {
     goal: input.goal
       ? { id: input.goal.id, answers: input.goal.answers, recorded_at: input.goal.recorded_at }
       : null,
+    ...(input.topic !== undefined ? { topic: input.topic } : {}),
+    ...(input.genre !== undefined ? { genre: input.genre } : {}),
     inputs: input.inputs,
     inputs_sha256: input.inputsSha256,
     review_targets: input.reviewTargets,
@@ -208,6 +368,9 @@ export interface BuildSetupPacketInput {
   inputs: PacketInput[];
   reviewTargets: ReviewTarget[];
   candidateDir: string;
+  genre?: PacketGenre | null;
+  scope?: WorkPacket["scope"];
+  earlier?: WorkPacket["earlier"];
 }
 
 /** A setup packet has the same shape and the same limits as any other packet. */
@@ -234,6 +397,9 @@ export function buildSetupPacket(input: BuildSetupPacketInput): {
     skills: input.skills,
     hard_rules: input.hardRules.map((r) => ({ id: r.id, text: r.text })),
     goal: input.goal,
+    ...(input.genre !== undefined ? { genre: input.genre } : {}),
+    ...(input.scope ? { scope: input.scope } : {}),
+    ...(input.earlier ? { earlier: input.earlier } : {}),
     inputs: input.inputs,
     inputs_sha256: digestJson(input.inputs),
     review_targets: input.reviewTargets,
@@ -258,6 +424,383 @@ export function buildSetupPacket(input: BuildSetupPacketInput): {
   return { packet, package_sha256: digestJson(packet) };
 }
 
+export interface BuildDraftPacketInput {
+  runId: string;
+  round: number;
+  attempt: number;
+  nonce: string;
+  story: string;
+  step: DraftStepDef;
+  expectedRevision: number;
+  route: RouteSpec;
+  hardRules: readonly HardRule[];
+  skills: PacketSkill[];
+  goal: WorkPacket["goal"];
+  topic: string | null;
+  genre: PacketGenre | null;
+  draft: PacketDraft;
+  inputs: PacketInput[];
+  reviewTargets: ReviewTarget[];
+  candidateDir: string;
+  /** The project's scoring standard, when it has one. A draft round does not need one. */
+  standard?: { view: StandardView; sha256: string; input: string };
+}
+
+/**
+ * The packet of one step of a draft round. Same shape and same limits as any
+ * other packet; `attempt` counts attempts of this step in this round.
+ */
+export function buildDraftPacket(input: BuildDraftPacketInput): {
+  packet: WorkPacket;
+  package_sha256: string;
+} {
+  const identity = {
+    run_id: input.runId,
+    round: input.round,
+    attempt: input.attempt,
+    nonce: input.nonce,
+  };
+  const packet: WorkPacket = {
+    schema: "bungo-work-packet/v1",
+    identity: { ...identity, attempt_id: attemptId(identity) },
+    story: input.story,
+    stage: input.step.stage,
+    role: input.step.role,
+    task: input.step.task,
+    expected_revision: input.expectedRevision,
+    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    skills: input.skills,
+    hard_rules: input.hardRules.map((r) => ({ id: r.id, text: r.text })),
+    goal: input.goal,
+    topic: input.topic,
+    genre: input.genre,
+    draft: input.draft,
+    inputs: input.inputs,
+    inputs_sha256: digestJson(input.inputs),
+    review_targets: input.reviewTargets,
+    ...(input.standard && (input.step.id === "write" || input.step.id === "review")
+      ? {
+          standard: {
+            sha256: input.standard.sha256,
+            title: input.standard.view.title,
+            bars: input.standard.view.bars,
+            use: input.step.id === "review" ? ("notes" as const) : ("aim" as const),
+            input: input.standard.input,
+          },
+        }
+      : {}),
+    permissions: {
+      write_root: input.candidateDir,
+      ledger_write: false,
+      approval_write: false,
+      publish: false,
+      subagents: false,
+    },
+    output: {
+      dir: input.candidateDir,
+      result: RESULT_FILE,
+      required: [...input.step.required],
+      optional: [...input.step.optional],
+    },
+    // Every draft is reviewed by a run that did not write it. This is derived
+    // from the plan of the round, never from a setting.
+    gates:
+      input.step.kind === "content"
+        ? [{ id: CORE_GATE_INDEPENDENT_REVIEW, source: "core" as const }]
+        : [],
+  };
+  return { packet, package_sha256: digestJson(packet) };
+}
+
+/** What the extractor of `bungo feel` is asked to do. Process only: nothing here says what a reaction should hold. */
+export const EXTRACTOR_TASK =
+  "Read what the person said about the round of drafts, in their own words, and propose what it comes down to in the five fields below. " +
+  "You propose and the person decides: they keep, reword or delete every entry, and nothing you write is recorded as their words. " +
+  "Take only what their words hold. Every entry quotes the exact span it comes from; an entry without a span in their words is rejected. " +
+  "Do not complete a thought they left open, do not fill in what they say they have not seen, and do not judge the drafts yourself. " +
+  "For each field their words hold nothing for, ask one short question they can answer in a line or skip. " +
+  "Write entries and questions in the language the person wrote in.";
+
+export interface BuildFeelPacketInput {
+  runId: string;
+  round: number;
+  attempt: number;
+  nonce: string;
+  story: string;
+  expectedRevision: number;
+  route: RouteSpec;
+  skills: PacketSkill[];
+  topic: string | null;
+  genre: PacketGenre | null;
+  feel: PacketFeel;
+  inputs: PacketInput[];
+  candidateDir: string;
+}
+
+/** The packet of the extractor. Same shape and same limits as any other packet. */
+export function buildFeelPacket(input: BuildFeelPacketInput): {
+  packet: WorkPacket;
+  package_sha256: string;
+} {
+  const identity = {
+    run_id: input.runId,
+    round: input.round,
+    attempt: input.attempt,
+    nonce: input.nonce,
+  };
+  const packet: WorkPacket = {
+    schema: "bungo-work-packet/v1",
+    identity: { ...identity, attempt_id: attemptId(identity) },
+    story: input.story,
+    stage: FEEL_SCOPE,
+    role: FEEL_ROLE,
+    task: EXTRACTOR_TASK,
+    expected_revision: input.expectedRevision,
+    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    skills: input.skills,
+    hard_rules: [],
+    goal: null,
+    topic: input.topic,
+    genre: input.genre,
+    feel: input.feel,
+    inputs: input.inputs,
+    inputs_sha256: digestJson(input.inputs),
+    review_targets: [],
+    permissions: {
+      write_root: input.candidateDir,
+      ledger_write: false,
+      approval_write: false,
+      publish: false,
+      subagents: false,
+    },
+    output: {
+      dir: input.candidateDir,
+      result: RESULT_FILE,
+      required: ["feedback.json"],
+      optional: ["notes.md"],
+    },
+    // What the extractor hands in is a proposal. Its gate is the person, who
+    // goes through every entry at a terminal; that is not a setting either.
+    gates: [],
+  };
+  return { packet, package_sha256: digestJson(packet) };
+}
+
+/** A person's words as a quoted block, line for line, without the empty lines a file ends on. */
+function quoted(words: string): string[] {
+  return words
+    .replace(/\s+$/, "")
+    .split("\n")
+    .map((line) => `> ${line}`);
+}
+
+/** The entries of the person's feedback, as a prompt lists them. */
+function feedbackLines(feedback: PacketFeedback): string[] {
+  const lines: string[] = [];
+  for (const entry of feedback.entries) {
+    lines.push(`- \`${entry.id}\` [${FIELD_TEXT[entry.field].label}] ${entry.text}`);
+    if (entry.quote !== null && entry.quote !== entry.text)
+      lines.push(
+        ...entry.quote.split("\n").map((line, i) => `  ${i === 0 ? "their words: " : ""}> ${line}`),
+      );
+    if (entry.anchor) {
+      if (entry.anchor.description !== "")
+        lines.push(`  tied to this condition: ${entry.anchor.description}`);
+      lines.push(
+        entry.anchor.requires_source_quote
+          ? "  needs a source quote: every rhetorical line has to rest on a real quote in the material"
+          : "  needs no source quote",
+      );
+    }
+  }
+  return lines;
+}
+
+function feedbackStatusLine(feedback: PacketFeedback): string {
+  return feedback.status === "confirmed"
+    ? `The person went through these entries and kept, reworded or added each one (input \`${feedback.input}\`).`
+    : `These entries were taken by an agent from words that were replayed from a record of what the person said elsewhere${feedback.replayed_from !== undefined ? ` (${feedback.replayed_from})` : ""}. The person has not confirmed them (input \`${feedback.input}\`). Work from them as a reading of the person's words, and say in your notes that they are unconfirmed.`;
+}
+
+function claimLine(claim: CheckedClaim): string {
+  return `- \`${claim.id}\` ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
+}
+
+/** The reader card and the material check, as the steps after the brief are shown them. */
+function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
+  const reader = brief.reader;
+  const lines = [
+    "## The reader",
+    "",
+    `An agent wrote this card before the round, from the person's goal and the material (input \`${brief.input}\`). It is not the person's words. The person sees it next to the drafts and corrects it by saying so.`,
+    "",
+    `- Who reads it: ${reader.who}`,
+    "- What they already know:",
+    ...reader.knows.map((line) => `  - ${line}`),
+    "- What they should walk away with:",
+    ...reader.takeaways.map((line, i) => `  ${i + 1}. ${line}`),
+    `- What the card rests on: ${reader.basis}`,
+    "",
+  ];
+  if (step === "write")
+    lines.push(
+      "Write for this reader. Do not explain what they already know, and do not assume what they do not. Every paragraph gives them something they can use: the reviewer says, paragraph by paragraph, what that is.",
+      "How a piece explains something well for this genre is for the principle skills to say, not for this packet. Apply them paragraph by paragraph.",
+      "",
+    );
+  if (step === "review") lines.push("Read every variant as this reader.", "");
+  if (step === "recheck")
+    lines.push(
+      "Something counts as explained when this reader could follow it. The material check below is the one made before anything was fetched.",
+      "",
+    );
+  const explained = brief.claims.filter((c) => c.status === "explained");
+  const gaps = brief.claims.filter((c) => c.status === "gap");
+  lines.push("## What the material explains, and what it only names", "");
+  if (brief.claims.length === 0)
+    lines.push("The brief lists no stance, claim or term the piece leans on.", "");
+  if (explained.length > 0) {
+    lines.push(
+      `Explained in the material (${explained.length}). The host found each passage in its own copy of the file:`,
+    );
+    for (const claim of explained)
+      lines.push(claimLine(claim), `  ${claim.material ?? ""}: "${claim.quote ?? ""}"`);
+    lines.push("");
+  }
+  if (gaps.length > 0) {
+    lines.push(`Gaps: named, and not explained (${gaps.length}):`);
+    for (const claim of gaps) {
+      lines.push(claimLine(claim), `  missing: ${gapReason(claim)}`);
+      if (claim.looked_in.length > 0) lines.push(`  looked in: ${claim.looked_in.join(", ")}`);
+    }
+    lines.push("");
+  }
+  if (step === "write")
+    lines.push(
+      'This list is where the brief looked; it is not a list of what you may say. The rule under "Hard rules" holds for everything you name.',
+      "The person is shown the gaps. Nobody expects you to close them: a piece that leaves a gap out is right, and a piece that explains one made the explanation up.",
+      "",
+    );
+  if (step === "review")
+    lines.push(
+      "## Reader value",
+      "",
+      "For every variant, go through the copy the reader will read, paragraph by paragraph. A title, a line that stands alone and a block of running text each count as one. Leave out labels and notes that are only for the person.",
+      "In `reader_value`, name each paragraph by its first words, copied exactly, and say whether the reader on the card gains something from it: `yes`, `partly` or `no`, with a short note that names the gain or what is missing.",
+      `In \`rejected\`, list every term, name or stance a paragraph uses that this reader could not explain to someone else after reading the piece: \`${TERM_PROBLEMS[0]}\` when the piece never says concretely what it means or how it works, \`${TERM_PROBLEMS[1]}\` when the piece does explain it and the explanation is not in the material. The gaps above are the first place to look. Copy the term exactly as the variant has it. An empty list means you found none.`,
+      "What counts as a gain, and how an idea has to be explained to count, is for the principle skills to say, not for this packet. Judge each paragraph by them, and say in the note which of their points it meets or misses.",
+      "The host checks that every paragraph and every term you name is in the variant as written. These are notes like your others: the person reads the drafts either way, and sees what you rejected marked as rejected.",
+      "",
+    );
+  return lines;
+}
+
+function rejectedBefore(problems: readonly string[] | undefined): string[] {
+  if (problems === undefined || problems.length === 0) return [];
+  return [
+    "## An earlier attempt was rejected",
+    "",
+    "The host rejected what an earlier attempt at this step handed in, for these reasons. Do not hand in the same thing again:",
+    "",
+    ...problems.map((problem) => `- ${problem}`),
+    "",
+  ];
+}
+
+/** What the fill step is sent to fetch, and how what it hands in is checked. */
+function fillSection(fill: PacketFill): string[] {
+  const names = snapshotNames();
+  const lines = [
+    "## The gaps to fetch for",
+    "",
+    `The brief of this round found that the material names these and does not explain them (input \`${fill.input}\`). Answer every one, each once, as \`filled\` or \`unfilled\`.`,
+    "",
+  ];
+  for (const gap of fill.gaps) {
+    lines.push(
+      `- \`${gap.id}\` ${gap.who !== null ? `${gap.who}: ` : ""}${gap.claim}`,
+      `  missing: ${gap.missing}`,
+    );
+    if (gap.get !== null) lines.push(`  to get: ${gap.get}`);
+  }
+  lines.push(
+    "",
+    "## How to fetch, and how it is checked",
+    "",
+    "You have network access and a shell. Search, open pages, download, and use command-line tools as you need.",
+    "",
+    "- Go to the original: the page, the comment, the talk or the episode itself. A summary, a repost or a search result's snippet is not the source.",
+    `- Save the text of every source you take a passage from, as you retrieved it, to its own file in the output dir: \`${names[0]}\`, \`${names[1]}\`, and so on. For a page that is the text a reader sees; for a recording, its captions or transcript with the times. Plain text. Not a summary, not your notes, nothing typed from memory.`,
+    "- `quote` is the exact words of the source: copy it out of the saved file, character for character, in the source's own language. The host looks every quote up in the saved file and rejects a passage it cannot find there.",
+    "- Take a passage long enough to explain the thing by itself: how it works, what was done, the example, the number with what it counts. A line that only names the thing again fills nothing.",
+    "- `where`: for a recording, the time the passage starts at, like `3:31`, and who is speaking when the source says; for a page, where on it: the heading, the comment's author and date, the paragraph.",
+    `- \`retrieved_at\` is the day you fetched the source. The host's clock says today is ${fill.today} (UTC).`,
+    `- At most ${FILL_BOUNDS.passages.max} passages for one gap, ${FILL_BOUNDS.quote.max} characters for one passage, ${FILL_BOUNDS.sources.max} sources in all.`,
+    "- Never invent, complete, translate or tidy a passage. What you could not retrieve is `unfilled`.",
+    "",
+    `Mark a gap \`unfilled\` with one of these reasons, and say in \`note\` what you tried:`,
+    "",
+    ...UNFILLED_REASONS.map((why) => `- \`${why}\`: ${UNFILLED_TEXT[why]}`),
+    "",
+    "A gap that asks what the piece or the person should decide is `editorial`: no source holds the answer, and you do not decide it.",
+    "The host attaches the passages that hold to the story as material, with their addresses. Another role then says whether they explain each gap; you do not.",
+    "",
+    ...rejectedBefore(fill.rejected_before),
+  );
+  return lines;
+}
+
+/** What the re-check step is asked: the gaps that got passages, one answer each. */
+function recheckSection(recheck: PacketRecheck): string[] {
+  const lines = [
+    "## The gaps to check again",
+    "",
+    `An agent fetched passages for these gaps. They are in the material input \`${recheck.material}\`, one section per gap, and the input \`${recheck.input}\` holds the host's check of them. Answer every one, each once, and no other claim.`,
+    "",
+  ];
+  for (const gap of recheck.gaps)
+    lines.push(
+      `- \`${gap.id}\` ${gap.who !== null ? `${gap.who}: ` : ""}${gap.claim}`,
+      `  was missing: ${gap.missing}`,
+      `  fetched: ${gap.passages} passage(s)`,
+    );
+  lines.push(
+    "",
+    "## How the re-check is checked",
+    "",
+    "The host looks every `quote` up in its own copy of the file you name. Copy it character for character: a quote it cannot find there leaves the claim a gap.",
+    "A passage that only repeats the name of the thing does not explain it. Quote the words that say how it works, what was done or what happened.",
+    "That a passage was fetched does not make the claim explained. Where it still is not, say so: the gap is shown to the person as a gap and the writer leaves it out.",
+    "",
+    ...rejectedBefore(recheck.rejected_before),
+  );
+  return lines;
+}
+
+/** What the steps after the fill step are told about it. */
+function fetchedSection(fetched: PacketFetched, step: DraftStepId): string[] {
+  const lines = ["## Fetched in this round", ""];
+  lines.push(
+    fetched.material !== null
+      ? `An agent fetched passages from the original sources for ${fetched.filled.length} gap(s) of the brief (${fetched.filled.map((id) => `\`${id}\``).join(", ")}). They are in the material input \`${fetched.material}\`, each with its address, and the host found each one in the copy of the source the agent saved. The input \`${fetched.input}\` holds the host's check.`
+      : `An agent was sent to the original sources for the gaps of the brief and no passage it handed in held (input \`${fetched.input}\`).`,
+  );
+  if (fetched.unfilled.length > 0)
+    lines.push(
+      `Not filled, and still gaps: ${fetched.unfilled.map((gap) => `\`${gap.id}\` (${UNFILLED_TEXT[gap.why]})`).join(", ")}.`,
+    );
+  if (step === "write")
+    lines.push(
+      "The material check above is the one made after the fetch. A fetched passage is material like any other: what it says, the copy may say, and it stays the words of whoever said it. What is still a gap, leave out.",
+    );
+  else if (step === "review")
+    lines.push(
+      "The material check above is the one made after the fetch. A fetched passage counts as material: for what the copy may explain, and for a source quote.",
+    );
+  lines.push("");
+  return lines;
+}
+
 /** Id a setup packet's goal carries when it is the project's default goal rather than one piece's. */
 export const SETUP_DEFAULT_GOAL = "setup-default-goal";
 
@@ -277,6 +820,14 @@ const STANDARD_USE_TEXT: Record<PacketStandard["use"], string[]> = {
     "When the data cannot be fetched, say so plainly. Never estimate or invent a number.",
   ],
   know: ["The draft you work from was scored against these bars by an independent reviewer."],
+  aim: [
+    "This is what the person holds this project's copy to. Aim at it.",
+    "The bars say how good the piece has to be, not how to build it. There are no fixed copy or hook types, and every piece is still decided from the goal.",
+  ],
+  notes: [
+    "Say in `bars` how the drafts stand against each bar, in one short note per bar. Nothing is passed or failed here: the person reads the drafts either way.",
+    "Never supply, round or estimate a number yourself. When a bar needs data you were not given, say that it could not be judged.",
+  ],
 };
 
 /** Shape of each contract's main output file, shown in the prompt. */
@@ -292,20 +843,67 @@ export const CONTRACT_HINTS: Record<RoleDef["contract"], string> = {
   generic: '{"schema":"<name>/v1", "...": "..."}',
 };
 
+function nonBlank(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+/** The optional files of a packet, with the saved copies of a fetch named as the run they are. */
+function optionalFiles(optional: readonly string[]): string {
+  const snapshots = snapshotNames();
+  const others = optional.filter((file) => !snapshots.includes(file));
+  const named = others.map((file) => `\`${file}\``);
+  if (others.length < optional.length)
+    named.push(`\`${snapshots[0]}\` to \`${snapshots[snapshots.length - 1]}\``);
+  return named.join(", ") || "none";
+}
+
+/** The bounds a draft packet carries, in one place. */
+export function draftBounds(): Pick<PacketDraft, "variants" | "directions"> {
+  return {
+    variants: { min: VARIANTS.min, max: VARIANTS.max },
+    directions: { min: DIRECTIONS.min, max: DIRECTIONS.max },
+  };
+}
+
 /** Render the first message for the agent. Paths are relative to the run dir, which is its cwd. */
 export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: string): string {
   const lines: string[] = [];
   const id = packet.identity;
   const setup = packet.setup_task !== undefined;
+  const draft = packet.draft;
+  const feel = packet.feel;
   lines.push(`# bungo work packet ${id.attempt_id}`, "");
   lines.push(
     setup
       ? `You are the **${packet.role}** for project setup, task \`${packet.setup_task}\`. ` +
           "The person leads this setup and you assist: what you write is a proposal, never their words or their choice."
-      : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
+      : draft
+        ? `You are the **${packet.role}** for draft round ${draft.round} of story \`${packet.story}\` (step \`${draft.step}\`). ` +
+          "A person reads what this round produces and says how it reads; nothing here is final until they accept it."
+        : feel
+          ? `You are the **${packet.role}** for what a person said about draft round ${feel.round} of story \`${packet.story}\`. ` +
+            "What you write is a proposal the person goes through, entry by entry."
+          : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
     "",
   );
   lines.push("## Task", "", packet.task, "");
+  if (nonBlank(packet.topic)) lines.push("## Topic", "", packet.topic, "");
+  if (packet.genre) {
+    const genre = packet.genre;
+    lines.push("## Genre", "");
+    lines.push(
+      `\`${genre.id}\`${nonBlank(genre.kind) ? ` (kind: ${genre.kind})` : ""}${nonBlank(genre.description) ? `: ${genre.description}` : ""}`,
+      "The genre is the project's own description of what it writes. Write and judge for this genre.",
+      "",
+    );
+  } else if (draft) {
+    lines.push(
+      "## Genre",
+      "",
+      "The project names no genre for this piece. Work from the goal and the topic.",
+      "",
+    );
+  }
   if (packet.goal) {
     lines.push(
       setup && packet.goal.id === SETUP_DEFAULT_GOAL
@@ -325,6 +923,163 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       );
     }
   }
+  if (feel) {
+    lines.push(`## What the person said about round ${feel.round}`, "");
+    lines.push(...quoted(feel.words), "");
+    lines.push(
+      feel.replayed_from !== undefined
+        ? `These words were replayed from a record of what the person said elsewhere (${feel.replayed_from}). They are the same words in the input \`${feel.input}\`; quote from them exactly.`
+        : `These are the person's own words (input \`${feel.input}\`); quote from them exactly.`,
+      `The round they read, its variants and the reviewer's notes, is among your inputs under \`${feel.previous}/\`, so you can tell what "v1" or "the second one" refers to. Take nothing from there as the person's words.`,
+      "",
+    );
+    lines.push("## The five fields", "");
+    for (const field of FEEDBACK_FIELDS) lines.push(`- \`${field}\`: ${FIELD_TEXT[field].means}`);
+    lines.push(
+      "",
+      "A field may hold several entries, or none. One span of their words may feed entries in two fields.",
+      "`rhetoric`: give the preference in `text` and what it is tied to in `anchor.description`. Set `anchor.requires_source_quote` to true only when the person ties the rhetoric to what the sources or the people in the material actually say.",
+      "`anchor` belongs to `rhetoric` entries and to no other. Leave the key out of every other entry: do not add an empty one.",
+      "`own_version`: `text` is their line itself, copied character for character. A version they only describe is not one; ask for it instead.",
+      "`blind_spots`: only what they say they have not seen or do not know. Do not fill it in.",
+      "For every field you found nothing for, give one question in `questions`. Keep it to one short line.",
+      "",
+    );
+  }
+  if (draft?.reaction) {
+    const reaction = draft.reaction;
+    lines.push("## What the person said about the previous round", "");
+    lines.push(...quoted(reaction.words), "");
+    if (reaction.replayed_from !== undefined)
+      lines.push(
+        `These words were replayed from a record of what the person said elsewhere (${reaction.replayed_from}). The person has not confirmed them.`,
+        "",
+      );
+    if (draft.step === "brief")
+      lines.push(
+        `These are the person's own words (input \`${reaction.input}\`). The variants they read are among your inputs under \`${reaction.previous}/\`${reaction.brief !== undefined ? `, and the reader card and material check of that round are the input \`${reaction.brief}\`` : ""}.`,
+        "Where their words say who the reader is, what the reader already knows or what the piece should give them, change the card to match and say so in `basis`. Where they say nothing about it, keep the card as it was.",
+        "Where they say something was not explained, that is a claim to check again. Check the material as it is now: it may have been added to since.",
+        "Where their words take a part out of the piece, or say what the piece is no longer about, do not list the claims only that part would lean on: what nobody will write is not a gap, also when the material still holds it.",
+        "",
+      );
+    else
+      lines.push(
+        reaction.direction !== null
+          ? `The direction they chose for this round: ${reaction.direction}`
+          : "They chose no direction; their words above are the direction.",
+        `These are the person's own words (input \`${reaction.input}\`). The previous round's variants and the reviewer's notes on them are among your inputs under \`${reaction.previous}/\`.`,
+        packet.review_targets.length > 0
+          ? "This round was written in answer to those words. Say in your notes whether it answers them."
+          : "Write this round from those words: keep what they liked and change what they did not. Their words outrank the reviewer's notes, and the material too: what their words take out of the piece stays out, also when the material still holds it.",
+        "",
+      );
+  }
+  if (draft?.feedback && draft.feedback.entries.length > 0) {
+    const feedback = draft.feedback;
+    const anchored = anchoredEntries(feedback.entries);
+    if (draft.step === "review") {
+      lines.push("## The person's feedback, entry by entry", "");
+      lines.push(feedbackStatusLine(feedback), "", ...feedbackLines(feedback), "");
+      lines.push(
+        "In `feedback`, say for every entry and for every variant whether the variant answered it: `answered`, `partly` or `not`, with a short note. These are notes like your others: nothing is passed or failed.",
+      );
+      if (anchored.length > 0)
+        lines.push(
+          `${anchored.map((e) => `\`${e.id}\``).join(", ")} need${anchored.length === 1 ? "s" : ""} a source quote. Go through every rhetorical line of every variant: a line that works by a figure of speech, a contrast, a claim put in someone's mouth, and not by plain statement.`,
+          "In `rhetoric`, give each such line exactly as the variant has it, then either `traced` with the material input and the exact words in it that the line rests on, or `rejected` when the material has no such words.",
+          "Copy every quote character for character. The host looks each one up in its own copy of the material, and a quote it cannot find there counts as made up. Do not stretch a quote to fit a line, and do not cite your own summary of the material.",
+        );
+      lines.push("");
+    } else if (draft.step === "write") {
+      lines.push("## What the person's feedback comes down to: answer each of these", "");
+      lines.push(feedbackStatusLine(feedback), "", ...feedbackLines(feedback), "");
+      for (const field of FEEDBACK_FIELDS) {
+        if (feedback.entries.some((e) => e.field === field))
+          lines.push(`[${FIELD_TEXT[field].label}] ${FIELD_TEXT[field].next}`);
+      }
+      lines.push(
+        "",
+        "Every variant answers every entry. An independent reviewer goes through them one by one and says, for each variant, whether it did.",
+      );
+      if (anchored.length > 0)
+        lines.push(
+          "The reviewer also looks up, for every rhetorical line, the real quote in the material it rests on, and the host checks that quote against the file. A rhetorical line with no such quote is rejected and shown to the person as rejected. Write only rhetoric you can point to a quote for.",
+        );
+      lines.push("");
+    }
+  }
+  if (draft?.seeds && draft.step === "write") {
+    lines.push("## How the person read the material of similar pieces", "");
+    for (const seed of draft.seeds.from)
+      lines.push(
+        `- story \`${seed.story}\`: same genre (\`${seed.because.genre}\`), and the topics share ${seed.because.terms.map((t) => `"${t}"`).join(", ")}`,
+      );
+    lines.push(
+      "",
+      `The input \`${draft.seeds.input}\` holds what the person confirmed about how they read the material of those pieces. It is about another piece: use it as a start where it fits this material, and leave it where it does not. What the person says about this piece outranks it.`,
+      "",
+    );
+  }
+  if (draft && draft.material.length > 0) {
+    lines.push("## Material", "");
+    for (const item of draft.material) lines.push(`- ${item.kind}: input \`${item.input}\``);
+    lines.push(
+      "",
+      draft.step === "brief"
+        ? "This is what the piece will be written from. Name a file in `material` and `looked_in` exactly as it is listed here."
+        : draft.step === "fill"
+          ? "This is what the piece is written from so far. It names the people, the titles, the dates and often the links of its sources: start from those to find each original."
+          : draft.step === "recheck"
+            ? "This is what the piece will be written from, with what was fetched. Name a file in `material` exactly as it is listed here."
+            : "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic.",
+      "",
+    );
+    if (draft.material.some((item) => item.kind === FETCHED_KIND) && draft.step !== "fill")
+      lines.push(
+        `Material of the kind \`${FETCHED_KIND}\` was not attached by the person. An agent fetched its passages from the original sources for gaps a brief found, and the host found each passage in the copy of the source that agent saved. Each passage says where it is from.`,
+        "",
+      );
+  } else if (draft?.step === "brief") {
+    lines.push(
+      "## Material",
+      "",
+      "None is attached: the piece will be written from the topic and the goal alone. Every stance or term it would lean on is then a gap; list the ones a piece on this topic cannot do without, and leave `looked_in` empty.",
+      "",
+    );
+  }
+  if (draft?.step === "brief")
+    lines.push(
+      "## How the brief is checked",
+      "",
+      "The host looks every `quote` up in its own copy of the file you name. Copy it character for character: a quote it cannot find there turns the claim into a gap, and the person is told that the cited passage does not exist.",
+      "A passage that only repeats the name of a stance does not explain it. Quote the words that say how it works, what was done or what happened.",
+      "The reader card is shown to the person as written by an agent. Do not put words in their mouth: `basis` says what is theirs (the goal) and what is your reading.",
+      "",
+    );
+  if (draft?.brief) lines.push(...briefSection(draft.brief, draft.step));
+  if (draft?.fill) lines.push(...fillSection(draft.fill));
+  if (draft?.recheck) lines.push(...recheckSection(draft.recheck));
+  if (draft?.fetched) lines.push(...fetchedSection(draft.fetched, draft.step));
+  if (packet.scope) {
+    lines.push("## Scope of this check", "");
+    lines.push(
+      `The input \`${packet.scope.input}\` lays out exactly what is compared: ${packet.scope.sentences} voice sentence(s), each with an id, against ${packet.scope.skills} skill(s). Go through every voice sentence against every skill, in that order, and nothing else.`,
+      "Name a voice sentence by its id from that input, and quote the other sentence exactly as it is written, whole.",
+      packet.scope.known > 0
+        ? `${packet.scope.known} pair(s) are already on record there. When a pair you find is one of them, repeat it with the same quotes; do not report it again under different wording.`
+        : "No pair is on record yet.",
+      "",
+    );
+  }
+  if (packet.earlier) {
+    lines.push("## Earlier proposals that did not pass review", "");
+    lines.push(
+      `${packet.earlier.failed} earlier proposal(s) failed their independent review. The input \`${packet.earlier.input}\` holds each one with the reviewer's findings.`,
+      "Read them first. Do not hand in the same thing again: answer every finding, and keep what the reviewer did not object to.",
+      "",
+    );
+  }
   lines.push("## Skills to read", "");
   if (packet.skills.length === 0) lines.push("None were composed for this role.", "");
   for (const skill of packet.skills) {
@@ -339,6 +1094,11 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
     "",
   );
+  if (packet.skills.some((skill) => skill.axis === "persona" && skill.why === "selected"))
+    lines.push(
+      "A skill marked [persona] is about how you talk to the person in what they read from you: your notes, questions and read-backs. It is not about the copy, which follows the style and principles skills.",
+      "",
+    );
   if (packet.standard) {
     lines.push("## Scoring standard", "");
     lines.push(
@@ -390,9 +1150,29 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     `Write only inside \`${packet.output.dir}/\`. Anything written elsewhere is ignored and may fail the run.`,
   );
   lines.push(
-    `Required: ${packet.output.required.map((f) => `\`${f}\``).join(", ")}. Optional: ${packet.output.optional.map((f) => `\`${f}\``).join(", ") || "none"}.`,
+    `Required: ${packet.output.required.map((f) => `\`${f}\``).join(", ")}. Optional: ${optionalFiles(packet.output.optional)}.`,
   );
   lines.push("No other files, no subfolders, no links.", "");
+  if (draft?.step === "write")
+    lines.push(
+      `Hand in ${draft.variants.min} to ${draft.variants.max} variants. This is round ${draft.rounds.used} of the ${draft.rounds.max} the project allows.`,
+      "",
+    );
+  if (draft?.step === "review")
+    lines.push(
+      `Offer ${draft.directions.min} to ${draft.directions.max} directions. Keep every note short: the person reads them next to the drafts.`,
+      "",
+    );
+  if (draft?.step === "fill")
+    lines.push(
+      `Besides \`${packet.output.required[0] ?? ""}\`, the only files to hand in are the saved copies of the sources, flat in the output dir, and an optional \`notes.md\`.`,
+      "",
+    );
+  if (draft?.step === "brief")
+    lines.push(
+      `Give ${BRIEF_BOUNDS.knows.min} to ${BRIEF_BOUNDS.knows.max} things the reader already knows, ${BRIEF_BOUNDS.takeaways.min} to ${BRIEF_BOUNDS.takeaways.max} takeaways and at most ${BRIEF_BOUNDS.claims.max} claims. Write the card and the claims in the language the piece is written in.`,
+      "",
+    );
   lines.push(
     `Shape of \`${packet.output.required[0] ?? "the output"}\`:`,
     "",

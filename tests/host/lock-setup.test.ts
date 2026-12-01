@@ -204,7 +204,14 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
     world.human.interactive = false;
     expect(await code(() => cmdSetup(world.deps, world.root, "goal", {}))).toBe("needs_person/3");
     world.human.interactive = true;
-    world.human.answers.push("demo channel", "en", "Solo builders", "Subscribe", "One idea to try");
+    world.human.answers.push(
+      "demo channel",
+      "en",
+      "Solo builders",
+      "Subscribe",
+      "One idea to try",
+      "y",
+    );
     await cmdSetup(world.deps, world.root, "goal", {});
     const saved = JSON.parse(
       fs.readFileSync(path.join(world.root, "story-rules", "setup", "goal.json"), "utf8"),
@@ -219,7 +226,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
     await cmdSetup(world.deps, world.root, "voice", { skill: VOICE });
     const step = await advance(world, (s) => s.kind === "human" && s.gate === "goal-confirmed");
     expect(step).toMatchObject({ kind: "human", gate: "goal-confirmed" });
-    world.human.answers.push("", "Reply with their own example", "");
+    world.human.answers.push("", "Reply with their own example", "", "y");
     await cmdGoal(world.deps, world.root, STORY, "copy");
     expect(readStory(world).records.at(-1)).toMatchObject({
       type: "goal",
@@ -234,7 +241,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
   });
 
   test("once setup has started, copy needs both the goal and the voice", async () => {
-    world.human.answers.push("demo channel", "en", "a", "b", "c");
+    world.human.answers.push("demo channel", "en", "a", "b", "c", "y");
     await cmdSetup(world.deps, world.root, "goal", {});
     await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy");
     expect(
@@ -257,7 +264,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
       "axis_lint_unresolved/1",
     );
 
-    world.human.answers.push("It describes how we open, not a pass or fail rule.");
+    world.human.answers.push("It describes how we open, not a pass or fail rule.", "y");
     await cmdSetup(world.deps, world.root, "keep", {
       skill: VOICE,
       sentence: flag?.sentence_sha256.slice(0, 12) as string,
@@ -282,7 +289,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
   });
 
   test("a flag that appears after the voice was confirmed blocks composing it", async () => {
-    world.human.answers.push("demo channel", "en", "a", "b", "c");
+    world.human.answers.push("demo channel", "en", "a", "b", "c", "y");
     await cmdSetup(world.deps, world.root, "goal", {});
     world.human.answers.push("yes, this voice", "yes");
     await cmdSetup(world.deps, world.root, "voice", { skill: VOICE });
@@ -298,7 +305,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
   });
 
   test("the voice is a locked skill: changing it makes copy work stale and needs the person's confirmation again", async () => {
-    world.human.answers.push("demo channel", "en", "a", "b", "c");
+    world.human.answers.push("demo channel", "en", "a", "b", "c", "y");
     await cmdSetup(world.deps, world.root, "goal", {});
     world.human.answers.push("yes, this voice", "yes");
     await cmdSetup(world.deps, world.root, "voice", { skill: VOICE });
@@ -336,7 +343,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
   });
 
   test("a voice check that was never run, or is out of date, blocks copy and says what to run", async () => {
-    world.human.answers.push("demo channel", "en", "a", "b", "c");
+    world.human.answers.push("demo channel", "en", "a", "b", "c", "y");
     await cmdSetup(world.deps, world.root, "goal", {});
     world.human.answers.push("yes, this voice", "yes");
     await cmdSetup(world.deps, world.root, "voice", { skill: VOICE });

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { digestJson } from "../src/core/digest.ts";
 import type { NextStep } from "../src/core/next.ts";
 import {
   type HcClient,
@@ -40,7 +41,26 @@ export class FakeHc implements HcClient {
   /** "refuse": hc answers with an error. "drop": the connection dies after hc started the terminal. "drop-before": it dies and nothing started. */
   failRun: null | "refuse" | "drop" | "drop-before" = null;
   failConnect = false;
-  methods = ["hello", "terminal.run", "terminal.get", "terminal.list", "terminal.read"];
+  methods = [
+    "hello",
+    "terminal.run",
+    "terminal.get",
+    "terminal.list",
+    "terminal.read",
+    "terminal.keys",
+    "terminal.kill",
+  ];
+  /** What a new terminal says about itself. null: it reports nothing, like an agent sitting at a dialog. */
+  startStatus: string | null = "working";
+  /** Screens `terminal.read` returns, one per call; the last one repeats. */
+  screens: string[] = [];
+  /** Called with the screen index when keys are pressed, so a test can change what is on screen. */
+  onKeys: ((address: string, keys: string[]) => void) | null = null;
+  /** Stands in for the agent: called once the terminal exists. */
+  onRun: ((params: HcRunParams, terminal: HcTerminal) => void) | null = null;
+  pressed: { address: string; keys: string[] }[] = [];
+  killed: string[] = [];
+  private reads = 0;
 
   hello() {
     this.calls.push("hello");
@@ -61,7 +81,7 @@ export class FakeHc implements HcClient {
       address: `t${this.terminals.length + 1}`,
       name: params.name,
       state: "live",
-      status: "working" as string | null,
+      status: this.startStatus,
       turn: 0,
       labels: params.labels,
       exit_code: null,
@@ -69,6 +89,7 @@ export class FakeHc implements HcClient {
     };
     this.terminals.push(terminal);
     if (this.failRun === "drop") return Promise.reject(new HcTransportError("connection lost"));
+    this.onRun?.(params, terminal);
     return Promise.resolve({ ...terminal, first_message: { sent: true, started: true, turn: 0 } });
   }
   get(address: string): Promise<HcTerminal> {
@@ -85,12 +106,23 @@ export class FakeHc implements HcClient {
     );
   }
   read() {
-    return Promise.resolve({ text: "", complete: true });
+    const text = this.screens[Math.min(this.reads, this.screens.length - 1)] ?? "";
+    this.reads += 1;
+    return Promise.resolve({ text, complete: true });
+  }
+  keys(address: string, keys: string[]) {
+    this.calls.push("terminal.keys");
+    this.pressed.push({ address, keys });
+    this.onKeys?.(address, keys);
+    return Promise.resolve();
   }
   interrupt() {
     return Promise.resolve();
   }
-  kill() {
+  kill(address: string) {
+    this.killed.push(address);
+    const found = this.terminals.find((t) => t.address === address);
+    if (found) found.state = "finished";
     return Promise.resolve();
   }
   close() {
@@ -122,12 +154,17 @@ export class FakeHuman implements HumanInput {
   }
 }
 
+/** The zone the tests show times in, so output does not depend on the machine. */
+export const TEST_ZONE = "Asia/Taipei";
+
 export interface World {
   root: string;
   home: string;
   runsRoot: string;
   hc: FakeHc;
   human: FakeHuman;
+  /** Progress lines a long command printed. */
+  progress: string[];
   deps: Deps;
   cleanup: () => void;
 }
@@ -147,6 +184,7 @@ export function makeWorld(options: { lock?: boolean } = {}): World {
   );
   const hc = new FakeHc();
   const human = new FakeHuman();
+  const progress: string[] = [];
   let tick = 0;
   let counter = 0;
   const deps: Deps = {
@@ -160,6 +198,11 @@ export function makeWorld(options: { lock?: boolean } = {}): World {
         ? Promise.reject(new HcTransportError("hc is not reachable"))
         : Promise.resolve(hc),
     human,
+    sleep: () => Promise.resolve(),
+    progress: (line) => {
+      progress.push(line);
+    },
+    timeZone: TEST_ZONE,
   };
   if (options.lock !== false) cmdLock(deps, root, { check: false });
   return {
@@ -168,6 +211,7 @@ export function makeWorld(options: { lock?: boolean } = {}): World {
     runsRoot,
     hc,
     human,
+    progress,
     deps,
     cleanup: () => fs.rmSync(base, { recursive: true, force: true }),
   };
@@ -337,16 +381,22 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
         ],
       };
       break;
+    default:
+      throw new Error(`the staged path has no role "${run.role}"`);
   }
   writeCandidate(world, runId, file, doc);
   writeCandidate(world, runId, "result.json", resultFor(run, [file]));
 }
 
-export const GOAL_ANSWERS = [
+/** The three answers of a goal, without the confirmation that follows them. */
+export const GOAL_WORDS = [
   "People who build small products alone",
   "Subscribe to the channel",
   "One thing they can try this week",
 ];
+
+/** What a person types for a goal: the three answers, then `y` to record. */
+export const GOAL_ANSWERS = [...GOAL_WORDS, "y"];
 
 function runIdOf(result: CommandResult): string {
   return result.data["run_id"] as string;
@@ -436,4 +486,448 @@ export function readStory(world: World): { revision: number; records: Record<str
     revision: number;
     records: Record<string, unknown>[];
   };
+}
+
+// ---------------------------------------------------------------------------
+// The draft loop
+// ---------------------------------------------------------------------------
+
+/** The sample story that is written with the draft loop only: every optional module is off for it. */
+export const QUICK = "quick-story";
+
+export const SETUP_GOAL_ANSWERS = [
+  "demo channel",
+  "en",
+  "Solo builders",
+  "Reply with their own example",
+  "One idea to try this week",
+  "y",
+];
+
+/** Record the project's default goal, as a person at a terminal would. */
+export async function recordSetupGoal(world: World): Promise<void> {
+  world.human.answers.push(...SETUP_GOAL_ANSWERS);
+  await cmdSetup(world.deps, world.root, "goal", {});
+}
+
+export const DIRECTIONS = [
+  {
+    id: "d1",
+    label: "open on the habit",
+    change: "Start with the habit itself instead of the problem.",
+  },
+  { id: "d2", label: "one example, slower", change: "Keep one example and give it room." },
+  { id: "d3", label: "plainer close", change: "End on the action, without the summary line." },
+];
+
+export interface DraftScript {
+  /** Text that makes the variants of each round unique. */
+  text?: string;
+  /** How many variants the writer hands in. */
+  variants?: number;
+  /** Make the reviewer hand in a review the host rejects. */
+  badReview?: boolean;
+  /** Steps the fake agent has played, in order. */
+  played?: string[];
+  /** The complete text of each variant, in order, instead of the made-up ones. */
+  texts?: string[];
+  /** What the extractor hands in for a reaction; without it, one question per field and no entry. */
+  extraction?: (feel: { reaction: string; words: string }) => unknown;
+  /** How the reviewer says every entry of the person's feedback was answered. */
+  answered?: "answered" | "partly" | "not";
+  /** The rhetorical lines the reviewer reports, when an entry needs source quotes. */
+  rhetoric?: unknown[];
+  /** Leave what the reviewer says about the person's feedback out of the review. */
+  noFeedback?: boolean;
+  /** The reader card the brief step hands in, instead of the made-up one. */
+  reader?: Record<string, unknown>;
+  /** The claims the brief step hands in; none unless a test gives them. */
+  claims?: unknown[];
+  /** Make the brief step hand in a brief the host rejects. */
+  badBrief?: boolean;
+  /** What the reviewer says each variant gives the reader, instead of one paragraph that gains. */
+  readerValue?: (variant: { id: string; text: string }) => unknown;
+  /** Leave what the reviewer says about the reader out of the review. */
+  noReaderValue?: boolean;
+  /**
+   * What the fill step hands in for the gaps it is given: its `fill.json`, and
+   * the copies of the sources it saved, by file name. Without it, every gap is
+   * filled with one passage from one saved page.
+   */
+  fetch?: (gaps: FakeGap[], attempt: number) => { doc: unknown; files?: Record<string, string> };
+  /** The claims the re-check hands in; without it, every gap is explained by its first fetched passage. */
+  recheck?: (
+    asked: { material: string; gaps: { id: string }[] },
+    fetched: { id: string; passages: { quote: string }[] }[],
+  ) => unknown[];
+}
+
+/** A gap as the fake fill agent reads it from its packet. */
+export interface FakeGap {
+  id: string;
+  claim: string;
+  who: string | null;
+  missing: string;
+  get: string | null;
+}
+
+/** The made-up source the fake fill agent fetches from when a test gives none. */
+export const FETCHED_URL = "https://example.com/the-original-post";
+/** What the fake fill agent's saved page says about a gap. */
+export const fetchedLine = (id: string): string =>
+  `On ${id}, the author spells it out: write the first line of tomorrow's work, then close the laptop.`;
+
+/** A well-formed fetch: one saved page with a line per gap, and one passage per gap quoting it. */
+export function fetchAll(gaps: readonly { id: string }[]): {
+  doc: unknown;
+  files: Record<string, string>;
+} {
+  return {
+    doc: {
+      schema: "bungo-fill/v1",
+      sources: [
+        {
+          id: "s1",
+          url: FETCHED_URL,
+          title: "The original post",
+          kind: "page",
+          retrieved_at: "2026-01-01",
+          snapshot: "source-1.txt",
+        },
+      ],
+      gaps: gaps.map((gap) => ({
+        id: gap.id,
+        status: "filled",
+        passages: [{ source: "s1", quote: fetchedLine(gap.id), where: "second paragraph" }],
+      })),
+    },
+    files: {
+      "source-1.txt": `The original post\n\n${gaps.map((gap) => fetchedLine(gap.id)).join("\n\n")}\n`,
+    },
+  };
+}
+
+/** The reader card the fake brief step writes when a test gives none. */
+export const READER = {
+  who: "Solo builders who ship small products on their own",
+  knows: ["What it is like to lose a morning to getting started"],
+  takeaways: ["One habit they can try tonight"],
+  basis: "The goal says who it is for; the takeaway is my reading of the notes.",
+};
+
+interface DraftPacketFile {
+  identity: { run_id: string; round: number; attempt: number; nonce: string };
+  goal: { id: string } | null;
+  draft?: {
+    step: string;
+    round: number;
+    feedback?: {
+      entries: { id: string; field: string; anchor?: { requires_source_quote: boolean } }[];
+    };
+    brief?: { input: string };
+    fill?: { gaps: FakeGap[] };
+    recheck?: { input: string; material: string; gaps: { id: string }[] };
+  };
+  feel?: { reaction: string; words: string };
+  output: { dir: string };
+  review_targets: { role: string; attempt_id: string; tree_sha256: string }[];
+  standard?: { bars: { id: string }[] };
+  inputs: { name: string; path: string }[];
+}
+
+/** Stand in for the agent of one draft step: read the packet in its cwd, write a valid candidate. */
+export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
+  const packetFile = path.join(cwd, "packet", "work-packet.json");
+  const text = fs.readFileSync(packetFile, "utf8");
+  const packet = JSON.parse(text) as DraftPacketFile;
+  if (!packet.draft) return false;
+  const step = packet.draft.step;
+  script.played?.push(step);
+  const dir = path.join(cwd, ...packet.output.dir.split("/"));
+  const label = `${script.text ?? "draft"} round ${packet.draft.round}`;
+  const variants = (): { id: string; text: string }[] => {
+    const input = packet.inputs.find((i) => i.name === "write/variants.json");
+    if (!input) return [];
+    const doc = JSON.parse(fs.readFileSync(path.join(cwd, ...input.path.split("/")), "utf8")) as {
+      variants: { id: string; text: string }[];
+    };
+    return doc.variants;
+  };
+  const variantIds = (): string[] => variants().map((v) => v.id);
+  let file: string;
+  let doc: unknown;
+  switch (step) {
+    case "brief":
+      file = "brief.json";
+      doc = {
+        schema: "bungo-brief/v1",
+        goal_ref: packet.goal?.id ?? null,
+        reader: script.badBrief === true ? { who: "" } : (script.reader ?? READER),
+        claims: script.claims ?? [],
+      };
+      break;
+    case "fill": {
+      const gaps = packet.draft.fill?.gaps ?? [];
+      const made = script.fetch?.(gaps, packet.identity.attempt) ?? fetchAll(gaps);
+      for (const [name, body] of Object.entries(made.files ?? {}))
+        fs.writeFileSync(path.join(dir, name), body);
+      file = "fill.json";
+      doc = made.doc;
+      break;
+    }
+    case "recheck": {
+      const asked = packet.draft.recheck ?? { input: "fill", material: "", gaps: [] };
+      const input = packet.inputs.find((i) => i.name === asked.input);
+      const view = input
+        ? (JSON.parse(fs.readFileSync(path.join(cwd, ...input.path.split("/")), "utf8")) as {
+            gaps: { id: string; passages: { quote: string }[] }[];
+          })
+        : { gaps: [] };
+      file = "recheck.json";
+      doc = {
+        schema: "bungo-recheck/v1",
+        claims:
+          script.recheck?.(asked, view.gaps) ??
+          asked.gaps.map((gap) => ({
+            id: gap.id,
+            status: "explained",
+            material: asked.material,
+            quote: view.gaps.find((g) => g.id === gap.id)?.passages[0]?.quote ?? "",
+          })),
+      };
+      break;
+    }
+    case "research":
+      file = "research.json";
+      doc = {
+        schema: "bungo-research/v1",
+        goal_ref: packet.goal?.id ?? null,
+        findings: [{ claim: label, sources: [{ ref: RESEARCH_REF, note: "primary" }] }],
+      };
+      break;
+    case "outline":
+      file = "outline.json";
+      doc = {
+        schema: "bungo-outline/v1",
+        angle: `the angle of ${label}`,
+        beats: [{ id: "b1", says: "the habit" }],
+        kept_from_material: null,
+      };
+      break;
+    case "write":
+      file = "variants.json";
+      doc = {
+        schema: "bungo-variants/v1",
+        goal_ref: packet.goal?.id ?? null,
+        variants: Array.from({ length: script.variants ?? 2 }, (_unused, i) => ({
+          id: `v${i + 1}`,
+          approach: `approach ${i + 1} of ${label}`,
+          text:
+            script.texts?.[i] ??
+            `Variant ${i + 1} text, ${label}.\nSecond line of variant ${i + 1}.`,
+        })),
+        open_questions: [],
+      };
+      break;
+    case "fact-check":
+      file = "fact-check.json";
+      doc = {
+        schema: "bungo-fact-check/v1",
+        reviewed: packet.review_targets,
+        claims: [
+          {
+            variant: variantIds()[0],
+            sentence: "Starting is the expensive part.",
+            status: "unsupported",
+            source: null,
+            note: "no source says this",
+          },
+        ],
+      };
+      break;
+    default: {
+      const entries = script.noFeedback === true ? [] : (packet.draft.feedback?.entries ?? []);
+      file = "review.json";
+      doc = {
+        schema: "bungo-draft-review/v1",
+        reviewed: script.badReview === true ? [] : packet.review_targets,
+        principles: { fit: "partly", notes: `the principles mostly fit, ${label}` },
+        goal: { fit: "yes", notes: "the content serves the goal" },
+        variants: variantIds().map((id) => ({ id, notes: `${id} reads cleanly` })),
+        directions: DIRECTIONS,
+        ...(packet.standard
+          ? { bars: packet.standard.bars.map((b) => ({ bar: b.id, notes: `${b.id}: close` })) }
+          : {}),
+        ...(packet.draft.brief && script.noReaderValue !== true
+          ? {
+              reader_value: variants().map(
+                (variant) =>
+                  script.readerValue?.(variant) ?? {
+                    variant: variant.id,
+                    paragraphs: [
+                      {
+                        starts: variant.text.split("\n")[0],
+                        gain: "yes",
+                        note: `${variant.id} opens on something the reader can use`,
+                      },
+                    ],
+                    rejected: [],
+                  },
+              ),
+            }
+          : {}),
+        ...(entries.length > 0
+          ? {
+              feedback: entries.map((entry) => ({
+                entry: entry.id,
+                variants: variantIds().map((id) => ({
+                  id,
+                  answered: script.answered ?? "partly",
+                  note: `${id} on ${entry.id}`,
+                })),
+              })),
+            }
+          : {}),
+        ...(entries.some((entry) => entry.anchor?.requires_source_quote === true)
+          ? { rhetoric: script.rhetoric ?? [] }
+          : {}),
+      };
+    }
+  }
+  writeResult(dir, packet, text, file, doc);
+  return true;
+}
+
+function writeResult(
+  dir: string,
+  packet: DraftPacketFile,
+  packetText: string,
+  file: string,
+  doc: unknown,
+): void {
+  fs.writeFileSync(path.join(dir, file), JSON.stringify(doc, null, 2));
+  fs.writeFileSync(
+    path.join(dir, "result.json"),
+    JSON.stringify({
+      schema: "bungo-worker-result/v1",
+      run_id: packet.identity.run_id,
+      round: packet.identity.round,
+      attempt: packet.identity.attempt,
+      nonce: packet.identity.nonce,
+      package_sha256: digestJson(JSON.parse(packetText)),
+      outcome: "done",
+      artifacts: [{ path: file }],
+      blockers: [],
+    }),
+  );
+}
+
+/** One short question per field: what an extractor hands in when the words hold nothing it can use. */
+export const FIELD_QUESTIONS = [
+  { field: "material_reading", question: "What is this piece about, as you read the material?" },
+  { field: "rationale", question: "Why that one?" },
+  { field: "rhetoric", question: "Any rhetoric you want, or want kept out?" },
+  { field: "own_version", question: "Did you have a line of your own in mind?" },
+  { field: "blind_spots", question: "Anything you have not seen that we should check?" },
+];
+
+/** Stand in for the extractor of `bungo feel`: read the packet in its cwd, write a candidate. */
+export function playFeelStep(cwd: string, script: DraftScript = {}): boolean {
+  const text = fs.readFileSync(path.join(cwd, "packet", "work-packet.json"), "utf8");
+  const packet = JSON.parse(text) as DraftPacketFile;
+  if (!packet.feel) return false;
+  script.played?.push("extract");
+  const doc = script.extraction?.(packet.feel) ?? {
+    schema: "bungo-feedback-extract/v1",
+    reaction: packet.feel.reaction,
+    entries: [],
+    questions: FIELD_QUESTIONS,
+  };
+  writeResult(path.join(cwd, ...packet.output.dir.split("/")), packet, text, "feedback.json", doc);
+  return true;
+}
+
+/**
+ * Let a well-behaved fake agent answer every draft step as soon as its
+ * terminal starts, and the extractor of `bungo feel` too. Other runs are left to the test.
+ */
+export function draftAgent(world: World, script: DraftScript = {}): DraftScript {
+  world.hc.onRun = (params, terminal) => {
+    if (playDraftStep(params.cwd, script) || playFeelStep(params.cwd, script))
+      terminal.status = "done";
+  };
+  return script;
+}
+
+/** Change one layer file of this world's project. */
+export function editLayer(
+  world: World,
+  rel: string,
+  change: (layer: Record<string, unknown>) => void,
+): void {
+  const file = path.join(world.root, "story-rules", "layers", rel);
+  const layer = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+  change(layer);
+  fs.writeFileSync(file, JSON.stringify(layer, null, 2));
+}
+
+export function readStoryOf(
+  world: World,
+  id: string,
+): {
+  revision: number;
+  topic?: string;
+  material?: Record<string, unknown>[];
+  records: Record<string, unknown>[];
+} {
+  return JSON.parse(
+    fs.readFileSync(path.join(world.root, "story-ledger", "stories", `${id}.json`), "utf8"),
+  ) as {
+    revision: number;
+    topic?: string;
+    material?: Record<string, unknown>[];
+    records: Record<string, unknown>[];
+  };
+}
+
+/** The packet the host wrote for a run, read from the run's own dir. */
+export function packetOf(world: World, runId: string): Record<string, unknown> {
+  const run = loadAnyRun(openProject(world.root), runId);
+  return JSON.parse(
+    fs.readFileSync(path.join(run.run_dir, "packet", "work-packet.json"), "utf8"),
+  ) as Record<string, unknown>;
+}
+
+export function promptOf(world: World, runId: string): string {
+  const run = loadAnyRun(openProject(world.root), runId);
+  return fs.readFileSync(path.join(run.run_dir, "packet", "prompt.md"), "utf8");
+}
+
+/** Where the feedback fixtures are: what a person really said about a round, and made-up source material. */
+export const FEEDBACK_FIXTURES = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "fixtures",
+  "feedback",
+);
+
+export function feedbackFixture(name: string): string {
+  return fs.readFileSync(path.join(FEEDBACK_FIXTURES, name), "utf8");
+}
+
+/** Route the extractor of `bungo feel` in this world's project. The sample project routes none. */
+export function routeExtractor(world: World): void {
+  editShared(world, (layer) => {
+    (layer["routing"] as Record<string, unknown>)["feel.extractor"] = {
+      kind: "claude",
+      model: "example-reading-model",
+      effort: "medium",
+    };
+  });
+}
+
+export function readVoiceLog(world: World): Record<string, unknown>[] {
+  const file = path.join(world.root, "story-rules", "setup", "voice-log.json");
+  return fs.existsSync(file)
+    ? (JSON.parse(fs.readFileSync(file, "utf8")) as { entries: Record<string, unknown>[] }).entries
+    : [];
 }

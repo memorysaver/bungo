@@ -1,0 +1,104 @@
+/**
+ * The guidance bungo carries for agents, read straight from the executable:
+ * one main skill, a procedure per part of the work, and a few references.
+ * The Markdown files next to this one are the source; the bundler puts their
+ * text into the single-file CLI, so reading them needs no network, no key
+ * and no project.
+ */
+import main from "./SKILL.md";
+import accept from "./procedures/accept.md";
+import draft from "./procedures/draft.md";
+import feel from "./procedures/feel.md";
+import material from "./procedures/material.md";
+import setup from "./procedures/setup.md";
+import json from "./references/json.md";
+import settings from "./references/settings.md";
+import worker from "./references/worker.md";
+
+export interface SkillDoc {
+  name: string;
+  /** Where the file is in the skill folder. */
+  path: string;
+  /** One line on what it is for, as the main skill lists it. */
+  summary: string;
+  text: string;
+}
+
+export const MAIN_SKILL: SkillDoc = {
+  name: "bungo",
+  path: "SKILL.md",
+  summary: "how to drive bungo, end to end",
+  text: main,
+};
+
+/** A procedure per part of the work, in the order the work goes. */
+export const PROCEDURES: readonly SkillDoc[] = [
+  {
+    name: "setup",
+    path: "procedures/setup.md",
+    summary: "start a project or a story: layout, routes, caps, the goal",
+    text: setup,
+  },
+  {
+    name: "material",
+    path: "procedures/material.md",
+    summary: "what a piece is written from, and how to attach it",
+    text: material,
+  },
+  {
+    name: "draft",
+    path: "procedures/draft.md",
+    summary: "run a round, read it to your person, and what each part means",
+    text: draft,
+  },
+  {
+    name: "feel",
+    path: "procedures/feel.md",
+    summary: "record how a round reads, and what it comes down to",
+    text: feel,
+  },
+  {
+    name: "accept",
+    path: "procedures/accept.md",
+    summary: "record that your person takes a variant as the piece",
+    text: accept,
+  },
+];
+
+export const REFERENCES: readonly SkillDoc[] = [
+  {
+    name: "settings",
+    path: "references/settings.md",
+    summary: "the rules layers: routes, modules, the fill step, the caps",
+    text: settings,
+  },
+  {
+    name: "json",
+    path: "references/json.md",
+    summary: "what --json carries for each command",
+    text: json,
+  },
+  {
+    name: "worker",
+    path: "references/worker.md",
+    summary: "for an agent inside a run that bungo started",
+    text: worker,
+  },
+];
+
+/** A procedure by its name. */
+export function procedure(name: string): SkillDoc | undefined {
+  return PROCEDURES.find((doc) => doc.name === name.trim().toLowerCase());
+}
+
+/** A reference by its name or by its path in the skill folder, with or without `.md`. */
+export function reference(nameOrPath: string): SkillDoc | undefined {
+  const asked = nameOrPath.trim().replace(/^\.\//, "");
+  const bare = asked.replace(/\.md$/i, "");
+  return [...REFERENCES, ...PROCEDURES, MAIN_SKILL].find(
+    (doc) =>
+      doc.path === asked ||
+      doc.path.replace(/\.md$/, "") === bare ||
+      (REFERENCES.includes(doc) && doc.name === bare.toLowerCase()),
+  );
+}

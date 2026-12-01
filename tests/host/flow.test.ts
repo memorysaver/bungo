@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { TERMINAL_NAME } from "../../src/core/draft.ts";
 import { BungoError } from "../../src/core/errors.ts";
 import {
   cmdAdopt,
@@ -19,6 +20,7 @@ import {
   candidateDir,
   dispatchAndCollect,
   GOAL_ANSWERS,
+  GOAL_WORDS,
   makeWorld,
   nextStep,
   playAgent,
@@ -80,7 +82,11 @@ describe("next is a pure preview", () => {
     const skills = (result.data["skills"] as { id: string; axis: string }[]).map(
       (s) => `${s.axis}:${s.id}`,
     );
-    expect(skills).toEqual(["principles:house/fact-floor", "route:house/research-basics"]);
+    expect(skills).toEqual([
+      "principles:house/fact-floor",
+      "principles:house/reader-first",
+      "route:house/research-basics",
+    ]);
     expect(result.data["lock"]).toMatchObject({ status: "ok" });
     expect(world.hc.calls).toEqual([]);
     expect(fs.readdirSync(path.join(world.root, ".bungo"))).toEqual(before);
@@ -107,11 +113,16 @@ describe("run returns at once and can be picked up again", () => {
     expect(result.exit).toBe(3);
     expect(result.data).toMatchObject({ run_state: "dispatched", next_action: "collect" });
     const run = loadRun(openProject(world.root), result.data["run_id"] as string);
-    expect(run.history.map((h) => h.state)).toEqual(["prepared", "dispatched"]);
+    // Dispatched twice in the history: once when hc gave it a terminal, once
+    // when the host saw the agent at work.
+    expect(run.history.map((h) => h.state)).toEqual(["prepared", "dispatched", "dispatched"]);
+    expect(run.history.at(-1)?.note).toContain("the agent started");
     expect(run.terminal.address).toBe("t1");
+    expect(run.terminal.started_by).toBe("status");
     const params = world.hc.terminals[0]?.params;
     expect(params?.cwd).toBe(run.run_dir);
-    expect(params?.name).toContain("topic-researcher");
+    expect(params?.name).toMatch(/^b-topic-researcher-[0-9a-f]{8}-r1a1$/);
+    expect(params?.name).toMatch(TERMINAL_NAME);
     expect(params?.labels).toMatchObject({
       bungo_stage: "topic",
       bungo_role: "researcher",
@@ -526,9 +537,9 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
       type: "goal",
       stage: "copy",
       answers: {
-        audience: GOAL_ANSWERS[0],
-        desired_action: GOAL_ANSWERS[1],
-        takeaway: GOAL_ANSWERS[2],
+        audience: GOAL_WORDS[0],
+        desired_action: GOAL_WORDS[1],
+        takeaway: GOAL_WORDS[2],
       },
       source: { kind: "human", channel: "tty", recorded_by: "bungo-host" },
     });
@@ -577,10 +588,11 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
     ).find((r) => r.stage === "copy" && r.role === "writer");
     const run = loadRun(openProject(world.root), writer?.run_id as string);
     const prompt = fs.readFileSync(path.join(run.run_dir, "packet", "prompt.md"), "utf8");
-    for (const answer of GOAL_ANSWERS) expect(prompt).toContain(answer);
+    for (const answer of GOAL_WORDS) expect(prompt).toContain(answer);
     expect(prompt).toContain("There are no fixed copy or hook types");
     expect(run.skills.filter((s) => s.why === "selected").map((s) => `${s.axis}:${s.id}`)).toEqual([
       "principles:house/fact-floor",
+      "principles:house/reader-first",
       "route:house/copy-draft",
       "style:house/voice-demo",
     ]);
@@ -620,7 +632,12 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
   test("changing the goal makes copy work built on the old goal stale", async () => {
     await atCopy();
     await advance(world, (s) => s.kind === "dispatch" && s.role === "writer");
-    world.human.answers.push("A different audience", "A different action", "A different takeaway");
+    world.human.answers.push(
+      "A different audience",
+      "A different action",
+      "A different takeaway",
+      "y",
+    );
     await cmdGoal(world.deps, world.root, STORY, "copy");
     expect(nextStep(world)).toMatchObject({
       kind: "dispatch",

@@ -10,159 +10,41 @@ import { BungoError, configError, type ExitCode } from "./core/errors.ts";
 import { JsonRpcHcClient } from "./hc/jsonrpc.ts";
 import { connectHc } from "./hc/stdio.ts";
 import {
+  cmdAccept,
   cmdAdopt,
   cmdApprove,
   cmdCollect,
+  cmdDraft,
+  cmdFeel,
   cmdGoal,
+  cmdInit,
   cmdLock,
   cmdNext,
+  cmdRound,
   cmdRun,
   cmdSetup,
   cmdStatus,
+  cmdStory,
   type CommandResult,
   type Deps,
 } from "./host/commands.ts";
 import { ttyHuman } from "./host/human.ts";
+import { commandHelp, COMMANDS, renderCommandHelp, renderHelp } from "./help.ts";
+import { MAIN_SKILL, procedure, PROCEDURES, reference, REFERENCES } from "./skill/index.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.2.0";
+export const VERSION = "0.6.0";
 
-export const HELP = `bungo ${VERSION} — helps AI agents write copy
-
-bungo decides what step comes next, which skills apply to it, and whether a
-result can be adopted. Agents write drafts into a candidate folder; only bungo
-writes the ledger.
-
-Usage: bungo <command> [options]
-
-See where a story stands
-  next --story <id>              what comes next and the skills it applies
-                                 (preview only: starts nothing, writes nothing)
-  status [--story <id>] [--run <id>]
-                                 runs bungo knows about (does not contact hc)
-
-Do the work
-  run <stage> --story <id>       build the next role's work packet, hand it to
-                                 hc, and return at once with a run id
-      [--role <role>]            must be the role that is next
-      [--with <axis>=<skill>]    add a skill for this run (can only add)
-      [--dry-run]                show the packet; contact nothing, write nothing
-  collect --run <id>             pick a run up again: reconcile with hc, check
-                                 the candidate folder, hold it if valid
-      [--offline]                judge from the files alone
-  resume --run <id>              same as collect
-  adopt --run <id> --expect <revision>
-                                 write a held result to the ledger, if its
-                                 gates hold now
-
-A person at a terminal
-  goal --story <id> [--stage copy]
-                                 record who the piece is for, what they should
-                                 do and what they take away, in your own words
-  approve --story <id> --gate <gate>
-                                 record your decision for the pending gate
-  setup goal                     project setup: record the project's default
-                                 goal (channel, language, the three answers)
-  setup voice [--skill <id>]     confirm the text of the voice skill
-  setup keep --sentence <sha256 prefix>
-                                 "this sentence stays", for a voice sentence
-                                 the lint flagged as rule-like
-  setup choose                   pick from sample lines that passed review
-  setup log                      confirm voice-log entries an agent proposed
-  setup decide --flag <id prefix>
-                                 decide a contradiction between the voice and
-                                 a principles or route skill
-  setup standard                 choose the project's scoring standard from
-                                 proposals that passed review; keep, drop or
-                                 reword each bar
-
-Project setup, with an agent assisting (the person leads)
-  setup status                   where setup stands and what is waiting
-  setup lint [--skill <id>]      flag rule-like sentences in the voice
-  setup assist <task> [--dry-run]
-                                 hand one setup task to an agent; its result is
-                                 a proposal, collected with collect --run <id>
-      samples                    contrasting sample lines for the person
-      samples-review             independent review of those lines (required
-                                 before anyone is shown them)
-      voice-check [--skill <id>] compare the voice with principles and route
-                                 skills; contradictions become flags
-      voice-log                  propose voice-log entries from words the
-                                 person already said
-      standard [--story <id>]    propose a recommended scoring standard and one
-                                 or two alternatives, from the project's default
-                                 goal or that story's confirmed goal
-      standard-review            independent review of that proposal (required
-                                 before anyone is shown it)
-
-Skills
-  lock                           write story-rules/skills-lock.json from the
-                                 skills on disk (the only command that does)
-  lock --check                   compare the lock with the skills on disk
-
-Options
-  --project <dir>                project root (default: found from the cwd)
-  --json                         print one JSON result on stdout
-  -h, --help                     this text
-  -V, --version                  version
-  --skill                        print the operating manual for agents
-
-Stages: topic, outline, copy, script, social, ready, published, learned
-Models: bungo names none. Each role's agent, model and effort come from
-        "routing" in the project's story-rules layers; a role without a route
-        is not dispatched.
-Scoring: bungo has no standard and no round cap of its own. Copy is scored
-        against story-rules/setup/standard.json, and a failed review sends the
-        draft back until every bar passes or "review_loop": {"max_rounds": n}
-        in a rules layer is reached; then it goes to a person. Without a
-        standard or a cap the review is not dispatched. Passing never
-        publishes: a person still approves.
-Exit codes: 0 ok · 1 a check failed · 2 bad arguments or config ·
-            3 waiting on a person, a run or evidence · 4 conflict
-`;
-
-export const MANUAL = `bungo operating manual (for agents)
-
-1. Ask \`bungo next --story <id> --json\` what comes next. Do what it says and
-   nothing else. It never starts anything.
-2. When the next action is "human", stop and tell the person the command to
-   run. You cannot record a goal or an approval yourself: those commands need
-   a person at a terminal, and results you write are never read as approvals.
-3. When it is "dispatch", run the printed \`bungo run ...\` command. It returns
-   at once with a run id (exit 3 means "in progress", not failure).
-4. When it is "wait", run \`bungo collect --run <id>\`. Repeat later while it
-   says the run is still working. Never start the same work twice.
-5. When it is "adopt", run the printed \`bungo adopt ...\` command.
-6. If you are the worker inside a run: read packet/prompt.md, read the skills
-   it lists from the paths it gives, write only inside your candidate folder,
-   and write result.json last with the identity values from the prompt.
-7. Do not edit story-ledger/, story-rules/ or evidence. bungo checks.
-8. Project setup is led by the person. You may run \`bungo setup status\`,
-   \`bungo setup lint\`, \`bungo setup assist <task>\` and \`bungo collect\`.
-   What a setup run writes is a proposal. Only the person can run setup goal,
-   voice, keep, choose, log, decide and standard; tell them the command and
-   stop.
-9. bungo never picks a model. Routes come from the project's rules layers; if a
-   role has no route, say so and stop rather than choosing one.
-10. bungo has no scoring standard of its own. When \`bungo run\` says the
-   project has none, do not write one: run \`bungo setup assist standard\`
-   (add --story <id> to work from that story's recorded goal), then
-   \`bungo setup assist standard-review\`, collect both, and tell the person
-   to run \`bungo setup standard\`. Only they choose it.
-11. If you are the reviewer of a scored stage: score every bar, pass or fail,
-   with notes. A bar that names an evidence source passes only with data the
-   research you are reviewing recorded with its source. Never supply a number.
-12. A failed review sends the draft back with the reviewer's notes. When the
-   project's round cap is reached the step is "blocked" and the draft goes to
-   a person. A passing review is not an approval and never publishes.
-`;
+/** `bungo --help`: the command map, for the agent that drives bungo. */
+export const HELP = renderHelp(VERSION);
 
 interface Parsed {
   positional: string[];
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set([
+/** Flags that take a value. A test holds the help and the skills to these. */
+export const VALUE_FLAGS = new Set([
   "story",
   "run",
   "role",
@@ -174,8 +56,57 @@ const VALUE_FLAGS = new Set([
   "skill-id",
   "sentence",
   "flag",
+  "topic",
+  "material",
+  "kind",
+  "genre",
+  "genre-kind",
+  "max-rounds",
+  "variant",
+  "brand",
+  "series",
+  "replay",
+  "replay-source",
+  "relayed-from",
+  "verbatim",
+  "verbatim-file",
+  "direction",
+  "keep",
+  "edit",
+  "add",
+  "replayed-words",
+  "audience",
+  "desired-action",
+  "takeaway",
+  "ref",
 ]);
-const BOOLEAN_FLAGS = new Set(["json", "dry-run", "check", "offline", "help", "version", "skill"]);
+export const BOOLEAN_FLAGS = new Set([
+  "json",
+  "dry-run",
+  "check",
+  "offline",
+  "help",
+  "version",
+  "skill",
+  "no-entries",
+  "needs-source-quote",
+]);
+
+/** The flags every command that takes a person's relayed words shares. */
+function relayFlags(parsed: Parsed): {
+  relayedFrom?: string;
+  verbatim?: string;
+  verbatimFile?: string;
+} {
+  const relayedFrom = one(parsed, "relayed-from");
+  const verbatim = one(parsed, "verbatim");
+  const verbatimFile = one(parsed, "verbatim-file");
+  return {
+    ...(relayedFrom !== undefined ? { relayedFrom } : {}),
+    ...(verbatim !== undefined ? { verbatim } : {}),
+    ...(verbatimFile !== undefined ? { verbatimFile } : {}),
+  };
+}
 
 function parseArgs(argv: readonly string[]): Parsed {
   const positional: string[] = [];
@@ -189,7 +120,9 @@ function parseArgs(argv: readonly string[]): Parsed {
     else if (arg === "-V") push("version", "");
     else if (arg.startsWith("--")) {
       const eq = arg.indexOf("=");
-      const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+      const typed = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+      // `--skills` is read as `--skill`: both are how people ask for the guidance.
+      const name = typed === "skills" ? "skill" : typed;
       if (BOOLEAN_FLAGS.has(name) && !(name === "skill" && positional[0] === "setup")) {
         push(name, "");
       } else if (VALUE_FLAGS.has(name) || name === "skill") {
@@ -214,6 +147,16 @@ function need(parsed: Parsed, name: string): string {
   return value;
 }
 
+/** Refuse words a command would otherwise drop without saying so. */
+function noExtraWords(parsed: Parsed, allowed: number, hint: string): void {
+  const extra = parsed.positional.slice(allowed);
+  if (extra.length > 0)
+    throw configError(
+      "extra_arguments",
+      `Unexpected argument${extra.length > 1 ? "s" : ""} "${extra.join(" ")}": ${hint}. See bungo --help.`,
+    );
+}
+
 export function realDeps(): Deps {
   return {
     cwd: process.cwd(),
@@ -226,6 +169,10 @@ export function realDeps(): Deps {
         .slice(0, length),
     connectHc: (config) => Promise.resolve(new JsonRpcHcClient(connectHc(config))),
     human: ttyHuman(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    progress: (line) => {
+      process.stderr.write(`${line}\n`);
+    },
   };
 }
 
@@ -244,19 +191,141 @@ export async function main(
       out(VERSION);
       return 0;
     }
-    if (parsed.flags.has("skill") && command === undefined) {
-      out(MANUAL);
+    // `bungo --skill [NAME] [--ref NAME|PATH]`: the bundled guidance for agents,
+    // printed as it is. It needs no project and no key. (`setup ... --skill <id>`
+    // is another thing: there the flag names a skill of the project.)
+    if (parsed.flags.has("skill") || parsed.flags.has("ref")) {
+      noExtraWords(parsed, 1, "--skill takes one name");
+      const ref = one(parsed, "ref");
+      const doc =
+        ref !== undefined
+          ? reference(ref)
+          : command !== undefined
+            ? procedure(command)
+            : MAIN_SKILL;
+      if (!doc)
+        throw configError(
+          ref !== undefined ? "unknown_reference" : "unknown_procedure",
+          ref !== undefined
+            ? `No reference "${ref}". References: ${REFERENCES.map((d) => d.name).join(", ")}. See bungo --skill.`
+            : `No procedure "${command ?? ""}". Procedures: ${PROCEDURES.map((d) => d.name).join(", ")}. See bungo --skill.`,
+        );
+      out(doc.text.trimEnd());
       return 0;
     }
     if (parsed.flags.has("help") || command === undefined) {
-      out(HELP);
+      if (command === undefined) {
+        out(HELP);
+        return 0;
+      }
+      const about = commandHelp(command);
+      if (!about)
+        throw configError(
+          "unknown_command",
+          `Unknown command "${command}". Commands: ${COMMANDS.map((c) => c.name).join(", ")}. See bungo --help.`,
+        );
+      out(renderCommandHelp(about));
       return 0;
     }
     const project = one(parsed, "project");
     let result: CommandResult;
     switch (command) {
+      case "init": {
+        noExtraWords(parsed, 1, "init takes options only; use --project <dir> for another folder");
+        const story = one(parsed, "story");
+        const topic = one(parsed, "topic");
+        const kind = one(parsed, "kind");
+        const genre = one(parsed, "genre");
+        const genreKind = one(parsed, "genre-kind");
+        const maxRounds = one(parsed, "max-rounds");
+        if (maxRounds !== undefined && !/^\d+$/.test(maxRounds))
+          throw configError("invalid_max_rounds", "--max-rounds takes a whole number.");
+        result = await cmdInit(deps, project, {
+          ...(story !== undefined ? { story } : {}),
+          ...(topic !== undefined ? { topic } : {}),
+          material: parsed.flags.get("material") ?? [],
+          ...(kind !== undefined ? { kind } : {}),
+          ...(genre !== undefined ? { genre } : {}),
+          ...(genreKind !== undefined ? { genreKind } : {}),
+          ...(maxRounds !== undefined ? { maxRounds: Number(maxRounds) } : {}),
+        });
+        break;
+      }
+      case "story": {
+        const action = parsed.positional[1] ?? "show";
+        const rest = parsed.positional.slice(2);
+        const kind = one(parsed, "kind");
+        const brand = one(parsed, "brand");
+        const series = one(parsed, "series");
+        const flagTopic = one(parsed, "topic");
+        // Bare words are the topic of `story topic` and the files of
+        // `story add-material`. Anywhere else they would be dropped, so they are refused.
+        if (action === "topic" && flagTopic !== undefined && rest.length > 0)
+          throw configError(
+            "extra_arguments",
+            "Give the topic once: as --topic <text>, or as the words after the command. See bungo --help.",
+          );
+        if (action !== "topic" && action !== "add-material")
+          noExtraWords(parsed, 2, `story ${action} takes files as --material <path>`);
+        const topic = flagTopic ?? (action === "topic" ? rest.join(" ") : undefined);
+        result = cmdStory(deps, project, action, {
+          story: need(parsed, "story"),
+          ...(topic !== undefined ? { topic } : {}),
+          material: [
+            ...(parsed.flags.get("material") ?? []),
+            ...(action === "add-material" ? rest : []),
+          ],
+          ...(kind !== undefined ? { kind } : {}),
+          ...(brand !== undefined ? { brand } : {}),
+          ...(series !== undefined ? { series } : {}),
+        });
+        break;
+      }
+      case "draft":
+        noExtraWords(parsed, 1, "draft takes --story <id>");
+        result = await cmdDraft(deps, project, need(parsed, "story"), {
+          dryRun: parsed.flags.has("dry-run"),
+        });
+        break;
+      case "feel": {
+        noExtraWords(
+          parsed,
+          1,
+          "feel takes --story <id>; your words are asked for at the terminal",
+        );
+        const replay = one(parsed, "replay");
+        const replaySource = one(parsed, "replay-source");
+        const direction = one(parsed, "direction");
+        const replayedWords = one(parsed, "replayed-words");
+        result = await cmdFeel(deps, project, need(parsed, "story"), {
+          ...(replay !== undefined ? { replay } : {}),
+          ...(replaySource !== undefined ? { replaySource } : {}),
+          ...relayFlags(parsed),
+          ...(direction !== undefined ? { direction } : {}),
+          ...(parsed.flags.has("keep") ? { keep: parsed.flags.get("keep") ?? [] } : {}),
+          ...(parsed.flags.has("edit") ? { edit: parsed.flags.get("edit") ?? [] } : {}),
+          ...(parsed.flags.has("add") ? { add: parsed.flags.get("add") ?? [] } : {}),
+          ...(parsed.flags.has("no-entries") ? { noEntries: true } : {}),
+          ...(parsed.flags.has("needs-source-quote") ? { needsSourceQuote: true } : {}),
+          ...(replayedWords !== undefined ? { replayedWords } : {}),
+        });
+        break;
+      }
+      case "accept": {
+        noExtraWords(parsed, 1, "accept takes --story <id> and --variant <id>");
+        const variant = one(parsed, "variant");
+        result = await cmdAccept(deps, project, need(parsed, "story"), {
+          ...(variant !== undefined ? { variant } : {}),
+          ...relayFlags(parsed),
+        });
+        break;
+      }
       case "next":
         result = cmdNext(deps, project, need(parsed, "story"));
+        break;
+      case "round":
+        noExtraWords(parsed, 1, "round takes --story <id>");
+        result = cmdRound(deps, project, need(parsed, "story"));
         break;
       case "run": {
         const stage = parsed.positional[1];
@@ -300,14 +369,26 @@ export async function main(
       case "lock":
         result = cmdLock(deps, project, { check: parsed.flags.has("check") });
         break;
-      case "goal":
+      case "goal": {
+        const audience = one(parsed, "audience");
+        const desiredAction = one(parsed, "desired-action");
+        const takeaway = one(parsed, "takeaway");
         result = await cmdGoal(
           deps,
           project,
           need(parsed, "story"),
           one(parsed, "stage") ?? "copy",
+          {
+            ...relayFlags(parsed),
+            answers: {
+              ...(audience !== undefined ? { audience } : {}),
+              ...(desiredAction !== undefined ? { desired_action: desiredAction } : {}),
+              ...(takeaway !== undefined ? { takeaway } : {}),
+            },
+          },
         );
         break;
+      }
       case "approve":
         result = await cmdApprove(deps, project, need(parsed, "story"), need(parsed, "gate"));
         break;
@@ -355,8 +436,24 @@ export async function main(
   }
 }
 
+/**
+ * A reader that stops early (`bungo ... | head`) closes the pipe while bungo
+ * is still printing. That is not an error. When the result on stdout has no
+ * reader any more, there is nothing left to do: stop quietly. When only the
+ * progress on stderr lost its reader, the work goes on without it, so a round
+ * that is being written is never cut short by a pager.
+ */
+function quietOnClosedPipe(stream: NodeJS.WriteStream, whenClosed: () => void): void {
+  stream.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+    whenClosed();
+  });
+}
+
 const entry = process.argv[1] ?? "";
 if (/(?:^|[\\/])(?:cli\.(?:mjs|js|ts)|bungo)$/.test(entry)) {
+  quietOnClosedPipe(process.stdout, () => process.exit(0));
+  quietOnClosedPipe(process.stderr, () => undefined);
   main(
     process.argv.slice(2),
     realDeps(),

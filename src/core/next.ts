@@ -8,6 +8,8 @@
  */
 import { attemptId, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
+import type { AcceptanceRecord, DraftRecord, ReactionRecord } from "./draft.ts";
+import type { FeedbackRecord } from "./feedback.ts";
 import {
   CORE_GATE_INDEPENDENT_REVIEW,
   GOAL_QUESTION_TEXT,
@@ -23,12 +25,57 @@ import {
 } from "./model.ts";
 import type { BarResult } from "./standard.ts";
 
-/** Records about what a person said can only carry this source. Workers cannot produce it. */
+/** What a person typed at a terminal carries this source. Workers cannot produce it. */
 export interface HumanSource {
   kind: "human";
   channel: "tty";
   recorded_by: "bungo-host";
 }
+
+/**
+ * What a person said to the agent they work with, passed on by that agent
+ * word for word. It counts as the person's own words, exactly like what they
+ * type at a terminal: the agent that drives bungo is the one the person
+ * talks to. The record says that it was relayed, where the person said it,
+ * and the digest of the exact words that were passed on. A worker inside a
+ * run cannot produce it.
+ */
+export interface RelayedSource {
+  kind: "relayed";
+  channel: "relay";
+  /** Where the person said it, as stated by the agent that relayed it. */
+  said_at: string;
+  /** Digest of the exact words that were relayed. */
+  words_sha256: string;
+  recorded_by: "bungo-host";
+}
+
+/** A person's own words: typed at a terminal, or relayed word for word by the agent they talk to. */
+export type PersonSource = HumanSource | RelayedSource;
+
+/** True for a record that holds a person's own words, typed or relayed. A replay is not one. */
+export function fromPerson(source: { kind?: string } | null | undefined): boolean {
+  return source?.kind === "human" || source?.kind === "relayed";
+}
+
+/**
+ * Words a person said somewhere else and that were read from a file, labelled
+ * as such. Nobody typed or confirmed them at a terminal, so a record with this
+ * source is never a person's confirmation: it can feed the next round, marked
+ * as replayed, and nothing more.
+ */
+export interface ReplaySource {
+  kind: "replay";
+  channel: "file";
+  /** Where the person said it, as stated by whoever ran the replay. */
+  said_at: string;
+  /** Digest of the file the words were read from. */
+  file_sha256: string;
+  recorded_by: "bungo-host";
+}
+
+/** Where the words of a reaction come from: the person (typed or relayed), or a replay, labelled. */
+export type WordsSource = PersonSource | ReplaySource;
 
 export interface GoalRecord {
   type: "goal";
@@ -36,7 +83,7 @@ export interface GoalRecord {
   stage: StageId;
   /** The person's own words, unedited. */
   answers: Record<GoalQuestion, string>;
-  source: HumanSource;
+  source: PersonSource;
   recorded_at: string;
 }
 
@@ -85,7 +132,56 @@ export interface AdoptionRecord {
   recorded_at: string;
 }
 
-export type LedgerRecord = GoalRecord | ApprovalRecord | ReviewRecord | AdoptionRecord;
+export type LedgerRecord =
+  | GoalRecord
+  | ApprovalRecord
+  | ReviewRecord
+  | AdoptionRecord
+  | DraftRecord
+  | ReactionRecord
+  | FeedbackRecord
+  | AcceptanceRecord;
+
+/** A file a story is written from, as the host copied and hashed it into the story's evidence. */
+export interface StoryMaterial {
+  /** Name the file travels under in a packet. Unique in the story. */
+  name: string;
+  /** A free word for what it is, e.g. "script", "outline", "notes". */
+  kind: string;
+  sha256: string;
+  bytes: number;
+  /** Where the host's copy is, relative to the project root. */
+  path: string;
+  /** The path it was given as, for the person's reference only. */
+  from: string;
+  added_at: string;
+  /**
+   * Set on material the host attached itself, from what the fill step of a
+   * draft round fetched: where it comes from. Material a person attached
+   * never has it.
+   */
+  fetched?: FetchedProvenance;
+}
+
+/** Where a fetched material file comes from: the run that fetched it, and every source a passage in it is from. */
+export interface FetchedProvenance {
+  /** The draft round whose brief found the gaps. */
+  round: number;
+  /** The fill run whose verified candidate the passages were taken from. */
+  run_id: string;
+  attempt_id: string;
+  tree_sha256: string;
+  /** Ids of the brief's gaps that got at least one passage. */
+  gaps: string[];
+  sources: {
+    url: string;
+    title: string;
+    /** The day the agent says it fetched the source. */
+    retrieved_at: string;
+    /** Digest of the copy of the source the agent saved, in which the host found the passages. */
+    snapshot_sha256: string;
+  }[];
+}
 
 export interface Story {
   schema: "bungo-story/v1";
@@ -93,6 +189,10 @@ export interface Story {
   brand?: string;
   series?: string;
   status: "active" | "on_hold" | "cancelled" | "archived";
+  /** What the piece is about. A story layer's `topic` takes its place when it sets one. */
+  topic?: string;
+  /** Files the piece is written from, attached with `bungo story add-material` or `bungo init`. */
+  material?: StoryMaterial[];
   /** Bumped by the host on every write. `adopt --expect` checks it. */
   revision: number;
   records: LedgerRecord[];
@@ -227,7 +327,7 @@ export function createEvaluator(ctx: DeriveContext) {
 
   const goalOf = (stage: StageId): GoalRecord | null => {
     const goals = story.records.filter(
-      (r): r is GoalRecord => r.type === "goal" && r.stage === stage && r.source?.kind === "human",
+      (r): r is GoalRecord => r.type === "goal" && r.stage === stage && fromPerson(r.source),
     );
     return goals[goals.length - 1] ?? null;
   };
@@ -476,6 +576,8 @@ export function createEvaluator(ctx: DeriveContext) {
       step ??= next;
     };
     const gates: StageStatus["gates"] = [];
+
+    if (stageD.off === true) return { stage, complete: true, roles, gates };
 
     if (!stageD.supported) {
       return {

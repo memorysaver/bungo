@@ -20,8 +20,23 @@ export const LEDGER_DIR = "story-ledger";
 export const ROADMAP_DIR = "story-roadmap";
 export const STATE_DIR = ".bungo";
 
+export interface HcConfig {
+  executable: string;
+  args?: string[];
+  /** Extra labels put on every terminal bungo starts, next to its own `bungo_*` labels. */
+  labels?: Record<string, string>;
+  /** How long an agent may take to show that it started, before the run is failed. */
+  start_timeout_seconds?: number;
+  /** How long `bungo draft` waits for one step before it stops waiting. The run keeps going. */
+  wait_timeout_seconds?: number;
+  /** How often the host looks at a terminal while it waits. */
+  poll_seconds?: number;
+  /** Leave a draft step's terminal open after its result was collected. */
+  keep_terminals?: boolean;
+}
+
 export interface BungoConfig {
-  hc?: { executable: string; args?: string[] };
+  hc?: HcConfig;
   /** Where isolated run dirs are created. Defaults to a folder under the system temp dir. */
   runs_root?: string;
   /** "strict" refuses to run where an agent would discover instructions on its own. */
@@ -56,6 +71,7 @@ export function openProject(start: string): Project {
   }
   const state = path.join(dir, STATE_DIR);
   const config = (readJsonIfExists(path.join(state, "config.json")) ?? {}) as BungoConfig;
+  checkConfig(config);
   const rules = path.join(dir, RULES_DIR);
   return {
     root: dir,
@@ -68,6 +84,39 @@ export function openProject(start: string): Project {
     setupDir: path.join(rules, "setup"),
     config,
   };
+}
+
+const LABEL_KEY = /^[a-z][a-z0-9_-]{0,31}$/;
+
+function checkConfig(config: BungoConfig): void {
+  const where = `${STATE_DIR}/config.json`;
+  const labels: unknown = config.hc?.labels;
+  if (labels !== undefined) {
+    if (labels === null || typeof labels !== "object" || Array.isArray(labels))
+      throw configError("invalid_config", `${where}: hc.labels must be an object of text values.`);
+    for (const [key, value] of Object.entries(labels as Record<string, unknown>)) {
+      if (!LABEL_KEY.test(key) || typeof value !== "string" || value === "")
+        throw configError(
+          "invalid_config",
+          `${where}: hc.labels.${key} must be a short lowercase key with a text value.`,
+        );
+      if (key.startsWith("bungo_"))
+        throw configError(
+          "invalid_config",
+          `${where}: hc.labels.${key}: labels starting with "bungo_" are bungo's own.`,
+        );
+    }
+  }
+  for (const key of ["start_timeout_seconds", "wait_timeout_seconds", "poll_seconds"] as const) {
+    const value: unknown = config.hc?.[key];
+    if (value !== undefined && (typeof value !== "number" || !(value > 0)))
+      throw configError("invalid_config", `${where}: hc.${key} must be a number above 0.`);
+  }
+}
+
+/** The hc settings of a project, with the executable defaulting to `hc` on the path. */
+export function hcConfig(project: Project): HcConfig {
+  return project.config.hc ?? { executable: "hc" };
 }
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -105,14 +154,14 @@ export function loadStory(project: Project, id: string): Story {
 }
 
 /**
- * Append records to a story. The write happens only if the story on disk is
- * still at `expectedRevision`; the revision is then bumped by one.
+ * Change a story. The write happens only if the story on disk is still at
+ * `expectedRevision`; the revision is then bumped by one.
  */
-export function appendRecords(
+export function updateStory(
   project: Project,
   id: string,
   expectedRevision: number,
-  records: LedgerRecord[],
+  change: (story: Story) => Story,
 ): Story {
   const current = loadStory(project, id);
   if (current.revision !== expectedRevision) {
@@ -121,13 +170,27 @@ export function appendRecords(
       `Story "${id}" is at revision ${current.revision}, expected ${expectedRevision}. Re-run \`bungo next\` and try again.`,
     );
   }
-  const next: Story = {
-    ...current,
-    revision: current.revision + 1,
-    records: [...current.records, ...records],
-  };
+  const next: Story = { ...change(current), id: current.id, revision: current.revision + 1 };
   writeJson(storyFile(project, id), next);
   return next;
+}
+
+/** Append records to a story, under the same revision check. */
+export function appendRecords(
+  project: Project,
+  id: string,
+  expectedRevision: number,
+  records: LedgerRecord[],
+): Story {
+  return updateStory(project, id, expectedRevision, (story) => ({
+    ...story,
+    records: [...story.records, ...records],
+  }));
+}
+
+/** Where the host keeps its copies of a story's material: in the story's evidence, relative to the project root. */
+export function materialRel(story: string): string {
+  return `${ROADMAP_DIR}/stories/${story}/evidence/material`;
 }
 
 function loadLayer(file: string, expected: LayerRules["layer"], label: string): LayerRules {

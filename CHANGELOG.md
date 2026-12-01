@@ -1,5 +1,165 @@
 # Changelog
 
+## 0.6.0 (2026-12-01)
+
+The third real round had a reader card and a list of six gaps, and then the work left bungo: the list was carried by hand to another researcher. The owner's goal is the opposite. They talk to one agent, their channel's own; that agent drives bungo, bungo starts the agents that fetch, write and check, and the person only reads and says how it reads. This version does three things for that: bungo fetches the sources for the gaps itself, the person's words can be passed on by the agent they talk to, and the CLI's help and guidance are written for agents. Nothing of it has run with real agents yet: it is tested with a fake hc and a fake agent.
+
+### Added
+
+- **The fill step.** A fourth optional module, `fill`, off unless a rules layer switches it on. With it on, when the brief finds gaps, `bungo draft` sends an agent to the original sources (the route of `copy.researcher`, with network access, started without permission prompts). For each gap it hands in the passages that explain it, each with the exact words, the address of the source, where in the source they are (for a recording, the time) and the day it was fetched, next to a saved copy of the source. A gap it cannot fill comes back as `unfilled` with a reason: `not_found`, `no_access`, `no_transcript`, `editorial` or `other`.
+- **A fetched passage is looked up, not believed.** bungo looks every quote up in the saved copy of its source and keeps the saved copy's own characters. A quote that is not there is rejected and shown as rejected, and a gap left with no passage stays a gap. bungo does not open the sources itself and says so wherever a fetched passage is shown.
+- **Fetched material, with provenance.** What held is written into one file, `fetched-r<round>.md`, and attached to the story as material of the kind `fetched`, with the round, the fill run, the gaps it fills and every source's address, day and saved-copy digest. A person's file cannot be given that kind.
+- **The re-check.** The gaps that got passages are checked again by the reviewer's role, in a run of its own: explained, with the file and the words, or still a gap. bungo looks that quote up as it does for a brief. The writer and the reviewer get the check as it stands after the fetch.
+- **Caps for the fill step, set by the project.** `"fill": {"max_attempts": n, "max_gaps": n}` in a rules layer: how many times one round may send an agent to fetch, and how many gaps one fetch is given. bungo has no number of its own; with the module on and no caps, no round is written (`no_fill_cap`). An attempt the host rejects is followed by another, which is told what was rejected; past the cap the round goes on with the gaps as gaps. Neither step is a gate.
+- **Relayed words.** `bungo goal`, `bungo feel` and `bungo accept` take the person's words passed on by the agent they talk to: `--relayed-from "<where>"` with `--verbatim "<their exact words>"` or `--verbatim-file <path>`; for a goal, `--audience`, `--desired-action` and `--takeaway`. The record carries the source kind `relayed`, the stated place and the digest of the words, and counts the same as typed input: the loop moves on, the voice log has it, it counts towards a principles update.
+- **Entries, read back and relayed.** After relayed words, the extractor's entries are printed with numbers. What the person decides is relayed with `--keep <numbers|all>`, `--edit "<n>=<their words>"`, `--add "<field>=<their words>"` or `--no-entries`, with the words in which they said so. An entry that is not named is dropped.
+- **A replay can be confirmed without a terminal**: `--replayed-words mine` or `not-mine`, with the person's answer relayed.
+- **`bungo --skill [NAME] [--ref NAME|PATH]`.** The guidance for agents, bundled in the executable: the main `SKILL.md`, a procedure for each part of the work (`setup`, `material`, `draft`, `feel`, `accept`) and references (`settings`, `json`, `worker`). `--skills` is read as `--skill`. The main skill is written for a channel agent that is itself the main agent: it talks to its own person and runs `draft`, `feel` and `accept` itself.
+- **`bungo <command> --help`** gives the exact arguments of one command.
+- **`bungo round --story <id>`** prints the latest round again from the record; `--json` carries the same keys as `draft`.
+- `draft --dry-run` lists the fill and re-check steps and prints how the fill agent would be started. `draft --json` carries `fill`, and `assembly.fill` the caps. The `draft` record on the ledger holds `fill`.
+
+### Changed
+
+- **A person's words no longer need a terminal.** This reverses a rule that stood from the first owner decision on (D-1). What is kept: the words and where they were said are both required, a shell that belongs to a run cannot relay, the variant a person accepts is named and not read out of their words, and nothing an agent proposes is kept by default. What is given up: at a terminal the TTY showed that a person typed; a relayed quote cannot be told from a paraphrase. `DESIGN.md` D-10 says so in full.
+- **`bungo --help` is a command map for agents**: "Start here", the groups of the work with one line per command, options, examples, exit codes, and a closing "For coding agents" block. The tutorial prose is gone; what it said about routes, modules and caps is in `bungo --skill --ref settings`.
+- **`bungo --skill` prints the bundled `SKILL.md`**, where it printed a flat operating manual.
+- **A gap can be filled, by the fill step and only from its source.** In 0.5.0 a gap was listed and never filled. With the module off that is still so, and the gap list says how to switch it on.
+- **What the person takes out of the piece stays out.** From the second round on, the brief does not list claims that only a part the person dropped would lean on, and the writer is told their words outrank the material as well as the reviewer's notes.
+- `feel --replay` is unchanged and is now the legacy path, for words the running agent did not hear from the person itself.
+- Messages about a replay no longer say that only a terminal can confirm one. What agents are told about a person's words no longer says "typed at a terminal".
+- A cited passage that is not found is reported with the material's own file name, also when the brief named it with its `material/` prefix.
+- **`AGENTS.md`**: rule 4 is rewritten (a person's words are typed or relayed word for word); rule 18 says who may fill a gap and from what; rule 20 is new (the CLI's guidance is for agents and is held to the code); rules 3, 10, 13, 15 and 16 follow.
+- **`README.md`**: fill is the fourth optional module; goals, reactions and acceptances are typed or relayed; a pointer for agents to `bungo --help` and `bungo --skill`.
+
+### Upgrading from 0.5.0
+
+- A 0.5.0 project runs unchanged. The fill module is off until a layer switches it on.
+- To switch it on: `"modules": {"fill": true}` and `"fill": {"max_attempts": <n>, "max_gaps": <n>}` in a rules layer, and a route for `copy.researcher` (or `researcher`). Switch it off for a genre that has no sources: `"genres": {"<id>": {"modules": {"fill": false}}}`.
+- The agent the fill step starts needs to reach the web. For codex that is `--dangerously-bypass-approvals-and-sandbox --search`, for claude `--dangerously-skip-permissions`: the flags bungo already passes.
+- Scripts that read the old `--help` text or the manual printed by `--skill` need to change: read `bungo <command> --help` and `bungo --skill <name>`.
+- Records written before 0.6.0 are read as they are. A reaction typed at a terminal and a relayed one are both the person's.
+
+## 0.5.0 (2026-12-01)
+
+The second real round was read. Every rhetorical line in it traced to the material, and it still told its reader nothing: the material only named the stances it relayed, the writer strung the names together, and the review checked sources without asking what a reader gains. The owner's question about one of its lines was "what does that even mean?". This version puts a brief in front of every round, gives the writer a rule to explain a thing or leave it out, and has the review say what each paragraph gives the reader. `DESIGN.md` has the decision (D-8). None of it has run with real agents yet: it is tested with a fake hc and a fake agent.
+
+### Added
+
+- **A brief before anything is written.** `bungo draft` starts every round with a step called `brief`: one agent run that writes no copy and hands in a reader card and a material check. It runs as the reviewer's role, on the route of `copy.reviewer`, in a run of its own; there is no new routing key, and it is never the writer's role.
+- **The reader card.** Who reads the piece, what they already know, what they should walk away with as concrete takeaways, and what the card rests on. It starts from your goal; what the goal leaves open is the agent's reading of the material, and is marked as that. The card is printed as written by an agent, never as your words.
+- **The material check, with its gap list.** Every stance, claim or term the piece is likely to lean on is either explained, with the file and the exact passage that says how it works or gives an example, or a gap, with what is missing, which files were looked in and what to go and get. bungo looks every cited passage up in its own copy of the material; one it cannot find turns the claim into a gap and you are told the passage is not there.
+- **Shown, not gated.** The card and the gaps are printed as soon as the brief is in, while the writer works, and again at the top of the printed round. Nothing is asked and nothing waits for you. To correct the card, say so in `bungo feel`: the next round's brief is made from your words and the previous card.
+- **bungo does not research to fill a gap.** The brief step looks nothing up. The gap list says what to get; attaching it (`bungo story add-material`) and writing another round is yours to decide.
+- **The writer explains it or leaves it out.** The writer's packet carries the reader card, the checked claims and the gaps, and one hard rule, `explain-or-leave-out`: no stance, term or position is named unless the copy also says concretely how it works or gives the example, from what the writer was given; what is only named is left out; an explanation is never made up.
+- **Reader value in the review.** A third question after principles and goal. For every variant the reviewer goes through the copy paragraph by paragraph and says whether the reader on the card gains something (`yes`, `partly`, `no`, with a note), and lists every term, name or stance the copy uses that this reader could not explain afterwards (`unexplained`, or `not_in_material`). bungo checks that each paragraph and term is in the variant as written. `draft` prints the rejected terms first, then every paragraph per variant. These are notes: nothing is passed or failed, and the round still goes to you.
+- **An example principle skill, `house/reader-first`, in the sample project.** How to explain well is a principle, so it is a skill a project composes, not text in the code. Its guiding line is kept word for word: 「用講故事的形式講解一次，精彩深刻一點，要有記憶點。」 (explain each idea once, in the form of a story; make it vivid and make it go deep; give it something the reader will remember). It says what a reader card holds, that a view may be used only when the material holds its mechanism and an example or evidence, that the situation comes before the name, that each paragraph introduces a view, explains concretely what it means and ties it to what the reader gains, and how a reviewer judges each paragraph and flags a list-like run of name-drops. It names an exemplar, the video 「重新思考 Claude Code 的最佳實踐｜Anthropic 工程師 Lydia Hallie」 (ADAM LIL, <https://youtu.be/JEQmOjb80A8>), read from its description and chapter list only. The sample's genre `explainer` composes it, so the brief, the writer and the reviewer are all given it.
+- The `draft` record on the ledger holds `reader` and `material_check`; `draft --json` adds `reader`, `material_check`, `gaps`, `reader_value` and `rejected_terms`.
+- `tests/fixtures/feedback/round2-reaction.txt`: what was said about the second real round, kept byte for byte.
+
+### Changed
+
+- **A round is three agent runs with every module off**, where it was two: brief, write, review. The brief is bounded (at most 24 claims, short lines) and is expected to take two to four minutes on the reviewer's route; that is an estimate, not a measurement. The round cap is still the only cost control.
+- The reviewer's task says "three things only", and its packet carries the reader card and the gaps.
+- `bungo draft --dry-run` shows the brief's packet, since that is the first step now.
+- A run that is picked up again keeps the brief like any finished step and shows the card again.
+- **`AGENTS.md`**: rule 16 covers the passages a brief cites and the paragraphs and terms a reviewer names; rules 18 (the brief is shown, never a gate, and a gap is never filled) and 19 (how to write well is a skill, not a rule of the code) are new.
+- **`README.md`**: the skill axes are four, not three; where it said a person's words come only from a terminal, it now names the labelled replay as the one exception.
+
+### Upgrading from 0.4.0
+
+- A 0.4.0 project runs unchanged and needs no new setting: the brief uses the route of `copy.reviewer`. Each round takes one more agent run.
+- Rounds already on the ledger are read as they are: they have no reader card and no reader-value notes, and none are made up for them.
+- To use the example principle: copy `tests/fixtures/sample-project/story-rules/skills/reader-first/` into your skills folder, declare it in `story-rules/skill-sources.json` with `"axis": "principles"`, name it under `skills.principles` of a layer or a genre, and run `bungo lock`. Without a principle skill of this kind the steps still run; the agents are then told only what the packet says.
+
+## 0.4.0 (2026-12-01)
+
+The first real round of drafts was read, and the feedback on it showed what one free-text reaction and one picked direction lose. This version keeps the words as they are and takes them apart into entries the next round has to answer. It also makes the tone agents use with you a skill a project composes. None of it has run with real agents yet: it is tested with a fake hc and a fake agent.
+
+### Added
+
+- **`bungo feel` takes your words apart, after it has recorded them.** Your words are kept exactly as typed, as before. With an extractor routed (`"feel.extractor"` or `"extractor"` under `routing`), an agent then proposes what they come down to in five fields: `material_reading` (how you read the material), `rationale` (why you decided), `rhetoric` (a preference and the condition it is tied to), `own_version` (your own title or line, word for word) and `blind_spots` (what you say you have not seen). The extractor runs in the foreground like a draft step. Without a route nothing is dispatched and `feel` works as in 0.3.0.
+- **Every entry quotes the span of your words it comes from, and bungo looks the span up.** An entry whose quote is not in your words is rejected, and so is a "version you had in mind" that you did not write.
+- **You go through the entries at the terminal.** Each is shown next to your own words: `[y] keep · [e] edit · [d] delete`. Nothing is kept by default. For each field that came back empty you are asked one short question and may skip it. You can add entries of your own. One confirmation records them. If you cancel, your words stay on record and the same command goes on from them, or takes a different reaction when you type `new`. An extractor that cannot run never keeps your words from being recorded.
+- **The next round answers each entry.** The writer's packet lists every entry and what it asks for. The reviewer says, for every entry and every variant, `answered`, `partly` or `not`, with a short note, and `draft` prints that entry by entry. These are notes: nothing is passed or failed.
+- **Rhetoric tied to the sources is checked against the sources.** A rhetoric entry carries its condition as data: a description and whether every rhetorical line needs a real quote from the material. When it does, the reviewer gives each such line with the file and the exact words it rests on, or marks it rejected. bungo then looks every cited quote up in its own copy of the material. A quote that is not there is reported as made up, and `draft` prints all rejected lines first.
+- **`bungo feel --replay <file> --replay-source "<where it was said>"`.** Records feedback you already gave somewhere else, labelled as a replay. It is recorded with a replay source, never as typed. What the extractor takes from it is `unconfirmed (replay)`. Nothing of it reaches the voice log or a principles update. The next round may be written from it and says so everywhere. A second replay in a row is refused. `bungo feel` at a terminal lets you confirm the replayed words and entries, or say they are not yours; words you set aside are not replayed again, and a round that was written from them stays marked.
+- **Rationale and rhetoric accumulate.** Confirmed entries of these two kinds go to the voice log with their kind. When one kind is on record from two or more reactions, bungo says so. `bungo setup assist principles` is then given those points; an edit may say one came back only when it names entries from two different reactions, a reviewer checks that they mean the same, and you confirm the edit.
+- **Seeds.** A confirmed reading of one story's material is offered to the writer of another story in the same genre whose topic shares a term with it, until that story has a reading of its own. `draft` prints a `seed:` line with the reason.
+- **A fourth skill axis, `persona`.** A persona skill says how an agent talks to you about the work: its notes, questions and read-backs. It is composed like any skill (project, brand, series, genre, story or one role), swapped by naming another, removed with a reason, and absent unless a layer composes one. bungo ships none. The sample project has an example, `house/persona-friend`: talk like a friend, loose in form and strict in facts, with good and bad examples in zh-TW and English.
+- `draft` shows what a round is written from: the entries by field, whether they are confirmed, the rhetoric rule, any seed, and the persona.
+- `accept` tells you when the round in front of you was written from a replay nobody confirmed.
+- `status` and `collect` know the extractor's runs.
+
+### Changed
+
+- **`AGENTS.md` rule 4 has one narrow exception**, the labelled replay above. Rules 9 and 13 name the extractor and the recurrence. Rules 16 (a quote is checked, not believed) and 17 (a persona is a skill, not a rule of the code) are new.
+- A persona is not compared with the voice in the voice check.
+- The voice log has two more kinds of entry, `rationale` and `rhetoric`. They count towards a principles update and not towards a voice update.
+
+### Upgrading from 0.3.0
+
+- A 0.3.0 project runs unchanged. Nothing is extracted until you add a route for the extractor to a rules layer, for example `"feel.extractor": {"kind": "<agent CLI>", "model": "<your model>", "effort": "<effort>"}`.
+- To use a persona: add the skill folder, declare it in `story-rules/skill-sources.json` with `"axis": "persona"`, name it under `skills.persona` in a layer or a genre, and run `bungo lock`.
+
+## 0.3.0 (2026-12-01)
+
+A redesign of how copy is written. A real piece taken through 0.2.0 needed more than two hours and never reached a line of copy. Copy is now written in a loop of three commands: `bungo draft` writes a round and has it reviewed, `bungo feel` records how it reads to you, `bungo accept` takes a variant. `DESIGN.md` has the decision (D-5), what it changes in the earlier ones, the status table and the known limits.
+
+### Added
+
+- **`bungo draft --story <id>`: one command writes a round.** It assembles the genre's principles and the goal from the project's settings and prints them without asking (genre, skills by axis, goal, standard, round cap, modules, routes). The writer writes two or three variants in one packet, one independent review pass reads exactly those bytes, and the variants are printed with the reviewer's short notes. It runs in the foreground, shows progress with local time and its zone, and can be run again: finished steps are kept and a step still at work is picked up, never started twice.
+- **A review that gives notes, not a verdict.** The reviewer judges two things only: whether the principles fit this genre and are well combined, and whether the content is right for its goal. It adds a note per variant and offers three or four directions for the next round that are about these drafts. Nothing in it passes or fails, and you always see the drafts.
+- **`bungo feel --story <id>`** (at a terminal). It shows the round, asks how it reads in your own words, and lets you pick one of the reviewer's directions, type your own or pick none. Your words are recorded exactly as typed, and the next round is written from them, with the previous variants.
+- **`bungo accept --story <id> [--variant <id>]`** (at a terminal). Your decision that one variant is the piece, at any round, including at the round cap. The text is written to `story-roadmap/stories/<id>/accepted/copy.md`. It publishes nothing.
+- **Optional modules, off by default.** Topic research, outline and fact check run only when a rules layer switches them on with `"modules"`, for the project, for a genre or for one story. With a module on, `draft` runs its step in the same round.
+- **Genres, declared by the project.** `"genres"` in a rules layer names each genre with a free word for its kind, the principle skills that belong to it and the modules it switches; `"genre"` chooses one. A genre whose kind is fiction skips the fact check because its own entry says so. bungo has no genre list.
+- **Topic and material.** A story has a `topic` and can carry material: an existing script, an outline, notes. Attach it with `bungo story add-material`, `bungo story add --material` or `bungo init --material`, or name it in the story's layer. bungo copies and hashes every file into the story's evidence, and the writer works from it instead of starting again from the topic. Also `bungo story topic` and `bungo story show`.
+- **`bungo init`.** Lays out the rules layers, the setup dir, a story, `.bungo/config.json` and `.gitignore`, and prints what to do next. The routes of a draft round are written as placeholders for you to fill in: bungo names no model. With a person at the terminal it offers to record the default goal right away.
+- **Compounding.** Every reaction is appended as typed to the project's voice log. With `"compounding": {"reactions_before_update": n}` in a rules layer bungo says when a principles update is due; without it, it only reports the count. `bungo setup assist principles` proposes edits to the principle skills from the reactions, `bungo setup assist principles-review` reviews them independently, and `bungo setup principles` has you confirm each one; bungo writes the confirmed ones into skills kept in the project.
+- **A first-output check after every launch.** bungo looks at a started terminal until the agent is at work. If nothing happens in time, it prints what is on the agent's screen, ends the terminal and fails the run instead of waiting. An agent that later says it stopped and left no result is ended the same way, so a story cannot get stuck behind it.
+- `"hc": {"labels": {...}}` in `.bungo/config.json` adds your own labels to every terminal, and `start_timeout_seconds`, `wait_timeout_seconds`, `poll_seconds` and `keep_terminals` tune the waiting.
+
+### Changed
+
+- **Agents run without permission prompts.** Each adapter passes its CLI's own flag: `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `agy --dangerously-skip-permissions`. agy is also told to trust the run dir bungo created, for that session only, and if its folder-trust dialog still opens, bungo confirms that one dialog in that one terminal.
+- **Terminal names fit hc's limit of 32 characters.** They are `b-<tag>-<8 hex>-r<round>a<attempt>`; the readable parts are in the labels.
+- **Nothing forces topic and outline before copy.** With their modules off, the topic and outline stages of the staged path are passed over, and so is the script stage's fact-checker. `bungo run topic` then says which switch turns it on.
+- **A missing scoring standard no longer stops a draft.** The reviewer judges from the principles and the goal, and `draft` prints a one-line hint. The staged copy stage still needs one.
+- **The voice check no longer blocks a draft.** `draft` warns about a missing or stale check and about undecided contradictions. The staged copy stage is still held up by them.
+- **The voice check asks the same question every time.** Its packet lays out every voice sentence with an id, the skills it is compared with and the pairs already on record. A pair raised again, even under a shorter quote, is the flag already on record and keeps your decision.
+- **A standard proposal knows what it is for.** Its packet carries the genre, the principle skills and every earlier proposal that failed review with the reviewer's findings. The reviewer is given the same genre and principles.
+- **One way of asking at the terminal.** Every command that records what you say shows what is about to be recorded and asks once, `[y] record · [n] cancel`; then it prints `Recorded:` and `Next:` lines. `bungo goal`, `setup goal`, `setup keep`, `setup choose`, `setup log` and `setup decide` now confirm too.
+- **Times are shown in local time with the zone**, not as UTC stamps. Records on disk keep ISO UTC.
+- **`bungo ... | head` ends quietly** when the reader closes the pipe. A round that is being written is not cut short when only its progress output loses its reader.
+- hc has to offer `terminal.read`, `terminal.keys` and `terminal.kill` as well; a core without them is refused before anything starts.
+- Words a command would drop are refused, for example `bungo init some-dir`.
+- `bungo run` and `bungo setup assist` return once the agent is seen at work, not at once.
+- `bungo next` leads with the draft loop and shows the modules; the staged step follows.
+- A stage that researches a topic is not dispatched without one, and every story packet carries the topic and the genre.
+- `AGENTS.md`: rule 3 now says what has no switch (independent review of every draft, a person's acceptance) and that modules are optional; rules 14 and 15 are new.
+
+### Upgrading from 0.2.0
+
+- Run `bungo draft --story <id>` instead of walking the copy stage. It needs routes for `copy.writer` and `copy.reviewer` (or `writer` and `reviewer`), `review_loop.max_rounds`, a goal on record, and a topic or material for the story.
+- Give each story a topic (`bungo story topic`) or material (`bungo story add-material`).
+- If you used the topic or outline stage, or the script stage's fact-checker, switch the module on: `"modules": {"research": true, "outline": true, "fact_check": true}`. They are off otherwise.
+- A layer that worked in 0.2.0 still loads. `genres`, `genre`, `modules`, `compounding`, and `topic` and `material` in a story layer, are new keys.
+- Terminal names changed; a run that was in flight under 0.2.0 is reconciled by its labels, as before.
+- Answers piped into a command that now confirms need one more line, `y`.
+
+### Known limits
+
+- One real round has run: `bungo draft` against a live hc core with an agy writer and a claude reviewer took 8m18s (write 5m41s, review 2m37s). First output was seen after about 4 seconds for both agents, no folder-trust dialog opened, and three variants were printed with notes and four directions. That is one round of one piece: it does not say how often the ten-minute target is met, or how good the variants and directions are.
+- Still tested with a fake hc and a fake agent only: `bungo feel` and `bungo accept`, a round written from a reaction, the principles update, the codex adapter, and the module steps (research, outline, fact check).
+- bungo's own answer to agy's folder-trust dialog has not been needed in a real run, so it is unexercised. The first-output check is a heuristic.
+- Only agy's folder-trust dialog is answered by bungo. Any other dialog fails the run with the screen shown.
+- The accepted copy does not feed the staged script and social stages.
+- bungo writes a confirmed principle edit only into a skill kept in the project, where the quoted passage is found exactly once.
+- One genre per story, one standard per project. Steps of a round run one after another.
+- The staged path is kept as it was and not polished: its copy stage still needs a standard and a current voice check.
+- Everything listed under 0.2.0 that is not named above still holds.
+
 ## 0.2.0 (2026-12-01)
 
 A swappable scoring standard with a review loop, and a voice check that is now required. `DESIGN.md` describes both (D-4, and the 0.2.0 answer under D-3) and has the status table and the known limits in full.

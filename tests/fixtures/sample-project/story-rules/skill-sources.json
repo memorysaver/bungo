@@ -38,10 +38,20 @@
       "axis": "principles",
       "removable": false
     },
+    "house/reader-first": {
+      "root": "house",
+      "path": "reader-first",
+      "axis": "principles"
+    },
     "house/source-notes": {
       "root": "house",
       "path": "source-notes",
       "axis": "route"
+    },
+    "house/persona-friend": {
+      "root": "house",
+      "path": "persona-friend",
+      "axis": "persona"
     }
   }
 }

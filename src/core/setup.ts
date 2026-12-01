@@ -18,14 +18,19 @@
  *                   one or two alternatives, each with a one-line reason
  *   standard-review a reviewer, in its own run, reviews exactly those
  *                   candidates; the person sees them only after it passes
+ *   principles      a writer proposes edits to the principle skills from the
+ *                   reactions in the voice log
+ *   principles-review a reviewer, in its own run, reviews exactly those
+ *                   edits; the person sees them only after it passes
  *
  * Setup is a project-level step, not a story stage. Its roles come from the
  * same closed list as every other role.
  */
 import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
+import { type AccumulatingField, isAccumulating, type RhetoricAnchor } from "./feedback.ts";
 import type { Axis, RoleId, RoleKind } from "./model.ts";
-import type { HumanSource } from "./next.ts";
+import { fromPerson, type HumanSource, type PersonSource } from "./next.ts";
 
 /** Scope name used in routing keys (`setup.<role>`), labels and run ids. */
 export const SETUP_SCOPE = "setup";
@@ -37,6 +42,8 @@ export const SETUP_TASKS = [
   "voice-log",
   "standard",
   "standard-review",
+  "principles",
+  "principles-review",
 ] as const;
 export type SetupTaskId = (typeof SETUP_TASKS)[number];
 
@@ -93,14 +100,15 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     kind: "review",
     task:
       "Compare every sentence of the voice with the principles and route skills listed below. " +
-      "You run in your own context and you wrote none of them. Report each contradiction: quote the voice sentence and the " +
-      "other sentence exactly as they are written, say what the conflict is, and give one recommended way to resolve it. " +
+      "You run in your own context and you wrote none of them. Report each contradiction: name the voice sentence and quote the " +
+      "other sentence exactly as it is written, say what the conflict is, and give one recommended way to resolve it. " +
+      "A contradiction is two sentences that cannot both be followed in the same piece; a difference in emphasis is not one. " +
       "Do not pick a side and do not edit anything: the person decides. Report an empty list when there is none.",
     reviews: [],
     required: ["voice-check.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-voice-check/v1","voice":{"skill":"<voice skill id>","tree_sha256":"<its tree sha256>"},"flags":[{"voice_sentence":"<exact quote from the voice>","other_skill":"<skill id>","other_sentence":"<exact quote from that skill>","problem":"...","recommendation":"..."}]}',
+      '{"schema":"bungo-voice-check/v1","voice":{"skill":"<voice skill id>","tree_sha256":"<its tree sha256>"},"flags":[{"voice_sentence_id":"<id of the voice sentence, from the scope input>","other_skill":"<skill id>","other_sentence":"<exact quote from that skill, the whole sentence>","problem":"...","recommendation":"..."}]}',
   },
   {
     id: "voice-log",
@@ -152,6 +160,43 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     optional: ["notes.md"],
     shape:
       '{"schema":"bungo-review/v1","verdict":"pass|fail","reviewed":[{"role":"...","attempt_id":"...","tree_sha256":"..."}],"findings":[{"target":"<candidate id>","problem":"..."}],"cards":[]}',
+  },
+  {
+    id: "principles",
+    role: "writer",
+    kind: "content",
+    task:
+      "Read the person's reactions in the voice log in your inputs. Each is what they said, in their own words, after reading a round of drafts. " +
+      "Where several reactions point the same way, propose an edit to one of the principle skills listed below, so that the next piece starts closer to what this person wants. " +
+      "The input may also list single points the person confirmed from those reactions, each with its kind: a rationale (why they decided something) or a rhetoric preference (with the condition it is tied to). " +
+      "When two points of the same kind, from two different reactions, say the same thing in whatever words, that point has come back: propose adding it to the principles, name both in `because` and set `recurs` to their kind. " +
+      "Judge by what they mean, not by shared wording, and keep a rhetoric preference together with its condition. Two points that only sound alike have not come back. " +
+      "An edit adds a passage, replaces one or removes one. Quote the passage you replace or remove exactly as it is written, on one line. " +
+      "Name the voice-log entries each edit rests on, and propose nothing their words do not support. Propose an empty list when nothing is supported yet. " +
+      "A principle says what good copy is like for this project: it is not a formula, a template or a fixed copy or hook type. " +
+      "The person confirms each edit; nothing changes until they do.",
+    reviews: [],
+    required: ["principles-proposal.json"],
+    optional: ["notes.md"],
+    shape:
+      '{"schema":"bungo-principles-proposal/v1","edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids>"],"recurs":"<only for a point that came back: rationale|rhetoric>","note":"<why these reactions point this way>"}]}',
+  },
+  {
+    id: "principles-review",
+    role: "reviewer",
+    kind: "review",
+    task:
+      "Review the proposed principle edits in your inputs as a reader who has not seen how they were written. " +
+      "You run in your own context and you are never their author. For each edit check that the voice-log entries it names really say what it claims, " +
+      "that it goes no further than the person's words, that it does not contradict another principle or the voice, " +
+      "that two points an edit says have come back really say the same thing and are not just worded alike, " +
+      "that a passage it replaces or removes is quoted exactly, and that it is a principle and not a formula, a template or a fixed copy or hook type. " +
+      "Pass only when the person could safely confirm any of the edits. Report findings; do not edit them.",
+    reviews: ["principles"],
+    required: ["review.json"],
+    optional: ["notes.md"],
+    shape:
+      '{"schema":"bungo-review/v1","verdict":"pass|fail","reviewed":[{"role":"...","attempt_id":"...","tree_sha256":"..."}],"findings":[{"target":"<edit id>","problem":"..."}],"cards":[]}',
   },
 ];
 
@@ -309,8 +354,15 @@ export function parseChoice(answer: string): "a" | "b" | "skip" | null {
 
 export interface VoiceLogEntry {
   id: string;
-  /** "choice": the person picked a sample line. "feedback": something they said elsewhere. */
-  kind: "choice" | "feedback";
+  /**
+   * "choice": the person picked a sample line. "feedback": something they
+   * said elsewhere, proposed as an entry by an agent and confirmed by them.
+   * "reaction": what they said after reading a round of drafts, filed as it is.
+   * "rationale", "rhetoric": one point of a reaction, confirmed by the person
+   * field by field: why they decided something, or a rhetorical preference
+   * with the condition it is tied to.
+   */
+  kind: "choice" | "feedback" | "reaction" | AccumulatingField;
   /** Which way the entry points, in a few plain words, as the person confirmed it. */
   direction: string;
   /** The line the person picked, or the words they said, unedited. */
@@ -322,14 +374,23 @@ export interface VoiceLogEntry {
     pair?: string;
     chosen?: "a" | "b";
     review_run_id?: string;
-    /** For feedback: the record the words come from. */
+    /** For feedback and reactions: the record the words come from. */
     ref?: string;
+    /** For reactions: the story and the round the words are about. */
+    story?: string;
+    round?: number;
+    /** For a point of a reaction: the reaction it was taken from. */
+    reaction?: string;
+    /** True when the words were first replayed from elsewhere and confirmed at a terminal later. */
+    replayed?: boolean;
   };
+  /** For a rhetoric preference: the condition it is tied to. */
+  anchor?: RhetoricAnchor;
   /** The proposing agent's note. Never the person's words. */
   agent_note?: string;
-  /** What the person typed to confirm the entry. */
+  /** What the person typed, or said and had relayed, to confirm the entry. */
   confirmation: string;
-  source: HumanSource;
+  source: PersonSource;
   recorded_at: string;
 }
 
@@ -364,7 +425,10 @@ export function voiceUpdateProposals(
 ): VoiceUpdateProposal[] {
   const groups = new Map<string, VoiceUpdateProposal>();
   for (const entry of entries) {
-    if (entry.source?.kind !== "human") continue;
+    if (!fromPerson(entry.source)) continue;
+    // Reactions to drafts, and the points taken from them, add up to a
+    // principles update instead (see reactionsSinceUpdate, pointsSinceUpdate).
+    if (entry.kind === "reaction" || isAccumulating(entry.kind)) continue;
     if (since !== null && entry.recorded_at <= since) continue;
     const key = directionKey(entry.direction);
     const group = groups.get(key) ?? { direction: entry.direction, count: 0, entries: [] };
@@ -416,13 +480,14 @@ export function validateVoiceLogProposal(raw: unknown, allowedRefs: readonly str
   return problems;
 }
 
-/** Read a person's answer to a proposed entry. Anything but "yes" or "direction: ..." skips it. */
+/** Read a person's answer to a proposed entry. Anything but yes or "direction: ..." skips it. */
 export function parseLogAnswer(
   answer: string,
   proposed: string,
 ): { record: true; direction: string } | { record: false } {
   const typed = answer.trim();
-  if (typed.toLowerCase() === "yes") return { record: true, direction: proposed };
+  if (typed.toLowerCase() === "yes" || typed.toLowerCase() === "y")
+    return { record: true, direction: proposed };
   const own = /^direction:\s*(\S.*)$/i.exec(typed);
   if (own?.[1] !== undefined) return { record: true, direction: own[1].trim() };
   return { record: false };
@@ -478,6 +543,111 @@ export interface VoiceCheckDecisionFile {
   decisions: VoiceCheckDecision[];
 }
 
+/** One sentence of a skill, as the host split it, with an id that changes only with its wording. */
+export interface ScopedSentence {
+  id: string;
+  text: string;
+}
+
+const SENTENCE_END = /(?:[.!?]+["'”’)\]]*(?=\s|$)|[。！？]+[”’）」』]*)/g;
+const LINE_MARKER = /^(?:\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?))+/;
+
+/**
+ * Split markdown into sentences the same way every time: frontmatter and
+ * code blocks are left out, list items and headings stand on their own, and
+ * wrapped lines are read as one. Every piece is a run of the text as it is
+ * written, so it can be found again word for word.
+ */
+export function splitSentences(text: string): string[] {
+  const body = text
+    .replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
+    .replace(/```[\s\S]*?```/g, "\n\n");
+  const units: string[] = [];
+  let open = false;
+  for (const raw of body.split(/\r?\n/)) {
+    if (raw.trim() === "") {
+      open = false;
+      continue;
+    }
+    const marked = LINE_MARKER.test(raw);
+    const line = raw.replace(LINE_MARKER, "").trim();
+    if (line === "") {
+      open = false;
+      continue;
+    }
+    if (open && !marked) units[units.length - 1] = `${units[units.length - 1]} ${line}`;
+    else units.push(line);
+    open = true;
+  }
+  const out: string[] = [];
+  for (const unit of units) {
+    let from = 0;
+    const pieces: string[] = [];
+    for (const match of unit.matchAll(SENTENCE_END)) {
+      const end = match.index + match[0].length;
+      pieces.push(unit.slice(from, end));
+      from = end;
+    }
+    pieces.push(unit.slice(from));
+    for (const piece of pieces) {
+      const sentence = squash(piece);
+      if (/[\p{L}\p{N}]/u.test(sentence)) out.push(sentence);
+    }
+  }
+  return out;
+}
+
+/** The sentences of a skill's files, each once, with stable ids. */
+export function scopedSentences(texts: readonly string[]): ScopedSentence[] {
+  const seen = new Map<string, ScopedSentence>();
+  for (const text of texts) {
+    for (const sentence of splitSentences(text)) {
+      const id = `s-${digestJson(sentence).slice(0, 8)}`;
+      if (!seen.has(id)) seen.set(id, { id, text: sentence });
+    }
+  }
+  return [...seen.values()];
+}
+
+/** What a voice check is asked to compare, laid out by the host. */
+export interface VoiceCheckScope {
+  schema: "bungo-voice-check-scope/v1";
+  voice: { skill: string; tree_sha256: string };
+  /** Every sentence of the voice, with the id a flag names it by. */
+  sentences: ScopedSentence[];
+  /** The skills each sentence is compared with. */
+  skills: { id: string; tree_sha256: string }[];
+  /** Pairs already on record, so the same pair is reported with the same quotes. */
+  known: {
+    voice_sentence: string;
+    other_skill: string;
+    other_sentence: string;
+    /** "decided": a person decided this pair; it is not reported again. */
+    state: "decided" | "undecided";
+  }[];
+}
+
+export function voiceCheckScope(
+  voice: SkillText,
+  skills: readonly { id: string; tree_sha256: string }[],
+  known: readonly FlagStatus[],
+): VoiceCheckScope {
+  return {
+    schema: "bungo-voice-check-scope/v1",
+    voice: { skill: voice.id, tree_sha256: voice.tree_sha256 },
+    sentences: scopedSentences(voice.texts),
+    skills: skills.map((s) => ({ id: s.id, tree_sha256: s.tree_sha256 })),
+    known: known
+      .filter((f) => f.live)
+      .map((f) => ({
+        voice_sentence: f.voice_sentence,
+        other_skill: f.other_skill,
+        other_sentence: f.other_sentence,
+        state: f.decided ? ("decided" as const) : ("undecided" as const),
+      })),
+  };
+}
+
 export function contradictionId(
   voiceSkill: string,
   voiceSentence: string,
@@ -503,7 +673,12 @@ function quoted(texts: readonly string[], sentence: string): boolean {
  */
 export function validateVoiceCheck(
   raw: unknown,
-  expected: { voice: SkillText; others: readonly SkillText[] },
+  expected: {
+    voice: SkillText;
+    others: readonly SkillText[];
+    /** The voice sentences of the scope the check was given, when it was given one. */
+    sentences?: readonly ScopedSentence[];
+  },
 ): string[] {
   if (!isRecord(raw)) return ["voice-check.json is not a JSON object"];
   const problems: string[] = [];
@@ -530,8 +705,17 @@ export function validateVoiceCheck(
       problems.push(`${at}.other_skill is not one of the skills this check was given`);
       continue;
     }
-    if (!nonEmpty(flag["voice_sentence"]) || !quoted(expected.voice.texts, flag["voice_sentence"]))
-      problems.push(`${at}.voice_sentence does not appear in the voice, word for word`);
+    const sentenceId = flag["voice_sentence_id"];
+    if (sentenceId !== undefined) {
+      if (!(expected.sentences ?? []).some((s) => s.id === sentenceId))
+        problems.push(`${at}.voice_sentence_id is not one of the sentence ids in the scope`);
+    } else if (
+      !nonEmpty(flag["voice_sentence"]) ||
+      !quoted(expected.voice.texts, flag["voice_sentence"])
+    )
+      problems.push(
+        `${at}.voice_sentence does not appear in the voice, word for word; name the sentence by voice_sentence_id from the scope instead`,
+      );
     if (!nonEmpty(flag["other_sentence"]) || !quoted(other.texts, flag["other_sentence"]))
       problems.push(`${at}.other_sentence does not appear in "${other.id}", word for word`);
     if (!nonEmpty(flag["problem"])) problems.push(`${at} needs the problem`);
@@ -541,15 +725,41 @@ export function validateVoiceCheck(
   return problems;
 }
 
-/** Flags of a validated check, with their identities, one per pair of sentences. */
-export function flagsFromCheck(raw: unknown, voiceSkill: string): VoiceCheckFlag[] {
+/** The whole sentence a quote sits in, as the host splits the text; the quote itself when it spans more. */
+function wholeSentence(texts: readonly string[], quote: string): string {
+  const needle = squash(quote);
+  for (const sentence of scopedSentences(texts)) {
+    if (sentence.text.includes(needle)) return sentence.text;
+  }
+  return needle;
+}
+
+/**
+ * Flags of a validated check, with their identities, one per pair of
+ * sentences. Both sentences are taken in the host's own split of the text,
+ * not in the span the reviewer happened to quote, so the same pair has the
+ * same identity from one run to the next.
+ */
+export function flagsFromCheck(
+  raw: unknown,
+  voiceSkill: string,
+  texts?: { voice: readonly string[]; others: Readonly<Record<string, readonly string[]>> },
+): VoiceCheckFlag[] {
   const flags = isRecord(raw) && Array.isArray(raw["flags"]) ? raw["flags"] : [];
+  const scope = texts ? scopedSentences(texts.voice) : [];
   const out = new Map<string, VoiceCheckFlag>();
   for (const flag of flags) {
     if (!isRecord(flag)) continue;
-    const voiceSentence = squash(String(flag["voice_sentence"]));
+    const byId = scope.find((s) => s.id === flag["voice_sentence_id"])?.text;
+    const voiceSentence =
+      byId ??
+      (texts
+        ? wholeSentence(texts.voice, String(flag["voice_sentence"]))
+        : squash(String(flag["voice_sentence"])));
     const otherSkill = String(flag["other_skill"]);
-    const otherSentence = squash(String(flag["other_sentence"]));
+    const otherSentence = texts
+      ? wholeSentence(texts.others[otherSkill] ?? [], String(flag["other_sentence"]))
+      : squash(String(flag["other_sentence"]));
     const id = contradictionId(voiceSkill, voiceSentence, otherSkill, otherSentence);
     if (out.has(id)) continue;
     out.set(id, {
@@ -598,29 +808,62 @@ export function openContradictions(statuses: readonly FlagStatus[]): FlagStatus[
   return statuses.filter((s) => s.live && !s.decided);
 }
 
+function overlaps(a: string, b: string): boolean {
+  const x = squash(a);
+  const y = squash(b);
+  return x.includes(y) || y.includes(x);
+}
+
+/**
+ * True when two flags are about the same pair of sentences, even when one
+ * run quoted a shorter span of a sentence than the other.
+ */
+export function samePair(
+  a: Pick<VoiceCheckFlag, "voice_sentence" | "other_skill" | "other_sentence">,
+  b: Pick<VoiceCheckFlag, "voice_sentence" | "other_skill" | "other_sentence">,
+): boolean {
+  return (
+    a.other_skill === b.other_skill &&
+    overlaps(a.voice_sentence, b.voice_sentence) &&
+    overlaps(a.other_sentence, b.other_sentence)
+  );
+}
+
 /**
  * Flags to record after a new check. A later check cannot make an earlier
  * flag disappear: flags that are still live are kept until a person decides
- * them or the wording changes.
+ * them or the wording changes. A new check that raises a pair already on
+ * record raises nothing new: the earlier flag stays, with its identity and
+ * with the person's decision when there is one.
  */
 export function mergeFlags(
   previous: readonly FlagStatus[],
   fresh: readonly VoiceCheckFlag[],
 ): VoiceCheckFlag[] {
-  const ids = new Set(fresh.map((f) => f.id));
   const kept = previous
-    .filter((f) => f.live && !ids.has(f.id))
+    .filter((f) => f.live)
     .map(({ live: _live, decided: _decided, ...flag }) => flag);
-  return [...kept, ...fresh];
+  const out = [...kept];
+  for (const flag of fresh) {
+    if (out.some((known) => known.id === flag.id || samePair(known, flag))) continue;
+    out.push(flag);
+  }
+  return out;
 }
 
-/** The skills a voice is compared with: everything locked on the principles and route axes. */
+/**
+ * The skills a voice is compared with: everything locked on the principles
+ * and route axes. A persona says how an agent talks to the person, not how
+ * the copy reads, so it cannot contradict the voice and is not compared.
+ */
 export function skillsToCheck(
   locked: Readonly<Record<string, { axis: Axis; tree_sha256: string }>>,
   voiceSkill: string,
 ): { id: string; tree_sha256: string }[] {
   return Object.entries(locked)
-    .filter(([id, info]) => id !== voiceSkill && info.axis !== "style")
+    .filter(
+      ([id, info]) => id !== voiceSkill && (info.axis === "principles" || info.axis === "route"),
+    )
     .map(([id, info]) => ({ id, tree_sha256: info.tree_sha256 }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
@@ -659,5 +902,202 @@ export function voiceCheckCurrent(
       const was = record.checked[i];
       return was !== undefined && was.id === s.id && was.tree_sha256 === s.tree_sha256;
     })
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Principle edits proposed from the voice log
+// ---------------------------------------------------------------------------
+
+export const PRINCIPLE_CHANGES = ["add", "replace", "remove"] as const;
+
+export interface PrincipleEdit {
+  id: string;
+  /** A locked skill on the principles axis. */
+  skill: string;
+  change: (typeof PRINCIPLE_CHANGES)[number];
+  /** replace and remove: the passage as it is written. */
+  find?: string;
+  /** add and replace: the new passage. */
+  text?: string;
+  /** Ids of the voice-log entries the edit rests on. */
+  because: string[];
+  /** Set when the edit says a point of this kind came back: two entries, two reactions, one meaning. */
+  recurs?: AccumulatingField;
+  note: string;
+}
+
+function occurrences(texts: readonly string[], needle: string): number {
+  let count = 0;
+  for (const text of texts) {
+    let at = text.indexOf(needle);
+    while (at !== -1) {
+      count += 1;
+      at = text.indexOf(needle, at + needle.length);
+    }
+  }
+  return count;
+}
+
+/**
+ * A proposal may only edit the principle skills it was given, and only rest
+ * on voice-log entries the host handed out: it cannot bring words of its own.
+ */
+export function validatePrinciplesProposal(
+  raw: unknown,
+  expected: {
+    skills: readonly SkillText[];
+    entryIds: readonly string[];
+    /** The single points among the entries, with their kind and the reaction each was taken from. */
+    points?: readonly { id: string; kind: string; reaction: string }[];
+  },
+): string[] {
+  if (!isRecord(raw)) return ["principles-proposal.json is not a JSON object"];
+  const problems: string[] = [];
+  if (raw["schema"] !== "bungo-principles-proposal/v1")
+    problems.push('schema must be "bungo-principles-proposal/v1"');
+  const edits = raw["edits"];
+  if (!Array.isArray(edits))
+    problems.push("edits must be a list (empty when nothing is supported)");
+  const seen = new Set<string>();
+  for (const [i, edit] of (Array.isArray(edits) ? edits : []).entries()) {
+    const at = `edits[${i}]`;
+    if (!isRecord(edit)) {
+      problems.push(`${at} is not an object`);
+      continue;
+    }
+    if (!nonEmpty(edit["id"])) problems.push(`${at} needs an id`);
+    else if (seen.has(edit["id"])) problems.push(`${at}: id "${edit["id"]}" is used twice`);
+    else seen.add(edit["id"]);
+    const skill = expected.skills.find((s) => s.id === edit["skill"]);
+    if (!skill) {
+      problems.push(`${at}.skill is not one of the principle skills this task was given`);
+      continue;
+    }
+    const change = edit["change"];
+    if (!(PRINCIPLE_CHANGES as readonly unknown[]).includes(change)) {
+      problems.push(`${at}.change must be one of ${PRINCIPLE_CHANGES.join(", ")}`);
+      continue;
+    }
+    if (change !== "add") {
+      const find = edit["find"];
+      if (!nonEmpty(find)) problems.push(`${at} needs find: the passage as it is written`);
+      else if (occurrences(skill.texts, find) !== 1)
+        problems.push(
+          `${at}.find must appear exactly once in "${skill.id}", word for word; it appears ${occurrences(skill.texts, find)} time(s)`,
+        );
+    }
+    if (change !== "remove" && !nonEmpty(edit["text"])) problems.push(`${at} needs text`);
+    const because = edit["because"];
+    if (
+      !Array.isArray(because) ||
+      because.length === 0 ||
+      !because.every((id) => typeof id === "string" && expected.entryIds.includes(id))
+    )
+      problems.push(`${at}.because must name voice-log entries from the input, at least one`);
+    const recurs = edit["recurs"];
+    if (recurs !== undefined && recurs !== null) {
+      if (typeof recurs !== "string" || !isAccumulating(recurs))
+        problems.push(`${at}.recurs must be rationale or rhetoric, or left out`);
+      else {
+        // A point has come back only when the same kind was said in two
+        // different reactions. Two points taken from one reaction are one saying.
+        const named = (expected.points ?? []).filter(
+          (p) => p.kind === recurs && Array.isArray(because) && because.includes(p.id),
+        );
+        if (new Set(named.map((p) => p.reaction)).size < 2)
+          problems.push(
+            `${at}.recurs says a ${recurs} came back, so because must name ${recurs} entries from at least two different reactions`,
+          );
+      }
+    }
+    if (!nonEmpty(edit["note"])) problems.push(`${at} needs a note`);
+  }
+  for (const where of abolishedKeys(raw))
+    problems.push(`${where}: fixed copy and hook types are abolished`);
+  return problems;
+}
+
+/** The edits of a validated proposal. */
+export function editsOf(raw: unknown): PrincipleEdit[] {
+  const list = isRecord(raw) && Array.isArray(raw["edits"]) ? raw["edits"] : [];
+  return list.filter(isRecord).map((e) => ({
+    id: String(e["id"]),
+    skill: String(e["skill"]),
+    change: e["change"] as PrincipleEdit["change"],
+    ...(typeof e["find"] === "string" ? { find: e["find"] } : {}),
+    ...(typeof e["text"] === "string" ? { text: e["text"] } : {}),
+    because: (e["because"] as string[]).slice(),
+    ...(typeof e["recurs"] === "string" && isAccumulating(e["recurs"])
+      ? { recurs: e["recurs"] }
+      : {}),
+    note: String(e["note"]),
+  }));
+}
+
+/**
+ * Apply one edit to the text of a file. Null when the passage it names is
+ * not there exactly once, so nothing is changed on a guess.
+ */
+export function applyPrincipleEdit(text: string, edit: PrincipleEdit): string | null {
+  if (edit.change === "add") return `${text.trimEnd()}\n\n${(edit.text ?? "").trim()}\n`;
+  const find = edit.find ?? "";
+  if (find === "" || occurrences([text], find) !== 1) return null;
+  const at = text.indexOf(find);
+  const next = edit.change === "replace" ? (edit.text ?? "").trim() : "";
+  return `${text.slice(0, at)}${next}${text.slice(at + find.length)}`;
+}
+
+/** One confirmed round of principle edits, as the host recorded it. */
+export interface PrinciplesUpdate {
+  id: string;
+  run_id: string;
+  review_run_id: string;
+  edits: (PrincipleEdit & {
+    /** What the person typed for this edit. */
+    answer: string;
+    confirmed: boolean;
+    /** True when the host wrote the edit into the skill file itself. */
+    applied: boolean;
+    /** The file the host changed, relative to the project root. */
+    file?: string;
+  })[];
+  /**
+   * The voice-log entries the proposal was made from. They are answered by
+   * this update. A reaction recorded after the proposal was started was not
+   * part of it and counts towards the next one.
+   */
+  entries: string[];
+  source: HumanSource;
+  recorded_at: string;
+}
+
+export interface PrinciplesUpdateFile {
+  schema: "bungo-principles-updates/v1";
+  updates: PrinciplesUpdate[];
+}
+
+/** Reactions in the voice log that no confirmed principles update was made from yet. */
+export function reactionsSinceUpdate(
+  entries: readonly VoiceLogEntry[],
+  updates: readonly PrinciplesUpdate[],
+): VoiceLogEntry[] {
+  const answered = new Set(updates.flatMap((update) => update.entries ?? []));
+  return entries.filter(
+    (e) => e.kind === "reaction" && fromPerson(e.source) && !answered.has(e.id),
+  );
+}
+
+/**
+ * Single points of reactions (a rationale, a rhetoric preference) that a
+ * person confirmed and no principles update was made from yet.
+ */
+export function pointsSinceUpdate(
+  entries: readonly VoiceLogEntry[],
+  updates: readonly PrinciplesUpdate[],
+): VoiceLogEntry[] {
+  const answered = new Set(updates.flatMap((update) => update.entries ?? []));
+  return entries.filter(
+    (e) => isAccumulating(e.kind) && fromPerson(e.source) && !answered.has(e.id),
   );
 }
