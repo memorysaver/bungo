@@ -87,6 +87,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         ],
         notes: [
           "status, lint and assist are an agent's to run; an assist run is collected with `bungo collect --run <id>` and is a proposal.",
+          "lint checks a style (voice) skill; other axes warn and flag nothing.",
           "goal, voice, keep, choose, log, decide, standard and principles record the person's own choices and need them at a terminal.",
           "None of them is needed for a first round once the story has a goal (`bungo goal`).",
         ],

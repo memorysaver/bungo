@@ -12,7 +12,7 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: version 0.6.2. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+> Status: version 0.6.3. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
 
 > For agents: this page is a short overview for people. The agent that drives bungo reads `bungo --help` (a command map) and `bungo --skill` (the bundled skill, with a procedure for each part of the work).
 
@@ -22,8 +22,8 @@ The AI agent writes the drafts. bungo decides what step comes next, which rules 
 Node 24.11 or later. Install from GitHub (not from the npm registry):
 
 ```bash
-npx github:memorysaver/bungo#v0.6.2 --help
-npm i -g github:memorysaver/bungo#v0.6.2
+npx github:memorysaver/bungo#v0.6.3 --help
+npm i -g github:memorysaver/bungo#v0.6.3
 ```
 
 `npx` runs it once. The global install puts `bungo` on your PATH. Then run `bungo --help` and `bungo --skill`.
@@ -128,7 +128,7 @@ bungo ships no persona and no writing principle of its own. A project composes a
 
 Composition layers from the outside in: **shared → brand/channel → series → story**, with each layer's stage-specific settings applied on top.
 
-For example, split `house/voice` (voice and channel visuals/format, `style`), `house/principles` (quality floors, `principles`) and `house/youtube-ops` (title and YouTube step procedures, `route`). In the brand layer, put `house/voice` in `stages.copy.skills.style`, `stages.script.skills.style` and `stages.social.skills.style`. Put `house/principles` in the shared layer's `skills.principles`, and `house/youtube-ops` in the roles that need it, such as `stages.copy.roles.writer.skills.route`.
+For example, split `house/voice` (voice and channel visuals/format, `style`), `house/principles` (quality floors, `principles`) and `house/youtube-ops` (title and YouTube step procedures, `route`). In the brand layer, put `house/voice` in `stages.copy.skills.style`, `stages.script.skills.style` and `stages.social.skills.style`. In that same brand layer, put `house/principles` in `skills.principles`, and `house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and `stages.copy.roles.reviewer.skills.route`: the reviewer judges titles, descriptions and tags against it too. Shared holds only what applies to every brand.
 
 - Lists are unions; a skill missing from an upper layer does not remove a lower layer's requirement.
 - Removing a skill requires an explicit, stated reason.
@@ -139,24 +139,32 @@ The composed result is written into the work package, so the agent receives exac
 
 ## Version locking
 
-Register skills in `story-rules/skill-sources.json`. An existing in-repo folder can be a second root alongside the default `house`:
+Register small skill folders in `story-rules/skill-sources.json`. If a flat kit must stay where it is, link only the needed files into a skill folder:
+
+```bash
+mkdir -p skills/voice
+ln -s ../../brand/kit/README.md skills/voice/README.md
+ln -s ../../brand/kit/host.md skills/voice/host.md
+```
 
 ```json
 {
   "schema": "bungo-skill-sources/v1",
   "roots": {
     "house": { "kind": "in-repo", "path": "story-rules/skills" },
-    "kit": { "kind": "in-repo", "path": "brand-kit" }
+    "kit": { "kind": "in-repo", "path": "skills" }
   },
   "skills": {
-    "house/voice": { "root": "kit", "path": "voice", "entry": "README.md", "axis": "style" }
+    "house/voice": { "root": "kit", "path": "voice", "entry": "host.md", "axis": "style" }
   }
 }
 ```
 
-`root` names a configured root, whose location is relative to the project; `path` is the skill's folder inside it; `entry` is the file inside that folder (default `SKILL.md`); `axis` is `route`, `style`, `principles` or `persona`. One skill is one small subfolder with its entry. Do not register `path: "."` for a whole brand kit that also holds images and video.
+`root` names a configured root relative to the project; `path` is the skill folder inside it; `entry` is its entry file (default `SKILL.md`); `axis` is `route`, `style`, `principles` or `persona`. The entry must resolve to a regular file. Symlinks to regular files inside the project are followed; links outside the project, to directories or special files, dangling links and loops are refused. Run packets store the target content as regular files at the links' paths.
 
-`bungo lock` records the whole skill folder, and the run packet copies it, assets included. Keep png, mp4 and other binaries outside the skill folder unless that skill actually needs them in the packet. `story-rules/skills-lock.json` records the source commit for git roots, the sha256 of the entry file, and a digest of the whole folder (references, scripts, assets).
+Keep data files (json, keyword lists, About paste), dated logs and binaries (png, mp4) out of skill folders. `bungo lock` and the packet copy everything in the folder. Do not register `path: "."` for a whole brand kit. The lock records file hashes and a digest of the whole folder; a linked file's content changes that digest too. Relative links to files missing from the locked tree warn.
+
+`bungo setup lint --skill <id>` checks a style (voice) skill. On other axes it warns and flags nothing: words such as never, always and model names are normal in principles and route skills.
 
 - Before each run, skills are frozen from the lock file and saved into that run's record.
 - A past run always remembers the versions it used; later skill updates never alter old records.

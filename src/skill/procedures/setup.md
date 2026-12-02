@@ -44,23 +44,44 @@ project, but needs that layer and creates no stub there.
 
 ## Existing skill folders
 
-Register an existing in-repo folder as a second root in
-`story-rules/skill-sources.json`, alongside `house` at `story-rules/skills`.
-The `settings` reference has the JSON shape: `root` names a configured root,
-`path` is a small skill folder within it, `entry` is its file (default
-`SKILL.md`), and `axis` is `route`, `style`, `principles` or `persona`.
+Register one small folder per skill in `story-rules/skill-sources.json`.
+`root` names a configured root, `path` the skill folder within it, `entry`
+its file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`
+or `persona`. The `settings` reference has the full JSON shape.
 
-One skill is one small subfolder with its entry. Do not use `path: "."` for
-a whole brand kit with images and video: `bungo lock` records the whole
-skill folder and the run packet copies it, assets included. Keep png, mp4
-and other binaries outside it unless the skill needs them in the packet.
+If a kit must stay where it is, link its needed files into a small folder:
 
-For example, put `house/voice` (voice and channel visuals/format) on `style`,
-`house/principles` (quality floors) on `principles`, and `house/youtube-ops`
-(title and YouTube step procedures) on `route`. Compose voice in the brand
-layer's `stages.copy.skills.style`, `stages.script.skills.style` and
-`stages.social.skills.style`; put shared principles and role-specific
-procedures where they apply. Then run `bungo lock` and review the diff.
+```bash
+mkdir -p skills/voice
+ln -s ../../brand/kit/README.md skills/voice/README.md
+ln -s ../../brand/kit/host.md skills/voice/host.md
+```
+
+With root `kit` at `skills`, the matching skill-sources entry is:
+
+```json
+"house/voice": { "root": "kit", "path": "voice", "entry": "host.md", "axis": "style" }
+```
+
+The entry must resolve to a regular file. Symlinks to regular files inside
+the project are followed; links outside the project, to directories or
+special files, dangling links and loops are refused. Packets freeze the
+content as regular files at the links' paths. Keep data files (json,
+keyword lists, About paste), dated logs and binaries (png, mp4) out:
+`bungo lock` and the packet copy everything in the folder. Do not register
+`path: "."` for a whole kit. Missing relative file links warn at lock time.
+
+Put brand-specific skills in the brand layer: `house/principles` in
+`skills.principles`, `house/voice` in `stages.copy.skills.style`,
+`stages.script.skills.style` and `stages.social.skills.style`, and
+`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and
+`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,
+descriptions and tags against that route skill too. Shared holds only
+what applies to every brand. Run `bungo lock` and review the diff.
+
+`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes
+warn and flag nothing: never, always and model names are normal in
+principles and route skills.
 
 ## The goal
 

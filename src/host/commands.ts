@@ -53,7 +53,7 @@ import {
   TERM_PROBLEM_TEXT,
   validateBrief,
 } from "../core/brief.ts";
-import { digestJson, sha256 } from "../core/digest.ts";
+import { digestJson, sha256, treeDigest } from "../core/digest.ts";
 import {
   applyRecheck,
   checkFill,
@@ -285,8 +285,11 @@ import {
   ensureDir,
   exists,
   hashFile,
+  listFiles,
+  listSkillFiles,
   readJson,
   readJsonIfExists,
+  readSkillFile,
   scanDir,
   writeFileAtomic,
   writeJson,
@@ -1134,11 +1137,19 @@ function prepareRunDir(
       rootDir(project, plan.sources, entry.source.root),
       ...entry.source.path.split("/"),
     );
-    copyFiles(
-      from,
-      inRunDir(skill.path),
-      entry.files.map((f) => f.path),
-    );
+    const changed = (): never => {
+      throw conflict(
+        "lock_drift",
+        `Skill "${skill.id}" changed while freezing its files. Run \`bungo lock\` and review the diff.`,
+      );
+    };
+    if (treeDigest(listSkillFiles(from, project.root, skill.id)) !== entry.tree_sha256) changed();
+    for (const file of entry.files) {
+      const content = readSkillFile(from, project.root, file.path, skill.id);
+      if (content.length !== file.size || sha256(content) !== file.sha256) changed();
+      writeFileAtomic(inRunDir(`${skill.path}/${file.path}`), content);
+    }
+    if (treeDigest(listFiles(inRunDir(skill.path))) !== entry.tree_sha256) changed();
   }
 
   const discoverable = scanDiscoverable(runDir, deps.home, adapter.discovery);
@@ -3281,10 +3292,20 @@ export async function cmdSetup(
 
   if (action === "status" || action === "lint") {
     const sources = sourcesOrNull(project);
+    const lock = loadLock(project);
+    const axis =
+      voiceSkill === undefined
+        ? undefined
+        : lock !== null
+          ? lock.skills[voiceSkill]?.axis
+          : sources?.skills[voiceSkill]?.axis;
+    if (action === "lint" && axis !== undefined && axis !== "style") {
+      const warning = `Skill "${voiceSkill}" is on the "${axis}" axis. setup lint checks a voice (style) skill; no sentences were flagged.`;
+      return { exit: 0, data: { warning, flags: [], unresolved: 0 }, text: [warning] };
+    }
     const flags =
       sources && voiceSkill !== undefined ? voiceFlags(project, sources, voiceSkill, setup) : [];
     const open = unresolved(flags);
-    const lock = loadLock(project);
     const voiceCurrent = setup.voice
       ? lock?.skills[setup.voice.skill]?.tree_sha256 === setup.voice.confirmed_tree_sha256
       : null;

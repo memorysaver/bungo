@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.3 (2026-12-02)
+
+- Skill folders follow symlinks to regular files inside the project. The lock hashes their content and run packets freeze regular copies; links outside the project, dangling links, loops and directory or special-file links are refused.
+- Relative links to files missing from a skill's locked tree now warn and are recorded as unresolved references.
+- `setup lint` checks style skills. Other axes warn and flag nothing.
+- Setup guidance keeps brand skills in the brand layer and shows small skill folders linked to an existing kit.
+
 ## 0.6.2 (2026-12-02)
 
 ### Added

@@ -31,7 +31,7 @@ import {
   type VoiceLogFile,
 } from "../core/setup.ts";
 import { parseStandard, type ScoringStandard } from "../core/standard.ts";
-import { exists, readJsonIfExists } from "./fsio.ts";
+import { exists, listSkillFiles, readJsonIfExists, readSkillFile } from "./fsio.ts";
 import { rootDir, type SkillSources } from "./lock-io.ts";
 import { listStoryIds, loadStory, type Project, RULES_DIR } from "./project.ts";
 
@@ -150,18 +150,12 @@ export function skillMarkdown(
   if (!skill) return [];
   const dir = path.join(rootDir(project, sources, skill.root), ...skill.path.split("/"));
   if (!exists(dir)) return [];
-  const files: { path: string; text: string }[] = [];
-  const walk = (at: string, rel: string): void => {
-    for (const name of fs.readdirSync(at).sort()) {
-      const full = path.join(at, name);
-      const stat = fs.lstatSync(full);
-      if (stat.isDirectory()) walk(full, `${rel}${name}/`);
-      else if (stat.isFile() && name.endsWith(".md"))
-        files.push({ path: `${rel}${name}`, text: fs.readFileSync(full, "utf8") });
-    }
-  };
-  walk(dir, "");
-  return files;
+  return listSkillFiles(dir, project.root, skillId)
+    .filter((file) => file.path.endsWith(".md"))
+    .map((file) => ({
+      path: file.path,
+      text: readSkillFile(dir, project.root, file.path, skillId).toString("utf8"),
+    }));
 }
 
 /** A skill's text for the voice check, with the digest it is locked at. */

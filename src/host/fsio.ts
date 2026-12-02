@@ -1,4 +1,4 @@
-/** File helpers for the host. Nothing in here follows a symlink. */
+/** File helpers for the host. Only the skill helpers follow file symlinks. */
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -87,6 +87,78 @@ export function listFiles(root: string): FileDigest[] {
   return scanDir(root)
     .filter((e) => e.type === "file")
     .map((e) => ({ path: e.path, size: e.size, sha256: e.sha256 as string }));
+}
+
+/** Resolve a skill file link only when its target is a regular file in the project. */
+function skillFileTarget(full: string, projectRoot: string, skillId: string, rel: string): string {
+  const refuse = (why: string): never => {
+    throw configError("invalid_skill_file", `Skill "${skillId}": "${rel}" ${why}.`);
+  };
+  const stat = fs.lstatSync(full);
+  if (stat.isFile()) return full;
+  if (!stat.isSymbolicLink()) return refuse("must resolve to a regular file");
+  let resolved: string;
+  try {
+    resolved = fs.realpathSync(full);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return refuse(
+      code === "ELOOP"
+        ? "has a symlink loop"
+        : code === "ENOENT" || code === "ENOTDIR"
+          ? "is a dangling symlink"
+          : "cannot resolve its symlink target",
+    );
+  }
+  const relative = path.relative(fs.realpathSync(projectRoot), resolved);
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
+    return refuse("is a symlink outside the project root");
+  const target = fs.statSync(resolved);
+  if (target.isDirectory())
+    return refuse("is a symlink to a directory; only regular files are allowed");
+  if (!target.isFile())
+    return refuse("is a symlink to a special file; only regular files are allowed");
+  return resolved;
+}
+
+/** Read the content at the skill's own path; never pass a symlink on to a run. */
+export function readSkillFile(
+  skillDir: string,
+  projectRoot: string,
+  rel: string,
+  skillId: string,
+): Buffer {
+  return fs.readFileSync(
+    skillFileTarget(path.join(skillDir, ...rel.split("/")), projectRoot, skillId, rel),
+  );
+}
+
+/** Skill files, including in-project file links, hashed under their paths in the skill. */
+export function listSkillFiles(
+  skillDir: string,
+  projectRoot: string,
+  skillId: string,
+): FileDigest[] {
+  const out: FileDigest[] = [];
+  const walk = (dir: string): void => {
+    if (fs.lstatSync(dir).isSymbolicLink())
+      throw configError("invalid_skill_file", `Skill "${skillId}": "." is a directory symlink.`);
+    for (const name of fs.readdirSync(dir).sort()) {
+      const full = path.join(dir, name);
+      const rel = toPosix(path.relative(skillDir, full));
+      if (fs.lstatSync(full).isDirectory()) walk(full);
+      else {
+        const content = readSkillFile(skillDir, projectRoot, rel, skillId);
+        out.push({
+          path: rel,
+          size: content.length,
+          sha256: createHash("sha256").update(content).digest("hex"),
+        });
+      }
+    }
+  };
+  if (exists(skillDir)) walk(skillDir);
+  return out;
 }
 
 /** Copy the named regular files from one dir to another. */

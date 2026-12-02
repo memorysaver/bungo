@@ -128,7 +128,10 @@ export function buildLock(
   for (const skill of [...observed].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const entryFile = skill.files.find((f) => f.path === skill.entry);
     if (!entryFile) {
-      throw configError("missing_entry", `Skill "${skill.id}" has no entry file "${skill.entry}".`);
+      throw configError(
+        "missing_entry",
+        `Skill "${skill.id}" has no entry file "${skill.entry}". The entry must resolve to a regular file.`,
+      );
     }
     const here = posix.normalize(skill.source.path);
     const skillRefs = new Set<string>();
@@ -139,7 +142,16 @@ export function buildLock(
       if (file.text === undefined) continue;
       for (const target of scanRelativeLinks(file.text)) {
         const resolved = posix.normalize(posix.join(here, posix.dirname(file.path), target));
-        if (inside(here, resolved)) continue;
+        if (inside(here, resolved)) {
+          const rel = posix.relative(here, resolved);
+          if (!skill.files.some((f) => f.path === rel)) {
+            unresolved.add(target);
+            warnings.push(
+              `${skill.id}: "${target}" in ${file.path} is not in the locked skill files.`,
+            );
+          }
+          continue;
+        }
         if (resolved === ".." || resolved.startsWith("../")) {
           unresolved.add(target);
           const message = `${skill.id}: "${target}" in ${file.path} points outside root "${skill.source.root}".`;
@@ -154,6 +166,13 @@ export function buildLock(
         }
         if (owner !== undefined) {
           if (owner !== skill.id) skillRefs.add(owner);
+          const referenced = observed.find((s) => s.id === owner);
+          if (
+            !referenced?.files.some((f) => posix.join(referenced.source.path, f.path) === resolved)
+          )
+            warnings.push(
+              `${skill.id}: "${target}" in ${file.path} is not in the locked files of "${owner}".`,
+            );
           continue;
         }
         if (posix.basename(resolved) === "SKILL.md") {
