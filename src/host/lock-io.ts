@@ -13,7 +13,7 @@ import {
   type ObservedSkill,
 } from "../core/lock.ts";
 import { type Axis, isAxis } from "../core/model.ts";
-import { exists, hashFile, listFiles, readJson } from "./fsio.ts";
+import { exists, hashFile, listSkillFiles, readJson, readSkillFile } from "./fsio.ts";
 import { type Project, RULES_DIR } from "./project.ts";
 
 export interface SourceRoot {
@@ -165,10 +165,11 @@ export function observeSkills(
     if (only && !only.includes(id)) continue;
     const dir = path.join(rootDir(project, sources, skill.root), ...skill.path.split("/"));
     if (!exists(dir) || !fs.statSync(dir).isDirectory()) continue;
-    const files = listFiles(dir).map((file) => {
-      const full = path.join(dir, ...file.path.split("/"));
+    const files = listSkillFiles(dir, project.root, id).map((file) => {
       const scan = file.path.endsWith(".md") && file.size <= SCAN_LIMIT;
-      return scan ? { ...file, text: fs.readFileSync(full, "utf8") } : file;
+      return scan
+        ? { ...file, text: readSkillFile(dir, project.root, file.path, id).toString("utf8") }
+        : file;
     });
     out.push({
       id,

@@ -86,50 +86,76 @@ bungo ships none; the project composes them by layer.
 
 ## Register an existing skill folder
 
-Add a root alongside `house` in `story-rules/skill-sources.json`. Here
-`brand-kit` is an existing folder in the project:
+Use small skill folders. If an existing kit must not move, link only the
+needed files into them:
+
+```bash
+mkdir -p skills/voice skills/youtube-ops
+ln -s ../../brand/kit/README.md skills/voice/README.md
+ln -s ../../brand/kit/host.md skills/voice/host.md
+ln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md
+```
+
+Register them in `story-rules/skill-sources.json`, alongside `house`:
 
 ```json
 {
   "schema": "bungo-skill-sources/v1",
   "roots": {
     "house": { "kind": "in-repo", "path": "story-rules/skills" },
-    "kit": { "kind": "in-repo", "path": "brand-kit" }
+    "kit": { "kind": "in-repo", "path": "skills" }
   },
   "skills": {
-    "house/voice": { "root": "kit", "path": "voice", "entry": "README.md", "axis": "style" },
+    "house/voice": { "root": "kit", "path": "voice", "entry": "host.md", "axis": "style" },
     "house/principles": { "root": "house", "path": "principles", "axis": "principles" },
-    "house/youtube-ops": { "root": "kit", "path": "youtube-ops", "axis": "route" }
+    "house/youtube-ops": {
+      "root": "kit",
+      "path": "youtube-ops",
+      "entry": "upload-defaults.md",
+      "axis": "route"
+    }
   }
 }
 ```
 
-`root` names a configured root; its location is relative to the project.
-`path` is the skill's folder inside that root. `entry` is a file inside the
-skill folder, defaulting to `SKILL.md`. `axis` is one of `route`, `style`,
-`principles`, `persona`; the skill id's prefix does not choose its root.
+`root` names a configured root relative to the project. `path` is the skill
+folder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is
+`route`, `style`, `principles` or `persona`; the id's prefix does not choose
+the root. The entry must resolve to a regular file. Symlinks to regular
+files inside the project are followed; links outside the project, to
+directories or special files, dangling links and loops are refused.
+Packets freeze the target content as regular files at the links' paths.
 
-One skill is one small subfolder with its entry. Do not register `path: "."`
-for a whole brand kit that also holds images and video. `bungo lock` records
-the whole skill folder, and the run packet copies it, including assets.
-Keep binaries (png, mp4, and so on) outside the skill folder unless the
-skill actually needs them in the packet.
+Keep data files (json, keyword lists, About paste), dated logs and binaries
+(png, mp4) out of skill folders. `bungo lock` and the packet copy everything
+in the folder. Do not register `path: "."` for a whole kit. Relative links
+to files missing from the locked tree warn.
 
-Put voice and channel visuals/format on `style`, quality floors on
-`principles`, and title / YouTube operations (what a step does) on `route`.
-For the skills above, a brand layer can compose voice like this:
+Brand-specific principles, route and style skills belong in the brand
+layer, `story-rules/layers/brand/<id>.json`. For example:
 
 ```json
+"skills": { "principles": ["house/principles"] },
 "stages": {
-  "copy": { "skills": { "style": ["house/voice"] } },
+  "copy": {
+    "skills": { "style": ["house/voice"] },
+    "roles": {
+      "writer": { "skills": { "route": ["house/youtube-ops"] } },
+      "reviewer": { "skills": { "route": ["house/youtube-ops"] } }
+    }
+  },
   "script": { "skills": { "style": ["house/voice"] } },
   "social": { "skills": { "style": ["house/voice"] } }
 }
 ```
 
-In the shared layer, use `"skills": {"principles": ["house/principles"]}`;
-compose `house/youtube-ops` under `stages.copy.roles.writer.skills.route`
-and other roles that need it. Run `bungo lock` and review the diff.
+The reviewer judges titles, descriptions and tags against the route skill
+too. Shared holds only what applies to every brand. Run `bungo lock` and
+review the diff.
+
+`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes
+warn and flag nothing: never, always and model names are normal in
+principles and route skills.
 
 ## See what a round would be assembled from
 

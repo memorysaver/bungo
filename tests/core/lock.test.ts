@@ -80,6 +80,47 @@ describe("lock entries", () => {
 });
 
 describe("references between skills", () => {
+  test.each(["skills/a", "."])("missing in-folder links warn and stay unresolved at %s", (path) => {
+    const { lock, warnings } = buildLock(
+      [
+        skill(
+          "a",
+          {
+            "SKILL.md": "See [missing](notes/moved.md) and [present](notes/ok.md).",
+            "notes/ok.md": "See [also missing](../gone.md).",
+          },
+          { source: { kind: "in-repo", root: "house", path } },
+        ),
+      ],
+      { policy: { missing_skill_ref: "error", out_of_root_ref: "error" } },
+    );
+    expect(lock.skills["house/a"]?.unresolved_refs).toEqual(["../gone.md", "notes/moved.md"]);
+    expect(lock.skills["house/a"]?.external_refs).toEqual([]);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain('"notes/moved.md" in SKILL.md');
+    expect(warnings[1]).toContain('"../gone.md" in notes/ok.md');
+  });
+
+  test("a missing non-skill file in the same root warns and keeps its external reference", () => {
+    const { lock, warnings } = buildLock(
+      [skill("a", { "SKILL.md": "See [missing](../../gone.md)." })],
+      { digestOf: () => null },
+    );
+    expect(lock.skills["house/a"]?.external_refs).toEqual([{ path: "gone.md", sha256: null }]);
+    expect(warnings).toEqual(['house/a: referenced file "gone.md" was not found.']);
+  });
+
+  test("a missing file in another registered skill warns and keeps the skill edge", () => {
+    const { lock, warnings } = buildLock([
+      skill("a", { "SKILL.md": "See [missing](../b/gone.md)." }),
+      skill("b", { "SKILL.md": "# b" }),
+    ]);
+    expect(lock.skills["house/a"]?.skill_refs).toEqual(["house/b"]);
+    expect(warnings).toEqual([
+      'house/a: "../b/gone.md" in SKILL.md is not in the locked files of "house/b".',
+    ]);
+  });
+
   test.each([".", "./", "skills/.."])(
     "a skill at %s keeps sibling references in its files and rejects links outside the root",
     (path) => {
