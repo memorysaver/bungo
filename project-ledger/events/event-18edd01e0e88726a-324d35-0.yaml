@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edd01e0e88726a-324d35-0
+title: Records updated
+status: recorded
+description: Propose base-draft material kind for the owner to accept
+refs:
+- D-24
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:57:33.902Z
+updated_at: 2026-12-03T17:57:33.902Z
+data:
+  recorded_at: 2026-12-03T17:57:33.902Z
+  revisions:
+    D-24: 727490af9d4ade3aa6aead041c0a05f4020aa0dbd2d91ab453c902c60cf63cb1
+  transitions:
+  - after_revision: 727490af9d4ade3aa6aead041c0a05f4020aa0dbd2d91ab453c902c60cf63cb1
+    before_revision: null
+    from: null
+    id: D-24
+    kind: decision
+    to: pending
