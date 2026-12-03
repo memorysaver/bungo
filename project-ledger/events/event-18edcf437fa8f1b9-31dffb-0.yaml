@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcf437fa8f1b9-31dffb-0
+title: Records updated
+status: recorded
+description: D-22 names its roadmap items
+refs:
+- D-22
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:41:55.202Z
+updated_at: 2026-12-03T17:41:55.202Z
+data:
+  recorded_at: 2026-12-03T17:41:55.202Z
+  revisions:
+    D-22: 487e433630a4ef74ff5ac67e80159f9b253e3da698e5f8fea1bd7d96b50a4d00
+  transitions:
+  - after_revision: 487e433630a4ef74ff5ac67e80159f9b253e3da698e5f8fea1bd7d96b50a4d00
+    before_revision: e3ab92f8bb03ea4e723b267ede8363481a87b0a32fec9497d8413a7d43bd67a8
+    from: pending
+    id: D-22
+    kind: decision
+    to: pending

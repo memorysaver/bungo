@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcf4665819d98-31e0a8-0
+title: Records updated
+status: recorded
+description: Lesson from the held proposal stranded by an acceptance
+refs:
+- LL-10
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:42:07.648Z
+updated_at: 2026-12-03T17:42:07.648Z
+data:
+  recorded_at: 2026-12-03T17:42:07.648Z
+  revisions:
+    LL-10: 2764abe922c6dc0b69bd8dc48bd6e67087f43fd029d0447ce0003b6b6b3a1700
+  transitions:
+  - after_revision: 2764abe922c6dc0b69bd8dc48bd6e67087f43fd029d0447ce0003b6b6b3a1700
+    before_revision: null
+    from: null
+    id: LL-10
+    kind: lesson
+    to: pending

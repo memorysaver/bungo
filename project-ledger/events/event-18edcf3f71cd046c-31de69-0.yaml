@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcf3f71cd046c-31de69-0
+title: Records updated
+status: recorded
+description: RM-69 for the feel-after-accept branch
+refs:
+- RM-69
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:41:37.789Z
+updated_at: 2026-12-03T17:41:37.789Z
+data:
+  recorded_at: 2026-12-03T17:41:37.789Z
+  revisions:
+    RM-69: e0f21b69cdbb28bea5918d004f7bf3a7cd65427fd325c7b9363b61a9a195d177
+  transitions:
+  - after_revision: e0f21b69cdbb28bea5918d004f7bf3a7cd65427fd325c7b9363b61a9a195d177
+    before_revision: null
+    from: null
+    id: RM-69
+    kind: roadmap
+    to: pending
