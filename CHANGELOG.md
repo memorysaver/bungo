@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.4 (2026-12-03)
+
+- `bungo approve` takes the person's words relayed: `--relayed-from "<where>" --verbatim "<their words>"` (or `--verbatim-file`). The approval is bound to the stage's seal as at a terminal and carries the `relayed` source. Without a terminal and without a relay, the refusal names the relayed form.
+- `bungo setup keep`, `setup voice` and `setup decide` take the same relayed form. Waivers, the voice confirmation and contradiction decisions record the `relayed` source, count as the person's own, and are shown as relayed. `setup goal`, `choose`, `log`, `standard` and `principles` still need a terminal.
+- Each command refuses a flag it does not take (exit 2, nothing read or recorded). `bungo feel --dry-run` recorded a reaction and wrote the voice log before.
+- `bungo setup lint --skill <id>` (and `status`, `voice`, `keep`) refuses an id that is not in `skill-sources.json` and names the closest registered ids. `setup status` says axis lint was not run when no voice skill is confirmed or named.
+- `bungo goal --verbatim` still refuses, and now shows the three answer flags as a template and where a longer note of the person's goes (`story add-material --kind direction`).
+- `no_route`, `route_not_filled` and the setup `no_route` name the key to add and show its shape with placeholders. `outline.*` and `script.*` routes do not inherit `copy.*`; a bare role key applies to every stage. `bungo next` shows the relayed form next to the terminal command for a goal or an approval.
+
 ## 0.6.3 (2026-12-02)
 
 - Skill folders follow symlinks to regular files inside the project. The lock hashes their content and run packets freeze regular copies; links outside the project, dangling links, loops and directory or special-file links are refused.

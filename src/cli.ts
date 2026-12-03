@@ -33,7 +33,7 @@ import { commandHelp, COMMANDS, renderCommandHelp, renderHelp } from "./help.ts"
 import { MAIN_SKILL, procedure, PROCEDURES, reference, REFERENCES } from "./skill/index.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.6.3";
+export const VERSION = "0.6.4";
 
 /** `bungo --help`: the command map, for the agent that drives bungo. */
 export const HELP = renderHelp(VERSION);
@@ -91,6 +91,76 @@ export const BOOLEAN_FLAGS = new Set([
   "no-entries",
   "needs-source-quote",
 ]);
+
+const RELAY = ["relayed-from", "verbatim", "verbatim-file"];
+
+/**
+ * The flags each command takes, besides --project, --json and --help. A flag
+ * another command knows is still refused here: dropping it without a word
+ * would let `bungo feel --dry-run` record what the caller meant to only try.
+ * `setup` is keyed by its action. `--skill` after `setup` is "skill-id".
+ * A test holds the usage lines of the help to this table.
+ */
+export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
+  init: ["story", "topic", "material", "kind", "brand", "genre", "genre-kind", "max-rounds"],
+  story: ["story", "topic", "material", "kind", "brand", "series"],
+  draft: ["story", "dry-run"],
+  round: ["story"],
+  feel: [
+    "story",
+    "replay",
+    "replay-source",
+    ...RELAY,
+    "direction",
+    "keep",
+    "edit",
+    "add",
+    "no-entries",
+    "needs-source-quote",
+    "replayed-words",
+  ],
+  accept: ["story", "variant", ...RELAY],
+  next: ["story"],
+  run: ["story", "role", "with", "dry-run"],
+  status: ["story", "run"],
+  collect: ["run", "offline"],
+  resume: ["run", "offline"],
+  adopt: ["run", "expect"],
+  lock: ["check"],
+  // --verbatim is taken only to say how a goal is relayed instead (goal_takes_answers).
+  goal: ["story", "stage", "audience", "desired-action", "takeaway", ...RELAY],
+  approve: ["story", "gate", ...RELAY],
+  "setup status": ["skill-id"],
+  "setup lint": ["skill-id"],
+  "setup assist": ["skill-id", "story", "dry-run"],
+  "setup goal": [],
+  "setup voice": ["skill-id", ...RELAY],
+  "setup keep": ["skill-id", "sentence", ...RELAY],
+  "setup choose": [],
+  "setup log": [],
+  "setup decide": ["flag", ...RELAY],
+  "setup standard": [],
+  "setup principles": [],
+};
+
+/** Flags every command takes. */
+const EVERY_COMMAND = new Set(["project", "json", "help", "version"]);
+
+/** Refuse a flag the command does not take, before anything is read or written. */
+function onlyOwnFlags(parsed: Parsed, command: string): void {
+  const key = command === "setup" ? `setup ${parsed.positional[1] ?? "status"}` : command;
+  const own = COMMAND_FLAGS[key];
+  // An unknown command or setup action is refused by the command itself, with its own message.
+  if (own === undefined) return;
+  for (const name of parsed.flags.keys()) {
+    if (EVERY_COMMAND.has(name) || own.includes(name)) continue;
+    const shown = name === "skill-id" ? "skill" : name;
+    throw configError(
+      "unknown_option",
+      `bungo ${key} does not take --${shown}. Nothing was read or recorded. See bungo ${command} --help.`,
+    );
+  }
+}
 
 /** The flags every command that takes a person's relayed words shares. */
 function relayFlags(parsed: Parsed): {
@@ -227,6 +297,7 @@ export async function main(
       out(renderCommandHelp(about));
       return 0;
     }
+    onlyOwnFlags(parsed, command);
     const project = one(parsed, "project");
     let result: CommandResult;
     switch (command) {
@@ -392,7 +463,14 @@ export async function main(
         break;
       }
       case "approve":
-        result = await cmdApprove(deps, project, need(parsed, "story"), need(parsed, "gate"));
+        noExtraWords(parsed, 1, "approve takes --story <id> and --gate <gate>");
+        result = await cmdApprove(
+          deps,
+          project,
+          need(parsed, "story"),
+          need(parsed, "gate"),
+          relayFlags(parsed),
+        );
         break;
       case "setup": {
         const skill = one(parsed, "skill-id");
@@ -406,6 +484,7 @@ export async function main(
           ...(sentence !== undefined ? { sentence } : {}),
           ...(flag !== undefined ? { flag } : {}),
           ...(task !== undefined ? { task } : {}),
+          ...relayFlags(parsed),
           dryRun: parsed.flags.has("dry-run"),
         });
         break;

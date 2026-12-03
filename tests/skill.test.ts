@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { BOOLEAN_FLAGS, HELP, main, VALUE_FLAGS } from "../src/cli.ts";
+import { BOOLEAN_FLAGS, COMMAND_FLAGS, HELP, main, VALUE_FLAGS } from "../src/cli.ts";
 import { DRAFT_STEP_IDS, DRAFT_STEPS, draftStep } from "../src/core/draft.ts";
 import { FEEDBACK_FIELDS } from "../src/core/feedback.ts";
 import { UNFILLED_REASONS } from "../src/core/fill.ts";
@@ -102,7 +102,7 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
 
   test("every command that takes relayed words says they are the person's exact words, never a summary", () => {
     const relaying = COMMANDS.filter((c) => c.usage.some((u) => u.includes("--relayed-from")));
-    expect(relaying.map((c) => c.name)).toEqual(["goal", "feel", "accept"]);
+    expect(relaying.map((c) => c.name)).toEqual(["setup", "goal", "feel", "accept", "approve"]);
     for (const command of relaying)
       expect(command.notes.join(" "), command.name).toContain(
         "the person's exact words, never a summary",
@@ -114,6 +114,37 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
       for (const flag of flagsNamed(`\`${command.usage.join(" ")}\``))
         expect(KNOWN_FLAGS.has(flag), `${command.name}: --${flag}`).toBe(true);
     for (const flag of Object.values(GOAL_FLAGS)) expect(VALUE_FLAGS.has(flag)).toBe(true);
+  });
+
+  test("each usage line names only flags its command takes, and each flag a command takes is in its help", () => {
+    const every = new Set(["project", "json", "help", "version"]);
+    const named = new Map<string, Set<string>>();
+    for (const command of COMMANDS) {
+      for (const line of command.usage) {
+        const words = /^bungo ([a-z-]+)(?: ([a-z-]+))?/.exec(line.trim());
+        if (!words) continue;
+        const key = words[1] === "setup" ? `setup ${words[2] ?? "status"}` : (words[1] as string);
+        const own = COMMAND_FLAGS[key];
+        expect(own, key).toBeDefined();
+        for (const typed of flagsNamed(`\`${line}\``)) {
+          const flag = typed === "skill" ? "skill-id" : typed;
+          expect(every.has(flag) || own?.includes(flag), `${key}: --${typed}`).toBe(true);
+          named.set(key, new Set([...(named.get(key) ?? []), flag]));
+        }
+      }
+    }
+    for (const [key, own] of Object.entries(COMMAND_FLAGS)) {
+      const command = COMMANDS.find((c) => c.name === key.split(" ")[0]);
+      expect(command, key).toBeDefined();
+      const notes = command?.notes.join(" ") ?? "";
+      for (const flag of own) {
+        const shown = flag === "skill-id" ? "skill" : flag;
+        expect(
+          named.get(key)?.has(flag) === true || notes.includes(`--${shown}`),
+          `${key} takes --${shown}, and its help does not say so`,
+        ).toBe(true);
+      }
+    }
   });
 });
 

@@ -18,6 +18,9 @@ an existing layer is never overwritten. It names no model. Before
 `bungo draft` can run, the project needs (see the reference `settings`):
 
 - filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;
+  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the
+  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a
+  bare `writer` or `reviewer` key applies to that role in every stage;
 - a round cap, `"review_loop": {"max_rounds": <n>}`;
 - a goal from `bungo setup goal` or `bungo goal --story <id>`;
 - a topic or material, from `bungo story topic` or `bungo story add-material`;
@@ -81,7 +84,10 @@ what applies to every brand. Run `bungo lock` and review the diff.
 
 `bungo setup lint --skill <id>` checks a style (voice) skill. Other axes
 warn and flag nothing: never, always and model names are normal in
-principles and route skills.
+principles and route skills. An id that is not registered in
+`story-rules/skill-sources.json` is refused (`unknown_skill`), with the
+closest registered ids. `bungo setup status` lints only a voice that is
+confirmed or named with `--skill`, and says so when there is none.
 
 ## The goal
 
@@ -101,6 +107,15 @@ An answer they do not give for this piece stays the project's default goal,
 when the project has one. Without any goal `bungo draft` refuses
 (`goal_missing`).
 
+A goal takes no `--verbatim` (`goal_takes_answers`): put their exact words
+for each question in its own flag, one per question. When they say more
+about the piece than the three answers, save their exact words in a file and
+attach it as material:
+
+```text
+bungo story add-material --story <id> <file> --kind direction
+```
+
 ## Project setup that is the person's part
 
 `bungo setup status` says where project setup stands. You may run
@@ -108,9 +123,29 @@ when the project has one. Without any goal `bungo draft` refuses
 (then `bungo collect --run <id>`); what an assist run writes is a proposal.
 
 `bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`
-and `principles` record your person's own choices and still need them at a
-terminal. Tell them the command and stop. None of them is needed for a
-first round once the story has a goal.
+and `principles` record your person's own choices. None of them is needed
+for a first round once the story has a goal.
+
+`voice`, `keep` and `decide` are one answer each. Show your person what the
+command is about (the voice, the flagged sentence from `bungo setup lint`,
+the contradiction from `bungo setup status`), ask them, and relay their
+exact words, never a summary, a tidied version or your own wording:
+
+```text
+bungo setup voice  --skill <id> --relayed-from chat --verbatim "<their words>"
+bungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim "<their words>"
+bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their words>"
+```
+
+`setup goal`, `choose`, `log`, `standard` and `principles` take several
+answers in a row and still need your person at a terminal. Tell them the
+command and stop.
+
+The staged path's gates work the same way:
+
+```text
+bungo approve --story <id> --gate <gate> --relayed-from chat --verbatim "<their words>"
+```
 
 ## Check before the first round
 

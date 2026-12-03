@@ -17,7 +17,12 @@ import {
 } from "../core/axislint.ts";
 import { lockedInfo, type SkillsLock } from "../core/lock.ts";
 import type { GoalQuestion, StageId } from "../core/model.ts";
-import { type ApprovalRecord, fromPerson, type HumanSource } from "../core/next.ts";
+import {
+  type ApprovalRecord,
+  fromPerson,
+  type HumanSource,
+  type PersonSource,
+} from "../core/next.ts";
 import {
   type FlagStatus,
   flagStatuses,
@@ -51,14 +56,16 @@ export interface SetupVoice {
   /** Tree digest the person confirmed. A different locked digest needs a new confirmation. */
   confirmed_tree_sha256: string;
   verbatim: string;
-  source: HumanSource;
+  /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
+  source: PersonSource;
   recorded_at: string;
 }
 
 export interface WaiverRecord extends AxisWaiver {
   /** The person's words for "this sentence stays". */
   verbatim: string;
-  source: HumanSource;
+  /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
+  source: PersonSource;
   recorded_at: string;
 }
 
@@ -193,6 +200,8 @@ export interface PersonWords {
   ref: string;
   kind: "approval" | "acceptance" | "sentence-stays" | "contradiction-decision";
   text: string;
+  /** Typed at a terminal, or relayed word for word; shown with the words. */
+  source: PersonSource;
 }
 
 /**
@@ -208,28 +217,40 @@ export function personWords(project: Project, setup: Setup): PersonWords[] {
       // to drafts are not listed: they are filed in the voice log as they are.
       if (record.type === "acceptance" && fromPerson(record.source)) {
         if (record.verbatim.trim() !== "")
-          out.push({ ref: `story/${id}/${record.id}`, kind: "acceptance", text: record.verbatim });
+          out.push({
+            ref: `story/${id}/${record.id}`,
+            kind: "acceptance",
+            text: record.verbatim,
+            source: record.source,
+          });
         continue;
       }
-      if (record.type !== "approval" || record.source?.kind !== "human") continue;
+      if (record.type !== "approval" || !fromPerson(record.source)) continue;
       const approval: ApprovalRecord = record;
-      out.push({ ref: `story/${id}/${approval.id}`, kind: "approval", text: approval.verbatim });
+      out.push({
+        ref: `story/${id}/${approval.id}`,
+        kind: "approval",
+        text: approval.verbatim,
+        source: approval.source,
+      });
     }
   }
   for (const waiver of setup.waivers) {
-    if (waiver.source?.kind !== "human") continue;
+    if (!fromPerson(waiver.source)) continue;
     out.push({
       ref: `setup/keep/${waiver.sentence_sha256.slice(0, 12)}`,
       kind: "sentence-stays",
       text: waiver.verbatim,
+      source: waiver.source,
     });
   }
   for (const decision of setup.decisions) {
-    if (decision.source?.kind !== "human") continue;
+    if (!fromPerson(decision.source)) continue;
     out.push({
       ref: `setup/decide/${decision.flag_id.slice(0, 12)}`,
       kind: "contradiction-decision",
       text: decision.verbatim,
+      source: decision.source,
     });
   }
   return out;

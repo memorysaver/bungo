@@ -42,7 +42,10 @@ a stub. To set or change an existing story's brand without a terminal:
 ```
 
 - `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written
-  without the stage (`"writer"`).
+  without the stage (`"writer"`): a bare key applies to that role in every
+  stage. A stage key does not reach another stage: `outline.*` and
+  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)
+  do not inherit `copy.*`.
 - `copy.writer` writes the variants. `copy.reviewer` makes the brief, the
   re-check and the review. `copy.researcher` runs the fill step (and the
   `research` module). `feel.extractor` reads a reaction for entries; without
@@ -75,6 +78,9 @@ genre (`"genres": {"<id>": {"modules": {...}}}`) or for one story.
   original sources for the gaps. It needs the `copy.researcher` route and
   the `fill` caps. Switch it off for a genre that has no sources.
 - `research`, `outline`, `fact_check`: steps before and after the writer.
+  `outline` is written by the `outline.writer` route, not `copy.writer`; with
+  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and
+  names the key to add.
 
 ## Genres and skills
 
