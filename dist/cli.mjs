@@ -2827,7 +2827,8 @@ const LAYER_KEYS = /* @__PURE__ */ new Set([
 	"modules",
 	"topic",
 	"material",
-	"compounding"
+	"compounding",
+	"techniques"
 ]);
 const GENRE_ID = /^[a-z0-9][a-z0-9-]*$/;
 /**
@@ -2914,6 +2915,8 @@ function parseLayer(raw, where) {
 			if (!isRecord$4(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) throw configError("invalid_layer", `${where}.routing.${key}: needs kind, model and effort. bungo does not fill any of them in.`);
 		}
 	}
+	const techniques = layer["techniques"];
+	if (techniques !== void 0 && (!Array.isArray(techniques) || techniques.some((t) => typeof t !== "string" || t.trim() === "") || new Set(techniques).size !== techniques.length)) throw configError("invalid_layer", `${where}.techniques: expected a list of skill ids, each once.`);
 	const loop = layer["review_loop"];
 	if (loop !== void 0) {
 		const rounds = isRecord$4(loop) ? loop["max_rounds"] : void 0;
@@ -3303,6 +3306,35 @@ function composeScoped(layers, locked, target) {
 		...route ? { route } : {},
 		...!route && placeholder !== void 0 ? { route_placeholder: placeholder } : {},
 		sha256
+	};
+}
+/**
+* The technique principles a story's layers offer, outside in, each once,
+* with every layer that lists it. Nothing here composes them.
+*/
+function offeredTechniques(layers) {
+	const out = /* @__PURE__ */ new Map();
+	for (const layer of layers) for (const skill of layer.techniques ?? []) out.set(skill, [...out.get(skill) ?? [], `${layer.layer}:${layer.id}`]);
+	return [...out.entries()].map(([skill, offered_by]) => ({
+		skill,
+		offered_by
+	}));
+}
+/**
+* The layer a person's pick of technique principles becomes for the write
+* and review steps of a draft round: it adds the picked skills on the
+* principles axis for the writer and the reviewer of the copy stage, and
+* nothing else. The brief, fill and re-check steps are not given it.
+*/
+function techniqueLayer(choiceId, skills) {
+	return {
+		schema: "bungo-layer/v1",
+		layer: "invocation",
+		id: `technique-pick:${choiceId}`,
+		stages: { copy: { roles: {
+			writer: { skills: { principles: [...skills] } },
+			reviewer: { skills: { principles: [...skills] } }
+		} } }
 	};
 }
 /** Human gates configuration added to a stage, across all layers. */
@@ -5650,6 +5682,10 @@ function renderPrompt(packet, shape) {
 			lines.push("");
 		}
 	}
+	if (draft?.techniques && (draft.step === "write" || draft.step === "review")) {
+		const t = draft.techniques;
+		lines.push("## Technique principles the person picked", "", `The person wants this piece to have ${t.effects.length === 1 ? "this effect" : "these effects"}: ${t.effects.join(", ")}. For that, they picked these technique principles (input \`${t.input}\`). Each one is a skill in your list, on the principles axis:`, ...t.picked.map((p) => `- \`${p.skill}\`: ${p.title}`), "", "A technique is advice for that effect, and the person chose to use it. The other principle skills, the goal and the person's words still come first.", draft.step === "write" ? "Use a technique only where the material holds what it needs. A title, a hook or an opening promises only what the piece then delivers. When the material does not hold what a technique needs, leave the technique out of that variant and say so in your notes." : "For every variant, say in your notes which picked technique it uses and where. Say plainly where a technique makes a title, a hook or an opening promise more than the piece delivers, or rests on something the material does not hold.", "");
+	}
 	if (draft?.seeds && draft.step === "write") {
 		lines.push("## How the person read the material of similar pieces", "");
 		for (const seed of draft.seeds.from) lines.push(`- story \`${seed.story}\`: same genre (\`${seed.because.genre}\`), and the topics share ${seed.because.terms.map((t) => `"${t}"`).join(", ")}`);
@@ -7271,6 +7307,351 @@ async function waitForResult(hc, target, pacing, options) {
 function screenTail(screen, lines = 16) {
 	return screen.split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim() !== "").slice(-lines);
 }
+// src/core/technique.ts
+/** An effect name: lowercase letters, digits and hyphens, starting with a letter. */
+const EFFECT_NAME = /^[a-z][a-z0-9-]*$/;
+const REQUIRED_KEYS = [
+	"title",
+	"effects",
+	"fits",
+	"not_for",
+	"evidence",
+	"source"
+];
+const OPTIONAL_KEYS = ["requires", "clashes"];
+const KEYS = [...REQUIRED_KEYS, ...OPTIONAL_KEYS];
+function unquote(value) {
+	const v = value.trim();
+	if (v.length >= 2 && (v.startsWith("\"") && v.endsWith("\"") || v.startsWith("'") && v.endsWith("'"))) return v.slice(1, -1);
+	return v;
+}
+/**
+* Read the `technique:` block of a skill's entry file. The block sits in the
+* front matter, at the start of a line, and holds one `key: value` per
+* indented line; values are single lines. `effects` is comma-separated,
+* `clashes` is separated by `|`.
+*
+* Returns `meta: null` and no problems for a file that has no such block: it
+* is not a technique. A block that is there and incomplete is a problem, with
+* every reason listed.
+*/
+function parseTechnique(text) {
+	const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+	if (!front || front[1] === void 0) return {
+		meta: null,
+		problems: []
+	};
+	const lines = front[1].split(/\r?\n/);
+	const start = lines.findIndex((line) => /^technique:\s*$/.test(line));
+	if (start === -1) return {
+		meta: null,
+		problems: []
+	};
+	const raw = /* @__PURE__ */ new Map();
+	const problems = [];
+	for (const line of lines.slice(start + 1)) {
+		if (line.trim() === "") continue;
+		if (!/^\s/.test(line)) break;
+		const match = /^\s+([a-z_]+):(.*)$/.exec(line);
+		if (!match) {
+			problems.push(`technique: a line is not "key: value": "${line.trim()}"`);
+			continue;
+		}
+		const key = match[1];
+		if (!KEYS.includes(key)) {
+			problems.push(`technique: unknown key "${key}". Keys: ${KEYS.join(", ")}.`);
+			continue;
+		}
+		if (raw.has(key)) problems.push(`technique: "${key}" is given twice`);
+		raw.set(key, unquote(match[2]));
+	}
+	for (const key of REQUIRED_KEYS) if ((raw.get(key) ?? "").trim() === "") problems.push(`technique: "${key}" is missing or empty`);
+	const effects = (raw.get("effects") ?? "").split(",").map((e) => e.trim()).filter((e) => e !== "");
+	for (const effect of effects) if (!EFFECT_NAME.test(effect)) problems.push(`technique: effect "${effect}" is not a name (lowercase letters, digits and hyphens)`);
+	if (new Set(effects).size !== effects.length) problems.push("technique: an effect is named twice");
+	if (problems.length > 0) return {
+		meta: null,
+		problems
+	};
+	const requires = (raw.get("requires") ?? "").trim();
+	return {
+		meta: {
+			title: raw.get("title").trim(),
+			effects,
+			fits: raw.get("fits").trim(),
+			not_for: raw.get("not_for").trim(),
+			...requires !== "" ? { requires } : {},
+			evidence: raw.get("evidence").trim(),
+			source: raw.get("source").trim(),
+			clashes: (raw.get("clashes") ?? "").split("|").map((c) => c.trim()).filter((c) => c !== "")
+		},
+		problems: []
+	};
+}
+/** The effects the offered techniques name, each with its techniques, in the order they first appear. */
+function effectsOf(catalog) {
+	const out = /* @__PURE__ */ new Map();
+	for (const t of catalog) {
+		if (t.meta === null) continue;
+		for (const effect of t.meta.effects) out.set(effect, [...out.get(effect) ?? [], t.skill]);
+	}
+	return [...out.entries()].map(([name, techniques]) => ({
+		name,
+		techniques
+	}));
+}
+/**
+* The effects a person named, matched to the catalog's effect names exactly
+* once whitespace is trimmed. Unknown names are returned apart; nothing is
+* guessed.
+*/
+function matchEffects(catalog, named) {
+	const names = new Set(effectsOf(catalog).map((e) => e.name));
+	const known = [];
+	const unknown = [];
+	for (const raw of named) {
+		const name = raw.trim();
+		if (names.has(name)) {
+			if (!known.includes(name)) known.push(name);
+		} else unknown.push(raw);
+	}
+	return {
+		known,
+		unknown
+	};
+}
+/** The latest technique choice of a story that a person made, or null. */
+function latestTechniqueChoice(records) {
+	let found = null;
+	for (const record of records) if (record.type === "technique-choice" && fromPerson(record.source)) found = record;
+	return found;
+}
+function emptyHistory() {
+	return {
+		kept: [],
+		accepted: [],
+		dropped: [],
+		set_aside: [],
+		said: []
+	};
+}
+/**
+* What the person decided about each technique, across the given stories,
+* read from the ledger in order. Only what a person said counts: choices
+* and reactions from a person (typed or relayed), and acceptances. A replay
+* nobody confirmed is not the person's.
+*/
+function techniqueHistories(stories) {
+	const out = /* @__PURE__ */ new Map();
+	const of = (skill) => {
+		let h = out.get(skill);
+		if (!h) {
+			h = emptyHistory();
+			out.set(skill, h);
+		}
+		return h;
+	};
+	for (const story of stories) {
+		const used = /* @__PURE__ */ new Set();
+		const roundSkills = /* @__PURE__ */ new Map();
+		for (const record of story.records) {
+			if (record.type === "draft") {
+				const skills = record.techniques?.skills ?? [];
+				roundSkills.set(record.id, {
+					round: record.round,
+					skills
+				});
+				for (const skill of skills) used.add(skill);
+				continue;
+			}
+			if (record.type === "technique-choice") {
+				if (!fromPerson(record.source)) continue;
+				const item = () => ({
+					story: story.id,
+					record: record.id,
+					at: record.recorded_at,
+					words: record.words
+				});
+				for (const p of record.picked) if (used.has(p.skill)) of(p.skill).kept.push(item());
+				for (const s of record.set_aside) (used.has(s.skill) ? of(s.skill).dropped : of(s.skill).set_aside).push(item());
+				continue;
+			}
+			if (record.type === "acceptance") {
+				const a = record;
+				const round = roundSkills.get(a.draft);
+				if (!round || !fromPerson(a.source)) continue;
+				for (const skill of round.skills) of(skill).accepted.push({
+					story: story.id,
+					record: a.id,
+					round: a.round,
+					at: a.recorded_at,
+					words: a.verbatim
+				});
+				continue;
+			}
+			if (record.type === "reaction") {
+				const r = record;
+				const round = roundSkills.get(r.draft);
+				if (!round || !fromPerson(r.source)) continue;
+				for (const skill of round.skills) of(skill).said.push({
+					story: story.id,
+					record: r.id,
+					round: r.round,
+					at: r.recorded_at,
+					words: r.words
+				});
+			}
+		}
+	}
+	return out;
+}
+/** The person's decisions for and against a technique, counted the same way every time. */
+function historyScore(history) {
+	return history.kept.length + history.accepted.length - history.dropped.length - history.set_aside.length;
+}
+/** Where a phrase is in a text, ignoring case; the person's own characters there. */
+function findPhrase(text, phrase) {
+	const wanted = normalizeItemText(phrase).toLowerCase();
+	if (wanted === "") return null;
+	const hay = text.toLowerCase();
+	const at = hay.indexOf(wanted);
+	if (at === -1) return null;
+	return hay.length === text.length ? text.slice(at, at + wanted.length) : phrase;
+}
+function plural(n, one, many = `${one}s`) {
+	return `${n} ${n === 1 ? one : many}`;
+}
+function whyHere(history, score, anyHistory) {
+	const parts = [];
+	if (history.kept.length > 0) parts.push(`you picked it again ${plural(history.kept.length, "time")} after a round used it`);
+	if (history.accepted.length > 0) parts.push(`you accepted ${plural(history.accepted.length, "round")} that used it`);
+	if (history.dropped.length > 0) parts.push(`you set it aside ${plural(history.dropped.length, "time")} after a round used it`);
+	if (history.set_aside.length > 0) parts.push(`you set it aside ${plural(history.set_aside.length, "time")} before using it`);
+	if (parts.length === 0) return anyHistory ? "You have not decided about this one yet, so it keeps its place in the rules layers' order among the ones you have not decided about." : "No earlier decision of yours exists yet, so it is in the order the rules layers list it.";
+	return `${parts.join("; ")} (count ${score >= 0 ? "+" : ""}${score}).`.replace(/^./, (c) => c.toUpperCase());
+}
+/**
+* Suggest technique principles for the effects a person asked for. Pure and
+* deterministic: the same catalog, words and ledger give the same answer.
+*
+* A technique that helps none of the effects is left out. One that cannot be
+* read or is not locked, or that requires something from the material while
+* the story has no material at all, is withheld with the reason. The rest are
+* offered, each with every conflict found in the person's own words, ordered
+* by the person's earlier decisions (kept and accepted count for, dropped and
+* set aside against), ties in the layers' order.
+*/
+function suggestTechniques(input) {
+	const histories = techniqueHistories(input.history);
+	const wanted = [...new Set(input.effects.map((e) => e.trim()))];
+	const offered = [];
+	const withheld = [];
+	for (const t of input.catalog) {
+		const serves = t.meta ? t.meta.effects.filter((e) => wanted.includes(e)) : [];
+		if (t.meta !== null && serves.length === 0) continue;
+		if (t.meta === null || t.problem !== void 0 || t.tree_sha256 === null) {
+			withheld.push({
+				skill: t.skill,
+				title: t.meta?.title ?? null,
+				serves,
+				code: "unavailable",
+				why: t.problem ?? "it is not in the skills lock; run `bungo lock`"
+			});
+			continue;
+		}
+		const meta = t.meta;
+		if (meta.requires !== void 0 && !input.hasMaterial) {
+			withheld.push({
+				skill: t.skill,
+				title: meta.title,
+				serves,
+				code: "no_material",
+				why: `It needs this from the material: ${meta.requires} This story has no material yet, so nothing can show it, and a title or an opening built on it would promise what the piece cannot deliver. Attach the material, and it is offered again.`
+			});
+			continue;
+		}
+		const history = histories.get(t.skill) ?? emptyHistory();
+		const conflicts = [];
+		for (const phrase of meta.clashes) for (const said of input.words) {
+			const quote = findPhrase(said.text, phrase);
+			if (quote !== null) conflicts.push({
+				kind: "stated",
+				where: said.where,
+				quote,
+				phrase
+			});
+		}
+		const lastAside = [...history.dropped, ...history.set_aside].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+		const latest = lastAside[lastAside.length - 1];
+		if (latest) conflicts.push({
+			kind: "set-aside",
+			where: `your choice in story ${latest.story} (${latest.at.slice(0, 10)})`,
+			quote: latest.words
+		});
+		offered.push({
+			skill: t.skill,
+			title: meta.title,
+			serves,
+			effects: meta.effects,
+			fits: meta.fits,
+			not_for: meta.not_for,
+			...meta.requires !== void 0 ? { requires: meta.requires } : {},
+			evidence: meta.evidence,
+			source: meta.source,
+			tree_sha256: t.tree_sha256,
+			score: historyScore(history),
+			history,
+			conflicts
+		});
+	}
+	const anyHistory = offered.some((s) => s.history.kept.length + s.history.accepted.length + s.history.dropped.length + s.history.set_aside.length > 0);
+	return {
+		effects: wanted,
+		offered: offered.map((s, i) => ({
+			s,
+			i
+		})).sort((a, b) => b.s.score - a.s.score || a.i - b.i).map(({ s }, i) => ({
+			...s,
+			rank: i + 1,
+			why_here: whyHere(s.history, s.score, anyHistory)
+		})),
+		withheld,
+		ordered_by: anyHistory ? "history" : "layers"
+	};
+}
+function clip(text, max = 160) {
+	const one = text.replace(/\s+/g, " ").trim();
+	return one.length <= max ? one : `${one.slice(0, max - 1)}…`;
+}
+/**
+* The suggestion as a person reads it: the recommendation first, then each
+* technique with why it fits, when it does not and what it rests on, then
+* the conflicts, then what was withheld and why. It says that nothing is
+* applied until the person picks.
+*/
+function suggestionLines(result) {
+	const effects = result.effects.join(", ");
+	const lines = [];
+	const n = result.offered.length;
+	if (n === 0) lines.push(`No technique principle is offered for the effect${result.effects.length === 1 ? "" : "s"} ${effects}.${result.withheld.length > 0 ? " The ones that would fit are withheld; the reasons are below." : ""}`);
+	else {
+		lines.push(`For the effect${result.effects.length === 1 ? "" : "s"} ${effects}, ${plural(n, "technique principle")} ${n === 1 ? "fits" : "fit"}: ${result.offered.map((s) => s.title).join("; ")}.`, result.ordered_by === "history" ? "They are ordered by what you decided about them before: picked again or accepted counts for one, set aside counts against it. Ties keep the order the rules layers list them in." : "No earlier decision of yours about them exists yet, so they are in the order the rules layers list them. Later suggestions are ordered by what you pick and set aside.", "These are suggestions only. Nothing is applied until you pick; a pick changes the writer's and the reviewer's instructions for later rounds of this piece only.");
+		const withConflict = result.offered.filter((s) => s.conflicts.length > 0);
+		if (withConflict.length > 0) lines.push(`${plural(withConflict.length, "of them conflicts", "of them conflict")} with something you said: ${withConflict.map((s) => s.title).join("; ")}. The conflicts are under each one.`);
+	}
+	for (const s of result.offered) {
+		lines.push("", `${s.rank}) ${s.title}   [${s.skill}]`, `   Why it is suggested: it helps ${s.serves.join(", ")}, the effect${s.serves.length === 1 ? "" : "s"} you named${s.effects.length > s.serves.length ? ` (it also helps ${s.effects.filter((e) => !s.serves.includes(e)).join(", ")})` : ""}.`, `   It fits when: ${s.fits}`, `   It does not fit when: ${s.not_for}`);
+		if (s.requires !== void 0) lines.push(`   It needs from the material: ${s.requires} bungo does not check this; the writer is told to use it only where the material shows it.`);
+		lines.push(`   Evidence: ${s.evidence}`, `   Source: ${s.source}`, `   Place: ${s.why_here}`);
+		for (const said of s.history.said.slice(-2)) lines.push(`   What you said after round ${said.round ?? "?"} of ${said.story}, which used it: "${clip(said.words)}"`);
+		for (const c of s.conflicts) lines.push(c.kind === "stated" ? `   Conflict: ${c.where} says "${c.quote}". This technique works against that. It does not fit when: ${s.not_for}` : `   Conflict: you set it aside before, in ${c.where}${c.quote.trim() !== "" ? `: "${clip(c.quote)}"` : ""}.`);
+	}
+	if (result.withheld.length > 0) {
+		lines.push("", "Withheld, not offered:");
+		for (const w of result.withheld) lines.push(`- ${w.title ?? w.skill}   [${w.skill}]: ${w.why}`);
+	}
+	return lines;
+}
 // src/host/commands.ts
 /**
 * The commands, as functions of injected dependencies. The CLI wires real
@@ -8627,7 +9008,8 @@ function relayedAnswers(deps, options, ask) {
 		said = Object.fromEntries(ask.keys.map((k) => [k, file[ask.flags[k]]]));
 	}
 	const given = ask.keys.filter((k) => (said[k] ?? "").trim() !== "");
-	if (given.length === 0) throw configError("relay_needs_verbatim", `${ask.action} from relayed words needs the words themselves: ${ask.template}. Pass on what the person said, word for word; a summary or your own wording is not theirs. Nothing was recorded.`);
+	const extra = ask.extra ?? [];
+	if (given.length === 0 && extra.length === 0) throw configError("relay_needs_verbatim", `${ask.action} from relayed words needs the words themselves: ${ask.template}. Pass on what the person said, word for word; a summary or your own wording is not theirs. Nothing was recorded.`);
 	const answers = {};
 	const kept = [];
 	for (const key of ask.keys) {
@@ -8642,7 +9024,7 @@ function relayedAnswers(deps, options, ask) {
 	return {
 		answers,
 		kept,
-		source: relayedSource(from, JSON.stringify(given.map((key) => [key, answers[key]])))
+		source: relayedSource(from, JSON.stringify([...given.map((key) => [key, answers[key]]), ...extra]))
 	};
 }
 /**
@@ -8655,7 +9037,8 @@ async function cmdGoal(deps, projectDir, storyId, stageArg, options = {}) {
 	const project = openProject(projectDir ?? deps.cwd);
 	if (!stageDef(stageArg).before.some((g) => g.kind === "goal")) throw configError("no_goal_gate", `Stage "${stageArg}" does not take a goal.`);
 	const given = GOAL_QUESTIONS.filter((q) => (options.answers?.[q] ?? "").trim() !== "");
-	const relayGiven = options.relayedFrom !== void 0 || options.verbatim !== void 0 || options.verbatimFile !== void 0 || given.length > 0;
+	const effectsGiven = options.effects ?? [];
+	const relayGiven = options.relayedFrom !== void 0 || options.verbatim !== void 0 || options.verbatimFile !== void 0 || given.length > 0 || effectsGiven.length > 0 && !deps.human.interactive;
 	const goalRelay = `bungo goal --story ${storyId} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`;
 	let answers;
 	let kept;
@@ -8664,6 +9047,9 @@ async function cmdGoal(deps, projectDir, storyId, stageArg, options = {}) {
 	const setup = loadSetup(project);
 	const earlier = latestGoal(story.records, stageArg);
 	const fallbacks = goalFallbacks(earlier, setup.goal?.answers ?? null);
+	let catalog = [];
+	if (effectsGiven.length > 0) catalog = loadTechniques(project, loadLayers(project, story));
+	let effects = effectsGiven.length > 0 ? knownEffects(catalog, effectsGiven) : [];
 	if (relayGiven) {
 		const previous = {};
 		for (const question of GOAL_QUESTIONS) {
@@ -8679,7 +9065,8 @@ async function cmdGoal(deps, projectDir, storyId, stageArg, options = {}) {
 			previous,
 			template: goalRelay,
 			note: `A longer note of theirs about the piece is material, not a goal: save their exact words in a file and attach it with bungo story add-material --story ${storyId} <file> --kind direction.`,
-			noPrevious: "neither this story nor the project's default goal has an answer to keep"
+			noPrevious: "neither this story nor the project's default goal has an answer to keep",
+			...effects.length > 0 ? { extra: [["effects", effects]] } : {}
 		});
 		answers = relay.answers;
 		kept = relay.kept;
@@ -8688,8 +9075,10 @@ async function cmdGoal(deps, projectDir, storyId, stageArg, options = {}) {
 		requirePerson(deps.human, deps.env, "Recording a goal", goalRelay);
 		heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
 		({answers, kept} = await askAnswers(deps.human, fallbacks));
-		await confirm(deps.human, goalSummary(answers), "goal_declined");
+		await confirm(deps.human, [...goalSummary(answers), ...effects.length > 0 ? [`the effect you want: ${effects.join(", ")}`] : []], "goal_declined");
 	}
+	const keptEffects = effects.length === 0 && (earlier?.effects ?? []).length > 0;
+	if (keptEffects) effects = [...earlier?.effects ?? []];
 	const keptStory = kept.filter((q) => fallbacks[q]?.from === "story");
 	const at = deps.now().toISOString();
 	const record = {
@@ -8702,18 +9091,375 @@ async function cmdGoal(deps, projectDir, storyId, stageArg, options = {}) {
 			id: earlier.id,
 			answers: keptStory
 		} } : {},
+		...effects.length > 0 ? { effects } : {},
+		...keptEffects && earlier !== null ? { kept_effects_from: earlier.id } : {},
 		source,
 		recorded_at: at
+	};
+	const next = appendRecords(project, storyId, story.revision, [record]);
+	let suggestion = null;
+	if (effects.length > 0 && stageArg === "copy") {
+		if (catalog.length === 0) catalog = loadTechniques(project, loadLayers(project, next));
+		suggestion = suggestFor(project, next, loadLayers(project, next), catalog, effects);
+	}
+	return {
+		exit: 0,
+		data: {
+			story: storyId,
+			goal: record,
+			revision: next.revision,
+			...suggestion ? { suggestion } : {}
+		},
+		text: [
+			...recorded([
+				`goal ${record.id} for story ${storyId} (revision ${next.revision}), ${sourceText(source)}`,
+				...source.kind === "relayed" ? goalSummary(answers) : [],
+				...effects.length > 0 ? [`the effect you want: ${effects.join(", ")}${keptEffects ? " (kept from this piece's earlier goal)" : ""}`] : []
+			], []),
+			...suggestion ? [
+				"",
+				...suggestionLines(suggestion),
+				""
+			] : [],
+			...recorded([], suggestion && suggestion.offered.length > 0 ? [`show the person these, then relay what they pick: ${pickTemplate(storyId)}`, `or write without one: bungo draft --story ${storyId}`] : [`bungo draft --story ${storyId}   (or, on the staged path: bungo next --story ${storyId})`])
+		]
+	};
+}
+/**
+* The technique principles a story's layers offer, each read from its skill's
+* entry file and checked against the lock. One that cannot be offered now
+* carries the reason in `problem`; nothing is refused for it here.
+*/
+function loadTechniques(project, layers) {
+	const offered = offeredTechniques(layers);
+	if (offered.length === 0) return [];
+	const sources = loadSources(project);
+	const lock = loadLock(project);
+	return offered.map(({ skill, offered_by }) => {
+		const base = {
+			skill,
+			offered_by,
+			tree_sha256: lock?.skills[skill]?.tree_sha256 ?? null
+		};
+		const source = sources.skills[skill];
+		if (!source) return {
+			...base,
+			meta: null,
+			problem: `it is not registered in ${RULES_DIR}/skill-sources.json`
+		};
+		if (source.axis !== "principles") return {
+			...base,
+			meta: null,
+			problem: `it is registered on the ${source.axis} axis; a technique principle is a principles skill`
+		};
+		let text;
+		try {
+			text = readSkillFile(path.join(rootDir(project, sources, source.root), ...source.path.split("/")), project.root, source.entry ?? "SKILL.md", skill).toString("utf8");
+		} catch (error) {
+			if (error instanceof BungoError) return {
+				...base,
+				meta: null,
+				problem: error.message
+			};
+			if (error.code === "ENOENT") return {
+				...base,
+				meta: null,
+				problem: "its entry file does not exist"
+			};
+			throw error;
+		}
+		const parsed = parseTechnique(text);
+		if (!parsed.meta) return {
+			...base,
+			meta: null,
+			problem: parsed.problems.length > 0 ? parsed.problems.join("; ") : "its entry file has no technique: block in its front matter"
+		};
+		if (!lock || base.tree_sha256 === null) return {
+			...base,
+			meta: parsed.meta,
+			problem: "it is not in the skills lock; run `bungo lock`"
+		};
+		const drift = verifyLock(lock, observeSkills(project, sources, [skill]), [skill]);
+		if (drift.length > 0) return {
+			...base,
+			meta: parsed.meta,
+			problem: `it changed since the skills lock (${drift.map((d) => d.kind).join(", ")}); review it and run \`bungo lock\``
+		};
+		return {
+			...base,
+			meta: parsed.meta
+		};
+	});
+}
+/** The effects a catalog offers, as one line for a person. */
+function effectList(catalog) {
+	const effects = effectsOf(catalog);
+	return effects.length === 0 ? "none (no technique principle is offered)" : effects.map((e) => `${e.name} (${e.techniques.length})`).join(", ");
+}
+const NO_TECHNIQUES = "No rules layer of this story offers a technique principle. A layer offers them with \"techniques\": [\"<skill id>\", ...]; each is a principles skill whose entry file has a technique: block in its front matter.";
+/** Effects a person named, checked against the catalog. Anything unknown is refused and nothing is recorded. */
+function knownEffects(catalog, named) {
+	const { known, unknown } = matchEffects(catalog, named);
+	if (unknown.length > 0) throw configError("effect_unknown", `${unknown.map((u) => `"${u}"`).join(", ")} ${unknown.length === 1 ? "is not an effect" : "are not effects"} of the technique principles this story is offered. Effects: ${effectList(catalog)}. An effect is named exactly as listed.${catalog.length === 0 ? ` ${NO_TECHNIQUES}` : ""} Nothing was recorded.`, {
+		unknown,
+		effects: effectsOf(catalog)
+	});
+	return known;
+}
+/**
+* The person's own words a technique's `clashes` are looked for in: the
+* answers of the story's goal and the entries of their confirmed feedback.
+*/
+function personTexts(story) {
+	const out = [];
+	const goal = latestGoal(story.records, "copy");
+	if (goal) for (const question of GOAL_QUESTIONS) out.push({
+		where: `your goal (${GOAL_LABEL[question]})`,
+		text: goal.answers[question]
+	});
+	for (const record of story.records) {
+		if (record.type !== "reaction") continue;
+		const feedback = feedbackOf(story, record.id);
+		if (!feedbackConfirmed(feedback)) continue;
+		for (const entry of feedback?.entries ?? []) out.push({
+			where: `your feedback on round ${record.round} (${FIELD_TEXT[entry.field].label})`,
+			text: entry.text
+		});
+	}
+	return out;
+}
+const GOAL_LABEL = {
+	audience: "who it is for",
+	desired_action: "what they should do",
+	takeaway: "what they take away"
+};
+/** The stories whose decisions about techniques count for this one: the same brand, this one included. */
+function historyStories(project, story) {
+	const out = [];
+	for (const id of listStoryIds(project)) {
+		if (id === story.id) {
+			out.push({
+				id,
+				records: story.records
+			});
+			continue;
+		}
+		try {
+			const other = loadStory(project, id);
+			if (other.brand === story.brand) out.push({
+				id,
+				records: other.records
+			});
+		} catch (error) {
+			if (!(error instanceof BungoError)) throw error;
+		}
+	}
+	return out;
+}
+function suggestFor(project, story, layers, catalog, effects) {
+	return suggestTechniques({
+		catalog,
+		effects,
+		words: personTexts(story),
+		hasMaterial: (story.material ?? []).length > 0 || layers.some((l) => (l.material ?? []).length > 0),
+		history: historyStories(project, story)
+	});
+}
+/** The effects a suggestion is for: the ones given, else the ones on the story's goal. */
+function effectsToSuggest(storyId, story, catalog, given) {
+	if (given.length > 0) return knownEffects(catalog, given);
+	const effects = latestGoal(story.records, "copy")?.effects ?? [];
+	if (effects.length === 0) throw notReady("no_effect", `The goal of story ${storyId} names no effect, so there is nothing to suggest for. Effects: ${effectList(catalog)}. The person names one with their goal: bungo goal --story ${storyId} --relayed-from "<where they said it>" --effect <name>. To look before that: bungo technique suggest --story ${storyId} --effect <name>.${catalog.length === 0 ? ` ${NO_TECHNIQUES}` : ""}`, { effects: effectsOf(catalog) });
+	return effects;
+}
+/** A technique as `technique list` shows it. */
+function techniqueView(t) {
+	return {
+		skill: t.skill,
+		offered_by: t.offered_by,
+		tree_sha256: t.tree_sha256,
+		...t.meta ? t.meta : {},
+		...t.problem !== void 0 ? { problem: t.problem } : {}
+	};
+}
+function pickTemplate(storyId) {
+	return `bungo technique pick --story ${storyId} --relayed-from "<where they said it>" --pick-text "<the title, as shown>"... [--skip-text "<the title, as shown>"]... --verbatim "<their exact words>"`;
+}
+/** The latest pick of a story, in one line. */
+function choiceLine(choice) {
+	if (!choice) return "No technique principle is picked for this story yet.";
+	if (choice.picked.length === 0) return `The latest choice (${choice.id}, ${choice.recorded_at.slice(0, 10)}) picked none, so later rounds use none.`;
+	return `Picked now (${choice.id}, ${choice.recorded_at.slice(0, 10)}): ${choice.picked.map((p) => p.title).join("; ")}. Later rounds' writer and reviewer are given these.`;
+}
+const TECHNIQUE_ACTIONS = [
+	"list",
+	"suggest",
+	"pick"
+];
+/**
+* `bungo technique <action>`: technique principles, for the effect a person
+* wants a piece to have. `list` and `suggest` read and record nothing; an
+* agent runs them without asking. `pick` records the person's own choice,
+* typed at a terminal or relayed word for word, and only that choice puts a
+* technique into a round (docs/design/bungo-design.md D-20).
+*/
+async function cmdTechnique(deps, projectDir, action, options = {}) {
+	if (!TECHNIQUE_ACTIONS.includes(action)) throw configError("unknown_action", `Unknown action "${action}". bungo technique ${TECHNIQUE_ACTIONS.join(" | ")}. See bungo technique --help.`);
+	const project = openProject(projectDir ?? deps.cwd);
+	const given = options.effects ?? [];
+	if (action === "list") {
+		const story = options.story !== void 0 ? loadStory(project, options.story) : null;
+		const layers = story ? loadLayers(project, story) : [loadSharedLayer(project)];
+		const scope = story ? `story ${story.id}'s rules layers` : "the shared layer";
+		const catalog = loadTechniques(project, layers);
+		const wanted = given.length > 0 ? knownEffects(catalog, given) : [];
+		const shown = wanted.length > 0 ? catalog.filter((t) => t.meta?.effects.some((e) => wanted.includes(e)) ?? false) : catalog;
+		const text = [];
+		if (catalog.length === 0) text.push(NO_TECHNIQUES);
+		else {
+			text.push(`${catalog.length} technique principle${catalog.length === 1 ? " is" : "s are"} offered by ${scope}${wanted.length > 0 ? `; ${shown.length} help${shown.length === 1 ? "s" : ""} ${wanted.join(", ")}` : ""}. They are suggestions: none is used until a person picks it for a story.`, `Effects: ${effectList(catalog)}.`, "");
+			for (const t of shown) {
+				text.push(`- ${t.meta?.title ?? t.skill}   [${t.skill}]`);
+				if (t.meta) text.push(`  helps: ${t.meta.effects.join(", ")}`, `  fits: ${t.meta.fits}`, `  evidence: ${t.meta.evidence}`);
+				if (t.problem !== void 0) text.push(`  not offered now: ${t.problem}`);
+			}
+			text.push("", `Next: bungo technique suggest --story <id> [--effect <name>]   (reads only; ranks them for one story)`);
+		}
+		return {
+			exit: 0,
+			data: {
+				scope: story ? { story: story.id } : { layer: "shared" },
+				effects: effectsOf(catalog),
+				...wanted.length > 0 ? { filter: wanted } : {},
+				techniques: shown.map(techniqueView)
+			},
+			text
+		};
+	}
+	if (options.story === void 0) throw configError("missing_option", `--story is required for bungo technique ${action}.`);
+	const storyId = options.story;
+	const story = loadStory(project, storyId);
+	const layers = loadLayers(project, story);
+	const catalog = loadTechniques(project, layers);
+	const effects = effectsToSuggest(storyId, story, catalog, given);
+	const result = suggestFor(project, story, layers, catalog, effects);
+	const current = latestTechniqueChoice(story.records);
+	const template = pickTemplate(storyId);
+	if (action === "suggest") return {
+		exit: 0,
+		data: {
+			story: storyId,
+			effects,
+			suggestion: result,
+			choice: current
+		},
+		text: [
+			...suggestionLines(result),
+			"",
+			choiceLine(current),
+			...result.offered.length > 0 ? [
+				"",
+				"Show the person these, then pass on what they picked, each by its title as shown, and their reply word for word:",
+				`  ${template}`,
+				`  bungo technique pick --story ${storyId} --relayed-from "<where they said it>" --pick-none --verbatim "<their exact words>"   (none)`
+			] : []
+		]
+	};
+	const what = "Recording which technique principles the person picked";
+	const pickText = options.pickText ?? [];
+	const skipText = options.skipText ?? [];
+	const decided = pickText.length > 0 || skipText.length > 0 || options.pickNone === true;
+	const relay = relayed(deps, options, what, template);
+	if (!relay && decided) requireRelay(deps.env, what, void 0, template);
+	requireHost(deps.env, what);
+	const offered = result.offered;
+	const listing = offered.map((s) => listItem(String(s.rank), s.title, [`helps: ${s.serves.join(", ")}  [${s.skill}]`, ...s.conflicts.map((c) => c.kind === "stated" ? `conflict: ${c.where} says "${c.quote}"` : `conflict: you set it aside before (${c.where})`)]));
+	const items = offered.map((s) => ({
+		number: String(s.rank),
+		text: s.title,
+		skill: s.skill,
+		serves: s.serves
+	}));
+	const scope = {
+		action: what,
+		template,
+		noun: "technique",
+		of: "the techniques suggested now",
+		texts: offered.map((s) => s.title),
+		numbers: offered.map((s) => String(s.rank)),
+		listing,
+		items
+	};
+	if (!relay) requireTerminalOr(deps, what, template, [`For the effect${effects.length === 1 ? "" : "s"} ${effects.join(", ")}, these technique principles are suggested. The person picks the ones to use (--pick-text), may set some aside (--skip-text), or picks none (--pick-none).`, ...listing], {
+		effects,
+		items
+	});
+	else if (!decided) throw decisionRequired(what, template, listing);
+	const item = (s, byContent) => ({
+		skill: s.skill,
+		title: s.title,
+		tree_sha256: s.tree_sha256,
+		...byContent ? { matched_by: "content" } : {}
+	});
+	const picked = [];
+	const setAside = [];
+	let words;
+	let source;
+	if (relay) {
+		if (options.pickNone === true && (pickText.length > 0 || skipText.length > 0)) throw configError("invalid_pick", "--pick-none picks none, so it cannot be given with --pick-text or --skip-text. Nothing was recorded.");
+		const pickedAt = new Set(pickText.map((t) => pickByText(scope, "pick-text", t)));
+		const skippedAt = new Set(skipText.map((t) => pickByText(scope, "skip-text", t)));
+		const both = [...pickedAt].filter((i) => skippedAt.has(i));
+		if (both.length > 0) throw configError("invalid_pick", `${both.map((i) => `"${offered[i]?.title ?? ""}"`).join(", ")} is named both as picked and as set aside. Nothing was recorded.`);
+		offered.forEach((s, i) => {
+			if (pickedAt.has(i)) picked.push(item(s, true));
+			if (skippedAt.has(i)) setAside.push(item(s, true));
+		});
+		words = relay.words;
+		source = relayedSource(relay.from, relay.words);
+	} else {
+		heading(deps.human, `Technique principles for story ${storyId}`, ["Your answers are recorded exactly as typed. Nothing is used until you pick it."]);
+		for (const line of suggestionLines(result)) deps.human.say(line);
+		const answers = [];
+		for (const s of offered) {
+			const answer = await deps.human.ask(`${s.rank}) ${s.title}: type y to use it, n to set it aside, or press Enter to leave it.`);
+			const said = answer.trim().toLowerCase();
+			if (said === "") continue;
+			if (/^(y|yes|use)\b/.test(said)) picked.push(item(s, false));
+			else if (/^(n|no|skip)\b/.test(said)) setAside.push(item(s, false));
+			else throw notReady("choice_unclear", `"${answer}" is not y, n or Enter. Nothing was recorded.`);
+			answers.push(`${s.title}: ${answer}`);
+		}
+		const why = await deps.human.ask("In your own words, why? (press Enter to skip)");
+		words = why.trim() !== "" ? why : answers.join("\n");
+		source = HUMAN_SOURCE;
+		await confirm(deps.human, [picked.length > 0 ? `use: ${picked.map((p) => p.title).join("; ")}` : "use none: later rounds of this piece use no technique principle", ...setAside.length > 0 ? [`set aside: ${setAside.map((p) => p.title).join("; ")}`] : []], "choice_declined");
+	}
+	const record = {
+		type: "technique-choice",
+		id: `technique-${deps.randomHex(8)}`,
+		effects,
+		offered: offered.map((s) => item(s, false)),
+		picked,
+		set_aside: setAside,
+		words,
+		source,
+		recorded_at: deps.now().toISOString()
 	};
 	const next = appendRecords(project, storyId, story.revision, [record]);
 	return {
 		exit: 0,
 		data: {
 			story: storyId,
-			goal: record,
+			choice: record,
 			revision: next.revision
 		},
-		text: recorded([`goal ${record.id} for story ${storyId} (revision ${next.revision}), ${sourceText(source)}`, ...source.kind === "relayed" ? goalSummary(answers) : []], [`bungo draft --story ${storyId}   (or, on the staged path: bungo next --story ${storyId})`])
+		text: recorded([
+			`technique choice ${record.id} for story ${storyId} (revision ${next.revision}), ${sourceText(source)}`,
+			picked.length > 0 ? `use: ${picked.map((p) => p.title).join("; ")}` : "use none: later rounds of this piece use no technique principle",
+			...setAside.length > 0 ? [`set aside: ${setAside.map((p) => p.title).join("; ")}`] : [],
+			"The writer and the reviewer of the next rounds are given what was picked; earlier rounds are unchanged."
+		], [`bungo draft --story ${storyId}`])
 	};
 }
 function goalSummary(answers) {
@@ -9605,7 +10351,7 @@ function pickByText(scope, flag, supplied) {
 	const match = matchItemText(scope.texts, supplied);
 	if (match.kind === "match") return match.index;
 	if (match.kind === "ambiguous") throw pickRefusal("pick_ambiguous", `--${flag} "${brief(supplied, 200)}" is the text of ${match.indexes.length} ${scope.plural ?? `${scope.noun}s`} (${match.indexes.map((i) => scope.numbers[i]).join(", ")}), so it does not say which.`, scope, flag, supplied);
-	throw pickRefusal("pick_mismatch", `--${flag} "${brief(supplied, 200)}" is not the text of any ${scope.noun} of the latest reviewed proposal.`, scope, flag, supplied);
+	throw pickRefusal("pick_mismatch", `--${flag} "${brief(supplied, 200)}" is not the text of any ${scope.noun} of ${scope.of ?? "the latest reviewed proposal"}.`, scope, flag, supplied);
 }
 /** An item named by its text together with the person's words for it: "<item text>=<their words>". */
 function pickEditByText(scope, flag, supplied, shape) {
@@ -9618,7 +10364,7 @@ function pickEditByText(scope, flag, supplied, shape) {
 	};
 	if (match.kind === "no_words") throw configError("invalid_edit", `--${flag} takes "${shape}": the ${scope.noun}'s text as shown, then "=", then the person's own words. Nothing was recorded.`);
 	if (match.kind === "ambiguous") throw pickRefusal("pick_ambiguous", `--${flag} "${brief(supplied, 200)}" names ${match.indexes.length} ${scope.plural ?? `${scope.noun}s`} (${match.indexes.map((i) => scope.numbers[i]).join(", ")}), so it does not say which.`, scope, flag, supplied);
-	throw pickRefusal("pick_mismatch", `--${flag} "${brief(supplied, 200)}" does not start with the text of any ${scope.noun} of the latest reviewed proposal, followed by "=".`, scope, flag, supplied);
+	throw pickRefusal("pick_mismatch", `--${flag} "${brief(supplied, 200)}" does not start with the text of any ${scope.noun} of ${scope.of ?? "the latest reviewed proposal"}, followed by "=".`, scope, flag, supplied);
 }
 /**
 * Where a setup step that decides several items takes its answer from: a
@@ -11147,8 +11893,11 @@ function assembleDraft(project, storyId, write) {
 	const plan = draftPlan(modules.switches);
 	const planProblems = draftPlanProblems(plan);
 	if (planProblems.length > 0) throw configError("invalid_draft_plan", planProblems.join("; "), planProblems);
+	const choice = latestTechniqueChoice(story.records);
+	const picked = choice && choice.picked.length > 0 ? choice : null;
+	const pickLayer = picked ? techniqueLayer(picked.id, picked.picked.map((p) => p.skill)) : null;
 	const composed = plan.map((def) => {
-		const composition = composeRules(layers, def.stage, def.role, locked);
+		const composition = composeRules(pickLayer && TECHNIQUE_STEPS.includes(def.id) ? [...layers, pickLayer] : layers, def.stage, def.role, locked);
 		if (!composition.route) throw noRoute(composition, `the ${def.id} step`);
 		adapterFor(composition.route.kind);
 		return {
@@ -11248,6 +11997,15 @@ function assembleDraft(project, storyId, write) {
 		loop,
 		feedback,
 		seeds,
+		techniques: picked ? {
+			input: "techniques",
+			choice: picked.id,
+			effects: picked.effects,
+			picked: picked.picked.map((p) => ({
+				skill: p.skill,
+				title: p.title
+			}))
+		} : null,
 		round: loop.rounds.length + 1,
 		warnings,
 		hints
@@ -11455,6 +12213,8 @@ const BRIEF_READERS = [
 	"write",
 	"review"
 ];
+/** The steps a person's pick of technique principles reaches: the writer and the reviewer of the copy. */
+const TECHNIQUE_STEPS = ["write", "review"];
 /** What the fill step of a round handed in, checked by the host against the copies of the sources it saved. */
 function checkedFill(done, asked) {
 	const doc = readCandidateJson(done.frozen, FILL_FILE);
@@ -11625,6 +12385,17 @@ function planStep(asm, step, held) {
 			entries: entries.entries
 		};
 	}
+	let techniques;
+	if (asm.techniques && TECHNIQUE_STEPS.includes(step.def.id)) {
+		addText("techniques", "packet/inputs/techniques.json", {
+			schema: "bungo-technique-pick/v1",
+			note: "Technique principles the person picked for the effects below. Their skills are listed with the principle skills. Use each only where the material holds what it needs.",
+			choice: asm.techniques.choice,
+			effects: asm.techniques.effects,
+			picked: asm.techniques.picked
+		});
+		techniques = asm.techniques;
+	}
 	let seeds;
 	if (asm.seeds.length > 0 && step.def.id === "write") {
 		addText("seeds", "packet/inputs/seeds.json", {
@@ -11676,6 +12447,7 @@ function planStep(asm, step, held) {
 		...fill ? { fill } : {},
 		...recheck ? { recheck } : {},
 		...fetched ? { fetched } : {},
+		...techniques ? { techniques } : {},
 		sha256: digest
 	};
 }
@@ -11709,6 +12481,7 @@ function buildStep(deps, asm, step, plan, attempt, rejectedBefore = []) {
 		} } : {},
 		...plan.recheck ? { recheck: plan.recheck } : {},
 		...plan.fetched ? { fetched: plan.fetched } : {},
+		...plan.techniques ? { techniques: plan.techniques } : {},
 		...rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}
 	};
 	const { packet, package_sha256 } = buildDraftPacket({
@@ -12417,6 +13190,13 @@ function roundLines(content, standardTitle) {
 	lines.push("Directions the next round could take:", ...directionLines(review.directions));
 	return lines;
 }
+/** The technique principles a round's writer and reviewer were given, by title, when the person had picked any. */
+function roundTechniqueLines(story, record) {
+	if (!record.techniques) return [];
+	const choice = story.records.find((r) => r.type === "technique-choice" && r.id === record.techniques?.choice);
+	const titles = record.techniques.skills.map((skill) => choice?.picked.find((p) => p.skill === skill)?.title ?? skill);
+	return [`Technique principles the person picked, given to this round's writer and reviewer (${record.techniques.choice}): ${titles.join("; ")}.`];
+}
 function compoundingLine(project, layers) {
 	const status = principlesUpdate(reactionsSinceUpdate(loadSetup(project).voiceLog, loadPrinciplesUpdates(project)).length, compoundingThreshold(layers));
 	if (status.due) return `Voice log: ${status.reactions} reaction(s) since the last principles update, which reaches the project's threshold (${status.threshold}). A principles update is due: bungo setup assist principles`;
@@ -12462,6 +13242,7 @@ function cmdRound(deps, projectDir, storyId) {
 			material_check: content.brief?.claims ?? [],
 			gaps: (content.brief?.claims ?? []).filter((claim) => claim.status === "gap"),
 			left_out: leftOutView(latest),
+			techniques: latest.techniques ?? null,
 			fill: content.fill,
 			reader_value: readerValue,
 			rejected_terms: readerValue.flatMap((item) => item.rejected.map((term) => ({
@@ -12477,6 +13258,7 @@ function cmdRound(deps, projectDir, storyId) {
 			`Round ${latest.round}${cap !== null ? ` of ${cap}` : ""}, story ${storyId}. Recorded ${stamp(latest.recorded_at, deps.timeZone)}.`,
 			"",
 			...roundLines(content, standard?.title ?? null),
+			...roundTechniqueLines(story, latest),
 			"",
 			...replayNotes(story, latest, storyId).map((line) => `Note: ${line}`),
 			...draftLoopLines(storyId, loop, cap, story)
@@ -12669,6 +13451,10 @@ async function cmdDraft(deps, projectDir, storyId, options) {
 			material_check: made.claims
 		} : {},
 		...asm.fetched ? { fill: asm.fetched } : {},
+		...asm.techniques ? { techniques: {
+			choice: asm.techniques.choice,
+			skills: asm.techniques.picked.map((p) => p.skill)
+		} } : {},
 		...gapIds.length > 0 ? { left_out: {
 			gaps: gapIds,
 			because: asm.modules.switches.fill ? "not_filled" : "fill_off"
@@ -12712,6 +13498,7 @@ async function cmdDraft(deps, projectDir, storyId, options) {
 			material_check: content.brief?.claims ?? [],
 			gaps,
 			left_out: dropped,
+			techniques: record.techniques ?? null,
 			fill: content.fill,
 			reader_value: readerValue,
 			rejected_terms: rejectedTerms,
@@ -12725,6 +13512,7 @@ async function cmdDraft(deps, projectDir, storyId, options) {
 			`Round ${asm.round} of ${asm.cap.max_rounds}, story ${storyId}. Written ${clock(began, deps.timeZone)} to ${clock(deps.now(), deps.timeZone)} (${elapsed(began, deps.now())}).`,
 			"",
 			...roundLines(content, asm.standard?.title ?? null),
+			...roundTechniqueLines(story, record),
 			"",
 			...asm.hints.map((h) => `Hint: ${h}`),
 			...rejected.length > 0 ? [`${rejected.length} rhetorical line(s) rest on no real quote in the material and are rejected; they are listed above under "Rhetoric check".`] : [],
@@ -14017,7 +14805,7 @@ async function cmdAccept(deps, projectDir, storyId, options) {
 	};
 }
 // src/skill/SKILL.md
-var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.\n---\n\n# bungo\n\nbungo is a CLI that writes copy with agents. You drive it. Your person talks\nto you and to nobody else: there is no editor in between and no other agent\nto hand the work to. bungo starts the agents that write and check, through\nhc, and keeps the record. You run the commands, read the results to your\nperson, and pass on what they say, word for word.\n\n## Start here\n\n1. Read the project's own `AGENTS.md` and `README.md` first. They say what\n   the project is and what your person expects.\n2. When you come back to a project, ask where things stand before you do\n   anything: `bungo next --story <id>` and `bungo status`. Neither starts\n   or changes anything.\n3. Do the one command `next` names. Then read what it printed.\n\n`bungo --help` is the command map. `bungo <command> --help` gives the exact\narguments of one command.\n\n## The loop\n\n```text\ngoal → draft → (read it to your person) → feel → draft → … → accept\n```\n\n| `next` says       | Run                                 | Then                                                       |\n| ----------------- | ----------------------------------- | ---------------------------------------------------------- |\n| no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |\n| `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |\n| `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |\n| `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |\n| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |\n\n`bungo draft` runs a whole round without anybody watching: a brief (who\nreads the piece, and what the material explains or only names), a fetch of\nthe original sources for what is only named when the project has the fill\nstep on, two or three variants by a writer, and notes by a reviewer that did\nnot write them. It takes minutes. It is safe to run again: finished steps are\nkept.\n\n## Your person's words\n\nA goal, how a round reads, and an acceptance are your person's to say. You\npass them on; you never write them.\n\n- Pass on exactly what they said. Not a summary, not a tidied or translated\n  version, not what you think they meant, and never something they did not\n  say. If you are not sure what they meant, ask them; do not fill it in.\n- Always say where they said it: `--relayed-from \"<where>\"`, for example\n  `--relayed-from chat`.\n- Their words go in `--verbatim \"<their exact words>\"`, or in a file with\n  `--verbatim-file <path>` when they are long or have quotes in them.\n- The record says that the words were relayed, where from, and keeps a\n  digest of them. They count as your person's own.\n\n```text\nbungo goal   --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\nbungo feel   --story <id> --relayed-from chat --verbatim \"<their words>\" [--direction \"<a number above, or their words>\"]\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## When to stop and ask your person\n\n- A round was printed. Show it and ask how it reads. Do not answer for them\n  and do not start another round: `bungo draft` refuses until they have\n  reacted.\n- `next` says `cap`, or `draft` says the round cap is reached.\n- A command says a route is missing or still a placeholder, a cap is not\n  set, or the lock drifted. Those are project settings and they are your\n  person's: say what the message says, and change a setting only when they\n  tell you to.\n- A gap that is a decision about the piece (\"editorial\"), or one nobody\n  could fill. Tell them; do not fill it yourself.\n- Anything in `bungo setup` that is the person's part, and `approve` on the\n  staged path. Every one of them takes their words relayed like `feel`; no\n  step needs a terminal. Where several things are decided at once (`setup\n  choose`, `log`, `standard`, `principles`), run the command without a relay\n  first: it prints what to show them, numbered and in full, and the\n  relayed form. Then relay what they picked, each item named by its text\n  as shown, and their reply. See the procedure `setup`.\n\n## What you never do\n\n- Write copy yourself in place of a round, or edit a variant.\n- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under\n  `story-roadmap/`. bungo is the only writer of the record.\n- Pick a model. Routes are named in the project's rules layers.\n- Fill a gap from what you know, or relay it to another agent. The fill step\n  does that, from the sources, when the project has it on.\n- Accept for your person, or choose the variant for them.\n\n## Reading results\n\nEvery command prints plain lines. Add `--json` when you need what the lines\nleave out: ids, digests, every claim of the material check, the full text of\neach variant. Progress goes to stderr and the result to stdout. See the\nreference `json`.\n\nExit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3\nwaiting on a person, a run or evidence · 4 conflict. Exit 3 is not a\nfailure: read the message, it names what is waited for.\n\n## Procedures\n\nRead one with `bungo --skill <name>`.\n\n- `setup`: start a project or a story: layout, routes, caps, the goal.\n- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.\n- `draft`: run a round, read it to your person, and what each part means.\n- `feel`: record how a round reads, and what it comes down to.\n- `accept`: record that your person takes a variant as the piece.\n\n## References\n\nRead one with `bungo --skill --ref <name>`.\n\n- `settings`: the rules layers: routes, modules, the fill step, the caps.\n- `json`: what `--json` carries for each command.\n- `worker`: for an agent inside a run that bungo started, not for you.\n";
+var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.\n---\n\n# bungo\n\nbungo is a CLI that writes copy with agents. You drive it. Your person talks\nto you and to nobody else: there is no editor in between and no other agent\nto hand the work to. bungo starts the agents that write and check, through\nhc, and keeps the record. You run the commands, read the results to your\nperson, and pass on what they say, word for word.\n\n## Start here\n\n1. Read the project's own `AGENTS.md` and `README.md` first. They say what\n   the project is and what your person expects.\n2. When you come back to a project, ask where things stand before you do\n   anything: `bungo next --story <id>` and `bungo status`. Neither starts\n   or changes anything.\n3. Do the one command `next` names. Then read what it printed.\n\n`bungo --help` is the command map. `bungo <command> --help` gives the exact\narguments of one command.\n\n## The loop\n\n```text\ngoal → draft → (read it to your person) → feel → draft → … → accept\n```\n\n| `next` says       | Run                                 | Then                                                       |\n| ----------------- | ----------------------------------- | ---------------------------------------------------------- |\n| no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |\n| `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |\n| `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |\n| `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |\n| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |\n\nWhen your person wants the piece to have an effect, such as getting the\nclick, they name it with their goal (`bungo goal --effect <name>`). bungo\nthen suggests technique principles for it. Nothing is used until your person\npicks: see the procedure `technique`.\n\n`bungo draft` runs a whole round without anybody watching: a brief (who\nreads the piece, and what the material explains or only names), a fetch of\nthe original sources for what is only named when the project has the fill\nstep on, two or three variants by a writer, and notes by a reviewer that did\nnot write them. It takes minutes. It is safe to run again: finished steps are\nkept.\n\n## Your person's words\n\nA goal, how a round reads, and an acceptance are your person's to say. You\npass them on; you never write them.\n\n- Pass on exactly what they said. Not a summary, not a tidied or translated\n  version, not what you think they meant, and never something they did not\n  say. If you are not sure what they meant, ask them; do not fill it in.\n- Always say where they said it: `--relayed-from \"<where>\"`, for example\n  `--relayed-from chat`.\n- Their words go in `--verbatim \"<their exact words>\"`, or in a file with\n  `--verbatim-file <path>` when they are long or have quotes in them.\n- The record says that the words were relayed, where from, and keeps a\n  digest of them. They count as your person's own.\n\n```text\nbungo goal   --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\nbungo feel   --story <id> --relayed-from chat --verbatim \"<their words>\" [--direction \"<a number above, or their words>\"]\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## When to stop and ask your person\n\n- A round was printed. Show it and ask how it reads. Do not answer for them\n  and do not start another round: `bungo draft` refuses until they have\n  reacted.\n- `next` says `cap`, or `draft` says the round cap is reached.\n- A command says a route is missing or still a placeholder, a cap is not\n  set, or the lock drifted. Those are project settings and they are your\n  person's: say what the message says, and change a setting only when they\n  tell you to.\n- A gap that is a decision about the piece (\"editorial\"), or one nobody\n  could fill. Tell them; do not fill it yourself.\n- Anything in `bungo setup` that is the person's part, and `approve` on the\n  staged path. Every one of them takes their words relayed like `feel`; no\n  step needs a terminal. Where several things are decided at once (`setup\n  choose`, `log`, `standard`, `principles`), run the command without a relay\n  first: it prints what to show them, numbered and in full, and the\n  relayed form. Then relay what they picked, each item named by its text\n  as shown, and their reply. See the procedure `setup`.\n\n## What you never do\n\n- Write copy yourself in place of a round, or edit a variant.\n- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under\n  `story-roadmap/`. bungo is the only writer of the record.\n- Pick a model. Routes are named in the project's rules layers.\n- Fill a gap from what you know, or relay it to another agent. The fill step\n  does that, from the sources, when the project has it on.\n- Accept for your person, or choose the variant for them.\n\n## Reading results\n\nEvery command prints plain lines. Add `--json` when you need what the lines\nleave out: ids, digests, every claim of the material check, the full text of\neach variant. Progress goes to stderr and the result to stdout. See the\nreference `json`.\n\nExit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3\nwaiting on a person, a run or evidence · 4 conflict. Exit 3 is not a\nfailure: read the message, it names what is waited for.\n\n## Procedures\n\nRead one with `bungo --skill <name>`.\n\n- `setup`: start a project or a story: layout, routes, caps, the goal.\n- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.\n- `technique`: suggest technique principles for an effect, and record your person's pick.\n- `draft`: run a round, read it to your person, and what each part means.\n- `feel`: record how a round reads, and what it comes down to.\n- `accept`: record that your person takes a variant as the piece.\n\n## References\n\nRead one with `bungo --skill --ref <name>`.\n\n- `settings`: the rules layers: routes, modules, the fill step, the caps.\n- `json`: what `--json` carries for each command.\n- `worker`: for an agent inside a run that bungo started, not for you.\n";
 // src/skill/procedures/accept.md
 var accept_default = "---\nname: bungo-accept\ndescription: Record that your person takes one variant of a round as the piece.\n---\n\n# Accept\n\nAccepting is your person's decision. You record it only when they said which\nvariant they take.\n\n```text\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n- `--variant` is the variant they named: its id (`v2`) or its number. If\n  they did not say which, ask. Do not choose for them.\n- `--verbatim` is what they said when they accepted it.\n- bungo writes the accepted text to\n  `story-roadmap/stories/<id>/accepted/copy.md` and records the acceptance.\n  It publishes nothing: publishing is your person's to do.\n- If the round was written from words nobody confirmed, the output starts\n  with a note for your person. Read it to them.\n\nIt works at any round, and at the round cap it is one of the two things\nyour person can do (the other is to change the cap).\n\nTo reopen an accepted piece, your person says what should change, and you\nrelay it with `bungo feel`. See the procedure `feel`.\n";
 // src/skill/procedures/draft.md
@@ -14028,10 +14816,12 @@ var feel_default = "---\nname: bungo-feel\ndescription: Record how your person s
 var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\nbungo story remove-material --story <id> <name|sha256>...\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- A file that is already attached, byte for byte, is not attached twice.\n\n## An earlier draft of the piece\n\nAn earlier version of the same piece is not material about the subject.\nAttach it with its own kind, so the writer is told not to copy its wording\nor structure and to follow the goal and the direction instead, and so the\nbrief does not cite it as evidence:\n\n```text\nbungo story add-material --story <id> <path> --kind prior-draft\n```\n\nA file whose name or kind holds the word `draft` (any case: `drafts`,\n`About-Draft`; or `草稿`) attached under another kind is attached with a\nwarning that says how to attach it as one. A version mark alone, like `v2`,\ndoes not warn: a review of a draft can carry one too.\n\n## Take material out\n\n```text\nbungo story remove-material --story <id> <name|sha256>...\n```\n\nName each file as `story show` lists it, or give its sha256 or enough of\nits start to name one file. bungo writes a new revision: the removed entry\nis kept in a record on the ledger, the host's copy stays in the story's\nevidence, and earlier rounds keep citing it as history; later rounds are not\ngiven it. Removing it again changes nothing. Never edit the ledger by hand\nto take material out. A file named by the story's rules layer is taken out\nthere, by your person.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each stance, claim or term the\npiece leans on is either explained (with the passage) or a gap (named, not\nexplained). With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
 // src/skill/procedures/setup.md
 var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
+// src/skill/procedures/technique.md
+var technique_default = "---\nname: bungo-technique\ndescription: Suggest technique principles for the effect your person wants a piece to have, show them with their reasons and conflicts, and record the ones your person picks.\n---\n\n# Technique principles\n\nA technique principle is advice for one effect a piece should have, such as\na stranger clicking on it or a reader staying to the end. Your person names\nthe effect. bungo suggests the techniques that help it, says why each one\nfits and where it conflicts with what your person said, and records the ones\nyour person picks. Your person owns the piece and the choice. A technique is\nused in a round only after your person picks it.\n\n## What you do without asking, and what needs your person\n\nYou can run these at any time. They read the record and change nothing:\n\n- `bungo technique list [--story <id>] [--effect <name>]` lists the\n  techniques the project offers and the effects they help.\n- `bungo technique suggest --story <id> [--effect <name>]` ranks the\n  techniques for one piece. Without `--effect` it uses the effects of the\n  piece's goal.\n\nThese record your person's own words, so they need your person:\n\n- `bungo goal --story <id> --relayed-from chat --effect <name>` records the\n  effect they want. Use the effect name exactly as `list` shows it.\n- `bungo technique pick` records which techniques they want to use.\n\n## The flow\n\n1. Your person says what the piece should do to people. Show them the\n   effects that `bungo technique list` prints and ask which one they mean.\n   Relay the name they choose with `bungo goal --effect`. Their other goal\n   answers stay as they were.\n2. `bungo goal` prints the suggestion at once. `bungo technique suggest`\n   prints it again.\n3. Read the suggestion to your person in the order it is printed. It starts\n   with the recommendation. Then each technique has the effect it helps,\n   when it fits, when it does not fit, what it needs from the material, the\n   evidence and the source, its place in the order, and any conflict.\n4. Ask which ones they want to use. Then relay their answer:\n\n```text\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<the title, as shown>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<title>\" --skip-text \"<title>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-none --verbatim \"<their exact words>\"\n```\n\n- Name each technique by its title, word for word as it was shown. A title\n  that matches no technique, or two, is refused and nothing is recorded.\n- `--skip-text` records that your person set a technique aside. Use it only\n  when they said so. What they did not mention is neither picked nor set\n  aside.\n- `--verbatim` holds your person's reply. Pass on exactly what they said, not\n  a summary or your own wording.\n- `--pick-none` clears an earlier pick. Later rounds then use no technique.\n\nAfter a pick, run `bungo draft --story <id>`. The writer and the reviewer of\nthat round, and of later rounds, are given the picked techniques. Rounds that\nwere already written do not change.\n\n## How the order is made\n\nThe order comes from your person's own decisions in earlier pieces of the\nsame brand. A technique they picked again after a round used it, or one whose\nround they accepted, moves up. A technique they set aside moves down. When\nthere is no earlier decision, the order is the order the project's rules\nlayers list the techniques in, and the suggestion says so. Tell your person\nthat their picks and set-asides shape later suggestions.\n\nWhat your person said in `bungo feel` after a round that used a technique is\nprinted next to it. It is not scored. bungo does not guess from their words\nwhether a technique worked; their pick, their set-aside and their acceptance\nsay that.\n\n## Conflicts and withheld techniques\n\n- A conflict means a technique works against something your person said: a\n  phrase in their goal or in their confirmed feedback, or an earlier choice\n  to set it aside. Read the conflict to them with the technique. The\n  technique is still offered, and the other suggestions stay as they are.\n  Your person decides.\n- bungo finds a conflict only when the technique's own phrase is in your\n  person's words. Read each \"does not fit when\" line against their goal too,\n  and point out a conflict that bungo did not find.\n- A technique that needs something from the material is withheld while the\n  piece has no material. The suggestion says what it needs. Attaching the\n  material (procedure `material`) brings it back.\n- A technique that is not locked, or that changed since the lock, is\n  withheld with the reason. The lock is your person's setting: tell them\n  what the message says.\n\n## When things are missing\n\n- No effect on the goal: `suggest` exits 3 and lists the effects. Ask your\n  person which one they want, or show them a preview with `--effect`.\n- No technique offered: the project's rules layers offer none. Offering\n  techniques is a project setting. Tell your person; see the reference\n  `settings`.\n- An effect name that is not listed is refused with the list. Use a listed\n  name.\n";
 // src/skill/references/json.md
-var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                 | Keys worth reading                                                                                                                                                          |\n| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `next`                  | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`                      |\n| `status`                | the runs bungo knows about, with their state                                                                                                                                |\n| `story show`            | `topic`, `genre`, `modules`, `material`, `removed_material`, `draft` (with `left_out`, `previous_left_out`)                                                                 |\n| `story remove-material` | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                   |\n| `draft`                 | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next` |\n| `draft --dry-run`       | `assembly` (routes, modules, caps, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                        |\n| `round`                 | the same as `draft`, for a round that is already written                                                                                                                    |\n| `feel`                  | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                                       |\n| `accept`                | `acceptance`, `output` (where the accepted text is)                                                                                                                         |\n| `goal`                  | `goal`                                                                                                                                                                      |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).\n  `gaps` is the gaps alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`. A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n";
+var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                 | Keys worth reading                                                                                                                                                          |\n| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `next`                  | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`                      |\n| `status`                | the runs bungo knows about, with their state                                                                                                                                |\n| `story show`            | `topic`, `genre`, `modules`, `material`, `removed_material`, `draft` (with `left_out`, `previous_left_out`)                                                                 |\n| `story remove-material` | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                   |\n| `draft`                 | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next` |\n| `draft --dry-run`       | `assembly` (routes, modules, caps, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                        |\n| `round`                 | the same as `draft`, for a round that is already written                                                                                                                    |\n| `feel`                  | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                                       |\n| `accept`                | `acceptance`, `output` (where the accepted text is)                                                                                                                         |\n| `goal`                  | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                         |\n| `technique list`        | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                           |\n| `technique suggest`     | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                          |\n| `technique pick`        | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                  |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).\n  `gaps` is the gaps alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`. A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n\nIn `technique suggest` (and `goal` with an effect), each item of\n`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects\nasked for that it helps), `fits`, `not_for`, `requires`, `evidence`,\n`source`, `score` and `why_here` (why it stands where it stands), `history`\n(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said\nin `feel` after a round that used it, never scored) and `conflicts` (each\nwith `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is\n`layers` when no earlier decision of the person's changed the order.\n`withheld` lists what is not offered, with `code` (`no_material`,\n`unavailable`) and `why`. `bungo technique pick` refused for want of a\nterminal (`needs_person`) carries the techniques in `error.details.items`,\neach with its `number` and its `text` (the title). A relayed pick names a\ntechnique by that `text`.\n";
 // src/skill/references/settings.md
-var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- bungo never picks a model and never falls back to another agent.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
+var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- bungo never picks a model and never falls back to another agent.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Technique principles\n\nA technique principle is a `principles` skill whose entry file has a\n`technique:` block in its front matter. A layer offers techniques by id:\n`\"techniques\": [\"house/stakes-title\", \"house/proof-first\"]`. Lists are\nunions over shared, brand, series and story, so a brand or a series can add\nits own. Offering a technique composes it nowhere: only a person's pick\n(`bungo technique pick`) gives it to the writer and the reviewer of a story's\nlater rounds. The block holds one `key: value` per indented line:\n\n```text\n---\nname: stakes-title\ndescription: Put what was at stake in the title, when the piece shows it.\nmetadata:\n  axis: principles\ntechnique:\n  title: Put what was at stake in the title\n  effects: click\n  fits: The piece is about a cost, a near miss or a mistake that the material shows.\n  not_for: The piece is a plain win, or the material does not show the problem.\n  requires: The material shows the problem, the cost or the mistake the title names.\n  evidence: verified (one study of headline tests); the examples are successes only\n  source: The author, \"The title of the article\", 2026-12-02, https://example.com/article\n  clashes: positive only | no negativity\n---\n```\n\n`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.\n`effects` is a comma-separated list of effect names (lowercase letters,\ndigits and hyphens); bungo has no list of its own, and `bungo technique\nlist` shows the names the offered techniques use. `requires` says what the\nmaterial has to hold so the technique does not mislead the reader; while a\nstory has no material, such a technique is withheld. `clashes` holds\nphrases, separated by `|`, that mark a stated preference the technique works\nagainst; a phrase found in the person's goal or confirmed feedback is shown\nas a conflict. Register and lock the skill like any other.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
 // src/skill/references/worker.md
 var worker_default = "---\nname: bungo-worker\ndescription: For an agent that bungo started inside a run. Not for the agent that drives bungo.\n---\n\n# Inside a run\n\nYou were started by bungo in a folder of your own, with a first message\nthat names `packet/prompt.md`. That file is your whole task and the only\nauthority for it: it says what to write, what the output looks like, which\nskills to read and from which paths, and the rules that hold. Where\nanything here differs from your packet, the packet is right.\n\nWhat holds for every run:\n\n- Read `packet/prompt.md` and do exactly what it says. Read the skills it\n  lists from the paths it gives, and no others.\n- Write only inside the output folder the packet names. No other files, no\n  subfolders, no links.\n- Write `result.json` last, exactly as the packet shows it. Never copy a run\n  id, an attempt, a nonce, a digest, a goal id or a schema name into any\n  file: the host knows which attempt this is and binds your files to it.\n- Do not start other agents. Do not ask the person anything: record a\n  question you could not settle where the packet says to.\n- You cannot approve, adopt or publish anything, and you cannot record\n  anything as the person's words. The host checks your files and decides.\n- Do not run `bungo goal`, `bungo feel` or `bungo accept`. They refuse\n  inside a run.\n\nWhat each step of a draft round is for (the packet has the details):\n\n- `brief`: the reader card and the material check. Write no copy, quote the\n  material exactly, mark what it only names as a gap, look nothing up.\n- `fill`: go to the original sources for the gaps you are given. Save the\n  text of each source as you retrieved it, quote it exactly, give its\n  address and where in it the words are. What you cannot retrieve is\n  unfilled, with the reason. Never write a passage from memory.\n- `recheck`: say for each gap whether what was fetched explains it, and\n  quote the words.\n- `write`: two or three variants. Explain a thing from what you were given\n  or leave it out; never make an explanation up.\n- `review`: notes, not a verdict. You did not write the drafts and you do\n  not edit them.\n\nbungo looks every quote up itself. A quote it cannot find is rejected.\n";
 // src/skill/index.ts
@@ -14061,6 +14851,12 @@ const PROCEDURES = [
 		path: "procedures/material.md",
 		summary: "what a piece is written from, and how to attach it",
 		text: material_default
+	},
+	{
+		name: "technique",
+		path: "procedures/technique.md",
+		summary: "suggest technique principles for an effect, and record your person's pick",
+		text: technique_default
 	},
 	{
 		name: "draft",
@@ -14228,16 +15024,38 @@ const COMMAND_GROUPS = [
 				name: "goal",
 				summary: "the person's goal for one piece: who it is for, what they do, what they take away",
 				usage: [
-					`bungo goal --story <id> [--stage <stage>] ${RELAY$1} --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"`,
-					`bungo goal --story <id> [--stage <stage>] ${RELAY$1} --verbatim-file <answers.json>`,
+					`bungo goal --story <id> [--stage <stage>] ${RELAY$1} --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>" [--effect <name>]...`,
+					`bungo goal --story <id> [--stage <stage>] ${RELAY$1} --verbatim-file <answers.json> [--effect <name>]...`,
+					`bungo goal --story <id> ${RELAY$1} --effect <name>...   (the effect alone; the answers are kept)`,
 					"bungo goal --story <id> [--stage <stage>]   (the person, at a terminal)"
 				],
 				notes: [
 					"This is how a goal is recorded without a terminal. Relayed words are the person's exact words, never a summary. An answer left out keeps this story's earlier answer, or the project's default goal when the story has none.",
 					"There is no --verbatim for a goal: each answer goes word for word in its own flag, or all three in a JSON file: {\"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\"}. A file must hold all three.",
-					"A longer note of theirs about the piece is material: bungo story add-material --story <id> <file> --kind direction."
+					"A longer note of theirs about the piece is material: bungo story add-material --story <id> <file> --kind direction.",
+					"--effect names an effect the person wants the piece to have (bungo technique list shows them), exactly as listed; a person at a terminal gives it on their own command line, and without a terminal it is relayed like an answer; an unknown name is refused and nothing is recorded (effect_unknown). Effects left out keep this story's earlier ones. With an effect the technique principles that help it are suggested at once; nothing is applied until the person picks (bungo technique pick)."
 				],
 				skill: "setup"
+			},
+			{
+				name: "technique",
+				summary: "technique principles for the effect a piece should have: list, suggest, and the person's pick",
+				usage: [
+					"bungo technique list [--story <id>] [--effect <name>]...",
+					"bungo technique suggest --story <id> [--effect <name>]...",
+					`bungo technique pick --story <id> [--effect <name>]... ${RELAY$1} --pick-text "<the title, as shown>"... [--skip-text "<the title, as shown>"]... --verbatim "<their words>"`,
+					`bungo technique pick --story <id> ${RELAY$1} --pick-none --verbatim "<their words>"`,
+					"bungo technique pick --story <id>   (the person, at a terminal)"
+				],
+				notes: [
+					"list and suggest read only and record nothing: run them without asking. suggest uses the effects of the story's goal unless --effect is given.",
+					"A suggestion lists, for each technique, the effects it helps, when it fits and when it does not, its evidence and source, why it stands where it stands, and conflicts with the person's own words. A technique that needs something from the material is withheld while the story has none.",
+					"The order comes from the person's own earlier picks, set-asides and acceptances in stories of the same brand; with none, it is the order the rules layers list them, and it says so.",
+					"pick records the person's choice, typed or relayed: the person's exact words, never a summary. Each technique is named by its title, word for word as shown; a title that names none or two is refused and nothing is recorded (pick_mismatch, pick_ambiguous). What is not named is not chosen. --pick-none clears an earlier pick.",
+					"Only a pick changes a round: the writer and the reviewer of later rounds are given the picked skills. Without a pick nothing changes.",
+					"--verbatim-file <path> takes their words when they do not fit a flag."
+				],
+				skill: "technique"
 			},
 			{
 				name: "draft",
@@ -14444,6 +15262,8 @@ const VALUE_FLAGS = /* @__PURE__ */ new Set([
 	"language",
 	"pick-text",
 	"drop-text",
+	"skip-text",
+	"effect",
 	"ref"
 ]);
 const BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
@@ -14538,6 +15358,7 @@ const COMMAND_FLAGS = {
 		"audience",
 		"desired-action",
 		"takeaway",
+		"effect",
 		...RELAY
 	],
 	approve: [
@@ -14590,6 +15411,16 @@ const COMMAND_FLAGS = {
 		"keep-text",
 		"no-entries",
 		...RELAY
+	],
+	"technique list": ["story", "effect"],
+	"technique suggest": ["story", "effect"],
+	"technique pick": [
+		"story",
+		"effect",
+		"pick-text",
+		"skip-text",
+		"pick-none",
+		...RELAY
 	]
 };
 /** Flags every command takes. */
@@ -14601,7 +15432,7 @@ const EVERY_COMMAND = /* @__PURE__ */ new Set([
 ]);
 /** Refuse a flag the command does not take, before anything is read or written. */
 function onlyOwnFlags(parsed, command) {
-	const key = command === "setup" ? `setup ${parsed.positional[1] ?? "status"}` : command;
+	const key = command === "setup" ? `setup ${parsed.positional[1] ?? "status"}` : command === "technique" ? `technique ${parsed.positional[1] ?? "list"}` : command;
 	const own = COMMAND_FLAGS[key];
 	if (own === void 0) return;
 	for (const name of parsed.flags.keys()) {
@@ -14848,9 +15679,24 @@ async function main(argv, deps, out, err) {
 			case "goal":
 				result = await cmdGoal(deps, project, need(parsed, "story"), one(parsed, "stage") ?? "copy", {
 					...relayFlags(parsed),
-					answers: goalAnswers(parsed)
+					answers: goalAnswers(parsed),
+					...parsed.flags.has("effect") ? { effects: parsed.flags.get("effect") ?? [] } : {}
 				});
 				break;
+			case "technique": {
+				noExtraWords(parsed, 2, "technique takes an action (list, suggest, pick) and options");
+				const story = one(parsed, "story");
+				const list = (name, key) => parsed.flags.has(name) ? { [key]: parsed.flags.get(name) ?? [] } : {};
+				result = await cmdTechnique(deps, project, parsed.positional[1] ?? "list", {
+					...story !== void 0 ? { story } : {},
+					...list("effect", "effects"),
+					...list("pick-text", "pickText"),
+					...list("skip-text", "skipText"),
+					...parsed.flags.has("pick-none") ? { pickNone: true } : {},
+					...relayFlags(parsed)
+				});
+				break;
+			}
 			case "approve":
 				noExtraWords(parsed, 1, "approve takes --story <id> and --gate <gate>");
 				result = await cmdApprove(deps, project, need(parsed, "story"), need(parsed, "gate"), relayFlags(parsed));
