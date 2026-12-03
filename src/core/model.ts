@@ -85,7 +85,7 @@ export const FETCHED_KIND = "fetched";
  * subject and not a template: the writer is told not to copy its wording or
  * its structure and to follow the goal and the direction instead, the brief
  * may not cite it as evidence, and the reviewer is told what it is. A person
- * attaches it with `--kind prior-draft` (docs/design/bungo-design.md D-15).
+ * attaches it with `--kind prior-draft` (docs/design/bungo-design.md D-16).
  */
 export const PRIOR_DRAFT_KIND = "prior-draft";
 

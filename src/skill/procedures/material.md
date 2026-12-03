@@ -13,6 +13,7 @@ start again from the topic. Never paste material into a prompt yourself.
 bungo story show --story <id>
 bungo story topic --story <id> "<what the piece is about>"
 bungo story add-material --story <id> <path>... [--kind <word>]
+bungo story remove-material --story <id> <name|sha256>...
 ```
 
 - bungo copies and hashes every file into the story's evidence. A later
@@ -21,6 +22,34 @@ bungo story add-material --story <id> <path>... [--kind <word>]
   `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's
   own fill step attaches.
 - A file that is already attached, byte for byte, is not attached twice.
+
+## An earlier draft of the piece
+
+An earlier version of the same piece is not material about the subject.
+Attach it with its own kind, so the writer is told not to copy its wording
+or structure and to follow the goal and the direction instead, and so the
+brief does not cite it as evidence:
+
+```text
+bungo story add-material --story <id> <path> --kind prior-draft
+```
+
+A file whose name or kind looks like a draft (`draft`, `v2`) attached under
+another kind is attached with a warning that says how to attach it as one.
+
+## Take material out
+
+```text
+bungo story remove-material --story <id> <name|sha256>...
+```
+
+Name each file as `story show` lists it, or give its sha256 or enough of
+its start to name one file. bungo writes a new revision: the removed entry
+is kept in a record on the ledger, the host's copy stays in the story's
+evidence, and earlier rounds keep citing it as history; later rounds are not
+given it. Removing it again changes nothing. Never edit the ledger by hand
+to take material out. A file named by the story's rules layer is taken out
+there, by your person.
 
 ## A note from your person about the piece
 

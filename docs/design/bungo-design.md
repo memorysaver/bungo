@@ -400,6 +400,16 @@ Limits of D-8:
 - When the `research` module is on, something the research explains is still listed as a gap of the material.
 - None of it has run with real agents yet.
 
+**Amended after the first real rounds of a project (unreleased, RM-51, RM-52).** A real first round listed the person's goal ("understand the place's and the person's situation then, feel with them, remember one line or one action") as two claims of the material check, attributed to the goal, and marked them gaps because no material held such an episode. With the fill module off the writer was told to leave every gap out, and the round said so only in one line that pointed up the output. The person's reaction was that the direction was off and asked whether bungo had run at all. Its second round then failed three times in a row on `reader.basis is longer than 400 characters`, a number the prompt never showed, each attempt with the same prompt. What changed:
+
+- **Every limit is in the prompt, from the validator's own constant.** One table (`LIMITS` in `src/core/limits.ts`) lists every limit a validator holds a draft step or the extractor to, with its exported constant, its numbers and its line; each step's prompt renders its lines under "Limits the host checks". A test reads the constants the validators' modules export (`MAX_*`, `MIN_*`, objects of numbers) and fails when one is missing from the table, has other numbers, or is not in the prompt of a step it applies to. A rejection says the field, its measured length and the limit (`reader.basis is 543 characters long; the limit is 400`).
+- **A retry is told why.** Every step, not only the fill steps (D-9), is given what the host rejected in the earlier attempts at it in the same round for the same inputs: the validator's messages, most recent attempt first, each once, labelled by attempt, at most 12 and each cut to 500 characters. They are the host's words; what an agent handed in reaches them only as the validator quotes it. An attempt made for other inputs is not shown.
+- **The goal is never a claim.** The brief is told what goes into the material check (facts, stances, terms about the subject, each with whose it is in the material) and what does not (the goal, which is the reader card's, and how to write the piece). The validator rejects a claim whose `who` names the goal (`goal`, `目標`, `目标`) or whose text holds one of the goal's answers word for word; the next attempt is told why. Limits: the words are English and Chinese only, a `who` that names the person without the word passes, and a paraphrase or translation of an answer is not caught. The prompt carries the rest.
+- **What is left out is said loudly.** A `draft` record carries `left_out` (the gap ids and `fill_off` or `not_filled`); records made before it are read from their material check. The round ends with a `LEFT OUT` block (how many, which, why nothing filled them, and what to do: attach material, switch the fill step on, or say the piece does not need it); `draft --json` and `round --json` carry `left_out`, and `next` and `story show` repeat it for the latest round until the next is written or the piece is accepted.
+- `draft --dry-run --json` carries the first step's `prompt`, so the brief's prompt can be read without starting anything.
+
+→ `LIMITS`, `limitLines`; `goalClaimProblems`; `rejectedEarlier`; `leftOut`, `leftOutLines`; tests in `tests/core/limits.test.ts`, `tests/core/brief-goal.test.ts` (with a de-identified copy of the real brief as fixture) and `tests/host/brief-goal-material.test.ts`.
+
 ### D-9: the fill step: bungo sends an agent to the sources for the gaps, and the person only reads (0.6.0)
 
 Owner decision, 2026-12-01, after the third real round. That round had a reader card and a list of six gaps, and then the loop left bungo: the gap list was handed to a person, who passed it to another researcher, who was to come back with material for someone to attach. The owner: 「我覺得模擬的方式怪怪的 我的目標示 bungo 直接引導 coding agent Claude code or codex 直接完成任務。」, and not a list handed from one agent to the next. And what they approved: 「bungo 自己派 agent 補素材、寫完，人只讀感」.
@@ -673,6 +683,35 @@ Limits of D-15:
 - The page contract is advice to the writer and bars for the reviewer. The host does not count pages or characters.
 - Adding route skills makes the voice check out of date, and running it again needs an agent. In the example it is out of date until it runs: `bungo draft` warns, and the staged copy stage waits.
 
+### D-16: an earlier draft of the piece is material of the kind `prior-draft` (proposed, unreleased)
+
+Proposed 2026-12-03 for the owner to confirm (decision record D-16, RM-52). A real first round was written from material that held an earlier draft of the same piece and a review of it. The writer's packet told it to work from the material directly ("when it already holds a script or an outline, work from that"), so it anchored to the old draft, and the brief cited the old draft's sentences as passages that explain claims about the subject.
+
+Kinds stay free words. One more word gets a meaning, as `fetched` did in D-9: `prior-draft` marks an earlier version of the piece itself. No existing kind fits, because every other kind means material to work from. It is not reserved: the person attaches it (`story add-material --kind prior-draft`, or a layer's `"kind": "prior-draft"`).
+
+- `story show` and `add-material` label it as an earlier draft.
+- Every step's packet lists it under its own heading, "An earlier draft of this piece", apart from the material, with what that step does with it: the writer does not copy its wording, structure or order of points and does not take it as fact, and follows the goal, the person's words and the direction; the reviewer judges against the goal and the direction and says where a variant copies it; the brief and the re-check do not cite it and do not list its sentences as claims.
+- The host's check of the brief turns a claim whose passage is in a prior draft into a gap, `prior_draft`.
+- `add-material` and `story add` warn, and attach all the same, when a file under another kind has a name or a kind that looks like a draft (`draft`, `草稿`, a version mark like `v2`).
+
+Limits of D-16: the review's rhetoric check is not told about the kind; the warning reads names and kinds only; whether a writer copied anyway is the reviewer's note and the person's reading, not a check of the host.
+
+### D-17: `bungo story remove-material` (proposed, unreleased)
+
+Proposed 2026-12-03 for the owner to confirm (decision record D-17, RM-53). 0.6.6 could attach material and not take it out, so a project took three files out of a story by editing its ledger by hand: they left the list and the revision went up, and nothing on the ledger said they had been there.
+
+```text
+bungo story remove-material --story <id> <name|sha256>...
+```
+
+- A file is named as `story show` lists it, or by its sha256 or a start of it of at least four hex digits that names one file. All or nothing: an unknown reference (`unknown_material`) or one that names two files (`ambiguous_material`) is refused, exit 2, and nothing is written. A file named by the story's rules layer is refused (`material_from_layer`): it is taken out of the layer, which bungo does not write (rule 10).
+- One new revision, through the revision check every story write has. The entries leave `material` and a `material-removal` record is appended with the removed entries as they were, what was asked, the draft records whose material check cites them (`cited_by`) and the revision. Earlier records are not touched: a past round keeps citing the file, as history, and later rounds are not given it.
+- The host's copy in the story's evidence is kept, so the bytes an earlier round was written from stay on record; attaching the same file again undoes the removal.
+- Removing a file that is already out changes nothing, exits 0 and says when it was taken out. `--json` carries `removed`, `already_removed`, `cited_by`, `record`, `revision` and what is left; `story show` lists removed files.
+- It records no words of a person, so neither rule 4 nor the relayed forms of D-10, D-12 and D-13 apply: like `add-material` it needs no terminal and no relay, and like every story change it is refused from a run's shell.
+
+Limits of D-17: bungo never deletes the copy in the evidence; a run in flight that was given the file is ended as stale by the next `draft`, since its inputs changed; fetched material can be removed like any other.
+
 ## 3. Review findings → decisions
 
 Numbers and titles follow the review.
@@ -843,6 +882,8 @@ What is true of 0.5.0 and easy to assume otherwise:
 - **The brief and the reader-value check have not run with real agents.** The reader card, the material check, the writer's rule and what the review says about the reader (D-8) are tested with a fake hc and a fake agent. The two real rounds predate them; how long the brief takes is an estimate.
 - **A material check finds what the brief agent finds.** The host proves that a passage cited as an explanation exists in the material. It does not prove that the passage explains anything, or that no claim was missed.
 - **A gap stays a gap until someone adds material.** bungo looks nothing up to fill one, and a writer is told to leave it out.
+- **The goal-as-claim check reads words, not meaning** (D-8, amended). A claim attributed to the goal in English or Chinese, or holding a goal answer word for word, is rejected; a paraphrase, a translation or a `who` that names the person without the word "goal" is not.
+- **A prior draft is labelled, not quarantined** (D-16). The writer is told not to copy it; nothing measures whether it did.
 - **Structured feedback has not run with real agents.** The extractor, the per-entry answers of the reviewer, the rhetoric check and the replay (D-6) are tested with a fake hc and a fake agent. The one real round predates them.
 - **A replay is a labelled claim, not a proof.** `bungo feel --replay` records what a file says a person said. It is marked as a replay everywhere, confirms nothing, feeds no principles update and cannot follow another unconfirmed replay; bungo still cannot know the words are the person's. They can confirm or set them aside at a terminal.
 - **The host checks that a source quote exists, nothing more.** Not that it supports the rhetorical line, and not that the reviewer listed every such line.

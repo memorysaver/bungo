@@ -34,7 +34,11 @@ is picked up, and nothing is started twice.
 
 - exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.
 - exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the
-  reasons are listed. Run it again for another attempt of that step only.
+  reasons are listed, each with the limit and what was handed in. Run it
+  again for another attempt of that step only: the next attempt is told
+  these reasons, word for word. Every limit is already in each step's
+  prompt; `bungo draft --story <id> --dry-run --json` shows the first
+  step's prompt (`prompt`).
 - exit 1, `agent_not_started`: an agent never got to work. Its screen is
   printed. Fix what it shows, then run it again.
 - exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission
@@ -62,7 +66,11 @@ Show your person these parts, in this order, and say what each is:
    passage in the copy of the source the fetching agent saved; it did not
    open the source itself. Give your person the addresses.
 3. **Material check.** What is explained, and the gaps that are left, each
-   with why. Gaps are left out of the piece.
+   with why. Gaps are left out of the piece, and the round ends with a
+   `LEFT OUT` block that says so: how many, which, and why nothing filled
+   them. Say it to your person plainly: these are in no variant. They can
+   attach material that explains one, switch the fill step on, or say the
+   piece does not need it.
 4. **The variants**, in full, each with its one line on what it tries. Do
    not shorten or rewrite them.
 5. **The reviewer's notes**, and what it rejected: terms used and never

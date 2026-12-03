@@ -186,7 +186,7 @@ export type LedgerRecord =
  * `material` list is what later rounds are given; this record keeps what was
  * taken out of it, as it was, so the ledger still says what earlier rounds
  * were written from. The host's copies stay in the evidence
- * (docs/design/bungo-design.md D-16).
+ * (docs/design/bungo-design.md D-17).
  */
 export interface MaterialRemovalRecord {
   type: "material-removal";

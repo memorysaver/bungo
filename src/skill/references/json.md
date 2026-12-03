@@ -9,23 +9,29 @@ Every command takes `--json` and then prints one JSON document on stdout:
 `{"ok": true|false, "exit": <code>, ...}`. On an error it carries
 `"error": {"code", "message", "details"}`. Progress stays on stderr.
 
-| Command           | Keys worth reading                                                                                                                                              |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `next`            | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `modules`, `warnings`                                                       |
-| `status`          | the runs bungo knows about, with their state                                                                                                                    |
-| `story show`      | `topic`, `genre`, `modules`, `material`, `draft`                                                                                                                |
-| `draft`           | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next` |
-| `draft --dry-run` | `assembly` (routes, modules, caps, steps), `fill` (how the fetching agent would be started)                                                                     |
-| `round`           | the same as `draft`, for a round that is already written                                                                                                        |
-| `feel`            | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                           |
-| `accept`          | `acceptance`, `output` (where the accepted text is)                                                                                                             |
-| `goal`            | `goal`                                                                                                                                                          |
+| Command                 | Keys worth reading                                                                                                                                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `next`                  | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `modules`, `warnings`                                                 |
+| `status`                | the runs bungo knows about, with their state                                                                                                                                |
+| `story show`            | `topic`, `genre`, `modules`, `material`, `removed_material`, `draft` (with `left_out`)                                                                                      |
+| `story remove-material` | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                   |
+| `draft`                 | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next` |
+| `draft --dry-run`       | `assembly` (routes, modules, caps, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                        |
+| `round`                 | the same as `draft`, for a round that is already written                                                                                                                    |
+| `feel`                  | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                                       |
+| `accept`                | `acceptance`, `output` (where the accepted text is)                                                                                                                         |
+| `goal`                  | `goal`                                                                                                                                                                      |
 
 In `draft` and `round`:
 
 - `reader`: the reader card. `material_check`: every claim with `status`
   `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).
   `gaps` is the gaps alone.
+- `left_out`: the gaps the writer was told to leave out because nothing
+  explains them, with `because` `fill_off` (nothing was fetched) or
+  `not_filled` (a fetch ran and did not fill them). Null when none was left
+  out. Tell your person: these are not in any variant. `next` and
+  `story show` carry the same for the latest round under `draft.left_out`.
 - `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and
   `passages`: `source.url`, `source.title`, `where`, `quote`,
   `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo

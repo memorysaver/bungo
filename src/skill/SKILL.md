@@ -111,7 +111,7 @@ failure: read the message, it names what is waited for.
 Read one with `bungo --skill <name>`.
 
 - `setup`: start a project or a story: layout, routes, caps, the goal.
-- `material`: what a piece is written from, and how to attach it.
+- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.
 - `draft`: run a round, read it to your person, and what each part means.
 - `feel`: record how a round reads, and what it comes down to.
 - `accept`: record that your person takes a variant as the piece.
