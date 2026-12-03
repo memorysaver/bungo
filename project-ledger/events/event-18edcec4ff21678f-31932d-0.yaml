@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcec4ff21678f-31932d-0
+title: Records updated
+status: recorded
+description: Add LL-8 to refs now that the lesson exists (it was LL-4 in the refs of D-15)
+refs:
+- D-21
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:32:51.879Z
+updated_at: 2026-12-03T17:32:51.879Z
+data:
+  recorded_at: 2026-12-03T17:32:51.879Z
+  revisions:
+    D-21: c5cd0848c27e7230be885a010099c2975ea8b245838e38de9c6c1832ad70f5b3
+  transitions:
+  - after_revision: c5cd0848c27e7230be885a010099c2975ea8b245838e38de9c6c1832ad70f5b3
+    before_revision: 2179687a37ebcb27860de7eea4ded9f8468604f744ce0087ba094398f254ea26
+    from: pending
+    id: D-21
+    kind: decision
+    to: pending

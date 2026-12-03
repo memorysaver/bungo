@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcec6412521eb-319395-0
+title: Records updated
+status: recorded
+description: 'Previously accepted as D-15 on 2026-12-03; renumbered after later ids landed on main. Original note: Accepted as a design by the owner on 2026-12-03; not built. The owner''s standing principles: 「核心是幫助使用者理解素材」 (help the person understand the material); 「bungo 應該引導延伸閱讀 跟你剛講的事實確認」 (bungo guides further reading and fact checks); 「自動的原則 應該也要從過去使用者給的 回饋中總結 而不是自己隨機選 所有的功能都是要逐漸跟使用者對齊」 (automatic choices are summarized from the person''s past feedback, never arbitrary; every feature gradually aligns with the person). The owner''s answers: 1 add a new `read` command; 2 do not block drafting without a viewpoint; 3 in v1 the staged outline does not wait for a viewpoint; 4 one combined reading that marks relations between sources; 5 overturned: derive the goal from the viewpoint and past feedback, shown as a proposal, recorded only when the person confirms it, nothing kept by default; 6 isolated hc run on the project''s reading.* routes, bungo names no model; 7 overturned in part: bungo lists further reading and fact checks, the person''s side (a routed worker or the person''s agent) fetches them into the same reading with provenance, bungo itself opens no connection; 8 sources kept with the story''s evidence, third-party originals local only; 9 misread is a fifth stance; 10 overturned: stance words may be a summary labelled as the agent''s, the full reply stored verbatim beside it; 11 read run may be run with the module off; 12 overturned: v1 re-reads automatically from the reviewer''s findings, capped by the project''s rules layers, no cap means no re-read, the person is not waited for; 13 overturned: 「我要自動寫 但是要慎選提案整合的時機」, viewpoints write voice and principles proposals automatically, integrated only at a chosen moment across stories and never per piece, confirmed by the person; 14 no sharing yet, each story does its own reading.'
+refs:
+- D-21
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:32:57.282Z
+updated_at: 2026-12-03T17:32:57.282Z
+data:
+  recorded_at: 2026-12-03T17:32:57.282Z
+  revisions:
+    D-21: 6b95de7f2326e804982f33800c32029d1d8905cc87c19bbe434f7a60159931f6
+  transitions:
+  - after_revision: 6b95de7f2326e804982f33800c32029d1d8905cc87c19bbe434f7a60159931f6
+    before_revision: c5cd0848c27e7230be885a010099c2975ea8b245838e38de9c6c1832ad70f5b3
+    from: pending
+    id: D-21
+    kind: decision
+    to: accepted
