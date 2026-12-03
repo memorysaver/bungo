@@ -229,6 +229,21 @@ export function writeCandidate(world: World, runId: string, name: string, value:
   );
 }
 
+/**
+ * The result.json the prompt asks for: the worker's outcome and nothing the
+ * host knows. The host binds it to the attempt it dispatched.
+ */
+export const BARE_RESULT = { outcome: "done", blockers: [] };
+
+/**
+ * A digest copied the way a real agent once copied one: five hex digits
+ * dropped from the middle, 59 characters left.
+ */
+export function slipped(digest: string): string {
+  return `${digest.slice(0, 33)}${digest.slice(38)}`;
+}
+
+/** A result.json as older prompts asked for it, every identity value repeated. */
 export function resultFor(
   run: AnyRun,
   artifacts: string[],
@@ -319,6 +334,7 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
   switch (run.role) {
     case "researcher":
       file = "research.json";
+      // Repeats what an older prompt asked for: values equal to the host's are still accepted.
       doc = {
         schema: "bungo-research/v1",
         goal_ref: run.goal_id,
@@ -332,8 +348,6 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
     case "writer":
       file = "draft.json";
       doc = {
-        schema: "bungo-draft/v1",
-        goal_ref: run.goal_id,
         pieces: [{ id: "p1", text, serves_goal: "the confirmed takeaway" }],
         open_questions: ["How should the closing line be worded?"],
       };
@@ -344,15 +358,12 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
       const barFailed = Object.values(script.bars ?? {}).some((b) => b.verdict === "fail");
       const verdict = script.verdict ?? (scored && barFailed ? "fail" : "pass");
       file = "review.json";
+      // As the prompt asks: a role is named only to give it a verdict of its own.
       doc = {
-        schema: "bungo-review/v1",
         verdict,
-        reviewed: run.review_targets.map(({ role, attempt_id, tree_sha256 }) => ({
-          role,
-          attempt_id,
-          tree_sha256,
-          ...(script.targets?.[role] !== undefined ? { verdict: script.targets[role] } : {}),
-        })),
+        reviewed: run.review_targets.flatMap(({ role }) =>
+          script.targets?.[role] !== undefined ? [{ role, verdict: script.targets[role] }] : [],
+        ),
         ...(scored ? { scores: scoresFor(world, script) } : {}),
         findings: verdict === "fail" ? [{ target: "p1", problem: "does not serve the goal" }] : [],
         cards:
@@ -365,8 +376,6 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
     case "recommender":
       file = "recommendations.json";
       doc = {
-        schema: "bungo-recommendations/v1",
-        goal_ref: run.goal_id,
         items: [
           {
             question: "How should the closing line be worded?",
@@ -385,7 +394,7 @@ export function playAgent(world: World, runId: string, script: AgentScript = {})
       throw new Error(`the staged path has no role "${run.role}"`);
   }
   writeCandidate(world, runId, file, doc);
-  writeCandidate(world, runId, "result.json", resultFor(run, [file]));
+  writeCandidate(world, runId, "result.json", BARE_RESULT);
 }
 
 /** The three answers of a goal, without the confirmation that follows them. */
@@ -461,7 +470,7 @@ export async function assistAndCollect(
   const runId = runIdOf(started);
   const run = loadAnyRun(openProject(world.root), runId) as SetupRunFile;
   writeCandidate(world, runId, file, doc(run));
-  writeCandidate(world, runId, "result.json", resultFor(run, [file]));
+  writeCandidate(world, runId, "result.json", BARE_RESULT);
   world.hc.finishAll();
   return { runId, collected: await cmdCollect(world.deps, world.root, runId, { offline: false }) };
 }
@@ -527,6 +536,14 @@ export interface DraftScript {
   variants?: number;
   /** Make the reviewer hand in a review the host rejects. */
   badReview?: boolean;
+  /**
+   * What the fake agent repeats of what the host knows. "none" (the default)
+   * is what the prompt asks for: no schema, goal, reaction, review target,
+   * run id, attempt, nonce or digest. "exact" repeats all of them as older
+   * prompts asked; "slip" repeats them with every digest cut to 59
+   * characters, the way a real agent once copied one.
+   */
+  echo?: "none" | "exact" | "slip";
   /** Steps the fake agent has played, in order. */
   played?: string[];
   /** The complete text of each variant, in order, instead of the made-up ones. */
@@ -750,11 +767,11 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
       file = "review.json";
       doc = {
         schema: "bungo-draft-review/v1",
-        reviewed: script.badReview === true ? [] : packet.review_targets,
+        reviewed: packet.review_targets,
         principles: { fit: "partly", notes: `the principles mostly fit, ${label}` },
         goal: { fit: "yes", notes: "the content serves the goal" },
         variants: variantIds().map((id) => ({ id, notes: `${id} reads cleanly` })),
-        directions: DIRECTIONS,
+        directions: script.badReview === true ? [] : DIRECTIONS,
         ...(packet.standard
           ? { bars: packet.standard.bars.map((b) => ({ bar: b.id, notes: `${b.id}: close` })) }
           : {}),
@@ -794,8 +811,23 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
       };
     }
   }
-  writeResult(dir, packet, text, file, doc);
+  writeResult(dir, packet, text, file, echoed(doc, script.echo ?? "none"), script.echo ?? "none");
   return true;
+}
+
+/** A doc as the fake agent hands it in, with what it repeats of the host's ids per `echo`. */
+function echoed(doc: unknown, echo: "none" | "exact" | "slip"): unknown {
+  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) return doc;
+  const out = { ...(doc as Record<string, unknown>) };
+  if (echo === "none") {
+    for (const key of ["schema", "goal_ref", "reaction", "reviewed"]) delete out[key];
+  } else if (echo === "slip" && Array.isArray(out["reviewed"])) {
+    out["reviewed"] = (out["reviewed"] as { tree_sha256: string }[]).map((target) => ({
+      ...target,
+      tree_sha256: slipped(target.tree_sha256),
+    }));
+  }
+  return out;
 }
 
 function writeResult(
@@ -804,21 +836,27 @@ function writeResult(
   packetText: string,
   file: string,
   doc: unknown,
+  echo: "none" | "exact" | "slip",
 ): void {
   fs.writeFileSync(path.join(dir, file), JSON.stringify(doc, null, 2));
+  const packageSha256 = digestJson(JSON.parse(packetText));
   fs.writeFileSync(
     path.join(dir, "result.json"),
-    JSON.stringify({
-      schema: "bungo-worker-result/v1",
-      run_id: packet.identity.run_id,
-      round: packet.identity.round,
-      attempt: packet.identity.attempt,
-      nonce: packet.identity.nonce,
-      package_sha256: digestJson(JSON.parse(packetText)),
-      outcome: "done",
-      artifacts: [{ path: file }],
-      blockers: [],
-    }),
+    JSON.stringify(
+      echo === "none"
+        ? BARE_RESULT
+        : {
+            schema: "bungo-worker-result/v1",
+            run_id: packet.identity.run_id,
+            round: packet.identity.round,
+            attempt: packet.identity.attempt,
+            nonce: echo === "slip" ? packet.identity.nonce.slice(0, 29) : packet.identity.nonce,
+            package_sha256: echo === "slip" ? slipped(packageSha256) : packageSha256,
+            outcome: "done",
+            artifacts: [{ path: file }],
+            blockers: [],
+          },
+    ),
   );
 }
 
@@ -837,13 +875,26 @@ export function playFeelStep(cwd: string, script: DraftScript = {}): boolean {
   const packet = JSON.parse(text) as DraftPacketFile;
   if (!packet.feel) return false;
   script.played?.push("extract");
-  const doc = script.extraction?.(packet.feel) ?? {
-    schema: "bungo-feedback-extract/v1",
-    reaction: packet.feel.reaction,
-    entries: [],
-    questions: FIELD_QUESTIONS,
-  };
-  writeResult(path.join(cwd, ...packet.output.dir.split("/")), packet, text, "feedback.json", doc);
+  const echo = script.echo ?? "none";
+  const doc =
+    script.extraction?.(packet.feel) ??
+    echoed(
+      {
+        schema: "bungo-feedback-extract/v1",
+        reaction: packet.feel.reaction,
+        entries: [],
+        questions: FIELD_QUESTIONS,
+      },
+      echo,
+    );
+  writeResult(
+    path.join(cwd, ...packet.output.dir.split("/")),
+    packet,
+    text,
+    "feedback.json",
+    doc,
+    echo,
+  );
   return true;
 }
 

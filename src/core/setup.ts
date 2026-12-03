@@ -28,6 +28,7 @@
  */
 import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
+import { echoProblems, schemaProblems } from "./echo.ts";
 import { type AccumulatingField, isAccumulating, type RhetoricAnchor } from "./feedback.ts";
 import type { Axis, RoleId, RoleKind } from "./model.ts";
 import { fromPerson, type PersonSource } from "./next.ts";
@@ -78,7 +79,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     required: ["samples.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-voice-samples/v1","pairs":[{"id":"p1","says":"<what both lines say>","a":{"text":"...","trait":"<how this line sounds, a few plain words>"},"b":{"text":"...","trait":"..."}}]}',
+      '{"pairs":[{"id":"p1","says":"<what both lines say>","a":{"text":"...","trait":"<how this line sounds, a few plain words>"},"b":{"text":"...","trait":"..."}}]}',
   },
   {
     id: "samples-review",
@@ -92,8 +93,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     reviews: ["samples"],
     required: ["review.json"],
     optional: ["notes.md"],
-    shape:
-      '{"schema":"bungo-review/v1","verdict":"pass|fail","reviewed":[{"role":"...","attempt_id":"...","tree_sha256":"..."}],"findings":[{"target":"<pair id>","problem":"..."}],"cards":[]}',
+    shape: '{"verdict":"pass|fail","findings":[{"target":"<pair id>","problem":"..."}],"cards":[]}',
   },
   {
     id: "voice-check",
@@ -109,7 +109,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     required: ["voice-check.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-voice-check/v1","voice":{"skill":"<voice skill id>","tree_sha256":"<its tree sha256>"},"flags":[{"voice_sentence_id":"<id of the voice sentence, from the scope input>","other_skill":"<skill id>","other_sentence":"<exact quote from that skill, the whole sentence>","problem":"...","recommendation":"..."}]}',
+      '{"flags":[{"voice_sentence_id":"<id of the voice sentence, from the scope input>","other_skill":"<skill id>","other_sentence":"<exact quote from that skill, the whole sentence>","problem":"...","recommendation":"..."}]}',
   },
   {
     id: "voice-log",
@@ -124,7 +124,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     required: ["voice-log.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-voice-log-proposal/v1","entries":[{"source_ref":"<a ref from person-words.json>","direction":"<a few plain words>","note":"<why these words point that way>"}]}',
+      '{"entries":[{"source_ref":"<a ref from person-words.json>","direction":"<a few plain words>","note":"<why these words point that way>"}]}',
   },
   {
     id: "standard",
@@ -143,7 +143,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     required: ["standard-proposal.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-standard-proposal/v1","candidates":[{"id":"<short id>","recommended":true,"title":"...","reason":"<one line: why this suits the goal>","bars":[{"id":"<short id>","kind":"craft|performance|other","description":"<what is judged, and against what>","pass":"<when a reviewer counts it as passed>","evidence_source":"<only for data-backed bars: where the real data is fetched from>"}]},{"id":"<short id>","title":"...","reason":"...","bars":["..."]}]}',
+      '{"candidates":[{"id":"<short id>","recommended":true,"title":"...","reason":"<one line: why this suits the goal>","bars":[{"id":"<short id>","kind":"craft|performance|other","description":"<what is judged, and against what>","pass":"<when a reviewer counts it as passed>","evidence_source":"<only for data-backed bars: where the real data is fetched from>"}]},{"id":"<short id>","title":"...","reason":"...","bars":["..."]}]}',
   },
   {
     id: "standard-review",
@@ -160,7 +160,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     required: ["review.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-review/v1","verdict":"pass|fail","reviewed":[{"role":"...","attempt_id":"...","tree_sha256":"..."}],"findings":[{"target":"<candidate id>","problem":"..."}],"cards":[]}',
+      '{"verdict":"pass|fail","findings":[{"target":"<candidate id>","problem":"..."}],"cards":[]}',
   },
   {
     id: "principles",
@@ -180,7 +180,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     required: ["principles-proposal.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-principles-proposal/v1","edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids>"],"recurs":"<only for a point that came back: rationale|rhetoric>","note":"<why these reactions point this way>"}]}',
+      '{"edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids>"],"recurs":"<only for a point that came back: rationale|rhetoric>","note":"<why these reactions point this way>"}]}',
   },
   {
     id: "principles-review",
@@ -196,8 +196,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     reviews: ["principles"],
     required: ["review.json"],
     optional: ["notes.md"],
-    shape:
-      '{"schema":"bungo-review/v1","verdict":"pass|fail","reviewed":[{"role":"...","attempt_id":"...","tree_sha256":"..."}],"findings":[{"target":"<edit id>","problem":"..."}],"cards":[]}',
+    shape: '{"verdict":"pass|fail","findings":[{"target":"<edit id>","problem":"..."}],"cards":[]}',
   },
 ];
 
@@ -275,8 +274,7 @@ export const MAX_SAMPLE_PAIRS = 12;
 export function validateSamples(raw: unknown): string[] {
   if (!isRecord(raw)) return ["samples.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-voice-samples/v1")
-    problems.push('schema must be "bungo-voice-samples/v1"');
+  problems.push(...schemaProblems(raw, "bungo-voice-samples/v1"));
   const pairs = raw["pairs"];
   if (!Array.isArray(pairs) || pairs.length === 0) {
     problems.push("pairs must be a non-empty list");
@@ -454,8 +452,7 @@ export const MAX_DIRECTION_LENGTH = 80;
 export function validateVoiceLogProposal(raw: unknown, allowedRefs: readonly string[]): string[] {
   if (!isRecord(raw)) return ["voice-log.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-voice-log-proposal/v1")
-    problems.push('schema must be "bungo-voice-log-proposal/v1"');
+  problems.push(...schemaProblems(raw, "bungo-voice-log-proposal/v1"));
   const entries = raw["entries"];
   if (!Array.isArray(entries)) problems.push("entries must be a list (empty when there is none)");
   const seen = new Set<string>();
@@ -686,15 +683,23 @@ export function validateVoiceCheck(
 ): string[] {
   if (!isRecord(raw)) return ["voice-check.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-voice-check/v1")
-    problems.push('schema must be "bungo-voice-check/v1"');
+  problems.push(...schemaProblems(raw, "bungo-voice-check/v1"));
+  // The host knows which voice, at which tree, it handed out: `voice` may be
+  // left out. One that names another voice or another tree of it is refused.
   const voice = raw["voice"];
-  if (
-    !isRecord(voice) ||
-    voice["skill"] !== expected.voice.id ||
-    voice["tree_sha256"] !== expected.voice.tree_sha256
-  ) {
-    problems.push("voice must name the voice skill and tree digest this check was given");
+  if (voice !== undefined && voice !== null && !isRecord(voice))
+    problems.push("voice must be an object when it is given (it may be left out)");
+  else if (isRecord(voice)) {
+    problems.push(
+      ...echoProblems("voice.skill", voice["skill"], expected.voice.id, "id", "another voice"),
+      ...echoProblems(
+        "voice.tree_sha256",
+        voice["tree_sha256"],
+        expected.voice.tree_sha256,
+        "digest",
+        "another version of the voice",
+      ),
+    );
   }
   const flags = raw["flags"];
   if (!Array.isArray(flags)) problems.push("flags must be a list (empty when there is none)");
@@ -956,8 +961,7 @@ export function validatePrinciplesProposal(
 ): string[] {
   if (!isRecord(raw)) return ["principles-proposal.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-principles-proposal/v1")
-    problems.push('schema must be "bungo-principles-proposal/v1"');
+  problems.push(...schemaProblems(raw, "bungo-principles-proposal/v1"));
   const edits = raw["edits"];
   if (!Array.isArray(edits))
     problems.push("edits must be a list (empty when nothing is supported)");

@@ -23,6 +23,7 @@
  */
 import { type CheckedClaim, checkBrief, gapReason, type MaterialClaim } from "./brief.ts";
 import { abolishedKeys, ITEM_ID, MAX_ITEM_ID, tooLong } from "./contracts.ts";
+import { schemaProblems } from "./echo.ts";
 import { findSpan, materialNamed, MIN_SOURCE_QUOTE, quoteLength, tight } from "./feedback.ts";
 
 export const FILL_FILE = "fill.json";
@@ -69,13 +70,12 @@ export const UNFILLED_REASONS = [
 export type UnfilledReason = (typeof UNFILLED_REASONS)[number];
 
 export const FILL_SHAPE =
-  '{"schema":"bungo-fill/v1",' +
-  '"sources":[{"id":"s1","url":"<the address of the original source>","title":"<its title>","kind":"page|recording","retrieved_at":"<YYYY-MM-DD: the day you fetched it>","snapshot":"source-1.txt"}],' +
+  '{"sources":[{"id":"s1","url":"<the address of the original source>","title":"<its title>","kind":"page|recording","retrieved_at":"<YYYY-MM-DD: the day you fetched it>","snapshot":"source-1.txt"}],' +
   '"gaps":[{"id":"<gap id>","status":"filled","passages":[{"source":"s1","quote":"<the exact words of the source, copied from the saved file>","where":"<a recording: the time the passage starts at, like 3:31; a page: where on it>"}]},' +
   '{"id":"<gap id>","status":"unfilled","why":"not_found|no_access|no_transcript|editorial|other","note":"<short: what you tried, or whose decision it is>"}]}';
 
 export const RECHECK_SHAPE =
-  '{"schema":"bungo-recheck/v1","claims":[{"id":"<gap id>","status":"explained|gap",' +
+  '{"claims":[{"id":"<gap id>","status":"explained|gap",' +
   '"material":"<explained only: the material input the passage is in>","quote":"<explained only: the words in that file that say how it works or give the example, copied exactly>",' +
   '"missing":"<gap only: what the material still does not say>","get":"<gap only: what someone would still have to go and get>"}]}';
 
@@ -147,7 +147,7 @@ export function validateFill(
 ): string[] {
   if (!isRecord(raw)) return [`${FILL_FILE} is not a JSON object`];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-fill/v1") problems.push('schema must be "bungo-fill/v1"');
+  problems.push(...schemaProblems(raw, "bungo-fill/v1"));
   const allowed = snapshotNames();
   const sources = raw["sources"];
   if (!Array.isArray(sources))
@@ -541,7 +541,7 @@ export function validateRecheck(
 ): string[] {
   if (!isRecord(raw)) return [`${RECHECK_FILE} is not a JSON object`];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-recheck/v1") problems.push('schema must be "bungo-recheck/v1"');
+  problems.push(...schemaProblems(raw, "bungo-recheck/v1"));
   const claims = raw["claims"];
   if (!Array.isArray(claims)) problems.push("claims must be a list: one item per gap to re-check");
   const known = expected.materialNames.map((name) => ({ name }));

@@ -869,15 +869,21 @@ const STANDARD_USE_TEXT: Record<PacketStandard["use"], string[]> = {
 /** Shape of each contract's main output file, shown in the prompt. */
 export const CONTRACT_HINTS: Record<RoleDef["contract"], string> = {
   research:
-    '{"schema":"bungo-research/v1","goal_ref":"<goal id or null>","findings":[{"claim":"...","sources":[{"ref":"<url or citation>","note":"..."}]}],"examples":[{"text":"...","ref":"..."}]}',
+    '{"findings":[{"claim":"...","sources":[{"ref":"<url or citation>","note":"..."}]}],"examples":[{"text":"...","ref":"..."}]}',
   draft:
-    '{"schema":"bungo-draft/v1","goal_ref":"<goal id or null>","pieces":[{"id":"...","text":"...","serves_goal":"<which part of the confirmed goal this serves>"}],"open_questions":["<writing questions you could not settle>"]}',
+    '{"pieces":[{"id":"...","text":"...","serves_goal":"<which part of the confirmed goal this serves>"}],"open_questions":["<writing questions you could not settle>"]}',
   review:
-    '{"schema":"bungo-review/v1","verdict":"pass|fail","reviewed":[{"role":"...","attempt_id":"...","tree_sha256":"..."}],"findings":[{"target":"...","problem":"..."}],"cards":[{"target":"...","rewrite":"...","serves_goal":"<which confirmed goal the rewrite serves>"}]}',
+    '{"verdict":"pass|fail","reviewed":[{"role":"<only to give one of the roles you review a verdict of its own>","verdict":"pass|fail"}],"findings":[{"target":"...","problem":"..."}],"cards":[{"target":"...","rewrite":"...","serves_goal":"<which confirmed goal the rewrite serves>"}]}',
   recommendations:
-    '{"schema":"bungo-recommendations/v1","goal_ref":"<goal id>","items":[{"question":"...","serves_goal":"...","default":{"text":"...","rationale":"..."},"sources":[{"ref":"...","note":"..."}],"no_data_reason":"<only when there are no sources>","alternatives":[{"text":"...","rationale":"..."}]}]}',
+    '{"items":[{"question":"...","serves_goal":"...","default":{"text":"...","rationale":"..."},"sources":[{"ref":"...","note":"..."}],"no_data_reason":"<only when there are no sources>","alternatives":[{"text":"...","rationale":"..."}]}]}',
   generic: '{"schema":"<name>/v1", "...": "..."}',
 };
+
+/**
+ * The whole of what a worker writes into result.json when it is done. It
+ * repeats nothing the host knows: the host binds the file to the attempt.
+ */
+export const RESULT_DONE = '{"outcome":"done","blockers":[]}';
 
 function nonBlank(value: string | null | undefined): value is string {
   return typeof value === "string" && value.trim() !== "";
@@ -902,7 +908,7 @@ export function draftBounds(): Pick<PacketDraft, "variants" | "directions"> {
 }
 
 /** Render the first message for the agent. Paths are relative to the run dir, which is its cwd. */
-export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: string): string {
+export function renderPrompt(packet: WorkPacket, shape: string): string {
   const lines: string[] = [];
   const id = packet.identity;
   const setup = packet.setup_task !== undefined;
@@ -953,7 +959,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     lines.push("");
     if (!setup) {
       lines.push(
-        `Goal id: \`${packet.goal.id}\`. Decide every piece from this goal. There are no fixed copy or hook types.`,
+        "Decide every piece from this goal. There are no fixed copy or hook types.",
         "If something about how to write it is unclear, do not ask the person: record it as an open question.",
         "",
       );
@@ -1129,7 +1135,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   if (packet.skills.length === 0) lines.push("None were composed for this role.", "");
   for (const skill of packet.skills) {
     lines.push(
-      `- [${skill.axis}] \`${skill.id}\` (${skill.why}): read \`${skill.path}/${skill.entry}\` — tree sha256 \`${skill.tree_sha256}\``,
+      `- [${skill.axis}] \`${skill.id}\` (${skill.why}): read \`${skill.path}/${skill.entry}\``,
     );
   }
   lines.push(
@@ -1147,7 +1153,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   if (packet.standard) {
     lines.push("## Scoring standard", "");
     lines.push(
-      `The project's scoring standard is "${packet.standard.title}" (input \`${packet.standard.input}\`, sha256 \`${packet.standard.sha256}\`). It is the project's own; bungo has none.`,
+      `The project's scoring standard is "${packet.standard.title}" (input \`${packet.standard.input}\`). It is the project's own; bungo has none.`,
       "",
     );
     for (const bar of packet.standard.bars) {
@@ -1174,19 +1180,15 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
   }
   lines.push("## Inputs", "");
   if (packet.inputs.length === 0) lines.push("None.");
-  for (const input of packet.inputs)
-    lines.push(`- ${input.name}: \`${input.path}\` — sha256 \`${input.sha256}\``);
+  for (const input of packet.inputs) lines.push(`- ${input.name}: \`${input.path}\``);
   lines.push("");
   if (packet.review_targets.length > 0) {
     lines.push("## What you are reviewing", "");
-    for (const target of packet.review_targets) {
-      lines.push(
-        `- role \`${target.role}\`, attempt \`${target.attempt_id}\`, tree sha256 \`${target.tree_sha256}\``,
-      );
-    }
+    for (const target of packet.review_targets)
+      lines.push(`- the work of the role \`${target.role}\``);
     lines.push(
       "",
-      "Copy these three values into `reviewed` exactly. A review counts only for the bytes it names.",
+      "Its files are among your inputs. The host binds your review to exactly the files it gave you; do not copy an attempt id or a digest.",
       "",
     );
   }
@@ -1233,27 +1235,13 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     `When you are done, write \`${packet.output.dir}/${packet.output.result}\` last, exactly:`,
     "",
     "```json",
+    RESULT_DONE,
+    "```",
+    "",
   );
-  lines.push(
-    JSON.stringify(
-      {
-        schema: "bungo-worker-result/v1",
-        run_id: id.run_id,
-        round: id.round,
-        attempt: id.attempt,
-        nonce: id.nonce,
-        package_sha256: packageSha256,
-        outcome: "done",
-        artifacts: packet.output.required.map((path) => ({ path })),
-        blockers: [],
-      },
-      null,
-      2,
-    ),
-  );
-  lines.push("```", "");
   lines.push(
     'Use outcome "blocked" with `blockers` filled in when you cannot finish. Do not start other agents.',
+    "Write no run id, attempt, nonce or digest into any file: the host knows which attempt this is and binds your files to it itself.",
   );
   lines.push(
     "You cannot approve, adopt or publish anything: the host decides that after checking your files.",

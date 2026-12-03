@@ -26,6 +26,7 @@ import {
   playAgent,
   readStory,
   resultFor,
+  slipped,
   STORY,
   type World,
   writeCandidate,
@@ -324,7 +325,7 @@ describe("write boundary is enforced by the host", () => {
   });
 });
 
-describe("result identity: run id + round + attempt + nonce + packet digest", () => {
+describe("result identity: the host binds a result to the attempt it dispatched", () => {
   async function collectResult(overrides: Record<string, unknown>): Promise<string[]> {
     const runId = await start();
     playAgent(world, runId);
@@ -337,22 +338,84 @@ describe("result identity: run id + round + attempt + nonce + packet digest", ()
   }
 
   test("a result with another nonce is rejected", async () => {
-    expect((await collectResult({ nonce: "f".repeat(32) })).join("\n")).toContain("nonce mismatch");
+    expect((await collectResult({ nonce: "f".repeat(32) })).join("\n")).toContain("nonce is");
   });
   test("a result from another round is rejected", async () => {
-    expect((await collectResult({ round: 2 })).join("\n")).toContain("round mismatch");
+    expect((await collectResult({ round: 2 })).join("\n")).toContain("another round");
   });
   test("a result from another attempt is rejected", async () => {
-    expect((await collectResult({ attempt: 7 })).join("\n")).toContain("attempt mismatch");
+    expect((await collectResult({ attempt: 7 })).join("\n")).toContain("another attempt");
   });
   test("a result for another run is rejected", async () => {
-    expect((await collectResult({ run_id: "some-other-run" })).join("\n")).toContain(
-      "run id mismatch",
+    expect((await collectResult({ run_id: "some-other-run" })).join("\n")).toContain("another run");
+  });
+  test("a result that repeats nothing the host knows is accepted", async () => {
+    const runId = await start();
+    playAgent(world, runId);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(candidateDir(world, runId), "result.json"), "utf8")),
+    ).toEqual({ outcome: "done", blockers: [] });
+    world.hc.finishAll();
+    expect((await cmdCollect(world.deps, world.root, runId, { offline: false })).exit).toBe(0);
+  });
+
+  test("a result whose digest and nonce were copied with a slip is accepted, with a note", async () => {
+    const runId = await start();
+    playAgent(world, runId);
+    const run = loadRun(openProject(world.root), runId);
+    writeCandidate(
+      world,
+      runId,
+      "result.json",
+      resultFor(run, ["research.json"], {
+        package_sha256: slipped(run.package_sha256),
+        nonce: run.nonce.slice(0, 29),
+      }),
+    );
+    world.hc.finishAll();
+    expect((await cmdCollect(world.deps, world.root, runId, { offline: false })).exit).toBe(0);
+    expect(loadRun(openProject(world.root), runId).warnings.join("\n")).toContain(
+      "slip in copying",
     );
   });
+
+  test("a candidate dir the host did not make for the attempt is rejected", async () => {
+    const runId = await start();
+    playAgent(world, runId);
+    const dir = candidateDir(world, runId);
+    fs.renameSync(dir, `${dir}-moved`);
+    fs.cpSync(`${dir}-moved`, dir, { recursive: true });
+    world.hc.finishAll();
+    const result = await cmdCollect(world.deps, world.root, runId, { offline: false });
+    expect(result.exit).toBe(1);
+    expect((result.data["problems"] as string[]).join("\n")).toContain(
+      "the candidate dir is not the one the host made for this attempt",
+    );
+  });
+
+  test("a packet the host did not dispatch is rejected", async () => {
+    const runId = await start();
+    playAgent(world, runId);
+    const file = path.join(
+      loadRun(openProject(world.root), runId).run_dir,
+      "packet",
+      "work-packet.json",
+    );
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), stage: "copy" }),
+    );
+    world.hc.finishAll();
+    const result = await cmdCollect(world.deps, world.root, runId, { offline: false });
+    expect(result.exit).toBe(1);
+    expect((result.data["problems"] as string[]).join("\n")).toContain(
+      "the packet in the run dir is not the one the host dispatched",
+    );
+  });
+
   test("a result built from another packet is rejected", async () => {
     expect((await collectResult({ package_sha256: "0".repeat(64) })).join("\n")).toContain(
-      "package digest mismatch",
+      "another package",
     );
   });
 
@@ -444,16 +507,16 @@ describe("independent review is a gate in core", () => {
     const runId = await start();
     playAgent(world, runId);
     const file = path.join(candidateDir(world, runId), "review.json");
-    const doc = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      reviewed: { tree_sha256: string }[];
-    };
-    (doc.reviewed[0] as { tree_sha256: string }).tree_sha256 = "0".repeat(64);
+    const doc = JSON.parse(fs.readFileSync(file, "utf8")) as { reviewed: unknown[] };
+    // The reviewer need not name what it reviewed; when it does, a tree it was not given is refused.
+    const target = loadRun(openProject(world.root), runId).review_targets[0];
+    doc.reviewed = [{ role: target?.role, tree_sha256: "0".repeat(64) }];
     fs.writeFileSync(file, JSON.stringify(doc));
     world.hc.finishAll();
     const result = await cmdCollect(world.deps, world.root, runId, { offline: false });
     expect(result.exit).toBe(1);
     expect((result.data["problems"] as string[]).join("\n")).toContain(
-      "different attempt or digest",
+      "a different candidate than the one it was given",
     );
   });
 });

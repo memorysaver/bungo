@@ -200,7 +200,7 @@ describe("worker contracts", () => {
   test("a matching result passes; the previous round's result does not", () => {
     expect(validateResult(good, identity, ["draft.json", "result.json"])).toEqual([]);
     expect(validateResult({ ...good, round: 1 }, identity, ["draft.json"]).join()).toContain(
-      "round mismatch",
+      "another round",
     );
     expect(validateResult(good, identity, []).join()).toContain("not in the candidate dir");
   });

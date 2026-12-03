@@ -154,8 +154,10 @@ describe("what an extractor hands in is checked against the words", () => {
       ).join("\n"),
     ).toContain("entries[0].field must be one of material_reading, rationale");
     expect(problems({ ...extract(), reaction: "another" }).join("\n")).toContain(
-      "reaction must be the reaction this extraction was given",
+      "the file belongs to another reaction",
     );
+    const { reaction: _reaction, schema: _schema, ...unnamed } = extract();
+    expect(problems(unnamed)).toEqual([]);
   });
 
   test("an empty anchor on an entry that is not about rhetoric is no anchor: what a real extractor handed in", () => {
@@ -696,7 +698,7 @@ describe("what the packets say about feedback", () => {
   });
 
   test("the writer is told to answer each entry, and that rhetoric without a source quote is rejected", () => {
-    const prompt = renderPrompt({ ...base, draft: draft("write", "confirmed") }, "p", "{}");
+    const prompt = renderPrompt({ ...base, draft: draft("write", "confirmed") }, "{}");
     expect(prompt).toContain("## What the person's feedback comes down to: answer each of these");
     expect(prompt).toContain("- `f1` [why you decided it] open on the contrast");
     expect(prompt).toContain(
@@ -712,7 +714,6 @@ describe("what the packets say about feedback", () => {
   test("the reviewer is told to speak to each entry and to cite the quote behind every rhetorical line", () => {
     const prompt = renderPrompt(
       { ...base, role: "reviewer", draft: draft("review", "unconfirmed-replay") },
-      "p",
       "{}",
     );
     expect(prompt).toContain("## The person's feedback, entry by entry");

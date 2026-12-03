@@ -72,7 +72,7 @@ const ENTRY: BriefEntry = {
 /** The prompt one step would be given, asked for the parts listed. */
 function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
   if (step === "feel") {
-    const { packet, package_sha256 } = buildFeelPacket({
+    const { packet } = buildFeelPacket({
       runId: "r",
       round: 1,
       attempt: 1,
@@ -93,7 +93,7 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
       inputs: [],
       candidateDir: "c",
     });
-    return renderPrompt(packet, package_sha256, "{}");
+    return renderPrompt(packet, "{}");
   }
   const id: DraftStepId = step;
   const shaped: PacketDraft = {
@@ -117,7 +117,7 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
       : {}),
     ...(id === "fill" ? { fill: { input: "gaps", gaps: [], today: "2026-01-01" } } : {}),
   };
-  const { packet, package_sha256 } = buildDraftPacket({
+  const { packet } = buildDraftPacket({
     runId: "r",
     round: 1,
     attempt: 1,
@@ -136,7 +136,7 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
     reviewTargets: [],
     candidateDir: "c",
   });
-  return renderPrompt(packet, package_sha256, draftStep(id).shape);
+  return renderPrompt(packet, draftStep(id).shape);
 }
 
 describe("every hard limit the host checks is stated in the prompt, with its number", () => {

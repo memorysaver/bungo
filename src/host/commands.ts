@@ -42,7 +42,7 @@ import {
   judgeCompletion,
   statedTargetVerdicts,
   validateContract,
-  validateResult,
+  checkResult,
   validateReview,
   verifyCandidate,
 } from "../core/contracts.ts";
@@ -354,6 +354,7 @@ import {
 import {
   type AnyRun,
   candidateRel,
+  type DirIdentity,
   type DraftRunFile,
   type FeelRunFile,
   frozenDir,
@@ -1004,11 +1005,7 @@ export async function cmdRun(
     genre: packetGenre(ctx.genre),
   });
   const identity = { run_id: runId, round: step.round, attempt: step.attempt };
-  const prompt = renderPrompt(
-    packet,
-    package_sha256,
-    scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract],
-  );
+  const prompt = renderPrompt(packet, scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract]);
   const firstMessage = `Read packet/prompt.md in this directory and do exactly what it says. This is attempt ${attemptId(identity)}.`;
   const argv = adapter.buildArgv({
     model: composition.route.model,
@@ -1042,7 +1039,7 @@ export async function cmdRun(
     bungo_stage: stage,
     bungo_role: role,
   };
-  const { runDir, discoverable } = prepareRunDir(
+  const { runDir, discoverable, candidateBind } = prepareRunDir(
     deps,
     project,
     adapter,
@@ -1088,6 +1085,7 @@ export async function cmdRun(
     goal_id: goal?.id ?? null,
     ...(standardSha !== undefined ? { standard_sha256: standardSha } : {}),
     discoverable,
+    candidate_bind: candidateBind,
     protected: {
       story_revision: ctx.story.revision,
       story_sha256: hashFile(storyFile(project, storyId)),
@@ -1164,7 +1162,7 @@ function prepareRunDir(
   adapter: AgentAdapter,
   plan: RunDirPlan,
   warnings: string[],
-): { runDir: string; discoverable: Discoverable[] } {
+): { runDir: string; discoverable: Discoverable[]; candidateBind: DirIdentity } {
   const root = runsRoot(project);
   const insideProject = path.relative(project.root, root);
   if (
@@ -1178,7 +1176,17 @@ function prepareRunDir(
   }
   const runDir = runDirOf(project, plan.runId);
   const inRunDir = (rel: string): string => path.join(runDir, ...rel.split("/"));
-  ensureDir(inRunDir(plan.candidateDir));
+  // The candidate dir is made here, empty, for this attempt alone. What is in
+  // it at collect time was handed in to this attempt: the host binds it, so
+  // no worker has to repeat an id or a digest (see src/core/echo.ts).
+  const candidate = inRunDir(plan.candidateDir);
+  if (exists(candidate) && fs.readdirSync(candidate).length > 0)
+    throw conflict(
+      "candidate_dir_not_empty",
+      `The candidate dir of run ${plan.runId} already holds files; the host dispatches only into an empty dir it made itself.`,
+    );
+  ensureDir(candidate);
+  const candidateBind = dirIdentity(candidate);
   writeJson(inRunDir("packet/work-packet.json"), plan.packet);
   writeFileAtomic(inRunDir("packet/prompt.md"), plan.prompt);
   for (const file of plan.texts) writeFileAtomic(inRunDir(file.to), file.text);
@@ -1224,7 +1232,44 @@ function prepareRunDir(
     warnings.push(
       `Visible to the agent besides the packet: ${ambient.map((d) => d.path).join(", ")} (recorded in the run state).`,
     );
-  return { runDir, discoverable };
+  return { runDir, discoverable, candidateBind };
+}
+
+/** Which dir this is on its file system: the same path made again is another dir. */
+function dirIdentity(dir: string): DirIdentity {
+  const stat = fs.statSync(dir, { bigint: true });
+  return { dev: stat.dev.toString(), ino: stat.ino.toString() };
+}
+
+/**
+ * Bind what is in a candidate dir to the attempt the host dispatched: the dir
+ * is the one the host made for it, and the packet beside it is the one the
+ * host recorded. This is what a worker once proved by copying the run id, the
+ * nonce and the package digest; the host now checks it itself.
+ */
+function bindingProblems(run: AnyRun, candidateDir: string): string[] {
+  const problems: string[] = [];
+  if (run.candidate_bind !== undefined && exists(candidateDir)) {
+    const now = dirIdentity(candidateDir);
+    if (now.dev !== run.candidate_bind.dev || now.ino !== run.candidate_bind.ino)
+      problems.push(
+        "the candidate dir is not the one the host made for this attempt (it was replaced); files are read only from the dir the host dispatched into",
+      );
+  }
+  const packetFile = path.join(run.run_dir, "packet", "work-packet.json");
+  let packetDigest: string | null = null;
+  try {
+    packetDigest = digestJson(readJson(packetFile));
+  } catch {
+    packetDigest = null;
+  }
+  if (packetDigest !== run.package_sha256)
+    problems.push(
+      packetDigest === null
+        ? "the packet the host dispatched for this attempt is gone from the run dir"
+        : "the packet in the run dir is not the one the host dispatched for this attempt",
+    );
+  return problems;
 }
 
 function watchOptions(project: Project): {
@@ -1822,11 +1867,15 @@ function verifyAndFreeze<T extends AnyRun>(
   let run = loaded;
   const candidateDir = path.join(run.run_dir, ...run.candidate_dir.split("/"));
   const entries = scanDir(candidateDir);
-  const problems = verifyCandidate(entries, {
-    required: spec.required,
-    optional: spec.optional,
-    ...DEFAULT_CANDIDATE_LIMITS,
-  });
+  const problems = [
+    ...bindingProblems(run, candidateDir),
+    ...verifyCandidate(entries, {
+      required: spec.required,
+      optional: spec.optional,
+      ...DEFAULT_CANDIDATE_LIMITS,
+    }),
+  ];
+  let notes: string[] = [];
   if (problems.length === 0) {
     const present = entries.filter((e) => e.type === "file").map((e) => e.path);
     const identity = {
@@ -1836,9 +1885,9 @@ function verifyAndFreeze<T extends AnyRun>(
       nonce: run.nonce,
       package_sha256: run.package_sha256,
     };
-    problems.push(
-      ...validateResult(readCandidateJson(candidateDir, RESULT_FILE), identity, present),
-    );
+    const result = checkResult(readCandidateJson(candidateDir, RESULT_FILE), identity, present);
+    problems.push(...result.problems);
+    notes = result.notes;
     problems.push(...spec.contract(candidateDir));
   }
   problems.push(...spec.environment());
@@ -1876,7 +1925,7 @@ function verifyAndFreeze<T extends AnyRun>(
   }
   run = saveRun(
     project,
-    { ...run, tree_sha256: tree, problems: [] },
+    { ...run, tree_sha256: tree, problems: [], warnings: [...run.warnings, ...notes] },
     "held",
     `candidate verified and frozen (${tree.slice(0, 12)})`,
     at,
@@ -3468,7 +3517,7 @@ async function setupAssist(
     ...(earlierInput ? { earlier: earlierInput } : {}),
   });
   const identity = { run_id: runId, round, attempt };
-  const prompt = renderPrompt(packet, package_sha256, task.shape);
+  const prompt = renderPrompt(packet, task.shape);
   const argv = adapter.buildArgv({
     model: route.model,
     effort: route.effort,
@@ -3492,7 +3541,7 @@ async function setupAssist(
   }
 
   const warnings: string[] = [...assistWarnings];
-  const { runDir, discoverable } = prepareRunDir(
+  const { runDir, discoverable, candidateBind } = prepareRunDir(
     deps,
     project,
     adapter,
@@ -3530,6 +3579,7 @@ async function setupAssist(
     inputs: packet.inputs,
     review_targets: reviewTargets,
     discoverable,
+    candidate_bind: candidateBind,
     context,
     warnings,
     history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
@@ -6883,7 +6933,7 @@ function buildStep(
           reader: plan.brief !== undefined,
         })
       : step.def.shape;
-  const prompt = renderPrompt(packet, package_sha256, shape);
+  const prompt = renderPrompt(packet, shape);
   const argv = adapterFor(step.route.kind).buildArgv({
     model: step.route.model,
     effort: step.route.effort,
@@ -7159,7 +7209,7 @@ async function runStep(
     const rejectedBefore = rejectedEarlier(earlier, plan.sha256);
     const built = buildStep(deps, asm, step, plan, attempt, rejectedBefore);
     const warnings: string[] = [];
-    const { runDir, discoverable } = prepareRunDir(
+    const { runDir, discoverable, candidateBind } = prepareRunDir(
       deps,
       project,
       adapterFor(step.route.kind),
@@ -7221,6 +7271,7 @@ async function runStep(
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
       ...(plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {}),
       discoverable,
+      candidate_bind: candidateBind,
       warnings,
       history: [{ at, state: "prepared", note: "intent saved before contacting hc" }],
     };
@@ -8575,7 +8626,7 @@ async function runExtraction(
       const identity = { run_id: runId, round: reaction.round, attempt };
       const adapter = adapterFor(extractor.route.kind);
       const warnings: string[] = [];
-      const { runDir, discoverable } = prepareRunDir(
+      const { runDir, discoverable, candidateBind } = prepareRunDir(
         deps,
         project,
         adapter,
@@ -8583,7 +8634,7 @@ async function runExtraction(
           runId,
           candidateDir,
           packet,
-          prompt: renderPrompt(packet, package_sha256, EXTRACTION_SHAPE),
+          prompt: renderPrompt(packet, EXTRACTION_SHAPE),
           texts,
           copies,
           skills: extractor.skills,
@@ -8633,6 +8684,7 @@ async function runExtraction(
         inputs: packet.inputs,
         review_targets: [],
         discoverable,
+        candidate_bind: candidateBind,
         warnings,
         history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
       };

@@ -22,7 +22,8 @@
  * the person's feedback in the short form a packet carries.)
  */
 import type { HardRule } from "./compose.ts";
-import { abolishedKeys, ITEM_ID, MAX_ITEM_ID, tooLong } from "./contracts.ts";
+import { abolishedKeys, goalRefProblems, ITEM_ID, MAX_ITEM_ID, tooLong } from "./contracts.ts";
+import { schemaProblems } from "./echo.ts";
 import type { Variant } from "./draft.ts";
 import {
   materialNamed,
@@ -56,8 +57,7 @@ export const MAX_READER_NOTE = 400;
 export const MIN_PARAGRAPH_START = 2;
 
 export const BRIEF_SHAPE =
-  '{"schema":"bungo-brief/v1","goal_ref":"<goal id>",' +
-  '"reader":{"who":"<who reads this piece, concretely>","knows":["<one thing they already know>"],"takeaways":["<one concrete thing they should walk away with>"],"basis":"<two or three short sentences: which part of the card is the goal\'s and which is your reading>"},' +
+  '{"reader":{"who":"<who reads this piece, concretely>","knows":["<one thing they already know>"],"takeaways":["<one concrete thing they should walk away with>"],"basis":"<two or three short sentences: which part of the card is the goal\'s and which is your reading>"},' +
   '"claims":[{"id":"c1","claim":"<a fact, stance or term about the subject the copy is likely to state, in one line; never the goal>","who":"<whose it is in the material (a person, a source, a file), or null; never the goal>","status":"explained|gap",' +
   '"material":"<explained only: the material input the passage is in>","quote":"<explained only: the words in that file that say how it works or give the example, copied exactly>",' +
   '"missing":"<gap only: what the material does not say: how it works, an example, the evidence>","get":"<gap only: what someone would have to go and get>",' +
@@ -199,9 +199,8 @@ export function validateBrief(
 ): string[] {
   if (!isRecord(raw)) return [`${BRIEF_FILE} is not a JSON object`];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-brief/v1") problems.push('schema must be "bungo-brief/v1"');
-  if (expected.goalId !== null && raw["goal_ref"] !== expected.goalId)
-    problems.push(`goal_ref must be the goal "${expected.goalId}"`);
+  problems.push(...schemaProblems(raw, "bungo-brief/v1"));
+  problems.push(...goalRefProblems(raw, expected.goalId));
   const reader = raw["reader"];
   if (!isRecord(reader)) problems.push("reader needs who, knows, takeaways and basis");
   else {

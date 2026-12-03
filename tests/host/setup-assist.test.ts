@@ -16,9 +16,11 @@ import { openProject } from "../../src/host/project.ts";
 import { loadAnyRun, type SetupRunFile } from "../../src/host/runs.ts";
 import {
   advance,
+  BARE_RESULT,
   cleanVoiceCheck,
   makeWorld,
   resultFor,
+  slipped,
   STORY,
   type World,
   writeCandidate,
@@ -232,7 +234,8 @@ describe("project setup with an agent assisting: the person leads", () => {
     writeCandidate(world, second, "result.json", resultFor(setupRun(runId), ["samples.json"]));
     world.hc.finishAll();
     const wrong = await cmdCollect(world.deps, world.root, second, { offline: false });
-    expect((wrong.data["problems"] as string[]).join()).toContain("run id mismatch");
+    expect((wrong.data["problems"] as string[]).join()).toContain("another run");
+    expect((wrong.data["problems"] as string[]).join()).toContain("another package");
   });
 
   test("what a person says in setup is recorded from a terminal or from relayed words; without either it is refused and says how", async () => {
@@ -274,6 +277,33 @@ describe("project setup with an agent assisting: the person leads", () => {
 
 describe("contrasting sample lines pass independent review before the person sees them", () => {
   beforeEach(confirmGoal);
+
+  test("a setup result needs no ids: bare, or with a digest copied with a slip, it is accepted", async () => {
+    const bare = await assist("samples");
+    writeCandidate(world, bare, "samples.json", samplesDoc());
+    writeCandidate(world, bare, "result.json", BARE_RESULT);
+    world.hc.finishAll();
+    expect((await cmdCollect(world.deps, world.root, bare, { offline: false })).exit).toBe(0);
+
+    const review = await assist("samples-review");
+    const run = setupRun(review);
+    writeCandidate(world, review, "review.json", {
+      verdict: "pass",
+      reviewed: [
+        { role: "writer", tree_sha256: slipped(run.review_targets[0]?.tree_sha256 ?? "") },
+      ],
+      findings: [],
+      cards: [],
+    });
+    writeCandidate(
+      world,
+      review,
+      "result.json",
+      resultFor(run, ["review.json"], { package_sha256: slipped(run.package_sha256) }),
+    );
+    world.hc.finishAll();
+    expect((await cmdCollect(world.deps, world.root, review, { offline: false })).exit).toBe(0);
+  });
 
   test("unreviewed sample lines are not shown", async () => {
     expect(await code(() => cmdSetup(world.deps, world.root, "choose", {}))).toBe(
@@ -317,7 +347,8 @@ describe("contrasting sample lines pass independent review before the person see
     ).toBe(true);
     const prompt = fs.readFileSync(path.join(run.run_dir, "packet", "prompt.md"), "utf8");
     expect(prompt).toContain("What you are reviewing");
-    expect(prompt).toContain(held.tree_sha256 as string);
+    // The host binds the review to what it gave; the reviewer copies no digest.
+    expect(prompt).not.toContain(held.tree_sha256 as string);
 
     // A review that names other bytes is rejected and counts for nothing.
     const other = reviewDoc(review, "pass") as { reviewed: { tree_sha256: string }[] };

@@ -28,7 +28,16 @@ import {
   REVIEW_READER_SHAPE,
   validateReaderValue,
 } from "./brief.ts";
-import { abolishedKeys, ITEM_ID, MAX_ITEM_ID, type ReviewTarget, tooLong } from "./contracts.ts";
+import {
+  abolishedKeys,
+  goalRefProblems,
+  ITEM_ID,
+  MAX_ITEM_ID,
+  type ReviewTarget,
+  reviewedEchoProblems,
+  tooLong,
+} from "./contracts.ts";
+import { schemaProblems } from "./echo.ts";
 import {
   FILL_FILE,
   FILL_SHAPE,
@@ -90,11 +99,8 @@ export interface DraftStepDef {
   network: boolean;
 }
 
-const REVIEWED = '"reviewed":[{"role":"writer","attempt_id":"...","tree_sha256":"..."}]';
-
 export const DRAFT_REVIEW_SHAPE =
-  `{"schema":"bungo-draft-review/v1",${REVIEWED},` +
-  '"principles":{"fit":"yes|partly|no","notes":"<short: are the principles the right ones for this genre, and well combined here>"},' +
+  '{"principles":{"fit":"yes|partly|no","notes":"<short: are the principles the right ones for this genre, and well combined here>"},' +
   '"goal":{"fit":"yes|partly|no","notes":"<short: is the content right for the goal>"},' +
   '"variants":[{"id":"<variant id>","notes":"<short: how this one reads>"}],' +
   '"directions":[{"id":"d1","label":"<a few words>","change":"<what a rewrite in this direction would change in these drafts, and how it would read>"}]}';
@@ -200,7 +206,7 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     required: ["research.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-research/v1","goal_ref":"<goal id>","findings":[{"claim":"...","sources":[{"ref":"<url, citation or material file>","note":"..."}]}],"examples":[{"text":"...","ref":"..."}]}',
+      '{"findings":[{"claim":"...","sources":[{"ref":"<url, citation or material file>","note":"..."}]}],"examples":[{"text":"...","ref":"..."}]}',
     network: true,
   },
   {
@@ -215,7 +221,7 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     required: ["outline.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-outline/v1","angle":"<the stance in one or two sentences>","beats":[{"id":"b1","says":"<what this part tells the audience>"}],"kept_from_material":"<what you kept from an attached outline, or null>"}',
+      '{"angle":"<the stance in one or two sentences>","beats":[{"id":"b1","says":"<what this part tells the audience>"}],"kept_from_material":"<what you kept from an attached outline, or null>"}',
     network: false,
   },
   {
@@ -232,7 +238,7 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     required: ["variants.json"],
     optional: ["notes.md"],
     shape:
-      '{"schema":"bungo-variants/v1","goal_ref":"<goal id>","variants":[{"id":"v1","approach":"<one line: what this variant tries, in terms of the goal>","text":"<the complete copy>"},{"id":"v2","approach":"...","text":"..."}],"open_questions":["<writing questions you could not settle>"]}',
+      '{"variants":[{"id":"v1","approach":"<one line: what this variant tries, in terms of the goal>","text":"<the complete copy>"},{"id":"v2","approach":"...","text":"..."}],"open_questions":["<writing questions you could not settle>"]}',
     network: false,
   },
   {
@@ -246,7 +252,7 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
       "For each claim say whether a source supports it and which one. Report; do not edit the variants.",
     required: ["fact-check.json"],
     optional: ["notes.md"],
-    shape: `{"schema":"bungo-fact-check/v1",${REVIEWED},"claims":[{"variant":"<variant id>","sentence":"<the sentence, as written>","status":"supported|unsupported|unclear","source":"<the material file or research ref that supports it, or null>","note":"..."}]}`,
+    shape: `{"claims":[{"variant":"<variant id>","sentence":"<the sentence, as written>","status":"supported|unsupported|unclear","source":"<the material file or research ref that supports it, or null>","note":"..."}]}`,
     network: true,
   },
   {
@@ -352,9 +358,8 @@ export interface VariantsDoc {
 export function validateVariants(raw: unknown, goalId: string | null): string[] {
   if (!isRecord(raw)) return ["variants.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-variants/v1") problems.push('schema must be "bungo-variants/v1"');
-  if (goalId !== null && raw["goal_ref"] !== goalId)
-    problems.push(`goal_ref must be the goal "${goalId}"`);
+  problems.push(...schemaProblems(raw, "bungo-variants/v1"));
+  problems.push(...goalRefProblems(raw, goalId));
   const variants = raw["variants"];
   if (
     !Array.isArray(variants) ||
@@ -461,8 +466,7 @@ export function validateDraftReview(
 ): string[] {
   if (!isRecord(raw)) return ["review.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-draft-review/v1")
-    problems.push('schema must be "bungo-draft-review/v1"');
+  problems.push(...schemaProblems(raw, "bungo-draft-review/v1"));
   problems.push(...reviewedProblems(raw["reviewed"], expected.targets));
   for (const key of ["principles", "goal"] as const) {
     const part = raw[key];
@@ -533,16 +537,19 @@ export function validateDraftReview(
   return problems;
 }
 
+/**
+ * The host binds a review to the targets it handed out, so `reviewed` may be
+ * left out. An entry that is there and names another attempt or another tree
+ * is refused; a slip in copying the digest is ignored.
+ */
 function reviewedProblems(raw: unknown, targets: readonly ReviewTarget[]): string[] {
+  if (raw !== undefined && raw !== null && !Array.isArray(raw))
+    return ["reviewed must be a list when it is given (it may be left out)"];
   const reviewed = Array.isArray(raw) ? raw : [];
   const problems: string[] = [];
   for (const target of targets) {
     const hit = reviewed.find((r) => isRecord(r) && r["role"] === target.role);
-    if (!isRecord(hit)) problems.push(`the review does not cover role "${target.role}"`);
-    else if (hit["attempt_id"] !== target.attempt_id || hit["tree_sha256"] !== target.tree_sha256)
-      problems.push(
-        `the review of "${target.role}" names a different attempt or digest than the one it was given`,
-      );
+    if (isRecord(hit)) problems.push(...reviewedEchoProblems(hit, target));
   }
   return problems;
 }
@@ -567,8 +574,7 @@ export function validateFactCheck(
 ): string[] {
   if (!isRecord(raw)) return ["fact-check.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-fact-check/v1")
-    problems.push('schema must be "bungo-fact-check/v1"');
+  problems.push(...schemaProblems(raw, "bungo-fact-check/v1"));
   problems.push(...reviewedProblems(raw["reviewed"], expected.targets));
   const claims = raw["claims"];
   if (!Array.isArray(claims))
@@ -593,7 +599,7 @@ export function validateFactCheck(
 export function validateOutline(raw: unknown): string[] {
   if (!isRecord(raw)) return ["outline.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-outline/v1") problems.push('schema must be "bungo-outline/v1"');
+  problems.push(...schemaProblems(raw, "bungo-outline/v1"));
   if (!nonEmpty(raw["angle"])) problems.push("angle is required");
   const beats = raw["beats"];
   if (!Array.isArray(beats) || beats.length === 0) problems.push("beats must be a non-empty list");
