@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edca3349c85bb7-2ee644-0
+title: Records updated
+status: recorded
+description: 'Proposed by the agent for the owner to decide: the host binds results; agents copy no ids (from a real run''s package digest mismatch).'
+refs:
+- D-18
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T16:09:08.020Z
+updated_at: 2026-12-03T16:09:08.020Z
+data:
+  recorded_at: 2026-12-03T16:09:08.020Z
+  revisions:
+    D-18: fc8e5ff9bf1509d8d023bf08c8fa8820e6a622c266e11ce256219783f71a9cf4
+  transitions:
+  - after_revision: fc8e5ff9bf1509d8d023bf08c8fa8820e6a622c266e11ce256219783f71a9cf4
+    before_revision: null
+    from: null
+    id: D-18
+    kind: decision
+    to: draft
