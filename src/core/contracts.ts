@@ -39,6 +39,23 @@ export interface CandidateRules {
 
 export const DEFAULT_CANDIDATE_LIMITS = { maxFileBytes: 5 * 1024 * 1024, maxFiles: 64 };
 
+/**
+ * The longest id an agent may give an item it hands in (a claim, a variant, a
+ * direction, a gap): lowercase letters, digits and "-", starting with a letter
+ * or a digit. Every validator and every prompt that names the limit uses this.
+ */
+export const MAX_ITEM_ID = 24;
+export const ITEM_ID = new RegExp(`^[a-z0-9][a-z0-9-]{0,${MAX_ITEM_ID - 1}}$`);
+
+/**
+ * A text over its limit, said so that the next attempt can act on it: the
+ * field, how long it is, and the limit. Lengths are counted as the host
+ * counts them (JavaScript string length), so the number is the one checked.
+ */
+export function tooLong(at: string, length: number, max: number, why?: string): string {
+  return `${at} is ${length} characters long; the limit is ${max}${why !== undefined ? ` (${why})` : ""}`;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

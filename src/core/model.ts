@@ -79,6 +79,25 @@ export function isModule(value: string): value is ModuleId {
  */
 export const FETCHED_KIND = "fetched";
 
+/**
+ * The kind of material that is an earlier version of the piece itself: a
+ * draft written before, by anyone. It is not a source of truth about the
+ * subject and not a template: the writer is told not to copy its wording or
+ * its structure and to follow the goal and the direction instead, the brief
+ * may not cite it as evidence, and the reviewer is told what it is. A person
+ * attaches it with `--kind prior-draft` (docs/design/bungo-design.md D-15).
+ */
+export const PRIOR_DRAFT_KIND = "prior-draft";
+
+/**
+ * A file name or a kind that looks like a draft of the piece: "draft", or a
+ * version mark like "v2". Used only to warn when such a file is attached
+ * under another kind; nothing is refused for it.
+ */
+export function looksLikeDraft(text: string): boolean {
+  return /draft|草稿|(?:^|[^a-z0-9])v\d+(?:[^a-z0-9]|$)/i.test(text);
+}
+
 /** Every module off: what a project gets when its layers say nothing. */
 export function modulesOff(): ModuleSwitches {
   return { research: false, outline: false, fact_check: false, fill: false };
