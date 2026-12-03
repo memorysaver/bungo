@@ -190,6 +190,8 @@ import {
   type Story,
   type FetchedProvenance,
   fromPerson,
+  goalFallbacks,
+  latestGoal,
   type PersonSource,
   type RelayedSource,
   type StoryMaterial,
@@ -1329,7 +1331,11 @@ async function launchRun<T extends AnyRun>(
       await hc.kill(started.address).catch(() => undefined);
       run = saveRun(
         project,
-        { ...run, start_screen: screenTail(check.screen) },
+        {
+          ...run,
+          start_screen: screenTail(check.screen),
+          ...(check.prompt !== undefined ? { start_prompt: check.prompt } : {}),
+        },
         "failed",
         `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`,
         deps.now().toISOString(),
@@ -1403,6 +1409,15 @@ function notStartedLines(run: AnyRun): string[] {
     ...(screen.length > 0
       ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
       : []),
+    ...(run.start_prompt !== undefined ? trustPromptLines(run) : []),
+  ];
+}
+
+/** What to do about an agent that sat at a folder-trust or permission dialog. */
+function trustPromptLines(run: AnyRun): string[] {
+  return [
+    `The ${run.route.kind} agent waited at a dialog that asks a person ("${run.start_prompt}"), and nobody sits at a worker's terminal, so bungo ended it at once instead of waiting.`,
+    `bungo answers only the folder-trust dialog it knows for ${run.route.kind}, in the run dir it made for this run, and only when it can see the trust option selected. Check whether this ${run.route.kind} CLI version shows a different dialog, and report it with the screen above. Do not change the agent's own settings to get past it.`,
   ];
 }
 
@@ -1438,6 +1453,9 @@ function dispatchResult(
       next_action: run.state === "failed" ? "retry" : "collect",
       command: collect,
       ...(run.start_screen ? { screen: run.start_screen } : {}),
+      ...(run.start_prompt !== undefined
+        ? { failure: "agent_trust_prompt", prompt: run.start_prompt }
+        : {}),
       warnings,
     },
     text: [...text, ...warnings.map((w) => `Warning: ${w}`)],
@@ -2121,15 +2139,15 @@ export function cmdLock(
 
 async function askAnswers(
   human: HumanInput,
-  defaults: Record<GoalQuestion, string> | null,
-): Promise<{ answers: Record<GoalQuestion, string>; fromDefault: GoalQuestion[] }> {
+  fallbacks: ReturnType<typeof goalFallbacks>,
+): Promise<{ answers: Record<GoalQuestion, string>; kept: GoalQuestion[] }> {
   const answers = {} as Record<GoalQuestion, string>;
-  const fromDefault: GoalQuestion[] = [];
+  const kept: GoalQuestion[] = [];
   for (const question of GOAL_QUESTIONS) {
-    const fallback = defaults?.[question];
+    const fallback = fallbacks[question];
     if (fallback !== undefined)
       human.say(
-        `Project default: ${fallback}\n(press Enter to keep it, or type what you want for this piece)`,
+        `${fallback.from === "story" ? "This piece's earlier answer" : "Project default"}: ${fallback.value}\n(press Enter to keep it, or type what you want for this piece)`,
       );
     const typed = await human.ask(GOAL_QUESTION_TEXT[question]);
     if (typed.trim() === "") {
@@ -2138,11 +2156,11 @@ async function askAnswers(
           "goal_incomplete",
           `No answer for "${GOAL_QUESTION_TEXT[question]}". Nothing was recorded.`,
         );
-      answers[question] = fallback;
-      fromDefault.push(question);
+      answers[question] = fallback.value;
+      kept.push(question);
     } else answers[question] = typed;
   }
-  return { answers, fromDefault };
+  return { answers, kept };
 }
 
 /**
@@ -2370,38 +2388,51 @@ export async function cmdGoal(
     given.length > 0;
   const goalRelay = `bungo goal --story ${storyId} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`;
   let answers: Record<GoalQuestion, string>;
-  let fromDefault: GoalQuestion[];
+  let kept: GoalQuestion[];
   let source: PersonSource = HUMAN_SOURCE;
   const story = loadStory(project, storyId);
   const setup = loadSetup(project);
+  // An answer left out keeps this story's earlier answer; only a question the
+  // story never answered takes the project's default.
+  const earlier = latestGoal(story.records, stageArg);
+  const fallbacks = goalFallbacks(earlier, setup.goal?.answers ?? null);
   if (relayGiven) {
+    const previous: Partial<Record<GoalQuestion, string>> = {};
+    for (const question of GOAL_QUESTIONS) {
+      const fallback = fallbacks[question];
+      if (fallback !== undefined) previous[question] = fallback.value;
+    }
     const relay = relayedAnswers(deps, options, {
       action: "Recording a goal",
       keys: GOAL_QUESTIONS,
       flags: GOAL_FLAGS,
       labels: GOAL_QUESTION_TEXT,
       said: options.answers ?? {},
-      previous: setup.goal?.answers ?? null,
+      previous,
       template: goalRelay,
       note: `A longer note of theirs about the piece is material, not a goal: save their exact words in a file and attach it with bungo story add-material --story ${storyId} <file> --kind direction.`,
-      noPrevious: "the project has no default goal to keep",
+      noPrevious: "neither this story nor the project's default goal has an answer to keep",
     });
     answers = relay.answers;
-    fromDefault = relay.kept;
+    kept = relay.kept;
     source = relay.source;
   } else {
     requirePerson(deps.human, deps.env, "Recording a goal", goalRelay);
     heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
-    ({ answers, fromDefault } = await askAnswers(deps.human, setup.goal?.answers ?? null));
+    ({ answers, kept } = await askAnswers(deps.human, fallbacks));
     await confirm(deps.human, goalSummary(answers), "goal_declined");
   }
+  const keptStory = kept.filter((q) => fallbacks[q]?.from === "story");
   const at = deps.now().toISOString();
   const record: GoalRecord & { kept_project_default: GoalQuestion[] } = {
     type: "goal",
     id: `goal-${stageArg}-${deps.randomHex(8)}`,
     stage: stageArg,
     answers,
-    kept_project_default: fromDefault,
+    kept_project_default: kept.filter((q) => fallbacks[q]?.from === "project-default"),
+    ...(earlier !== null && keptStory.length > 0
+      ? { kept_story_goal: { id: earlier.id, answers: keptStory } }
+      : {}),
     source,
     recorded_at: at,
   };
@@ -2518,7 +2549,10 @@ async function recordSetupGoal(
     setup.goal?.project.language ?? (await deps.human.ask("Which language does it publish in?"));
   if (channel.trim() === "" || language.trim() === "")
     throw notReady("setup_incomplete", "Channel and language are required. Nothing was recorded.");
-  const { answers } = await askAnswers(deps.human, setup.goal?.answers ?? null);
+  const { answers } = await askAnswers(
+    deps.human,
+    goalFallbacks(null, setup.goal?.answers ?? null),
+  );
   await confirm(
     deps.human,
     [`channel: ${channel}`, `language: ${language}`, ...goalSummary(answers)],
@@ -6755,13 +6789,18 @@ async function launchChecked<T extends AnyRun>(
   }
   if (run.state !== "dispatched") {
     throw stepFailed(
-      "agent_not_started",
+      run.start_prompt !== undefined ? "agent_trust_prompt" : "agent_not_started",
       [
         `The ${talk.what} did not start, so bungo is not waiting for it.`,
         ...notStartedLines(run),
         `Fix the cause and run \`${talk.again}\` again; ${talk.kept}.`,
       ],
-      { run_id: run.run_id, screen: run.start_screen ?? [] },
+      {
+        run_id: run.run_id,
+        agent: run.route.kind,
+        screen: run.start_screen ?? [],
+        ...(run.start_prompt !== undefined ? { prompt: run.start_prompt } : {}),
+      },
     );
   }
   say(

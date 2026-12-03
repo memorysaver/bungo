@@ -9,7 +9,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { AgentAdapter } from "../adapters/index.ts";
+import { type AgentAdapter, TRUST_PROMPT_TEXTS } from "../adapters/index.ts";
 import { judgeCompletion } from "../core/contracts.ts";
 import { RESULT_FILE } from "../core/model.ts";
 import { type HcClient, HcRpcError, type HcTerminal } from "../hc/client.ts";
@@ -24,6 +24,10 @@ export const WATCH_DEFAULTS = { startTimeoutMs: 180_000, waitTimeoutMs: 1_800_00
 
 /** How often the host answers the same folder-trust dialog before it gives up. */
 const MAX_TRUST_CONFIRMS = 3;
+/** How often the host moves the cursor of a folder-trust dialog before it gives up. */
+const MAX_TRUST_MOVES = 4;
+/** How long the host waits after a key before it looks at a dialog again. */
+const DIALOG_SETTLE_MS = 500;
 /** How long an agent that says it stopped is given to write its result before the run is given up on. */
 const STOPPED_GRACE_MS = 60_000;
 /** How often a long wait says that it is still waiting. */
@@ -48,6 +52,11 @@ export interface StartCheck {
   screen: string;
   /** Why the run counts as not started. */
   reason?: string;
+  /**
+   * The folder-trust or permission dialog that kept the agent from starting:
+   * on screen with no safe answer, or still open after it was answered.
+   */
+  prompt?: string;
 }
 
 function hasOutput(candidateDir: string): boolean {
@@ -60,6 +69,12 @@ function hasOutput(candidateDir: string): boolean {
 
 function flat(screen: string): string {
   return screen.replace(/\s+/g, " ").trim();
+}
+
+/** The known trust dialog text on this screen, if any. */
+function trustPromptOn(screen: string): string | null {
+  const lower = flat(screen).toLowerCase();
+  return TRUST_PROMPT_TEXTS.find((t) => lower.includes(t)) ?? null;
 }
 
 async function look(hc: HcClient, address: string): Promise<HcTerminal | null> {
@@ -85,7 +100,11 @@ async function screenOf(hc: HcClient, address: string): Promise<string> {
  * it reports itself working, its screen keeps changing, or it has written
  * into its candidate dir. A folder-trust dialog the adapter declares is
  * confirmed on the way, and only in this terminal, which the host started in
- * a run dir it made. When nothing happens in time the caller gets the screen.
+ * a run dir it made: its cursor is moved onto the trust option, and that
+ * option is chosen only once the cursor is seen on it. A known trust or
+ * permission dialog the host has no safe answer for, or one that stays open,
+ * ends the check at once with `prompt` set. When nothing happens in time the
+ * caller gets the screen.
  */
 export async function confirmStarted(
   hc: HcClient,
@@ -98,13 +117,15 @@ export async function confirmStarted(
   let previous: string | null = null;
   let changes = 0;
   let confirms = 0;
+  let moves = 0;
   let screen = "";
-  const stop = (reason: string): StartCheck => ({
+  const stop = (reason: string, prompt?: string): StartCheck => ({
     started: false,
     by: null,
     trustConfirmed: confirms > 0,
     screen,
     reason,
+    ...(prompt !== undefined ? { prompt } : {}),
   });
   const go = (by: NonNullable<StartCheck["by"]>): StartCheck => ({
     started: true,
@@ -122,17 +143,51 @@ export async function confirmStarted(
         `the program ended before it produced anything (${terminal.state}${terminal.exit_code !== null ? `, exit ${terminal.exit_code}` : ""})`,
       );
     }
+    const lower = flat(screen).toLowerCase();
+    const prompt = trustPromptOn(screen);
     const dialog = adapter.trustDialog;
-    if (dialog && screen.toLowerCase().includes(dialog.text.toLowerCase())) {
+    if (dialog && lower.includes(dialog.text.toLowerCase())) {
       // Only this dialog, and only in the terminal this run started.
       if (terminal.labels["bungo_run"] !== target.runId)
-        return stop("a folder-trust dialog is open in a terminal that is not this run's");
-      if (confirms >= MAX_TRUST_CONFIRMS)
-        return stop("the agent's folder-trust dialog stayed open after it was confirmed");
-      await hc.keys(target.address, dialog.keys);
-      confirms += 1;
+        return stop(
+          "a folder-trust dialog is open in a terminal that is not this run's",
+          prompt ?? dialog.text,
+        );
+      const option = dialog.option.toLowerCase();
+      const chosen = lower.includes(`${dialog.cursor} ${option}`.toLowerCase());
+      if (chosen) {
+        if (confirms >= MAX_TRUST_CONFIRMS)
+          return stop(
+            "the agent's folder-trust dialog stayed open after it was confirmed",
+            prompt ?? dialog.text,
+          );
+        await hc.keys(target.address, dialog.keys);
+        confirms += 1;
+      } else if (lower.includes(option)) {
+        // The cursor is on another option. Move it, then look again before choosing.
+        if (moves >= MAX_TRUST_MOVES)
+          return stop(
+            `the cursor of the agent's folder-trust dialog did not reach "${dialog.option}"`,
+            prompt ?? dialog.text,
+          );
+        await hc.keys(target.address, dialog.move);
+        moves += 1;
+        await pacing.sleep(DIALOG_SETTLE_MS);
+        continue;
+      } else {
+        return stop(
+          `the agent's folder-trust dialog does not show the option "${dialog.option}", so the host does not answer it`,
+          prompt ?? dialog.text,
+        );
+      }
       previous = null;
       changes = 0;
+    } else if (prompt !== null) {
+      // A dialog that waits for a person, and no answer the host may give.
+      return stop(
+        "the agent opened a folder-trust or permission dialog that bungo has no safe answer for",
+        prompt,
+      );
     } else {
       if (terminal.status === "working") return go("status");
       const now = flat(screen);

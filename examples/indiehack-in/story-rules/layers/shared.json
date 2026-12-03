@@ -21,8 +21,8 @@
   ],
   "routing": {
     "researcher": { "kind": "codex", "model": "gpt-6.2-sol", "effort": "high" },
-    "writer": { "kind": "agy", "model": "gemini-4-neon-high", "effort": "model-encoded" },
-    "reviewer": { "kind": "claude", "model": "claude-opus-5-5", "effort": "high" },
+    "writer": { "kind": "agy", "model": "gemini-4-hydrogen-high", "effort": "model-encoded" },
+    "reviewer": { "kind": "claude", "model": "claude-opus-5-5[1m]", "effort": "high" },
     "fact-checker": { "kind": "codex", "model": "gpt-6.2-sol", "effort": "high" },
     "outline.reviewer": { "kind": "codex", "model": "gpt-6.2-sol", "effort": "medium" },
     "feel.extractor": { "kind": "codex", "model": "gpt-6.2-sol", "effort": "medium" }
@@ -39,6 +39,15 @@
         "persona": ["ih/persona-friend"]
       },
       "modules": { "fact_check": false }
+    },
+    "social-carousel": {
+      "kind": "non-fiction",
+      "description": "Swipeable teaching cards in Taiwan Mandarin for a social feed: one idea per card. The copy is written page by page, with what each image shows; the images are made from it afterwards.",
+      "skills": {
+        "principles": ["ih/readability", "ih/fact-gate"],
+        "persona": ["ih/persona-friend"]
+      },
+      "modules": { "outline": false, "fact_check": false }
     }
   },
   "genre": "tech-explainer",
@@ -55,12 +64,15 @@
       }
     },
     "copy": {
+      "skills": { "style": ["ih/voice"] },
       "roles": {
         "writer": { "skills": { "route": ["ih/question-title", "ih/youtube-ops"] } },
         "reviewer": {
           "skills": { "route": ["ih/question-title", "ih/youtube-ops", "ih/copy-review-axes"] }
         }
       }
-    }
+    },
+    "script": { "skills": { "style": ["ih/voice"] } },
+    "social": { "skills": { "style": ["ih/voice"] } }
   }
 }

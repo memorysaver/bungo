@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc4ad5acfddb7-2c6431-0
+title: Records updated
+status: recorded
+description: 'Bug: bungo goal with some answers resets the others to the project default'
+refs:
+- RM-49
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T14:27:55.222Z
+updated_at: 2026-12-03T14:27:55.222Z
+data:
+  recorded_at: 2026-12-03T14:27:55.222Z
+  revisions:
+    RM-49: 2f06a73b0dec6186d791ce52c198d8b06ba89dd9a60be26d27cdb5ba3bf487a7
+  transitions:
+  - after_revision: 2f06a73b0dec6186d791ce52c198d8b06ba89dd9a60be26d27cdb5ba3bf487a7
+    before_revision: null
+    from: null
+    id: RM-49
+    kind: roadmap
+    to: pending

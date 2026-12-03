@@ -6,6 +6,50 @@
     "out_of_root_ref": "warn"
   },
   "skills": {
+    "ih/carousel-cards": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-carousel-cards"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "698d9a4887bf9972b669fcd477976ea5694c19880718027b6e1301406c490328",
+      "tree_sha256": "3b9b922c468e02b7f9327c11d518470a598b26923d6934733b640a1a4069bfa7",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 4503,
+          "sha256": "698d9a4887bf9972b669fcd477976ea5694c19880718027b6e1301406c490328"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/carousel-review-axes": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-carousel-review-axes"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "9d072a767c744fef4680df491d645bf4fa87ad5cf3c7e7c56f0e09c141f103a7",
+      "tree_sha256": "768da691db3a50a686aa875396104bf6893319b83cfc6f0880d6539c49452e2c",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 2378,
+          "sha256": "9d072a767c744fef4680df491d645bf4fa87ad5cf3c7e7c56f0e09c141f103a7"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
     "ih/copy-review-axes": {
       "axis": "route",
       "removable": true,

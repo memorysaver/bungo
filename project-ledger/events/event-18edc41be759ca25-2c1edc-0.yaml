@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc41be759ca25-2c1edc-0
+title: Records updated
+status: recorded
+description: 'Gap found while wiring the carousel format: no command changes an existing story''s series'
+refs:
+- RM-43
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T14:17:30.515Z
+updated_at: 2026-12-03T14:17:30.515Z
+data:
+  recorded_at: 2026-12-03T14:17:30.515Z
+  revisions:
+    RM-43: 8241a6b0273634dab11210c6e0fa27127c882699ae60c5fd596cff6d8836af9c
+  transitions:
+  - after_revision: 8241a6b0273634dab11210c6e0fa27127c882699ae60c5fd596cff6d8836af9c
+    before_revision: null
+    from: null
+    id: RM-43
+    kind: roadmap
+    to: pending

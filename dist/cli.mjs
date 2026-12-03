@@ -285,6 +285,19 @@ function connectHc(config) {
 * CLI's own `--help`. A worker runs in a run dir the host made for it, and
 * the host reads nothing but its candidate dir.
 */
+/**
+* Text of the folder-trust and permission dialogs the agent CLIs bungo knows
+* open at startup. Such a dialog waits for a person, and nobody sits at a
+* worker's terminal: when one is on screen and the adapter has no answer for
+* it, or the answer does not close it, the run fails at once instead of
+* waiting out the start timeout. Matched without regard to case.
+*/
+const TRUST_PROMPT_TEXTS = [
+	"trust this folder",
+	"quick safety check",
+	"do you trust the contents",
+	"do you trust the files"
+];
 /** Effort value meaning "the model id already says it"; adapters emit no effort flag for it. */
 const MODEL_ENCODED = "model-encoded";
 /**
@@ -320,6 +333,13 @@ const ADAPTERS = {
 			return argv;
 		},
 		unattendedFlag: "--dangerously-skip-permissions",
+		trustDialog: {
+			text: "trust this folder",
+			option: "Yes, I trust this folder",
+			cursor: "❯",
+			move: ["down"],
+			keys: ["enter"]
+		},
 		discovery: {
 			ancestorFiles: [
 				"CLAUDE.md",
@@ -379,6 +399,9 @@ const ADAPTERS = {
 		unattendedFlag: "--dangerously-skip-permissions",
 		trustDialog: {
 			text: "trust this folder",
+			option: "Yes, I trust this folder",
+			cursor: ">",
+			move: ["down"],
 			keys: ["enter"]
 		},
 		discovery: {
@@ -979,6 +1002,34 @@ function judgeCompletion(resultPresent, terminal) {
 /** True for a record that holds a person's own words, typed or relayed. A replay is not one. */
 function fromPerson(source) {
 	return source?.kind === "human" || source?.kind === "relayed";
+}
+/** The latest goal a person gave for this story at this stage, or null. */
+function latestGoal(records, stage) {
+	let found = null;
+	for (const record of records) if (record.type === "goal" && record.stage === stage && fromPerson(record.source)) found = record;
+	return found;
+}
+/**
+* What an answer left out falls back to: this story's earlier answer for the
+* stage when it has one, else the project's default goal. A story that
+* answered a question keeps that answer until the person gives another; only
+* a question this story never answered takes the project's default.
+*/
+function goalFallbacks(earlier, projectDefault) {
+	const out = {};
+	for (const question of GOAL_QUESTIONS) {
+		const own = earlier?.answers[question];
+		const fallback = projectDefault?.[question];
+		if (own !== void 0) out[question] = {
+			value: own,
+			from: "story"
+		};
+		else if (fallback !== void 0) out[question] = {
+			value: fallback,
+			from: "project-default"
+		};
+	}
+	return out;
 }
 const IN_FLIGHT = [
 	"prepared",
@@ -6632,6 +6683,10 @@ const WATCH_DEFAULTS = {
 };
 /** How often the host answers the same folder-trust dialog before it gives up. */
 const MAX_TRUST_CONFIRMS = 3;
+/** How often the host moves the cursor of a folder-trust dialog before it gives up. */
+const MAX_TRUST_MOVES = 4;
+/** How long the host waits after a key before it looks at a dialog again. */
+const DIALOG_SETTLE_MS = 500;
 /** How long an agent that says it stopped is given to write its result before the run is given up on. */
 const STOPPED_GRACE_MS = 6e4;
 /** How often a long wait says that it is still waiting. */
@@ -6647,6 +6702,11 @@ function hasOutput(candidateDir) {
 }
 function flat(screen) {
 	return screen.replace(/\s+/g, " ").trim();
+}
+/** The known trust dialog text on this screen, if any. */
+function trustPromptOn(screen) {
+	const lower = flat(screen).toLowerCase();
+	return TRUST_PROMPT_TEXTS.find((t) => lower.includes(t)) ?? null;
 }
 async function look(hc, address) {
 	try {
@@ -6669,20 +6729,26 @@ async function screenOf(hc, address) {
 * it reports itself working, its screen keeps changing, or it has written
 * into its candidate dir. A folder-trust dialog the adapter declares is
 * confirmed on the way, and only in this terminal, which the host started in
-* a run dir it made. When nothing happens in time the caller gets the screen.
+* a run dir it made: its cursor is moved onto the trust option, and that
+* option is chosen only once the cursor is seen on it. A known trust or
+* permission dialog the host has no safe answer for, or one that stays open,
+* ends the check at once with `prompt` set. When nothing happens in time the
+* caller gets the screen.
 */
 async function confirmStarted(hc, target, adapter, pacing, options) {
 	const deadline = pacing.now().getTime() + options.timeoutMs;
 	let previous = null;
 	let changes = 0;
 	let confirms = 0;
+	let moves = 0;
 	let screen = "";
-	const stop = (reason) => ({
+	const stop = (reason, prompt) => ({
 		started: false,
 		by: null,
 		trustConfirmed: confirms > 0,
 		screen,
-		reason
+		reason,
+		...prompt !== void 0 ? { prompt } : {}
 	});
 	const go = (by) => ({
 		started: true,
@@ -6696,15 +6762,27 @@ async function confirmStarted(hc, target, adapter, pacing, options) {
 		if (!terminal) return stop("hc no longer has the terminal");
 		screen = await screenOf(hc, target.address);
 		if (terminal.state !== "live") return stop(`the program ended before it produced anything (${terminal.state}${terminal.exit_code !== null ? `, exit ${terminal.exit_code}` : ""})`);
+		const lower = flat(screen).toLowerCase();
+		const prompt = trustPromptOn(screen);
 		const dialog = adapter.trustDialog;
-		if (dialog && screen.toLowerCase().includes(dialog.text.toLowerCase())) {
-			if (terminal.labels["bungo_run"] !== target.runId) return stop("a folder-trust dialog is open in a terminal that is not this run's");
-			if (confirms >= MAX_TRUST_CONFIRMS) return stop("the agent's folder-trust dialog stayed open after it was confirmed");
-			await hc.keys(target.address, dialog.keys);
-			confirms += 1;
+		if (dialog && lower.includes(dialog.text.toLowerCase())) {
+			if (terminal.labels["bungo_run"] !== target.runId) return stop("a folder-trust dialog is open in a terminal that is not this run's", prompt ?? dialog.text);
+			const option = dialog.option.toLowerCase();
+			if (lower.includes(`${dialog.cursor} ${option}`.toLowerCase())) {
+				if (confirms >= MAX_TRUST_CONFIRMS) return stop("the agent's folder-trust dialog stayed open after it was confirmed", prompt ?? dialog.text);
+				await hc.keys(target.address, dialog.keys);
+				confirms += 1;
+			} else if (lower.includes(option)) {
+				if (moves >= MAX_TRUST_MOVES) return stop(`the cursor of the agent's folder-trust dialog did not reach "${dialog.option}"`, prompt ?? dialog.text);
+				await hc.keys(target.address, dialog.move);
+				moves += 1;
+				await pacing.sleep(DIALOG_SETTLE_MS);
+				continue;
+			} else return stop(`the agent's folder-trust dialog does not show the option "${dialog.option}", so the host does not answer it`, prompt ?? dialog.text);
 			previous = null;
 			changes = 0;
-		} else {
+		} else if (prompt !== null) return stop("the agent opened a folder-trust or permission dialog that bungo has no safe answer for", prompt);
+		else {
 			if (terminal.status === "working") return go("status");
 			const now = flat(screen);
 			if (previous !== null && now !== "" && now !== previous) changes += 1;
@@ -7423,7 +7501,8 @@ async function launchRun(deps, project, hc, prepared) {
 			await hc.kill(started.address).catch(() => void 0);
 			run = saveRun(project, {
 				...run,
-				start_screen: screenTail(check.screen)
+				start_screen: screenTail(check.screen),
+				...check.prompt !== void 0 ? { start_prompt: check.prompt } : {}
 			}, "failed", `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`, deps.now().toISOString());
 		}
 	} catch (error) {
@@ -7459,7 +7538,15 @@ async function startTerminal(deps, project, prepared) {
 /** Why a run that was not started was not, with the agent's screen when the host saw one. */
 function notStartedLines(run) {
 	const screen = run.start_screen ?? [];
-	return [`Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`, ...screen.length > 0 ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)] : []];
+	return [
+		`Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`,
+		...screen.length > 0 ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)] : [],
+		...run.start_prompt !== void 0 ? trustPromptLines(run) : []
+	];
+}
+/** What to do about an agent that sat at a folder-trust or permission dialog. */
+function trustPromptLines(run) {
+	return [`The ${run.route.kind} agent waited at a dialog that asks a person ("${run.start_prompt}"), and nobody sits at a worker's terminal, so bungo ended it at once instead of waiting.`, `bungo answers only the folder-trust dialog it knows for ${run.route.kind}, in the run dir it made for this run, and only when it can see the trust option selected. Check whether this ${run.route.kind} CLI version shows a different dialog, and report it with the screen above. Do not change the agent's own settings to get past it.`];
 }
 /** What `run` and `setup assist` report after handing a run to hc. Exit 3: the work is in progress. */
 function dispatchResult(deps, run, what, warnings) {
@@ -7474,6 +7561,10 @@ function dispatchResult(deps, run, what, warnings) {
 			next_action: run.state === "failed" ? "retry" : "collect",
 			command: collect,
 			...run.start_screen ? { screen: run.start_screen } : {},
+			...run.start_prompt !== void 0 ? {
+				failure: "agent_trust_prompt",
+				prompt: run.start_prompt
+			} : {},
 			warnings
 		},
 		text: [...text, ...warnings.map((w) => `Warning: ${w}`)]
@@ -7958,22 +8049,22 @@ function cmdLock(deps, projectDir, options) {
 		]
 	};
 }
-async function askAnswers(human, defaults) {
+async function askAnswers(human, fallbacks) {
 	const answers = {};
-	const fromDefault = [];
+	const kept = [];
 	for (const question of GOAL_QUESTIONS) {
-		const fallback = defaults?.[question];
-		if (fallback !== void 0) human.say(`Project default: ${fallback}\n(press Enter to keep it, or type what you want for this piece)`);
+		const fallback = fallbacks[question];
+		if (fallback !== void 0) human.say(`${fallback.from === "story" ? "This piece's earlier answer" : "Project default"}: ${fallback.value}\n(press Enter to keep it, or type what you want for this piece)`);
 		const typed = await human.ask(GOAL_QUESTION_TEXT[question]);
 		if (typed.trim() === "") {
 			if (fallback === void 0) throw notReady("goal_incomplete", `No answer for "${GOAL_QUESTION_TEXT[question]}". Nothing was recorded.`);
-			answers[question] = fallback;
-			fromDefault.push(question);
+			answers[question] = fallback.value;
+			kept.push(question);
 		} else answers[question] = typed;
 	}
 	return {
 		answers,
-		fromDefault
+		kept
 	};
 }
 const MAX_RELAY_BYTES = 262144;
@@ -8098,38 +8189,50 @@ async function cmdGoal(deps, projectDir, storyId, stageArg, options = {}) {
 	const relayGiven = options.relayedFrom !== void 0 || options.verbatim !== void 0 || options.verbatimFile !== void 0 || given.length > 0;
 	const goalRelay = `bungo goal --story ${storyId} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`;
 	let answers;
-	let fromDefault;
+	let kept;
 	let source = HUMAN_SOURCE;
 	const story = loadStory(project, storyId);
 	const setup = loadSetup(project);
+	const earlier = latestGoal(story.records, stageArg);
+	const fallbacks = goalFallbacks(earlier, setup.goal?.answers ?? null);
 	if (relayGiven) {
+		const previous = {};
+		for (const question of GOAL_QUESTIONS) {
+			const fallback = fallbacks[question];
+			if (fallback !== void 0) previous[question] = fallback.value;
+		}
 		const relay = relayedAnswers(deps, options, {
 			action: "Recording a goal",
 			keys: GOAL_QUESTIONS,
 			flags: GOAL_FLAGS,
 			labels: GOAL_QUESTION_TEXT,
 			said: options.answers ?? {},
-			previous: setup.goal?.answers ?? null,
+			previous,
 			template: goalRelay,
 			note: `A longer note of theirs about the piece is material, not a goal: save their exact words in a file and attach it with bungo story add-material --story ${storyId} <file> --kind direction.`,
-			noPrevious: "the project has no default goal to keep"
+			noPrevious: "neither this story nor the project's default goal has an answer to keep"
 		});
 		answers = relay.answers;
-		fromDefault = relay.kept;
+		kept = relay.kept;
 		source = relay.source;
 	} else {
 		requirePerson(deps.human, deps.env, "Recording a goal", goalRelay);
 		heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
-		({answers, fromDefault} = await askAnswers(deps.human, setup.goal?.answers ?? null));
+		({answers, kept} = await askAnswers(deps.human, fallbacks));
 		await confirm(deps.human, goalSummary(answers), "goal_declined");
 	}
+	const keptStory = kept.filter((q) => fallbacks[q]?.from === "story");
 	const at = deps.now().toISOString();
 	const record = {
 		type: "goal",
 		id: `goal-${stageArg}-${deps.randomHex(8)}`,
 		stage: stageArg,
 		answers,
-		kept_project_default: fromDefault,
+		kept_project_default: kept.filter((q) => fallbacks[q]?.from === "project-default"),
+		...earlier !== null && keptStory.length > 0 ? { kept_story_goal: {
+			id: earlier.id,
+			answers: keptStory
+		} } : {},
 		source,
 		recorded_at: at
 	};
@@ -8225,7 +8328,7 @@ async function recordSetupGoal(deps, project, setup) {
 	const channel = setup.goal?.project.channel ?? await deps.human.ask("Which channel is this project for?");
 	const language = setup.goal?.project.language ?? await deps.human.ask("Which language does it publish in?");
 	if (channel.trim() === "" || language.trim() === "") throw notReady("setup_incomplete", "Channel and language are required. Nothing was recorded.");
-	const { answers } = await askAnswers(deps.human, setup.goal?.answers ?? null);
+	const { answers } = await askAnswers(deps.human, goalFallbacks(null, setup.goal?.answers ?? null));
 	await confirm(deps.human, [
 		`channel: ${channel}`,
 		`language: ${language}`,
@@ -11078,13 +11181,15 @@ async function launchChecked(deps, project, hc, prepared, talk) {
 	say(deps, `${talk.tag}: starting ${routeText(prepared.route)}, attempt ${prepared.attempt}`);
 	const run = await launchRun(deps, project, hc, prepared);
 	if (run.state === "delivery_uncertain") throw notReady("delivery_uncertain", `The connection to hc dropped while the ${talk.what} was starting. It may or may not be running. Run \`${talk.again}\` again: it looks for the terminal before it starts anything.`, { run_id: run.run_id });
-	if (run.state !== "dispatched") throw stepFailed("agent_not_started", [
+	if (run.state !== "dispatched") throw stepFailed(run.start_prompt !== void 0 ? "agent_trust_prompt" : "agent_not_started", [
 		`The ${talk.what} did not start, so bungo is not waiting for it.`,
 		...notStartedLines(run),
 		`Fix the cause and run \`${talk.again}\` again; ${talk.kept}.`
 	], {
 		run_id: run.run_id,
-		screen: run.start_screen ?? []
+		agent: run.route.kind,
+		screen: run.start_screen ?? [],
+		...run.start_prompt !== void 0 ? { prompt: run.start_prompt } : {}
 	});
 	say(deps, `${talk.tag}: at work in terminal ${run.terminal.address}${run.terminal.trust_confirmed === true ? " (confirmed its folder-trust dialog for this run dir)" : ""}`);
 	return run;
@@ -13197,13 +13302,13 @@ var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You a
 // src/skill/procedures/accept.md
 var accept_default = "---\nname: bungo-accept\ndescription: Record that your person takes one variant of a round as the piece.\n---\n\n# Accept\n\nAccepting is your person's decision. You record it only when they said which\nvariant they take.\n\n```text\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n- `--variant` is the variant they named: its id (`v2`) or its number. If\n  they did not say which, ask. Do not choose for them.\n- `--verbatim` is what they said when they accepted it.\n- bungo writes the accepted text to\n  `story-roadmap/stories/<id>/accepted/copy.md` and records the acceptance.\n  It publishes nothing: publishing is your person's to do.\n- If the round was written from words nobody confirmed, the output starts\n  with a note for your person. Read it to them.\n\nIt works at any round, and at the round cap it is one of the two things\nyour person can do (the other is to change the cap).\n\nTo reopen an accepted piece, your person says what should change, and you\nrelay it with `bungo feel`. See the procedure `feel`.\n";
 // src/skill/procedures/draft.md
-var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round with bungo, read it to your person, and know what each part of it means.\n---\n\n# Draft\n\n```text\nbungo draft --story <id> --dry-run\nbungo draft --story <id>\n```\n\nIt runs in the foreground until the round is written and reviewed. Progress\nis on stderr; the round is on stdout. Let it run: a round takes ten to\nforty minutes, and longer with the fill step. Nobody is asked anything.\n\n## What runs\n\n| Step      | What it does                                                                                   |\n| --------- | ---------------------------------------------------------------------------------------------- |\n| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |\n| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |\n| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |\n| `write`   | a writer writes two or three variants                                                          |\n| `review`  | a reviewer that did not write them gives notes and three or four directions                    |\n\nWith the modules `research`, `outline` and `fact_check` on, their steps run\nin the same round.\n\n## If it stops\n\nRun the same command again. Finished steps are kept, a step still at work\nis picked up, and nothing is started twice.\n\n- exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.\n- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the\n  reasons are listed. Run it again for another attempt of that step only.\n- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask\n  your person how it reads. See the procedure `feel`.\n- exit 3, `round_cap_reached`: tell your person. They accept one, or they\n  raise the cap.\n- exit 2: a setting is missing. The message says which. See the reference `settings`.\n\n## Read the round to your person\n\n`bungo round --story <id>` prints the latest round again at any time.\nShow your person these parts, in this order, and say what each is:\n\n1. **Reader card.** Who the piece is written for. An agent wrote it from\n   their goal and the material; it is not their words. Ask whether that is\n   the reader they mean.\n2. **Fetched for the gaps** (when the fill step ran). For each gap: the\n   source, its address, where in it, and the passage. bungo found each\n   passage in the copy of the source the fetching agent saved; it did not\n   open the source itself. Give your person the addresses.\n3. **Material check.** What is explained, and the gaps that are left, each\n   with why. Gaps are left out of the piece.\n4. **The variants**, in full, each with its one line on what it tries. Do\n   not shorten or rewrite them.\n5. **The reviewer's notes**, and what it rejected: terms used and never\n   explained, rhetorical lines with no real quote behind them.\n6. **The directions** the next round could take, with their numbers.\n\nThen ask: how does it read? Do not suggest an answer.\n\n## What you do not do with a round\n\n- Do not pick the variant, fix a line or merge two variants.\n- Do not start the next round. `bungo draft` refuses until your person has\n  said how this one reads.\n- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;\n  your person decides by how it reads.\n";
+var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round with bungo, read it to your person, and know what each part of it means.\n---\n\n# Draft\n\n```text\nbungo draft --story <id> --dry-run\nbungo draft --story <id>\n```\n\nIt runs in the foreground until the round is written and reviewed. Progress\nis on stderr; the round is on stdout. Let it run: a round takes ten to\nforty minutes, and longer with the fill step. Nobody is asked anything.\n\n## What runs\n\n| Step      | What it does                                                                                   |\n| --------- | ---------------------------------------------------------------------------------------------- |\n| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |\n| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |\n| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |\n| `write`   | a writer writes two or three variants                                                          |\n| `review`  | a reviewer that did not write them gives notes and three or four directions                    |\n\nWith the modules `research`, `outline` and `fact_check` on, their steps run\nin the same round.\n\n## If it stops\n\nRun the same command again. Finished steps are kept, a step still at work\nis picked up, and nothing is started twice.\n\n- exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.\n- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the\n  reasons are listed. Run it again for another attempt of that step only.\n- exit 1, `agent_not_started`: an agent never got to work. Its screen is\n  printed. Fix what it shows, then run it again.\n- exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission\n  dialog that bungo has no safe answer for, or that stayed open after bungo\n  answered it, so bungo ended it at once. bungo answers only the folder-trust\n  dialog it knows for claude and agy, in the run dir it made, and only once\n  the trust option is selected on screen. Tell your person which agent and\n  which screen. Do not change the agent's own settings to get past it.\n- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask\n  your person how it reads. See the procedure `feel`.\n- exit 3, `round_cap_reached`: tell your person. They accept one, or they\n  raise the cap.\n- exit 2: a setting is missing. The message says which. See the reference `settings`.\n\n## Read the round to your person\n\n`bungo round --story <id>` prints the latest round again at any time.\nShow your person these parts, in this order, and say what each is:\n\n1. **Reader card.** Who the piece is written for. An agent wrote it from\n   their goal and the material; it is not their words. Ask whether that is\n   the reader they mean.\n2. **Fetched for the gaps** (when the fill step ran). For each gap: the\n   source, its address, where in it, and the passage. bungo found each\n   passage in the copy of the source the fetching agent saved; it did not\n   open the source itself. Give your person the addresses.\n3. **Material check.** What is explained, and the gaps that are left, each\n   with why. Gaps are left out of the piece.\n4. **The variants**, in full, each with its one line on what it tries. Do\n   not shorten or rewrite them.\n5. **The reviewer's notes**, and what it rejected: terms used and never\n   explained, rhetorical lines with no real quote behind them.\n6. **The directions** the next round could take, with their numbers.\n\nThen ask: how does it read? Do not suggest an answer.\n\n## What you do not do with a round\n\n- Do not pick the variant, fix a line or merge two variants.\n- Do not start the next round. `bungo draft` refuses until your person has\n  said how this one reads.\n- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;\n  your person decides by how it reads.\n";
 // src/skill/procedures/feel.md
 var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
 // src/skill/procedures/material.md
 var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- A file that is already attached, byte for byte, is not attached twice.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each stance, claim or term the\npiece leans on is either explained (with the passage) or a gap (named, not\nexplained). With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
 // src/skill/procedures/setup.md
-var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what the project already has: for a piece,\nthe project's default goal; for the project, its goal on record. When there\nis none to keep, it is refused (`goal_incomplete`). Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
+var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
 // src/skill/references/json.md
 var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command           | Keys worth reading                                                                                                                                              |\n| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `next`            | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `modules`, `warnings`                                                       |\n| `status`          | the runs bungo knows about, with their state                                                                                                                    |\n| `story show`      | `topic`, `genre`, `modules`, `material`, `draft`                                                                                                                |\n| `draft`           | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next` |\n| `draft --dry-run` | `assembly` (routes, modules, caps, steps), `fill` (how the fetching agent would be started)                                                                     |\n| `round`           | the same as `draft`, for a round that is already written                                                                                                        |\n| `feel`            | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                           |\n| `accept`          | `acceptance`, `output` (where the accepted text is)                                                                                                             |\n| `goal`            | `goal`                                                                                                                                                          |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).\n  `gaps` is the gaps alone.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`. A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n";
 // src/skill/references/settings.md
@@ -13406,7 +13511,7 @@ const COMMAND_GROUPS = [
 					"bungo goal --story <id> [--stage <stage>]   (the person, at a terminal)"
 				],
 				notes: [
-					"This is how a goal is recorded without a terminal. Relayed words are the person's exact words, never a summary. An answer left out stays the project's default goal.",
+					"This is how a goal is recorded without a terminal. Relayed words are the person's exact words, never a summary. An answer left out keeps this story's earlier answer, or the project's default goal when the story has none.",
 					"There is no --verbatim for a goal: each answer goes word for word in its own flag, or all three in a JSON file: {\"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\"}. A file must hold all three.",
 					"A longer note of theirs about the piece is material: bungo story add-material --story <id> <file> --kind direction."
 				],

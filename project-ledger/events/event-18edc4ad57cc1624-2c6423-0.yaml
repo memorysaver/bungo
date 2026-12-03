@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc4ad57cc1624-2c6423-0
+title: Records updated
+status: recorded
+description: 'Bug: a real bungo draft stalls at Claude Code''s folder-trust dialog in the run dir'
+refs:
+- RM-47
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T14:27:55.172Z
+updated_at: 2026-12-03T14:27:55.172Z
+data:
+  recorded_at: 2026-12-03T14:27:55.172Z
+  revisions:
+    RM-47: c299ce622dee1ccd5a14bf203597eb9944a86208e8b657d09af061ddefb6e158
+  transitions:
+  - after_revision: c299ce622dee1ccd5a14bf203597eb9944a86208e8b657d09af061ddefb6e158
+    before_revision: null
+    from: null
+    id: RM-47
+    kind: roadmap
+    to: pending

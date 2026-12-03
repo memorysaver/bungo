@@ -65,6 +65,8 @@ export interface RunCore {
   problems?: string[];
   /** The last lines of the agent's screen, kept when it did not start. */
   start_screen?: string[];
+  /** The folder-trust or permission dialog that kept the agent from starting. */
+  start_prompt?: string;
   warnings: string[];
   history: { at: string; state: RunState; note: string }[];
 }

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
@@ -127,7 +128,7 @@ describe("a goal the person said, relayed word for word", () => {
     ).toEqual(answers);
   });
 
-  test("an answer they did not give for this piece stays the project's default", async () => {
+  test("a first goal with only a takeaway takes the project's default for the other two", async () => {
     await cmdGoal(world.deps, world.root, QUICK, "copy", {
       relayedFrom: CHAT,
       answers: { takeaway: "Starting is the expensive part" },
@@ -142,6 +143,44 @@ describe("a goal the person said, relayed word for word", () => {
       takeaway: "Starting is the expensive part",
     });
     expect(goal.kept_project_default).toEqual(["audience", "desired_action"]);
+    expect((goal as Record<string, unknown>)["kept_story_goal"]).toBeUndefined();
+  });
+
+  test("all three answers given: nothing is kept from anywhere", async () => {
+    await cmdGoal(world.deps, world.root, QUICK, "copy", { relayedFrom: CHAT, answers });
+    const goal = records("goal").at(-1) as Record<string, unknown>;
+    expect(goal["answers"]).toEqual(answers);
+    expect(goal["kept_project_default"]).toEqual([]);
+    expect(goal["kept_story_goal"]).toBeUndefined();
+  });
+
+  test("a goal given again with only a takeaway keeps this story's earlier audience and action, not the project's default", async () => {
+    await cmdGoal(world.deps, world.root, QUICK, "copy", { relayedFrom: CHAT, answers });
+    const first = records("goal").at(-1) as { id: string };
+    const result = await cmdGoal(world.deps, world.root, QUICK, "copy", {
+      relayedFrom: CHAT,
+      answers: { takeaway: "Start before you are ready" },
+    });
+    const goal = records("goal").at(-1) as Record<string, unknown>;
+    expect(goal["answers"]).toEqual({
+      audience: "People who build alone and ship at night",
+      desired_action: "Try the habit tonight",
+      takeaway: "Start before you are ready",
+    });
+    expect(goal["kept_project_default"]).toEqual([]);
+    expect(goal["kept_story_goal"]).toEqual({
+      id: first.id,
+      answers: ["audience", "desired_action"],
+    });
+    // Only the words given this time are the relay's words.
+    expect((goal["source"] as { words_sha256: string }).words_sha256).toBe(
+      createHash("sha256")
+        .update(JSON.stringify([["takeaway", "Start before you are ready"]]))
+        .digest("hex"),
+    );
+    expect(result.text.join("\n")).toContain(
+      'who it is for: "People who build alone and ship at night"',
+    );
   });
 
   test("a relay says where the words were said and carries the words; a worker cannot relay", async () => {

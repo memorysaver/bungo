@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc4eba7a4724c-2c7ab4-0
+title: Records updated
+status: recorded
+description: Fix verified with a real round
+refs:
+- RM-47
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T14:32:22.799Z
+updated_at: 2026-12-03T14:32:22.799Z
+data:
+  recorded_at: 2026-12-03T14:32:22.799Z
+  revisions:
+    RM-47: f692a04b681b02828010d16974489cdb20c92469d1e461915dd5bea5c875d95e
+  transitions:
+  - after_revision: f692a04b681b02828010d16974489cdb20c92469d1e461915dd5bea5c875d95e
+    before_revision: c299ce622dee1ccd5a14bf203597eb9944a86208e8b657d09af061ddefb6e158
+    from: pending
+    id: RM-47
+    kind: roadmap
+    to: pending
