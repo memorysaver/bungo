@@ -5517,12 +5517,10 @@ function removeMaterial(
     .map((r) => ({
       draft: r.id,
       round: r.round,
+      // A claim cites a file when its passage is quoted from it; one that
+      // only looked in it and found nothing does not.
       claims: (r.material_check ?? [])
-        .filter(
-          (c) =>
-            (c.material !== undefined && names.has(c.material)) ||
-            c.looked_in.some((name) => names.has(name)),
-        )
+        .filter((c) => c.material !== undefined && names.has(c.material))
         .map((c) => c.id),
     }))
     .filter((r) => r.claims.length > 0);

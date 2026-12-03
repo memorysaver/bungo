@@ -209,6 +209,16 @@ describe("bungo story remove-material", () => {
           quote: "the tagline works because it is short and plain",
           looked_in: ["old-review.md"],
         },
+        {
+          // Looked in it and found nothing: that is no citation.
+          id: "c2",
+          claim: "The logo",
+          who: null,
+          status: "gap",
+          missing: "Not described.",
+          get: "The brand sheet.",
+          looked_in: ["old-review.md"],
+        },
       ],
     });
     await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
