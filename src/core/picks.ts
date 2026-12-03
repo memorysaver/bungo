@@ -4,7 +4,7 @@
  * proposal and records the pick only when it names exactly one item there.
  * A number or an id says where an item stood in a listing; text says what
  * the person agreed to, and it stops matching when the proposal changes
- * between showing and relaying (project-designs/bungo-design.md D-14).
+ * between showing and relaying (docs/design/bungo-design.md D-14).
  *
  * Matching is exact after whitespace is normalized: trimmed, and every run of
  * whitespace (as JavaScript's `\s` has it: spaces, tabs, line breaks, the
