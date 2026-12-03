@@ -1,6 +1,6 @@
 {
   "name": "@memorysaver/bungo",
-  "version": "0.6.6",
+  "version": "0.7.0",
   "description": "A system that helps AI agents write copy: next-step derivation, explicit skill composition, version locking and host-verified adoption.",
   "license": "MIT",
   "bin": {
