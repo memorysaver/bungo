@@ -25,6 +25,8 @@ an existing layer is never overwritten. It names no model. Before
 - a goal from `bungo setup goal` or `bungo goal --story <id>`;
 - a topic or material, from `bungo story topic` or `bungo story add-material`;
 - with the fill step on, a route for `copy.researcher` and the fill caps.
+- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the
+  shared layer; the setup reviewer falls back to `copy.reviewer`.
 
 Voice and the scoring standard are not required for `draft`.
 

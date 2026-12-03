@@ -27,7 +27,8 @@ import {
   resolveModules,
   reviewLoopCap,
   type RouteSpec,
-  setupRoute,
+  SETUP_ROUTE_FALLBACK,
+  setupRouteChoice,
   storyBrief,
 } from "../core/compose.ts";
 import {
@@ -3662,13 +3663,27 @@ async function setupAssist(
   if (!dryRun) requireHost(deps.env, "Dispatching setup work");
   const task = setupTaskDef(taskArg);
   const shared = loadSharedLayer(project);
-  const route = setupRoute(shared, task.role);
-  if (!route) {
+  const chosen = setupRouteChoice(shared, task.role);
+  const fallbackKey = SETUP_ROUTE_FALLBACK[task.role];
+  const sharedFile = `${RULES_DIR}/layers/shared.json`;
+  if (!chosen) {
+    const key = `${SETUP_SCOPE}.${task.role}`;
     throw configError(
       "no_route",
-      `No agent route is configured for "${SETUP_SCOPE}.${task.role}" or "${task.role}" in ${RULES_DIR}/layers/shared.json. Add "${SETUP_SCOPE}.${task.role}" to "routing" there, for example: "${SETUP_SCOPE}.${task.role}": {"kind":"<agent cli>","model":"<model>","effort":"<effort>"}. bungo does not pick a model.`,
+      [
+        `No agent route is configured for the ${task.role} of setup task ${task.id}. It is looked up in the shared layer, ${sharedFile} ("routing"), as "${key}", then "${task.role}"${fallbackKey !== undefined ? `, then "${fallbackKey}"` : ""}, and none of them is set.`,
+        `Add "${key}" to "routing" in ${sharedFile}, for example:`,
+        `  "routing": { "${key}": {"kind":"<agent cli>","model":"<model>","effort":"<effort>"} }`,
+        "bungo does not pick a model.",
+      ].join("\n"),
+      {
+        key,
+        file: sharedFile,
+        looked_up: [key, task.role, ...(fallbackKey !== undefined ? [fallbackKey] : [])],
+      },
     );
   }
+  const route = chosen.route;
   const adapter = adapterFor(route.kind);
   const earlier = listSetupRuns(project, task.id);
   const flying = earlier.find((r) => IN_FLIGHT.includes(r.state));
@@ -3693,6 +3708,10 @@ async function setupAssist(
   let scope: WorkPacket["scope"];
   let earlierInput: WorkPacket["earlier"];
   const assistWarnings: string[] = [];
+  if (chosen.key === fallbackKey)
+    assistWarnings.push(
+      `"${SETUP_SCOPE}.${task.role}" is not routed in ${sharedFile}, so the ${task.role} of setup work uses the copy stage's route "${chosen.key}" (${chosen.route.kind} ${chosen.route.model}). Add "${SETUP_SCOPE}.${task.role}" there to route it on its own.`,
+    );
   const addText = (name: string, to: string, value: unknown): void => {
     const text = `${JSON.stringify(value, null, 2)}\n`;
     texts.push({ to, text });
@@ -4053,7 +4072,7 @@ async function setupAssist(
   if (dryRun) {
     return {
       exit: 0,
-      data: { dry_run: true, packet, package_sha256, argv },
+      data: { dry_run: true, packet, package_sha256, argv, route_key: chosen.key },
       text: [
         "Dry run: nothing was written and hc was not contacted.",
         `Would dispatch ${what} as ${attemptId(identity)}.`,

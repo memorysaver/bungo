@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
-import { composeRules, type LayerRules, parseLayer, setupRoute } from "../../src/core/compose.ts";
+import {
+  composeRules,
+  type LayerRules,
+  parseLayer,
+  setupRoute,
+  setupRouteChoice,
+} from "../../src/core/compose.ts";
 import { BungoError } from "../../src/core/errors.ts";
 import { ROLES, STAGE_MODEL } from "../../src/core/model.ts";
 import type { HumanSource } from "../../src/core/next.ts";
@@ -49,6 +55,37 @@ describe("model choice belongs to the project", () => {
         expect(composeRules([shared()], stage.id, role.id).route).toBeUndefined();
     }
     for (const role of ROLES) expect(setupRoute(shared(), role)).toBeUndefined();
+  });
+
+  test("the setup reviewer: setup.reviewer, then reviewer, then copy.reviewer; no other role falls back", () => {
+    const r = (model: string) => ({ kind: "claude", model, effort: "high" });
+    const only = (routing: Record<string, ReturnType<typeof r>>) => shared({ routing });
+    expect(setupRouteChoice(only({ "copy.reviewer": r("c") }), "reviewer")).toEqual({
+      route: r("c"),
+      key: "copy.reviewer",
+    });
+    expect(
+      setupRouteChoice(only({ "copy.reviewer": r("c"), reviewer: r("b") }), "reviewer")?.key,
+    ).toBe("reviewer");
+    expect(
+      setupRouteChoice(
+        only({ "copy.reviewer": r("c"), reviewer: r("b"), "setup.reviewer": r("s") }),
+        "reviewer",
+      )?.key,
+    ).toBe("setup.reviewer");
+    // A placeholder is skipped as before; outline.reviewer is never a fallback.
+    expect(
+      setupRouteChoice(
+        only({
+          "setup.reviewer": { kind: "", model: "", effort: "" },
+          "copy.reviewer": r("c"),
+        }),
+        "reviewer",
+      )?.key,
+    ).toBe("copy.reviewer");
+    expect(setupRoute(only({ "outline.reviewer": r("o") }), "reviewer")).toBeUndefined();
+    expect(setupRoute(only({ "copy.writer": r("w") }), "writer")).toBeUndefined();
+    expect(setupRoute(only({ "copy.researcher": r("x") }), "researcher")).toBeUndefined();
   });
 
   test("a route with a blank kind, model or effort is a config error, never filled in", () => {
