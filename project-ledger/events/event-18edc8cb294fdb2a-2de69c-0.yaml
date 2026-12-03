@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc8cb294fdb2a-2de69c-0
+title: Records updated
+status: recorded
+description: Refers to D-17, the decision it depends on.
+refs:
+- RM-53
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T15:43:21.287Z
+updated_at: 2026-12-03T15:43:21.287Z
+data:
+  recorded_at: 2026-12-03T15:43:21.287Z
+  revisions:
+    RM-53: a73449b2757ad153d1127732f3eb9e2cd353bd949aec11ecc96260ab2b3d5971
+  transitions:
+  - after_revision: a73449b2757ad153d1127732f3eb9e2cd353bd949aec11ecc96260ab2b3d5971
+    before_revision: 2a281d6f7a39cc0dcbaafa65dd22e4fd33eccfd14950876feeb23bd3907261b4
+    from: pending
+    id: RM-53
+    kind: roadmap
+    to: pending
