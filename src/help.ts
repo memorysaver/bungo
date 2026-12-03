@@ -147,7 +147,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "bungo goal --story <id> [--stage <stage>]   (the person, at a terminal)",
         ],
         notes: [
-          "This is how a goal is recorded without a terminal. Relayed words are the person's exact words, never a summary. An answer left out stays the project's default goal.",
+          "This is how a goal is recorded without a terminal. Relayed words are the person's exact words, never a summary. An answer left out keeps this story's earlier answer, or the project's default goal when the story has none.",
           'There is no --verbatim for a goal: each answer goes word for word in its own flag, or all three in a JSON file: {"audience": "<their words>", "desired-action": "<their words>", "takeaway": "<their words>"}. A file must hold all three.',
           "A longer note of theirs about the piece is material: bungo story add-material --story <id> <file> --kind direction.",
         ],

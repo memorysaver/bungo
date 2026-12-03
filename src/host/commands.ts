@@ -190,6 +190,8 @@ import {
   type Story,
   type FetchedProvenance,
   fromPerson,
+  goalFallbacks,
+  latestGoal,
   type PersonSource,
   type RelayedSource,
   type StoryMaterial,
@@ -2137,15 +2139,15 @@ export function cmdLock(
 
 async function askAnswers(
   human: HumanInput,
-  defaults: Record<GoalQuestion, string> | null,
-): Promise<{ answers: Record<GoalQuestion, string>; fromDefault: GoalQuestion[] }> {
+  fallbacks: ReturnType<typeof goalFallbacks>,
+): Promise<{ answers: Record<GoalQuestion, string>; kept: GoalQuestion[] }> {
   const answers = {} as Record<GoalQuestion, string>;
-  const fromDefault: GoalQuestion[] = [];
+  const kept: GoalQuestion[] = [];
   for (const question of GOAL_QUESTIONS) {
-    const fallback = defaults?.[question];
+    const fallback = fallbacks[question];
     if (fallback !== undefined)
       human.say(
-        `Project default: ${fallback}\n(press Enter to keep it, or type what you want for this piece)`,
+        `${fallback.from === "story" ? "This piece's earlier answer" : "Project default"}: ${fallback.value}\n(press Enter to keep it, or type what you want for this piece)`,
       );
     const typed = await human.ask(GOAL_QUESTION_TEXT[question]);
     if (typed.trim() === "") {
@@ -2154,11 +2156,11 @@ async function askAnswers(
           "goal_incomplete",
           `No answer for "${GOAL_QUESTION_TEXT[question]}". Nothing was recorded.`,
         );
-      answers[question] = fallback;
-      fromDefault.push(question);
+      answers[question] = fallback.value;
+      kept.push(question);
     } else answers[question] = typed;
   }
-  return { answers, fromDefault };
+  return { answers, kept };
 }
 
 /**
@@ -2386,38 +2388,51 @@ export async function cmdGoal(
     given.length > 0;
   const goalRelay = `bungo goal --story ${storyId} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`;
   let answers: Record<GoalQuestion, string>;
-  let fromDefault: GoalQuestion[];
+  let kept: GoalQuestion[];
   let source: PersonSource = HUMAN_SOURCE;
   const story = loadStory(project, storyId);
   const setup = loadSetup(project);
+  // An answer left out keeps this story's earlier answer; only a question the
+  // story never answered takes the project's default.
+  const earlier = latestGoal(story.records, stageArg);
+  const fallbacks = goalFallbacks(earlier, setup.goal?.answers ?? null);
   if (relayGiven) {
+    const previous: Partial<Record<GoalQuestion, string>> = {};
+    for (const question of GOAL_QUESTIONS) {
+      const fallback = fallbacks[question];
+      if (fallback !== undefined) previous[question] = fallback.value;
+    }
     const relay = relayedAnswers(deps, options, {
       action: "Recording a goal",
       keys: GOAL_QUESTIONS,
       flags: GOAL_FLAGS,
       labels: GOAL_QUESTION_TEXT,
       said: options.answers ?? {},
-      previous: setup.goal?.answers ?? null,
+      previous,
       template: goalRelay,
       note: `A longer note of theirs about the piece is material, not a goal: save their exact words in a file and attach it with bungo story add-material --story ${storyId} <file> --kind direction.`,
-      noPrevious: "the project has no default goal to keep",
+      noPrevious: "neither this story nor the project's default goal has an answer to keep",
     });
     answers = relay.answers;
-    fromDefault = relay.kept;
+    kept = relay.kept;
     source = relay.source;
   } else {
     requirePerson(deps.human, deps.env, "Recording a goal", goalRelay);
     heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
-    ({ answers, fromDefault } = await askAnswers(deps.human, setup.goal?.answers ?? null));
+    ({ answers, kept } = await askAnswers(deps.human, fallbacks));
     await confirm(deps.human, goalSummary(answers), "goal_declined");
   }
+  const keptStory = kept.filter((q) => fallbacks[q]?.from === "story");
   const at = deps.now().toISOString();
   const record: GoalRecord & { kept_project_default: GoalQuestion[] } = {
     type: "goal",
     id: `goal-${stageArg}-${deps.randomHex(8)}`,
     stage: stageArg,
     answers,
-    kept_project_default: fromDefault,
+    kept_project_default: kept.filter((q) => fallbacks[q]?.from === "project-default"),
+    ...(earlier !== null && keptStory.length > 0
+      ? { kept_story_goal: { id: earlier.id, answers: keptStory } }
+      : {}),
     source,
     recorded_at: at,
   };
@@ -2534,7 +2549,10 @@ async function recordSetupGoal(
     setup.goal?.project.language ?? (await deps.human.ask("Which language does it publish in?"));
   if (channel.trim() === "" || language.trim() === "")
     throw notReady("setup_incomplete", "Channel and language are required. Nothing was recorded.");
-  const { answers } = await askAnswers(deps.human, setup.goal?.answers ?? null);
+  const { answers } = await askAnswers(
+    deps.human,
+    goalFallbacks(null, setup.goal?.answers ?? null),
+  );
   await confirm(
     deps.human,
     [`channel: ${channel}`, `language: ${language}`, ...goalSummary(answers)],

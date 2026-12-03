@@ -109,9 +109,12 @@ For one piece, when it is for someone else than the project's default:
 bungo goal --story <id> --relayed-from chat --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
 ```
 
-An answer they do not give keeps what the project already has: for a piece,
-the project's default goal; for the project, its goal on record. When there
-is none to keep, it is refused (`goal_incomplete`). Without any goal
+An answer they do not give keeps what is already there: for a piece, its own
+earlier answer, or the project's default goal when the piece has none; for
+the project, its goal on record. So a goal given again with only a new
+takeaway keeps the piece's audience and action. When there is none to keep,
+it is refused (`goal_incomplete`). To go back to the project's default for
+one answer, relay that answer in the person's words. Without any goal
 `bungo draft` refuses (`goal_missing`).
 
 Words that do not fit a flag (several lines, quotes) go in one JSON file

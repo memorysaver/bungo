@@ -13,6 +13,7 @@ import type { FeedbackRecord } from "./feedback.ts";
 import {
   CORE_GATE_INDEPENDENT_REVIEW,
   GOAL_QUESTION_TEXT,
+  GOAL_QUESTIONS,
   type GoalQuestion,
   type HumanGateDef,
   type RoleDef,
@@ -85,6 +86,42 @@ export interface GoalRecord {
   answers: Record<GoalQuestion, string>;
   source: PersonSource;
   recorded_at: string;
+  /** Answers not given this time that were taken from the project's default goal. */
+  kept_project_default?: GoalQuestion[];
+  /** Answers not given this time that were kept from this story's earlier goal, and which goal. */
+  kept_story_goal?: { id: string; answers: GoalQuestion[] };
+}
+
+/** The latest goal a person gave for this story at this stage, or null. */
+export function latestGoal(records: readonly LedgerRecord[], stage: StageId): GoalRecord | null {
+  let found: GoalRecord | null = null;
+  for (const record of records)
+    if (record.type === "goal" && record.stage === stage && fromPerson(record.source))
+      found = record;
+  return found;
+}
+
+/** Where an answer of a goal comes from when the person did not give it this time. */
+export type GoalFallbackFrom = "story" | "project-default";
+
+/**
+ * What an answer left out falls back to: this story's earlier answer for the
+ * stage when it has one, else the project's default goal. A story that
+ * answered a question keeps that answer until the person gives another; only
+ * a question this story never answered takes the project's default.
+ */
+export function goalFallbacks(
+  earlier: GoalRecord | null,
+  projectDefault: Readonly<Record<GoalQuestion, string>> | null,
+): Partial<Record<GoalQuestion, { value: string; from: GoalFallbackFrom }>> {
+  const out: Partial<Record<GoalQuestion, { value: string; from: GoalFallbackFrom }>> = {};
+  for (const question of GOAL_QUESTIONS) {
+    const own = earlier?.answers[question];
+    const fallback = projectDefault?.[question];
+    if (own !== undefined) out[question] = { value: own, from: "story" };
+    else if (fallback !== undefined) out[question] = { value: fallback, from: "project-default" };
+  }
+  return out;
 }
 
 export interface ApprovalRecord {
