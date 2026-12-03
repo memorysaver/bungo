@@ -29,6 +29,13 @@ import {
   storyBrief,
 } from "../core/compose.ts";
 import {
+  type ContentPick,
+  contentPick,
+  matchEditText,
+  matchItemText,
+  normalizeItemText,
+} from "../core/picks.ts";
+import {
   attemptId,
   candidateDigest,
   DEFAULT_CANDIDATE_LIMITS,
@@ -220,6 +227,7 @@ import {
   parseChoice,
   parseLogAnswer,
   pointsSinceUpdate,
+  type PrincipleEdit,
   type PrinciplesUpdate,
   type PrinciplesUpdateFile,
   reactionsSinceUpdate,
@@ -268,6 +276,7 @@ import {
   standardDigest,
   type StandardProposal,
   type StandardCandidate,
+  type StandardPick,
   type StandardTweak,
   type StandardView,
   standardView,
@@ -3522,6 +3531,13 @@ function standardGoal(
   };
 }
 
+/** A principle edit as a relayed pick names it: what it does, in which skill, and the passage. */
+function principleEditText(edit: PrincipleEdit): string {
+  if (edit.change === "add") return `add to ${edit.skill}: ${edit.text ?? ""}`;
+  if (edit.change === "remove") return `remove from ${edit.skill}: ${edit.find ?? ""}`;
+  return `replace in ${edit.skill}: ${edit.find ?? ""} -> ${edit.text ?? ""}`;
+}
+
 function barLine(bar: Bar): string {
   return `     - ${bar.id} [${bar.kind}] ${bar.description}\n       passes when: ${bar.pass}${bar.evidence_source !== undefined ? `\n       evidence from: ${bar.evidence_source}` : ""}`;
 }
@@ -3534,14 +3550,20 @@ export interface SetupOptions extends RelayOptions {
   language?: string;
   /** `setup goal`, relayed: the person's answers to the three questions of a goal. */
   answers?: Partial<Record<GoalQuestion, string>>;
-  /** `setup choose`: "<pair id>=<a|b>", or "none"; `setup standard`: a number, an id, or "none". */
-  pick?: string[];
-  /** `setup standard`: bars the person leaves out. */
-  drop?: string[];
-  /** `setup log` and `principles`: the numbers the person keeps, or "all". */
-  keep?: string[];
-  /** `setup log`: "<n>=<direction in their words>"; `setup standard`: "<bar id>=<their pass criterion>". */
-  edit?: string[];
+  /**
+   * What the person picked, each named by its text as the listing showed it
+   * (DESIGN.md D-14). `setup choose`: the sample lines; `setup standard`: the
+   * standard, by its title.
+   */
+  pickText?: string[];
+  /** `setup choose` and `standard`: the person picks none. */
+  pickNone?: boolean;
+  /** `setup standard`: bars the person leaves out, by their text. */
+  dropText?: string[];
+  /** `setup log` and `principles`: the entries or edits kept; `setup standard`: the bars kept as they are. */
+  keepText?: string[];
+  /** `setup log`: "<entry text>=<direction in their words>"; `setup standard`: "<bar text>=<their pass criterion>". */
+  editText?: string[];
   /** `setup log` and `principles`: the person keeps none. */
   noEntries?: boolean;
   skill?: string;
@@ -3554,10 +3576,130 @@ export interface SetupOptions extends RelayOptions {
 }
 
 /** The relayed forms of the setup steps that decide several items at once. */
-const CHOOSE_RELAY = `bungo setup choose --relayed-from "<where they said it>" --pick <pair id>=<a|b>... --verbatim "<their exact words>"   (--pick none when they pick no line; a pair not named is set aside)`;
-const STANDARD_RELAY = `bungo setup standard --relayed-from "<where they said it>" --pick <number|id|none> [--drop <bar id>]... [--edit "<bar id>=<their pass criterion>"]... --verbatim "<their exact words>"   (a bar not named stays as proposed)`;
-const PRINCIPLES_RELAY = `bungo setup principles --relayed-from "<where they said it>" --keep <numbers|all> --verbatim "<their exact words>"   (--no-entries when they confirm none; an edit not named is not made)`;
-const LOG_RELAY = `bungo setup log --relayed-from "<where they said it>" --keep <numbers|all> [--edit "<n>=<the direction in their words>"]... --verbatim "<their exact words>"   (--no-entries when they keep none; an entry not named is not filed)`;
+const CHOOSE_RELAY = `bungo setup choose --relayed-from "<where they said it>" --pick-text "<the line's text>"... --verbatim "<their exact words>"   (--pick-none when they pick no line; a pair not named is set aside)`;
+const STANDARD_RELAY = `bungo setup standard --relayed-from "<where they said it>" --pick-text "<the standard's title>" [--keep-text "<bar text>"]... [--drop-text "<bar text>"]... [--edit-text "<bar text>=<their pass criterion>"]... --verbatim "<their exact words>"   (--pick-none when they choose none; every bar of the standard is named once)`;
+const PRINCIPLES_RELAY = `bungo setup principles --relayed-from "<where they said it>" --keep-text "<the edit's text>"... --verbatim "<their exact words>"   (--no-entries when they confirm none; an edit not named is not made)`;
+const LOG_RELAY = `bungo setup log --relayed-from "<where they said it>" [--keep-text "<the entry's text>"]... [--edit-text "<the entry's text>=<the direction in their words>"]... --verbatim "<their exact words>"   (--no-entries when they keep none; an entry not named is not filed)`;
+
+/** How a relayed pick names an item, said wherever items are listed for one. */
+const BY_TEXT =
+  "Relay each item the person picks by its text, word for word as it is shown after its number, up to the first line marked with a dot (with --json: items[].text). Spacing and line breaks may differ; nothing else may. A number or an id is not taken.";
+
+/**
+ * One item of a listing: its number, its full text (later lines indented
+ * under the first), then what goes with it, each line marked with a dot so
+ * it is not read as part of the text.
+ */
+function listItem(number: string, text: string, context: readonly string[], indent = ""): string {
+  const pad = `${indent}${" ".repeat(number.length + 2)}`;
+  const [first = "", ...rest] = text.split("\n");
+  return [
+    `${indent}${number}) ${first}`,
+    ...rest.map((line) => `${pad}${line}`),
+    ...context.map((line) => `${pad}· ${line}`),
+  ].join("\n");
+}
+
+/**
+ * The items a relayed pick is matched against: the latest reviewed proposal,
+ * as it is listed for the person. `texts` holds each item's text, or null for
+ * one that cannot be picked; `numbers` how each is numbered in the listing.
+ */
+interface PickScope {
+  action: string;
+  template: string;
+  /** What one item is called here: "sample line", "entry", "edit", "standard", "bar". */
+  noun: string;
+  /** What two or more are called, when it is not the noun with an "s". */
+  plural?: string;
+  texts: readonly (string | null)[];
+  numbers: readonly string[];
+  /** The items as they are listed for the person. */
+  listing: readonly string[];
+  /** The items for --json. */
+  items: readonly unknown[];
+}
+
+function pickRefusal(
+  code: string,
+  why: string,
+  scope: PickScope,
+  flag: string,
+  supplied: string,
+): BungoError {
+  return configError(
+    code,
+    [
+      `${why} ${BY_TEXT} If the person was shown other items, the proposal has changed since: show them these and ask again. What is proposed now:`,
+      ...scope.listing,
+      `The relayed form: ${scope.template}. Nothing was recorded.`,
+    ].join("\n"),
+    { flag, supplied, items: scope.items },
+  );
+}
+
+function noText(scope: PickScope, flag: string): BungoError {
+  return configError(
+    "pick_needs_text",
+    `--${flag} needs the ${scope.noun}'s text, word for word as the person was shown it. ${BY_TEXT} The relayed form: ${scope.template}. Nothing was recorded.`,
+  );
+}
+
+/** The item a relayed pick names by its text. Anything but exactly one item is refused. */
+function pickByText(scope: PickScope, flag: string, supplied: string): number {
+  if (normalizeItemText(supplied) === "") throw noText(scope, flag);
+  const match = matchItemText(scope.texts, supplied);
+  if (match.kind === "match") return match.index;
+  if (match.kind === "ambiguous")
+    throw pickRefusal(
+      "pick_ambiguous",
+      `--${flag} "${brief(supplied, 200)}" is the text of ${match.indexes.length} ${scope.plural ?? `${scope.noun}s`} (${match.indexes.map((i) => scope.numbers[i]).join(", ")}), so it does not say which.`,
+      scope,
+      flag,
+      supplied,
+    );
+  throw pickRefusal(
+    "pick_mismatch",
+    `--${flag} "${brief(supplied, 200)}" is not the text of any ${scope.noun} of the latest reviewed proposal.`,
+    scope,
+    flag,
+    supplied,
+  );
+}
+
+/** An item named by its text together with the person's words for it: "<item text>=<their words>". */
+function pickEditByText(
+  scope: PickScope,
+  flag: string,
+  supplied: string,
+  shape: string,
+): { index: number; words: string } {
+  const eq = supplied.indexOf("=");
+  if (normalizeItemText(eq === -1 ? supplied : supplied.slice(0, eq)) === "")
+    throw noText(scope, flag);
+  const match = matchEditText(scope.texts, supplied);
+  if (match.kind === "match") return { index: match.index, words: match.words };
+  if (match.kind === "no_words")
+    throw configError(
+      "invalid_edit",
+      `--${flag} takes "${shape}": the ${scope.noun}'s text as shown, then "=", then the person's own words. Nothing was recorded.`,
+    );
+  if (match.kind === "ambiguous")
+    throw pickRefusal(
+      "pick_ambiguous",
+      `--${flag} "${brief(supplied, 200)}" names ${match.indexes.length} ${scope.plural ?? `${scope.noun}s`} (${match.indexes.map((i) => scope.numbers[i]).join(", ")}), so it does not say which.`,
+      scope,
+      flag,
+      supplied,
+    );
+  throw pickRefusal(
+    "pick_mismatch",
+    `--${flag} "${brief(supplied, 200)}" does not start with the text of any ${scope.noun} of the latest reviewed proposal, followed by "=".`,
+    scope,
+    flag,
+    supplied,
+  );
+}
 
 /**
  * Where a setup step that decides several items takes its answer from: a
@@ -3582,8 +3724,8 @@ function setupRelay(
 /**
  * Refuse a setup step that decides several items when nobody is at the
  * terminal and nothing was relayed. The refusal holds what the person decides
- * on, exactly as the terminal shows it, and the relayed form, so the agent
- * that talks to them can show them and pass on their answer.
+ * on, each item numbered and with its full text, and the relayed form, so the
+ * agent that talks to them can show them and pass on their answer.
  */
 function requireTerminalOr(
   deps: Deps,
@@ -3596,7 +3738,7 @@ function requireTerminalOr(
   throw notReady(
     "needs_person",
     [
-      `${action} records a person's own choices. Nobody is at a terminal here, so show the person what follows, then pass on their answer word for word, never a summary: ${template}. Nothing was recorded.`,
+      `${action} records a person's own choices. Nobody is at a terminal here, so show the person what follows, then pass on their answer word for word, never a summary: ${template}. ${BY_TEXT} Nothing was recorded.`,
       ...shown,
     ].join("\n"),
     details,
@@ -3608,114 +3750,51 @@ function decisionRequired(action: string, template: string, shown: readonly stri
   return configError(
     "decision_required",
     [
-      `${action} from relayed words needs what the person decided, named with its flags: ${template}. Nothing is chosen for them and nothing is kept by default. Nothing was recorded.`,
+      `${action} from relayed words needs what the person decided, each item named by its text with its flag: ${template}. Nothing is chosen for them and nothing is kept by default. Nothing was recorded.`,
       ...shown,
     ].join("\n"),
   );
 }
 
-/** The non-empty items of a repeatable flag, comma-separated values split. */
-function flagItems(values: readonly string[] | undefined): string[] {
-  return (values ?? [])
-    .flatMap((value) => value.split(","))
-    .map((item) => item.trim())
-    .filter((item) => item !== "");
-}
-
 /**
- * What the person kept of a numbered list, as it was relayed: `--keep
- * <numbers|all>`, `--edit "<n>=<their words>"` (kept, with their words), or
- * `--no-entries`. Items not named are not kept. The map holds the index of
- * each kept item and, for an edited one, the person's words.
+ * What the person kept of a list, as it was relayed: `--keep-text <item
+ * text>`, `--edit-text "<item text>=<their words>"` (kept, with their words)
+ * or `--no-entries`. Each item is named by its text and matched against the
+ * listing; items not named are not kept. The map holds the index of each
+ * kept item and, for an edited one, the person's words.
  */
 function relayedSelection(
-  count: number,
-  options: SetupOptions,
+  scope: PickScope,
+  options: { keepText?: string[]; editText?: string[]; noEntries?: boolean },
   edit: string | null,
 ): Map<number, string | null> {
-  const numbered = (text: string, flag: string): number => {
-    const n = /^\d+$/.test(text.trim()) ? Number(text.trim()) : 0;
-    if (n < 1 || n > count)
-      throw configError(
-        "unknown_entry",
-        `--${flag} names "${text.trim()}", and ${count === 0 ? "nothing is proposed" : `what is proposed is numbered 1 to ${count}`}. Nothing was recorded.`,
-      );
-    return n - 1;
-  };
-  const keep = flagItems(options.keep);
-  const edits = options.edit ?? [];
+  const keep = options.keepText ?? [];
+  const edits = options.editText ?? [];
   if (options.noEntries === true && (keep.length > 0 || edits.length > 0))
     throw configError(
       "invalid_selection",
-      "--no-entries keeps none, so it cannot be given with --keep or --edit. Nothing was recorded.",
+      "--no-entries keeps none, so it cannot be given with --keep-text or --edit-text. Nothing was recorded.",
     );
+  if (edit === null && edits.length > 0)
+    throw configError("invalid_edit", "--edit-text is not taken here. Nothing was recorded.");
   const chosen = new Map<number, string | null>();
   for (const item of keep) {
-    if (item.toLowerCase() === "all") {
-      for (let i = 0; i < count; i++) if (!chosen.has(i)) chosen.set(i, null);
-      continue;
-    }
-    const at = numbered(item, "keep");
+    const at = pickByText(scope, "keep-text", item);
     if (!chosen.has(at)) chosen.set(at, null);
   }
+  const edited = new Map<number, string>();
   for (const item of edits) {
-    const eq = item.indexOf("=");
-    const words = eq === -1 ? "" : item.slice(eq + 1);
-    if (edit === null || eq === -1 || words.trim() === "")
+    const { index, words } = pickEditByText(scope, "edit-text", item, edit as string);
+    const before = edited.get(index);
+    if (before !== undefined && before !== words)
       throw configError(
         "invalid_edit",
-        edit === null
-          ? "--edit is not taken here. Nothing was recorded."
-          : `--edit takes "${edit}". Nothing was recorded.`,
+        `--edit-text names ${scope.noun} ${scope.numbers[index]} twice, with different words. Nothing was recorded.`,
       );
-    chosen.set(numbered(item.slice(0, eq), "edit"), words);
+    edited.set(index, words);
+    chosen.set(index, words);
   }
   return chosen;
-}
-
-/** Which line of each pair the person picked, as relayed: "<pair id>=<a|b|neither>", or "none". */
-function relayedPairPicks(
-  values: readonly string[] | undefined,
-  pairs: readonly { id: string }[],
-): Map<string, "a" | "b"> {
-  const items = flagItems(values);
-  const picks = new Map<string, "a" | "b" | "skip">();
-  if (items.length === 1 && items[0]?.toLowerCase() === "none") return new Map();
-  for (const item of items) {
-    const eq = item.lastIndexOf("=");
-    if (item.toLowerCase() === "none" || eq === -1)
-      throw configError(
-        "invalid_pick",
-        item.toLowerCase() === "none"
-          ? "--pick none means no line of any pair, so it cannot be given with other picks. Nothing was recorded."
-          : `--pick takes "<pair id>=<a|b>", one per pair the person picked a line of, or "none". "${item}" is not one. Nothing was recorded.`,
-      );
-    const id = item.slice(0, eq).trim();
-    const side = item
-      .slice(eq + 1)
-      .trim()
-      .toLowerCase();
-    if (!pairs.some((pair) => pair.id === id))
-      throw configError(
-        "unknown_pair",
-        `--pick names pair "${id}", and the pairs shown are ${pairs.map((p) => p.id).join(", ")}. Nothing was recorded.`,
-      );
-    const choice = side === "a" || side === "b" ? side : side === "neither" ? "skip" : null;
-    if (choice === null)
-      throw configError(
-        "choice_unclear",
-        `--pick ${item}: "${side}" is not a, b or neither. Nothing was recorded.`,
-      );
-    if (picks.has(id) && picks.get(id) !== choice)
-      throw configError(
-        "invalid_pick",
-        `--pick names pair "${id}" twice, with different lines. Nothing was recorded.`,
-      );
-    picks.set(id, choice);
-  }
-  const out = new Map<string, "a" | "b">();
-  for (const [id, choice] of picks) if (choice !== "skip") out.set(id, choice);
-  return out;
 }
 
 export const SETUP_ACTIONS = [
@@ -4126,7 +4205,8 @@ export async function cmdSetup(
 
   if (action === "choose") {
     const what = "Recording which sample lines the person prefers";
-    const decided = flagItems(options.pick).length > 0;
+    const pickText = options.pickText ?? [];
+    const decided = pickText.length > 0 || options.pickNone === true;
     const relay = setupRelay(deps, options, what, decided, CHOOSE_RELAY);
     const samples = latestHeld(project, "samples");
     if (!samples)
@@ -4157,13 +4237,48 @@ export async function cmdSetup(
       (pair) =>
         `${pair.id}: ${pair.says}\n  a) ${pair.a.text}   [${pair.a.trait}]\n  b) ${pair.b.text}   [${pair.b.trait}]`,
     );
-    if (!relay) requireTerminalOr(deps, what, CHOOSE_RELAY, [intro, ...pairLines], { pairs });
-    else if (!decided) throw decisionRequired(what, CHOOSE_RELAY, pairLines);
+    // Without a terminal every line is an item of its own, numbered, with its full text.
+    const lines = pairs.flatMap((pair) => (["a", "b"] as const).map((side) => ({ pair, side })));
+    const lineItems = lines.map(({ pair, side }, i) => ({
+      number: String(i + 1),
+      text: pair[side].text,
+      pair: pair.id,
+      side,
+      trait: pair[side].trait,
+    }));
+    const listing = pairs.flatMap((pair, p) => [
+      `${pair.id}: ${pair.says}`,
+      ...(["a", "b"] as const).map((side, s) =>
+        listItem(String(2 * p + s + 1), pair[side].text, [`sounds: ${pair[side].trait}`], "  "),
+      ),
+    ]);
+    const scope: PickScope = {
+      action: what,
+      template: CHOOSE_RELAY,
+      noun: "sample line",
+      texts: lineItems.map((item) => item.text),
+      numbers: lineItems.map((item) => item.number),
+      listing,
+      items: lineItems,
+    };
+    if (!relay)
+      requireTerminalOr(
+        deps,
+        what,
+        CHOOSE_RELAY,
+        [
+          `${intro} Each line is numbered; the person may pick at most one line of a pair.`,
+          ...listing,
+        ],
+        { pairs, items: lineItems },
+      );
+    else if (!decided) throw decisionRequired(what, CHOOSE_RELAY, listing);
     const entryFor = (
       pair: (typeof pairs)[number],
       choice: "a" | "b",
       confirmation: string,
       source: PersonSource,
+      picked?: ContentPick,
     ): VoiceLogEntry => ({
       id: `vl-${deps.randomHex(8)}`,
       kind: "choice",
@@ -4175,6 +4290,7 @@ export async function cmdSetup(
         chosen: choice,
         review_run_id: review.run_id,
       },
+      ...(picked ? { picked } : {}),
       confirmation,
       source,
       recorded_at: at,
@@ -4183,10 +4299,28 @@ export async function cmdSetup(
     let source: PersonSource = HUMAN_SOURCE;
     if (relay) {
       source = relayedSource(relay.from, relay.words);
-      const picks = relayedPairPicks(options.pick, pairs);
+      if (options.pickNone === true && pickText.length > 0)
+        throw configError(
+          "invalid_pick",
+          "--pick-none means no line of any pair, so it cannot be given with --pick-text. Nothing was recorded.",
+        );
+      const picks = new Map<string, "a" | "b">();
+      for (const supplied of pickText) {
+        const { pair, side } = lines[
+          pickByText(scope, "pick-text", supplied)
+        ] as (typeof lines)[number];
+        const before = picks.get(pair.id);
+        if (before !== undefined && before !== side)
+          throw configError(
+            "invalid_pick",
+            `--pick-text names both lines of pair "${pair.id}"; the person picks at most one line of a pair. Nothing was recorded.`,
+          );
+        picks.set(pair.id, side);
+      }
       for (const pair of pairs) {
         const choice = picks.get(pair.id);
-        if (choice !== undefined) entries.push(entryFor(pair, choice, relay.words, source));
+        if (choice !== undefined)
+          entries.push(entryFor(pair, choice, relay.words, source, contentPick(pair[choice].text)));
       }
     } else {
       heading(deps.human, "Project setup: sample lines", [intro]);
@@ -4240,12 +4374,16 @@ export async function cmdSetup(
 
   if (action === "standard") {
     const what = "Choosing the project's scoring standard";
-    const picked = flagItems(options.pick);
+    const pickText = options.pickText ?? [];
+    const barFlags =
+      (options.keepText ?? []).length +
+      (options.dropText ?? []).length +
+      (options.editText ?? []).length;
     const relay = setupRelay(
       deps,
       options,
       what,
-      picked.length > 0 || flagItems(options.drop).length > 0 || (options.edit ?? []).length > 0,
+      pickText.length > 0 || options.pickNone === true || barFlags > 0,
       STANDARD_RELAY,
     );
     const proposal = latestHeld(project, "standard");
@@ -4273,46 +4411,94 @@ export async function cmdSetup(
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
     const shown = orderCandidates((doc as StandardProposal).candidates);
     const intro = `${shown.length} scoring standards, proposed by an agent and reviewed independently. A standard says what copy is held to; it never replaces your own reading or your acceptance.`;
-    // Shown at a terminal as before; for a relay each candidate also carries its id.
-    const candidateLines = (ids: boolean): string[] =>
-      shown.map(
-        (candidate, i) =>
-          `${i + 1}) ${candidate.title}${candidate.recommended === true ? "   (recommended)" : ""}${ids ? `   [id ${candidate.id}]` : ""}\n   why: ${candidate.reason}\n${candidate.bars.map(barLine).join("\n")}`,
+    // At a terminal, as before.
+    const candidateLines = shown.map(
+      (candidate, i) =>
+        `${i + 1}) ${candidate.title}${candidate.recommended === true ? "   (recommended)" : ""}\n   why: ${candidate.reason}\n${candidate.bars.map(barLine).join("\n")}`,
+    );
+    // Without a terminal: each standard by its title, and each of its bars by its text.
+    const barListing = (candidate: StandardCandidate, i: number): string[] =>
+      candidate.bars.map((bar, j) =>
+        listItem(
+          `${i + 1}.${j + 1}`,
+          bar.description,
+          [
+            `kind: ${bar.kind}`,
+            `passes when: ${bar.pass}`,
+            ...(bar.evidence_source !== undefined ? [`evidence from: ${bar.evidence_source}`] : []),
+          ],
+          "   ",
+        ),
       );
+    const standardItems = shown.map((candidate, i) => ({
+      number: String(i + 1),
+      text: candidate.title,
+      id: candidate.id,
+      recommended: candidate.recommended === true,
+      bars: candidate.bars.map((bar, j) => ({
+        number: `${i + 1}.${j + 1}`,
+        text: bar.description,
+        id: bar.id,
+      })),
+    }));
+    const listing = shown.flatMap((candidate, i) => [
+      listItem(String(i + 1), candidate.title, [
+        ...(candidate.recommended === true ? ["recommended by the agent"] : []),
+        `why: ${candidate.reason}`,
+        "its bars, each named by its text:",
+      ]),
+      ...barListing(candidate, i),
+    ]);
     if (!relay)
-      requireTerminalOr(deps, what, STANDARD_RELAY, [intro, ...candidateLines(true)], {
-        candidates: shown,
-      });
-    else if (picked.length === 0)
-      throw decisionRequired(what, STANDARD_RELAY, candidateLines(true));
+      requireTerminalOr(
+        deps,
+        what,
+        STANDARD_RELAY,
+        [
+          `${intro} The person chooses one standard, or none, and says of each of its bars whether it stays, goes, or passes on their own criterion.`,
+          ...listing,
+        ],
+        { candidates: shown, items: standardItems },
+      );
+    else if (pickText.length === 0 && options.pickNone !== true)
+      throw decisionRequired(what, STANDARD_RELAY, listing);
     let choice: StandardCandidate | "none" | null;
     let answer: string;
     let source: PersonSource = HUMAN_SOURCE;
     if (relay) {
       source = relayedSource(relay.from, relay.words);
       answer = relay.words;
-      if (picked.length > 1 || /\s/.test(picked[0] ?? ""))
+      if (options.pickNone === true && (pickText.length > 0 || barFlags > 0))
         throw configError(
           "invalid_pick",
-          `--pick names one standard: its number as shown, its id, or none. Nothing was recorded.`,
+          "--pick-none chooses no standard, so it cannot be given with --pick-text, and there are no bars to name. Nothing was recorded.",
         );
-      choice = parseStandardChoice(picked[0] ?? "", shown);
-      if (choice === null)
-        throw configError(
-          "choice_unclear",
-          `--pick "${picked[0] ?? ""}" is not one of the numbers 1 to ${shown.length}, an id shown, or none. Nothing was recorded.`,
-        );
-      if (
-        choice === "none" &&
-        (flagItems(options.drop).length > 0 || (options.edit ?? []).length > 0)
-      )
+      if (pickText.length > 1)
         throw configError(
           "invalid_pick",
-          "--pick none chooses no standard, so there are no bars to --drop or --edit. Nothing was recorded.",
+          "--pick-text names one standard, by its title as shown. Nothing was recorded.",
         );
+      choice =
+        options.pickNone === true
+          ? "none"
+          : (shown[
+              pickByText(
+                {
+                  action: what,
+                  template: STANDARD_RELAY,
+                  noun: "standard",
+                  texts: shown.map((c) => c.title),
+                  numbers: standardItems.map((item) => item.number),
+                  listing,
+                  items: standardItems,
+                },
+                "pick-text",
+                pickText[0] as string,
+              )
+            ] as StandardCandidate);
     } else {
       heading(deps.human, "Project setup: the scoring standard", [intro]);
-      for (const line of candidateLines(false)) deps.human.say(line);
+      for (const line of candidateLines) deps.human.say(line);
       answer = await deps.human.ask(
         "Which one do you choose? Type its number, or none. You can add why.",
       );
@@ -4339,44 +4525,74 @@ export async function cmdSetup(
     // Confirm or tweak: each bar stays, goes, or gets the person's own pass criterion.
     const bars: Bar[] = [];
     const tweaks: StandardTweak[] = [];
+    let picked: StandardPick | undefined;
     if (relay) {
-      const title = choice.title;
-      const ids = choice.bars.map((bar) => bar.id);
-      const known = (id: string, flag: string): string => {
-        if (!ids.includes(id))
-          throw configError(
-            "unknown_bar",
-            `--${flag} names bar "${id}", and the bars of "${title}" are ${ids.join(", ")}. Nothing was recorded.`,
-          );
-        return id;
+      const place = shown.indexOf(choice);
+      const barScope: PickScope = {
+        action: what,
+        template: STANDARD_RELAY,
+        noun: `bar of "${choice.title}"`,
+        plural: `bars of "${choice.title}"`,
+        texts: choice.bars.map((bar) => bar.description),
+        numbers: choice.bars.map((_, j) => `${place + 1}.${j + 1}`),
+        listing: [listItem(String(place + 1), choice.title, []), ...barListing(choice, place)],
+        items: standardItems[place]?.bars ?? [],
       };
-      const dropped = new Set(flagItems(options.drop).map((id) => known(id, "drop")));
-      const rewritten = new Map<string, string>();
-      for (const item of options.edit ?? []) {
-        const eq = item.indexOf("=");
-        const words = eq === -1 ? "" : item.slice(eq + 1);
-        if (eq === -1 || words.trim() === "")
+      // Every bar is named once: the standard recorded is only what the person was shown.
+      const named = new Map<
+        number,
+        { change: "kept" | "dropped" } | { change: "pass_rewritten"; words: string }
+      >();
+      const name = (
+        index: number,
+        decision: { change: "kept" | "dropped" } | { change: "pass_rewritten"; words: string },
+      ): void => {
+        const before = named.get(index);
+        if (before !== undefined && JSON.stringify(before) !== JSON.stringify(decision))
           throw configError(
-            "invalid_edit",
-            `--edit takes "<bar id>=<their pass criterion>", the bar's pass criterion in the person's words. Nothing was recorded.`,
+            "invalid_pick",
+            `Bar ${barScope.numbers[index]} of "${choice.title}" is named twice, as ${before.change} and as ${decision.change}. Name each bar once. Nothing was recorded.`,
           );
-        const id = known(item.slice(0, eq).trim(), "edit");
-        if (dropped.has(id))
-          throw configError(
-            "invalid_edit",
-            `Bar "${id}" is both dropped and given a new pass criterion. Nothing was recorded.`,
-          );
-        rewritten.set(id, words);
+        named.set(index, decision);
+      };
+      for (const item of options.keepText ?? [])
+        name(pickByText(barScope, "keep-text", item), { change: "kept" });
+      for (const item of options.dropText ?? [])
+        name(pickByText(barScope, "drop-text", item), { change: "dropped" });
+      for (const item of options.editText ?? []) {
+        const { index, words } = pickEditByText(
+          barScope,
+          "edit-text",
+          item,
+          "<bar text>=<their pass criterion>",
+        );
+        name(index, { change: "pass_rewritten", words });
       }
-      for (const bar of choice.bars) {
-        const words = rewritten.get(bar.id);
-        if (dropped.has(bar.id))
+      const unnamed = choice.bars.flatMap((_, j) => (named.has(j) ? [] : [j]));
+      if (unnamed.length > 0)
+        throw configError(
+          "bar_not_named",
+          [
+            `The person chose "${choice.title}"; the relay does not say what they decided about bar ${unnamed.map((j) => barScope.numbers[j]).join(", ")}. Name every bar of the standard once, by its text: --keep-text when it stays as shown, --drop-text when it goes, --edit-text "<bar text>=<their pass criterion>" when it passes on their own words. The standard recorded holds only what the person was shown. Its bars:`,
+            ...barScope.listing,
+            `The relayed form: ${STANDARD_RELAY}. Nothing was recorded.`,
+          ].join("\n"),
+          { items: barScope.items },
+        );
+      const pickedBars: StandardPick["bars"] = [];
+      for (const [j, bar] of choice.bars.entries()) {
+        const decision = named.get(j) as
+          | { change: "kept" | "dropped" }
+          | { change: "pass_rewritten"; words: string };
+        pickedBars.push({ bar: bar.id, text: bar.description, change: decision.change });
+        if (decision.change === "dropped")
           tweaks.push({ bar: bar.id, change: "dropped", verbatim: relay.words });
-        else if (words !== undefined) {
-          bars.push({ ...bar, pass: words });
-          tweaks.push({ bar: bar.id, change: "pass_rewritten", verbatim: words });
+        else if (decision.change === "pass_rewritten") {
+          bars.push({ ...bar, pass: decision.words });
+          tweaks.push({ bar: bar.id, change: "pass_rewritten", verbatim: decision.words });
         } else bars.push(bar);
       }
+      picked = { ...contentPick(choice.title), bars: pickedBars };
     } else {
       for (const bar of choice.bars) {
         deps.human.say(barLine(bar));
@@ -4419,6 +4635,7 @@ export async function cmdSetup(
           goal_ref: proposal.context.goal?.id ?? "",
         },
         tweaks,
+        ...(picked ? { picked } : {}),
         confirmation: answer,
         source,
         recorded_at: at,
@@ -4453,7 +4670,10 @@ export async function cmdSetup(
 
   if (action === "principles") {
     const what = "Confirming principle edits";
-    const decided = flagItems(options.keep).length > 0 || options.noEntries === true;
+    const decided =
+      (options.keepText ?? []).length > 0 ||
+      (options.editText ?? []).length > 0 ||
+      options.noEntries === true;
     const relay = setupRelay(deps, options, what, decided, PRINCIPLES_RELAY);
     const proposal = latestHeld(project, "principles");
     if (!proposal)
@@ -4504,17 +4724,54 @@ export async function cmdSetup(
         `  the agent's note: ${edit.note}`,
       ].join("\n");
     });
-    const numbered = editLines.map((line, i) => `${i + 1}) ${line}`);
+    // Without a terminal each edit is named by its text: what it does, where, and the passage.
+    const editItems = proposed.map((edit, i) => ({
+      number: String(i + 1),
+      text: principleEditText(edit),
+      id: edit.id,
+    }));
+    const listing = proposed.map((edit, i) => {
+      const said = edit.because
+        .map((id) => byId.get(id))
+        .filter((e): e is VoiceLogEntry => e !== undefined);
+      return listItem(String(i + 1), editItems[i]?.text ?? "", [
+        `id: ${edit.id}${edit.recurs !== undefined ? ` (a ${edit.recurs} that came back)` : ""}`,
+        "it rests on what you said:",
+        ...said.map((e) => `  "${brief(e.words, 200)}"`),
+        `the agent's note: ${edit.note}`,
+      ]);
+    });
     if (!relay)
-      requireTerminalOr(deps, what, PRINCIPLES_RELAY, [intro, ...numbered], { edits: proposed });
-    else if (!decided) throw decisionRequired(what, PRINCIPLES_RELAY, numbered);
+      requireTerminalOr(deps, what, PRINCIPLES_RELAY, [intro, ...listing], {
+        edits: proposed,
+        items: editItems,
+      });
+    else if (!decided) throw decisionRequired(what, PRINCIPLES_RELAY, listing);
     const answered: PrinciplesUpdate["edits"] = [];
     let source: PersonSource = HUMAN_SOURCE;
     if (relay) {
       source = relayedSource(relay.from, relay.words);
-      const kept = relayedSelection(proposed.length, options, null);
+      const kept = relayedSelection(
+        {
+          action: what,
+          template: PRINCIPLES_RELAY,
+          noun: "edit",
+          texts: editItems.map((item) => item.text),
+          numbers: editItems.map((item) => item.number),
+          listing,
+          items: editItems,
+        },
+        options,
+        null,
+      );
       for (const [i, edit] of proposed.entries())
-        answered.push({ ...edit, answer: relay.words, confirmed: kept.has(i), applied: false });
+        answered.push({
+          ...edit,
+          answer: relay.words,
+          confirmed: kept.has(i),
+          applied: false,
+          ...(kept.has(i) ? { picked: contentPick(editItems[i]?.text ?? "") } : {}),
+        });
     } else {
       heading(deps.human, "Project setup: principle edits from your reactions", [intro]);
       for (const [i, edit] of proposed.entries()) {
@@ -4605,8 +4862,8 @@ export async function cmdSetup(
   if (action === "log") {
     const what = "Recording voice-log entries";
     const decided =
-      flagItems(options.keep).length > 0 ||
-      (options.edit ?? []).length > 0 ||
+      (options.keepText ?? []).length > 0 ||
+      (options.editText ?? []).length > 0 ||
       options.noEntries === true;
     const relay = setupRelay(deps, options, what, decided, LOG_RELAY);
     const run = latestHeld(project, "voice-log");
@@ -4629,19 +4886,40 @@ export async function cmdSetup(
         ? `You said (${words.ref}, ${sourceText(words.source)}):\n  ${words.text}\nProposed direction: ${proposal.direction}\nThe agent's note: ${proposal.note}`
         : null;
     };
-    const numbered = proposed.map(
-      (proposal, i) =>
-        `${i + 1}) ${proposalLine(proposal) ?? `Skipped: the record ${proposal.source_ref} is no longer there.`}`,
-    );
+    // Without a terminal each entry is named by its text: the proposed direction, then the words.
+    const logItems = proposed.map((proposal, i) => {
+      const words = onRecord.get(proposal.source_ref);
+      return {
+        number: String(i + 1),
+        text: words ? `${proposal.direction}: ${words.text}` : null,
+        source_ref: proposal.source_ref,
+      };
+    });
+    const listing = proposed.map((proposal, i) => {
+      const words = onRecord.get(proposal.source_ref);
+      return words
+        ? listItem(String(i + 1), logItems[i]?.text ?? "", [
+            `the proposed direction, then words you said (${words.ref}, ${sourceText(words.source)})`,
+            `the agent's note: ${proposal.note}`,
+          ])
+        : `${i + 1}) Skipped: the record ${proposal.source_ref} is no longer there; it cannot be filed.`;
+    });
     if (!relay)
-      requireTerminalOr(deps, what, LOG_RELAY, [intro, ...numbered], { entries: proposed });
-    else if (!decided) throw decisionRequired(what, LOG_RELAY, numbered);
+      requireTerminalOr(
+        deps,
+        what,
+        LOG_RELAY,
+        [`${intro} Each entry reads "<proposed direction>: <the words you said>".`, ...listing],
+        { entries: proposed, items: logItems },
+      );
+    else if (!decided) throw decisionRequired(what, LOG_RELAY, listing);
     const entryFor = (
       proposal: VoiceLogProposal,
       words: PersonWords,
       direction: string,
       confirmation: string,
       source: PersonSource,
+      picked?: ContentPick,
     ): VoiceLogEntry => ({
       id: `vl-${deps.randomHex(8)}`,
       kind: "feedback",
@@ -4649,6 +4927,7 @@ export async function cmdSetup(
       words: words.text,
       origin: { run_id: run.run_id, ref: words.ref },
       agent_note: proposal.note,
+      ...(picked ? { picked } : {}),
       confirmation,
       source,
       recorded_at: at,
@@ -4658,19 +4937,32 @@ export async function cmdSetup(
     if (relay) {
       source = relayedSource(relay.from, relay.words);
       const kept = relayedSelection(
-        proposed.length,
+        {
+          action: what,
+          template: LOG_RELAY,
+          noun: "entry",
+          plural: "entries",
+          texts: logItems.map((item) => item.text),
+          numbers: logItems.map((item) => item.number),
+          listing,
+          items: logItems,
+        },
         options,
-        "<number>=<the direction in their words>",
+        "<the entry's text>=<the direction in their words>",
       );
       for (const [i, own] of [...kept.entries()].sort((a, b) => a[0] - b[0])) {
         const proposal = proposed[i] as VoiceLogProposal;
-        const words = onRecord.get(proposal.source_ref);
-        if (!words)
-          throw configError(
-            "unknown_entry",
-            `Entry ${i + 1} cannot be filed: the record ${proposal.source_ref} is no longer there. Nothing was recorded.`,
-          );
-        entries.push(entryFor(proposal, words, own ?? proposal.direction, relay.words, source));
+        const words = onRecord.get(proposal.source_ref) as PersonWords;
+        entries.push(
+          entryFor(
+            proposal,
+            words,
+            own ?? proposal.direction,
+            relay.words,
+            source,
+            contentPick(logItems[i]?.text ?? ""),
+          ),
+        );
       }
     } else {
       heading(deps.human, "Project setup: the voice log", [intro]);
@@ -8184,6 +8476,8 @@ function fileFeedback(
   proposal: Pick<Proposal, "run" | "filed">,
   recordOf: Pick<FeedbackRecord, "status" | "entries" | "questions" | "source"> & {
     confirms?: string;
+    /** Relayed: the entries the person kept, as they were read back to them. */
+    picked?: FeedbackRecord["picked"];
     /** What the person typed to confirm; kept with every voice-log entry. */
     confirmation?: string;
   },
@@ -8210,6 +8504,9 @@ function fileFeedback(
     questions: recordOf.questions,
     extraction,
     ...(recordOf.confirms !== undefined ? { confirms: recordOf.confirms } : {}),
+    ...(recordOf.picked !== undefined && recordOf.picked.length > 0
+      ? { picked: recordOf.picked }
+      : {}),
     source: recordOf.source,
     recorded_at: at,
   };
@@ -8447,10 +8744,10 @@ export interface FeelOptions extends RelayOptions {
   replaySource?: string;
   /** Relayed: the direction the person chose, as a number or id of an offered one, or in their own words. */
   direction?: string;
-  /** Relayed: the proposed entries the person keeps, by number; "all" keeps every one. */
-  keep?: string[];
-  /** Relayed: "<number>=<their words>" for a proposed entry the person reworded. */
-  edit?: string[];
+  /** Relayed: each proposed entry the person keeps, named by its text as shown. */
+  keepText?: string[];
+  /** Relayed: "<entry text>=<their words>" for a proposed entry the person reworded. */
+  editText?: string[];
   /** Relayed: "<field>=<their words>" for an entry the person adds. */
   add?: string[];
   /** Relayed: the person keeps none of the proposed entries and adds none. */
@@ -8695,67 +8992,91 @@ export async function cmdFeel(
   ]);
 }
 
-/** One proposed entry as the agent reads it back to its person, with the number it is answered by. */
+/**
+ * The proposed entries as the agent reads them back to its person: each
+ * numbered, with its full text, which is what a relayed pick names it by.
+ */
 function readBackLines(proposal: Pick<Proposal, "entries" | "questions">): string[] {
   const lines: string[] = [];
-  for (const [i, entry] of proposal.entries.entries())
+  for (const [i, entry] of proposal.entries.entries()) {
+    const own = entry.field === "own_version";
     lines.push(
-      `  ${i + 1}. ${FIELD_TEXT[entry.field].label}`,
-      ...entryLines(entry).map((l) => `  ${l}`),
+      listItem(
+        String(i + 1),
+        entry.text,
+        [
+          `${own ? "your line, as " : ""}${FIELD_TEXT[entry.field].label}`,
+          ...(entry.quote !== null && entry.quote !== entry.text
+            ? [`your words: "${brief(entry.quote, 240)}"`]
+            : []),
+          ...(entry.anchor
+            ? [
+                `tied to: ${entry.anchor.description !== "" ? entry.anchor.description : "no condition"}`,
+                `every rhetorical line must rest on a real quote in the material: ${entry.anchor.requires_source_quote ? "yes" : "no"}`,
+              ]
+            : []),
+        ],
+        "  ",
+      ),
     );
+  }
   for (const item of proposal.questions)
     lines.push(`  ?  ${FIELD_TEXT[item.field].label} (\`${item.field}\`): ${item.question}`);
   return lines;
 }
 
+/** The proposed entries for --json: each with its number and the text a relayed pick names it by. */
+function readBackItems(proposal: Pick<Proposal, "entries">): { number: string; text: string }[] {
+  return proposal.entries.map((entry, i) => ({ number: String(i + 1), text: entry.text }));
+}
+
 /**
  * What the person decided about the proposed entries, as it was relayed:
- * which they keep, which they reworded and what they add. Nothing is kept by
- * default: an entry that is not named is dropped.
+ * which they keep and which they reworded, each named by its text as it was
+ * read back, and what they add. Nothing is kept by default: an entry that is
+ * not named is dropped.
  */
 function relayedEntries(
   proposal: Pick<Proposal, "entries" | "questions">,
   options: FeelOptions,
-): { entries: FeedbackEntry[]; questions: FeedbackRecord["questions"] } {
-  const count = proposal.entries.length;
-  const numbered = (text: string, flag: string): number => {
-    const n = /^\d+$/.test(text.trim()) ? Number(text.trim()) : 0;
-    if (n < 1 || n > count)
-      throw configError(
-        "unknown_entry",
-        `--${flag} names entry "${text.trim()}", and ${count === 0 ? "no entry is proposed" : `the proposed entries are numbered 1 to ${count}`}. Nothing was recorded.`,
-      );
-    return n - 1;
-  };
+  template: string,
+): {
+  entries: FeedbackEntry[];
+  questions: FeedbackRecord["questions"];
+  picked: (ContentPick & { entry: string })[];
+} {
+  const items = readBackItems(proposal);
+  const chosen = relayedSelection(
+    {
+      action: "Recording what the person's words come down to",
+      template,
+      noun: "entry",
+      plural: "entries",
+      texts: items.map((item) => item.text),
+      numbers: items.map((item) => item.number),
+      listing: readBackLines({ entries: proposal.entries, questions: [] }),
+      items,
+    },
+    options,
+    "<the entry's text>=<their words>",
+  );
   const kept = new Map<number, FeedbackEntry>();
-  for (const item of (options.keep ?? []).flatMap((value) => value.split(","))) {
-    if (item.trim() === "") continue;
-    if (item.trim().toLowerCase() === "all") {
-      for (const [i, entry] of proposal.entries.entries()) if (!kept.has(i)) kept.set(i, entry);
-      continue;
-    }
-    const at = numbered(item, "keep");
-    if (!kept.has(at)) kept.set(at, proposal.entries[at] as FeedbackEntry);
-  }
-  for (const item of options.edit ?? []) {
-    const eq = item.indexOf("=");
-    const words = eq === -1 ? "" : item.slice(eq + 1);
-    if (eq === -1 || words.trim() === "")
-      throw configError(
-        "invalid_edit",
-        `--edit takes "<number>=<their words>", the entry as the person reworded it. Nothing was recorded.`,
-      );
-    const at = numbered(item.slice(0, eq), "edit");
+  for (const [at, words] of [...chosen.entries()].sort((x, y) => x[0] - y[0])) {
     const entry = proposal.entries[at] as FeedbackEntry;
-    kept.set(at, {
-      ...entry,
-      text: words,
-      origin: "edited",
-      proposed: entry.proposed ?? {
-        text: entry.text,
-        ...(entry.anchor ? { anchor: entry.anchor } : {}),
-      },
-    });
+    kept.set(
+      at,
+      words === null
+        ? entry
+        : {
+            ...entry,
+            text: words,
+            origin: "edited",
+            proposed: entry.proposed ?? {
+              text: entry.text,
+              ...(entry.anchor ? { anchor: entry.anchor } : {}),
+            },
+          },
+    );
   }
   const added: FeedbackEntry[] = [];
   for (const item of options.add ?? []) {
@@ -8783,12 +9104,17 @@ function relayedEntries(
         : {}),
     });
   }
-  const entries = [...[...kept.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]), ...added];
+  const keptInOrder = [...kept.entries()].sort((a, b) => a[0] - b[0]);
+  const entries = [...keptInOrder.map((e) => e[1]), ...added];
   return {
     entries: entries.map((entry, i) => ({ ...entry, id: `f${i + 1}` })),
     questions: proposal.questions.map((q) => ({
       ...q,
       answered: added.some((entry) => entry.field === q.field),
+    })),
+    picked: keptInOrder.map(([at], i) => ({
+      ...contentPick((proposal.entries[at] as FeedbackEntry).text),
+      entry: `f${i + 1}`,
     })),
   };
 }
@@ -8804,9 +9130,10 @@ function relayedEntries(
  *   the words     `--verbatim` holds how the round reads; `--direction` the
  *                 direction they chose. The extractor then proposes entries,
  *                 which are printed for the agent to read back.
- *   the entries   `--keep`, `--edit`, `--add` or `--no-entries` hold what the
- *                 person decided about them, and `--verbatim` the words in
- *                 which they said so. An entry that is not named is dropped.
+ *   the entries   `--keep-text`, `--edit-text`, `--add` or `--no-entries`
+ *                 hold what the person decided about them, each entry named
+ *                 by its text as it was read back, and `--verbatim` the words
+ *                 in which they said so. An entry that is not named is dropped.
  * A replay nobody confirmed is settled the same way, with
  * `--replayed-words mine` or `not-mine`.
  */
@@ -8830,12 +9157,12 @@ async function feelRelayed(
   const source = relayedSource(relay.from, relay.words);
   const extractor = extractorOrWhy(project, layers);
   const deciding =
-    (options.keep ?? []).length > 0 ||
-    (options.edit ?? []).length > 0 ||
+    (options.keepText ?? []).length > 0 ||
+    (options.editText ?? []).length > 0 ||
     (options.add ?? []).length > 0 ||
     options.noEntries === true;
   const entryFlags =
-    '--keep <numbers|all>, --edit "<number>=<their words>", --add "<field>=<their words>" or --no-entries';
+    '--keep-text "<the entry\'s text>", --edit-text "<the entry\'s text>=<their words>", --add "<field>=<their words>" or --no-entries';
   const again = `bungo feel --story ${storyId} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>"`;
   const done = (
     exit: ExitCode,
@@ -8928,7 +9255,7 @@ async function feelRelayed(
         "entries_undecided",
         `The person says the replayed words are theirs. Say in the same command what they decided about the entries taken from them: ${entryFlags}. Nothing was recorded.`,
       );
-    const went = relayedEntries(proposal, options);
+    const went = relayedEntries(proposal, options, `${again}   with ${entryFlags}`);
     const filed = fileFeedback(deps, project, storyId, replayed, proposal, {
       status: "confirmed",
       entries: went.entries,
@@ -8936,6 +9263,7 @@ async function feelRelayed(
       source,
       ...(earlier ? { confirms: earlier.id } : {}),
       confirmation: relay.words,
+      picked: went.picked,
     });
     story = filed.story;
     return done(0, { reaction: replayed, feedback: filed.record }, [
@@ -8966,13 +9294,14 @@ async function feelRelayed(
       "missing" in extractor
         ? { entries: [], questions: [], run: null, filed: null }
         : await runExtraction(deps, project, story, layers, open, extractor, again);
-    const went = relayedEntries(proposal, options);
+    const went = relayedEntries(proposal, options, `${again}   with ${entryFlags}`);
     const filed = fileFeedback(deps, project, storyId, open, proposal, {
       status: "confirmed",
       entries: went.entries,
       questions: went.questions,
       source,
       confirmation: relay.words,
+      picked: went.picked,
     });
     story = filed.story;
     return done(0, { reaction: open, feedback: filed.record }, [
@@ -9043,12 +9372,16 @@ async function feelRelayed(
       {
         ...data,
         feedback: null,
-        proposal: { entries: proposal.entries, questions: proposal.questions },
+        proposal: {
+          entries: proposal.entries,
+          questions: proposal.questions,
+          items: readBackItems(proposal),
+        },
       },
       [
         ...wordsRecorded,
         proposal.entries.length > 0
-          ? `An agent read the words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until the person keeps it. Read these back to them, each with their own words next to it:`
+          ? `An agent read the words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until the person keeps it. Read these back to them, each with their own words next to it. ${BY_TEXT}`
           : "An agent read the words and proposes no entry.",
         ...readBackLines(proposal),
         `Next: relay what they decide, with the words in which they said so: ${again}   with ${entryFlags}`,

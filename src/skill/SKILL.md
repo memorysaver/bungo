@@ -81,8 +81,9 @@ bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their 
   staged path. Every one of them takes their words relayed like `feel`; no
   step needs a terminal. Where several things are decided at once (`setup
   choose`, `log`, `standard`, `principles`), run the command without a relay
-  first: it prints what to show them, numbered, and the relayed form. Then
-  relay what they picked and their reply. See the procedure `setup`.
+  first: it prints what to show them, numbered and in full, and the
+  relayed form. Then relay what they picked, each item named by its text
+  as shown, and their reply. See the procedure `setup`.
 
 ## What you never do
 

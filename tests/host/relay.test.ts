@@ -42,6 +42,16 @@ beforeEach(async () => {
 });
 afterEach(() => world.cleanup());
 
+async function failure(fn: () => unknown): Promise<BungoError> {
+  try {
+    await fn();
+  } catch (error) {
+    if (error instanceof BungoError) return error;
+    throw error;
+  }
+  throw new Error("expected a bungo error");
+}
+
 async function code(fn: () => unknown): Promise<string> {
   try {
     await fn();
@@ -246,12 +256,19 @@ describe("how a round reads, relayed word for word", () => {
     expect(text).toContain(
       "An agent read the words and proposes 2 entries. Nothing counts until the person keeps it.",
     );
-    expect(text).toContain("  1. why you decided");
-    expect(text).toContain('    your words: "because the first one is boring"');
-    expect(text).toContain("  2. the version you had in mind");
+    // Each entry is numbered with its full text, which is what a relayed pick names it by.
+    expect(text).toContain("  1) v1 is boring.\n     · why you decided");
+    expect(text).toContain('     · your words: "because the first one is boring"');
+    expect(text).toContain(
+      "  2) tonight's last job\n     · your line, as the version you had in mind",
+    );
     expect(text).toContain("  ?  how you read the material (`material_reading`):");
     expect(text).toContain("An entry you do not name is dropped.");
     expect((said.data["proposal"] as { entries: unknown[] }).entries).toHaveLength(2);
+    expect((said.data["proposal"] as { items: unknown[] }).items).toEqual([
+      { number: "1", text: "v1 is boring." },
+      { number: "2", text: "tonight's last job" },
+    ]);
     // Nothing of the proposal is on record yet.
     expect(records("feedback")).toEqual([]);
 
@@ -260,8 +277,8 @@ describe("how a round reads, relayed word for word", () => {
     const decided = await feel({
       relayedFrom: CHAT,
       verbatim: answer,
-      keep: ["2"],
-      edit: ["1=v1 has no hook"],
+      keepText: ["  tonight's\nlast job "],
+      editText: ["v1 is boring.=v1 has no hook"],
       add: ["rhetoric=No rhetoric the sources do not say"],
       needsSourceQuote: true,
     });
@@ -280,6 +297,11 @@ describe("how a round reads, relayed word for word", () => {
       "f3:rhetoric:answered",
     ]);
     expect(feedback.entries[0]?.text).toBe("v1 has no hook");
+    // What was picked is stored as the person was shown it, and as matched by content.
+    expect((feedback as unknown as { picked: unknown }).picked).toEqual([
+      { text: "v1 is boring.", matched_by: "content", entry: "f1" },
+      { text: "tonight's last job", matched_by: "content", entry: "f2" },
+    ]);
     expect(feedback.entries[2]?.anchor).toEqual({ description: "", requires_source_quote: true });
     expect(feedback.questions.find((q) => q.field === "rhetoric")?.answered).toBe(true);
     expect(feedbackConfirmed(feedback as never)).toBe(true);
@@ -300,15 +322,40 @@ describe("how a round reads, relayed word for word", () => {
     expect(packet.draft.feedback.entries).toHaveLength(3);
   });
 
-  test("nothing is kept by default: an entry that is not named is dropped, and a number that is not there is refused", async () => {
+  test("nothing is kept by default: an entry that is not named is dropped, and a text that names no entry is refused", async () => {
     routeExtractor(world);
     await feel({ relayedFrom: CHAT, verbatim: WORDS });
-    expect(await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", keep: ["3"] }))).toBe(
-      "unknown_entry/2",
+    const mismatch = await failure(() =>
+      feel({ relayedFrom: CHAT, verbatim: "ok", keepText: ["2"] }),
     );
-    expect(await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", edit: ["1"] }))).toBe(
-      "invalid_edit/2",
+    expect(`${mismatch.code}/${mismatch.exit}`).toBe("pick_mismatch/2");
+    expect(mismatch.message).toContain("  1) v1 is boring.");
+    expect(mismatch.message).toContain("  2) tonight's last job");
+    expect(mismatch.message).toContain(`bungo feel --story ${QUICK} --relayed-from "${CHAT}"`);
+    expect((mismatch.details as { items: unknown[] }).items).toHaveLength(2);
+    // Not a part of it, and not another case.
+    for (const text of ["v1 is boring", "V1 IS BORING."])
+      expect(await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", keepText: [text] }))).toBe(
+        "pick_mismatch/2",
+      );
+    expect(await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", keepText: [" "] }))).toBe(
+      "pick_needs_text/2",
     );
+    expect(
+      await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", editText: ["v1 is boring."] })),
+    ).toBe("invalid_edit/2");
+    expect(
+      await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", editText: ["v1 is boring.="] })),
+    ).toBe("invalid_edit/2");
+    expect(
+      await code(() =>
+        cmdFeel({ ...world.deps, env: { BUNGO_RUN_ID: "some-run" } }, world.root, QUICK, {
+          relayedFrom: CHAT,
+          verbatim: "ok",
+          keepText: ["v1 is boring."],
+        }),
+      ),
+    ).toBe("host_only/3");
     expect(await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", add: ["mood=fine"] }))).toBe(
       "invalid_addition/2",
     );
@@ -317,9 +364,57 @@ describe("how a round reads, relayed word for word", () => {
     const feedback = records("feedback").at(-1) as { status: string; entries: unknown[] };
     expect(feedback).toMatchObject({ status: "confirmed", entries: [] });
     // Decided once: there is nothing left to decide for these words.
-    expect(await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", keep: ["all"] }))).toBe(
-      "no_entries_to_decide/3",
+    expect(
+      await code(() => feel({ relayedFrom: CHAT, verbatim: "ok", keepText: ["v1 is boring."] })),
+    ).toBe("no_entries_to_decide/3");
+  });
+});
+
+describe("entries named by their text (D-14)", () => {
+  test("two entries with the same text are not told apart; a stale proposal's text is refused", async () => {
+    routeExtractor(world);
+    draftAgent(world, {
+      extraction: (said) => ({
+        schema: "bungo-feedback-extract/v1",
+        reaction: said.reaction,
+        entries: [
+          { field: "rationale", quote: "because the first one is boring", text: "Too flat." },
+          { field: "blind_spots", quote: "tonight's last job", text: "Too  flat." },
+          { field: "own_version", quote: "tonight's last job", text: "tonight's last job" },
+        ],
+        questions: FIELD_QUESTIONS.filter((q) =>
+          ["material_reading", "rhetoric"].includes(q.field),
+        ),
+      }),
+    });
+    await draft();
+    await feel({ relayedFrom: CHAT, verbatim: WORDS });
+    const refused = await failure(() =>
+      feel({ relayedFrom: CHAT, verbatim: "the flat one", keepText: ["Too flat."] }),
     );
+    expect(`${refused.code}/${refused.exit}`).toBe("pick_ambiguous/2");
+    expect(refused.message).toContain("is the text of 2 entries (1, 2)");
+    expect(refused.message).toContain("  1) Too flat.");
+    expect(refused.message).toContain("  2) Too  flat.");
+    // A text the person was never read back is not one of these entries.
+    expect(
+      await code(() => feel({ relayedFrom: CHAT, verbatim: "that", keepText: ["v1 is boring."] })),
+    ).toBe("pick_mismatch/2");
+    expect(records("feedback")).toEqual([]);
+    // The unique one is kept, and stored as it was read back.
+    await feel({
+      relayedFrom: CHAT,
+      verbatim: "keep my line",
+      keepText: ["tonight's last job"],
+    });
+    const feedback = records("feedback").at(-1) as {
+      entries: { field: string; text: string }[];
+      picked: unknown;
+    };
+    expect(feedback.entries.map((e) => e.field)).toEqual(["own_version"]);
+    expect(feedback.picked).toEqual([
+      { text: "tonight's last job", matched_by: "content", entry: "f1" },
+    ]);
   });
 });
 

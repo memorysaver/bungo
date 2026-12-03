@@ -34,7 +34,7 @@ import { commandHelp, COMMANDS, renderCommandHelp, renderHelp } from "./help.ts"
 import { MAIN_SKILL, procedure, PROCEDURES, reference, REFERENCES } from "./skill/index.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.6.5";
+export const VERSION = "0.6.6";
 
 /** `bungo --help`: the command map, for the agent that drives bungo. */
 export const HELP = renderHelp(VERSION);
@@ -72,8 +72,8 @@ export const VALUE_FLAGS = new Set([
   "verbatim",
   "verbatim-file",
   "direction",
-  "keep",
-  "edit",
+  "keep-text",
+  "edit-text",
   "add",
   "replayed-words",
   "audience",
@@ -81,8 +81,8 @@ export const VALUE_FLAGS = new Set([
   "takeaway",
   "channel",
   "language",
-  "pick",
-  "drop",
+  "pick-text",
+  "drop-text",
   "ref",
 ]);
 export const BOOLEAN_FLAGS = new Set([
@@ -94,8 +94,21 @@ export const BOOLEAN_FLAGS = new Set([
   "version",
   "skill",
   "no-entries",
+  "pick-none",
   "needs-source-quote",
 ]);
+
+/**
+ * Flags that named an item of a proposal by number or id until 0.6.6. A
+ * relayed pick now names each item by its text (DESIGN.md D-14); these are
+ * refused with the flag that takes the text, before anything is read.
+ */
+const RETIRED_FLAGS: Readonly<Record<string, string>> = {
+  pick: "pick-text",
+  keep: "keep-text",
+  edit: "edit-text",
+  drop: "drop-text",
+};
 
 const RELAY = ["relayed-from", "verbatim", "verbatim-file"];
 
@@ -117,8 +130,8 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
     "replay-source",
     ...RELAY,
     "direction",
-    "keep",
-    "edit",
+    "keep-text",
+    "edit-text",
     "add",
     "no-entries",
     "needs-source-quote",
@@ -142,11 +155,11 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "setup goal": ["channel", "language", "audience", "desired-action", "takeaway", ...RELAY],
   "setup voice": ["skill-id", ...RELAY],
   "setup keep": ["skill-id", "sentence", ...RELAY],
-  "setup choose": ["pick", ...RELAY],
-  "setup log": ["keep", "edit", "no-entries", ...RELAY],
+  "setup choose": ["pick-text", "pick-none", ...RELAY],
+  "setup log": ["keep-text", "edit-text", "no-entries", ...RELAY],
   "setup decide": ["flag", ...RELAY],
-  "setup standard": ["pick", "drop", "edit", ...RELAY],
-  "setup principles": ["keep", "no-entries", ...RELAY],
+  "setup standard": ["pick-text", "pick-none", "keep-text", "drop-text", "edit-text", ...RELAY],
+  "setup principles": ["keep-text", "no-entries", ...RELAY],
 };
 
 /** Flags every command takes. */
@@ -217,7 +230,12 @@ function parseArgs(argv: readonly string[]): Parsed {
         const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
         if (value === undefined) throw configError("missing_value", `--${name} needs a value.`);
         push(name === "skill" ? "skill-id" : name, value);
-      } else throw configError("unknown_option", `Unknown option --${name}. See bungo --help.`);
+      } else if (RETIRED_FLAGS[name] !== undefined)
+        throw configError(
+          "pick_needs_text",
+          `--${name} named an item by its number or id until 0.6.6. A relayed pick now names each item by its full text, word for word as the person was shown it: --${RETIRED_FLAGS[name]} "<the item's text>". Nothing was read or recorded. See bungo ${positional[0] ?? ""} --help.`,
+        );
+      else throw configError("unknown_option", `Unknown option --${name}. See bungo --help.`);
     } else positional.push(arg);
   }
   return { positional, flags };
@@ -393,8 +411,12 @@ export async function main(
           ...(replaySource !== undefined ? { replaySource } : {}),
           ...relayFlags(parsed),
           ...(direction !== undefined ? { direction } : {}),
-          ...(parsed.flags.has("keep") ? { keep: parsed.flags.get("keep") ?? [] } : {}),
-          ...(parsed.flags.has("edit") ? { edit: parsed.flags.get("edit") ?? [] } : {}),
+          ...(parsed.flags.has("keep-text")
+            ? { keepText: parsed.flags.get("keep-text") ?? [] }
+            : {}),
+          ...(parsed.flags.has("edit-text")
+            ? { editText: parsed.flags.get("edit-text") ?? [] }
+            : {}),
           ...(parsed.flags.has("add") ? { add: parsed.flags.get("add") ?? [] } : {}),
           ...(parsed.flags.has("no-entries") ? { noEntries: true } : {}),
           ...(parsed.flags.has("needs-source-quote") ? { needsSourceQuote: true } : {}),
@@ -489,8 +511,8 @@ export async function main(
         const channel = one(parsed, "channel");
         const language = one(parsed, "language");
         const answers = goalAnswers(parsed);
-        const list = (name: string): Record<string, string[]> =>
-          parsed.flags.has(name) ? { [name]: parsed.flags.get(name) ?? [] } : {};
+        const list = (name: string, key: string): Record<string, string[]> =>
+          parsed.flags.has(name) ? { [key]: parsed.flags.get(name) ?? [] } : {};
         result = await cmdSetup(deps, project, parsed.positional[1] ?? "status", {
           ...(story !== undefined ? { story } : {}),
           ...(skill !== undefined ? { skill } : {}),
@@ -500,10 +522,11 @@ export async function main(
           ...(channel !== undefined ? { channel } : {}),
           ...(language !== undefined ? { language } : {}),
           ...(Object.keys(answers).length > 0 ? { answers } : {}),
-          ...list("pick"),
-          ...list("drop"),
-          ...list("keep"),
-          ...list("edit"),
+          ...list("pick-text", "pickText"),
+          ...list("drop-text", "dropText"),
+          ...list("keep-text", "keepText"),
+          ...list("edit-text", "editText"),
+          ...(parsed.flags.has("pick-none") ? { pickNone: true } : {}),
           ...(parsed.flags.has("no-entries") ? { noEntries: true } : {}),
           ...relayFlags(parsed),
           dryRun: parsed.flags.has("dry-run"),

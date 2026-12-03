@@ -31,6 +31,7 @@ import { digestJson } from "./digest.ts";
 import { type AccumulatingField, isAccumulating, type RhetoricAnchor } from "./feedback.ts";
 import type { Axis, RoleId, RoleKind } from "./model.ts";
 import { fromPerson, type PersonSource } from "./next.ts";
+import type { ContentPick } from "./picks.ts";
 
 /** Scope name used in routing keys (`setup.<role>`), labels and run ids. */
 export const SETUP_SCOPE = "setup";
@@ -388,6 +389,8 @@ export interface VoiceLogEntry {
   anchor?: RhetoricAnchor;
   /** The proposing agent's note. Never the person's words. */
   agent_note?: string;
+  /** Relayed: the item the person picked, as they were shown it, matched by its text (D-14). */
+  picked?: ContentPick;
   /** What the person typed, or said and had relayed, to confirm the entry. */
   confirmation: string;
   source: PersonSource;
@@ -1060,6 +1063,8 @@ export interface PrinciplesUpdate {
     applied: boolean;
     /** The file the host changed, relative to the project root. */
     file?: string;
+    /** Relayed and confirmed: the edit as the person was shown it, matched by its text (D-14). */
+    picked?: ContentPick;
   })[];
   /**
    * The voice-log entries the proposal was made from. They are answered by

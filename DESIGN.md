@@ -492,7 +492,7 @@ Limits of D-10:
 
 - Nothing proves that relayed words are the person's. See above.
 - A goal is relayed as three answers, one flag each, or (since 0.6.5) one JSON file of them. There is no single `--verbatim` for a goal (`goal_takes_answers` shows the template; a longer note goes in as material of the kind `direction`). The project's default goal is relayed the same way since 0.6.5 (D-13).
-- Going through the entries is two commands, and the second one names entries by the numbers the first one printed. If the extractor is run again in between and proposes differently, the numbers are those of the latest proposal; the result of a held run is reused, so in practice they do not move.
+- Going through the entries is two commands. Until 0.6.5 the second one named entries by the numbers the first one printed, and a new proposal in between could move them. Since 0.6.6 it names each entry by its text, and a text that is not in the latest proposal is refused (D-14).
 - `--add` for a `rhetoric` entry takes no condition; `--needs-source-quote` sets the one flag for every rhetoric entry added in that command.
 - The read-back is the agent's to do. bungo prints the entries and cannot see whether the person was shown them.
 
@@ -582,7 +582,7 @@ bungo setup standard   --relayed-from "<where>" --pick <number|id|none> [--drop 
 bungo setup principles --relayed-from "<where>" --keep <numbers|all> --verbatim "<their reply>"
 ```
 
-The shapes follow `feel --keep` (D-10). What a terminal asks per item maps onto them one to one: a, b or neither per pair (`--pick <pair>=<a|b>`; a pair not named is set aside, as "neither"); yes, no or `direction: <words>` per entry (`--keep`, or `--edit` with their direction); a number or none, then Enter, `drop` or a pass criterion per bar (`--pick`, then a bar not named stays as Enter keeps it, `--drop`, `--edit` with their criterion); yes or no per edit (`--keep`). Nothing at a terminal asks for anything that cannot be named this way, so no step needed a decision of the owner's. None is `--pick none` or `--no-entries`. The reply is stored where the terminal stores what was typed: `confirmation` of a voice-log entry and of the standard, `answer` of each principle edit, and `verbatim` of a dropped bar's tweak; the text of an `--edit` is the person's words for that item. The records (`VoiceLogEntry`, `ScoringStandard`, `PrinciplesUpdate`, `SetupGoal`) take a `PersonSource`; a standard chosen by relay counts as chosen by a person, and the warning about a hand-written standard asks `fromPerson`.
+(These were the shapes of 0.6.5. Since 0.6.6 each item is named by its text instead of its number or id; see D-14 for the shapes now.) The shapes follow `feel --keep` (D-10). What a terminal asks per item maps onto them one to one: a, b or neither per pair (`--pick <pair>=<a|b>`; a pair not named is set aside, as "neither"); yes, no or `direction: <words>` per entry (`--keep`, or `--edit` with their direction); a number or none, then Enter, `drop` or a pass criterion per bar (`--pick`, then a bar not named stays as Enter keeps it, `--drop`, `--edit` with their criterion); yes or no per edit (`--keep`). Nothing at a terminal asks for anything that cannot be named this way, so no step needed a decision of the owner's. None is `--pick none` or `--no-entries`. The reply is stored where the terminal stores what was typed: `confirmation` of a voice-log entry and of the standard, `answer` of each principle edit, and `verbatim` of a dropped bar's tweak; the text of an `--edit` is the person's words for that item. The records (`VoiceLogEntry`, `ScoringStandard`, `PrinciplesUpdate`, `SetupGoal`) take a `PersonSource`; a standard chosen by relay counts as chosen by a person, and the warning about a hand-written standard asks `fromPerson`.
 
 **Two steps, like `feel`.** Without a terminal and without a relay, these four commands still record nothing, but the refusal (`needs_person`) now holds what the person decides on, as the terminal would show it (pairs by id, entries and edits numbered, standards numbered and with their ids) and the relayed form, and `--json` carries the items in `error.details`. The agent shows that to its person and relays the answer. The proposal is loaded and checked before that, so a missing or unreviewed proposal is reported first; nothing unreviewed is ever shown.
 
@@ -595,8 +595,59 @@ The shapes follow `feel --keep` (D-10). What a terminal asks per item maps onto 
 Limits of D-13:
 
 - Everything D-10 says bungo cannot check holds here too. A relayed pick is the agent's word that the person picked it, and bungo cannot see whether the person was shown the items it printed.
-- The numbers and ids are those of the latest reviewed proposal. If a new proposal is reviewed between showing and relaying, a number can name another item than the one shown; standards can be named by id to avoid that. As for `feel`, a held proposal does not move by itself.
+- At 0.6.5 the numbers and ids were those of the latest reviewed proposal: if a new proposal was reviewed between showing and relaying, a number could name another item than the one shown. 0.6.6 replaces numbers and ids with the items' text, so that pick is refused instead (D-14).
 - One reply is stored for all the items of a relay; at a terminal each item has its own answer. A dropped bar's tweak carries the whole reply.
+- Multiple reviewers per stage are still not offered: one `copy.reviewer` route.
+
+### D-14: a relayed pick is bound to the content the person was shown (0.6.6)
+
+Owner decision, 2026-12-03. D-13 left a limit: a relayed pick named an item by its number or id in the latest reviewed proposal, so a proposal reviewed between showing and relaying could turn the number the person meant into another item. The owner asked for a guard against a stale or mismatched pick, and said what to confirm: 「好做防呆，但是我覺得要的不是數字，是確認的內容。」 Not a number, and not a run id: the content. So a relayed pick carries the item's text as it was shown, and bungo records the pick only when that text is one item of the proposal it is about to record from.
+
+**The command shapes.** One shape everywhere a relay picks among items:
+
+```text
+bungo setup choose     --relayed-from "<where>" --pick-text "<the line's text>"... --verbatim "<their reply>"
+bungo setup choose     --relayed-from "<where>" --pick-none --verbatim "<their reply>"
+bungo setup log        --relayed-from "<where>" [--keep-text "<the entry's text>"]... [--edit-text "<the entry's text>=<the direction in their words>"]... --verbatim "<their reply>"
+bungo setup standard   --relayed-from "<where>" --pick-text "<the standard's title>" [--keep-text "<bar text>"]... [--drop-text "<bar text>"]... [--edit-text "<bar text>=<their pass criterion>"]... --verbatim "<their reply>"
+bungo setup standard   --relayed-from "<where>" --pick-none --verbatim "<their reply>"
+bungo setup principles --relayed-from "<where>" --keep-text "<the edit's text>"... --verbatim "<their reply>"
+bungo feel --story <id> --relayed-from "<where>" --verbatim "<their answer>" [--keep-text "<the entry's text>"]... [--edit-text "<the entry's text>=<their words>"]... [--add "<field>=<their words>"]...
+```
+
+`--no-entries` stays for `log`, `principles` and `feel`. Each `--…-text` is one item: a value is never split on commas, because an item's text may hold commas. I chose separate flags over a JSON file of picks because a pick is usually one line and flags need no file, and over numbers paired with text because a number that has to agree with the text adds nothing the text does not already say. The flags of 0.6.5 (`--pick`, `--keep`, `--edit`, `--drop`) are refused before anything is read (`pick_needs_text`, exit 2), with the flag that takes the text, so an agent that learned the old form cannot record by number. `--add` is unchanged: it names a field, not an item.
+
+**What an item's text is.** What follows the item's number in the listing, and `text` in `--json` (`error.details.items` of `needs_person`, `proposal.items` of `feel`):
+
+- a sample line: the line;
+- a voice-log entry: `<proposed direction>: <the words the person said>`. The direction alone is not enough: several of the person's sayings can point the same way, and that is what the voice log counts;
+- a standard: its title; each of its bars: its description;
+- a principle edit: `add to <skill>: <text>`, `remove from <skill>: <passage>`, `replace in <skill>: <passage> -> <text>`;
+- an entry of `feel`: the entry's text.
+
+The listing prints every item numbered and in full. Its later lines are indented under the first, and everything that goes with an item (a trait, a note, a reason, where the words come from) follows on lines marked with a dot, so the text ends where the dots begin. The numbers stay, for the person and the agent to talk about the items; bungo does not take them.
+
+**How a text is matched.** Exactly, once whitespace is normalized: trimmed, and every run of whitespace (JavaScript's `\s`: spaces, tabs, line breaks, the ideographic space) read as one space. No case folding, no substring, no fuzzy match, so the same relay always gives the same answer, and a text the person did not see cannot match by accident. For `--edit-text "<item text>=<their words>"`, an item's text and the person's words may both hold "=": every "=" is tried as the divider, and the one whose left side is an item's text is taken. → `src/core/picks.ts`.
+
+**What is refused, and nothing is recorded.**
+
+- A text that is no item's (`pick_mismatch`, exit 2). The message says the proposal may have changed since the person saw it and lists the items proposed now in full, with the relayed form; `error.details.items` has them. The agent shows them to the person again and asks again; it does not re-pick for them from the new list.
+- A text that is two items' (`pick_ambiguous`, exit 2): nothing tells them apart, so neither is picked, and both are listed. An item whose text is its own can still be picked.
+- An empty text, or a pick by the old number or id flags (`pick_needs_text`, exit 2).
+- For a standard, a bar not named (`bar_not_named`, exit 2) and a bar named twice in two ways (`invalid_pick`). Every bar of the standard is named once: `--keep-text` when it stays as shown, `--drop-text` when it goes, `--edit-text` with their own pass criterion. In 0.6.5 a bar not named stayed as proposed, as Enter keeps it at a terminal. With the title bound to content and the bars not, a new proposal with the same title and another bar would have recorded a bar the person never saw. That is the one place where this release asks for more than 0.6.5 did.
+- Everything D-13 refuses: a pick without a relay, a relay without the reply or without a pick, both lines of a pair, `--pick-none` beside a pick, `--no-entries` beside `--keep-text` or `--edit-text`, an edit without words, and a shell that belongs to a run (`host_only`).
+
+**What is stored.** The item's text as the proposal holds it and the listing showed it, byte for byte (not the normalized text and not the text as the agent typed it), with `matched_by: "content"`, beside the person's reply and the relayed source: `picked` on a voice-log entry, on a confirmed principle edit, and on the scoring standard (its title, and for each bar its id, text and whether it was kept, dropped or given their criterion), and `picked` on a feedback record (each kept or reworded entry's text as read back, with the id it is filed under). A record without `picked` was typed at a terminal, where each item is asked about as it is shown, or was made before 0.6.6.
+
+→ tests in `tests/core/picks.test.ts`, `tests/host/relayed-setup.test.ts` and `tests/host/relay.test.ts`.
+
+Limits of D-14:
+
+- Everything D-10 says bungo cannot check holds here too. A matching text proves that the agent named an item that is in the proposal, not that the person was shown it or picked it.
+- A proposal can change and keep an item's text. Then the pick is of the same text, and that is what the person agreed to; what goes with it (a sample line's trait, an entry's note) is not part of the text and is recorded from the proposal as it is now.
+- "None" names no item, so it binds nothing: `--pick-none` and `--no-entries` set aside the latest proposal even if it is not the one the person saw. Nothing of it is recorded as chosen.
+- Two items with the same text cannot be picked by relay; at a terminal they can. A proposal holds such duplicates only when its reviewer let them through.
+- One reply is still stored for all the items of a relay (D-13).
 - Multiple reviewers per stage are still not offered: one `copy.reviewer` route.
 
 ## 3. Review findings → decisions
