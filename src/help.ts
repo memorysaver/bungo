@@ -129,7 +129,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: [
           "Material is copied and hashed into the story's evidence; the writer works from it.",
           "The kind `fetched` is for what the fill step attaches and is refused here.",
-          "The kind `prior-draft` marks an earlier version of the piece: the writer is told not to copy it and the brief does not cite it as evidence. A file whose name or kind looks like a draft (draft, v2) attached under another kind is warned about.",
+          "The kind `prior-draft` marks an earlier version of the piece: the writer is told not to copy it and the brief does not cite it as evidence. A file whose name or kind holds the word `draft` (any case) attached under another kind is warned about.",
           "remove-material takes files out by name or sha256 (or an unambiguous start of one) with a new revision; the removed entries stay on the ledger and their copies in the evidence. Earlier rounds keep citing them; later rounds are not given them. Removing one again changes nothing. Needs no terminal.",
           "story brand takes flags only and needs no terminal; story-rules/layers/brand/<id>.json must already exist.",
         ],

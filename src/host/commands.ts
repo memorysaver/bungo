@@ -5396,7 +5396,7 @@ function materialLine(m: { name: string; kind: string; bytes: number; sha256: st
 
 /**
  * A warning for each attached file that looks like a draft of the piece (its
- * name or its kind says "draft" or a version like "v2") and is not attached
+ * name or its kind holds the word "draft", see looksLikeDraft) and is not attached
  * as one. Nothing is refused: the person knows what the file is.
  */
 function draftLikeWarnings(storyId: string, added: readonly StoryMaterial[]): string[] {

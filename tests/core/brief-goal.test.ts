@@ -99,8 +99,11 @@ describe("an earlier draft of the piece is not evidence", () => {
     for (const name of [
       "about-draft-v2.md",
       "current-draft-v2",
-      "script-v1.md",
-      "v3.txt",
+      "draft",
+      "About-Draft.md",
+      "notes-draft-old.md",
+      "drafts-notes.md",
+      "DRAFT.txt",
       "初稿-草稿.md",
     ])
       expect(looksLikeDraft(name), name).toBe(true);
@@ -110,6 +113,9 @@ describe("an earlier draft of the piece is not evidence", () => {
       "notes",
       "dev2.md",
       "review.md",
+      "review-craft-v2.md",
+      "script-v1.md",
+      "v3.txt",
     ])
       expect(looksLikeDraft(name), name).toBe(false);
   });

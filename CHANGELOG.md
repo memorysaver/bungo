@@ -10,7 +10,7 @@
 - Every step of a round, not only the fill steps, tells its next attempt for the same inputs what the host rejected before: the validator's own messages, labelled by attempt, at most 12, each at most 500 characters.
 - The brief is told that the goal is the effect on the reader and never a claim; a claim whose `who` names the goal, or whose text holds a goal answer word for word, is rejected.
 - Gaps the writer was told to leave out are said loudly: a `LEFT OUT` block at the end of the round, `left_out` in `draft --json`, `round --json` and on the `draft` record, and in `next` and `story show` for the latest round (`draft.left_out`).
-- Material of the kind `prior-draft` is an earlier version of the piece: listed apart in every packet, the writer told not to copy it, the reviewer told what it is, and a passage cited from it is no evidence for the brief. `add-material` warns when a file that looks like a draft is attached under another kind (docs/design/bungo-design.md D-16).
+- Material of the kind `prior-draft` is an earlier version of the piece: listed apart in every packet, the writer told not to copy it, the reviewer told what it is, and a passage cited from it is no evidence for the brief. `add-material` and `story add` warn when a file whose name or kind holds the word `draft` (any case, or `草稿`) is attached under another kind; a version mark alone, like `v2`, does not warn (docs/design/bungo-design.md D-16).
 - `bungo story remove-material --story <id> <name|sha256>...` takes material out of a story with a new revision and a `material-removal` record; the host's copies stay in the evidence and past rounds keep their citations. Needs no terminal (D-17).
 - `draft --dry-run --json` carries the first step's `prompt`.
 

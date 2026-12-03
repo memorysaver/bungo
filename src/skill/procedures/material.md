@@ -34,8 +34,10 @@ brief does not cite it as evidence:
 bungo story add-material --story <id> <path> --kind prior-draft
 ```
 
-A file whose name or kind looks like a draft (`draft`, `v2`) attached under
-another kind is attached with a warning that says how to attach it as one.
+A file whose name or kind holds the word `draft` (any case: `drafts`,
+`About-Draft`; or `草稿`) attached under another kind is attached with a
+warning that says how to attach it as one. A version mark alone, like `v2`,
+does not warn: a review of a draft can carry one too.
 
 ## Take material out
 

@@ -90,12 +90,14 @@ export const FETCHED_KIND = "fetched";
 export const PRIOR_DRAFT_KIND = "prior-draft";
 
 /**
- * A file name or a kind that looks like a draft of the piece: "draft", or a
- * version mark like "v2". Used only to warn when such a file is attached
- * under another kind; nothing is refused for it.
+ * A file name or a kind that looks like a draft of the piece: it holds the
+ * word "draft" in any case ("drafts", "About-Draft"), or "草稿", the same word
+ * in Chinese. A version mark alone ("v2") is not a draft: a review or notes
+ * can carry one too. Used only to warn when such a file is attached under
+ * another kind; nothing is refused for it.
  */
 export function looksLikeDraft(text: string): boolean {
-  return /draft|草稿|(?:^|[^a-z0-9])v\d+(?:[^a-z0-9]|$)/i.test(text);
+  return /draft|草稿/i.test(text);
 }
 
 /** Every module off: what a project gets when its layers say nothing. */

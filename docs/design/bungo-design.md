@@ -692,9 +692,9 @@ Kinds stay free words. One more word gets a meaning, as `fetched` did in D-9: `p
 - `story show` and `add-material` label it as an earlier draft.
 - Every step's packet lists it under its own heading, "An earlier draft of this piece", apart from the material, with what that step does with it: the writer does not copy its wording, structure or order of points and does not take it as fact, and follows the goal, the person's words and the direction; the reviewer judges against the goal and the direction and says where a variant copies it; the brief and the re-check do not cite it and do not list its sentences as claims.
 - The host's check of the brief turns a claim whose passage is in a prior draft into a gap, `prior_draft`.
-- `add-material` and `story add` warn, and attach all the same, when a file under another kind has a name or a kind that looks like a draft (`draft`, `草稿`, a version mark like `v2`).
+- `add-material` and `story add` warn, and attach all the same, when a file under another kind has a name or a kind that holds the word `draft`, in any case (`drafts`, `About-Draft`), or `草稿`, the same word in Chinese. A version mark alone (`v2`) does not warn: it warned at first, and a review named `review-craft-v2.md` was taken for a draft.
 
-Limits of D-16: the review's rhetoric check is not told about the kind; the warning reads names and kinds only; whether a writer copied anyway is the reviewer's note and the person's reading, not a check of the host.
+Limits of D-16: the review's rhetoric check is not told about the kind; the warning reads names and kinds only, so a draft named `about.md` or `about-v2.md` is not noticed; whether a writer copied anyway is the reviewer's note and the person's reading, not a check of the host.
 
 ### D-17: `bungo story remove-material` (proposed, unreleased)
 

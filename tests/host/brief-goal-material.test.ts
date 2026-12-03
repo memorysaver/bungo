@@ -280,4 +280,29 @@ describe("an earlier draft of the piece is marked as one", () => {
     expect((readStoryOf(world, QUICK).material ?? []).map((m) => m.name)).toEqual([OLD]);
     expect(attach("direction.md", "keep the tagline\n", "direction").data["warnings"]).toEqual([]);
   });
+
+  test("only the word draft in a name warns; a version mark alone does not", () => {
+    // A review of the earlier draft is not a draft, whatever its version.
+    const review = attach("review-craft-v2.md", "# Review of v2\n\nToo long.\n", "review");
+    expect(review.exit).toBe(0);
+    expect(review.data["warnings"]).toEqual([]);
+    expect(all(review)).not.toContain("Warning:");
+    expect(attach("script-v1.md", "one line\n", "notes").data["warnings"]).toEqual([]);
+
+    for (const name of ["about-draft-v2.md", "drafts-notes.md", "About-Draft.md"]) {
+      const added = attach(name, `# ${name}\n\nEvery evening, a next step.\n`, "notes");
+      expect(added.data["warnings"], name).toEqual([
+        `"${name}" (kind notes) looks like a draft of this piece. If it is an earlier version, attach it as one, so the writer does not copy it and the brief does not cite it as evidence: bungo story remove-material --story ${QUICK} ${name}, then bungo story add-material --story ${QUICK} <path> --kind prior-draft`,
+      ]);
+    }
+  });
+
+  test("a file attached as prior-draft never warns, whatever its name", () => {
+    for (const name of ["about-draft-v2.md", "drafts-notes.md", "review-craft-v2.md"]) {
+      const added = attach(name, `# ${name}\n\nAn earlier version.\n`, "prior-draft");
+      expect(added.exit, name).toBe(0);
+      expect(added.data["warnings"], name).toEqual([]);
+      expect(all(added), name).not.toContain("Warning:");
+    }
+  });
 });
