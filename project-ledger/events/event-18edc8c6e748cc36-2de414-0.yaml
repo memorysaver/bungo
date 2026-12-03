@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc8c6e748cc36-2de414-0
+title: Records updated
+status: recorded
+description: 'Renumbered from the pre-rebase branch: RM-51, from RM-42 on the branch before the rebase (main and PR #17 use RM-42..RM-50); same content.'
+refs:
+- RM-51
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T15:43:03.000Z
+updated_at: 2026-12-03T15:43:03.000Z
+data:
+  recorded_at: 2026-12-03T15:43:03.000Z
+  revisions:
+    RM-51: cb59f6562760e12a3c4fecdc9dcaaeeb8a15e18e38cc567c0855c67c761708d2
+  transitions:
+  - after_revision: cb59f6562760e12a3c4fecdc9dcaaeeb8a15e18e38cc567c0855c67c761708d2
+    before_revision: null
+    from: null
+    id: RM-51
+    kind: roadmap
+    to: pending

@@ -22,7 +22,7 @@
  * stays a gap is listed, and the writer leaves it out.
  */
 import { type CheckedClaim, checkBrief, gapReason, type MaterialClaim } from "./brief.ts";
-import { abolishedKeys } from "./contracts.ts";
+import { abolishedKeys, ITEM_ID, MAX_ITEM_ID, tooLong } from "./contracts.ts";
 import { findSpan, materialNamed, MIN_SOURCE_QUOTE, quoteLength, tight } from "./feedback.ts";
 
 export const FILL_FILE = "fill.json";
@@ -79,7 +79,6 @@ export const RECHECK_SHAPE =
   '"material":"<explained only: the material input the passage is in>","quote":"<explained only: the words in that file that say how it works or give the example, copied exactly>",' +
   '"missing":"<gap only: what the material still does not say>","get":"<gap only: what someone would still have to go and get>"}]}';
 
-const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,23}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** A time in a recording: 3:31, 03:31 or 1:02:03. */
 const TIMESTAMP = /(?:^|[^\d:])\d{1,3}:\d{2}(?::\d{2})?(?![\d:])/;
@@ -154,7 +153,7 @@ export function validateFill(
   if (!Array.isArray(sources))
     problems.push("sources must be a list (empty when nothing could be fetched)");
   else if (sources.length > FILL_BOUNDS.sources.max)
-    problems.push(`sources holds more than ${FILL_BOUNDS.sources.max}`);
+    problems.push(`sources holds ${sources.length}, more than ${FILL_BOUNDS.sources.max}`);
   const kinds = new Map<string, unknown>();
   const snapshots = new Set<string>();
   for (const [i, source] of (Array.isArray(sources) ? sources : []).entries()) {
@@ -164,15 +163,17 @@ export function validateFill(
       continue;
     }
     const id = source["id"];
-    if (typeof id !== "string" || !SAFE_ID.test(id))
-      problems.push(`${at} needs a short id of lowercase letters, digits and "-"`);
+    if (typeof id !== "string" || !ITEM_ID.test(id))
+      problems.push(
+        `${at} needs a short id of lowercase letters, digits and "-", at most ${MAX_ITEM_ID} characters`,
+      );
     else if (kinds.has(id)) problems.push(`${at}: id "${id}" is used twice`);
     else kinds.set(id, source["kind"]);
     if (!isSourceUrl(source["url"]))
       problems.push(`${at} needs url: the http(s) address of the original source`);
     if (!nonEmpty(source["title"])) problems.push(`${at} needs the title of the source`);
     else if (source["title"].length > MAX_SOURCE_TITLE)
-      problems.push(`${at}.title is longer than ${MAX_SOURCE_TITLE} characters`);
+      problems.push(tooLong(`${at}.title`, source["title"].length, MAX_SOURCE_TITLE));
     if (!(SOURCE_KINDS as readonly unknown[]).includes(source["kind"]))
       problems.push(`${at}.kind must be one of ${SOURCE_KINDS.join(", ")}`);
     if (!isDay(source["retrieved_at"]))
@@ -213,7 +214,9 @@ export function validateFill(
         continue;
       }
       if (passages.length > FILL_BOUNDS.passages.max)
-        problems.push(`${at} ("${id}") holds more than ${FILL_BOUNDS.passages.max} passages`);
+        problems.push(
+          `${at} ("${id}") holds ${passages.length} passages, more than ${FILL_BOUNDS.passages.max}`,
+        );
       for (const [j, passage] of passages.entries()) {
         const where = `${at}.passages[${j}]`;
         if (!isRecord(passage)) {
@@ -228,11 +231,11 @@ export function validateFill(
         if (!nonEmpty(passage["quote"]))
           problems.push(`${where} needs quote: the exact words of the source`);
         else if (passage["quote"].length > FILL_BOUNDS.quote.max)
-          problems.push(`${where}.quote is longer than ${FILL_BOUNDS.quote.max} characters`);
+          problems.push(tooLong(`${where}.quote`, passage["quote"].length, FILL_BOUNDS.quote.max));
         if (!nonEmpty(passage["where"]))
           problems.push(`${where} needs where: the place in the source the passage is at`);
         else if (passage["where"].length > MAX_FILL_NOTE)
-          problems.push(`${where}.where is longer than ${MAX_FILL_NOTE} characters`);
+          problems.push(tooLong(`${where}.where`, passage["where"].length, MAX_FILL_NOTE));
         else if (
           typeof source === "string" &&
           kinds.get(source) === "recording" &&
@@ -248,7 +251,7 @@ export function validateFill(
       if (!nonEmpty(gap["note"]))
         problems.push(`${at} ("${id}") needs a note: what you tried, or whose decision it is`);
       else if (gap["note"].length > MAX_FILL_NOTE)
-        problems.push(`${at} ("${id}").note is longer than ${MAX_FILL_NOTE} characters`);
+        problems.push(tooLong(`${at} ("${id}").note`, gap["note"].length, MAX_FILL_NOTE));
     } else problems.push(`${at} ("${id}").status must be filled or unfilled`);
   }
   for (const id of expected.gapIds) {
@@ -569,7 +572,7 @@ export function validateRecheck(
       if (!nonEmpty(claim["missing"]))
         problems.push(`${at} ("${id}") is still a gap and needs missing: what is still not said`);
       else if (claim["missing"].length > MAX_FILL_NOTE)
-        problems.push(`${at} ("${id}").missing is longer than ${MAX_FILL_NOTE} characters`);
+        problems.push(tooLong(`${at} ("${id}").missing`, claim["missing"].length, MAX_FILL_NOTE));
       if (claim["get"] !== undefined && claim["get"] !== null && !nonEmpty(claim["get"]))
         problems.push(`${at} ("${id}").get is what someone would still have to get, or left out`);
     } else problems.push(`${at} ("${id}").status must be explained or gap`);
@@ -590,7 +593,7 @@ export function validateRecheck(
 export function applyRecheck(
   claims: readonly CheckedClaim[],
   raw: unknown,
-  materials: readonly { name: string; text: string }[],
+  materials: readonly { name: string; text: string; kind?: string }[],
   fetched: string,
 ): CheckedClaim[] {
   const answers =

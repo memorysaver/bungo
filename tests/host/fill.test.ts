@@ -431,7 +431,9 @@ describe("the fill step: bungo sends an agent to the original sources for what t
     );
     const second = promptOf(world, runOf("fill")?.run_id as string);
     expect(second).toContain("## An earlier attempt was rejected");
-    expect(second).toContain("- sources[0] needs url: the http(s) address of the original source");
+    expect(second).toContain(
+      "- attempt 1: sources[0] needs url: the http(s) address of the original source",
+    );
     const data = result.data as {
       fill: { state: string; attempts: number; gaps: { status: string; why: string }[] };
       gaps: unknown[];

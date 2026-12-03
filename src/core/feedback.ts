@@ -16,7 +16,7 @@
  * confirmed entries go into the next round: the writer answers each one, and
  * the reviewer says for each whether the drafts did.
  */
-import { abolishedKeys } from "./contracts.ts";
+import { abolishedKeys, tooLong } from "./contracts.ts";
 import type { ReactionRecord, Variant } from "./draft.ts";
 import { fromPerson, type LedgerRecord, type WordsSource } from "./next.ts";
 import type { ContentPick } from "./picks.ts";
@@ -324,7 +324,9 @@ export function validateExtraction(
   const entries = raw["entries"];
   if (!Array.isArray(entries)) problems.push("entries must be a list (empty when nothing fits)");
   else if (entries.length > MAX_ENTRIES)
-    problems.push(`at most ${MAX_ENTRIES} entries; a person has to read them all`);
+    problems.push(
+      `entries holds ${entries.length}; at most ${MAX_ENTRIES} entries, a person has to read them all`,
+    );
   const filled = new Set<string>();
   const seen = new Set<string>();
   for (const [i, entry] of (Array.isArray(entries) ? entries : []).entries()) {
@@ -346,7 +348,7 @@ export function validateExtraction(
     const text = entry["text"];
     if (!nonEmpty(text)) problems.push(`${at} needs text`);
     else if (text.length > MAX_ENTRY_TEXT)
-      problems.push(`${at}.text is longer than ${MAX_ENTRY_TEXT} characters`);
+      problems.push(tooLong(`${at}.text`, text.length, MAX_ENTRY_TEXT));
     else if (field === "own_version" && findSpan(expected.words, text) === null)
       problems.push(
         `${at}.text is the person's own version and must be their words, character for character; it is not in what they said`,
@@ -381,7 +383,12 @@ export function validateExtraction(
     if (!nonEmpty(question)) problems.push(`${at} needs a question`);
     else if (question.length > MAX_QUESTION_LENGTH)
       problems.push(
-        `${at}.question is longer than ${MAX_QUESTION_LENGTH} characters; keep it to one short line`,
+        tooLong(
+          `${at}.question`,
+          question.length,
+          MAX_QUESTION_LENGTH,
+          "keep it to one short line",
+        ),
       );
   }
   if (Array.isArray(entries) && Array.isArray(questions)) {
@@ -589,7 +596,7 @@ export function validateReviewFeedback(
         problems.push(`${at}: answered must be one of ${ANSWERED.join(", ")}`);
       if (!nonEmpty(said["note"])) problems.push(`${at}: needs a short note`);
       else if (said["note"].length > MAX_FEEDBACK_NOTE)
-        problems.push(`${at}: the note is longer than ${MAX_FEEDBACK_NOTE} characters`);
+        problems.push(tooLong(`${at}: the note`, said["note"].length, MAX_FEEDBACK_NOTE));
     }
   }
   for (const item of list) {

@@ -122,6 +122,8 @@ export interface DraftRunFile extends RunCore {
   /** Digest of everything the step was given. A held run is reused only for the same inputs. */
   inputs_sha256: string;
   goal_id: string | null;
+  /** For the brief step: the goal's answers as the host handed them, so no claim restates one. */
+  goal_answers?: Record<string, string>;
   /** Bar ids of the project's scoring standard the step was given; empty when it has none. */
   bar_ids: string[];
   /** For the steps that read the variants: their ids, as the host read them. */

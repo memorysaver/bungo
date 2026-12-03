@@ -28,7 +28,7 @@ import {
   REVIEW_READER_SHAPE,
   validateReaderValue,
 } from "./brief.ts";
-import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
+import { abolishedKeys, ITEM_ID, MAX_ITEM_ID, type ReviewTarget, tooLong } from "./contracts.ts";
 import {
   FILL_FILE,
   FILL_SHAPE,
@@ -133,8 +133,10 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     task:
       "Before anything is written, read the goal and the attached material the way the piece's reader will meet it, and hand in two things. Write no copy. " +
       "(1) A reader card: who reads this piece, what they already know, and what they should walk away with, as concrete takeaways. " +
-      "Start from what the person said in the goal. Add from the material only what the goal leaves open, and say in `basis` which part is the person's and which is yours. " +
-      "(2) A material check: every stance, claim or term a piece on this topic is likely to lean on, and whose it is. " +
+      "Start from what the person said in the goal. Add from the material only what the goal leaves open, and say in `basis`, in two or three short sentences, which part is the person's and which is yours. " +
+      "(2) A material check: every fact, stance, claim or term about the subject that the copy is likely to state, and whose it is in the material. " +
+      "The goal is not one of them. The goal says what the piece should do for its reader (what they understand, feel or remember); it goes into the reader card and is never a claim, never needs a source and is never a gap. " +
+      "Do not list the goal, a restatement of it or an inference from it, and never put the goal in `who`. " +
       "For each, find the passage of the material that says concretely how it works or gives an example, and quote it exactly; " +
       "when the material only names it, mark it a gap, say what is missing and what someone would have to go and get. " +
       "Do not fill a gap yourself and do not look anything up: a gap is shown to the person as a gap, and fetching a source is another step's work. " +
@@ -328,7 +330,6 @@ function squash(text: string): string {
 }
 
 const ABOLISHED = "fixed copy and hook types are abolished";
-const SAFE_ITEM_ID = /^[a-z0-9][a-z0-9-]{0,23}$/;
 
 // ---------------------------------------------------------------------------
 // What the writer hands in
@@ -360,7 +361,9 @@ export function validateVariants(raw: unknown, goalId: string | null): string[] 
     variants.length < VARIANTS.min ||
     variants.length > VARIANTS.max
   ) {
-    problems.push(`variants must be a list of ${VARIANTS.min} to ${VARIANTS.max}`);
+    problems.push(
+      `variants must be a list of ${VARIANTS.min} to ${VARIANTS.max}${Array.isArray(variants) ? `; it holds ${variants.length}` : ""}`,
+    );
   }
   const ids = new Set<string>();
   const texts = new Set<string>();
@@ -371,8 +374,10 @@ export function validateVariants(raw: unknown, goalId: string | null): string[] 
       continue;
     }
     const id = variant["id"];
-    if (typeof id !== "string" || !SAFE_ITEM_ID.test(id))
-      problems.push(`${at} needs a short id of lowercase letters, digits and "-"`);
+    if (typeof id !== "string" || !ITEM_ID.test(id))
+      problems.push(
+        `${at} needs a short id of lowercase letters, digits and "-", at most ${MAX_ITEM_ID} characters`,
+      );
     else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
     else ids.add(id);
     if (!nonEmpty(variant["approach"]))
@@ -433,7 +438,7 @@ export interface DraftReviewDoc {
 function noteProblems(raw: unknown, at: string): string[] {
   if (!nonEmpty(raw)) return [`${at} needs a short note`];
   return raw.length > MAX_NOTE_LENGTH
-    ? [`${at} is longer than ${MAX_NOTE_LENGTH} characters; notes are short`]
+    ? [tooLong(at, raw.length, MAX_NOTE_LENGTH, "notes are short")]
     : [];
 }
 
@@ -486,7 +491,9 @@ export function validateDraftReview(
     directions.length < DIRECTIONS.min ||
     directions.length > DIRECTIONS.max
   ) {
-    problems.push(`directions must be a list of ${DIRECTIONS.min} to ${DIRECTIONS.max}`);
+    problems.push(
+      `directions must be a list of ${DIRECTIONS.min} to ${DIRECTIONS.max}${Array.isArray(directions) ? `; it holds ${directions.length}` : ""}`,
+    );
   }
   const ids = new Set<string>();
   const labels = new Set<string>();
@@ -497,14 +504,16 @@ export function validateDraftReview(
       continue;
     }
     const id = direction["id"];
-    if (typeof id !== "string" || !SAFE_ITEM_ID.test(id))
-      problems.push(`${at} needs a short id of lowercase letters, digits and "-"`);
+    if (typeof id !== "string" || !ITEM_ID.test(id))
+      problems.push(
+        `${at} needs a short id of lowercase letters, digits and "-", at most ${MAX_ITEM_ID} characters`,
+      );
     else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
     else ids.add(id);
     const label = direction["label"];
     if (!nonEmpty(label)) problems.push(`${at} needs a label of a few words`);
     else if (label.length > MAX_LABEL_LENGTH)
-      problems.push(`${at}.label is longer than ${MAX_LABEL_LENGTH} characters`);
+      problems.push(tooLong(`${at}.label`, label.length, MAX_LABEL_LENGTH));
     else if (labels.has(squash(label).toLowerCase()))
       problems.push(`${at} repeats the label of an earlier direction`);
     else labels.add(squash(label).toLowerCase());
@@ -649,7 +658,35 @@ export interface DraftRecord {
    * nothing was. `material_check` above is the check after it.
    */
   fill?: RoundFill;
+  /**
+   * The gaps of `material_check` the writer was told to leave out, because
+   * nothing in the material explains them: `fill_off` when no source was
+   * fetched because the fill module is off, `not_filled` when a fetch ran and
+   * they stayed gaps. Absent when no gap was left out, and on rounds recorded
+   * before it existed (`leftOut` reads those from `material_check`).
+   */
+  left_out?: LeftOut;
   recorded_at: string;
+}
+
+/** Gaps a round's writer was told to leave out, and why nothing filled them. */
+export interface LeftOut {
+  gaps: string[];
+  because: "fill_off" | "not_filled";
+}
+
+/**
+ * What a round left out without a source: every gap of its material check.
+ * Read from the record's own `left_out` when it has one; for an older round,
+ * from its material check and its modules.
+ */
+export function leftOut(
+  record: Pick<DraftRecord, "material_check" | "modules" | "fill" | "left_out">,
+): LeftOut | null {
+  if (record.left_out) return record.left_out.gaps.length > 0 ? record.left_out : null;
+  const gaps = (record.material_check ?? []).filter((c) => c.status === "gap").map((c) => c.id);
+  if (gaps.length === 0) return null;
+  return { gaps, because: record.modules.fill && record.fill ? "not_filled" : "fill_off" };
 }
 
 /** How the person said a round reads, and where they want the next one to go. */

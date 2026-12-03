@@ -178,7 +178,29 @@ export type LedgerRecord =
   | DraftRecord
   | ReactionRecord
   | FeedbackRecord
-  | AcceptanceRecord;
+  | AcceptanceRecord
+  | MaterialRemovalRecord;
+
+/**
+ * Material taken out of a story with `bungo story remove-material`. The story's
+ * `material` list is what later rounds are given; this record keeps what was
+ * taken out of it, as it was, so the ledger still says what earlier rounds
+ * were written from. The host's copies stay in the evidence
+ * (docs/design/bungo-design.md D-17).
+ */
+export interface MaterialRemovalRecord {
+  type: "material-removal";
+  id: string;
+  /** The entries taken out of `material`, exactly as they were. */
+  removed: StoryMaterial[];
+  /** What was asked for: a name or a sha256 (or a prefix of one), per entry. */
+  asked: string[];
+  /** Draft records whose material check cites a removed file. They keep it, as history. */
+  cited_by: { draft: string; round: number; claims: string[] }[];
+  /** The revision this record was written at. */
+  revision: number;
+  recorded_at: string;
+}
 
 /** A file a story is written from, as the host copied and hashed it into the story's evidence. */
 export interface StoryMaterial {

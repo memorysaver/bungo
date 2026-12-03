@@ -22,7 +22,7 @@
  * the person's feedback in the short form a packet carries.)
  */
 import type { HardRule } from "./compose.ts";
-import { abolishedKeys } from "./contracts.ts";
+import { abolishedKeys, ITEM_ID, MAX_ITEM_ID, tooLong } from "./contracts.ts";
 import type { Variant } from "./draft.ts";
 import {
   materialNamed,
@@ -32,6 +32,10 @@ import {
   quoteLength,
   tight,
 } from "./feedback.ts";
+import { PRIOR_DRAFT_KIND } from "./model.ts";
+
+/** The goal's answers as the person gave them, by question. */
+export type GoalAnswers = Readonly<Record<string, string>>;
 
 export const BRIEF_FILE = "brief.json";
 
@@ -53,13 +57,20 @@ export const MIN_PARAGRAPH_START = 2;
 
 export const BRIEF_SHAPE =
   '{"schema":"bungo-brief/v1","goal_ref":"<goal id>",' +
-  '"reader":{"who":"<who reads this piece, concretely>","knows":["<one thing they already know>"],"takeaways":["<one concrete thing they should walk away with>"],"basis":"<short: what in the goal and the material this card rests on, and what you added yourself>"},' +
-  '"claims":[{"id":"c1","claim":"<a stance, claim or term the piece is likely to lean on, in one line>","who":"<whose it is, or null>","status":"explained|gap",' +
+  '"reader":{"who":"<who reads this piece, concretely>","knows":["<one thing they already know>"],"takeaways":["<one concrete thing they should walk away with>"],"basis":"<two or three short sentences: which part of the card is the goal\'s and which is your reading>"},' +
+  '"claims":[{"id":"c1","claim":"<a fact, stance or term about the subject the copy is likely to state, in one line; never the goal>","who":"<whose it is in the material (a person, a source, a file), or null; never the goal>","status":"explained|gap",' +
   '"material":"<explained only: the material input the passage is in>","quote":"<explained only: the words in that file that say how it works or give the example, copied exactly>",' +
   '"missing":"<gap only: what the material does not say: how it works, an example, the evidence>","get":"<gap only: what someone would have to go and get>",' +
   '"looked_in":["<the material inputs you looked in>"]}]}';
 
-const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,23}$/;
+/**
+ * Words that name the goal in a claim's `who`. A claim the brief attributes
+ * to the goal is the goal turned into a claim: it is rejected (see
+ * `goalClaimProblems`). English and Chinese only; see the limits there.
+ */
+const GOAL_WORDS = /\bgoals?\b|目標|目标/i;
+/** A goal answer shorter than this, without whitespace, is not looked for in a claim: too short to tell a restatement. */
+const GOAL_ECHO = 8;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -107,7 +118,7 @@ export interface BriefDoc {
 
 function lineProblems(raw: unknown, at: string, max: number): string[] {
   if (!nonEmpty(raw)) return [`${at} is required`];
-  return raw.length > max ? [`${at} is longer than ${max} characters; the brief is short`] : [];
+  return raw.length > max ? [tooLong(at, raw.length, max, "the brief is short")] : [];
 }
 
 function listProblems(
@@ -117,8 +128,59 @@ function listProblems(
   max: number,
 ): string[] {
   if (!Array.isArray(raw) || raw.length < bounds.min || raw.length > bounds.max)
-    return [`${at} must be a list of ${bounds.min} to ${bounds.max} short lines`];
+    return [
+      `${at} must be a list of ${bounds.min} to ${bounds.max} short lines${Array.isArray(raw) ? `; it holds ${raw.length}` : ""}`,
+    ];
   return raw.flatMap((item, i) => lineProblems(item, `${at}[${i}]`, max));
+}
+
+/**
+ * A claim that is the goal. The goal says what the piece should do for its
+ * reader; the material check lists what the copy may say about the subject.
+ * A goal listed as a claim has no passage in the material, becomes a gap, and
+ * is then left out of the piece: the very thing the person asked for is what
+ * the writer is told to drop. So such a claim is rejected, and the agent is
+ * told why, before anything is written from it.
+ *
+ * Two signs, both checked by the host:
+ *   - `who` names the goal ("the person's goal", "inferred from the goal");
+ *   - the claim holds one of the goal's answers word for word (spacing and
+ *     case aside), or the claim is part of one.
+ *
+ * Limits: the first sign reads English ("goal") and Chinese (目標, 目标)
+ * only; a `who` that names the person without the word, or the goal in
+ * another language, passes. The second catches a copy, not a paraphrase or a
+ * translation. Both are backed by the prompt, which says what does not go
+ * into the material check.
+ */
+export function goalClaimProblems(
+  claim: Record<string, unknown>,
+  at: string,
+  goal: GoalAnswers | null,
+): string[] {
+  const problems: string[] = [];
+  const who = claim["who"];
+  if (typeof who === "string" && GOAL_WORDS.test(who))
+    problems.push(
+      `${at}.who is "${who}": a claim attributed to the goal is the goal, not a claim about the subject. ` +
+        "The goal is what the piece should do for its reader and is already in the reader card; leave it out of claims. " +
+        "List only what the copy may say about the subject, and say whose it is in the material.",
+    );
+  const text = claim["claim"];
+  if (goal !== null && typeof text === "string") {
+    const said = tight(text).toLowerCase();
+    for (const [key, answer] of Object.entries(goal)) {
+      const words = tight(answer).toLowerCase();
+      if (words.length < GOAL_ECHO) continue;
+      if (said.includes(words) || (said.length >= GOAL_ECHO && words.includes(said))) {
+        problems.push(
+          `${at}.claim restates the goal's answer "${key}": the goal is the effect on the reader, never a claim needing a source. Leave it out of claims.`,
+        );
+        break;
+      }
+    }
+  }
+  return problems;
 }
 
 /**
@@ -128,7 +190,12 @@ function listProblems(
  */
 export function validateBrief(
   raw: unknown,
-  expected: { goalId: string | null; materialNames: readonly string[] },
+  expected: {
+    goalId: string | null;
+    materialNames: readonly string[];
+    /** The goal's answers, when the host has them: a claim may not restate one. */
+    goal?: GoalAnswers | null;
+  },
 ): string[] {
   if (!isRecord(raw)) return [`${BRIEF_FILE} is not a JSON object`];
   const problems: string[] = [];
@@ -157,7 +224,7 @@ export function validateBrief(
     problems.push("claims must be a list (empty when the piece leans on no stance or term)");
   else if (claims.length > BRIEF_BOUNDS.claims.max)
     problems.push(
-      `claims holds more than ${BRIEF_BOUNDS.claims.max}; keep to what the piece is likely to use`,
+      `claims holds ${claims.length}, more than ${BRIEF_BOUNDS.claims.max}; keep to what the piece is likely to use`,
     );
   const known = expected.materialNames.map((name) => ({ name }));
   const ids = new Set<string>();
@@ -168,13 +235,16 @@ export function validateBrief(
       continue;
     }
     const id = claim["id"];
-    if (typeof id !== "string" || !SAFE_ID.test(id))
-      problems.push(`${at} needs a short id of lowercase letters, digits and "-"`);
+    if (typeof id !== "string" || !ITEM_ID.test(id))
+      problems.push(
+        `${at} needs a short id of lowercase letters, digits and "-", at most ${MAX_ITEM_ID} characters`,
+      );
     else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
     else ids.add(id);
     problems.push(...lineProblems(claim["claim"], `${at}.claim`, MAX_CLAIM_TEXT));
     if (claim["who"] !== null && claim["who"] !== undefined && !nonEmpty(claim["who"]))
       problems.push(`${at}.who is whose stance it is, or null`);
+    problems.push(...goalClaimProblems(claim, at, expected.goal ?? null));
     const looked = claim["looked_in"];
     const lookedIn = Array.isArray(looked) ? looked : [];
     if (looked !== undefined && !Array.isArray(looked))
@@ -250,8 +320,9 @@ export interface CheckedClaim {
    *   quote_not_found  the brief cited a passage that is not in the file it named
    *   unknown_material the brief named a file that is not part of the material
    *   quote_too_short  the cited passage is too short to explain anything
+   *   prior_draft      the passage is in an earlier draft of the piece, which is no evidence
    */
-  why?: "brief" | "quote_not_found" | "unknown_material" | "quote_too_short";
+  why?: "brief" | "quote_not_found" | "unknown_material" | "quote_too_short" | "prior_draft";
   material?: string;
   quote?: string;
   missing?: string;
@@ -267,7 +338,7 @@ export interface CheckedClaim {
  */
 export function checkBrief(
   claims: readonly MaterialClaim[],
-  materials: readonly { name: string; text: string }[],
+  materials: readonly { name: string; text: string; kind?: string }[],
 ): CheckedClaim[] {
   const named = (name: string): string => materialNamed(materials, name)?.name ?? name;
   return claims.map((claim) => {
@@ -295,6 +366,9 @@ export function checkBrief(
       return { ...base, ...cited, status: "gap" as const, why: "unknown_material" as const };
     // The file is known from here on, so it is named as the host names it.
     const inFile = { ...base, ...cited, material: file.name, status: "gap" as const };
+    // An earlier draft of the piece says what someone once wrote, not what is
+    // so: a passage in it explains nothing about the subject.
+    if (file.kind === PRIOR_DRAFT_KIND) return { ...inFile, why: "prior_draft" as const };
     if (quoteLength(claim.quote ?? "") < MIN_SOURCE_QUOTE)
       return { ...inFile, why: "quote_too_short" as const };
     if (!quotedInMaterial(file.text, claim.quote ?? ""))
@@ -318,6 +392,8 @@ export function gapReason(claim: CheckedClaim): string {
       return `the passage cited for it is in "${claim.material ?? ""}", which is not part of the material`;
     case "quote_too_short":
       return `the passage cited for it is too short to explain anything: "${claim.quote ?? ""}"`;
+    case "prior_draft":
+      return `the passage cited for it is in ${claim.material ?? "an earlier draft"}, an earlier draft of this piece, which is not evidence about the subject`;
     default:
       return claim.missing ?? "the material names it and does not explain it";
   }
@@ -437,7 +513,7 @@ export function validateReaderValue(
         problems.push(`${at}.gain must be one of ${GAINS.join(", ")}`);
       if (!nonEmpty(paragraph["note"])) problems.push(`${at} needs a short note`);
       else if (paragraph["note"].length > MAX_READER_NOTE)
-        problems.push(`${at}: the note is longer than ${MAX_READER_NOTE} characters`);
+        problems.push(tooLong(`${at}.note`, paragraph["note"].length, MAX_READER_NOTE));
     }
     const rejected = hit["rejected"];
     if (!Array.isArray(rejected))
@@ -456,7 +532,7 @@ export function validateReaderValue(
         problems.push(`${at}.why must be one of ${TERM_PROBLEMS.join(", ")}`);
       if (!nonEmpty(term["note"])) problems.push(`${at} needs a short note`);
       else if (term["note"].length > MAX_READER_NOTE)
-        problems.push(`${at}: the note is longer than ${MAX_READER_NOTE} characters`);
+        problems.push(tooLong(`${at}.note`, term["note"].length, MAX_READER_NOTE));
     }
   }
   return problems;

@@ -3,19 +3,12 @@
  * dispatch. The prompt is rendered from the packet, so the agent is told exact
  * skill paths and digests instead of discovering skills on its own.
  */
-import {
-  BRIEF_BOUNDS,
-  type CheckedClaim,
-  gapReason,
-  type ReaderCard,
-  TERM_PROBLEMS,
-} from "./brief.ts";
+import { type CheckedClaim, gapReason, type ReaderCard, TERM_PROBLEMS } from "./brief.ts";
 import { attemptId, type AttemptIdentity, type ReviewTarget } from "./contracts.ts";
 import type { Composition, HardRule, RouteSpec } from "./compose.ts";
 import { digestJson } from "./digest.ts";
 import { DIRECTIONS, type DraftStepDef, type DraftStepId, VARIANTS } from "./draft.ts";
 import {
-  FILL_BOUNDS,
   type FillGap,
   snapshotNames,
   UNFILLED_REASONS,
@@ -37,12 +30,14 @@ import {
   FEEL_SCOPE,
   FETCHED_KIND,
   type ModuleSwitches,
+  PRIOR_DRAFT_KIND,
   RESULT_FILE,
   type RoleDef,
   type RoleId,
   type StageId,
 } from "./model.ts";
 import type { GoalRecord } from "./next.ts";
+import { type LimitPart, limitLines } from "./limits.ts";
 import { SETUP_SCOPE, type SetupTaskDef, type SetupTaskId } from "./setup.ts";
 import type { Bar, StandardView } from "./standard.ts";
 
@@ -140,6 +135,12 @@ export interface PacketDraft {
   recheck?: PacketRecheck;
   /** The steps after the fill step: what was fetched in this round, and what was not. */
   fetched?: PacketFetched;
+  /**
+   * What the host rejected in the earlier attempts at this step of this
+   * round, for exactly the same inputs: the validator's own words, most
+   * recent first, bounded in number and length. Absent on a first attempt.
+   */
+  rejected_before?: string[];
 }
 
 /** What the fill step is sent to fetch. */
@@ -149,8 +150,6 @@ export interface PacketFill {
   gaps: FillGap[];
   /** The day by the host's clock (UTC), for `retrieved_at`. */
   today: string;
-  /** What the host rejected in earlier attempts at the same gaps. */
-  rejected_before?: string[];
 }
 
 /** What the re-check step is asked about. */
@@ -160,7 +159,6 @@ export interface PacketRecheck {
   /** The material input the fetched passages are in. */
   material: string;
   gaps: { id: string; claim: string; who: string | null; missing: string; passages: number }[];
-  rejected_before?: string[];
 }
 
 /** What the writer and the reviewer are told about the fill step of their round. */
@@ -700,7 +698,7 @@ function rejectedBefore(problems: readonly string[] | undefined): string[] {
   return [
     "## An earlier attempt was rejected",
     "",
-    "The host rejected what an earlier attempt at this step handed in, for these reasons. Do not hand in the same thing again:",
+    "The host rejected what an earlier attempt at this step handed in, for the same inputs, for these reasons (the host's own words, most recent first). Fix every one; do not hand in the same thing again:",
     "",
     ...problems.map((problem) => `- ${problem}`),
     "",
@@ -735,7 +733,7 @@ function fillSection(fill: PacketFill): string[] {
     "- Take a passage long enough to explain the thing by itself: how it works, what was done, the example, the number with what it counts. A line that only names the thing again fills nothing.",
     "- `where`: for a recording, the time the passage starts at, like `3:31`, and who is speaking when the source says; for a page, where on it: the heading, the comment's author and date, the paragraph.",
     `- \`retrieved_at\` is the day you fetched the source. The host's clock says today is ${fill.today} (UTC).`,
-    `- At most ${FILL_BOUNDS.passages.max} passages for one gap, ${FILL_BOUNDS.quote.max} characters for one passage, ${FILL_BOUNDS.sources.max} sources in all.`,
+    '- How many passages and sources, and how long each may be, is under "Limits the host checks".',
     "- Never invent, complete, translate or tidy a passage. What you could not retrieve is `unfilled`.",
     "",
     `Mark a gap \`unfilled\` with one of these reasons, and say in \`note\` what you tried:`,
@@ -745,7 +743,6 @@ function fillSection(fill: PacketFill): string[] {
     "A gap that asks what the piece or the person should decide is `editorial`: no source holds the answer, and you do not decide it.",
     "The host attaches the passages that hold to the story as material, with their addresses. Another role then says whether they explain each gap; you do not.",
     "",
-    ...rejectedBefore(fill.rejected_before),
   );
   return lines;
 }
@@ -772,7 +769,6 @@ function recheckSection(recheck: PacketRecheck): string[] {
     "A passage that only repeats the name of the thing does not explain it. Quote the words that say how it works, what was done or what happened.",
     "That a passage was fetched does not make the claim explained. Where it still is not, say so: the gap is shown to the person as a gap and the writer leaves it out.",
     "",
-    ...rejectedBefore(recheck.rejected_before),
   );
   return lines;
 }
@@ -797,6 +793,46 @@ function fetchedSection(fetched: PacketFetched, step: DraftStepId): string[] {
     lines.push(
       "The material check above is the one made after the fetch. A fetched passage counts as material: for what the copy may explain, and for a source quote.",
     );
+  lines.push("");
+  return lines;
+}
+
+/** The parts a review is asked for in this round, which decide which of its limits apply. */
+function reviewParts(draft: PacketDraft): LimitPart[] {
+  if (draft.step !== "review") return [];
+  const parts: LimitPart[] = [];
+  if (draft.brief) parts.push("reader");
+  const entries = draft.feedback?.entries ?? [];
+  if (entries.length > 0) parts.push("feedback");
+  if (anchoredEntries(entries).length > 0) parts.push("rhetoric");
+  return parts;
+}
+
+/**
+ * An earlier version of the piece among the material: what each step is told
+ * about it. It is never a source of truth and never a template.
+ */
+function priorDraftSection(items: PacketDraft["material"], step: DraftStepId): string[] {
+  const lines = [
+    "## An earlier draft of this piece",
+    "",
+    ...items.map((item) => `- ${PRIOR_DRAFT_KIND}: input \`${item.input}\``),
+    "",
+    "This is an earlier version of the piece, attached so you know what was tried before. It is not material about the subject and not a template.",
+  ];
+  if (step === "brief" || step === "recheck")
+    lines.push(
+      "Do not cite it as the passage that explains a claim: what an earlier draft says is what someone once wrote, not evidence. The host turns a claim whose passage is in it into a gap. Do not list its sentences as claims either; list what the subject material says.",
+    );
+  else if (step === "write" || step === "outline")
+    lines.push(
+      "Do not copy its wording, its structure or its order of points, and do not take what it says as fact. Follow the goal, the person's words and the direction instead. A sentence of it may stay only where the goal and the direction call for exactly that, and then because they do.",
+    );
+  else if (step === "review")
+    lines.push(
+      "Judge the variants against the goal and the direction, not against this draft. Say in your notes where a variant copies its wording or structure instead of following the goal; a passage in it is not a source quote.",
+    );
+  else if (step === "fill") lines.push("Fetch nothing for it: it is not a source.");
   lines.push("");
   return lines;
 }
@@ -1021,9 +1057,11 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       "",
     );
   }
-  if (draft && draft.material.length > 0) {
+  const priorDrafts = (draft?.material ?? []).filter((item) => item.kind === PRIOR_DRAFT_KIND);
+  if (draft && draft.material.length > priorDrafts.length) {
     lines.push("## Material", "");
-    for (const item of draft.material) lines.push(`- ${item.kind}: input \`${item.input}\``);
+    for (const item of draft.material)
+      if (item.kind !== PRIOR_DRAFT_KIND) lines.push(`- ${item.kind}: input \`${item.input}\``);
     lines.push(
       "",
       draft.step === "brief"
@@ -1048,8 +1086,15 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       "",
     );
   }
+  if (draft && priorDrafts.length > 0) lines.push(...priorDraftSection(priorDrafts, draft.step));
   if (draft?.step === "brief")
     lines.push(
+      "## What goes into the material check, and what does not",
+      "",
+      "In: facts, stances, claims, names and terms about the subject that the copy is likely to state, each found in the material (explained) or only named there (a gap). `who` is whose it is in the material: a person, a source, a file.",
+      "Not in: the goal. What the person wants the reader to understand, feel, remember or do is the effect the piece aims at, and it is already the reader card. It is never a claim, never needs a source and is never a gap. The host rejects a claim whose `who` names the goal or whose text restates one of the goal's answers.",
+      "Not in either: how to write the piece (tone, structure, length). That is for the principle and style skills, not for the material check.",
+      "",
       "## How the brief is checked",
       "",
       "The host looks every `quote` up in its own copy of the file you name. Copy it character for character: a quote it cannot find there turns the claim into a gap, and the person is told that the cited passage does not exist.",
@@ -1145,6 +1190,9 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
       "",
     );
   }
+  if (draft) lines.push(...limitLines(draft.step, reviewParts(draft)));
+  else if (feel) lines.push(...limitLines("feel"));
+  if (draft) lines.push(...rejectedBefore(draft.rejected_before));
   lines.push("## Output", "");
   lines.push(
     `Write only inside \`${packet.output.dir}/\`. Anything written elsewhere is ignored and may fail the run.`,
@@ -1170,7 +1218,7 @@ export function renderPrompt(packet: WorkPacket, packageSha256: string, shape: s
     );
   if (draft?.step === "brief")
     lines.push(
-      `Give ${BRIEF_BOUNDS.knows.min} to ${BRIEF_BOUNDS.knows.max} things the reader already knows, ${BRIEF_BOUNDS.takeaways.min} to ${BRIEF_BOUNDS.takeaways.max} takeaways and at most ${BRIEF_BOUNDS.claims.max} claims. Write the card and the claims in the language the piece is written in.`,
+      'Keep within "Limits the host checks" above. Write the card and the claims in the language the piece is written in.',
       "",
     );
   lines.push(

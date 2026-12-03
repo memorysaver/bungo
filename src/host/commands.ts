@@ -85,6 +85,8 @@ import {
   type Direction,
   directionLabel,
   type DraftRecord,
+  leftOut,
+  type LeftOut,
   draftReviewShape,
   type DraftReviewDoc,
   type DraftRunRef,
@@ -160,6 +162,8 @@ import {
   FEEL_ROLE,
   FEEL_SCOPE,
   FETCHED_KIND,
+  looksLikeDraft,
+  PRIOR_DRAFT_KIND,
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
   type GoalQuestion,
@@ -184,6 +188,7 @@ import {
   type GoalRecord,
   IN_FLIGHT,
   type LedgerRecord,
+  type MaterialRemovalRecord,
   type NextStep,
   type ReplaySource,
   type ReviewRecord,
@@ -612,6 +617,7 @@ export function cmdNext(
       max_rounds: ctx.maxRounds,
       next: loop.next,
       command: draftNextCommand(ctx.story.id, loop),
+      left_out: loop.latest ? leftOutView(loop.latest) : null,
     },
   };
   // A first round needs a goal. Without one, say how the person's words are recorded.
@@ -733,8 +739,10 @@ function draftLoopLines(
     story && loop.latest
       ? replayNotes(story, loop.latest, storyId).filter((line) => line.includes("NOT yours"))
       : [];
+  const dropped = loop.latest && loop.next !== "accepted" ? leftOutView(loop.latest) : null;
   return [
     ...loopLines(storyId, loop, maxRounds),
+    ...(dropped ? leftOutLines(storyId, dropped, "Draft loop: ") : []),
     ...setAside.map((line) => `Draft loop: round ${loop.rounds.length}: ${line}`),
     ...replays.map(
       (r) =>
@@ -5367,15 +5375,193 @@ function storyLines(story: Story, topic: string | null): string[] {
   return [
     ...(story.brand !== undefined ? [`  brand: ${story.brand}`] : []),
     `  topic: ${topic ?? "none yet"}`,
-    ...(story.material ?? []).map(
-      (m) =>
-        `  material: ${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})`,
-    ),
+    ...(story.material ?? []).map((m) => `  material: ${materialLine(m)}`),
     ...((story.material ?? []).length === 0 ? ["  material: none attached"] : []),
   ];
 }
 
-export const STORY_ACTIONS = ["add", "add-material", "topic", "brand", "show"] as const;
+export const STORY_ACTIONS = [
+  "add",
+  "add-material",
+  "remove-material",
+  "topic",
+  "brand",
+  "show",
+] as const;
+
+/** How one material entry is shown in a line. */
+function materialLine(m: { name: string; kind: string; bytes: number; sha256: string }): string {
+  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${m.kind === PRIOR_DRAFT_KIND ? ": an earlier draft of this piece; the writer is told not to copy it and the brief does not cite it" : ""}`;
+}
+
+/**
+ * A warning for each attached file that looks like a draft of the piece (its
+ * name or its kind holds the word "draft", see looksLikeDraft) and is not attached
+ * as one. Nothing is refused: the person knows what the file is.
+ */
+function draftLikeWarnings(storyId: string, added: readonly StoryMaterial[]): string[] {
+  return added
+    .filter(
+      (m) => m.kind !== PRIOR_DRAFT_KIND && (looksLikeDraft(m.name) || looksLikeDraft(m.kind)),
+    )
+    .map(
+      (m) =>
+        `"${m.name}" (kind ${m.kind}) looks like a draft of this piece. If it is an earlier version, attach it as one, so the writer does not copy it and the brief does not cite it as evidence: bungo story remove-material --story ${storyId} ${m.name}, then bungo story add-material --story ${storyId} <path> --kind ${PRIOR_DRAFT_KIND}`,
+    );
+}
+
+/** The material taken out of a story so far, newest last. */
+function removals(story: Story): MaterialRemovalRecord[] {
+  return story.records.filter((r): r is MaterialRemovalRecord => r.type === "material-removal");
+}
+
+const DIGEST_PREFIX = /^[0-9a-f]{4,64}$/;
+
+/** Which entries a reference names: the one with that name, or every one whose sha256 starts with it. */
+function materialMatches<T extends { name: string; sha256: string }>(
+  items: readonly T[],
+  ref: string,
+): T[] {
+  const byName = items.filter((m) => m.name === ref);
+  if (byName.length > 0) return byName;
+  const hex = ref.toLowerCase();
+  return DIGEST_PREFIX.test(hex) ? items.filter((m) => m.sha256.startsWith(hex)) : [];
+}
+
+/**
+ * `bungo story remove-material`: take material out of a story. A new
+ * revision; the removed entries are kept in a `material-removal` record, the
+ * host's copies stay in the evidence, and draft records that cite them keep
+ * citing them. Nothing a person said is recorded, so it needs no terminal and
+ * no relay; it refuses from a run's shell like every story change.
+ */
+function removeMaterial(
+  deps: Deps,
+  project: Project,
+  id: string,
+  refs: readonly string[],
+): CommandResult {
+  if (refs.length === 0)
+    throw configError(
+      "material_required",
+      "story remove-material needs the name or sha256 of each file to take out: bungo story remove-material --story <id> <name|sha256>...",
+    );
+  const ctx = loadContext(project, id);
+  const story = ctx.story;
+  const current = story.material ?? [];
+  const listed = current.map((m) => `${m.name} (sha256 ${m.sha256.slice(0, 12)})`).join(", ");
+  const taking: StoryMaterial[] = [];
+  const already: { ref: string; name: string; sha256: string; record: string; revision: number }[] =
+    [];
+  for (const ref of refs) {
+    const hits = materialMatches(current, ref.trim());
+    if (hits.length > 1)
+      throw configError(
+        "ambiguous_material",
+        `"${ref}" names more than one file of story ${id}: ${hits.map((m) => `${m.name} (sha256 ${m.sha256.slice(0, 12)})`).join(", ")}. Give its name or more of its sha256. Nothing was changed.`,
+        { ref, matches: hits.map((m) => ({ name: m.name, sha256: m.sha256 })) },
+      );
+    const hit = hits[0];
+    if (hit) {
+      if (!taking.includes(hit)) taking.push(hit);
+      continue;
+    }
+    const gone = removals(story)
+      .flatMap((record) => record.removed.map((m) => ({ record, m })))
+      .filter(({ m }) => materialMatches([m], ref.trim()).length > 0);
+    const last = gone[gone.length - 1];
+    if (last) {
+      already.push({
+        ref,
+        name: last.m.name,
+        sha256: last.m.sha256,
+        record: last.record.id,
+        revision: last.record.revision,
+      });
+      continue;
+    }
+    const fromLayer = storyBrief(ctx.layers).material.find(
+      (item) => safeFileName(item.path) === ref.trim() || item.path === ref.trim(),
+    );
+    if (fromLayer)
+      throw configError(
+        "material_from_layer",
+        `"${ref}" is named by the story's rules layer (${fromLayer.path}), not attached to the story. Take it out of that layer's "material"; bungo does not write story-rules/. Nothing was changed.`,
+      );
+    throw configError(
+      "unknown_material",
+      `Story ${id} has no material "${ref}". ${current.length > 0 ? `Its material: ${listed}.` : "It has none."} Give a name or a sha256 (or the start of one). Nothing was changed.`,
+      { ref, material: current.map((m) => ({ name: m.name, sha256: m.sha256 })) },
+    );
+  }
+  const alreadyLines = already.map(
+    (a) =>
+      `"${a.ref}": ${a.name} (sha256 ${a.sha256.slice(0, 12)}) was already taken out at revision ${a.revision} (${a.record}); nothing to do.`,
+  );
+  if (taking.length === 0) {
+    return {
+      exit: 0,
+      data: {
+        story: id,
+        revision: story.revision,
+        removed: [],
+        already_removed: already,
+        material: current,
+      },
+      text: [...alreadyLines, `Nothing changed: story ${id} stays at revision ${story.revision}.`],
+    };
+  }
+  const names = new Set(taking.map((m) => m.name));
+  const citedBy = story.records
+    .filter((r): r is DraftRecord => r.type === "draft")
+    .map((r) => ({
+      draft: r.id,
+      round: r.round,
+      // A claim cites a file when its passage is quoted from it; one that
+      // only looked in it and found nothing does not.
+      claims: (r.material_check ?? [])
+        .filter((c) => c.material !== undefined && names.has(c.material))
+        .map((c) => c.id),
+    }))
+    .filter((r) => r.claims.length > 0);
+  const record: MaterialRemovalRecord = {
+    type: "material-removal",
+    id: `material-removal-${deps.randomHex(8)}`,
+    removed: taking,
+    asked: refs.filter((ref) => !already.some((a) => a.ref === ref)),
+    cited_by: citedBy,
+    revision: story.revision + 1,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = updateStory(project, id, story.revision, (now) => ({
+    ...now,
+    material: (now.material ?? []).filter((m) => !taking.includes(m) && !names.has(m.name)),
+    records: [...now.records, record],
+  }));
+  return {
+    exit: 0,
+    data: {
+      story: id,
+      revision: next.revision,
+      record: record.id,
+      removed: taking,
+      already_removed: already,
+      cited_by: citedBy,
+      material: next.material ?? [],
+    },
+    text: [
+      `Took ${taking.length} file(s) out of story ${id}'s material (revision ${next.revision}, ${record.id}). Later rounds are not given them.`,
+      ...taking.map((m) => `  - ${materialLine(m)}`),
+      ...citedBy.map(
+        (c) =>
+          `  Round ${c.round} (${c.draft}) cites it in its material check (${c.claims.join(", ")}); that record keeps it, as history.`,
+      ),
+      `  The host's copies stay in ${materialRel(id)}/ for the record; the removed entries are kept in ${record.id}.`,
+      ...alreadyLines,
+      `Next: bungo story show --story ${id}  ·  bungo draft --story ${id}`,
+    ],
+  };
+}
 
 function requireBrandLayer(project: Project, brand: string): void {
   const rel = `${RULES_DIR}/layers/brand/${brand}.json`;
@@ -5404,6 +5590,9 @@ export function cmdStory(
     const ctx = loadContext(project, id);
     const material = resolveMaterial(project, ctx.story, ctx.layers, false);
     const loop = draftState(ctx.story, ctx.maxRounds);
+    const removed = removals(ctx.story).flatMap((record) =>
+      record.removed.map((m) => ({ m, record })),
+    );
     return {
       exit: 0,
       data: {
@@ -5414,7 +5603,17 @@ export function cmdStory(
         genre: packetGenre(ctx.genre),
         modules: ctx.modules.switches,
         material: material.map(({ file: _file, ...rest }) => rest),
-        draft: { rounds: loop.rounds.length, next: loop.next },
+        removed_material: removed.map(({ m, record }) => ({
+          ...m,
+          removed_by: record.id,
+          removed_at: record.recorded_at,
+          revision: record.revision,
+        })),
+        draft: {
+          rounds: loop.rounds.length,
+          next: loop.next,
+          left_out: loop.latest ? leftOutView(loop.latest) : null,
+        },
       },
       text: [
         `Story ${id} (revision ${ctx.story.revision})`,
@@ -5423,15 +5622,17 @@ export function cmdStory(
         `  genre: ${ctx.genre ? `${ctx.genre.id}${ctx.genre.kind !== undefined ? ` (kind: ${ctx.genre.kind})` : ""}` : "none named"}`,
         `  modules: ${moduleLine(ctx.modules)}`,
         ...(material.length === 0 ? ["  material: none"] : []),
-        ...material.map(
-          (m) =>
-            `  material: ${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})`,
+        ...material.map((m) => `  material: ${materialLine(m)}`),
+        ...removed.map(
+          ({ m, record }) =>
+            `  removed: ${m.name} (${m.kind}, sha256 ${m.sha256.slice(0, 12)}) at revision ${record.revision}, ${record.recorded_at.slice(0, 10)}`,
         ),
         ...draftLoopLines(id, loop, ctx.maxRounds, ctx.story),
       ],
     };
   }
   requireHost(deps.env, "Changing a story");
+  if (action === "remove-material") return removeMaterial(deps, project, id, options.material);
   if (action === "brand") {
     if (options.brand === undefined)
       throw configError("brand_required", "story brand needs --brand <id>.");
@@ -5459,6 +5660,7 @@ export function cmdStory(
       text: [
         `Created story ${story.id} in ${LEDGER_DIR}/stories/.`,
         ...storyLines(story, story.topic ?? null),
+        ...draftLikeWarnings(story.id, story.material ?? []).map((w) => `Warning: ${w}`),
         `Next: bungo draft --story ${story.id}`,
       ],
     };
@@ -5487,16 +5689,22 @@ export function cmdStory(
             material: [...(current.material ?? []), ...added],
           }))
         : story;
+    const warnings = draftLikeWarnings(id, added);
     return {
       exit: 0,
-      data: { story: id, revision: next.revision, added, material: next.material ?? [] },
+      data: {
+        story: id,
+        revision: next.revision,
+        added,
+        material: next.material ?? [],
+        warnings,
+      },
       text: [
         added.length > 0
           ? `Attached ${added.length} file(s) to story ${id}; the host's copies are in ${materialRel(id)}/.`
           : `Nothing new: these files are already attached to story ${id}, byte for byte.`,
-        ...added.map(
-          (m) => `  ${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})`,
-        ),
+        ...added.map((m) => `  ${materialLine(m)}`),
+        ...warnings.map((w) => `Warning: ${w}`),
         `Next: bungo draft --story ${id}`,
       ],
     };
@@ -6210,6 +6418,7 @@ function draftCollectSpec(
           // after this, by the host, when the brief is handed on.
           return validateBrief(doc, {
             goalId: run.goal_id,
+            goal: run.goal_answers ?? null,
             materialNames: run.inputs
               .filter((input) => input.name.startsWith(MATERIAL_INPUT))
               .map((input) => input.name.slice(MATERIAL_INPUT.length)),
@@ -6276,7 +6485,7 @@ const MATERIAL_INPUT = "material/";
 function materialTexts(
   asm: Assembly,
   which: "all" | "before-fill" = "all",
-): { name: string; text: string }[] {
+): { name: string; text: string; kind: string }[] {
   const items = which === "all" ? asm.material : beforeFill(asm);
   return items.map((item) => {
     if (hashFile(item.file) !== item.sha256) {
@@ -6285,7 +6494,7 @@ function materialTexts(
         `The host's copy of material "${item.name}" changed while the round was being written, so quotes cannot be checked against it. Nothing was recorded. Run \`bungo draft --story ${asm.story.id}\` again.`,
       );
     }
-    return { name: item.name, text: fs.readFileSync(item.file, "utf8") };
+    return { name: item.name, text: fs.readFileSync(item.file, "utf8"), kind: item.kind };
   });
 }
 
@@ -6364,9 +6573,9 @@ interface StepPlan {
   feedback?: PacketFeedback;
   seeds?: PacketDraft["seeds"];
   /** The fill step: the gaps it is sent to fetch for. */
-  fill?: Omit<PacketFill, "today" | "rejected_before">;
+  fill?: Omit<PacketFill, "today">;
   /** The re-check step: the gaps that got passages. */
-  recheck?: Omit<PacketRecheck, "rejected_before">;
+  recheck?: PacketRecheck;
   /** The steps after the fill step: what was fetched, and what was not. */
   fetched?: PacketFetched;
   sha256: string;
@@ -6635,24 +6844,10 @@ function buildStep(
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
     ...(plan.brief ? { brief: plan.brief } : {}),
-    ...(plan.fill
-      ? {
-          fill: {
-            ...plan.fill,
-            today: now.slice(0, 10),
-            ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
-          },
-        }
-      : {}),
-    ...(plan.recheck
-      ? {
-          recheck: {
-            ...plan.recheck,
-            ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
-          },
-        }
-      : {}),
+    ...(plan.fill ? { fill: { ...plan.fill, today: now.slice(0, 10) } } : {}),
+    ...(plan.recheck ? { recheck: plan.recheck } : {}),
     ...(plan.fetched ? { fetched: plan.fetched } : {}),
+    ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
   };
   const { packet, package_sha256 } = buildDraftPacket({
     runId,
@@ -6958,14 +7153,10 @@ async function runStep(
     say(deps, `${name}: picking up run ${run.run_id} (terminal ${run.terminal.address})`);
   } else {
     const attempt = earlier.length + 1;
-    // A second attempt at a step of the fill module is told what the host
-    // rejected in the first, so it does not hand the same thing in again.
-    const rejectedBefore = FILL_STEPS.includes(name)
-      ? earlier
-          .filter((r) => r.state === "invalid" && r.inputs_sha256 === plan.sha256)
-          .flatMap((r) => r.problems ?? [])
-          .slice(0, MAX_REJECTED_SHOWN)
-      : [];
+    // A later attempt at any step is told what the host rejected in the
+    // earlier ones for the same inputs, so it does not hand the same thing in
+    // again: the validator's own words, most recent first, bounded.
+    const rejectedBefore = rejectedEarlier(earlier, plan.sha256);
     const built = buildStep(deps, asm, step, plan, attempt, rejectedBefore);
     const warnings: string[] = [];
     const { runDir, discoverable } = prepareRunDir(
@@ -7022,6 +7213,7 @@ async function runStep(
       inputs: built.packet.inputs,
       review_targets: plan.reviewTargets,
       goal_id: asm.goal.id,
+      ...(name === "brief" ? { goal_answers: { ...asm.goal.answers } } : {}),
       bar_ids: asm.standard && name === "review" ? asm.standard.bars.map((b) => b.id) : [],
       variant_ids: plan.variantIds,
       ...(name === "review" && plan.feedback ? { feedback_entries: plan.feedback.entries } : {}),
@@ -7038,8 +7230,34 @@ async function runStep(
   return awaitHeld(deps, project, hc, run, talk, draftCollectSpec(project, run));
 }
 
-/** How many problems of an earlier attempt the next one is shown. */
+/** How many problems of earlier attempts the next one is shown. */
 const MAX_REJECTED_SHOWN = 12;
+/** How long one of them may be when it is shown: a problem may quote what the agent handed in. */
+const MAX_REJECTED_LINE = 500;
+
+/**
+ * What the host rejected in the earlier attempts at a step of this round for
+ * exactly these inputs: the validator's messages, most recent attempt first,
+ * each once, at most MAX_REJECTED_SHOWN of them, each cut to
+ * MAX_REJECTED_LINE characters. They are the host's own words; an attempt
+ * made for other inputs is about something else and is not shown.
+ */
+function rejectedEarlier(earlier: readonly DraftRunFile[], inputs: string): string[] {
+  const shown: string[] = [];
+  for (const run of [...earlier].reverse()) {
+    if (run.state !== "invalid" || run.inputs_sha256 !== inputs) continue;
+    for (const problem of run.problems ?? []) {
+      const line =
+        problem.length > MAX_REJECTED_LINE
+          ? `${problem.slice(0, MAX_REJECTED_LINE - 1)}…`
+          : problem;
+      const labelled = `attempt ${run.attempt}: ${line}`;
+      if (!shown.some((s) => s.endsWith(`: ${line}`))) shown.push(labelled);
+      if (shown.length >= MAX_REJECTED_SHOWN) return shown;
+    }
+  }
+  return shown;
+}
 
 /**
  * The attempts at one step of the fill module that count against the
@@ -7325,6 +7543,56 @@ type FillNote =
  * The reader card, as the person reads it. Shown, never asked about: nothing
  * here waits for an answer.
  */
+/** What a round left out without a source, as `--json`, `next` and `story show` give it. */
+interface LeftOutView {
+  round: number;
+  draft: string;
+  because: LeftOut["because"];
+  gaps: { id: string; claim: string; who: string | null; missing: string }[];
+}
+
+function leftOutView(
+  record: Pick<DraftRecord, "id" | "round" | "material_check" | "modules" | "fill" | "left_out">,
+): LeftOutView | null {
+  const out = leftOut(record);
+  if (!out) return null;
+  const claims = record.material_check ?? [];
+  return {
+    round: record.round,
+    draft: record.id,
+    because: out.because,
+    gaps: out.gaps.map((id) => {
+      const claim = claims.find((c) => c.id === id);
+      return {
+        id,
+        claim: claim?.claim ?? "",
+        who: claim?.who ?? null,
+        missing: claim ? gapReason(claim) : "",
+      };
+    }),
+  };
+}
+
+/**
+ * The gaps a round left out, said so that nobody can take the round for one
+ * where everything was fine: how many, which, why nothing filled them, and
+ * what the person or their agent can do.
+ */
+function leftOutLines(storyId: string, out: LeftOutView, prefix = ""): string[] {
+  const why =
+    out.because === "fill_off"
+      ? "the material names them and does not explain them, and nothing was fetched because the fill module is off"
+      : "the material names them and does not explain them, and the fetch did not fill them";
+  return [
+    `${prefix}LEFT OUT: round ${out.round} dropped ${out.gaps.length} gap(s) without a source: ${why}. The writer was told to leave them out of every variant:`,
+    ...out.gaps.map(
+      (gap) =>
+        `${prefix}  ✗ ${gap.id} ${gap.who !== null ? `${gap.who}: ` : ""}${brief(gap.claim, 160)}`,
+    ),
+    `${prefix}  To have one in the piece, attach material that explains it (bungo story add-material --story ${storyId} <file>)${out.because === "fill_off" ? ', or switch the fill module on in a rules layer ("modules": {"fill": true}) so bungo fetches the sources' : ""}, then write the next round. If the piece does not need it, say so in your reaction (bungo feel --story ${storyId}).`,
+  ];
+}
+
 function readerLines(made: RoundBrief): string[] {
   const reader = made.reader;
   return [
@@ -7642,6 +7910,7 @@ export function cmdRound(
       reader: content.brief?.reader ?? null,
       material_check: content.brief?.claims ?? [],
       gaps: (content.brief?.claims ?? []).filter((claim) => claim.status === "gap"),
+      left_out: leftOutView(latest),
       fill: content.fill,
       reader_value: readerValue,
       rejected_terms: readerValue.flatMap((item) =>
@@ -7740,7 +8009,20 @@ export async function cmdDraft(
   if (options.dryRun) {
     const held = new Map<DraftStepId, HeldStep>();
     const first = asm.steps[0] as StepSetup;
-    const built = buildStep(deps, asm, first, planStep(asm, first, held), 1);
+    // The packet the next real attempt would get: its number, and what the
+    // host rejected in the earlier attempts at this step for the same inputs.
+    const plan = planStep(asm, first, held);
+    const earlier = listDraftRuns(project, storyId).filter(
+      (r) => r.round === asm.round && r.step === first.def.id,
+    );
+    const built = buildStep(
+      deps,
+      asm,
+      first,
+      plan,
+      earlier.length + 1,
+      rejectedEarlier(earlier, plan.sha256),
+    );
     // The fill step is given the gaps the brief finds, so its packet cannot be
     // built yet. How its agent would be started can be shown all the same.
     const fetcher = asm.steps.find((s) => s.def.id === "fill");
@@ -7760,6 +8042,7 @@ export async function cmdDraft(
         assembly,
         packet: built.packet,
         package_sha256: built.package_sha256,
+        prompt: built.prompt,
         argv: built.argv,
         fill:
           fetcher && asm.fill && fillArgv
@@ -7778,6 +8061,7 @@ export async function cmdDraft(
         "Dry run: nothing was written and hc was not contacted.",
         ...assembled,
         `Would start with the ${first.def.id} step. argv: ${JSON.stringify(built.argv)}`,
+        `  Its packet and the prompt its agent would read are in --json (packet, prompt).`,
         ...(fetcher && fillArgv
           ? [
               `Then, when the brief finds a gap, the fill step: ${routeText(fetcher.route)} as ${fetcher.def.role}, with network access, started without permission prompts. argv: ${JSON.stringify(fillArgv)}`,
@@ -7912,6 +8196,7 @@ export async function cmdDraft(
   // The brief as the writer and the reviewer were given it, checked against
   // the same bytes: the record holds what the host found, not what was claimed.
   const made = heldBrief(asm, held);
+  const gapIds = (made?.claims ?? []).filter((c) => c.status === "gap").map((c) => c.id);
   const record: DraftRecord = {
     type: "draft",
     id: `draft-r${asm.round}-${deps.randomHex(8)}`,
@@ -7931,6 +8216,14 @@ export async function cmdDraft(
     ...(rhetoric !== null ? { rhetoric_check: rhetoric } : {}),
     ...(made ? { reader: made.reader, material_check: made.claims } : {}),
     ...(asm.fetched ? { fill: asm.fetched } : {}),
+    ...(gapIds.length > 0
+      ? {
+          left_out: {
+            gaps: gapIds,
+            because: asm.modules.switches.fill ? ("not_filled" as const) : ("fill_off" as const),
+          },
+        }
+      : {}),
     recorded_at: at,
   };
   const story = appendRecords(project, storyId, current.revision, [record]);
@@ -7951,6 +8244,7 @@ export async function cmdDraft(
     item.rejected.map((term) => ({ variant: item.variant, ...term })),
   );
   const gaps = (content.brief?.claims ?? []).filter((claim) => claim.status === "gap");
+  const dropped = leftOutView(record);
   const filledGaps = (content.fill?.gaps ?? []).filter((gap) => gap.status === "filled");
   return {
     exit: 0,
@@ -7971,6 +8265,7 @@ export async function cmdDraft(
       reader: content.brief?.reader ?? null,
       material_check: content.brief?.claims ?? [],
       gaps,
+      left_out: dropped,
       fill: content.fill,
       reader_value: readerValue,
       rejected_terms: rejectedTerms,
@@ -7996,11 +8291,7 @@ export async function cmdDraft(
             `${filledGaps.length} gap(s) got passages from the original sources this round; they are listed above under "Fetched for the gaps", each with its address.`,
           ]
         : []),
-      ...(gaps.length > 0
-        ? [
-            `${gaps.length} thing(s) the piece would lean on are only named in the material, not explained; they are listed above under "Material check", with what to go and get.`,
-          ]
-        : []),
+      ...(dropped ? leftOutLines(storyId, dropped) : []),
       ...(rejectedTerms.length > 0
         ? [
             `${rejectedTerms.length} term(s) are used without an explanation the reader can follow and are rejected; they are listed above under "Reader value".`,

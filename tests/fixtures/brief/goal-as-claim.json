@@ -1,0 +1,82 @@
+{
+  "note": "De-identified from a real first round whose brief turned the person's goal into claims (c3, c4) and then marked them gaps. Names, the channel, the story and every quote are replaced with neutral text of the same shape; the person's goal is invented. c9 cites an earlier draft of the piece as evidence.",
+  "goal": {
+    "id": "goal-copy-0000aaaa",
+    "answers": {
+      "audience": "寫給喜歡老街小吃還有店家背後故事的人們",
+      "desired_action": "我希望他們對這些店家 對店主當年的處境能理解 有共鳴",
+      "takeaway": "希望他們對這個故事有記憶點 無論是店主的一句話 一個動作 有所感動"
+    }
+  },
+  "material": [
+    {
+      "name": "direction-owner.md",
+      "kind": "direction",
+      "text": "# Direction for the channel About text\n\nThe new series: each episode tells the shop's story, explains where it stands on the street, and shows present-day photos of the shop.\n\nPlaylists to list: \"Old Street Stories\", \"Shops as They Look Today\", and \"Earlier Shop Stories\" (an archive of older-format films).\n"
+    },
+    {
+      "name": "about-draft-v2.md",
+      "kind": "prior-draft",
+      "text": "# About (v2)\n\nEach episode rebuilds one shop as a small set and walks it through the decades, then shows you how to visit today.\n"
+    }
+  ],
+  "brief": {
+    "schema": "bungo-brief/v1",
+    "goal_ref": "goal-copy-0000aaaa",
+    "reader": {
+      "who": "A visitor to the channel's About page who likes old streets and the stories of small shops, and is deciding what to watch.",
+      "knows": ["They have reached the About page of a channel about old-street shops."],
+      "takeaways": [
+        "A new episode brings together one shop's story, where it stands and photos of it today."
+      ],
+      "basis": "The goal gives the reader's interests and what they should feel; the direction gives the episode format. I added the first-time visitor."
+    },
+    "claims": [
+      {
+        "id": "c1",
+        "claim": "Each new-series episode combines a shop's story, where it stands on the street and present-day photos of it.",
+        "who": "The owner set the direction.",
+        "status": "explained",
+        "material": "direction-owner.md",
+        "quote": "The new series: each episode tells the shop's story, explains where it stands on the street, and shows present-day photos of the shop.",
+        "looked_in": ["direction-owner.md", "about-draft-v2.md"]
+      },
+      {
+        "id": "c3",
+        "claim": "The story should help viewers understand what a shop owner faced and remember a line or action that moved them.",
+        "who": "Alex’s goal.",
+        "status": "gap",
+        "missing": "Whose situation could illustrate this in the About text? The material gives no person, circumstances, line or action from an episode.",
+        "get": "Get a sourced episode excerpt with a person’s words or action and the circumstances that give the moment meaning.",
+        "looked_in": ["direction-owner.md", "about-draft-v2.md"]
+      },
+      {
+        "id": "c4",
+        "claim": "Where a shop stands can help a viewer understand why its story unfolded as it did.",
+        "who": "Reviewer inference from Alex’s goal and series direction.",
+        "status": "gap",
+        "missing": "What can the About text say about the street? The material gives no shop-specific example linking the place to the story.",
+        "get": "Get an episode passage showing how the shop's place on the street mattered to an event or decision.",
+        "looked_in": ["direction-owner.md", "about-draft-v2.md"]
+      },
+      {
+        "id": "c6",
+        "claim": "The next episode will use the combined format.",
+        "who": "The owner's direction, relayed by the channel's agent.",
+        "status": "gap",
+        "missing": "Which episode starts the new series, and what does it show? No title or shop is supplied.",
+        "get": "Get the next episode brief or cut, including the shop and a dated present-day photo used in it.",
+        "looked_in": ["direction-owner.md", "about-draft-v2.md"]
+      },
+      {
+        "id": "c9",
+        "claim": "The earlier format rebuilt one shop as a small set and walked it through the decades.",
+        "who": "The channel's earlier About, reproduced in the v2 draft.",
+        "status": "explained",
+        "material": "about-draft-v2.md",
+        "quote": "Each episode rebuilds one shop as a small set and walks it through the decades",
+        "looked_in": ["direction-owner.md", "about-draft-v2.md"]
+      }
+    ]
+  }
+}

@@ -130,8 +130,9 @@ describe("before anything is written: who reads it, and what the material holds"
       expect(text).toContain("  ✓ c1 Starting is what costs, not the work");
       expect(text).toContain(`      ${NOTES}: "${IN_NOTES}"`);
     }
+    // Left out without a source, said loudly at the end, not only in the check at the top.
     expect(all(result)).toContain(
-      '2 thing(s) the piece would lean on are only named in the material, not explained; they are listed above under "Material check", with what to go and get.',
+      "LEFT OUT: round 1 dropped 2 gap(s) without a source: the material names them and does not explain them, and nothing was fetched because the fill module is off. The writer was told to leave them out of every variant:",
     );
     // In the printed round the card comes before the drafts.
     const text = all(result);

@@ -77,6 +77,7 @@ topic → outline → copy → script → social → ready → published → lea
 ```text
 bungo init --story <id> [--brand <id>] --topic "<text>"  # Lay out a project and a first story
 bungo story add-material --story <id> <path>...   # Attach what the piece is written from
+bungo story remove-material --story <id> <name>   # Take a file out of the material (a new revision)
 bungo draft --story <id>                          # Write one round and have it reviewed
 bungo round --story <id>                          # Print the latest round again
 bungo feel --story <id>                           # (you) Say how it reads, pick a direction,

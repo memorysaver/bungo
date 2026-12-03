@@ -273,7 +273,7 @@ describe("what a draft round hands in", () => {
     expect(validateVariants(variants([v("v1"), v("v2")]), "goal-1")).toEqual([]);
     expect(validateVariants(variants([v("v1"), v("v2"), v("v3")]), "goal-1")).toEqual([]);
     expect(validateVariants(variants([v("v1")]), "goal-1")).toContain(
-      "variants must be a list of 2 to 3",
+      "variants must be a list of 2 to 3; it holds 1",
     );
     expect(
       validateVariants(variants([v("v1"), v("v2"), v("v3"), v("v4")]), "goal-1").join(),
@@ -316,7 +316,7 @@ describe("what a draft round hands in", () => {
     ).toContain('no notes on variant "v2"');
     expect(
       validateDraftReview({ ...REVIEW, directions: REVIEW.directions.slice(0, 2) }, EXPECTED),
-    ).toContain("directions must be a list of 3 to 4");
+    ).toContain("directions must be a list of 3 to 4; it holds 2");
     expect(
       validateDraftReview(
         { ...REVIEW, directions: [...REVIEW.directions, ...REVIEW.directions] },
