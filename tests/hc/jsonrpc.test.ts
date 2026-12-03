@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
-import { adapterFor, HEADLESS_FLAGS, MODEL_ENCODED } from "../../src/adapters/index.ts";
+import {
+  adapterFor,
+  HEADLESS_FLAGS,
+  MODEL_ENCODED,
+  TRUST_PROMPT_TEXTS,
+} from "../../src/adapters/index.ts";
 import { BungoError } from "../../src/core/errors.ts";
 import { HcRpcError, HcTransportError } from "../../src/hc/client.ts";
 import { JsonRpcHcClient, type LineTransport } from "../../src/hc/jsonrpc.ts";
@@ -228,7 +233,7 @@ describe("agent adapters", () => {
     expect(() => adapterFor("agy").buildArgv(launch)).toThrow(BungoError);
   });
 
-  test("every adapter passes its CLI's own flag for running unattended, and only agy has a trust dialog the host may confirm", () => {
+  test("every adapter passes its CLI's own flag for running unattended; claude and agy declare the trust dialog the host may answer", () => {
     for (const kind of ["claude", "codex", "agy"]) {
       const adapter = adapterFor(kind);
       const argv = adapter.buildArgv({
@@ -238,9 +243,42 @@ describe("agent adapters", () => {
       expect(argv, kind).toContain(adapter.unattendedFlag);
       expect(adapter.unattendedFlag.startsWith("--dangerously-")).toBe(true);
     }
-    expect(adapterFor("agy").trustDialog).toEqual({ text: "trust this folder", keys: ["enter"] });
-    expect(adapterFor("claude").trustDialog).toBeUndefined();
+    // Claude Code puts its cursor on "No, exit": plain enter would end the agent.
+    expect(adapterFor("claude").trustDialog).toEqual({
+      text: "trust this folder",
+      option: "Yes, I trust this folder",
+      cursor: "❯",
+      move: ["down"],
+      keys: ["enter"],
+    });
+    expect(adapterFor("agy").trustDialog).toEqual({
+      text: "trust this folder",
+      option: "Yes, I trust this folder",
+      cursor: ">",
+      move: ["down"],
+      keys: ["enter"],
+    });
     expect(adapterFor("codex").trustDialog).toBeUndefined();
+  });
+
+  test("claude is still started interactively, with no trust flag of its own: the dialog is answered on screen", () => {
+    const argv = adapterFor("claude").buildArgv({ ...launch, effort: "high" });
+    expect(argv).toEqual([
+      "claude",
+      "--dangerously-skip-permissions",
+      "--model",
+      launch.model,
+      "--effort",
+      "high",
+      launch.firstMessage,
+    ]);
+    for (const flag of HEADLESS_FLAGS) expect(argv).not.toContain(flag);
+  });
+
+  test("the known trust and permission dialogs include the ones claude, agy and codex show", () => {
+    for (const text of ["trust this folder", "quick safety check", "do you trust the contents"])
+      expect(TRUST_PROMPT_TEXTS).toContain(text);
+    for (const text of TRUST_PROMPT_TEXTS) expect(text).toBe(text.toLowerCase());
   });
 
   test("no sandbox flag is emitted by default, and no adapter ever emits a one-shot mode", () => {

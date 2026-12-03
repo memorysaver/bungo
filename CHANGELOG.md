@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A claude step no longer stalls at Claude Code's folder-trust dialog. Claude Code (2.1.335) opens "Quick safety check … ❯ No, exit / Yes, I trust this folder" in every new run dir, even with `--dangerously-skip-permissions`, and its `--help` names no flag or setting that skips it in an interactive session. The claude adapter now declares that dialog, and the host answers it only in the terminal of the run dir it made: it moves the cursor down until "Yes, I trust this folder" is selected on screen, then presses enter. Plain enter would have chosen "No, exit"; the list wraps, so keys are never pressed blind. The agy dialog is answered the same way (its cursor starts on the trust option, and `--settings {"trustedWorkspaces": [<run dir>]}` still keeps it from opening). codex opened no dialog in a new folder and declares none.
+- The example's routes are writer `agy gemini-4-hydrogen-high` and reviewer `claude claude-opus-5-5[1m]`.
+- `bungo goal` given again with only some answers keeps this story's earlier answers for the others; only a question the story never answered takes the project's default goal. Before, the others were reset to the project's default. The goal record names what it kept: `kept_story_goal` (the earlier goal's id and the questions) and `kept_project_default`. At a terminal, Enter offers this piece's earlier answer the same way.
+
 ## 0.6.6 (2026-12-03)
 
 - A relayed pick names each item by its content, the text the person was shown, not by a number or an id (docs/design/bungo-design.md D-14). `bungo setup choose --pick-text "<the line's text>"`, `setup log --keep-text "<the entry's text>"` and `--edit-text "<the entry's text>=<their direction>"`, `setup standard --pick-text "<the standard's title>"` with `--keep-text`, `--drop-text` or `--edit-text "<bar text>=<their pass criterion>"` for each of its bars, `setup principles --keep-text "<the edit's text>"`, and `feel --keep-text "<the entry's text>"` and `--edit-text "<the entry's text>=<their words>"`. `--pick-none` is "none" for `choose` and `standard`; `--no-entries` stays.

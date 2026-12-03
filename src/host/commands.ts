@@ -1329,7 +1329,11 @@ async function launchRun<T extends AnyRun>(
       await hc.kill(started.address).catch(() => undefined);
       run = saveRun(
         project,
-        { ...run, start_screen: screenTail(check.screen) },
+        {
+          ...run,
+          start_screen: screenTail(check.screen),
+          ...(check.prompt !== undefined ? { start_prompt: check.prompt } : {}),
+        },
         "failed",
         `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`,
         deps.now().toISOString(),
@@ -1403,6 +1407,15 @@ function notStartedLines(run: AnyRun): string[] {
     ...(screen.length > 0
       ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
       : []),
+    ...(run.start_prompt !== undefined ? trustPromptLines(run) : []),
+  ];
+}
+
+/** What to do about an agent that sat at a folder-trust or permission dialog. */
+function trustPromptLines(run: AnyRun): string[] {
+  return [
+    `The ${run.route.kind} agent waited at a dialog that asks a person ("${run.start_prompt}"), and nobody sits at a worker's terminal, so bungo ended it at once instead of waiting.`,
+    `bungo answers only the folder-trust dialog it knows for ${run.route.kind}, in the run dir it made for this run, and only when it can see the trust option selected. Check whether this ${run.route.kind} CLI version shows a different dialog, and report it with the screen above. Do not change the agent's own settings to get past it.`,
   ];
 }
 
@@ -1438,6 +1451,9 @@ function dispatchResult(
       next_action: run.state === "failed" ? "retry" : "collect",
       command: collect,
       ...(run.start_screen ? { screen: run.start_screen } : {}),
+      ...(run.start_prompt !== undefined
+        ? { failure: "agent_trust_prompt", prompt: run.start_prompt }
+        : {}),
       warnings,
     },
     text: [...text, ...warnings.map((w) => `Warning: ${w}`)],
@@ -6755,13 +6771,18 @@ async function launchChecked<T extends AnyRun>(
   }
   if (run.state !== "dispatched") {
     throw stepFailed(
-      "agent_not_started",
+      run.start_prompt !== undefined ? "agent_trust_prompt" : "agent_not_started",
       [
         `The ${talk.what} did not start, so bungo is not waiting for it.`,
         ...notStartedLines(run),
         `Fix the cause and run \`${talk.again}\` again; ${talk.kept}.`,
       ],
-      { run_id: run.run_id, screen: run.start_screen ?? [] },
+      {
+        run_id: run.run_id,
+        agent: run.route.kind,
+        screen: run.start_screen ?? [],
+        ...(run.start_prompt !== undefined ? { prompt: run.start_prompt } : {}),
+      },
     );
   }
   say(

@@ -285,6 +285,19 @@ function connectHc(config) {
 * CLI's own `--help`. A worker runs in a run dir the host made for it, and
 * the host reads nothing but its candidate dir.
 */
+/**
+* Text of the folder-trust and permission dialogs the agent CLIs bungo knows
+* open at startup. Such a dialog waits for a person, and nobody sits at a
+* worker's terminal: when one is on screen and the adapter has no answer for
+* it, or the answer does not close it, the run fails at once instead of
+* waiting out the start timeout. Matched without regard to case.
+*/
+const TRUST_PROMPT_TEXTS = [
+	"trust this folder",
+	"quick safety check",
+	"do you trust the contents",
+	"do you trust the files"
+];
 /** Effort value meaning "the model id already says it"; adapters emit no effort flag for it. */
 const MODEL_ENCODED = "model-encoded";
 /**
@@ -320,6 +333,13 @@ const ADAPTERS = {
 			return argv;
 		},
 		unattendedFlag: "--dangerously-skip-permissions",
+		trustDialog: {
+			text: "trust this folder",
+			option: "Yes, I trust this folder",
+			cursor: "❯",
+			move: ["down"],
+			keys: ["enter"]
+		},
 		discovery: {
 			ancestorFiles: [
 				"CLAUDE.md",
@@ -379,6 +399,9 @@ const ADAPTERS = {
 		unattendedFlag: "--dangerously-skip-permissions",
 		trustDialog: {
 			text: "trust this folder",
+			option: "Yes, I trust this folder",
+			cursor: ">",
+			move: ["down"],
 			keys: ["enter"]
 		},
 		discovery: {
@@ -6632,6 +6655,10 @@ const WATCH_DEFAULTS = {
 };
 /** How often the host answers the same folder-trust dialog before it gives up. */
 const MAX_TRUST_CONFIRMS = 3;
+/** How often the host moves the cursor of a folder-trust dialog before it gives up. */
+const MAX_TRUST_MOVES = 4;
+/** How long the host waits after a key before it looks at a dialog again. */
+const DIALOG_SETTLE_MS = 500;
 /** How long an agent that says it stopped is given to write its result before the run is given up on. */
 const STOPPED_GRACE_MS = 6e4;
 /** How often a long wait says that it is still waiting. */
@@ -6647,6 +6674,11 @@ function hasOutput(candidateDir) {
 }
 function flat(screen) {
 	return screen.replace(/\s+/g, " ").trim();
+}
+/** The known trust dialog text on this screen, if any. */
+function trustPromptOn(screen) {
+	const lower = flat(screen).toLowerCase();
+	return TRUST_PROMPT_TEXTS.find((t) => lower.includes(t)) ?? null;
 }
 async function look(hc, address) {
 	try {
@@ -6669,20 +6701,26 @@ async function screenOf(hc, address) {
 * it reports itself working, its screen keeps changing, or it has written
 * into its candidate dir. A folder-trust dialog the adapter declares is
 * confirmed on the way, and only in this terminal, which the host started in
-* a run dir it made. When nothing happens in time the caller gets the screen.
+* a run dir it made: its cursor is moved onto the trust option, and that
+* option is chosen only once the cursor is seen on it. A known trust or
+* permission dialog the host has no safe answer for, or one that stays open,
+* ends the check at once with `prompt` set. When nothing happens in time the
+* caller gets the screen.
 */
 async function confirmStarted(hc, target, adapter, pacing, options) {
 	const deadline = pacing.now().getTime() + options.timeoutMs;
 	let previous = null;
 	let changes = 0;
 	let confirms = 0;
+	let moves = 0;
 	let screen = "";
-	const stop = (reason) => ({
+	const stop = (reason, prompt) => ({
 		started: false,
 		by: null,
 		trustConfirmed: confirms > 0,
 		screen,
-		reason
+		reason,
+		...prompt !== void 0 ? { prompt } : {}
 	});
 	const go = (by) => ({
 		started: true,
@@ -6696,15 +6734,27 @@ async function confirmStarted(hc, target, adapter, pacing, options) {
 		if (!terminal) return stop("hc no longer has the terminal");
 		screen = await screenOf(hc, target.address);
 		if (terminal.state !== "live") return stop(`the program ended before it produced anything (${terminal.state}${terminal.exit_code !== null ? `, exit ${terminal.exit_code}` : ""})`);
+		const lower = flat(screen).toLowerCase();
+		const prompt = trustPromptOn(screen);
 		const dialog = adapter.trustDialog;
-		if (dialog && screen.toLowerCase().includes(dialog.text.toLowerCase())) {
-			if (terminal.labels["bungo_run"] !== target.runId) return stop("a folder-trust dialog is open in a terminal that is not this run's");
-			if (confirms >= MAX_TRUST_CONFIRMS) return stop("the agent's folder-trust dialog stayed open after it was confirmed");
-			await hc.keys(target.address, dialog.keys);
-			confirms += 1;
+		if (dialog && lower.includes(dialog.text.toLowerCase())) {
+			if (terminal.labels["bungo_run"] !== target.runId) return stop("a folder-trust dialog is open in a terminal that is not this run's", prompt ?? dialog.text);
+			const option = dialog.option.toLowerCase();
+			if (lower.includes(`${dialog.cursor} ${option}`.toLowerCase())) {
+				if (confirms >= MAX_TRUST_CONFIRMS) return stop("the agent's folder-trust dialog stayed open after it was confirmed", prompt ?? dialog.text);
+				await hc.keys(target.address, dialog.keys);
+				confirms += 1;
+			} else if (lower.includes(option)) {
+				if (moves >= MAX_TRUST_MOVES) return stop(`the cursor of the agent's folder-trust dialog did not reach "${dialog.option}"`, prompt ?? dialog.text);
+				await hc.keys(target.address, dialog.move);
+				moves += 1;
+				await pacing.sleep(DIALOG_SETTLE_MS);
+				continue;
+			} else return stop(`the agent's folder-trust dialog does not show the option "${dialog.option}", so the host does not answer it`, prompt ?? dialog.text);
 			previous = null;
 			changes = 0;
-		} else {
+		} else if (prompt !== null) return stop("the agent opened a folder-trust or permission dialog that bungo has no safe answer for", prompt);
+		else {
 			if (terminal.status === "working") return go("status");
 			const now = flat(screen);
 			if (previous !== null && now !== "" && now !== previous) changes += 1;
@@ -7423,7 +7473,8 @@ async function launchRun(deps, project, hc, prepared) {
 			await hc.kill(started.address).catch(() => void 0);
 			run = saveRun(project, {
 				...run,
-				start_screen: screenTail(check.screen)
+				start_screen: screenTail(check.screen),
+				...check.prompt !== void 0 ? { start_prompt: check.prompt } : {}
 			}, "failed", `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`, deps.now().toISOString());
 		}
 	} catch (error) {
@@ -7459,7 +7510,15 @@ async function startTerminal(deps, project, prepared) {
 /** Why a run that was not started was not, with the agent's screen when the host saw one. */
 function notStartedLines(run) {
 	const screen = run.start_screen ?? [];
-	return [`Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`, ...screen.length > 0 ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)] : []];
+	return [
+		`Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`,
+		...screen.length > 0 ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)] : [],
+		...run.start_prompt !== void 0 ? trustPromptLines(run) : []
+	];
+}
+/** What to do about an agent that sat at a folder-trust or permission dialog. */
+function trustPromptLines(run) {
+	return [`The ${run.route.kind} agent waited at a dialog that asks a person ("${run.start_prompt}"), and nobody sits at a worker's terminal, so bungo ended it at once instead of waiting.`, `bungo answers only the folder-trust dialog it knows for ${run.route.kind}, in the run dir it made for this run, and only when it can see the trust option selected. Check whether this ${run.route.kind} CLI version shows a different dialog, and report it with the screen above. Do not change the agent's own settings to get past it.`];
 }
 /** What `run` and `setup assist` report after handing a run to hc. Exit 3: the work is in progress. */
 function dispatchResult(deps, run, what, warnings) {
@@ -7474,6 +7533,10 @@ function dispatchResult(deps, run, what, warnings) {
 			next_action: run.state === "failed" ? "retry" : "collect",
 			command: collect,
 			...run.start_screen ? { screen: run.start_screen } : {},
+			...run.start_prompt !== void 0 ? {
+				failure: "agent_trust_prompt",
+				prompt: run.start_prompt
+			} : {},
 			warnings
 		},
 		text: [...text, ...warnings.map((w) => `Warning: ${w}`)]
@@ -11078,13 +11141,15 @@ async function launchChecked(deps, project, hc, prepared, talk) {
 	say(deps, `${talk.tag}: starting ${routeText(prepared.route)}, attempt ${prepared.attempt}`);
 	const run = await launchRun(deps, project, hc, prepared);
 	if (run.state === "delivery_uncertain") throw notReady("delivery_uncertain", `The connection to hc dropped while the ${talk.what} was starting. It may or may not be running. Run \`${talk.again}\` again: it looks for the terminal before it starts anything.`, { run_id: run.run_id });
-	if (run.state !== "dispatched") throw stepFailed("agent_not_started", [
+	if (run.state !== "dispatched") throw stepFailed(run.start_prompt !== void 0 ? "agent_trust_prompt" : "agent_not_started", [
 		`The ${talk.what} did not start, so bungo is not waiting for it.`,
 		...notStartedLines(run),
 		`Fix the cause and run \`${talk.again}\` again; ${talk.kept}.`
 	], {
 		run_id: run.run_id,
-		screen: run.start_screen ?? []
+		agent: run.route.kind,
+		screen: run.start_screen ?? [],
+		...run.start_prompt !== void 0 ? { prompt: run.start_prompt } : {}
 	});
 	say(deps, `${talk.tag}: at work in terminal ${run.terminal.address}${run.terminal.trust_confirmed === true ? " (confirmed its folder-trust dialog for this run dir)" : ""}`);
 	return run;
@@ -13197,7 +13262,7 @@ var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You a
 // src/skill/procedures/accept.md
 var accept_default = "---\nname: bungo-accept\ndescription: Record that your person takes one variant of a round as the piece.\n---\n\n# Accept\n\nAccepting is your person's decision. You record it only when they said which\nvariant they take.\n\n```text\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n- `--variant` is the variant they named: its id (`v2`) or its number. If\n  they did not say which, ask. Do not choose for them.\n- `--verbatim` is what they said when they accepted it.\n- bungo writes the accepted text to\n  `story-roadmap/stories/<id>/accepted/copy.md` and records the acceptance.\n  It publishes nothing: publishing is your person's to do.\n- If the round was written from words nobody confirmed, the output starts\n  with a note for your person. Read it to them.\n\nIt works at any round, and at the round cap it is one of the two things\nyour person can do (the other is to change the cap).\n\nTo reopen an accepted piece, your person says what should change, and you\nrelay it with `bungo feel`. See the procedure `feel`.\n";
 // src/skill/procedures/draft.md
-var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round with bungo, read it to your person, and know what each part of it means.\n---\n\n# Draft\n\n```text\nbungo draft --story <id> --dry-run\nbungo draft --story <id>\n```\n\nIt runs in the foreground until the round is written and reviewed. Progress\nis on stderr; the round is on stdout. Let it run: a round takes ten to\nforty minutes, and longer with the fill step. Nobody is asked anything.\n\n## What runs\n\n| Step      | What it does                                                                                   |\n| --------- | ---------------------------------------------------------------------------------------------- |\n| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |\n| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |\n| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |\n| `write`   | a writer writes two or three variants                                                          |\n| `review`  | a reviewer that did not write them gives notes and three or four directions                    |\n\nWith the modules `research`, `outline` and `fact_check` on, their steps run\nin the same round.\n\n## If it stops\n\nRun the same command again. Finished steps are kept, a step still at work\nis picked up, and nothing is started twice.\n\n- exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.\n- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the\n  reasons are listed. Run it again for another attempt of that step only.\n- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask\n  your person how it reads. See the procedure `feel`.\n- exit 3, `round_cap_reached`: tell your person. They accept one, or they\n  raise the cap.\n- exit 2: a setting is missing. The message says which. See the reference `settings`.\n\n## Read the round to your person\n\n`bungo round --story <id>` prints the latest round again at any time.\nShow your person these parts, in this order, and say what each is:\n\n1. **Reader card.** Who the piece is written for. An agent wrote it from\n   their goal and the material; it is not their words. Ask whether that is\n   the reader they mean.\n2. **Fetched for the gaps** (when the fill step ran). For each gap: the\n   source, its address, where in it, and the passage. bungo found each\n   passage in the copy of the source the fetching agent saved; it did not\n   open the source itself. Give your person the addresses.\n3. **Material check.** What is explained, and the gaps that are left, each\n   with why. Gaps are left out of the piece.\n4. **The variants**, in full, each with its one line on what it tries. Do\n   not shorten or rewrite them.\n5. **The reviewer's notes**, and what it rejected: terms used and never\n   explained, rhetorical lines with no real quote behind them.\n6. **The directions** the next round could take, with their numbers.\n\nThen ask: how does it read? Do not suggest an answer.\n\n## What you do not do with a round\n\n- Do not pick the variant, fix a line or merge two variants.\n- Do not start the next round. `bungo draft` refuses until your person has\n  said how this one reads.\n- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;\n  your person decides by how it reads.\n";
+var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round with bungo, read it to your person, and know what each part of it means.\n---\n\n# Draft\n\n```text\nbungo draft --story <id> --dry-run\nbungo draft --story <id>\n```\n\nIt runs in the foreground until the round is written and reviewed. Progress\nis on stderr; the round is on stdout. Let it run: a round takes ten to\nforty minutes, and longer with the fill step. Nobody is asked anything.\n\n## What runs\n\n| Step      | What it does                                                                                   |\n| --------- | ---------------------------------------------------------------------------------------------- |\n| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |\n| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |\n| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |\n| `write`   | a writer writes two or three variants                                                          |\n| `review`  | a reviewer that did not write them gives notes and three or four directions                    |\n\nWith the modules `research`, `outline` and `fact_check` on, their steps run\nin the same round.\n\n## If it stops\n\nRun the same command again. Finished steps are kept, a step still at work\nis picked up, and nothing is started twice.\n\n- exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.\n- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the\n  reasons are listed. Run it again for another attempt of that step only.\n- exit 1, `agent_not_started`: an agent never got to work. Its screen is\n  printed. Fix what it shows, then run it again.\n- exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission\n  dialog that bungo has no safe answer for, or that stayed open after bungo\n  answered it, so bungo ended it at once. bungo answers only the folder-trust\n  dialog it knows for claude and agy, in the run dir it made, and only once\n  the trust option is selected on screen. Tell your person which agent and\n  which screen. Do not change the agent's own settings to get past it.\n- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask\n  your person how it reads. See the procedure `feel`.\n- exit 3, `round_cap_reached`: tell your person. They accept one, or they\n  raise the cap.\n- exit 2: a setting is missing. The message says which. See the reference `settings`.\n\n## Read the round to your person\n\n`bungo round --story <id>` prints the latest round again at any time.\nShow your person these parts, in this order, and say what each is:\n\n1. **Reader card.** Who the piece is written for. An agent wrote it from\n   their goal and the material; it is not their words. Ask whether that is\n   the reader they mean.\n2. **Fetched for the gaps** (when the fill step ran). For each gap: the\n   source, its address, where in it, and the passage. bungo found each\n   passage in the copy of the source the fetching agent saved; it did not\n   open the source itself. Give your person the addresses.\n3. **Material check.** What is explained, and the gaps that are left, each\n   with why. Gaps are left out of the piece.\n4. **The variants**, in full, each with its one line on what it tries. Do\n   not shorten or rewrite them.\n5. **The reviewer's notes**, and what it rejected: terms used and never\n   explained, rhetorical lines with no real quote behind them.\n6. **The directions** the next round could take, with their numbers.\n\nThen ask: how does it read? Do not suggest an answer.\n\n## What you do not do with a round\n\n- Do not pick the variant, fix a line or merge two variants.\n- Do not start the next round. `bungo draft` refuses until your person has\n  said how this one reads.\n- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;\n  your person decides by how it reads.\n";
 // src/skill/procedures/feel.md
 var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
 // src/skill/procedures/material.md

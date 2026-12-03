@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc4ad59897233-2c642a-0
+title: Records updated
+status: recorded
+description: Owner asked for these example routes
+refs:
+- RM-48
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T14:27:55.201Z
+updated_at: 2026-12-03T14:27:55.201Z
+data:
+  recorded_at: 2026-12-03T14:27:55.201Z
+  revisions:
+    RM-48: a3371d2b57ef979415c4190ec258cbb21678bc5d3b9cc351f4c1be47fd473ece
+  transitions:
+  - after_revision: a3371d2b57ef979415c4190ec258cbb21678bc5d3b9cc351f4c1be47fd473ece
+    before_revision: null
+    from: null
+    id: RM-48
+    kind: roadmap
+    to: pending

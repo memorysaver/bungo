@@ -35,6 +35,14 @@ is picked up, and nothing is started twice.
 - exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.
 - exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the
   reasons are listed. Run it again for another attempt of that step only.
+- exit 1, `agent_not_started`: an agent never got to work. Its screen is
+  printed. Fix what it shows, then run it again.
+- exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission
+  dialog that bungo has no safe answer for, or that stayed open after bungo
+  answered it, so bungo ended it at once. bungo answers only the folder-trust
+  dialog it knows for claude and agy, in the run dir it made, and only once
+  the trust option is selected on screen. Tell your person which agent and
+  which screen. Do not change the agent's own settings to get past it.
 - exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask
   your person how it reads. See the procedure `feel`.
 - exit 3, `round_cap_reached`: tell your person. They accept one, or they

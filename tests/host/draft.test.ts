@@ -982,25 +982,106 @@ describe("hc: an agent that does not start is not waited for", () => {
     expect(script.played).toEqual(["brief"]);
   });
 
-  test("the same words on another agent's screen are not answered: only an adapter that declares the dialog gets it confirmed", async () => {
-    editLayer(world, "brand/demo-channel.json", (layer) => {
-      delete (layer["routing"] as Record<string, unknown>)["copy.writer"];
+  // Claude Code 2.1.335, as it opens in a new run dir: the cursor is on "No, exit".
+  const claudeTrust = (cursorOnYes: boolean): string =>
+    [
+      " Accessing workspace:",
+      " /tmp/bungo-runs/0123456789ab/20261203-draft-brief-00000001",
+      " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team).",
+      " Claude Code'll be able to read, edit, and execute files here.",
+      " Security guide",
+      cursorOnYes ? "   No, exit" : " ❯ No, exit",
+      cursorOnYes ? " ❯ Yes, I trust this folder" : "   Yes, I trust this folder",
+      " Enter to confirm · Esc to cancel",
+    ].join("\n");
+
+  test("claude's folder-trust dialog: the cursor is moved onto the trust option before enter, only in the run's own terminal", async () => {
+    world.hc.startStatus = null;
+    world.hc.screens = [claudeTrust(false)];
+    world.hc.onKeys = (address, keys) => {
+      const terminal = world.hc.terminals.find((t) => t.address === address);
+      if (keys[0] === "down") world.hc.screens = [claudeTrust(true)];
+      if (keys[0] === "enter") {
+        world.hc.screens = ["Working…"];
+        if (terminal) terminal.status = "working";
+      }
+    };
+    expect(await code(() => draft())).toBe("still_working/3");
+    expect(world.hc.terminals[0]?.params.argv[0]).toBe("claude");
+    expect(world.hc.pressed).toEqual([
+      { address: "t1", keys: ["down"] },
+      { address: "t1", keys: ["enter"] },
+    ]);
+    expect(runOf("brief")?.terminal.trust_confirmed).toBe(true);
+    expect(shown()).toContain(
+      "brief: at work in terminal t1 (confirmed its folder-trust dialog for this run dir)",
+    );
+  });
+
+  test("claude's dialog with the cursor already on the trust option gets enter only, never a move that would wrap to No", async () => {
+    world.hc.startStatus = null;
+    world.hc.screens = [claudeTrust(true)];
+    world.hc.onKeys = (address) => {
+      world.hc.screens = ["Working…"];
+      const terminal = world.hc.terminals.find((t) => t.address === address);
+      if (terminal) terminal.status = "working";
+    };
+    expect(await code(() => draft())).toBe("still_working/3");
+    expect(world.hc.pressed).toEqual([{ address: "t1", keys: ["enter"] }]);
+  });
+
+  test("a trust dialog the host cannot answer safely fails at once with agent_trust_prompt, without waiting out the start timeout", async () => {
+    world.hc.startStatus = null;
+    // The dialog's words, but no trust option to choose.
+    world.hc.screens = ["Do you trust this folder?"];
+    let failure: BungoError | null = null;
+    try {
+      await draft();
+    } catch (error) {
+      failure = error as BungoError;
+    }
+    expect(`${failure?.code}/${failure?.exit}`).toBe("agent_trust_prompt/1");
+    expect(world.hc.terminals[0]?.params.argv[0]).toBe("claude");
+    expect(world.hc.pressed).toEqual([]);
+    expect(world.hc.killed).toEqual(["t1"]);
+    expect(failure?.message).not.toContain("nothing happened within");
+    expect(failure?.message).toContain("The claude agent waited at a dialog that asks a person");
+    expect(failure?.message).toContain("Do not change the agent's own settings");
+    expect(failure?.details).toMatchObject({ agent: "claude", prompt: "trust this folder" });
+    expect(runOf("brief")?.start_prompt).toBe("trust this folder");
+  });
+
+  test("an agent with no declared dialog that shows a known trust prompt fails at once and nothing is typed at it", async () => {
+    editShared(world, (layer) => {
+      const routing = layer["routing"] as Record<string, unknown>;
+      routing["reviewer"] = { kind: "codex", model: "example-research-model", effort: "high" };
     });
     world.hc.startStatus = null;
-    world.hc.screens = ["Do you trust this folder?"];
-    expect(await code(() => draft())).toBe("agent_not_started/1");
-    expect(world.hc.terminals[0]?.params.argv[0]).toBe("claude");
+    world.hc.screens = [
+      "> You are in /tmp/run\n  Do you trust the contents of this directory?\n  1. Yes  2. No",
+    ];
+    let failure: BungoError | null = null;
+    try {
+      await draft();
+    } catch (error) {
+      failure = error as BungoError;
+    }
+    expect(world.hc.terminals[0]?.params.argv[0]).toBe("codex");
+    expect(failure?.code).toBe("agent_trust_prompt");
+    expect(failure?.message).toContain("bungo has no safe answer for");
     expect(world.hc.pressed).toEqual([]);
   });
 
   test("a trust dialog that stays open after it was confirmed fails the run instead of being pressed forever", async () => {
-    // The brief is made first, on an agent that has no such dialog; the writer's agent opens on it.
+    // The brief is made first, on an agent that is not shown a dialog here; the writer's agent opens on it.
     draftAgent(world);
     const play = world.hc.onRun;
     world.hc.onRun = (params, terminal) => {
       if (params.argv[0] !== "agy") play?.(params, terminal);
       world.hc.startStatus = null;
-      world.hc.screens = ["Do you trust this folder?"];
+      world.hc.screens = [
+        "Do you trust the contents of this project?\n> Yes, I trust this folder\n  No, exit",
+      ];
     };
     let failure: BungoError | null = null;
     try {
@@ -1008,9 +1089,9 @@ describe("hc: an agent that does not start is not waited for", () => {
     } catch (error) {
       failure = error as BungoError;
     }
-    expect(failure?.code).toBe("agent_not_started");
+    expect(failure?.code).toBe("agent_trust_prompt");
     expect(failure?.message).toContain("folder-trust dialog stayed open after it was confirmed");
-    expect(world.hc.pressed).toHaveLength(3);
+    expect(world.hc.pressed.map((p) => p.keys)).toEqual([["enter"], ["enter"], ["enter"]]);
   });
 
   test("an hc without terminal.read is refused before anything starts, since the host could not see the agent start", async () => {

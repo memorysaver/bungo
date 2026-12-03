@@ -37,14 +37,39 @@ export interface AgentLaunch {
 
 /**
  * A dialog an agent CLI may open before it reads its first message, which
- * the host is allowed to answer for the run dir it created.
+ * the host is allowed to answer for the run dir it created. It is a list of
+ * options with a cursor. The host chooses `option` only when the cursor is
+ * seen on it: some CLIs put the cursor on "No, exit" first, and a list may
+ * wrap around, so the same keys pressed twice can land on another option.
+ * Screen text is matched without regard to case, with whitespace runs read
+ * as one space.
  */
 export interface StartupDialog {
-  /** Text that is on screen while the dialog is open. Matched without regard to case. */
+  /** Text that is on screen while the dialog is open. */
   text: string;
-  /** Keys that confirm it. */
+  /** The option that trusts the run dir, as it reads on screen. */
+  option: string;
+  /** The mark in front of the option the cursor is on, e.g. "❯". */
+  cursor: string;
+  /** Keys that move the cursor to the next option. */
+  move: string[];
+  /** Keys that choose the option the cursor is on. */
   keys: string[];
 }
+
+/**
+ * Text of the folder-trust and permission dialogs the agent CLIs bungo knows
+ * open at startup. Such a dialog waits for a person, and nobody sits at a
+ * worker's terminal: when one is on screen and the adapter has no answer for
+ * it, or the answer does not close it, the run fails at once instead of
+ * waiting out the start timeout. Matched without regard to case.
+ */
+export const TRUST_PROMPT_TEXTS = [
+  "trust this folder",
+  "quick safety check",
+  "do you trust the contents",
+  "do you trust the files",
+];
 
 export interface NativeDiscovery {
   /** Instruction files the agent loads from the cwd and every ancestor directory. */
@@ -103,6 +128,20 @@ const claude: AgentAdapter = {
     return argv;
   },
   unattendedFlag: "--dangerously-skip-permissions",
+  // Claude Code opens its folder-trust dialog in a new folder even with
+  // --dangerously-skip-permissions, and its --help names no flag or setting
+  // that skips it in an interactive session (only -p does, which bungo never
+  // uses). The cursor starts on "No, exit" and the list wraps, so the host
+  // moves it down until it is on the trust option, then presses enter.
+  // Read from Claude Code 2.1.335; only in the terminal of the run dir the
+  // host created.
+  trustDialog: {
+    text: "trust this folder",
+    option: "Yes, I trust this folder",
+    cursor: "❯",
+    move: ["down"],
+    keys: ["enter"],
+  },
   discovery: {
     ancestorFiles: ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"],
     ancestorDirs: [".claude/skills", ".agents/skills"],
@@ -127,6 +166,8 @@ const codex: AgentAdapter = {
     return argv;
   },
   unattendedFlag: "--dangerously-bypass-approvals-and-sandbox",
+  // codex-cli 0.167.0 opened no trust dialog in a new folder, with either set
+  // of flags above. Should one appear, the host fails the run at once.
   discovery: {
     ancestorFiles: ["AGENTS.md", "AGENTS.override.md"],
     ancestorDirs: [".agents/skills", ".codex/skills"],
@@ -165,8 +206,15 @@ const agy: AgentAdapter = {
   },
   unattendedFlag: "--dangerously-skip-permissions",
   // Should the dialog still open for a new folder, the host confirms it: only
-  // this dialog, and only in the terminal of the run dir it created.
-  trustDialog: { text: "trust this folder", keys: ["enter"] },
+  // this dialog, and only in the terminal of the run dir it created. Its
+  // cursor starts on the trust option (agy 1.5.22).
+  trustDialog: {
+    text: "trust this folder",
+    option: "Yes, I trust this folder",
+    cursor: ">",
+    move: ["down"],
+    keys: ["enter"],
+  },
   discovery: {
     ancestorFiles: ["AGENTS.md", "GEMINI.md"],
     ancestorDirs: [".agents/skills"],
