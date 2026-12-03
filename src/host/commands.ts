@@ -8011,7 +8011,20 @@ export async function cmdDraft(
   if (options.dryRun) {
     const held = new Map<DraftStepId, HeldStep>();
     const first = asm.steps[0] as StepSetup;
-    const built = buildStep(deps, asm, first, planStep(asm, first, held), 1);
+    // The packet the next real attempt would get: its number, and what the
+    // host rejected in the earlier attempts at this step for the same inputs.
+    const plan = planStep(asm, first, held);
+    const earlier = listDraftRuns(project, storyId).filter(
+      (r) => r.round === asm.round && r.step === first.def.id,
+    );
+    const built = buildStep(
+      deps,
+      asm,
+      first,
+      plan,
+      earlier.length + 1,
+      rejectedEarlier(earlier, plan.sha256),
+    );
     // The fill step is given the gaps the brief finds, so its packet cannot be
     // built yet. How its agent would be started can be shown all the same.
     const fetcher = asm.steps.find((s) => s.def.id === "fill");

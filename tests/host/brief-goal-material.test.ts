@@ -86,6 +86,13 @@ describe("a rejected step tells the next attempt why", () => {
       "## An earlier attempt was rejected",
     );
 
+    // A dry run shows the prompt the next attempt would get, with the reason.
+    const dry = await draft(true);
+    expect(dry.data["prompt"]).toContain(
+      `- attempt 1: reader.basis is ${long.length} characters long; the limit is ${MAX_CARD_LINE}`,
+    );
+    expect((dry.data["packet"] as { identity: { attempt: number } }).identity.attempt).toBe(2);
+
     script.reader = READER;
     const result = await draft();
     expect(result.exit).toBe(0);
