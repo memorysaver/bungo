@@ -1,0 +1,38 @@
+schema_version = 1
+cli_version = "5.0.1"
+skill_paths = []
+
+[stores]
+ledger = "project-ledger"
+roadmap = "project-roadmap"
+rules = "project-rules"
+lessons = "lesson-learned"
+designs = "docs/design"
+
+[policy]
+max_parallel = 2
+independent_review = false
+required_checks = ["test", "check"]
+protected_paths = [".aep/", "project-rules/", ".github/"]
+
+[[checks]]
+id = "test"
+command = ["npm", "test"]
+environment = "local"
+rules = []
+cwd = "."
+timeout_seconds = 300
+paths = []
+env = []
+required = true
+
+[[checks]]
+id = "check"
+command = ["npm", "run", "check"]
+environment = "local"
+rules = []
+cwd = "."
+timeout_seconds = 300
+paths = []
+env = []
+required = true
