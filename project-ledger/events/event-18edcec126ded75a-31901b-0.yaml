@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcec126ded75a-31901b-0
+title: Records updated
+status: recorded
+description: D-21 reading stage 1, renumbered from RM-42 after main took RM-42 to RM-61; same content
+refs:
+- RM-62
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:32:35.366Z
+updated_at: 2026-12-03T17:32:35.366Z
+data:
+  recorded_at: 2026-12-03T17:32:35.366Z
+  revisions:
+    RM-62: 878be866e1f1d3f556ca0e19bd088b104116de0eada637c24e0bcb7a08386de7
+  transitions:
+  - after_revision: 878be866e1f1d3f556ca0e19bd088b104116de0eada637c24e0bcb7a08386de7
+    before_revision: null
+    from: null
+    id: RM-62
+    kind: roadmap
+    to: pending

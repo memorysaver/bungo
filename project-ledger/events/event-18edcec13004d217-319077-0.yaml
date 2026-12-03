@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcec13004d217-319077-0
+title: Records updated
+status: recorded
+description: Lesson from the D-21 worked example (extraction loss), renumbered from LL-4; LL-8 is the next number after main's LL-7; same content
+refs:
+- LL-8
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:32:35.520Z
+updated_at: 2026-12-03T17:32:35.520Z
+data:
+  recorded_at: 2026-12-03T17:32:35.520Z
+  revisions:
+    LL-8: bf895c20ecc0a70f53881d21d4eb9b0106d58739b80543dd6b4c2d116a25d82a
+  transitions:
+  - after_revision: bf895c20ecc0a70f53881d21d4eb9b0106d58739b80543dd6b4c2d116a25d82a
+    before_revision: null
+    from: null
+    id: LL-8
+    kind: lesson
+    to: pending

@@ -10,6 +10,7 @@
 - The order of suggestions comes from the person's own picks, set-asides and acceptances in stories of the same brand, and says why; with none, it is the order the layers list them in, and says so. `feel` words after a round that used a technique are shown, not scored.
 - The sample project offers eight example technique principles seeded from Tuan Le's article "A Masterclass On The Cognitive Biases Behind Creating Cult-like Fans" (2026-12-02), each with the article's words as its source text and the evidence caveats of a fact-checked reading, written the way the Claude Fable 5.2 prompting guide recommends. Setup's voice check and principles update now also list them.
 - New bundled procedure: `bungo --skill technique`.
+- Reading comprehension before writing is accepted as a design and not built (docs/design/bungo-design.md D-21; decision record D-21, roadmap RM-62 to RM-65 under RM-66, lessons LL-8 and LL-9). An optional `reading` module would have an agent read a story's sources before anything is written, another role check the reading, bungo list further reading and fact checks for a routed worker to fetch into the same reading, and the person say what they think, typed or relayed; from that viewpoint and their past feedback bungo would propose a goal, and from viewpoints across stories house voice and principles edits, each kept only when the person confirms it. No code, help, bundled skill, test or version changes with it; the rule changes it needs are listed in the design and go in with the code.
 
 ## 0.7.0 (2026-12-04)
 

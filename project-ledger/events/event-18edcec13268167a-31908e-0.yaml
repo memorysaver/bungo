@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcec13268167a-31908e-0
+title: Records updated
+status: recorded
+description: Lesson from the owner's answers to the reading proposal, renumbered from LL-5; LL-9 follows LL-8; same content
+refs:
+- LL-9
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:32:35.560Z
+updated_at: 2026-12-03T17:32:35.560Z
+data:
+  recorded_at: 2026-12-03T17:32:35.560Z
+  revisions:
+    LL-9: 18e5c681706dc90e004df88324f5bbbe53d31bb6e6adc9e53b6a34f1bbc6c6f1
+  transitions:
+  - after_revision: 18e5c681706dc90e004df88324f5bbbe53d31bb6e6adc9e53b6a34f1bbc6c6f1
+    before_revision: null
+    from: null
+    id: LL-9
+    kind: lesson
+    to: pending
