@@ -249,6 +249,7 @@ import {
   type VoiceUpdateProposal,
   voiceUpdateProposals,
 } from "../core/setup.ts";
+import { closestIds } from "../core/suggest.ts";
 import {
   type Bar,
   buildRevisionNotes,
@@ -370,6 +371,7 @@ import {
   skillText,
   voiceFlags,
   type WaiverFile,
+  type WaiverRecord,
 } from "./setup.ts";
 import { brief, confirm, heading, keepEditDelete, recorded, yesNo } from "./ux.ts";
 import { confirmStarted, screenTail, WATCH_DEFAULTS, waitForResult } from "./watch.ts";
@@ -525,7 +527,12 @@ function describeStep(step: NextStep): string[] {
       return [
         `Next: a person has to answer (${step.gate}, stage ${step.stage}).`,
         ...step.questions.map((q) => `  - ${q}`),
-        `Run in a terminal: ${step.command}`,
+        `The person, at a terminal: ${step.command}`,
+        `Or relay their exact words: ${step.command} ${
+          step.record === "goal"
+            ? `--relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`
+            : RELAY_HINT
+        }`,
       ];
     case "dispatch":
       return [
@@ -1057,17 +1064,26 @@ export async function cmdRun(
   );
 }
 
-/** Why a role cannot be dispatched: no route at all, or only a placeholder nobody filled in. */
+/**
+ * Why a role cannot be dispatched: no route at all, or only a placeholder
+ * nobody filled in. The message names the key to add and shows its shape with
+ * placeholders; it names no model.
+ */
 function noRoute(composition: Composition, what: string): BungoError {
-  const keys = `"${composition.stage}.${composition.role}" (or "${composition.role}")`;
+  const key = `${composition.stage}.${composition.role}`;
+  const example = `"${key}": {"kind":"<agent cli>","model":"<model>","effort":"<effort>"}`;
+  const scope =
+    composition.stage === "copy"
+      ? `A bare "${composition.role}" key applies to the ${composition.role} of every stage.`
+      : `"${composition.stage}.*" routes do not inherit "copy.*"; a bare "${composition.role}" key applies to the ${composition.role} of every stage.`;
   return composition.route_placeholder !== undefined
     ? configError(
         "route_not_filled",
-        `The route for ${what} is still a placeholder: ${composition.route_placeholder} in ${RULES_DIR}/layers/. Fill in kind (the agent CLI), model and effort; bungo does not pick a model.`,
+        `The route for ${what} is still a placeholder: ${composition.route_placeholder} in ${RULES_DIR}/layers/. Fill in kind (the agent CLI), model and effort, for example: ${example}. ${scope} bungo does not pick a model.`,
       )
     : configError(
         "no_route",
-        `No agent route is configured for ${what}. Add ${keys} to "routing" in a rules layer; bungo does not pick a model.`,
+        `No agent route is configured for ${what}. Add "${key}" to "routing" in a rules layer, for example: ${example}. ${scope} bungo does not pick a model.`,
       );
 }
 
@@ -2202,12 +2218,17 @@ export async function cmdGoal(
   const story = loadStory(project, storyId);
   const setup = loadSetup(project);
   if (relayGiven) {
-    const from = requireRelay(deps.env, "Recording a goal", options.relayedFrom);
     if (options.verbatim !== undefined || options.verbatimFile !== undefined)
       throw configError(
         "goal_takes_answers",
-        `A goal is three answers, so each is relayed with its own flag: ${goalRelay}`,
+        [
+          "A goal is three answers, one per question, so it takes no --verbatim or --verbatim-file. Put the person's exact words for each question in its own flag:",
+          `  ${goalRelay}`,
+          ...GOAL_QUESTIONS.map((q) => `  --${GOAL_FLAGS[q]}: ${GOAL_QUESTION_TEXT[q]}`),
+          `A longer note of theirs about the piece is material, not a goal: save their exact words in a file and attach it with bungo story add-material --story ${storyId} <file> --kind direction. Nothing was recorded.`,
+        ].join("\n"),
       );
+    const from = requireRelay(deps.env, "Recording a goal", options.relayedFrom);
     if (given.length === 0)
       throw configError(
         "relay_needs_verbatim",
@@ -2305,58 +2326,78 @@ async function recordSetupGoal(
   return goal;
 }
 
-/** `bungo approve`: record a person's decision for the human gate that is pending now. */
+/**
+ * `bungo approve`: record a person's decision for the human gate that is
+ * pending now. The words are typed at a terminal, or relayed word for word by
+ * the agent the person talks to. Either way the approval is bound to the seal
+ * of the stage as it stands now, and a later change to the stage undoes it.
+ */
 export async function cmdApprove(
   deps: Deps,
   projectDir: string | undefined,
   storyId: string,
   gate: string,
+  options: RelayOptions = {},
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
-  requirePerson(deps.human, deps.env, "Recording an approval");
+  const relay = relayed(deps, options, "Recording an approval");
+  if (!relay)
+    requirePerson(
+      deps.human,
+      deps.env,
+      "Recording an approval",
+      `bungo approve --story ${storyId} --gate ${gate} ${RELAY_HINT}`,
+    );
   const ctx = loadContext(project, storyId);
   const step = ctx.evaluator.derive().step;
   if (step.kind !== "human" || step.record !== "approval" || step.gate !== gate)
     throw notNext(step, `Gate "${gate}"`);
-  for (const role of stageDef(step.stage).roles) {
-    if (role.kind !== "synthesis") continue;
-    const adoption = ctx.evaluator.validAdoption(step.stage, role.id);
-    const file = adoption
-      ? path.join(
-          project.root,
-          ...adoption.evidence.split("/"),
-          "candidate",
-          role.required[0] ?? "",
-        )
-      : null;
-    if (file && exists(file)) {
-      const doc = readJson(file) as {
-        items?: {
-          question?: string;
-          default?: { text?: string; rationale?: string };
-          alternatives?: { text?: string }[];
-        }[];
-      };
-      heading(deps.human, `Gate ${gate}, story ${storyId}`, [
-        "Recommended (you only need to confirm or say what to change):",
-      ]);
-      for (const item of doc.items ?? []) {
-        deps.human.say(
-          `- ${item.question ?? ""}\n    default: ${item.default?.text ?? ""}\n    why: ${item.default?.rationale ?? ""}`,
-        );
-        for (const alternative of item.alternatives ?? [])
-          deps.human.say(`    or: ${alternative.text ?? ""}`);
+  let verbatim: string;
+  let source: PersonSource = HUMAN_SOURCE;
+  if (relay) {
+    verbatim = relay.words;
+    source = relayedSource(relay.from, relay.words);
+  } else {
+    for (const role of stageDef(step.stage).roles) {
+      if (role.kind !== "synthesis") continue;
+      const adoption = ctx.evaluator.validAdoption(step.stage, role.id);
+      const file = adoption
+        ? path.join(
+            project.root,
+            ...adoption.evidence.split("/"),
+            "candidate",
+            role.required[0] ?? "",
+          )
+        : null;
+      if (file && exists(file)) {
+        const doc = readJson(file) as {
+          items?: {
+            question?: string;
+            default?: { text?: string; rationale?: string };
+            alternatives?: { text?: string }[];
+          }[];
+        };
+        heading(deps.human, `Gate ${gate}, story ${storyId}`, [
+          "Recommended (you only need to confirm or say what to change):",
+        ]);
+        for (const item of doc.items ?? []) {
+          deps.human.say(
+            `- ${item.question ?? ""}\n    default: ${item.default?.text ?? ""}\n    why: ${item.default?.rationale ?? ""}`,
+          );
+          for (const alternative of item.alternatives ?? [])
+            deps.human.say(`    or: ${alternative.text ?? ""}`);
+        }
       }
     }
+    verbatim = await deps.human.ask(step.questions.join("\n"));
+    if (verbatim.trim() === "")
+      throw notReady("approval_empty", "No answer was typed. Nothing was recorded.");
+    await confirm(
+      deps.human,
+      [`gate "${gate}" of story ${storyId} passes, in your words: "${brief(verbatim, 200)}"`],
+      "approval_declined",
+    );
   }
-  const verbatim = await deps.human.ask(step.questions.join("\n"));
-  if (verbatim.trim() === "")
-    throw notReady("approval_empty", "No answer was typed. Nothing was recorded.");
-  await confirm(
-    deps.human,
-    [`gate "${gate}" of story ${storyId} passes, in your words: "${brief(verbatim, 200)}"`],
-    "approval_declined",
-  );
   const record: ApprovalRecord = {
     type: "approval",
     id: `approval-${gate}-${deps.randomHex(8)}`,
@@ -2364,7 +2405,7 @@ export async function cmdApprove(
     gate,
     verbatim,
     bound_sha256: ctx.evaluator.seal(step.stage),
-    source: HUMAN_SOURCE,
+    source,
     recorded_at: deps.now().toISOString(),
   };
   const next = appendRecords(project, storyId, ctx.story.revision, [record]);
@@ -2372,16 +2413,49 @@ export async function cmdApprove(
     exit: 0,
     data: { story: storyId, approval: record, revision: next.revision },
     text: recorded(
-      [`${record.id} for story ${storyId} (revision ${next.revision})`],
+      [
+        relay
+          ? `the person's approval of gate "${gate}" of story ${storyId} (${record.id}, revision ${next.revision}), ${sourceText(source)}: "${brief(verbatim, 200)}"`
+          : `${record.id} for story ${storyId} (revision ${next.revision})`,
+      ],
       [`bungo next --story ${storyId}`],
     ),
   };
 }
 
-function flagLines(flags: readonly AxisFlag[]): string[] {
-  return flags.map(
-    (f) =>
-      `  ${f.sentence_sha256.slice(0, 12)}  ${f.file}:${f.line}  [${f.matched.join(", ")}]${f.resolved ? "  (stays, by decision)" : ""}\n      ${f.sentence}`,
+function flagLines(flags: readonly AxisFlag[], waivers: readonly WaiverRecord[] = []): string[] {
+  const kept = new Map(waivers.map((w) => [w.sentence_sha256, w.source]));
+  return flags.map((f) => {
+    const source = kept.get(f.sentence_sha256);
+    const decided = f.resolved
+      ? `  (stays, by decision${source !== undefined ? `, ${sourceText(source)}` : ""})`
+      : "";
+    return `  ${f.sentence_sha256.slice(0, 12)}  ${f.file}:${f.line}  [${f.matched.join(", ")}]${decided}\n      ${f.sentence}`;
+  });
+}
+
+/**
+ * Refuse a skill id that is not registered in skill-sources.json, naming the
+ * registered ids closest to it. Otherwise a typo would be linted as an empty
+ * skill and reported as clean.
+ */
+function requireRegistered(project: Project, skill: string): void {
+  const sources = sourcesOrNull(project);
+  if (sources?.skills[skill] !== undefined) return;
+  const ids = Object.keys(sources?.skills ?? {});
+  const close = closestIds(skill, ids);
+  throw configError(
+    "unknown_skill",
+    sources === null
+      ? `Skill "${skill}" is not registered: ${RULES_DIR}/skill-sources.json does not exist.`
+      : `Skill "${skill}" is not registered in ${RULES_DIR}/skill-sources.json.${
+          close.length > 0
+            ? ` Did you mean ${close.map((id) => `"${id}"`).join(" or ")}?`
+            : ids.length > 0
+              ? ` Registered: ${ids.join(", ")}.`
+              : " No skill is registered."
+        }`,
+    { skill, suggestions: close },
   );
 }
 
@@ -2764,7 +2838,7 @@ async function setupAssist(
   if (!route) {
     throw configError(
       "no_route",
-      `No agent route is configured for "${SETUP_SCOPE}.${task.role}" or "${task.role}" in ${RULES_DIR}/layers/shared.json. Add routing there; bungo does not pick a model.`,
+      `No agent route is configured for "${SETUP_SCOPE}.${task.role}" or "${task.role}" in ${RULES_DIR}/layers/shared.json. Add "${SETUP_SCOPE}.${task.role}" to "routing" there, for example: "${SETUP_SCOPE}.${task.role}": {"kind":"<agent cli>","model":"<model>","effort":"<effort>"}. bungo does not pick a model.`,
     );
   }
   const adapter = adapterFor(route.kind);
@@ -3247,7 +3321,7 @@ function barLine(bar: Bar): string {
   return `     - ${bar.id} [${bar.kind}] ${bar.description}\n       passes when: ${bar.pass}${bar.evidence_source !== undefined ? `\n       evidence from: ${bar.evidence_source}` : ""}`;
 }
 
-export interface SetupOptions {
+export interface SetupOptions extends RelayOptions {
   /** `setup assist standard`: propose for this story's confirmed goal instead of the project's default. */
   story?: string;
   skill?: string;
@@ -3289,6 +3363,8 @@ export async function cmdSetup(
   const files = setupFiles(project);
   const at = deps.now().toISOString();
   const voiceSkill = options.skill ?? setup.voice?.skill;
+  if (options.skill !== undefined && ["status", "lint", "voice", "keep"].includes(action))
+    requireRegistered(project, options.skill);
 
   if (action === "status" || action === "lint") {
     const sources = sourcesOrNull(project);
@@ -3383,15 +3459,17 @@ export async function cmdSetup(
             voiceSkill === undefined
               ? "No voice skill named; pass --skill <id>."
               : `Axis lint for ${voiceSkill}: ${flags.length} flagged, ${open.length} unresolved.`,
-            ...flagLines(flags),
+            ...flagLines(flags, setup.waivers),
           ]
         : [
             setup.started
               ? "Project setup:"
               : "Project setup has not been run. Copy work is allowed with a warning until it is.",
             `  default goal: ${setup.goal ? `confirmed ${when(setup.goal.recorded_at)} (${setup.goal.project.channel}, ${setup.goal.project.language})` : "not confirmed"}`,
-            `  voice: ${setup.voice ? `${setup.voice.skill}, ${voiceCurrent ? "confirmed text is current" : "CHANGED since it was confirmed"}` : "not confirmed"}`,
-            `  axis lint: ${flags.length} flagged, ${open.length} unresolved`,
+            `  voice: ${setup.voice ? `${setup.voice.skill}, ${voiceCurrent ? "confirmed text is current" : "CHANGED since it was confirmed"}, ${sourceText(setup.voice.source)}` : "not confirmed"}`,
+            voiceSkill === undefined
+              ? "  axis lint: not run: no voice skill is confirmed or named (bungo setup lint --skill <id>)"
+              : `  axis lint (${voiceSkill}): ${flags.length} flagged, ${open.length} unresolved`,
             `  voice check: ${checkState === null ? "no voice named yet" : checkWords[checkState]}; ${contradictions.length} contradiction(s) on record, ${undecided.length} undecided`,
             ...contradictionLines(undecided),
             `  voice log: ${setup.voiceLog.length} entr${setup.voiceLog.length === 1 ? "y" : "ies"} on record`,
@@ -3463,7 +3541,14 @@ export async function cmdSetup(
   }
 
   if (action === "voice") {
-    requirePerson(deps.human, deps.env, "Recording the voice confirmation");
+    const relay = relayed(deps, options, "Recording the voice confirmation");
+    if (!relay)
+      requirePerson(
+        deps.human,
+        deps.env,
+        "Recording the voice confirmation",
+        `bungo setup voice --skill <id> ${RELAY_HINT}`,
+      );
     if (voiceSkill === undefined)
       throw configError("skill_required", "setup voice needs --skill <id> the first time.");
     const lock = loadLock(project);
@@ -3507,25 +3592,32 @@ export async function cmdSetup(
         undecided,
       );
     }
-    heading(deps.human, `Project setup: the voice "${voiceSkill}"`, [
-      "Your words are recorded exactly as typed.",
-    ]);
-    const verbatim = await deps.human.ask(
-      `Is the text of "${voiceSkill}" how you want this project to speak? Answer in your own words.`,
-    );
-    if (verbatim.trim() === "")
-      throw notReady("voice_declined", "No answer was typed. Nothing was recorded.");
-    await confirm(
-      deps.human,
-      [`the voice "${voiceSkill}" is confirmed, in your words: "${brief(verbatim, 200)}"`],
-      "voice_declined",
-    );
+    let verbatim: string;
+    let source: PersonSource = HUMAN_SOURCE;
+    if (relay) {
+      verbatim = relay.words;
+      source = relayedSource(relay.from, relay.words);
+    } else {
+      heading(deps.human, `Project setup: the voice "${voiceSkill}"`, [
+        "Your words are recorded exactly as typed.",
+      ]);
+      verbatim = await deps.human.ask(
+        `Is the text of "${voiceSkill}" how you want this project to speak? Answer in your own words.`,
+      );
+      if (verbatim.trim() === "")
+        throw notReady("voice_declined", "No answer was typed. Nothing was recorded.");
+      await confirm(
+        deps.human,
+        [`the voice "${voiceSkill}" is confirmed, in your words: "${brief(verbatim, 200)}"`],
+        "voice_declined",
+      );
+    }
     const voice: SetupVoice = {
       schema: "bungo-setup-voice/v1",
       skill: voiceSkill,
       confirmed_tree_sha256: entry.tree_sha256,
       verbatim,
-      source: HUMAN_SOURCE,
+      source,
       recorded_at: at,
     };
     writeJson(files.voice, voice);
@@ -3533,7 +3625,9 @@ export async function cmdSetup(
       exit: 0,
       data: { voice },
       text: recorded(
-        [`the voice "${voiceSkill}" as confirmed at tree ${entry.tree_sha256.slice(0, 12)}`],
+        [
+          `the voice "${voiceSkill}" as confirmed at tree ${entry.tree_sha256.slice(0, 12)}, ${sourceText(source)}${relay ? `: "${brief(verbatim, 200)}"` : ""}`,
+        ],
         [
           "bungo setup assist voice-check   (it compares the voice with the other skills; it never blocks a draft)",
         ],
@@ -3542,7 +3636,14 @@ export async function cmdSetup(
   }
 
   if (action === "keep") {
-    requirePerson(deps.human, deps.env, 'Recording "this sentence stays"');
+    const relay = relayed(deps, options, 'Recording "this sentence stays"');
+    if (!relay)
+      requirePerson(
+        deps.human,
+        deps.env,
+        'Recording "this sentence stays"',
+        `bungo setup keep --sentence <sha256 prefix> ${RELAY_HINT}`,
+      );
     if (voiceSkill === undefined || options.sentence === undefined)
       throw configError(
         "sentence_required",
@@ -3559,19 +3660,26 @@ export async function cmdSetup(
         `"${options.sentence}" does not name exactly one unresolved flagged sentence. See \`bungo setup lint\`.`,
       );
     }
-    heading(deps.human, "Project setup: this sentence stays", [
-      `Flagged as rule-like (${flag.matched.join(", ")}):\n  ${flag.sentence}`,
-    ]);
-    const verbatim = await deps.human.ask(
-      "Why does this sentence stay in the voice? Answer in your own words.",
-    );
-    if (verbatim.trim() === "")
-      throw notReady("keep_empty", "No answer was typed. Nothing was recorded.");
-    await confirm(
-      deps.human,
-      [`the sentence stays in the voice, in your words: "${brief(verbatim, 200)}"`],
-      "keep_declined",
-    );
+    let verbatim: string;
+    let source: PersonSource = HUMAN_SOURCE;
+    if (relay) {
+      verbatim = relay.words;
+      source = relayedSource(relay.from, relay.words);
+    } else {
+      heading(deps.human, "Project setup: this sentence stays", [
+        `Flagged as rule-like (${flag.matched.join(", ")}):\n  ${flag.sentence}`,
+      ]);
+      verbatim = await deps.human.ask(
+        "Why does this sentence stay in the voice? Answer in your own words.",
+      );
+      if (verbatim.trim() === "")
+        throw notReady("keep_empty", "No answer was typed. Nothing was recorded.");
+      await confirm(
+        deps.human,
+        [`the sentence stays in the voice, in your words: "${brief(verbatim, 200)}"`],
+        "keep_declined",
+      );
+    }
     const file: WaiverFile = {
       schema: "bungo-axis-waivers/v1",
       waivers: [
@@ -3581,7 +3689,7 @@ export async function cmdSetup(
           sentence_sha256: flag.sentence_sha256,
           sentence: flag.sentence,
           verbatim,
-          source: HUMAN_SOURCE,
+          source,
           recorded_at: at,
         },
       ],
@@ -3589,9 +3697,13 @@ export async function cmdSetup(
     writeJson(files.waivers, file);
     return {
       exit: 0,
-      data: { kept: flag },
+      data: { kept: flag, source },
       text: recorded(
-        ["this sentence stays. It will not be flagged again unless its wording changes."],
+        [
+          relay
+            ? `the sentence "${flag.sentence}" stays and will not be flagged again unless its wording changes, ${sourceText(source)}: "${brief(verbatim, 200)}"`
+            : "this sentence stays. It will not be flagged again unless its wording changes.",
+        ],
         ["bungo setup status"],
       ),
     };
@@ -3959,7 +4071,7 @@ export async function cmdSetup(
         continue;
       }
       deps.human.say(
-        `You said (${words.ref}):\n  ${words.text}\nProposed direction: ${proposal.direction}\nThe agent's note: ${proposal.note}`,
+        `You said (${words.ref}, ${sourceText(words.source)}):\n  ${words.text}\nProposed direction: ${proposal.direction}\nThe agent's note: ${proposal.note}`,
       );
       const answer = await deps.human.ask(
         "File this in the voice log? [y] yes  ·  [n] no  ·  or `direction: <your words>` to file it under a different direction.",
@@ -4006,7 +4118,14 @@ export async function cmdSetup(
   }
 
   if (action === "decide") {
-    requirePerson(deps.human, deps.env, "Recording your decision about a contradiction");
+    const relay = relayed(deps, options, "Recording a decision about a contradiction");
+    if (!relay)
+      requirePerson(
+        deps.human,
+        deps.env,
+        "Recording a decision about a contradiction",
+        `bungo setup decide --flag <id prefix> ${RELAY_HINT}`,
+      );
     if (options.flag === undefined)
       throw configError(
         "flag_required",
@@ -4023,19 +4142,26 @@ export async function cmdSetup(
         `"${options.flag}" does not name exactly one undecided contradiction. See \`bungo setup status\`.`,
       );
     }
-    heading(deps.human, "Project setup: a contradiction to decide", [
-      `The voice and "${flag.other_skill}" disagree:\n  voice: ${flag.voice_sentence}\n  ${flag.other_skill}: ${flag.other_sentence}\nProblem: ${flag.problem}\nThe reviewer suggests: ${flag.recommendation}`,
-    ]);
-    const verbatim = await deps.human.ask(
-      "What do you decide? Answer in your own words: for example that both stay as they are, or which one gives way.",
-    );
-    if (verbatim.trim() === "")
-      throw notReady("decision_empty", "No answer was typed. Nothing was recorded.");
-    await confirm(
-      deps.human,
-      [`your decision about this pair of sentences: "${brief(verbatim, 200)}"`],
-      "decision_declined",
-    );
+    let verbatim: string;
+    let source: PersonSource = HUMAN_SOURCE;
+    if (relay) {
+      verbatim = relay.words;
+      source = relayedSource(relay.from, relay.words);
+    } else {
+      heading(deps.human, "Project setup: a contradiction to decide", [
+        `The voice and "${flag.other_skill}" disagree:\n  voice: ${flag.voice_sentence}\n  ${flag.other_skill}: ${flag.other_sentence}\nProblem: ${flag.problem}\nThe reviewer suggests: ${flag.recommendation}`,
+      ]);
+      verbatim = await deps.human.ask(
+        "What do you decide? Answer in your own words: for example that both stay as they are, or which one gives way.",
+      );
+      if (verbatim.trim() === "")
+        throw notReady("decision_empty", "No answer was typed. Nothing was recorded.");
+      await confirm(
+        deps.human,
+        [`your decision about this pair of sentences: "${brief(verbatim, 200)}"`],
+        "decision_declined",
+      );
+    }
     const file: VoiceCheckDecisionFile = {
       schema: "bungo-voice-check-decisions/v1",
       decisions: [
@@ -4047,7 +4173,7 @@ export async function cmdSetup(
           other_skill: flag.other_skill,
           other_sentence: flag.other_sentence,
           verbatim,
-          source: HUMAN_SOURCE,
+          source,
           recorded_at: at,
         },
       ],
@@ -4055,10 +4181,12 @@ export async function cmdSetup(
     writeJson(files.decisions, file);
     return {
       exit: 0,
-      data: { decided: flag },
+      data: { decided: flag, source },
       text: recorded(
         [
-          "your decision. This pair of sentences will not be flagged again unless the wording of either one changes.",
+          relay
+            ? `the person's decision about this pair of sentences, which will not be flagged again unless the wording of either one changes, ${sourceText(source)}: "${brief(verbatim, 200)}"`
+            : "your decision. This pair of sentences will not be flagged again unless the wording of either one changes.",
         ],
         ["bungo setup status"],
       ),

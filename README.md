@@ -12,7 +12,7 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: version 0.6.3. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+> Status: version 0.6.4. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
 
 > For agents: this page is a short overview for people. The agent that drives bungo reads `bungo --help` (a command map) and `bungo --skill` (the bundled skill, with a procedure for each part of the work).
 
@@ -22,8 +22,8 @@ The AI agent writes the drafts. bungo decides what step comes next, which rules 
 Node 24.11 or later. Install from GitHub (not from the npm registry):
 
 ```bash
-npx github:memorysaver/bungo#v0.6.3 --help
-npm i -g github:memorysaver/bungo#v0.6.3
+npx github:memorysaver/bungo#v0.6.4 --help
+npm i -g github:memorysaver/bungo#v0.6.4
 ```
 
 `npx` runs it once. The global install puts `bungo` on your PATH. Then run `bungo --help` and `bungo --skill`.
@@ -52,12 +52,12 @@ Copy is written in a loop of three commands. One command writes a round, one ind
 - `bungo feel` records how the round reads, in your own words, with a direction for the next one. The next round is written from that; a round is never followed by another without your reaction.
 - `bungo accept` is your decision that one variant is the piece. Nothing is final before it, and it publishes nothing.
 - How many rounds are written is the project's setting. At that cap you accept the current draft or raise the cap.
-- Goals, reactions and acceptances are your own words. You type them at a terminal, or the agent you talk to passes them on word for word and says where you said them (`--relayed-from`, `--verbatim`); a relayed record is marked as relayed and counts as yours. An agent's summary or its own wording does not belong there, and an agent that bungo started for a run can record nothing as yours.
+- Goals, reactions, acceptances and approvals are your own words. You type them at a terminal, or the agent you talk to passes them on word for word and says where you said them (`--relayed-from`, `--verbatim`); a relayed record is marked as relayed and counts as yours. The same holds for three setup decisions: `setup voice`, `setup keep` and `setup decide`. An agent's summary or its own wording does not belong there, and an agent that bungo started for a run can record nothing as yours.
 - Every reaction is kept in the project's voice log, and enough of them make an update of the project's principles due, which you confirm edit by edit.
 
 ### Optional modules and the staged path
 
-Topic research, outline, fact check and fill are optional modules. They are off until the project's rule layers switch them on, for the whole project, for a genre or for one story. With a module on, `bungo draft` runs its step in the same round. The fill step also needs to be told what it may spend (`"fill": {"max_attempts": n, "max_gaps": n}` in a rule layer); bungo has no number of its own.
+Topic research, outline, fact check and fill are optional modules. They are off until the project's rule layers switch them on, for the whole project, for a genre or for one story. With a module on, `bungo draft` runs its step in the same round. The fill step also needs to be told what it may spend (`"fill": {"max_attempts": n, "max_gaps": n}` in a rule layer); bungo has no number of its own. A module's step is routed under its own stage: `outline.*` and `script.*` routes (such as `outline.writer`, `outline.reviewer`, `script.writer`) do not inherit `copy.*`. A bare `writer` or `reviewer` key applies to that role in every stage.
 
 The research, outline and fact-check switches also open the stages of the staged path, for projects that want to go one stage at a time:
 
@@ -69,7 +69,7 @@ topic → outline → copy → script → social → ready → published → lea
 - With topic research on, a topic must pass a trend check and receive a GO before any final title, cover text or hook is written.
 - Every stage that is on must pass its checks before moving on; jumping straight to a later stage does not bypass earlier gates.
 - Reviews always happen in a separate context; a writer never reviews their own draft. This has no switch, on either path.
-- Publishing requires human approval, recorded from a person at a terminal.
+- Publishing requires human approval, typed by a person at a terminal or relayed word for word by the agent they talk to (`bungo approve ... --relayed-from "<where>" --verbatim "<their words>"`).
 - After release, bungo records observations and rule proposals only; it never edits active rules directly.
 
 ## Main commands
@@ -108,7 +108,7 @@ bungo next --story <id>            # Show what to do next (preview only, starts 
 bungo run <stage> --story <id>     # Build this stage's work package and hand it to hc
 bungo collect --run <id>           # Check what the agent wrote and hold it if valid
 bungo adopt --run <id> --expect <revision>   # Write a held result to the ledger
-bungo approve --story <id> --gate <gate>     # (you, at a terminal) Record your decision for a gate
+bungo approve --story <id> --gate <gate>     # Record your decision for a gate: typed, or relayed with --relayed-from and --verbatim
 ```
 
 `next` reads the ledger, says where the draft loop stands, finds the earliest unmet condition of the staged path, and reports the next step and the skills it will apply. `run` freezes inputs and skills and hands them to an agent; `collect` validates the candidate outputs, and `adopt` writes back to the ledger only if they pass.

@@ -96,7 +96,8 @@ export interface ApprovalRecord {
   verbatim: string;
   /** Seal of the stage content the words were given for. */
   bound_sha256: string;
-  source: HumanSource;
+  /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
+  source: PersonSource;
   recorded_at: string;
 }
 
@@ -511,7 +512,7 @@ export function createEvaluator(ctx: DeriveContext) {
         r.type === "approval" &&
         r.stage === stage &&
         r.gate === gate &&
-        r.source?.kind === "human" &&
+        fromPerson(r.source) &&
         r.bound_sha256 === bound,
     );
     return approvals[approvals.length - 1] ?? null;

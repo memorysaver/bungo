@@ -50,7 +50,7 @@ describe("cli", () => {
   test("setup: its help tells an agent's part from the person's, and the commands answer", async () => {
     const help = (await run(["setup", "--help"])).out;
     for (const word of [
-      "bungo setup status",
+      "bungo setup status [--skill <id>]",
       "bungo setup lint [--skill <id>]",
       "bungo setup assist <task>",
       "samples-review",
@@ -60,14 +60,17 @@ describe("cli", () => {
       "principles-review",
       "bungo setup goal",
       "bungo setup voice [--skill <id>]",
-      "bungo setup keep --sentence <sha256 prefix>",
+      "bungo setup keep --sentence <sha256 prefix> [--skill <id>]",
+      'bungo setup keep --sentence <sha256 prefix> [--skill <id>] --relayed-from "<where>" --verbatim "<their words>"',
       "bungo setup choose",
       "bungo setup log",
       "bungo setup decide --flag <id prefix>",
       "bungo setup standard",
       "bungo setup principles",
       "status, lint and assist are an agent's to run",
-      "record the person's own choices and need them at a terminal",
+      "record the person's own choices.",
+      "voice, keep and decide also take their words relayed",
+      "goal, choose, log, standard and principles need them at a terminal",
     ]) {
       expect(help).toContain(word);
     }

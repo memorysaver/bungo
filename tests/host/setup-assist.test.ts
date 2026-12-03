@@ -235,16 +235,28 @@ describe("project setup with an agent assisting: the person leads", () => {
     expect((wrong.data["problems"] as string[]).join()).toContain("run id mismatch");
   });
 
-  test("what a person says in setup is recorded only from a terminal", async () => {
+  test("what a person says in setup is recorded from a terminal, or for voice, keep and decide from relayed words", async () => {
     world.human.interactive = false;
     const setupDir = path.join(world.root, "story-rules", "setup");
     const before = fs.readdirSync(setupDir);
     for (const action of ["goal", "voice", "choose", "log", "decide", "keep", "standard"]) {
-      expect(
-        await code(() =>
-          cmdSetup(world.deps, world.root, action, { skill: VOICE, flag: "ab", sentence: "ab" }),
-        ),
-      ).toBe("needs_person/3");
+      let message = "";
+      try {
+        await cmdSetup(world.deps, world.root, action, {
+          skill: VOICE,
+          flag: "ab",
+          sentence: "ab",
+        });
+      } catch (error) {
+        expect(`${(error as BungoError).code}/${(error as BungoError).exit}`, action).toBe(
+          "needs_person/3",
+        );
+        message = (error as BungoError).message;
+      }
+      // Where a relay is taken, the refusal says how; where it is not, it says a terminal is needed.
+      if (["voice", "decide", "keep"].includes(action))
+        expect(message, action).toContain(`bungo setup ${action}`);
+      else expect(message, action).toContain("needs someone at a terminal");
     }
     // Nothing was written: the folder holds only the sample project's own standard.
     expect(fs.readdirSync(setupDir)).toEqual(before);
@@ -644,6 +656,42 @@ describe("contradictions between the voice and principles or route skills", () =
     expect(await code(() => cmdSetup(world.deps, world.root, "decide", { flag: flagId }))).toBe(
       "flag_not_found/2",
     );
+  });
+
+  test("a decision about a contradiction can be relayed: it is the person's, marked as relayed, and unblocks the same way", async () => {
+    await confirmGoal();
+    await confirmVoice();
+    const runId = await assist("voice-check");
+    await answer(runId, "voice-check.json", checkDoc(runId, [FLAG]));
+    const flagId = readSetup<{ flags: { id: string }[] }>("voice-check.json").flags[0]
+      ?.id as string;
+    world.human.interactive = false;
+    world.human.asked.length = 0;
+    expect(
+      await code(() =>
+        cmdSetup(world.deps, world.root, "decide", {
+          flag: flagId.slice(0, 12),
+          verbatim: "Both stay.",
+        }),
+      ),
+    ).toBe("relay_needs_source/2");
+    const decided = await cmdSetup(world.deps, world.root, "decide", {
+      flag: flagId.slice(0, 12),
+      relayedFrom: "chat",
+      verbatim: "Both stay. Facts follow the floor.",
+    });
+    expect(decided.text.join("\n")).toContain('relayed from "chat"');
+    expect(world.human.asked).toEqual([]);
+    expect(
+      readSetup<{ decisions: unknown[] }>("voice-check-decisions.json").decisions,
+    ).toMatchObject([
+      {
+        flag_id: flagId,
+        verbatim: "Both stay. Facts follow the floor.",
+        source: { kind: "relayed", said_at: "chat" },
+      },
+    ]);
+    expect(await status()).toMatchObject({ contradictions_unresolved: 0 });
   });
 
   test("a later check that reports nothing does not clear an undecided flag; rewording the sentence does", async () => {

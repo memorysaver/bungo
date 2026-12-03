@@ -534,7 +534,8 @@ export interface VoiceCheckDecision {
   other_sentence: string;
   /** The person's decision, in their own words. */
   verbatim: string;
-  source: HumanSource;
+  /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
+  source: PersonSource;
   recorded_at: string;
 }
 
@@ -792,9 +793,7 @@ export function flagStatuses(
   texts: { voice: readonly string[]; others: Readonly<Record<string, readonly string[]>> },
 ): FlagStatus[] {
   if (!record) return [];
-  const decided = new Set(
-    decisions.filter((d) => d.source?.kind === "human").map((d) => d.flag_id),
-  );
+  const decided = new Set(decisions.filter((d) => fromPerson(d.source)).map((d) => d.flag_id));
   return record.flags.map((flag) => ({
     ...flag,
     live:
