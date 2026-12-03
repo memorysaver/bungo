@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcda2fca657d0-30d6df-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-04 01:10: "好，三步都做，先合 #23"'
+refs:
+- D-20
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:12:06.297Z
+updated_at: 2026-12-03T17:12:06.297Z
+data:
+  recorded_at: 2026-12-03T17:12:06.297Z
+  revisions:
+    D-20: bbea19dbabcdfa6b6191190f7cad0711cbb7f6602f6fc348f1ff566c1a6e5c55
+  transitions:
+  - after_revision: bbea19dbabcdfa6b6191190f7cad0711cbb7f6602f6fc348f1ff566c1a6e5c55
+    before_revision: 2865b1b0626d772f26396639afad7d8067e9cd9e642fb8ff5c836ddfab0d2d73
+    from: pending
+    id: D-20
+    kind: decision
+    to: accepted
