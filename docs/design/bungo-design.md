@@ -712,9 +712,9 @@ bungo story remove-material --story <id> <name|sha256>...
 
 Limits of D-17: bungo never deletes the copy in the evidence; a run in flight that was given the file is ended as stale by the next `draft`, since its inputs changed; fetched material can be removed like any other.
 
-### D-18: the host binds a result to the attempt it dispatched; agents copy no ids (proposed, unreleased)
+### D-18: the host binds a result to the attempt it dispatched; agents copy no ids (accepted, unreleased)
 
-Proposed 2026-12-04 for the owner to decide (decision record D-18, RM-54, lesson LL-6). A real draft round was rejected at its brief step with `package digest mismatch`: the agent had written the 64-hex package digest into `result.json` with five digits missing. Every prompt told the agent to copy the run id, the round, the attempt, a 32-hex nonce and the 64-hex package digest, and reviewers to copy the attempt id and the 64-hex tree digest of what they reviewed. Agents cannot transcribe such values reliably, and the host already knows every one of them.
+Proposed 2026-12-04 and accepted by the owner the same day (decision record D-18, RM-54, lesson LL-6). A real draft round was rejected at its brief step with `package digest mismatch`: the agent had written the 64-hex package digest into `result.json` with five digits missing. Every prompt told the agent to copy the run id, the round, the attempt, a 32-hex nonce and the 64-hex package digest, and reviewers to copy the attempt id and the 64-hex tree digest of what they reviewed. Agents cannot transcribe such values reliably, and the host already knows every one of them.
 
 - No prompt asks for a host-known id any more. `result.json` is `{"outcome":"done","blockers":[]}`; the output shapes leave out `schema`, `goal_ref`, `reaction`, `reviewed[].attempt_id`, `reviewed[].tree_sha256` and the voice check's `voice`; the prompt lists inputs, skills, the standard and review targets without their digests and says to write no id, attempt, nonce or digest.
 - The host binds instead: it makes each attempt's candidate dir itself, empty, in a run dir of its own (a dir that already holds files is refused), records its device and inode in the run state, and at collect reads only that dir and checks that the packet beside it still has the recorded digest.
@@ -875,7 +875,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | D-9. Fetched passages attached as material, with provenance | fixed   | one file per round; the saved copies stay in the run's evidence                                                     |
 | D-9. Re-check by another role; host looks the quote up      | partial | fake agents only; it answers only the gaps that got passages                                                        |
 | D-9. Fill caps are the project's; unattended, never a gate  | fixed   | one fetch per round; a gap left unfilled is not tried again in the same round                                       |
-| D-18. The host binds results; agents copy no ids            | fixed   | proposed, not yet the owner's; content files copied from another attempt with a fresh result are not caught         |
+| D-18. The host binds results; agents copy no ids            | fixed   | content files copied from another attempt with a fresh result are not caught                                        |
 | D-10. Relayed words count as the person's own               | partial | every command that records a person's words (D-12, D-13); bungo cannot tell a quote from a paraphrase               |
 | D-10. A replay can be confirmed by a relayed answer         | fixed   | `feel --replay` stays as the legacy path for words the agent did not hear itself                                    |
 | D-11. Help as a command map; a skill bundled in the CLI     | fixed   | tests hold names to the code, not the truth of each sentence                                                        |
