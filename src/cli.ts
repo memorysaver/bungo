@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import * as os from "node:os";
 import { BungoError, configError, type ExitCode } from "./core/errors.ts";
+import type { GoalQuestion } from "./core/model.ts";
 import { JsonRpcHcClient } from "./hc/jsonrpc.ts";
 import { connectHc } from "./hc/stdio.ts";
 import {
@@ -33,7 +34,7 @@ import { commandHelp, COMMANDS, renderCommandHelp, renderHelp } from "./help.ts"
 import { MAIN_SKILL, procedure, PROCEDURES, reference, REFERENCES } from "./skill/index.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.6.4";
+export const VERSION = "0.6.5";
 
 /** `bungo --help`: the command map, for the agent that drives bungo. */
 export const HELP = renderHelp(VERSION);
@@ -78,6 +79,10 @@ export const VALUE_FLAGS = new Set([
   "audience",
   "desired-action",
   "takeaway",
+  "channel",
+  "language",
+  "pick",
+  "drop",
   "ref",
 ]);
 export const BOOLEAN_FLAGS = new Set([
@@ -127,20 +132,21 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   resume: ["run", "offline"],
   adopt: ["run", "expect"],
   lock: ["check"],
-  // --verbatim is taken only to say how a goal is relayed instead (goal_takes_answers).
+  // --verbatim is taken only to say how a goal is relayed instead (goal_takes_answers);
+  // --verbatim-file holds the answers as a JSON object.
   goal: ["story", "stage", "audience", "desired-action", "takeaway", ...RELAY],
   approve: ["story", "gate", ...RELAY],
   "setup status": ["skill-id"],
   "setup lint": ["skill-id"],
   "setup assist": ["skill-id", "story", "dry-run"],
-  "setup goal": [],
+  "setup goal": ["channel", "language", "audience", "desired-action", "takeaway", ...RELAY],
   "setup voice": ["skill-id", ...RELAY],
   "setup keep": ["skill-id", "sentence", ...RELAY],
-  "setup choose": [],
-  "setup log": [],
+  "setup choose": ["pick", ...RELAY],
+  "setup log": ["keep", "edit", "no-entries", ...RELAY],
   "setup decide": ["flag", ...RELAY],
-  "setup standard": [],
-  "setup principles": [],
+  "setup standard": ["pick", "drop", "edit", ...RELAY],
+  "setup principles": ["keep", "no-entries", ...RELAY],
 };
 
 /** Flags every command takes. */
@@ -175,6 +181,18 @@ function relayFlags(parsed: Parsed): {
     ...(relayedFrom !== undefined ? { relayedFrom } : {}),
     ...(verbatim !== undefined ? { verbatim } : {}),
     ...(verbatimFile !== undefined ? { verbatimFile } : {}),
+  };
+}
+
+/** The answers of a goal, each the person's words as given in its own flag. */
+function goalAnswers(parsed: Parsed): Partial<Record<GoalQuestion, string>> {
+  const audience = one(parsed, "audience");
+  const desiredAction = one(parsed, "desired-action");
+  const takeaway = one(parsed, "takeaway");
+  return {
+    ...(audience !== undefined ? { audience } : {}),
+    ...(desiredAction !== undefined ? { desired_action: desiredAction } : {}),
+    ...(takeaway !== undefined ? { takeaway } : {}),
   };
 }
 
@@ -443,22 +461,12 @@ export async function main(
         result = cmdLock(deps, project, { check: parsed.flags.has("check") });
         break;
       case "goal": {
-        const audience = one(parsed, "audience");
-        const desiredAction = one(parsed, "desired-action");
-        const takeaway = one(parsed, "takeaway");
         result = await cmdGoal(
           deps,
           project,
           need(parsed, "story"),
           one(parsed, "stage") ?? "copy",
-          {
-            ...relayFlags(parsed),
-            answers: {
-              ...(audience !== undefined ? { audience } : {}),
-              ...(desiredAction !== undefined ? { desired_action: desiredAction } : {}),
-              ...(takeaway !== undefined ? { takeaway } : {}),
-            },
-          },
+          { ...relayFlags(parsed), answers: goalAnswers(parsed) },
         );
         break;
       }
@@ -478,12 +486,25 @@ export async function main(
         const flag = one(parsed, "flag");
         const task = parsed.positional[2];
         const story = one(parsed, "story");
+        const channel = one(parsed, "channel");
+        const language = one(parsed, "language");
+        const answers = goalAnswers(parsed);
+        const list = (name: string): Record<string, string[]> =>
+          parsed.flags.has(name) ? { [name]: parsed.flags.get(name) ?? [] } : {};
         result = await cmdSetup(deps, project, parsed.positional[1] ?? "status", {
           ...(story !== undefined ? { story } : {}),
           ...(skill !== undefined ? { skill } : {}),
           ...(sentence !== undefined ? { sentence } : {}),
           ...(flag !== undefined ? { flag } : {}),
           ...(task !== undefined ? { task } : {}),
+          ...(channel !== undefined ? { channel } : {}),
+          ...(language !== undefined ? { language } : {}),
+          ...(Object.keys(answers).length > 0 ? { answers } : {}),
+          ...list("pick"),
+          ...list("drop"),
+          ...list("keep"),
+          ...list("edit"),
+          ...(parsed.flags.has("no-entries") ? { noEntries: true } : {}),
           ...relayFlags(parsed),
           dryRun: parsed.flags.has("dry-run"),
         });

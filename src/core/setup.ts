@@ -3,8 +3,8 @@
  *
  * The person leads; an agent only assists. An agent's setup work is a work
  * packet like any other: it writes proposals into a candidate dir and nothing
- * else. What ends up in the project is only what the person confirmed at a
- * terminal, written by the host.
+ * else. What ends up in the project is only what the person confirmed, at a
+ * terminal or in words their agent relayed, written by the host.
  *
  * Setup tasks:
  *   samples         a writer proposes pairs of contrasting sample lines
@@ -30,7 +30,7 @@ import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
 import { type AccumulatingField, isAccumulating, type RhetoricAnchor } from "./feedback.ts";
 import type { Axis, RoleId, RoleKind } from "./model.ts";
-import { fromPerson, type HumanSource, type PersonSource } from "./next.ts";
+import { fromPerson, type PersonSource } from "./next.ts";
 
 /** Scope name used in routing keys (`setup.<role>`), labels and run ids. */
 export const SETUP_SCOPE = "setup";
@@ -1053,7 +1053,7 @@ export interface PrinciplesUpdate {
   run_id: string;
   review_run_id: string;
   edits: (PrincipleEdit & {
-    /** What the person typed for this edit. */
+    /** What the person typed for this edit, or the reply relayed for all of them. */
     answer: string;
     confirmed: boolean;
     /** True when the host wrote the edit into the skill file itself. */
@@ -1067,7 +1067,8 @@ export interface PrinciplesUpdate {
    * part of it and counts towards the next one.
    */
   entries: string[];
-  source: HumanSource;
+  /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
+  source: PersonSource;
   recorded_at: string;
 }
 

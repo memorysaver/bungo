@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.5 (2026-12-03)
+
+- No step needs a terminal (DESIGN.md D-13). `bungo setup goal` takes the project's default goal relayed: `--relayed-from "<where>" --channel --language --audience --desired-action --takeaway`, each the person's words. An answer not given keeps what the project has; without a goal on record it is refused (`goal_incomplete`). The goal carries the `relayed` source, is shown as relayed in `setup status`, and `draft` uses it like a typed one.
+- `bungo goal` and `bungo setup goal` take `--verbatim-file <file>`: a JSON object with every answer under its flag's name, each stored as it is. A file missing an answer, with another key, or not JSON is refused (`answers_file_invalid`). `--verbatim` is still refused, with the template and the file form.
+- `bungo setup choose`, `log`, `standard` and `principles` take the relayed form: what the person picked, by id or number (`--pick <pair>=<a|b>`, `--keep <numbers|all>`, `--edit "<n>=<their direction>"`, `--pick <number|id|none>`, `--drop <bar>`, `--edit "<bar>=<their pass criterion>"`, `--no-entries`), and their reply in `--verbatim`. What is not named is not chosen, as at a terminal. A pick without a relay, a relay without a reply, and a relay without a pick are refused.
+- Without a terminal and without a relay, those four commands print what the person decides on (numbered, with ids) and the relayed form, and record nothing (`needs_person`; the items are in `error.details` with `--json`).
+- Voice-log entries, the scoring standard and principles updates record the `relayed` source when relayed; a relayed standard counts as chosen by a person.
+- `bungo next` names the relayed goal commands when a story has no goal for its first round; `bungo init` names the relayed `setup goal` when nobody is at its terminal. Every refusal for want of a terminal names the relayed form.
+
 ## 0.6.4 (2026-12-03)
 
 - `bungo approve` takes the person's words relayed: `--relayed-from "<where>" --verbatim "<their words>"` (or `--verbatim-file`). The approval is bound to the stage's seal as at a terminal and carries the `relayed` source. Without a terminal and without a relay, the refusal names the relayed form.

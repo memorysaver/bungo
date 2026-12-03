@@ -56,22 +56,21 @@ export function requireHost(env: Record<string, string | undefined>, action: str
 
 /**
  * Refuse to record a person's words unless a person is at the terminal.
- * `relay` names the flags of the command that take the same words relayed,
- * for the commands that have them.
+ * `relay` is the relayed form of the same command, which the refusal names:
+ * since 0.6.5 every command that records a person's words has one, so no
+ * step needs a terminal (DESIGN.md D-13).
  */
 export function requirePerson(
   human: HumanInput,
   env: Record<string, string | undefined>,
   action: string,
-  relay?: string,
+  relay: string,
 ): void {
   requireHost(env, action);
   if (!human.interactive) {
     throw notReady(
       "needs_person",
-      relay !== undefined
-        ? `${action} records a person's own words. Nobody is at a terminal here, so pass on what they said, word for word: ${relay}. Nothing was recorded.`
-        : `${action} records a person's own words, so it needs someone at a terminal. Nothing was recorded.`,
+      `${action} records a person's own words. Nobody is at a terminal here, so pass on what they said, word for word, never a summary: ${relay}. Nothing was recorded.`,
     );
   }
 }
@@ -96,13 +95,14 @@ export function requireRelay(
   env: Record<string, string | undefined>,
   action: string,
   saidAt: string | undefined,
+  template?: string,
 ): string {
   requireHost(env, action);
   const from = saidAt?.trim() ?? "";
   if (from === "")
     throw configError(
       "relay_needs_source",
-      `${action} from relayed words needs where the person said them: --relayed-from "<where>", for example --relayed-from chat. Nothing was recorded.`,
+      `${action} from relayed words needs where the person said them: --relayed-from "<where>", for example --relayed-from chat.${template !== undefined ? ` The relayed form: ${template}.` : ""} Nothing was recorded.`,
     );
   return from;
 }

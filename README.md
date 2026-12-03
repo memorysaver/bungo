@@ -12,7 +12,7 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: version 0.6.4. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+> Status: version 0.6.5. `DESIGN.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
 
 > For agents: this page is a short overview for people. The agent that drives bungo reads `bungo --help` (a command map) and `bungo --skill` (the bundled skill, with a procedure for each part of the work).
 
@@ -22,8 +22,8 @@ The AI agent writes the drafts. bungo decides what step comes next, which rules 
 Node 24.11 or later. Install from GitHub (not from the npm registry):
 
 ```bash
-npx github:memorysaver/bungo#v0.6.4 --help
-npm i -g github:memorysaver/bungo#v0.6.4
+npx github:memorysaver/bungo#v0.6.5 --help
+npm i -g github:memorysaver/bungo#v0.6.5
 ```
 
 `npx` runs it once. The global install puts `bungo` on your PATH. Then run `bungo --help` and `bungo --skill`.
@@ -52,7 +52,7 @@ Copy is written in a loop of three commands. One command writes a round, one ind
 - `bungo feel` records how the round reads, in your own words, with a direction for the next one. The next round is written from that; a round is never followed by another without your reaction.
 - `bungo accept` is your decision that one variant is the piece. Nothing is final before it, and it publishes nothing.
 - How many rounds are written is the project's setting. At that cap you accept the current draft or raise the cap.
-- Goals, reactions, acceptances and approvals are your own words. You type them at a terminal, or the agent you talk to passes them on word for word and says where you said them (`--relayed-from`, `--verbatim`); a relayed record is marked as relayed and counts as yours. The same holds for three setup decisions: `setup voice`, `setup keep` and `setup decide`. An agent's summary or its own wording does not belong there, and an agent that bungo started for a run can record nothing as yours.
+- Goals, reactions, acceptances and approvals are your own words. You type them at a terminal, or the agent you talk to passes them on word for word and says where you said them (`--relayed-from`, `--verbatim`); a relayed record is marked as relayed and counts as yours. The same holds for every setup decision: the project's default goal (`setup goal`), `setup voice`, `keep`, `decide`, and the choices among proposals (`setup choose`, `log`, `standard`, `principles`, which name what you picked with flags and carry your reply as you said it). No step needs a terminal. An agent's summary or its own wording does not belong there, and an agent that bungo started for a run can record nothing as yours.
 - Every reaction is kept in the project's voice log, and enough of them make an update of the project's principles due, which you confirm edit by edit.
 
 ### Optional modules and the staged path
@@ -89,7 +89,7 @@ bungo --skill                                     # For agents: the bundled skil
 
 `init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic.
 
-At a terminal, `init` may ask: "Record the project's default goal now? It is five short answers." You can skip it and run `bungo setup goal` later at a terminal, or give a piece's goal with `bungo goal --story <id>`. Your agent can relay the three answers exactly with `--relayed-from`, `--audience`, `--desired-action` and `--takeaway`.
+At a terminal, `init` may ask: "Record the project's default goal now? It is five short answers." You can skip it and run `bungo setup goal` later, or give a piece's goal with `bungo goal --story <id>`. Your agent can relay the answers exactly with `--relayed-from`, `--audience`, `--desired-action` and `--takeaway` (and, for the project's goal, `--channel` and `--language`), or all of them in one JSON file with `--verbatim-file`.
 
 Use `--brand <id>` on `bungo init` or `bungo story add` for a new story. Fresh `init` writes a minimal `story-rules/layers/brand/<id>.json` if it is missing and never overwrites one. For an existing story, run `bungo story brand --story <id> --brand <id>`; this needs no terminal, and the brand layer file must already exist. It must also exist when `init` only adds a story to an existing project.
 

@@ -390,9 +390,10 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     expect(await code(() => cmdSetup(world.deps, world.root, "principles", {}))).toBe(
       "principles_not_reviewed/3",
     );
+    // Without a terminal it is refused for the same reason: nothing reviewed is shown, relayed or not.
     world.human.interactive = false;
     expect(await code(() => cmdSetup(world.deps, world.root, "principles", {}))).toBe(
-      "needs_person/3",
+      "principles_not_reviewed/3",
     );
     world.human.interactive = true;
 
@@ -402,7 +403,7 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     const reviewRun = setupRun(review.runId);
     expect(reviewRun.role).toBe("reviewer");
     expect(reviewRun.role).not.toBe(run.role);
-    expect(all(review.collected)).toContain("a person at a terminal: bungo setup principles");
+    expect(all(review.collected)).toContain("the person decides: bungo setup principles");
 
     // The person takes the first edit and leaves the second.
     const before = fs.readFileSync(skillFile("fact-floor"), "utf8");
