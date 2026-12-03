@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcd01c75ef7f5-309efd-0
+title: Records updated
+status: recorded
+description: Names its pull request
+refs:
+- RM-58
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:00:33.914Z
+updated_at: 2026-12-03T17:00:33.914Z
+data:
+  recorded_at: 2026-12-03T17:00:33.914Z
+  revisions:
+    RM-58: 0b70bbd74c51e41ea18e62b6f760c292bf044fc8dfb2ab8b73cf6ac68cef9e4e
+  transitions:
+  - after_revision: 0b70bbd74c51e41ea18e62b6f760c292bf044fc8dfb2ab8b73cf6ac68cef9e4e
+    before_revision: c63668a73527e1b4eac6bf951704c3676494496ed6007f1bad5aa4bb48ddfa75
+    from: pending
+    id: RM-58
+    kind: roadmap
+    to: pending
