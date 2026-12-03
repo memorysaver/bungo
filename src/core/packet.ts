@@ -135,12 +135,29 @@ export interface PacketDraft {
   recheck?: PacketRecheck;
   /** The steps after the fill step: what was fetched in this round, and what was not. */
   fetched?: PacketFetched;
+  /** The write and review steps: the technique principles the person picked, when they picked any. */
+  techniques?: PacketTechniques;
   /**
    * What the host rejected in the earlier attempts at this step of this
    * round, for exactly the same inputs: the validator's own words, most
    * recent first, bounded in number and length. Absent on a first attempt.
    */
   rejected_before?: string[];
+}
+
+/**
+ * The technique principles a person picked for a story, as the write and
+ * review steps are told about them. The skills themselves travel with the
+ * other principle skills (docs/design/bungo-design.md D-20).
+ */
+export interface PacketTechniques {
+  /** Name of the packet input that holds the pick. */
+  input: string;
+  /** The technique-choice record the pick is. */
+  choice: string;
+  /** The effects the person wants the piece to have. */
+  effects: string[];
+  picked: { skill: string; title: string }[];
 }
 
 /** What the fill step is sent to fetch. */
@@ -1055,6 +1072,21 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
         );
       lines.push("");
     }
+  }
+  if (draft?.techniques && (draft.step === "write" || draft.step === "review")) {
+    const t = draft.techniques;
+    lines.push(
+      "## Technique principles the person picked",
+      "",
+      `The person wants this piece to have ${t.effects.length === 1 ? "this effect" : "these effects"}: ${t.effects.join(", ")}. For that, they picked these technique principles (input \`${t.input}\`). Each one is a skill in your list, on the principles axis:`,
+      ...t.picked.map((p) => `- \`${p.skill}\`: ${p.title}`),
+      "",
+      "A technique is advice for that effect, and the person chose to use it. The other principle skills, the goal and the person's words still come first.",
+      draft.step === "write"
+        ? "Use a technique only where the material holds what it needs. A title, a hook or an opening promises only what the piece then delivers. When the material does not hold what a technique needs, leave the technique out of that variant and say so in your notes."
+        : "For every variant, say in your notes which picked technique it uses and where. Say plainly where a technique makes a title, a hook or an opening promise more than the piece delivers, or rests on something the material does not hold.",
+      "",
+    );
   }
   if (draft?.seeds && draft.step === "write") {
     lines.push("## How the person read the material of similar pieces", "");
