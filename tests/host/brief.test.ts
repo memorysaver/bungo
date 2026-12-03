@@ -162,7 +162,7 @@ describe("before anything is written: who reads it, and what the material holds"
           "utf8",
         ),
       ),
-    ).toMatchObject({ schema: "bungo-brief/v1", reader: READER });
+    ).toMatchObject({ reader: READER });
     expect(record.reader).toEqual(READER);
     // What the agent called explained and the host could not find is recorded as the gap it is.
     expect(record.material_check.map((c) => `${c.id}:${c.status}:${c.why ?? ""}`)).toEqual([
@@ -180,7 +180,8 @@ describe("before anything is written: who reads it, and what the material holds"
     expect(prompt).toContain("Write no copy.");
     expect(prompt).toContain("## How the brief is checked");
     expect(prompt).toContain(`- notes: input \`material/${NOTES}\``);
-    expect(prompt).toContain('"schema":"bungo-brief/v1"');
+    expect(prompt).toContain('{"reader":{"who":');
+    expect(prompt).not.toContain("goal_ref");
     // It looks nothing up: fetching a source is the fill step's work, when a project switches that on.
     expect(prompt).toContain("Do not fill a gap yourself and do not look anything up");
     expect(packetOf(world, run?.run_id as string)["gates"]).toEqual([]);

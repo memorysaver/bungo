@@ -122,7 +122,7 @@ describe("setup tasks", () => {
 
   test("a setup packet belongs to no story, writes only in its candidate dir and says it is a proposal", () => {
     const task = setupTaskDef("samples");
-    const { packet, package_sha256 } = buildSetupPacket({
+    const { packet } = buildSetupPacket({
       runId: "r1",
       round: 1,
       attempt: 1,
@@ -148,12 +148,13 @@ describe("setup tasks", () => {
       permissions: { ledger_write: false, approval_write: false, publish: false },
       gates: [{ id: "independent-review", source: "core" }],
     });
-    const prompt = renderPrompt(packet, package_sha256, task.shape);
+    const prompt = renderPrompt(packet, task.shape);
     expect(prompt).toContain("project setup, task `samples`");
     expect(prompt).toContain("a proposal, never their words or their choice");
     expect(prompt).toContain("Solo builders");
     expect(prompt).toContain("(h1) A hard rule.");
-    expect(prompt).toContain("bungo-voice-samples/v1");
+    expect(prompt).toContain('{"pairs":[{"id":"p1"');
+    expect(prompt).not.toContain("bungo-voice-samples/v1");
   });
 });
 
@@ -332,12 +333,23 @@ describe("contradictions between the voice and other skills", () => {
     expect(
       validateVoiceCheck(check([{ ...flag, voice_sentence: "Plain words." }]), expected),
     ).toEqual([]);
+    // The voice may be left out, or named with a slip in its digest; another version of it is refused.
+    expect(validateVoiceCheck(check([], { voice: undefined }), expected)).toEqual([]);
+    expect(
+      validateVoiceCheck(check([], { voice: { skill: "v/voice", tree_sha256: "V0" } }), expected),
+    ).toEqual([]);
     expect(
       validateVoiceCheck(
-        check([], { voice: { skill: "v/voice", tree_sha256: "V0" } }),
+        check([], { voice: { skill: "v/voice", tree_sha256: "a".repeat(64) } }),
         expected,
       ).join(),
-    ).toContain("tree digest this check was given");
+    ).toContain("another version of the voice");
+    expect(
+      validateVoiceCheck(
+        check([], { voice: { skill: "v/other", tree_sha256: voice.tree_sha256 } }),
+        expected,
+      ).join(),
+    ).toContain("another voice");
     expect(
       validateVoiceCheck(check([{ ...flag, voice_sentence: "Always shout." }]), expected).join(),
     ).toContain("does not appear in the voice");

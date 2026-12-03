@@ -355,7 +355,8 @@ describe("recommending a standard: an agent proposes, another reviews, the perso
     expect(prompt).toContain("one recommended scoring standard and one or two alternatives");
     expect(prompt).toContain(GOAL_ANSWERS[0] as string);
     expect(prompt).toContain("## The goal, in the person's own words");
-    expect(prompt).toContain("bungo-standard-proposal/v1");
+    expect(prompt).toContain('{"candidates":[{"id":"<short id>","recommended":true');
+    expect(prompt).not.toContain("bungo-standard-proposal/v1");
   });
 
   test("setup roles for the standard are routed like any other: setup.<role>, then <role>, never a default", async () => {

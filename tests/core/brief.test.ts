@@ -80,9 +80,18 @@ describe("the brief: a reader card and a check of the material", () => {
   });
 
   test("the card says who reads it, what they know and what they walk away with, and for which goal", () => {
-    expect(problems(brief((doc) => (doc["goal_ref"] = "another")))).toContain(
-      'goal_ref must be the goal "goal-1"',
+    expect(problems(brief((doc) => (doc["goal_ref"] = "another"))).join()).toContain(
+      "the file belongs to another goal",
     );
+    // The host knows the goal and the kind of file it asked for: both may be left out.
+    expect(
+      problems(
+        brief((doc) => {
+          delete doc["goal_ref"];
+          delete doc["schema"];
+        }),
+      ),
+    ).toEqual([]);
     expect(problems(brief((doc) => (doc["reader"] = { who: "Engineers" })))).toEqual([
       `reader.knows must be a list of ${BRIEF_BOUNDS.knows.min} to ${BRIEF_BOUNDS.knows.max} short lines`,
       `reader.takeaways must be a list of ${BRIEF_BOUNDS.takeaways.min} to ${BRIEF_BOUNDS.takeaways.max} short lines`,

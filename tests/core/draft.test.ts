@@ -235,7 +235,11 @@ describe("genres are the project's; bungo has no list of its own", () => {
   });
 });
 
-const TARGET = { role: "writer", attempt_id: "run.r1.a1", tree_sha256: "abc" };
+const TARGET = {
+  role: "writer",
+  attempt_id: "run.r1.a1",
+  tree_sha256: `${"c0ffee".repeat(10)}c0ff`,
+};
 const REVIEW = {
   schema: "bungo-draft-review/v1",
   reviewed: [TARGET],
@@ -288,8 +292,13 @@ describe("what a draft round hands in", () => {
       validateVariants(variants([v("v1"), { id: "v2", text: "x" }]), "goal-1").join(),
     ).toContain("needs approach");
     expect(validateVariants(variants([v("v1"), v("v2")]), "another-goal").join()).toContain(
-      'goal_ref must be the goal "another-goal"',
+      "the file belongs to another goal",
     );
+    // The goal may be left out: the host knows which goal it gave.
+    const unnamed = { ...(variants([v("v1"), v("v2")]) as Record<string, unknown>) };
+    delete unnamed["goal_ref"];
+    delete unnamed["schema"];
+    expect(validateVariants(unnamed, "goal-1")).toEqual([]);
     // There are no fixed copy or hook types in a draft round either.
     expect(
       validateVariants(
@@ -345,15 +354,29 @@ describe("what a draft round hands in", () => {
   });
 
   test("a review counts only for the bytes it was given, and notes each bar only when the project has a standard", () => {
+    // The host binds a review to what it gave the reviewer: naming it is optional, and a
+    // slip in copying its digest is ignored, but another candidate or attempt is refused.
     expect(
       validateDraftReview(
-        { ...REVIEW, reviewed: [{ ...TARGET, tree_sha256: "zzz" }] },
+        { ...REVIEW, reviewed: [{ ...TARGET, tree_sha256: "a".repeat(64) }] },
         EXPECTED,
       ).join(),
-    ).toContain("names a different attempt or digest");
-    expect(validateDraftReview({ ...REVIEW, reviewed: [] }, EXPECTED)).toContain(
-      'the review does not cover role "writer"',
-    );
+    ).toContain("a different candidate than the one it was given");
+    expect(
+      validateDraftReview(
+        { ...REVIEW, reviewed: [{ ...TARGET, attempt_id: "w-other.r1.a1" }] },
+        EXPECTED,
+      ).join(),
+    ).toContain("a different attempt than the one it was given");
+    expect(validateDraftReview({ ...REVIEW, reviewed: [] }, EXPECTED)).toEqual([]);
+    const { reviewed: _reviewed, schema: _schema, ...unnamed } = REVIEW;
+    expect(validateDraftReview(unnamed, EXPECTED)).toEqual([]);
+    expect(
+      validateDraftReview(
+        { ...REVIEW, reviewed: [{ ...TARGET, tree_sha256: TARGET.tree_sha256.slice(0, 59) }] },
+        EXPECTED,
+      ),
+    ).toEqual([]);
     const withBars = { ...EXPECTED, barIds: ["craft", "reach"] };
     expect(validateDraftReview(REVIEW, withBars)).toContain(
       'no note on bar "craft" of the project\'s scoring standard',

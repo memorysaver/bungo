@@ -164,7 +164,8 @@ describe("the fill step: bungo sends an agent to the original sources for what t
     expect(fillPrompt).toContain("`source-1.txt`");
     expect(fillPrompt).toContain("Never invent, complete, translate or tidy a passage.");
     expect(fillPrompt).toContain("- `editorial`: a decision about the piece");
-    expect(fillPrompt).toContain('"schema":"bungo-fill/v1"');
+    expect(fillPrompt).toContain('{"sources":[{"id":"s1"');
+    expect(fillPrompt).not.toContain("bungo-fill/v1");
 
     // What held is attached to the story as material of its own kind, with where it comes from.
     const story = readStoryOf(world, QUICK);

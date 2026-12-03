@@ -17,6 +17,7 @@
  * the reviewer says for each whether the drafts did.
  */
 import { abolishedKeys, tooLong } from "./contracts.ts";
+import { echoProblems, schemaProblems } from "./echo.ts";
 import type { ReactionRecord, Variant } from "./draft.ts";
 import { fromPerson, type LedgerRecord, type WordsSource } from "./next.ts";
 import type { ContentPick } from "./picks.ts";
@@ -260,8 +261,7 @@ export function unconfirmedReplays(story: { records: readonly LedgerRecord[] }):
 // ---------------------------------------------------------------------------
 
 export const EXTRACTION_SHAPE =
-  '{"schema":"bungo-feedback-extract/v1","reaction":"<the reaction id you were given>",' +
-  '"entries":[{"field":"material_reading|rationale|own_version|blind_spots",' +
+  '{"entries":[{"field":"material_reading|rationale|own_version|blind_spots",' +
   '"quote":"<the exact span of the person\'s words this comes from, copied character for character>",' +
   '"text":"<what it says, in one or two plain sentences, in the person\'s language; for own_version: their line itself, word for word>"},' +
   '{"field":"rhetoric","quote":"<the exact span>","text":"<the preference>",' +
@@ -315,12 +315,11 @@ export function validateExtraction(
 ): string[] {
   if (!isRecord(raw)) return ["feedback.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== "bungo-feedback-extract/v1")
-    problems.push('schema must be "bungo-feedback-extract/v1"');
-  if (raw["reaction"] !== expected.reactionId)
-    problems.push(
-      `reaction must be the reaction this extraction was given ("${expected.reactionId}")`,
-    );
+  problems.push(...schemaProblems(raw, "bungo-feedback-extract/v1"));
+  // The host knows which reaction it handed out; one that names another is refused.
+  problems.push(
+    ...echoProblems("reaction", raw["reaction"], expected.reactionId, "id", "another reaction"),
+  );
   const entries = raw["entries"];
   if (!Array.isArray(entries)) problems.push("entries must be a list (empty when nothing fits)");
   else if (entries.length > MAX_ENTRIES)

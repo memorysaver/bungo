@@ -17,7 +17,9 @@ What holds for every run:
   lists from the paths it gives, and no others.
 - Write only inside the output folder the packet names. No other files, no
   subfolders, no links.
-- Write `result.json` last, with the identity values the packet gives.
+- Write `result.json` last, exactly as the packet shows it. Never copy a run
+  id, an attempt, a nonce, a digest, a goal id or a schema name into any
+  file: the host knows which attempt this is and binds your files to it.
 - Do not start other agents. Do not ask the person anything: record a
   question you could not settle where the packet says to.
 - You cannot approve, adopt or publish anything, and you cannot record

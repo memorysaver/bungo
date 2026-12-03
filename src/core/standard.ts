@@ -17,6 +17,7 @@
  * recorded.
  */
 import { abolishedKeys } from "./contracts.ts";
+import { schemaProblems } from "./echo.ts";
 import { digestJson } from "./digest.ts";
 import { configError } from "./errors.ts";
 import type { ContractId } from "./model.ts";
@@ -223,7 +224,7 @@ export const MAX_REASON_LENGTH = 240;
 export function validateStandardProposal(raw: unknown): string[] {
   if (!isRecord(raw)) return ["standard-proposal.json is not a JSON object"];
   const problems: string[] = [];
-  if (raw["schema"] !== PROPOSAL_SCHEMA) problems.push(`schema must be "${PROPOSAL_SCHEMA}"`);
+  problems.push(...schemaProblems(raw, PROPOSAL_SCHEMA));
   const candidates = raw["candidates"];
   if (!Array.isArray(candidates) || candidates.length < 2 || candidates.length > 3) {
     problems.push("candidates must hold one recommended standard and one or two alternatives");
@@ -318,7 +319,7 @@ export interface BarScore {
 
 /** Shape of a scored review's main output file, shown in the prompt. */
 export const SCORED_REVIEW_HINT =
-  '{"schema":"bungo-review/v1","verdict":"pass|fail","reviewed":[{"role":"...","attempt_id":"...","tree_sha256":"...","verdict":"pass|fail"}],"scores":[{"bar":"<bar id>","verdict":"pass|fail","notes":"<why, in terms of this draft>","evidence":[{"ref":"<a source ref exactly as the research records it>","shows":"<what that fetched data shows>"}]}],"findings":[{"target":"...","problem":"..."}],"cards":[{"target":"...","rewrite":"...","serves_goal":"<which confirmed goal the rewrite serves>"}]}';
+  '{"verdict":"pass|fail","reviewed":[{"role":"<only to give one of the roles you review a verdict of its own>","verdict":"pass|fail"}],"scores":[{"bar":"<bar id>","verdict":"pass|fail","notes":"<why, in terms of this draft>","evidence":[{"ref":"<a source ref exactly as the research records it>","shows":"<what that fetched data shows>"}]}],"findings":[{"target":"...","problem":"..."}],"cards":[{"target":"...","rewrite":"...","serves_goal":"<which confirmed goal the rewrite serves>"}]}';
 
 /**
  * Shape problems of the scores in a review. Whether a bar really passes is a

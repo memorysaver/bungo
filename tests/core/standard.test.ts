@@ -738,8 +738,8 @@ describe("what the roles of a scored stage are told", () => {
     });
   };
   const prompt = (roleId: Parameters<typeof packetFor>[0], revision = false): string => {
-    const { packet, package_sha256 } = packetFor(roleId, revision);
-    return renderPrompt(packet, package_sha256, "{}");
+    const { packet } = packetFor(roleId, revision);
+    return renderPrompt(packet, "{}");
   };
 
   test("every role gets the bars; each is told its own part, and none is given a formula", () => {

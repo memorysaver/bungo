@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edca39d6237914-2ef9f6-0
+title: Records updated
+status: recorded
+description: Refers to RM-54, the work item, and LL-6, the lesson.
+refs:
+- D-18
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T16:09:36.145Z
+updated_at: 2026-12-03T16:09:36.145Z
+data:
+  recorded_at: 2026-12-03T16:09:36.145Z
+  revisions:
+    D-18: 9dd6bb815060e09d30a0cf8dd63caa6b374efd157237023bcf9429289068fddb
+  transitions:
+  - after_revision: 9dd6bb815060e09d30a0cf8dd63caa6b374efd157237023bcf9429289068fddb
+    before_revision: b85041e5231802678c97e070801eea9a15f6a4e210bc69d400deeb2d31c72055
+    from: draft
+    id: D-18
+    kind: decision
+    to: draft

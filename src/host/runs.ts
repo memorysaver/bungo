@@ -26,6 +26,12 @@ import type { Discoverable } from "./discover.ts";
 import { exists, readJson, writeJson } from "./fsio.ts";
 import { checkId, type Project } from "./project.ts";
 
+/** A dir as its file system knows it: the same path made again is another dir. */
+export interface DirIdentity {
+  dev: string;
+  ino: string;
+}
+
 /** What every run records, whether it works on a story or on project setup. */
 export interface RunCore {
   run_id: string;
@@ -61,6 +67,12 @@ export interface RunCore {
   review_targets: (ReviewTarget & { run_id: string })[];
   /** What the agent could load on its own in the run dir. */
   discoverable: Discoverable[];
+  /**
+   * The candidate dir the host made, empty, for this attempt. The host binds
+   * what is in it to this attempt by this, and not by anything a worker
+   * repeats. Absent in runs an earlier bungo prepared: their dir is not checked.
+   */
+  candidate_bind?: DirIdentity;
   tree_sha256?: string;
   problems?: string[];
   /** The last lines of the agent's screen, kept when it did not start. */

@@ -783,6 +783,77 @@ function assertModel(model = STAGE_MODEL) {
 	const problems = modelProblems(model);
 	if (problems.length > 0) throw configError("invalid_stage_model", problems.join("; "), problems);
 }
+// src/core/echo.ts
+const NOTHING = {
+	problem: null,
+	note: null
+};
+const HEX = /^[0-9a-f]+$/;
+/** Edits a copy of a random hex value may be away from it and still be read as a slip. */
+function slipDistance(length) {
+	return Math.floor(length / 8);
+}
+/** Levenshtein distance, stopping early once it is past `limit`. */
+function editDistance(a, b, limit = Number.POSITIVE_INFINITY) {
+	if (Math.abs(a.length - b.length) > limit) return limit + 1;
+	let previous = Array.from({ length: b.length + 1 }, (_unused, j) => j);
+	for (let i = 1; i <= a.length; i++) {
+		const current = [i];
+		let best = i;
+		for (let j = 1; j <= b.length; j++) {
+			const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+			const value = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+			current.push(value);
+			if (value < best) best = value;
+		}
+		if (best > limit) return limit + 1;
+		previous = current;
+	}
+	return previous[b.length];
+}
+/**
+* Check one value an agent repeated against the host's own. `field` names it
+* in the message; `other` says what a different value would belong to.
+*/
+function checkEcho(field, value, expected, kind, other) {
+	if (value === void 0 || value === null) return NOTHING;
+	if (value === expected) return NOTHING;
+	const given = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+	const want = String(expected);
+	if (given === want) return NOTHING;
+	if (kind === "id") return {
+		problem: `${field} is ${JSON.stringify(value)}, but the host dispatched ${JSON.stringify(expected)}: the file belongs to ${other}. Leave it out: the host knows it`,
+		note: null
+	};
+	const lower = given.toLowerCase();
+	if (typeof value !== "string" || !HEX.test(lower) || lower.length < want.length / 2) return {
+		problem: null,
+		note: `${field} ${JSON.stringify(value)} names no digest; ignored, the host binds the file itself`
+	};
+	const limit = slipDistance(want.length);
+	if (editDistance(lower, want, limit) <= limit) return {
+		problem: null,
+		note: `${field} ${JSON.stringify(value)} is a slip in copying ${want}; ignored, the host binds the file itself`
+	};
+	return {
+		problem: `${field} is ${JSON.stringify(value)}, but the host dispatched ${want}: the file belongs to ${other}. Leave it out: the host knows it`,
+		note: null
+	};
+}
+/** Only the problem of `checkEcho`, as a list. */
+function echoProblems(field, value, expected, kind, other) {
+	const check = checkEcho(field, value, expected, kind, other);
+	return check.problem !== null ? [check.problem] : [];
+}
+/**
+* A file's `schema` may be left out: the host knows which file it asked for.
+* One that names another schema is a file of another kind.
+*/
+function schemaProblems(raw, expected) {
+	const value = raw["schema"];
+	if (value === void 0 || value === null || value === expected) return [];
+	return [`schema must be "${expected}" when it is given (it may be left out)`];
+}
 // src/core/contracts.ts
 /**
 * What a worker hands back, and how the host decides whether to believe it.
@@ -857,29 +928,63 @@ function candidateDigest(entries) {
 		sha256: e.sha256
 	})));
 }
-/** Reject results from another run, another round, another attempt, or another packet. */
-function validateResult(raw, expected, present) {
-	const problems = [];
-	if (!isRecord$7(raw)) return ["result.json is not a JSON object"];
-	if (raw["schema"] !== "bungo-worker-result/v1") problems.push("schema must be \"bungo-worker-result/v1\"");
-	const same = (key, label) => {
-		if (raw[key] !== expected[key]) problems.push(`${label} mismatch: result has ${JSON.stringify(raw[key])}, this attempt is ${JSON.stringify(expected[key])}`);
+/**
+* Read a worker's result.json. The host has already bound the candidate dir
+* to this attempt, so identity fields are not needed. When a result still
+* repeats them, one that names another run, round, attempt or package is
+* refused, and a digest or nonce copied with a slip is ignored with a note.
+*/
+function checkResult(raw, expected, present) {
+	if (!isRecord$7(raw)) return {
+		problems: ["result.json is not a JSON object"],
+		notes: []
 	};
-	same("run_id", "run id");
-	same("round", "round");
-	same("attempt", "attempt");
-	same("nonce", "nonce");
-	same("package_sha256", "package digest");
+	const problems = [...schemaProblems(raw, "bungo-worker-result/v1")];
+	const notes = [];
+	for (const [key, kind, other] of [
+		[
+			"run_id",
+			"id",
+			"another run"
+		],
+		[
+			"round",
+			"id",
+			"another round"
+		],
+		[
+			"attempt",
+			"id",
+			"another attempt"
+		],
+		[
+			"nonce",
+			"digest",
+			"another attempt"
+		],
+		[
+			"package_sha256",
+			"digest",
+			"another package"
+		]
+	]) {
+		const check = checkEcho(key, raw[key], expected[key], kind, other);
+		if (check.problem !== null) problems.push(check.problem);
+		if (check.note !== null) notes.push(check.note);
+	}
 	if (raw["outcome"] !== "done" && raw["outcome"] !== "blocked" && raw["outcome"] !== "error") problems.push("outcome must be done, blocked or error");
 	const artifacts = raw["artifacts"];
-	if (!Array.isArray(artifacts)) problems.push("artifacts must be a list");
-	else for (const item of artifacts) {
+	if (artifacts !== void 0 && artifacts !== null && !Array.isArray(artifacts)) problems.push("artifacts must be a list when it is given (it may be left out)");
+	else for (const item of Array.isArray(artifacts) ? artifacts : []) {
 		const path = isRecord$7(item) ? item["path"] : void 0;
 		if (typeof path !== "string") problems.push("each artifact needs a path");
 		else if (unsafePath(path)) problems.push(`artifact path "${path}" ${unsafePath(path)}`);
 		else if (!present.includes(path)) problems.push(`artifact "${path}" is not in the candidate dir`);
 	}
-	return problems;
+	return {
+		problems,
+		notes
+	};
 }
 /** Field names from the abolished fixed copy/hook type vocabularies. */
 const ABOLISHED_KEYS = [
@@ -900,22 +1005,43 @@ function abolishedKeys(value, at = "$") {
 	}
 	return out;
 }
+/**
+* `goal_ref` may be left out: the host knows the goal it gave. One that names
+* another goal says the file was written for another piece.
+*/
+function goalRefProblems(raw, goalId) {
+	if (goalId === null) return [];
+	return echoProblems("goal_ref", raw["goal_ref"], goalId, "id", "another goal");
+}
 function nonEmpty$6(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
-/** A review counts only for the exact bytes it names. */
+/**
+* What a review entry repeats about the work it reviewed. The host handed the
+* reviewer exactly these targets and binds the review to them itself, so an
+* entry needs no attempt id or tree digest; one that names another attempt or
+* another tree is refused, and a slip in copying the digest is ignored.
+*/
+function reviewedEchoProblems(entry, target) {
+	return [...echoProblems(`the review of "${target.role}": attempt_id`, entry["attempt_id"], target.attempt_id, "id", "a different attempt than the one it was given"), ...echoProblems(`the review of "${target.role}": tree_sha256`, entry["tree_sha256"], target.tree_sha256, "digest", "a different candidate than the one it was given")];
+}
+/**
+* A review counts only for the exact bytes the host gave it: the host binds
+* it to its targets. `reviewed` is optional; an entry names a target by role
+* only to give it a verdict of its own.
+*/
 function validateReview(raw, targets) {
 	if (!isRecord$7(raw)) return ["review.json is not a JSON object"];
-	const problems = [];
-	if (raw["schema"] !== "bungo-review/v1") problems.push("schema must be \"bungo-review/v1\"");
+	const problems = [...schemaProblems(raw, "bungo-review/v1")];
 	if (raw["verdict"] !== "pass" && raw["verdict"] !== "fail") problems.push("verdict must be pass or fail");
+	if (raw["reviewed"] !== void 0 && raw["reviewed"] !== null && !Array.isArray(raw["reviewed"])) problems.push("reviewed must be a list when it is given (it may be left out)");
 	const reviewed = Array.isArray(raw["reviewed"]) ? raw["reviewed"] : [];
 	const own = [];
 	for (const target of targets) {
 		const hit = reviewed.find((r) => isRecord$7(r) && r["role"] === target.role);
-		if (!isRecord$7(hit)) problems.push(`review does not cover role "${target.role}"`);
-		else if (hit["attempt_id"] !== target.attempt_id || hit["tree_sha256"] !== target.tree_sha256) problems.push(`review of "${target.role}" names a different attempt or digest than the one it was given`);
+		if (!isRecord$7(hit)) own.push(void 0);
 		else {
+			problems.push(...reviewedEchoProblems(hit, target));
 			const verdict = hit["verdict"];
 			if (verdict !== void 0 && verdict !== "pass" && verdict !== "fail") problems.push(`the verdict on "${target.role}" must be pass or fail`);
 			else if (verdict === "fail" && raw["verdict"] === "pass") problems.push(`the review says pass but fails "${target.role}"`);
@@ -957,8 +1083,8 @@ function statedTargetVerdicts(raw, targets) {
 function validateRecommendations(raw, goalId) {
 	if (!isRecord$7(raw)) return ["recommendations.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-recommendations/v1") problems.push("schema must be \"bungo-recommendations/v1\"");
-	if (goalId !== null && raw["goal_ref"] !== goalId) problems.push(`goal_ref must be the confirmed goal "${goalId}"`);
+	problems.push(...schemaProblems(raw, "bungo-recommendations/v1"));
+	problems.push(...goalRefProblems(raw, goalId));
 	const items = raw["items"];
 	if (!Array.isArray(items) || items.length === 0) problems.push("items must be a non-empty list");
 	for (const [i, item] of (Array.isArray(items) ? items : []).entries()) {
@@ -983,7 +1109,7 @@ function validateRecommendations(raw, goalId) {
 function validateResearch(raw) {
 	if (!isRecord$7(raw)) return ["research.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-research/v1") problems.push("schema must be \"bungo-research/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-research/v1"));
 	const findings = raw["findings"];
 	if (!Array.isArray(findings)) problems.push("findings must be a list");
 	for (const [i, finding] of (Array.isArray(findings) ? findings : []).entries()) if (!isRecord$7(finding) || !nonEmpty$6(finding["claim"])) problems.push(`findings[${i}] needs a claim`);
@@ -993,8 +1119,8 @@ function validateResearch(raw) {
 function validateDraft(raw, goalId) {
 	if (!isRecord$7(raw)) return ["draft.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-draft/v1") problems.push("schema must be \"bungo-draft/v1\"");
-	if (goalId !== null && raw["goal_ref"] !== goalId) problems.push(`goal_ref must be the confirmed goal "${goalId}"`);
+	problems.push(...schemaProblems(raw, "bungo-draft/v1"));
+	problems.push(...goalRefProblems(raw, goalId));
 	if (!Array.isArray(raw["pieces"]) || raw["pieces"].length === 0) problems.push("pieces must be a non-empty list");
 	return [...problems, ...abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`)];
 }
@@ -1661,7 +1787,7 @@ function disowned(story, reactionId) {
 function unconfirmedReplays(story) {
 	return story.records.filter((r) => r.type === "reaction" && r.source.kind === "replay" && !feedbackConfirmed(feedbackOf(story, r.id)) && !disowned(story, r.id));
 }
-const EXTRACTION_SHAPE = "{\"schema\":\"bungo-feedback-extract/v1\",\"reaction\":\"<the reaction id you were given>\",\"entries\":[{\"field\":\"material_reading|rationale|own_version|blind_spots\",\"quote\":\"<the exact span of the person's words this comes from, copied character for character>\",\"text\":\"<what it says, in one or two plain sentences, in the person's language; for own_version: their line itself, word for word>\"},{\"field\":\"rhetoric\",\"quote\":\"<the exact span>\",\"text\":\"<the preference>\",\"anchor\":{\"description\":\"<the condition the person ties it to, in their terms; empty when they named none>\",\"requires_source_quote\":true}}],\"questions\":[{\"field\":\"<a field you found nothing for>\",\"question\":\"<one short question the person can answer in a line, or skip>\"}]}";
+const EXTRACTION_SHAPE = "{\"entries\":[{\"field\":\"material_reading|rationale|own_version|blind_spots\",\"quote\":\"<the exact span of the person's words this comes from, copied character for character>\",\"text\":\"<what it says, in one or two plain sentences, in the person's language; for own_version: their line itself, word for word>\"},{\"field\":\"rhetoric\",\"quote\":\"<the exact span>\",\"text\":\"<the preference>\",\"anchor\":{\"description\":\"<the condition the person ties it to, in their terms; empty when they named none>\",\"requires_source_quote\":true}}],\"questions\":[{\"field\":\"<a field you found nothing for>\",\"question\":\"<one short question the person can answer in a line, or skip>\"}]}";
 function anchorProblems(raw, at) {
 	if (!isRecord$6(raw)) return [`${at} is a rhetoric entry and needs anchor: {description, requires_source_quote}`];
 	const problems = [];
@@ -1693,8 +1819,8 @@ function noAnchor(raw) {
 function validateExtraction(raw, expected) {
 	if (!isRecord$6(raw)) return ["feedback.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-feedback-extract/v1") problems.push("schema must be \"bungo-feedback-extract/v1\"");
-	if (raw["reaction"] !== expected.reactionId) problems.push(`reaction must be the reaction this extraction was given ("${expected.reactionId}")`);
+	problems.push(...schemaProblems(raw, "bungo-feedback-extract/v1"));
+	problems.push(...echoProblems("reaction", raw["reaction"], expected.reactionId, "id", "another reaction"));
 	const entries = raw["entries"];
 	if (!Array.isArray(entries)) problems.push("entries must be a list (empty when nothing fits)");
 	else if (entries.length > 24) problems.push(`entries holds ${entries.length}; at most 24 entries, a person has to read them all`);
@@ -2100,7 +2226,7 @@ const SETUP_MODEL = [
 		reviews: [],
 		required: ["samples.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-voice-samples/v1\",\"pairs\":[{\"id\":\"p1\",\"says\":\"<what both lines say>\",\"a\":{\"text\":\"...\",\"trait\":\"<how this line sounds, a few plain words>\"},\"b\":{\"text\":\"...\",\"trait\":\"...\"}}]}"
+		shape: "{\"pairs\":[{\"id\":\"p1\",\"says\":\"<what both lines say>\",\"a\":{\"text\":\"...\",\"trait\":\"<how this line sounds, a few plain words>\"},\"b\":{\"text\":\"...\",\"trait\":\"...\"}}]}"
 	},
 	{
 		id: "samples-review",
@@ -2110,7 +2236,7 @@ const SETUP_MODEL = [
 		reviews: ["samples"],
 		required: ["review.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-review/v1\",\"verdict\":\"pass|fail\",\"reviewed\":[{\"role\":\"...\",\"attempt_id\":\"...\",\"tree_sha256\":\"...\"}],\"findings\":[{\"target\":\"<pair id>\",\"problem\":\"...\"}],\"cards\":[]}"
+		shape: "{\"verdict\":\"pass|fail\",\"findings\":[{\"target\":\"<pair id>\",\"problem\":\"...\"}],\"cards\":[]}"
 	},
 	{
 		id: "voice-check",
@@ -2120,7 +2246,7 @@ const SETUP_MODEL = [
 		reviews: [],
 		required: ["voice-check.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-voice-check/v1\",\"voice\":{\"skill\":\"<voice skill id>\",\"tree_sha256\":\"<its tree sha256>\"},\"flags\":[{\"voice_sentence_id\":\"<id of the voice sentence, from the scope input>\",\"other_skill\":\"<skill id>\",\"other_sentence\":\"<exact quote from that skill, the whole sentence>\",\"problem\":\"...\",\"recommendation\":\"...\"}]}"
+		shape: "{\"flags\":[{\"voice_sentence_id\":\"<id of the voice sentence, from the scope input>\",\"other_skill\":\"<skill id>\",\"other_sentence\":\"<exact quote from that skill, the whole sentence>\",\"problem\":\"...\",\"recommendation\":\"...\"}]}"
 	},
 	{
 		id: "voice-log",
@@ -2130,7 +2256,7 @@ const SETUP_MODEL = [
 		reviews: [],
 		required: ["voice-log.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-voice-log-proposal/v1\",\"entries\":[{\"source_ref\":\"<a ref from person-words.json>\",\"direction\":\"<a few plain words>\",\"note\":\"<why these words point that way>\"}]}"
+		shape: "{\"entries\":[{\"source_ref\":\"<a ref from person-words.json>\",\"direction\":\"<a few plain words>\",\"note\":\"<why these words point that way>\"}]}"
 	},
 	{
 		id: "standard",
@@ -2140,7 +2266,7 @@ const SETUP_MODEL = [
 		reviews: [],
 		required: ["standard-proposal.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-standard-proposal/v1\",\"candidates\":[{\"id\":\"<short id>\",\"recommended\":true,\"title\":\"...\",\"reason\":\"<one line: why this suits the goal>\",\"bars\":[{\"id\":\"<short id>\",\"kind\":\"craft|performance|other\",\"description\":\"<what is judged, and against what>\",\"pass\":\"<when a reviewer counts it as passed>\",\"evidence_source\":\"<only for data-backed bars: where the real data is fetched from>\"}]},{\"id\":\"<short id>\",\"title\":\"...\",\"reason\":\"...\",\"bars\":[\"...\"]}]}"
+		shape: "{\"candidates\":[{\"id\":\"<short id>\",\"recommended\":true,\"title\":\"...\",\"reason\":\"<one line: why this suits the goal>\",\"bars\":[{\"id\":\"<short id>\",\"kind\":\"craft|performance|other\",\"description\":\"<what is judged, and against what>\",\"pass\":\"<when a reviewer counts it as passed>\",\"evidence_source\":\"<only for data-backed bars: where the real data is fetched from>\"}]},{\"id\":\"<short id>\",\"title\":\"...\",\"reason\":\"...\",\"bars\":[\"...\"]}]}"
 	},
 	{
 		id: "standard-review",
@@ -2150,7 +2276,7 @@ const SETUP_MODEL = [
 		reviews: ["standard"],
 		required: ["review.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-review/v1\",\"verdict\":\"pass|fail\",\"reviewed\":[{\"role\":\"...\",\"attempt_id\":\"...\",\"tree_sha256\":\"...\"}],\"findings\":[{\"target\":\"<candidate id>\",\"problem\":\"...\"}],\"cards\":[]}"
+		shape: "{\"verdict\":\"pass|fail\",\"findings\":[{\"target\":\"<candidate id>\",\"problem\":\"...\"}],\"cards\":[]}"
 	},
 	{
 		id: "principles",
@@ -2160,7 +2286,7 @@ const SETUP_MODEL = [
 		reviews: [],
 		required: ["principles-proposal.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-principles-proposal/v1\",\"edits\":[{\"id\":\"e1\",\"skill\":\"<id of a principle skill listed above>\",\"change\":\"add|replace|remove\",\"find\":\"<replace and remove only: the passage as it is written, exactly>\",\"text\":\"<add and replace only: the new passage>\",\"because\":[\"<voice-log entry ids>\"],\"recurs\":\"<only for a point that came back: rationale|rhetoric>\",\"note\":\"<why these reactions point this way>\"}]}"
+		shape: "{\"edits\":[{\"id\":\"e1\",\"skill\":\"<id of a principle skill listed above>\",\"change\":\"add|replace|remove\",\"find\":\"<replace and remove only: the passage as it is written, exactly>\",\"text\":\"<add and replace only: the new passage>\",\"because\":[\"<voice-log entry ids>\"],\"recurs\":\"<only for a point that came back: rationale|rhetoric>\",\"note\":\"<why these reactions point this way>\"}]}"
 	},
 	{
 		id: "principles-review",
@@ -2170,7 +2296,7 @@ const SETUP_MODEL = [
 		reviews: ["principles"],
 		required: ["review.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-review/v1\",\"verdict\":\"pass|fail\",\"reviewed\":[{\"role\":\"...\",\"attempt_id\":\"...\",\"tree_sha256\":\"...\"}],\"findings\":[{\"target\":\"<edit id>\",\"problem\":\"...\"}],\"cards\":[]}"
+		shape: "{\"verdict\":\"pass|fail\",\"findings\":[{\"target\":\"<edit id>\",\"problem\":\"...\"}],\"cards\":[]}"
 	}
 ];
 function isSetupTask(value) {
@@ -2209,7 +2335,7 @@ function squash$1(text) {
 function validateSamples(raw) {
 	if (!isRecord$5(raw)) return ["samples.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-voice-samples/v1") problems.push("schema must be \"bungo-voice-samples/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-voice-samples/v1"));
 	const pairs = raw["pairs"];
 	if (!Array.isArray(pairs) || pairs.length === 0) problems.push("pairs must be a non-empty list");
 	else if (pairs.length > 12) problems.push(`at most 12 pairs; a person has to read them all`);
@@ -2289,7 +2415,7 @@ function voiceUpdateProposals(entries, since, threshold = 3) {
 function validateVoiceLogProposal(raw, allowedRefs) {
 	if (!isRecord$5(raw)) return ["voice-log.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-voice-log-proposal/v1") problems.push("schema must be \"bungo-voice-log-proposal/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-voice-log-proposal/v1"));
 	const entries = raw["entries"];
 	if (!Array.isArray(entries)) problems.push("entries must be a list (empty when there is none)");
 	const seen = /* @__PURE__ */ new Set();
@@ -2424,9 +2550,10 @@ function quoted$1(texts, sentence) {
 function validateVoiceCheck(raw, expected) {
 	if (!isRecord$5(raw)) return ["voice-check.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-voice-check/v1") problems.push("schema must be \"bungo-voice-check/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-voice-check/v1"));
 	const voice = raw["voice"];
-	if (!isRecord$5(voice) || voice["skill"] !== expected.voice.id || voice["tree_sha256"] !== expected.voice.tree_sha256) problems.push("voice must name the voice skill and tree digest this check was given");
+	if (voice !== void 0 && voice !== null && !isRecord$5(voice)) problems.push("voice must be an object when it is given (it may be left out)");
+	else if (isRecord$5(voice)) problems.push(...echoProblems("voice.skill", voice["skill"], expected.voice.id, "id", "another voice"), ...echoProblems("voice.tree_sha256", voice["tree_sha256"], expected.voice.tree_sha256, "digest", "another version of the voice"));
 	const flags = raw["flags"];
 	if (!Array.isArray(flags)) problems.push("flags must be a list (empty when there is none)");
 	for (const [i, flag] of (Array.isArray(flags) ? flags : []).entries()) {
@@ -2577,7 +2704,7 @@ function occurrences(texts, needle) {
 function validatePrinciplesProposal(raw, expected) {
 	if (!isRecord$5(raw)) return ["principles-proposal.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-principles-proposal/v1") problems.push("schema must be \"bungo-principles-proposal/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-principles-proposal/v1"));
 	const edits = raw["edits"];
 	if (!Array.isArray(edits)) problems.push("edits must be a list (empty when nothing is supported)");
 	const seen = /* @__PURE__ */ new Set();
@@ -3387,7 +3514,7 @@ const BRIEF_BOUNDS = {
 	},
 	claims: { max: 24 }
 };
-const BRIEF_SHAPE = "{\"schema\":\"bungo-brief/v1\",\"goal_ref\":\"<goal id>\",\"reader\":{\"who\":\"<who reads this piece, concretely>\",\"knows\":[\"<one thing they already know>\"],\"takeaways\":[\"<one concrete thing they should walk away with>\"],\"basis\":\"<two or three short sentences: which part of the card is the goal's and which is your reading>\"},\"claims\":[{\"id\":\"c1\",\"claim\":\"<a fact, stance or term about the subject the copy is likely to state, in one line; never the goal>\",\"who\":\"<whose it is in the material (a person, a source, a file), or null; never the goal>\",\"status\":\"explained|gap\",\"material\":\"<explained only: the material input the passage is in>\",\"quote\":\"<explained only: the words in that file that say how it works or give the example, copied exactly>\",\"missing\":\"<gap only: what the material does not say: how it works, an example, the evidence>\",\"get\":\"<gap only: what someone would have to go and get>\",\"looked_in\":[\"<the material inputs you looked in>\"]}]}";
+const BRIEF_SHAPE = "{\"reader\":{\"who\":\"<who reads this piece, concretely>\",\"knows\":[\"<one thing they already know>\"],\"takeaways\":[\"<one concrete thing they should walk away with>\"],\"basis\":\"<two or three short sentences: which part of the card is the goal's and which is your reading>\"},\"claims\":[{\"id\":\"c1\",\"claim\":\"<a fact, stance or term about the subject the copy is likely to state, in one line; never the goal>\",\"who\":\"<whose it is in the material (a person, a source, a file), or null; never the goal>\",\"status\":\"explained|gap\",\"material\":\"<explained only: the material input the passage is in>\",\"quote\":\"<explained only: the words in that file that say how it works or give the example, copied exactly>\",\"missing\":\"<gap only: what the material does not say: how it works, an example, the evidence>\",\"get\":\"<gap only: what someone would have to go and get>\",\"looked_in\":[\"<the material inputs you looked in>\"]}]}";
 /**
 * Words that name the goal in a claim's `who`. A claim the brief attributes
 * to the goal is the goal turned into a claim: it is rejected (see
@@ -3455,8 +3582,8 @@ function goalClaimProblems(claim, at, goal) {
 function validateBrief(raw, expected) {
 	if (!isRecord$3(raw)) return [`${BRIEF_FILE} is not a JSON object`];
 	const problems = [];
-	if (raw["schema"] !== "bungo-brief/v1") problems.push("schema must be \"bungo-brief/v1\"");
-	if (expected.goalId !== null && raw["goal_ref"] !== expected.goalId) problems.push(`goal_ref must be the goal "${expected.goalId}"`);
+	problems.push(...schemaProblems(raw, "bungo-brief/v1"));
+	problems.push(...goalRefProblems(raw, expected.goalId));
 	const reader = raw["reader"];
 	if (!isRecord$3(reader)) problems.push("reader needs who, knows, takeaways and basis");
 	else {
@@ -3754,8 +3881,8 @@ const UNFILLED_REASONS = [
 	"editorial",
 	"other"
 ];
-const FILL_SHAPE = "{\"schema\":\"bungo-fill/v1\",\"sources\":[{\"id\":\"s1\",\"url\":\"<the address of the original source>\",\"title\":\"<its title>\",\"kind\":\"page|recording\",\"retrieved_at\":\"<YYYY-MM-DD: the day you fetched it>\",\"snapshot\":\"source-1.txt\"}],\"gaps\":[{\"id\":\"<gap id>\",\"status\":\"filled\",\"passages\":[{\"source\":\"s1\",\"quote\":\"<the exact words of the source, copied from the saved file>\",\"where\":\"<a recording: the time the passage starts at, like 3:31; a page: where on it>\"}]},{\"id\":\"<gap id>\",\"status\":\"unfilled\",\"why\":\"not_found|no_access|no_transcript|editorial|other\",\"note\":\"<short: what you tried, or whose decision it is>\"}]}";
-const RECHECK_SHAPE = "{\"schema\":\"bungo-recheck/v1\",\"claims\":[{\"id\":\"<gap id>\",\"status\":\"explained|gap\",\"material\":\"<explained only: the material input the passage is in>\",\"quote\":\"<explained only: the words in that file that say how it works or give the example, copied exactly>\",\"missing\":\"<gap only: what the material still does not say>\",\"get\":\"<gap only: what someone would still have to go and get>\"}]}";
+const FILL_SHAPE = "{\"sources\":[{\"id\":\"s1\",\"url\":\"<the address of the original source>\",\"title\":\"<its title>\",\"kind\":\"page|recording\",\"retrieved_at\":\"<YYYY-MM-DD: the day you fetched it>\",\"snapshot\":\"source-1.txt\"}],\"gaps\":[{\"id\":\"<gap id>\",\"status\":\"filled\",\"passages\":[{\"source\":\"s1\",\"quote\":\"<the exact words of the source, copied from the saved file>\",\"where\":\"<a recording: the time the passage starts at, like 3:31; a page: where on it>\"}]},{\"id\":\"<gap id>\",\"status\":\"unfilled\",\"why\":\"not_found|no_access|no_transcript|editorial|other\",\"note\":\"<short: what you tried, or whose decision it is>\"}]}";
+const RECHECK_SHAPE = "{\"claims\":[{\"id\":\"<gap id>\",\"status\":\"explained|gap\",\"material\":\"<explained only: the material input the passage is in>\",\"quote\":\"<explained only: the words in that file that say how it works or give the example, copied exactly>\",\"missing\":\"<gap only: what the material still does not say>\",\"get\":\"<gap only: what someone would still have to go and get>\"}]}";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** A time in a recording: 3:31, 03:31 or 1:02:03. */
 const TIMESTAMP = /(?:^|[^\d:])\d{1,3}:\d{2}(?::\d{2})?(?![\d:])/;
@@ -3798,7 +3925,7 @@ function gapsToFill(claims) {
 function validateFill(raw, expected) {
 	if (!isRecord$2(raw)) return [`${FILL_FILE} is not a JSON object`];
 	const problems = [];
-	if (raw["schema"] !== "bungo-fill/v1") problems.push("schema must be \"bungo-fill/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-fill/v1"));
 	const allowed = snapshotNames();
 	const sources = raw["sources"];
 	if (!Array.isArray(sources)) problems.push("sources must be a list (empty when nothing could be fetched)");
@@ -4036,7 +4163,7 @@ function renderFetched(about, outcomes) {
 function validateRecheck(raw, expected) {
 	if (!isRecord$2(raw)) return [`${RECHECK_FILE} is not a JSON object`];
 	const problems = [];
-	if (raw["schema"] !== "bungo-recheck/v1") problems.push("schema must be \"bungo-recheck/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-recheck/v1"));
 	const claims = raw["claims"];
 	if (!Array.isArray(claims)) problems.push("claims must be a list: one item per gap to re-check");
 	const known = expected.materialNames.map((name) => ({ name }));
@@ -4148,8 +4275,7 @@ const DIRECTIONS = {
 	min: 3,
 	max: 4
 };
-const REVIEWED = "\"reviewed\":[{\"role\":\"writer\",\"attempt_id\":\"...\",\"tree_sha256\":\"...\"}]";
-const DRAFT_REVIEW_SHAPE = `{"schema":"bungo-draft-review/v1",${REVIEWED},"principles":{"fit":"yes|partly|no","notes":"<short: are the principles the right ones for this genre, and well combined here>"},"goal":{"fit":"yes|partly|no","notes":"<short: is the content right for the goal>"},"variants":[{"id":"<variant id>","notes":"<short: how this one reads>"}],"directions":[{"id":"d1","label":"<a few words>","change":"<what a rewrite in this direction would change in these drafts, and how it would read>"}]}`;
+const DRAFT_REVIEW_SHAPE = "{\"principles\":{\"fit\":\"yes|partly|no\",\"notes\":\"<short: are the principles the right ones for this genre, and well combined here>\"},\"goal\":{\"fit\":\"yes|partly|no\",\"notes\":\"<short: is the content right for the goal>\"},\"variants\":[{\"id\":\"<variant id>\",\"notes\":\"<short: how this one reads>\"}],\"directions\":[{\"id\":\"d1\",\"label\":\"<a few words>\",\"change\":\"<what a rewrite in this direction would change in these drafts, and how it would read>\"}]}";
 /** The same shape with one note per bar, for a project that has a scoring standard. */
 const DRAFT_REVIEW_SHAPE_WITH_BARS = `${DRAFT_REVIEW_SHAPE.slice(0, -1)},"bars":[{"bar":"<bar id>","notes":"<short: how the drafts stand against this bar>"}]}`;
 /**
@@ -4211,7 +4337,7 @@ const DRAFT_STEPS = [
 		task: "Research what this piece needs before it is written: the claims, sources, examples and counter-evidence a writer can rely on for the topic and the goal. Read the attached material first and look up only what it does not hold. Say so plainly when there is no data.",
 		required: ["research.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-research/v1\",\"goal_ref\":\"<goal id>\",\"findings\":[{\"claim\":\"...\",\"sources\":[{\"ref\":\"<url, citation or material file>\",\"note\":\"...\"}]}],\"examples\":[{\"text\":\"...\",\"ref\":\"...\"}]}",
+		shape: "{\"findings\":[{\"claim\":\"...\",\"sources\":[{\"ref\":\"<url, citation or material file>\",\"note\":\"...\"}]}],\"examples\":[{\"text\":\"...\",\"ref\":\"...\"}]}",
 		network: true
 	},
 	{
@@ -4223,7 +4349,7 @@ const DRAFT_STEPS = [
 		task: "Write the angle and a descriptive outline for this piece, from the goal, the topic and the attached material. When the material already holds an outline, start from it: keep what serves the goal and say what you changed. Do not start again from nothing.",
 		required: ["outline.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-outline/v1\",\"angle\":\"<the stance in one or two sentences>\",\"beats\":[{\"id\":\"b1\",\"says\":\"<what this part tells the audience>\"}],\"kept_from_material\":\"<what you kept from an attached outline, or null>\"}",
+		shape: "{\"angle\":\"<the stance in one or two sentences>\",\"beats\":[{\"id\":\"b1\",\"says\":\"<what this part tells the audience>\"}],\"kept_from_material\":\"<what you kept from an attached outline, or null>\"}",
 		network: false
 	},
 	{
@@ -4235,7 +4361,7 @@ const DRAFT_STEPS = [
 		task: "Write the copy for this piece as two or three variants. The variants differ in approach, not in polish: each is a complete piece the person could accept as it is. Work from the goal, the topic and the attached material. When the material already holds a script or an outline, write from it instead of starting from nothing. Apply the principle skills below as they fit this genre, and say in one line per variant what it tries. Every piece is decided from the goal; there are no fixed copy or hook types. Do not ask the person how to write it.",
 		required: ["variants.json"],
 		optional: ["notes.md"],
-		shape: "{\"schema\":\"bungo-variants/v1\",\"goal_ref\":\"<goal id>\",\"variants\":[{\"id\":\"v1\",\"approach\":\"<one line: what this variant tries, in terms of the goal>\",\"text\":\"<the complete copy>\"},{\"id\":\"v2\",\"approach\":\"...\",\"text\":\"...\"}],\"open_questions\":[\"<writing questions you could not settle>\"]}",
+		shape: "{\"variants\":[{\"id\":\"v1\",\"approach\":\"<one line: what this variant tries, in terms of the goal>\",\"text\":\"<the complete copy>\"},{\"id\":\"v2\",\"approach\":\"...\",\"text\":\"...\"}],\"open_questions\":[\"<writing questions you could not settle>\"]}",
 		network: false
 	},
 	{
@@ -4247,7 +4373,7 @@ const DRAFT_STEPS = [
 		task: "Check every factual sentence of every variant against the attached material and the research. You run in your own context and you wrote none of it. For each claim say whether a source supports it and which one. Report; do not edit the variants.",
 		required: ["fact-check.json"],
 		optional: ["notes.md"],
-		shape: `{"schema":"bungo-fact-check/v1",${REVIEWED},"claims":[{"variant":"<variant id>","sentence":"<the sentence, as written>","status":"supported|unsupported|unclear","source":"<the material file or research ref that supports it, or null>","note":"..."}]}`,
+		shape: `{"claims":[{"variant":"<variant id>","sentence":"<the sentence, as written>","status":"supported|unsupported|unclear","source":"<the material file or research ref that supports it, or null>","note":"..."}]}`,
 		network: true
 	},
 	{
@@ -4310,8 +4436,8 @@ const ABOLISHED = "fixed copy and hook types are abolished";
 function validateVariants(raw, goalId) {
 	if (!isRecord$1(raw)) return ["variants.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-variants/v1") problems.push("schema must be \"bungo-variants/v1\"");
-	if (goalId !== null && raw["goal_ref"] !== goalId) problems.push(`goal_ref must be the goal "${goalId}"`);
+	problems.push(...schemaProblems(raw, "bungo-variants/v1"));
+	problems.push(...goalRefProblems(raw, goalId));
 	const variants = raw["variants"];
 	if (!Array.isArray(variants) || variants.length < VARIANTS.min || variants.length > VARIANTS.max) problems.push(`variants must be a list of ${VARIANTS.min} to ${VARIANTS.max}${Array.isArray(variants) ? `; it holds ${variants.length}` : ""}`);
 	const ids = /* @__PURE__ */ new Set();
@@ -4358,7 +4484,7 @@ function noteProblems(raw, at) {
 function validateDraftReview(raw, expected) {
 	if (!isRecord$1(raw)) return ["review.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-draft-review/v1") problems.push("schema must be \"bungo-draft-review/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-draft-review/v1"));
 	problems.push(...reviewedProblems(raw["reviewed"], expected.targets));
 	for (const key of ["principles", "goal"]) {
 		const part = raw[key];
@@ -4411,13 +4537,18 @@ function validateDraftReview(raw, expected) {
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
 	return problems;
 }
+/**
+* The host binds a review to the targets it handed out, so `reviewed` may be
+* left out. An entry that is there and names another attempt or another tree
+* is refused; a slip in copying the digest is ignored.
+*/
 function reviewedProblems(raw, targets) {
+	if (raw !== void 0 && raw !== null && !Array.isArray(raw)) return ["reviewed must be a list when it is given (it may be left out)"];
 	const reviewed = Array.isArray(raw) ? raw : [];
 	const problems = [];
 	for (const target of targets) {
 		const hit = reviewed.find((r) => isRecord$1(r) && r["role"] === target.role);
-		if (!isRecord$1(hit)) problems.push(`the review does not cover role "${target.role}"`);
-		else if (hit["attempt_id"] !== target.attempt_id || hit["tree_sha256"] !== target.tree_sha256) problems.push(`the review of "${target.role}" names a different attempt or digest than the one it was given`);
+		if (isRecord$1(hit)) problems.push(...reviewedEchoProblems(hit, target));
 	}
 	return problems;
 }
@@ -4429,7 +4560,7 @@ const CLAIM_STATUSES = [
 function validateFactCheck(raw, expected) {
 	if (!isRecord$1(raw)) return ["fact-check.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-fact-check/v1") problems.push("schema must be \"bungo-fact-check/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-fact-check/v1"));
 	problems.push(...reviewedProblems(raw["reviewed"], expected.targets));
 	const claims = raw["claims"];
 	if (!Array.isArray(claims)) problems.push("claims must be a list (empty when nothing is factual)");
@@ -4449,7 +4580,7 @@ function validateFactCheck(raw, expected) {
 function validateOutline(raw) {
 	if (!isRecord$1(raw)) return ["outline.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-outline/v1") problems.push("schema must be \"bungo-outline/v1\"");
+	problems.push(...schemaProblems(raw, "bungo-outline/v1"));
 	if (!nonEmpty$1(raw["angle"])) problems.push("angle is required");
 	const beats = raw["beats"];
 	if (!Array.isArray(beats) || beats.length === 0) problems.push("beats must be a non-empty list");
@@ -5426,12 +5557,17 @@ const STANDARD_USE_TEXT = {
 };
 /** Shape of each contract's main output file, shown in the prompt. */
 const CONTRACT_HINTS = {
-	research: "{\"schema\":\"bungo-research/v1\",\"goal_ref\":\"<goal id or null>\",\"findings\":[{\"claim\":\"...\",\"sources\":[{\"ref\":\"<url or citation>\",\"note\":\"...\"}]}],\"examples\":[{\"text\":\"...\",\"ref\":\"...\"}]}",
-	draft: "{\"schema\":\"bungo-draft/v1\",\"goal_ref\":\"<goal id or null>\",\"pieces\":[{\"id\":\"...\",\"text\":\"...\",\"serves_goal\":\"<which part of the confirmed goal this serves>\"}],\"open_questions\":[\"<writing questions you could not settle>\"]}",
-	review: "{\"schema\":\"bungo-review/v1\",\"verdict\":\"pass|fail\",\"reviewed\":[{\"role\":\"...\",\"attempt_id\":\"...\",\"tree_sha256\":\"...\"}],\"findings\":[{\"target\":\"...\",\"problem\":\"...\"}],\"cards\":[{\"target\":\"...\",\"rewrite\":\"...\",\"serves_goal\":\"<which confirmed goal the rewrite serves>\"}]}",
-	recommendations: "{\"schema\":\"bungo-recommendations/v1\",\"goal_ref\":\"<goal id>\",\"items\":[{\"question\":\"...\",\"serves_goal\":\"...\",\"default\":{\"text\":\"...\",\"rationale\":\"...\"},\"sources\":[{\"ref\":\"...\",\"note\":\"...\"}],\"no_data_reason\":\"<only when there are no sources>\",\"alternatives\":[{\"text\":\"...\",\"rationale\":\"...\"}]}]}",
+	research: "{\"findings\":[{\"claim\":\"...\",\"sources\":[{\"ref\":\"<url or citation>\",\"note\":\"...\"}]}],\"examples\":[{\"text\":\"...\",\"ref\":\"...\"}]}",
+	draft: "{\"pieces\":[{\"id\":\"...\",\"text\":\"...\",\"serves_goal\":\"<which part of the confirmed goal this serves>\"}],\"open_questions\":[\"<writing questions you could not settle>\"]}",
+	review: "{\"verdict\":\"pass|fail\",\"reviewed\":[{\"role\":\"<only to give one of the roles you review a verdict of its own>\",\"verdict\":\"pass|fail\"}],\"findings\":[{\"target\":\"...\",\"problem\":\"...\"}],\"cards\":[{\"target\":\"...\",\"rewrite\":\"...\",\"serves_goal\":\"<which confirmed goal the rewrite serves>\"}]}",
+	recommendations: "{\"items\":[{\"question\":\"...\",\"serves_goal\":\"...\",\"default\":{\"text\":\"...\",\"rationale\":\"...\"},\"sources\":[{\"ref\":\"...\",\"note\":\"...\"}],\"no_data_reason\":\"<only when there are no sources>\",\"alternatives\":[{\"text\":\"...\",\"rationale\":\"...\"}]}]}",
 	generic: "{\"schema\":\"<name>/v1\", \"...\": \"...\"}"
 };
+/**
+* The whole of what a worker writes into result.json when it is done. It
+* repeats nothing the host knows: the host binds the file to the attempt.
+*/
+const RESULT_DONE = "{\"outcome\":\"done\",\"blockers\":[]}";
 function nonBlank(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
@@ -5457,7 +5593,7 @@ function draftBounds() {
 	};
 }
 /** Render the first message for the agent. Paths are relative to the run dir, which is its cwd. */
-function renderPrompt(packet, packageSha256, shape) {
+function renderPrompt(packet, shape) {
 	const lines = [];
 	const id = packet.identity;
 	const setup = packet.setup_task !== void 0;
@@ -5478,7 +5614,7 @@ function renderPrompt(packet, packageSha256, shape) {
 		lines.push(`- What they should do: ${packet.goal.answers.desired_action}`);
 		lines.push(`- What they take away: ${packet.goal.answers.takeaway}`);
 		lines.push("");
-		if (!setup) lines.push(`Goal id: \`${packet.goal.id}\`. Decide every piece from this goal. There are no fixed copy or hook types.`, "If something about how to write it is unclear, do not ask the person: record it as an open question.", "");
+		if (!setup) lines.push("Decide every piece from this goal. There are no fixed copy or hook types.", "If something about how to write it is unclear, do not ask the person: record it as an open question.", "");
 	}
 	if (feel) {
 		lines.push(`## What the person said about round ${feel.round}`, "");
@@ -5542,12 +5678,12 @@ function renderPrompt(packet, packageSha256, shape) {
 	}
 	lines.push("## Skills to read", "");
 	if (packet.skills.length === 0) lines.push("None were composed for this role.", "");
-	for (const skill of packet.skills) lines.push(`- [${skill.axis}] \`${skill.id}\` (${skill.why}): read \`${skill.path}/${skill.entry}\` — tree sha256 \`${skill.tree_sha256}\``);
+	for (const skill of packet.skills) lines.push(`- [${skill.axis}] \`${skill.id}\` (${skill.why}): read \`${skill.path}/${skill.entry}\``);
 	lines.push("", packet.setup_task === "voice-check" ? "Read exactly these copies. Where the voice and another skill disagree is what you report; do not settle it." : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.", "");
 	if (packet.skills.some((skill) => skill.axis === "persona" && skill.why === "selected")) lines.push("A skill marked [persona] is about how you talk to the person in what they read from you: your notes, questions and read-backs. It is not about the copy, which follows the style and principles skills.", "");
 	if (packet.standard) {
 		lines.push("## Scoring standard", "");
-		lines.push(`The project's scoring standard is "${packet.standard.title}" (input \`${packet.standard.input}\`, sha256 \`${packet.standard.sha256}\`). It is the project's own; bungo has none.`, "");
+		lines.push(`The project's scoring standard is "${packet.standard.title}" (input \`${packet.standard.input}\`). It is the project's own; bungo has none.`, "");
 		for (const bar of packet.standard.bars) lines.push(`- \`${bar.id}\` [${bar.kind}] ${bar.description} Passes when: ${bar.pass}${bar.evidence_source !== void 0 ? ` Evidence comes from: ${bar.evidence_source}` : ""}`);
 		lines.push("", ...STANDARD_USE_TEXT[packet.standard.use], "");
 	}
@@ -5563,12 +5699,12 @@ function renderPrompt(packet, packageSha256, shape) {
 	}
 	lines.push("## Inputs", "");
 	if (packet.inputs.length === 0) lines.push("None.");
-	for (const input of packet.inputs) lines.push(`- ${input.name}: \`${input.path}\` — sha256 \`${input.sha256}\``);
+	for (const input of packet.inputs) lines.push(`- ${input.name}: \`${input.path}\``);
 	lines.push("");
 	if (packet.review_targets.length > 0) {
 		lines.push("## What you are reviewing", "");
-		for (const target of packet.review_targets) lines.push(`- role \`${target.role}\`, attempt \`${target.attempt_id}\`, tree sha256 \`${target.tree_sha256}\``);
-		lines.push("", "Copy these three values into `reviewed` exactly. A review counts only for the bytes it names.", "");
+		for (const target of packet.review_targets) lines.push(`- the work of the role \`${target.role}\``);
+		lines.push("", "Its files are among your inputs. The host binds your review to exactly the files it gave you; do not copy an attempt id or a digest.", "");
 	}
 	if (draft) lines.push(...limitLines(draft.step, reviewParts(draft)));
 	else if (feel) lines.push(...limitLines("feel"));
@@ -5582,20 +5718,8 @@ function renderPrompt(packet, packageSha256, shape) {
 	if (draft?.step === "fill") lines.push(`Besides \`${packet.output.required[0] ?? ""}\`, the only files to hand in are the saved copies of the sources, flat in the output dir, and an optional \`notes.md\`.`, "");
 	if (draft?.step === "brief") lines.push("Keep within \"Limits the host checks\" above. Write the card and the claims in the language the piece is written in.", "");
 	lines.push(`Shape of \`${packet.output.required[0] ?? "the output"}\`:`, "", "```json", shape, "```", "");
-	lines.push(`When you are done, write \`${packet.output.dir}/${packet.output.result}\` last, exactly:`, "", "```json");
-	lines.push(JSON.stringify({
-		schema: "bungo-worker-result/v1",
-		run_id: id.run_id,
-		round: id.round,
-		attempt: id.attempt,
-		nonce: id.nonce,
-		package_sha256: packageSha256,
-		outcome: "done",
-		artifacts: packet.output.required.map((path) => ({ path })),
-		blockers: []
-	}, null, 2));
-	lines.push("```", "");
-	lines.push("Use outcome \"blocked\" with `blockers` filled in when you cannot finish. Do not start other agents.");
+	lines.push(`When you are done, write \`${packet.output.dir}/${packet.output.result}\` last, exactly:`, "", "```json", RESULT_DONE, "```", "");
+	lines.push("Use outcome \"blocked\" with `blockers` filled in when you cannot finish. Do not start other agents.", "Write no run id, attempt, nonce or digest into any file: the host knows which attempt this is and binds your files to it itself.");
 	lines.push("You cannot approve, adopt or publish anything: the host decides that after checking your files.", "");
 	return lines.join("\n");
 }
@@ -5749,7 +5873,7 @@ const PROPOSAL_SCHEMA = "bungo-standard-proposal/v1";
 function validateStandardProposal(raw) {
 	if (!isRecord(raw)) return ["standard-proposal.json is not a JSON object"];
 	const problems = [];
-	if (raw["schema"] !== "bungo-standard-proposal/v1") problems.push(`schema must be "${PROPOSAL_SCHEMA}"`);
+	problems.push(...schemaProblems(raw, PROPOSAL_SCHEMA));
 	const candidates = raw["candidates"];
 	if (!Array.isArray(candidates) || candidates.length < 2 || candidates.length > 3) problems.push("candidates must hold one recommended standard and one or two alternatives");
 	const list = Array.isArray(candidates) ? candidates : [];
@@ -5810,7 +5934,7 @@ function parseBarAnswer(answer) {
 	};
 }
 /** Shape of a scored review's main output file, shown in the prompt. */
-const SCORED_REVIEW_HINT = "{\"schema\":\"bungo-review/v1\",\"verdict\":\"pass|fail\",\"reviewed\":[{\"role\":\"...\",\"attempt_id\":\"...\",\"tree_sha256\":\"...\",\"verdict\":\"pass|fail\"}],\"scores\":[{\"bar\":\"<bar id>\",\"verdict\":\"pass|fail\",\"notes\":\"<why, in terms of this draft>\",\"evidence\":[{\"ref\":\"<a source ref exactly as the research records it>\",\"shows\":\"<what that fetched data shows>\"}]}],\"findings\":[{\"target\":\"...\",\"problem\":\"...\"}],\"cards\":[{\"target\":\"...\",\"rewrite\":\"...\",\"serves_goal\":\"<which confirmed goal the rewrite serves>\"}]}";
+const SCORED_REVIEW_HINT = "{\"verdict\":\"pass|fail\",\"reviewed\":[{\"role\":\"<only to give one of the roles you review a verdict of its own>\",\"verdict\":\"pass|fail\"}],\"scores\":[{\"bar\":\"<bar id>\",\"verdict\":\"pass|fail\",\"notes\":\"<why, in terms of this draft>\",\"evidence\":[{\"ref\":\"<a source ref exactly as the research records it>\",\"shows\":\"<what that fetched data shows>\"}]}],\"findings\":[{\"target\":\"...\",\"problem\":\"...\"}],\"cards\":[{\"target\":\"...\",\"rewrite\":\"...\",\"serves_goal\":\"<which confirmed goal the rewrite serves>\"}]}";
 /**
 * Shape problems of the scores in a review. Whether a bar really passes is a
 * separate question, answered by `judgeScores`.
@@ -7571,7 +7695,7 @@ async function cmdRun(deps, projectDir, stageArg, storyId, options) {
 		round: step.round,
 		attempt: step.attempt
 	};
-	const prompt = renderPrompt(packet, package_sha256, scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract]);
+	const prompt = renderPrompt(packet, scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract]);
 	const firstMessage = `Read packet/prompt.md in this directory and do exactly what it says. This is attempt ${attemptId(identity)}.`;
 	const argv = adapter.buildArgv({
 		model: composition.route.model,
@@ -7607,7 +7731,7 @@ async function cmdRun(deps, projectDir, stageArg, storyId, options) {
 		bungo_stage: stage,
 		bungo_role: role
 	};
-	const { runDir, discoverable } = prepareRunDir(deps, project, adapter, {
+	const { runDir, discoverable, candidateBind } = prepareRunDir(deps, project, adapter, {
 		runId,
 		candidateDir,
 		packet,
@@ -7647,6 +7771,7 @@ async function cmdRun(deps, projectDir, stageArg, storyId, options) {
 		goal_id: goal?.id ?? null,
 		...standardSha !== void 0 ? { standard_sha256: standardSha } : {},
 		discoverable,
+		candidate_bind: candidateBind,
 		protected: {
 			story_revision: ctx.story.revision,
 			story_sha256: hashFile(storyFile(project, storyId))
@@ -7689,7 +7814,10 @@ function prepareRunDir(deps, project, adapter, plan, warnings) {
 	if (insideProject === "" || !insideProject.startsWith("..") && !path.isAbsolute(insideProject)) throw configError("runs_root_in_project", "runs_root must be outside the project, so the ledger and rules are not under an agent's cwd.");
 	const runDir = runDirOf(project, plan.runId);
 	const inRunDir = (rel) => path.join(runDir, ...rel.split("/"));
-	ensureDir(inRunDir(plan.candidateDir));
+	const candidate = inRunDir(plan.candidateDir);
+	if (exists(candidate) && fs.readdirSync(candidate).length > 0) throw conflict("candidate_dir_not_empty", `The candidate dir of run ${plan.runId} already holds files; the host dispatches only into an empty dir it made itself.`);
+	ensureDir(candidate);
+	const candidateBind = dirIdentity(candidate);
 	writeJson(inRunDir("packet/work-packet.json"), plan.packet);
 	writeFileAtomic(inRunDir("packet/prompt.md"), plan.prompt);
 	for (const file of plan.texts) writeFileAtomic(inRunDir(file.to), file.text);
@@ -7723,8 +7851,39 @@ function prepareRunDir(deps, project, adapter, plan, warnings) {
 	if (ambient.length > 0) warnings.push(`Visible to the agent besides the packet: ${ambient.map((d) => d.path).join(", ")} (recorded in the run state).`);
 	return {
 		runDir,
-		discoverable
+		discoverable,
+		candidateBind
 	};
+}
+/** Which dir this is on its file system: the same path made again is another dir. */
+function dirIdentity(dir) {
+	const stat = fs.statSync(dir, { bigint: true });
+	return {
+		dev: stat.dev.toString(),
+		ino: stat.ino.toString()
+	};
+}
+/**
+* Bind what is in a candidate dir to the attempt the host dispatched: the dir
+* is the one the host made for it, and the packet beside it is the one the
+* host recorded. This is what a worker once proved by copying the run id, the
+* nonce and the package digest; the host now checks it itself.
+*/
+function bindingProblems(run, candidateDir) {
+	const problems = [];
+	if (run.candidate_bind !== void 0 && exists(candidateDir)) {
+		const now = dirIdentity(candidateDir);
+		if (now.dev !== run.candidate_bind.dev || now.ino !== run.candidate_bind.ino) problems.push("the candidate dir is not the one the host made for this attempt (it was replaced); files are read only from the dir the host dispatched into");
+	}
+	const packetFile = path.join(run.run_dir, "packet", "work-packet.json");
+	let packetDigest = null;
+	try {
+		packetDigest = digestJson(readJson(packetFile));
+	} catch {
+		packetDigest = null;
+	}
+	if (packetDigest !== run.package_sha256) problems.push(packetDigest === null ? "the packet the host dispatched for this attempt is gone from the run dir" : "the packet in the run dir is not the one the host dispatched for this attempt");
+	return problems;
 }
 function watchOptions(project) {
 	const hc = hcConfig(project);
@@ -8093,11 +8252,12 @@ function verifyAndFreeze(deps, project, loaded, spec) {
 	let run = loaded;
 	const candidateDir = path.join(run.run_dir, ...run.candidate_dir.split("/"));
 	const entries = scanDir(candidateDir);
-	const problems = verifyCandidate(entries, {
+	const problems = [...bindingProblems(run, candidateDir), ...verifyCandidate(entries, {
 		required: spec.required,
 		optional: spec.optional,
 		...DEFAULT_CANDIDATE_LIMITS
-	});
+	})];
+	let notes = [];
 	if (problems.length === 0) {
 		const present = entries.filter((e) => e.type === "file").map((e) => e.path);
 		const identity = {
@@ -8107,7 +8267,9 @@ function verifyAndFreeze(deps, project, loaded, spec) {
 			nonce: run.nonce,
 			package_sha256: run.package_sha256
 		};
-		problems.push(...validateResult(readCandidateJson(candidateDir, RESULT_FILE), identity, present));
+		const result = checkResult(readCandidateJson(candidateDir, RESULT_FILE), identity, present);
+		problems.push(...result.problems);
+		notes = result.notes;
 		problems.push(...spec.contract(candidateDir));
 	}
 	problems.push(...spec.environment());
@@ -8143,7 +8305,8 @@ function verifyAndFreeze(deps, project, loaded, spec) {
 	run = saveRun(project, {
 		...run,
 		tree_sha256: tree,
-		problems: []
+		problems: [],
+		warnings: [...run.warnings, ...notes]
 	}, "held", `candidate verified and frozen (${tree.slice(0, 12)})`, at);
 	return {
 		run,
@@ -9285,7 +9448,7 @@ async function setupAssist(deps, project, setup, options) {
 		round,
 		attempt
 	};
-	const prompt = renderPrompt(packet, package_sha256, task.shape);
+	const prompt = renderPrompt(packet, task.shape);
 	const argv = adapter.buildArgv({
 		model: route.model,
 		effort: route.effort,
@@ -9313,7 +9476,7 @@ async function setupAssist(deps, project, setup, options) {
 		]
 	};
 	const warnings = [...assistWarnings];
-	const { runDir, discoverable } = prepareRunDir(deps, project, adapter, {
+	const { runDir, discoverable, candidateBind } = prepareRunDir(deps, project, adapter, {
 		runId,
 		candidateDir,
 		packet,
@@ -9355,6 +9518,7 @@ async function setupAssist(deps, project, setup, options) {
 		inputs: packet.inputs,
 		review_targets: reviewTargets,
 		discoverable,
+		candidate_bind: candidateBind,
 		context,
 		warnings,
 		history: [{
@@ -11580,7 +11744,7 @@ function buildStep(deps, asm, step, plan, attempt, rejectedBefore = []) {
 		candidateDir,
 		packet,
 		package_sha256,
-		prompt: renderPrompt(packet, package_sha256, step.def.id === "review" ? draftReviewShape({
+		prompt: renderPrompt(packet, step.def.id === "review" ? draftReviewShape({
 			bars: view !== null,
 			feedback: plan.feedback?.entries ?? [],
 			reader: plan.brief !== void 0
@@ -11737,7 +11901,7 @@ async function runStep(deps, hc, asm, step, held) {
 		const attempt = earlier.length + 1;
 		const built = buildStep(deps, asm, step, plan, attempt, rejectedEarlier(earlier, plan.sha256));
 		const warnings = [];
-		const { runDir, discoverable } = prepareRunDir(deps, project, adapterFor(step.route.kind), {
+		const { runDir, discoverable, candidateBind } = prepareRunDir(deps, project, adapterFor(step.route.kind), {
 			runId: built.runId,
 			candidateDir: built.candidateDir,
 			packet: built.packet,
@@ -11797,6 +11961,7 @@ async function runStep(deps, hc, asm, step, held) {
 			...plan.fill ? { fill_gaps: plan.fill.gaps } : {},
 			...plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {},
 			discoverable,
+			candidate_bind: candidateBind,
 			warnings,
 			history: [{
 				at,
@@ -12734,11 +12899,11 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 			};
 			const adapter = adapterFor(extractor.route.kind);
 			const warnings = [];
-			const { runDir, discoverable } = prepareRunDir(deps, project, adapter, {
+			const { runDir, discoverable, candidateBind } = prepareRunDir(deps, project, adapter, {
 				runId,
 				candidateDir,
 				packet,
-				prompt: renderPrompt(packet, package_sha256, EXTRACTION_SHAPE),
+				prompt: renderPrompt(packet, EXTRACTION_SHAPE),
 				texts,
 				copies,
 				skills: extractor.skills,
@@ -12788,6 +12953,7 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 				inputs: packet.inputs,
 				review_targets: [],
 				discoverable,
+				candidate_bind: candidateBind,
 				warnings,
 				history: [{
 					at: now,
@@ -13830,7 +13996,7 @@ var json_default = "---\nname: bungo-json\ndescription: What bungo prints with -
 // src/skill/references/settings.md
 var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- bungo never picks a model and never falls back to another agent.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
 // src/skill/references/worker.md
-var worker_default = "---\nname: bungo-worker\ndescription: For an agent that bungo started inside a run. Not for the agent that drives bungo.\n---\n\n# Inside a run\n\nYou were started by bungo in a folder of your own, with a first message\nthat names `packet/prompt.md`. That file is your whole task and the only\nauthority for it: it says what to write, what the output looks like, which\nskills to read and from which paths, and the rules that hold. Where\nanything here differs from your packet, the packet is right.\n\nWhat holds for every run:\n\n- Read `packet/prompt.md` and do exactly what it says. Read the skills it\n  lists from the paths it gives, and no others.\n- Write only inside the output folder the packet names. No other files, no\n  subfolders, no links.\n- Write `result.json` last, with the identity values the packet gives.\n- Do not start other agents. Do not ask the person anything: record a\n  question you could not settle where the packet says to.\n- You cannot approve, adopt or publish anything, and you cannot record\n  anything as the person's words. The host checks your files and decides.\n- Do not run `bungo goal`, `bungo feel` or `bungo accept`. They refuse\n  inside a run.\n\nWhat each step of a draft round is for (the packet has the details):\n\n- `brief`: the reader card and the material check. Write no copy, quote the\n  material exactly, mark what it only names as a gap, look nothing up.\n- `fill`: go to the original sources for the gaps you are given. Save the\n  text of each source as you retrieved it, quote it exactly, give its\n  address and where in it the words are. What you cannot retrieve is\n  unfilled, with the reason. Never write a passage from memory.\n- `recheck`: say for each gap whether what was fetched explains it, and\n  quote the words.\n- `write`: two or three variants. Explain a thing from what you were given\n  or leave it out; never make an explanation up.\n- `review`: notes, not a verdict. You did not write the drafts and you do\n  not edit them.\n\nbungo looks every quote up itself. A quote it cannot find is rejected.\n";
+var worker_default = "---\nname: bungo-worker\ndescription: For an agent that bungo started inside a run. Not for the agent that drives bungo.\n---\n\n# Inside a run\n\nYou were started by bungo in a folder of your own, with a first message\nthat names `packet/prompt.md`. That file is your whole task and the only\nauthority for it: it says what to write, what the output looks like, which\nskills to read and from which paths, and the rules that hold. Where\nanything here differs from your packet, the packet is right.\n\nWhat holds for every run:\n\n- Read `packet/prompt.md` and do exactly what it says. Read the skills it\n  lists from the paths it gives, and no others.\n- Write only inside the output folder the packet names. No other files, no\n  subfolders, no links.\n- Write `result.json` last, exactly as the packet shows it. Never copy a run\n  id, an attempt, a nonce, a digest, a goal id or a schema name into any\n  file: the host knows which attempt this is and binds your files to it.\n- Do not start other agents. Do not ask the person anything: record a\n  question you could not settle where the packet says to.\n- You cannot approve, adopt or publish anything, and you cannot record\n  anything as the person's words. The host checks your files and decides.\n- Do not run `bungo goal`, `bungo feel` or `bungo accept`. They refuse\n  inside a run.\n\nWhat each step of a draft round is for (the packet has the details):\n\n- `brief`: the reader card and the material check. Write no copy, quote the\n  material exactly, mark what it only names as a gap, look nothing up.\n- `fill`: go to the original sources for the gaps you are given. Save the\n  text of each source as you retrieved it, quote it exactly, give its\n  address and where in it the words are. What you cannot retrieve is\n  unfilled, with the reason. Never write a passage from memory.\n- `recheck`: say for each gap whether what was fetched explains it, and\n  quote the words.\n- `write`: two or three variants. Explain a thing from what you were given\n  or leave it out; never make an explanation up.\n- `review`: notes, not a verdict. You did not write the drafts and you do\n  not edit them.\n\nbungo looks every quote up itself. A quote it cannot find is rejected.\n";
 // src/skill/index.ts
 /**
 * The guidance bungo carries for agents, read straight from the executable:
