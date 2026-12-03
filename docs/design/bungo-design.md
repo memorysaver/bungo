@@ -1536,9 +1536,9 @@ Proposed 2026-12-04 from a scope addition the owner approved, and accepted by th
 
 Limits of D-23: the fallback is a key of the project's own routing, so bungo still picks no model; AGENTS.md rule 9 ("a role without a route is not dispatched") is unchanged.
 
-### D-24: the version of the piece to rewrite is material of the kind `base-draft` (proposed, not accepted)
+### D-24: the version of the piece to rewrite is material of the kind `base-draft` (accepted, unreleased)
 
-**Status: proposed 2026-12-04, for the owner to accept (decision record D-24, status pending; RM-71). Built on a branch, unreleased.** In a real run the person said, in their own words, to take a version of the piece as the base and rewrite it. The only kind for a version of the piece was `prior-draft` (D-16), which means the opposite: do not copy it. The writer, told so, deleted passages the person had already approved.
+Proposed 2026-12-04 and accepted by the owner the same day (decision record D-24, RM-71). In a real run the person said, in their own words, to take a version of the piece as the base and rewrite it. The only kind for a version of the piece was `prior-draft` (D-16), which means the opposite: do not copy it. The writer, told so, deleted passages the person had already approved.
 
 Kinds stay free words. One more word gets a meaning, as `prior-draft` did: `base-draft` marks the one version of the piece the person wants rewritten. It is not reserved: the person attaches it (`story add-material --kind base-draft`, `story add --kind base-draft`, or a layer's `"kind": "base-draft"`).
 
@@ -1732,7 +1732,7 @@ What is true of 0.5.0 and easy to assume otherwise:
 - **A gap stays a gap until someone adds material.** bungo looks nothing up to fill one, and a writer is told to leave it out.
 - **The goal-as-claim check reads words, not meaning** (D-8, amended). A claim attributed to the goal in English or Chinese, or holding a goal answer word for word, is rejected; a paraphrase, a translation or a `who` that names the person without the word "goal" is not.
 - **A prior draft is labelled, not quarantined** (D-16). The writer is told not to copy it; nothing measures whether it did.
-- **A base draft is kept by instruction, not by a diff** (D-24, proposed). The writer lists what it removed or rewrote and the reviewer says where a passage went without a reason; the host checks that the list is there and looks its passages up, and runs no diff of its own.
+- **A base draft is kept by instruction, not by a diff** (D-24). The writer lists what it removed or rewrote and the reviewer says where a passage went without a reason; the host checks that the list is there and looks its passages up, and runs no diff of its own.
 - **Structured feedback has not run with real agents.** The extractor, the per-entry answers of the reviewer, the rhetoric check and the replay (D-6) are tested with a fake hc and a fake agent. The one real round predates them.
 - **A replay is a labelled claim, not a proof.** `bungo feel --replay` records what a file says a person said. It is marked as a replay everywhere, confirms nothing, feeds no principles update and cannot follow another unconfirmed replay; bungo still cannot know the words are the person's. They can confirm or set them aside at a terminal.
 - **The host checks that a source quote exists, nothing more.** Not that it supports the rhetorical line, and not that the reviewer listed every such line.
