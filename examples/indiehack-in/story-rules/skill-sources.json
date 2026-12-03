@@ -20,6 +20,8 @@
     "ih/question-title": { "root": "ih", "path": "ih-question-title", "axis": "route" },
     "ih/youtube-ops": { "root": "ih", "path": "ih-youtube-ops", "axis": "route" },
     "ih/copy-review-axes": { "root": "ih", "path": "ih-copy-review-axes", "axis": "route" },
-    "ih/topic-review-scope": { "root": "ih", "path": "ih-topic-review-scope", "axis": "route" }
+    "ih/topic-review-scope": { "root": "ih", "path": "ih-topic-review-scope", "axis": "route" },
+    "ih/carousel-cards": { "root": "ih", "path": "ih-carousel-cards", "axis": "route" },
+    "ih/carousel-review-axes": { "root": "ih", "path": "ih-carousel-review-axes", "axis": "route" }
   }
 }

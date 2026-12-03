@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc41cf4c7fe9b-2c1f2c-0
+title: Records updated
+status: recorded
+description: Link the decision to the work and the gaps it leaves open
+refs:
+- D-carousel-format
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T14:17:35.035Z
+updated_at: 2026-12-03T14:17:35.035Z
+data:
+  recorded_at: 2026-12-03T14:17:35.035Z
+  revisions:
+    D-carousel-format: e181a7bc89066d545ce8a030ec68b0c3efe292296cfe2fa4f5540f2e7568d872
+  transitions:
+  - after_revision: e181a7bc89066d545ce8a030ec68b0c3efe292296cfe2fa4f5540f2e7568d872
+    before_revision: 5601972296d1298a4acc17af59007a1a9db4f1b1946d80613f23b2b0fb886f0a
+    from: pending
+    id: D-carousel-format
+    kind: decision
+    to: pending

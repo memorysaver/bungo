@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc41bea39a562-2c1eea-0
+title: Records updated
+status: recorded
+description: 'Gap found while wiring the carousel format: page counts and caps are only advice'
+refs:
+- RM-45
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T14:17:30.563Z
+updated_at: 2026-12-03T14:17:30.563Z
+data:
+  recorded_at: 2026-12-03T14:17:30.563Z
+  revisions:
+    RM-45: 87286cbd8023dbdb71c60354eb9695e7e812c4478596fd1596d6fa21d1fab41b
+  transitions:
+  - after_revision: 87286cbd8023dbdb71c60354eb9695e7e812c4478596fd1596d6fa21d1fab41b
+    before_revision: null
+    from: null
+    id: RM-45
+    kind: roadmap
+    to: pending

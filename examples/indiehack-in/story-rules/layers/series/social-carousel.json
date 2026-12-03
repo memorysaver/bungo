@@ -1,0 +1,38 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "series",
+  "id": "social-carousel",
+  "genre": "social-carousel",
+  "stages": {
+    "copy": {
+      "roles": {
+        "writer": {
+          "skills": { "route": ["ih/carousel-cards"] },
+          "skills_remove": [
+            {
+              "id": "ih/question-title",
+              "reason": "A carousel has no video title or first three seconds; ih/carousel-cards sets its cover."
+            },
+            {
+              "id": "ih/youtube-ops",
+              "reason": "A carousel has no upload description or tags; ih/carousel-cards sets its ending."
+            }
+          ]
+        },
+        "reviewer": {
+          "skills": { "route": ["ih/carousel-cards", "ih/carousel-review-axes"] },
+          "skills_remove": [
+            {
+              "id": "ih/question-title",
+              "reason": "A carousel has no video title or first three seconds; ih/carousel-review-axes holds its bars."
+            },
+            {
+              "id": "ih/youtube-ops",
+              "reason": "A carousel has no upload description or tags; ih/carousel-review-axes holds its bars."
+            }
+          ]
+        }
+      }
+    }
+  }
+}

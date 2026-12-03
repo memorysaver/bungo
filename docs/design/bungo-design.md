@@ -650,6 +650,29 @@ Limits of D-14:
 - One reply is still stored for all the items of a relay (D-13).
 - Multiple reviewers per stage are still not offered: one `copy.reviewer` route.
 
+### D-15: a format is a series layer with route skills, not a code path
+
+Owner decision, 2026-12-03, recorded as `D-carousel-format`. A channel's producer wanted bungo to write the copy for a carousel of teaching cards, page by page, with the images made from it afterwards. In the owner's words, paraphrased: have bungo write the teaching copy, what each page needs, and make the images after; and for what was missing, add the rules that are needed, through aep. The question was whether that needs a new code path or only rules.
+
+**No code.** The writer's variant `text` is free text and the review is notes against the composed skills (D-5), so a page contract is a route skill: what a variant's `text` holds (a cover, the teaching pages, an ending), the four lines of each page (`Page n / role`, `Headline:`, `Body:`, `Image:`), a length cap per line in the project's language, and what the image line says. The reviewer's bars for the cards and for the set are a second route skill. Pages are separated by one blank line, so a reviewer names a page the way it names a paragraph, and the host's lookup of a cited paragraph (rule 16) works unchanged. Rule 5 still holds: nothing in `src/` knows a page, a cover or a card; the format is the project's.
+
+**How one story picks it.** Layers are unions, and a skill is taken out only by `skills_remove` with a reason. A genre carries skills for every role of every stage and no removals, so a genre alone cannot swap the copy stage's route skills. A series layer can: it removes the route skills the format does not use, adds its own on `stages.copy.roles.writer` and `.reviewer`, and names the genre whose kind, description and modules go with the format. The person picks it when the story is added, with a flag `bungo story add` already has:
+
+```text
+bungo story add --story <id> --brand <brand> --series <format> --topic "<…>"
+```
+
+No layer is written per story, and the brand layer is not touched. Other stories keep what the shared layer composes. → `examples/indiehack-in`: genre `social-carousel` in `story-rules/layers/shared.json`, series layer `story-rules/layers/series/social-carousel.json`, route skills `ih/carousel-cards` and `ih/carousel-review-axes`, the story `password-out-of-chat`; tests in `tests/examples.test.ts`.
+
+**The voice belongs to the project, not only to a brand.** `bungo setup voice` confirms one voice for the project, and the copy stage is held up for any writer that is not given it (`voice_not_composed`). The example composed `ih/voice` only in its brand layer, so a story added without `--brand` had no voice and `bungo draft --dry-run` warned. The code was right; the example was not. It now composes the voice on the style axis for `copy`, `script` and `social` in its shared layer too.
+
+Limits of D-15:
+
+- A story has one series, and `--series` is taken only by `bungo story add`. An existing story changes format through its own story layer, with the same removals and additions; there is no command for it yet.
+- A genre cannot scope skills to a stage or a role, or remove one. If it could, a format would be a genre alone.
+- The page contract is advice to the writer and bars for the reviewer. The host does not count pages or characters.
+- Adding route skills makes the voice check out of date, and running it again needs an agent. In the example it is out of date until it runs: `bungo draft` warns, and the staged copy stage waits.
+
 ## 3. Review findings → decisions
 
 Numbers and titles follow the review.

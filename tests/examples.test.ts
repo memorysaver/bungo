@@ -3,7 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { composeRules, resolveGenre } from "../src/core/compose.ts";
 import { sha256 } from "../src/core/digest.ts";
+import { lockedInfo } from "../src/core/lock.ts";
 import {
   cmdLock,
   cmdNext,
@@ -13,6 +15,7 @@ import {
   type Deps,
 } from "../src/host/commands.ts";
 import { HcTransportError } from "../src/hc/client.ts";
+import { loadLayers, loadLock, loadStory, openProject } from "../src/host/project.ts";
 import { FakeHuman } from "./helpers.ts";
 
 /** examples/ is public: every example runs, and none of it identifies a person or a channel. */
@@ -82,6 +85,55 @@ describe("every example runs through bungo without writing", () => {
       expect(digests(root)).toEqual(before);
     });
   }
+});
+
+describe("indiehack-in: a format is chosen per story by a series layer", () => {
+  const root = path.join(EXAMPLES, "indiehack-in");
+  const compose = (story: string, role: "writer" | "reviewer"): string[] => {
+    const project = openProject(root);
+    const layers = loadLayers(project, loadStory(project, story));
+    return composeRules(layers, "copy", role, lockedInfo(loadLock(project))).skills.map(
+      (s) => s.id,
+    );
+  };
+  const YOUTUBE = ["ih/question-title", "ih/youtube-ops"];
+
+  test("the carousel story composes the carousel route skills and the voice, not the YouTube ones", () => {
+    const writer = compose("password-out-of-chat", "writer");
+    const reviewer = compose("password-out-of-chat", "reviewer");
+    expect(writer).toContain("ih/carousel-cards");
+    expect(writer).not.toContain("ih/carousel-review-axes");
+    expect(reviewer).toEqual(
+      expect.arrayContaining(["ih/carousel-cards", "ih/carousel-review-axes"]),
+    );
+    for (const skills of [writer, reviewer]) {
+      expect(skills).toContain("ih/voice");
+      for (const id of YOUTUBE) expect(skills).not.toContain(id);
+    }
+    const project = openProject(root);
+    const genre = resolveGenre(loadLayers(project, loadStory(project, "password-out-of-chat")));
+    expect(genre?.id).toBe("social-carousel");
+  });
+
+  test("the other story keeps the YouTube route skills and no carousel ones", () => {
+    for (const role of ["writer", "reviewer"] as const) {
+      const skills = compose("newsletter-handoff", role);
+      expect(skills).toEqual(expect.arrayContaining([...YOUTUBE, "ih/voice"]));
+      expect(skills).not.toContain("ih/carousel-cards");
+      expect(skills).not.toContain("ih/carousel-review-axes");
+    }
+  });
+
+  test("a story with no brand still composes the confirmed voice", () => {
+    const project = openProject(root);
+    const layers = loadLayers(project, {
+      ...loadStory(project, "password-out-of-chat"),
+      brand: undefined,
+      series: undefined,
+    } as ReturnType<typeof loadStory>);
+    for (const role of ["writer", "reviewer"] as const)
+      expect(composeRules(layers, "copy", role).skills.map((s) => s.id)).toContain("ih/voice");
+  });
 });
 
 describe("nothing in examples/ identifies a person, a channel or a machine", () => {
