@@ -52,6 +52,7 @@ import {
   anchoredEntries,
   type BriefEntry,
   disowned,
+  quotedInMaterial,
   REVIEW_FEEDBACK_SHAPE,
   REVIEW_RHETORIC_SHAPE,
   type ReviewFeedbackItem,
@@ -118,13 +119,44 @@ export function draftReviewShape(has: {
   bars: boolean;
   feedback: readonly BriefEntry[];
   reader?: boolean;
+  baseDraft?: boolean;
 }): string {
   const parts = [(has.bars ? DRAFT_REVIEW_SHAPE_WITH_BARS : DRAFT_REVIEW_SHAPE).slice(0, -1)];
   if (has.reader === true) parts.push(REVIEW_READER_SHAPE);
+  if (has.baseDraft === true) parts.push(REVIEW_BASE_DRAFT_SHAPE);
   if (has.feedback.length > 0) parts.push(REVIEW_FEEDBACK_SHAPE);
   if (anchoredEntries(has.feedback).length > 0) parts.push(REVIEW_RHETORIC_SHAPE);
   return `${parts.join(",")}}`;
 }
+
+/**
+ * What a reviewer says, per variant, about how it treated the base draft,
+ * when the round has one (D-24).
+ */
+export const REVIEW_BASE_DRAFT_SHAPE =
+  '"base_draft":[{"variant":"<variant id>","notes":"<short: passages of the base draft this variant dropped or rewrote without listing them, listed changes that nothing the person said or the goal asked for, or that it kept what was not asked to change>"}]';
+
+/** How a variant changed a passage of the base draft. */
+export const BASE_CHANGES = ["removed", "rewritten"] as const;
+export type BaseChange = (typeof BASE_CHANGES)[number];
+
+/** One passage of the base draft a variant removed or substantially rewrote, and why. */
+export interface BaseDraftChange {
+  /** The passage, as it is written in the base draft. */
+  passage: string;
+  change: BaseChange;
+  /** What in the goal, the person's words, the direction or a gap of the brief asks for it. */
+  why: string;
+}
+
+/**
+ * The writer's output shape when the round has a base draft: each variant
+ * also lists what it removed or substantially rewrote of it, and why.
+ */
+export const WRITE_SHAPE_WITH_BASE =
+  '{"variants":[{"id":"v1","approach":"<one line: what this variant tries, in terms of the goal>","text":"<the complete copy>",' +
+  '"changes_from_base":[{"passage":"<a passage of the base draft, copied exactly as it is written there>","change":"removed|rewritten","why":"<what in the goal, in what the person said, in the direction or in a gap of the brief asks for this change>"}]},' +
+  '{"id":"v2","approach":"...","text":"...","changes_from_base":[]}],"open_questions":["<writing questions you could not settle>"]}';
 
 export const DRAFT_STEPS: readonly DraftStepDef[] = [
   {
@@ -346,6 +378,8 @@ export interface Variant {
   /** One line: what this variant tries. */
   approach: string;
   text: string;
+  /** When the round has a base draft: what of it this variant removed or substantially rewrote. */
+  changes_from_base?: BaseDraftChange[];
 }
 
 export interface VariantsDoc {
@@ -355,7 +389,12 @@ export interface VariantsDoc {
   open_questions?: string[];
 }
 
-export function validateVariants(raw: unknown, goalId: string | null): string[] {
+export function validateVariants(
+  raw: unknown,
+  goalId: string | null,
+  /** Set when the round has a base draft: every variant lists what it changed of it. */
+  expected: { baseDraft?: boolean } = {},
+): string[] {
   if (!isRecord(raw)) return ["variants.json is not a JSON object"];
   const problems: string[] = [];
   problems.push(...schemaProblems(raw, "bungo-variants/v1"));
@@ -391,19 +430,88 @@ export function validateVariants(raw: unknown, goalId: string | null): string[] 
     else if (texts.has(squash(variant["text"])))
       problems.push(`${at} has the same text as an earlier variant`);
     else texts.add(squash(variant["text"]));
+    if (expected.baseDraft === true)
+      problems.push(...baseChangeProblems(variant["changes_from_base"], at));
   }
   for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
   return problems;
 }
 
+/**
+ * The list a variant gives of what it removed or rewrote of the base draft:
+ * its form only. Whether each passage is in the base draft is looked up
+ * apart (`checkBaseChanges`) and told to the reviewer, never a refusal: a
+ * retyped quote is not a reason to throw a round away. Whether the list is
+ * complete, and whether each reason holds, is the reviewer's to judge.
+ */
+function baseChangeProblems(raw: unknown, at: string): string[] {
+  if (!Array.isArray(raw))
+    return [
+      `${at} needs changes_from_base: a list of the passages of the base draft it removed or substantially rewrote, each with why (an empty list when it kept them all)`,
+    ];
+  const problems: string[] = [];
+  for (const [i, entry] of raw.entries()) {
+    const where = `${at}.changes_from_base[${i}]`;
+    if (!isRecord(entry)) {
+      problems.push(`${where} is not an object`);
+      continue;
+    }
+    if (!nonEmpty(entry["passage"]))
+      problems.push(`${where} needs passage: the passage of the base draft, as written there`);
+    if (!(BASE_CHANGES as readonly unknown[]).includes(entry["change"]))
+      problems.push(`${where}.change must be one of ${BASE_CHANGES.join(", ")}`);
+    if (!nonEmpty(entry["why"]))
+      problems.push(
+        `${where} needs why: what in the goal, the person's words, the direction or a gap of the brief asks for it`,
+      );
+    else if (entry["why"].length > MAX_NOTE_LENGTH)
+      problems.push(tooLong(`${where}.why`, entry["why"].length, MAX_NOTE_LENGTH, "keep it short"));
+  }
+  return problems;
+}
+
+/** One listed change of a variant, with whether the host found its passage in the base draft. */
+export interface CheckedBaseChange extends BaseDraftChange {
+  variant: string;
+  found: boolean;
+}
+
+/**
+ * Look every passage a variant says it removed or rewrote up in the host's
+ * own copy of the base draft. A passage that is not there is not refused: the
+ * reviewer is told, and judges what the variant did.
+ */
+export function checkBaseChanges(
+  variants: readonly Variant[],
+  baseText: string,
+): CheckedBaseChange[] {
+  return variants.flatMap((variant) =>
+    (variant.changes_from_base ?? []).map((change) => ({
+      variant: variant.id,
+      ...change,
+      found: quotedInMaterial(baseText, change.passage),
+    })),
+  );
+}
+
 /** The variants of a validated doc. */
 export function variantsOf(raw: unknown): Variant[] {
   const list = isRecord(raw) && Array.isArray(raw["variants"]) ? raw["variants"] : [];
-  return list.filter(isRecord).map((v) => ({
-    id: String(v["id"]),
-    approach: String(v["approach"]),
-    text: String(v["text"]),
-  }));
+  return list.filter(isRecord).map((v) => {
+    const changes = Array.isArray(v["changes_from_base"])
+      ? v["changes_from_base"].filter(isRecord).map((c) => ({
+          passage: String(c["passage"]),
+          change: c["change"] === "removed" ? ("removed" as const) : ("rewritten" as const),
+          why: String(c["why"]),
+        }))
+      : undefined;
+    return {
+      id: String(v["id"]),
+      approach: String(v["approach"]),
+      text: String(v["text"]),
+      ...(changes ? { changes_from_base: changes } : {}),
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -438,6 +546,8 @@ export interface DraftReviewDoc {
   rhetoric?: ReviewRhetoricLine[];
   /** Per variant: what each paragraph gives the reader, and the terms it uses and never explains. */
   reader_value?: ReaderValueItem[];
+  /** Per variant, when the round has a base draft: what it dropped or rewrote without a reason. */
+  base_draft?: { variant: string; notes: string }[];
 }
 
 function noteProblems(raw: unknown, at: string): string[] {
@@ -462,6 +572,8 @@ export function validateDraftReview(
     feedback?: { entries: readonly BriefEntry[]; variants: readonly Variant[] };
     /** Set when the review was asked what each paragraph gives the reader: the variants as the host holds them. */
     reader?: { variants: readonly Variant[] };
+    /** Set when the round has a base draft: one note per variant on how it treated it. */
+    baseDraft?: boolean;
   },
 ): string[] {
   if (!isRecord(raw)) return ["review.json is not a JSON object"];
@@ -532,6 +644,23 @@ export function validateDraftReview(
     }
   }
   if (expected.reader) problems.push(...validateReaderValue(raw, expected.reader.variants));
+  if (expected.baseDraft === true) {
+    const notes = Array.isArray(raw["base_draft"]) ? raw["base_draft"] : [];
+    if (!Array.isArray(raw["base_draft"]))
+      problems.push(
+        "base_draft must be a list: one note per variant on how it treated the base draft",
+      );
+    for (const id of expected.variantIds) {
+      const hit = notes.find((n) => isRecord(n) && n["variant"] === id);
+      if (!isRecord(hit)) problems.push(`no base_draft note on variant "${id}"`);
+      else problems.push(...noteProblems(hit["notes"], `the base_draft note on variant "${id}"`));
+    }
+    for (const note of notes)
+      if (isRecord(note) && !expected.variantIds.includes(String(note["variant"])))
+        problems.push(
+          `a base_draft note on "${String(note["variant"])}", which is not one of the variants`,
+        );
+  }
   if (expected.feedback) problems.push(...validateReviewFeedback(raw, expected.feedback));
   for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
   return problems;

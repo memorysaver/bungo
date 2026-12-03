@@ -537,6 +537,43 @@ const FETCHED_KIND = "fetched";
 */
 const PRIOR_DRAFT_KIND = "prior-draft";
 /**
+* The kind of material that is the version of the piece the person wants
+* rewritten: the writer starts from it and revises it, keeping every passage
+* the person did not ask to change; what to change comes from the goal, the
+* person's words and the direction. It is the piece's starting text, not
+* evidence about the subject: the brief may not cite it. A story has at most
+* one, and never together with a prior draft, which means the opposite.
+* A person attaches it with `--kind base-draft`
+* (docs/design/bungo-design.md D-24).
+*/
+const BASE_DRAFT_KIND = "base-draft";
+/** The two kinds that mark a version of the piece itself, not material about the subject. */
+function isDraftKind(kind) {
+	return kind === "prior-draft" || kind === "base-draft";
+}
+/**
+* What is wrong with the draft kinds of a story's material, or null:
+*   base_draft_twice   more than one file is the base draft
+*   draft_kinds_mixed  a base draft and a prior draft together: one says
+*                      start from it and keep it, the other says do not copy it
+* Each problem names the files it is about.
+*/
+function draftKindProblem(material) {
+	const base = material.filter((m) => m.kind === BASE_DRAFT_KIND).map((m) => m.name);
+	const prior = material.filter((m) => m.kind === PRIOR_DRAFT_KIND).map((m) => m.name);
+	if (base.length > 1) return {
+		code: "base_draft_twice",
+		base,
+		prior
+	};
+	if (base.length > 0 && prior.length > 0) return {
+		code: "draft_kinds_mixed",
+		base,
+		prior
+	};
+	return null;
+}
+/**
 * A file name or a kind that looks like a draft of the piece: it holds the
 * word "draft" in any case ("drafts", "About-Draft"), or "草稿", the same word
 * in Chinese. A version mark alone ("v2") is not a draft: a review or notes
@@ -3747,6 +3784,10 @@ function checkBrief(claims, materials) {
 			...inFile,
 			why: "prior_draft"
 		};
+		if (file.kind === "base-draft") return {
+			...inFile,
+			why: "base_draft"
+		};
 		if (quoteLength(claim.quote ?? "") < 6) return {
 			...inFile,
 			why: "quote_too_short"
@@ -3771,6 +3812,7 @@ function gapReason(claim) {
 		case "unknown_material": return `the passage cited for it is in "${claim.material ?? ""}", which is not part of the material`;
 		case "quote_too_short": return `the passage cited for it is too short to explain anything: "${claim.quote ?? ""}"`;
 		case "prior_draft": return `the passage cited for it is in ${claim.material ?? "an earlier draft"}, an earlier draft of this piece, which is not evidence about the subject`;
+		case "base_draft": return `the passage cited for it is in ${claim.material ?? "the base draft"}, the base draft this piece is rewritten from, which is the piece's own text and not evidence about the subject`;
 		default: return claim.missing ?? "the material names it and does not explain it";
 	}
 }
@@ -4339,10 +4381,23 @@ const DRAFT_REVIEW_SHAPE_WITH_BARS = `${DRAFT_REVIEW_SHAPE.slice(0, -1)},"bars":
 function draftReviewShape(has) {
 	const parts = [(has.bars ? DRAFT_REVIEW_SHAPE_WITH_BARS : DRAFT_REVIEW_SHAPE).slice(0, -1)];
 	if (has.reader === true) parts.push(REVIEW_READER_SHAPE);
+	if (has.baseDraft === true) parts.push(REVIEW_BASE_DRAFT_SHAPE);
 	if (has.feedback.length > 0) parts.push(REVIEW_FEEDBACK_SHAPE);
 	if (anchoredEntries(has.feedback).length > 0) parts.push(REVIEW_RHETORIC_SHAPE);
 	return `${parts.join(",")}}`;
 }
+/**
+* What a reviewer says, per variant, about how it treated the base draft,
+* when the round has one (D-24).
+*/
+const REVIEW_BASE_DRAFT_SHAPE = "\"base_draft\":[{\"variant\":\"<variant id>\",\"notes\":\"<short: passages of the base draft this variant dropped or rewrote without listing them, listed changes that nothing the person said or the goal asked for, or that it kept what was not asked to change>\"}]";
+/** How a variant changed a passage of the base draft. */
+const BASE_CHANGES = ["removed", "rewritten"];
+/**
+* The writer's output shape when the round has a base draft: each variant
+* also lists what it removed or substantially rewrote of it, and why.
+*/
+const WRITE_SHAPE_WITH_BASE = "{\"variants\":[{\"id\":\"v1\",\"approach\":\"<one line: what this variant tries, in terms of the goal>\",\"text\":\"<the complete copy>\",\"changes_from_base\":[{\"passage\":\"<a passage of the base draft, copied exactly as it is written there>\",\"change\":\"removed|rewritten\",\"why\":\"<what in the goal, in what the person said, in the direction or in a gap of the brief asks for this change>\"}]},{\"id\":\"v2\",\"approach\":\"...\",\"text\":\"...\",\"changes_from_base\":[]}],\"open_questions\":[\"<writing questions you could not settle>\"]}";
 const DRAFT_STEPS = [
 	{
 		id: "brief",
@@ -4485,7 +4540,7 @@ function squash(text) {
 	return text.replace(/\s+/g, " ").trim();
 }
 const ABOLISHED = "fixed copy and hook types are abolished";
-function validateVariants(raw, goalId) {
+function validateVariants(raw, goalId, expected = {}) {
 	if (!isRecord$1(raw)) return ["variants.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-variants/v1"));
@@ -4508,17 +4563,61 @@ function validateVariants(raw, goalId) {
 		if (!nonEmpty$1(variant["text"])) problems.push(`${at} needs text`);
 		else if (texts.has(squash(variant["text"]))) problems.push(`${at} has the same text as an earlier variant`);
 		else texts.add(squash(variant["text"]));
+		if (expected.baseDraft === true) problems.push(...baseChangeProblems(variant["changes_from_base"], at));
 	}
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
 	return problems;
 }
+/**
+* The list a variant gives of what it removed or rewrote of the base draft:
+* its form only. Whether each passage is in the base draft is looked up
+* apart (`checkBaseChanges`) and told to the reviewer, never a refusal: a
+* retyped quote is not a reason to throw a round away. Whether the list is
+* complete, and whether each reason holds, is the reviewer's to judge.
+*/
+function baseChangeProblems(raw, at) {
+	if (!Array.isArray(raw)) return [`${at} needs changes_from_base: a list of the passages of the base draft it removed or substantially rewrote, each with why (an empty list when it kept them all)`];
+	const problems = [];
+	for (const [i, entry] of raw.entries()) {
+		const where = `${at}.changes_from_base[${i}]`;
+		if (!isRecord$1(entry)) {
+			problems.push(`${where} is not an object`);
+			continue;
+		}
+		if (!nonEmpty$1(entry["passage"])) problems.push(`${where} needs passage: the passage of the base draft, as written there`);
+		if (!BASE_CHANGES.includes(entry["change"])) problems.push(`${where}.change must be one of ${BASE_CHANGES.join(", ")}`);
+		if (!nonEmpty$1(entry["why"])) problems.push(`${where} needs why: what in the goal, the person's words, the direction or a gap of the brief asks for it`);
+		else if (entry["why"].length > 900) problems.push(tooLong(`${where}.why`, entry["why"].length, 900, "keep it short"));
+	}
+	return problems;
+}
+/**
+* Look every passage a variant says it removed or rewrote up in the host's
+* own copy of the base draft. A passage that is not there is not refused: the
+* reviewer is told, and judges what the variant did.
+*/
+function checkBaseChanges(variants, baseText) {
+	return variants.flatMap((variant) => (variant.changes_from_base ?? []).map((change) => ({
+		variant: variant.id,
+		...change,
+		found: quotedInMaterial(baseText, change.passage)
+	})));
+}
 /** The variants of a validated doc. */
 function variantsOf(raw) {
-	return (isRecord$1(raw) && Array.isArray(raw["variants"]) ? raw["variants"] : []).filter(isRecord$1).map((v) => ({
-		id: String(v["id"]),
-		approach: String(v["approach"]),
-		text: String(v["text"])
-	}));
+	return (isRecord$1(raw) && Array.isArray(raw["variants"]) ? raw["variants"] : []).filter(isRecord$1).map((v) => {
+		const changes = Array.isArray(v["changes_from_base"]) ? v["changes_from_base"].filter(isRecord$1).map((c) => ({
+			passage: String(c["passage"]),
+			change: c["change"] === "removed" ? "removed" : "rewritten",
+			why: String(c["why"])
+		})) : void 0;
+		return {
+			id: String(v["id"]),
+			approach: String(v["approach"]),
+			text: String(v["text"]),
+			...changes ? { changes_from_base: changes } : {}
+		};
+	});
 }
 const FITS = [
 	"yes",
@@ -4585,6 +4684,16 @@ function validateDraftReview(raw, expected) {
 		}
 	}
 	if (expected.reader) problems.push(...validateReaderValue(raw, expected.reader.variants));
+	if (expected.baseDraft === true) {
+		const notes = Array.isArray(raw["base_draft"]) ? raw["base_draft"] : [];
+		if (!Array.isArray(raw["base_draft"])) problems.push("base_draft must be a list: one note per variant on how it treated the base draft");
+		for (const id of expected.variantIds) {
+			const hit = notes.find((n) => isRecord$1(n) && n["variant"] === id);
+			if (!isRecord$1(hit)) problems.push(`no base_draft note on variant "${id}"`);
+			else problems.push(...noteProblems(hit["notes"], `the base_draft note on variant "${id}"`));
+		}
+		for (const note of notes) if (isRecord$1(note) && !expected.variantIds.includes(String(note["variant"]))) problems.push(`a base_draft note on "${String(note["variant"])}", which is not one of the variants`);
+	}
 	if (expected.feedback) problems.push(...validateReviewFeedback(raw, expected.feedback));
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
 	return problems;
@@ -5592,6 +5701,30 @@ function priorDraftSection(items, step) {
 	lines.push("");
 	return lines;
 }
+/**
+* The version of the piece the person wants rewritten: what each step is told
+* about it. The writer starts from it and keeps what was not asked to change;
+* it is never evidence about the subject (D-24).
+*/
+function baseDraftSection(items, step, changes) {
+	const lines = [
+		"## The base draft of this piece",
+		"",
+		...items.map((item) => `- ${BASE_DRAFT_KIND}: input \`${item.input}\``),
+		"",
+		"The person chose this version of the piece as the base: it is to be rewritten, not replaced. The passages the person did not ask to change are ones they keep. What to change comes from the goal, the person's words and the direction they chose. It is the piece's own starting text, not material about the subject and not evidence."
+	];
+	if (step === "brief" || step === "recheck") lines.push("What it says about the subject is likely to stay in the piece: list those claims like any other the copy will state, and look for the passage that explains each one in the material, never in the base draft itself. Do not cite it as the passage that explains a claim: the host turns a claim whose passage is in it into a gap.");
+	else if (step === "write" || step === "outline") lines.push("Start from it and revise it. Keep every passage the person did not ask to change as it is written; change what the goal, the person's words and the direction ask for, and only that. The variants are different revisions of this draft, not new pieces.", "It is not a source: that a fact is in it does not explain it. A claim the brief lists as a gap follows the rule for gaps under \"Hard rules\" even where the base draft states it; when you leave such a passage out, say so in its list with the gap.", ...step === "write" ? ["In `variants.json`, give every variant `changes_from_base`: each passage of the base draft that variant removed or substantially rewrote, copied exactly as it is written in the base draft, with `change` (`removed` or `rewritten`) and `why`: what in the goal, in the person's words, in the direction or in a gap of the brief (name its claim id) asks for it. A small edit (a word, a mark, a line break) needs no entry. An empty list says the variant kept every passage. The reviewer compares each variant with the base draft and says where a passage went without a reason."] : []);
+	else if (step === "review") {
+		lines.push("Every variant is a revision of this draft. Compare each one with it, passage by passage. In `base_draft`, give one note per variant: name a passage of the base draft it removed or substantially rewrote and did not list in its `changes_from_base`; a listed change whose `why` is not in the goal, in the person's words, in the direction or in a gap of the brief; and say plainly when it kept what nobody asked to change. A passage in it is not a source quote.");
+		const missing = (changes ?? []).filter((c) => !c.found);
+		if (changes !== void 0) lines.push("", changes.length === 0 ? "The writer listed no change to the base draft in any variant." : `The writer listed ${changes.length} change(s) to the base draft. The host looked each passage up in its own copy of the base draft${missing.length === 0 ? " and found every one." : `; ${missing.length} of them are not in it as written:`}`, ...missing.map((c) => `- ${c.variant}: "${c.passage}" (${c.change}): not in the base draft`));
+	} else if (step === "fill") lines.push("Fetch nothing for it: it is not a source.");
+	else lines.push("Do not take what it says as a source for any claim.");
+	lines.push("");
+	return lines;
+}
 /** Id a setup packet's goal carries when it is the project's default goal rather than one piece's. */
 const SETUP_DEFAULT_GOAL = "setup-default-goal";
 const STANDARD_USE_TEXT = {
@@ -5712,13 +5845,15 @@ function renderPrompt(packet, shape) {
 		lines.push("", `The input \`${draft.seeds.input}\` holds what the person confirmed about how they read the material of those pieces. It is about another piece: use it as a start where it fits this material, and leave it where it does not. What the person says about this piece outranks it.`, "");
 	}
 	const priorDrafts = (draft?.material ?? []).filter((item) => item.kind === PRIOR_DRAFT_KIND);
-	if (draft && draft.material.length > priorDrafts.length) {
+	const baseDrafts = (draft?.material ?? []).filter((item) => item.kind === BASE_DRAFT_KIND);
+	if (draft && draft.material.length > priorDrafts.length + baseDrafts.length) {
 		lines.push("## Material", "");
-		for (const item of draft.material) if (item.kind !== "prior-draft") lines.push(`- ${item.kind}: input \`${item.input}\``);
+		for (const item of draft.material) if (!isDraftKind(item.kind)) lines.push(`- ${item.kind}: input \`${item.input}\``);
 		lines.push("", draft.step === "brief" ? "This is what the piece will be written from. Name a file in `material` and `looked_in` exactly as it is listed here." : draft.step === "fill" ? "This is what the piece is written from so far. It names the people, the titles, the dates and often the links of its sources: start from those to find each original." : draft.step === "recheck" ? "This is what the piece will be written from, with what was fetched. Name a file in `material` exactly as it is listed here." : "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic.", "");
 		if (draft.material.some((item) => item.kind === "fetched") && draft.step !== "fill") lines.push(`Material of the kind \`${FETCHED_KIND}\` was not attached by the person. An agent fetched its passages from the original sources for gaps a brief found, and the host found each passage in the copy of the source that agent saved. Each passage says where it is from.`, "");
-	} else if (draft?.step === "brief") lines.push("## Material", "", "None is attached: the piece will be written from the topic and the goal alone. Every stance or term it would lean on is then a gap; list the ones a piece on this topic cannot do without, and leave `looked_in` empty.", "");
+	} else if (draft?.step === "brief") lines.push("## Material", "", baseDrafts.length > 0 ? "None about the subject is attached: only the base draft below, which is the piece's own text and explains nothing. Every stance or term the piece would lean on is then a gap; list the ones the base draft and the topic cannot do without, and leave `looked_in` empty." : "None is attached: the piece will be written from the topic and the goal alone. Every stance or term it would lean on is then a gap; list the ones a piece on this topic cannot do without, and leave `looked_in` empty.", "");
 	if (draft && priorDrafts.length > 0) lines.push(...priorDraftSection(priorDrafts, draft.step));
+	if (draft && baseDrafts.length > 0) lines.push(...baseDraftSection(baseDrafts, draft.step, draft.base_changes));
 	if (draft?.step === "brief") lines.push("## What goes into the material check, and what does not", "", "In: facts, stances, claims, names and terms about the subject that the copy is likely to state, each found in the material (explained) or only named there (a gap). `who` is whose it is in the material: a person, a source, a file.", "Not in: the goal. What the person wants the reader to understand, feel, remember or do is the effect the piece aims at, and it is already the reader card. It is never a claim, never needs a source and is never a gap. The host rejects a claim whose `who` names the goal or whose text restates one of the goal's answers.", "Not in either: how to write the piece (tone, structure, length). That is for the principle and style skills, not for the material check.", "", "## How the brief is checked", "", "The host looks every `quote` up in its own copy of the file you name. Copy it character for character: a quote it cannot find there turns the claim into a gap, and the person is told that the cited passage does not exist.", "A passage that only repeats the name of a stance does not explain it. Quote the words that say how it works, what was done or what happened.", "The reader card is shown to the person as written by an agent. Do not put words in their mouth: `basis` says what is theirs (the goal) and what is your reading.", "");
 	if (draft?.brief) lines.push(...briefSection(draft.brief, draft.step));
 	if (draft?.fill) lines.push(...fillSection(draft.fill));
@@ -11316,9 +11451,13 @@ function attachMaterial(project, story, files, at) {
 	const have = story.material ?? [];
 	const taken = new Set(have.map((m) => m.name));
 	const added = [];
-	for (const file of files) {
+	const sources = files.map((file) => {
 		if (file.kind === "fetched") throw configError("material_kind_reserved", `The kind "${FETCHED_KIND}" is for what bungo's own fill step fetched from the original sources. Use another word for a file you attach.`);
-		const source = readMaterial(file.abs, file.shown);
+		return readMaterial(file.abs, file.shown);
+	});
+	checkDraftKinds(story.id, have, files, sources);
+	for (const [i, file] of files.entries()) {
+		const source = sources[i];
 		if ([...have, ...added].some((m) => m.sha256 === source.sha256)) continue;
 		const name = safeFileName(file.abs);
 		const rel = `${materialRel(story.id)}/${source.sha256.slice(0, 12)}-${name}`;
@@ -11337,6 +11476,51 @@ function attachMaterial(project, story, files, at) {
 		});
 	}
 	return added;
+}
+/**
+* Refuse files whose kinds would give a story two base drafts, or a base
+* draft and a prior draft (D-24). A file already attached byte for byte under
+* the other of the two kinds is refused too: attaching it again would leave
+* its old kind in place without a word.
+*/
+function checkDraftKinds(storyId, have, files, sources) {
+	const after = have.map((m) => ({
+		name: m.name,
+		kind: m.kind
+	}));
+	const seen = new Set(have.map((m) => m.sha256));
+	for (const [i, file] of files.entries()) {
+		const sha = sources[i]?.sha256 ?? "";
+		const same = have.find((m) => m.sha256 === sha);
+		if (same && isDraftKind(file.kind) && same.kind !== file.kind) throw draftKindError(storyId, {
+			code: "draft_kinds_mixed",
+			base: [file.kind === "base-draft" ? file.shown : same.name],
+			prior: [file.kind === "prior-draft" ? file.shown : same.name]
+		});
+		if (seen.has(sha)) continue;
+		seen.add(sha);
+		after.push({
+			name: file.shown,
+			kind: file.kind
+		});
+	}
+	const problem = draftKindProblem(after);
+	if (problem) throw draftKindError(storyId, problem);
+}
+/** The refusal for draft kinds that cannot stand together, exit 2. */
+function draftKindError(storyId, problem) {
+	const quoted = (names) => names.map((n) => `"${n}"`).join(", ");
+	const meaning = `A ${BASE_DRAFT_KIND} is the version of the piece to rewrite: the writer starts from it and keeps every passage the person did not ask to change. A ${PRIOR_DRAFT_KIND} is an earlier version the writer must not copy.`;
+	if (problem.code === "base_draft_twice") return configError("base_draft_twice", [
+		`Story ${storyId} can have one ${BASE_DRAFT_KIND}, and this would give it ${problem.base.length}: ${quoted(problem.base)}. Nothing was attached.`,
+		meaning,
+		`Ask the person which version to rewrite. To replace the base draft: bungo story remove-material --story ${storyId} <name>, then bungo story add-material --story ${storyId} <path> --kind ${BASE_DRAFT_KIND}. An earlier version that is not the base can go in as --kind ${PRIOR_DRAFT_KIND} only once no ${BASE_DRAFT_KIND} is attached.`
+	].join("\n"), problem);
+	return configError("draft_kinds_mixed", [
+		`Story ${storyId} cannot have a ${BASE_DRAFT_KIND} (${quoted(problem.base)}) and a ${PRIOR_DRAFT_KIND} (${quoted(problem.prior)}) at once. Nothing was attached.`,
+		`They mean opposite things. ${meaning}`,
+		`Ask the person which one they mean. Take the other out first: bungo story remove-material --story ${storyId} <name>, then attach the file with the kind they chose: bungo story add-material --story ${storyId} <path> --kind ${BASE_DRAFT_KIND}|${PRIOR_DRAFT_KIND}`
+	].join("\n"), problem);
 }
 /**
 * Everything a story is written from: what was attached to it, and the files
@@ -11435,7 +11619,13 @@ const STORY_ACTIONS = [
 ];
 /** How one material entry is shown in a line. */
 function materialLine(m) {
-	return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${m.kind === "prior-draft" ? ": an earlier draft of this piece; the writer is told not to copy it and the brief does not cite it" : ""}`;
+	return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${draftKindNote(m.kind)}`;
+}
+/** What a material line adds for the two kinds that are a version of the piece itself. */
+function draftKindNote(kind) {
+	if (kind === "prior-draft") return ": an earlier draft of this piece; the writer is told not to copy it and the brief does not cite it";
+	if (kind === "base-draft") return ": the base draft of this piece; the writer starts from it, keeps every passage the person did not ask to change and lists what it removed or rewrote, and the brief does not cite it";
+	return "";
 }
 /**
 * A warning for each attached file that looks like a draft of the piece (its
@@ -11443,7 +11633,7 @@ function materialLine(m) {
 * as one. Nothing is refused: the person knows what the file is.
 */
 function draftLikeWarnings(storyId, added) {
-	return added.filter((m) => m.kind !== "prior-draft" && (looksLikeDraft(m.name) || looksLikeDraft(m.kind))).map((m) => `"${m.name}" (kind ${m.kind}) looks like a draft of this piece. If it is an earlier version, attach it as one, so the writer does not copy it and the brief does not cite it as evidence: bungo story remove-material --story ${storyId} ${m.name}, then bungo story add-material --story ${storyId} <path> --kind ${PRIOR_DRAFT_KIND}`);
+	return added.filter((m) => !isDraftKind(m.kind) && (looksLikeDraft(m.name) || looksLikeDraft(m.kind))).map((m) => `"${m.name}" (kind ${m.kind}) looks like a draft of this piece. If it is one, ask the person which it is, and attach it as that: --kind ${PRIOR_DRAFT_KIND} for an earlier version the writer must not copy, or --kind ${BASE_DRAFT_KIND} for the version to rewrite, which the writer starts from and keeps what the person did not ask to change. Either way the brief does not cite it as evidence: bungo story remove-material --story ${storyId} ${m.name}, then bungo story add-material --story ${storyId} <path> --kind ${PRIOR_DRAFT_KIND}|${BASE_DRAFT_KIND}`);
 }
 /** The material taken out of a story so far, newest last. */
 function removals(story) {
@@ -11955,6 +12145,8 @@ function assembleDraft(project, storyId, write) {
 	const goal = draftGoal(story, setup);
 	const topic = storyBrief(layers).topic ?? story.topic ?? null;
 	const material = resolveMaterial(project, story, layers, write);
+	const kindProblem = draftKindProblem(material);
+	if (kindProblem) throw draftKindError(storyId, kindProblem);
 	if (topic === null && material.length === 0) throw notReady("nothing_to_write_from", `Story "${storyId}" has neither a topic nor material, so there is nothing to write from. bungo story topic --story ${storyId} "<what it is about>"  ·  bungo story add-material --story ${storyId} <path>...`);
 	const standard = loadStandard(project);
 	const warnings = [];
@@ -12169,7 +12361,7 @@ function draftCollectSpec(project, run) {
 					reviewTargets: []
 				});
 				case "outline": return validateOutline(doc);
-				case "write": return validateVariants(doc, run.goal_id);
+				case "write": return validateVariants(doc, run.goal_id, { baseDraft: run.base_draft === true });
 				case "fact-check": return validateFactCheck(doc, {
 					targets,
 					variantIds: run.variant_ids
@@ -12183,6 +12375,7 @@ function draftCollectSpec(project, run) {
 						variantIds: run.variant_ids,
 						barIds: run.bar_ids,
 						...run.reader_value === true && writer ? { reader: { variants } } : {},
+						...run.base_draft === true ? { baseDraft: true } : {},
 						...entries.length > 0 && writer ? { feedback: {
 							entries,
 							variants
@@ -12266,6 +12459,10 @@ function checkedFill(done, asked) {
 		text: fs.readFileSync(path.join(done.frozen, entry.path), "utf8"),
 		sha256: entry.sha256
 	})), asked);
+}
+/** Whether a round is a rewrite of a base draft the person attached (D-24). */
+function hasBaseDraft(asm) {
+	return asm.material.some((m) => m.kind === BASE_DRAFT_KIND);
 }
 /** Everything one step of a round is given. Nothing is written here. */
 function planStep(asm, step, held) {
@@ -12461,7 +12658,10 @@ function planStep(asm, step, held) {
 		tree_sha256: written.run.tree_sha256,
 		run_id: written.run.run_id
 	}] : [];
-	const variantIds = reads ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? "")).map((v) => v.id) : [];
+	const variants = reads ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? "")) : [];
+	const variantIds = variants.map((v) => v.id);
+	const base = reads && step.def.id === "review" ? materialTexts(asm).find((m) => m.kind === BASE_DRAFT_KIND) : void 0;
+	const baseChanges = base ? checkBaseChanges(variants, base.text) : void 0;
 	const digest = digestJson({
 		step: step.def.id,
 		round: asm.round,
@@ -12490,6 +12690,7 @@ function planStep(asm, step, held) {
 		...recheck ? { recheck } : {},
 		...fetched ? { fetched } : {},
 		...techniques ? { techniques } : {},
+		...baseChanges ? { baseChanges } : {},
 		sha256: digest
 	};
 }
@@ -12524,6 +12725,7 @@ function buildStep(deps, asm, step, plan, attempt, rejectedBefore = []) {
 		...plan.recheck ? { recheck: plan.recheck } : {},
 		...plan.fetched ? { fetched: plan.fetched } : {},
 		...plan.techniques ? { techniques: plan.techniques } : {},
+		...plan.baseChanges ? { base_changes: plan.baseChanges } : {},
 		...rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}
 	};
 	const { packet, package_sha256 } = buildDraftPacket({
@@ -12563,8 +12765,9 @@ function buildStep(deps, asm, step, plan, attempt, rejectedBefore = []) {
 		prompt: renderPrompt(packet, step.def.id === "review" ? draftReviewShape({
 			bars: view !== null,
 			feedback: plan.feedback?.entries ?? [],
-			reader: plan.brief !== void 0
-		}) : step.def.shape),
+			reader: plan.brief !== void 0,
+			baseDraft: hasBaseDraft(asm)
+		}) : step.def.id === "write" && hasBaseDraft(asm) ? WRITE_SHAPE_WITH_BASE : step.def.shape),
 		argv: adapterFor(step.route.kind).buildArgv({
 			model: step.route.model,
 			effort: step.route.effort,
@@ -12774,6 +12977,7 @@ async function runStep(deps, hc, asm, step, held) {
 			variant_ids: plan.variantIds,
 			...name === "review" && plan.feedback ? { feedback_entries: plan.feedback.entries } : {},
 			...name === "review" && plan.brief ? { reader_value: true } : {},
+			...(name === "write" || name === "review") && hasBaseDraft(asm) ? { base_draft: true } : {},
 			...plan.fill ? { fill_gaps: plan.fill.gaps } : {},
 			...plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {},
 			discoverable,
@@ -13208,16 +13412,34 @@ function rhetoricLines(content) {
 function directionLines(directions) {
 	return directions.map((d, i) => `  ${i + 1}. ${d.label}: ${d.change}`);
 }
+/** What a variant says it removed or rewrote of the base draft, in the writer's words (D-24). */
+function baseChangeLines(variant) {
+	const changes = variant.changes_from_base;
+	if (changes === void 0) return [];
+	if (changes.length === 0) return ["  The writer says this variant kept every passage of the base draft.", ""];
+	return [
+		`  What this variant removed or rewrote of the base draft, as the writer lists it (${changes.length}):`,
+		...changes.map((c) => `  - ${c.change}: "${c.passage}" — ${c.why}`),
+		""
+	];
+}
 /** A round as the person reads it: the variants, then the reviewer's short notes. */
 function roundLines(content, standardTitle) {
 	const lines = [];
 	if (content.brief) lines.push(...briefLines(content.brief, { fill: content.fill ?? "off" }), "");
-	for (const variant of content.variants) lines.push(`── Variant ${variant.id}: ${variant.approach} ──`, variant.text.trimEnd(), "");
+	for (const variant of content.variants) {
+		lines.push(`── Variant ${variant.id}: ${variant.approach} ──`, variant.text.trimEnd(), "");
+		lines.push(...baseChangeLines(variant));
+	}
 	const review = content.review;
 	lines.push("── Reviewer's notes (an independent run; it wrote none of the above) ──");
 	lines.push(`Principles for this genre (${review.principles.fit}): ${review.principles.notes}`);
 	lines.push(`Content for the goal (${review.goal.fit}): ${review.goal.notes}`);
 	for (const note of review.variants) lines.push(`  ${note.id}: ${note.notes}`);
+	if (review.base_draft && review.base_draft.length > 0) {
+		lines.push("What each variant kept and dropped of the base draft:");
+		for (const note of review.base_draft) lines.push(`  ${note.variant}: ${note.notes}`);
+	}
 	if (review.bars && review.bars.length > 0) {
 		lines.push(`Against the standard${standardTitle !== null ? ` "${standardTitle}"` : ""}:`);
 		for (const bar of review.bars) lines.push(`  ${bar.bar}: ${bar.notes}`);
@@ -15055,7 +15277,7 @@ var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round wi
 // src/skill/procedures/feel.md
 var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\n## A proposal that was never decided\n\nThe entries an agent proposed are held in a run until the person decides\nthem. If the piece was accepted first, or the person moved on, plain\n`--keep-text` / `--no-entries` is refused with `no_entries_to_decide`, and\nthe refusal names each held run. Decide one by naming it:\n\n```text\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\"\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\nbungo feel --story <id> --run <run id> --drop --relayed-from chat --verbatim \"<the words in which they said to set it aside>\"\n```\n\n- `--run` takes the same entry flags as above. `--drop` takes none of them:\n  it sets the proposal aside, keeps no entry, and records the person's\n  words and where they said them.\n- Neither records a reaction. An accepted piece stays accepted, and no\n  round is written from it. What the person keeps goes into the voice log,\n  for later pieces.\n- Do not record a new reaction to get rid of a held proposal: a reaction\n  after an acceptance reopens the piece.\n- A run that is unknown (`unknown_run`), not a held run of feel for this\n  story (`run_not_held_feel`) or already decided (`run_already_decided`) is\n  refused, and nothing is recorded.\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
 // src/skill/procedures/material.md
-var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\nbungo story remove-material --story <id> <name|sha256>...\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- A file that is already attached, byte for byte, is not attached twice.\n\n## An earlier draft of the piece\n\nAn earlier version of the same piece is not material about the subject.\nAttach it with its own kind, so the writer is told not to copy its wording\nor structure and to follow the goal and the direction instead, and so the\nbrief does not cite it as evidence:\n\n```text\nbungo story add-material --story <id> <path> --kind prior-draft\n```\n\nA file whose name or kind holds the word `draft` (any case: `drafts`,\n`About-Draft`; or `草稿`) attached under another kind is attached with a\nwarning that says how to attach it as one. A version mark alone, like `v2`,\ndoes not warn: a review of a draft can carry one too.\n\n## Take material out\n\n```text\nbungo story remove-material --story <id> <name|sha256>...\n```\n\nName each file as `story show` lists it, or give its sha256 or enough of\nits start to name one file. bungo writes a new revision: the removed entry\nis kept in a record on the ledger, the host's copy stays in the story's\nevidence, and earlier rounds keep citing it as history; later rounds are not\ngiven it. Removing it again changes nothing. Never edit the ledger by hand\nto take material out. A file named by the story's rules layer is taken out\nthere, by your person.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each stance, claim or term the\npiece leans on is either explained (with the passage) or a gap (named, not\nexplained). With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
+var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\nbungo story remove-material --story <id> <name|sha256>...\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- A file that is already attached, byte for byte, is not attached twice.\n\n## An earlier draft of the piece\n\nAn earlier version of the same piece is not material about the subject.\nAttach it with its own kind, so the writer is told not to copy its wording\nor structure and to follow the goal and the direction instead, and so the\nbrief does not cite it as evidence:\n\n```text\nbungo story add-material --story <id> <path> --kind prior-draft\n```\n\n## The draft to rewrite\n\nWhen your person says to take a version of the piece as the base and rewrite\nit, attach that version as the base draft:\n\n```text\nbungo story add-material --story <id> <path> --kind base-draft\n```\n\nThe writer starts from it and revises it. Every passage your person did not\nask to change stays; what to change comes from their goal, their words in\n`bungo feel` and the direction they chose. Each variant lists what it removed\nor substantially rewrote of the base draft and why, and the reviewer says\nwhere a passage went without a reason. The base draft is the piece's own\ntext, not evidence: the brief does not cite it, and a claim it states still\nneeds a passage in the other material, or it is a gap.\n\nA story has one base draft. A second is refused (`base_draft_twice`), and so\nis a base draft next to a prior draft, either way round\n(`draft_kinds_mixed`): they mean opposite things, start from this and keep\nit, against do not copy it. Both exit 2 and attach nothing. Ask your person\nwhich they mean, take the other out with `bungo story remove-material`, then\nattach the file with the kind they chose.\n\n## A file that looks like a draft\n\nA file whose name or kind holds the word `draft` (any case: `drafts`,\n`About-Draft`; or `草稿`) attached under another kind is attached with a\nwarning. Ask your person which it is: an earlier version not to copy\n(`prior-draft`) or the version to rewrite (`base-draft`), and attach it\nagain as that. A file attached as either kind never warns. A version mark\nalone, like `v2`, does not warn: a review of a draft can carry one too.\n\n## Take material out\n\n```text\nbungo story remove-material --story <id> <name|sha256>...\n```\n\nName each file as `story show` lists it, or give its sha256 or enough of\nits start to name one file. bungo writes a new revision: the removed entry\nis kept in a record on the ledger, the host's copy stays in the story's\nevidence, and earlier rounds keep citing it as history; later rounds are not\ngiven it. Removing it again changes nothing. Never edit the ledger by hand\nto take material out. A file named by the story's rules layer is taken out\nthere, by your person.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each stance, claim or term the\npiece leans on is either explained (with the passage) or a gap (named, not\nexplained). With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
 // src/skill/procedures/setup.md
 var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the\n  shared layer; the setup reviewer falls back to `copy.reviewer`.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
 // src/skill/procedures/technique.md
@@ -15252,7 +15474,9 @@ const COMMAND_GROUPS = [
 			notes: [
 				"Material is copied and hashed into the story's evidence; the writer works from it.",
 				"The kind `fetched` is for what the fill step attaches and is refused here.",
-				"The kind `prior-draft` marks an earlier version of the piece: the writer is told not to copy it and the brief does not cite it as evidence. A file whose name or kind holds the word `draft` (any case) attached under another kind is warned about.",
+				"The kind `prior-draft` marks an earlier version of the piece: the writer is told not to copy it and the brief does not cite it as evidence.",
+				"The kind `base-draft` marks the version of the piece the person wants rewritten: the writer starts from it, keeps every passage the person did not ask to change and lists per variant what it removed or rewrote and why; the reviewer flags a drop without a reason; the brief does not cite it as evidence. One per story (`base_draft_twice`), and never together with a `prior-draft` (`draft_kinds_mixed`): both exit 2 and attach nothing.",
+				"A file whose name or kind holds the word `draft` (any case) attached under another kind is warned about: ask the person whether it is a `prior-draft` or a `base-draft`.",
 				"remove-material takes files out by name or sha256 (or an unambiguous start of one) with a new revision; the removed entries stay on the ledger and their copies in the evidence. Earlier rounds keep citing them; later rounds are not given them. Removing one again changes nothing. Needs no terminal.",
 				"story brand takes flags only and needs no terminal; story-rules/layers/brand/<id>.json must already exist."
 			],

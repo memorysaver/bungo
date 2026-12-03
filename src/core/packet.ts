@@ -7,7 +7,13 @@ import { type CheckedClaim, gapReason, type ReaderCard, TERM_PROBLEMS } from "./
 import { attemptId, type AttemptIdentity, type ReviewTarget } from "./contracts.ts";
 import type { Composition, HardRule, RouteSpec } from "./compose.ts";
 import { digestJson } from "./digest.ts";
-import { DIRECTIONS, type DraftStepDef, type DraftStepId, VARIANTS } from "./draft.ts";
+import {
+  type CheckedBaseChange,
+  DIRECTIONS,
+  type DraftStepDef,
+  type DraftStepId,
+  VARIANTS,
+} from "./draft.ts";
 import {
   type FillGap,
   snapshotNames,
@@ -25,10 +31,12 @@ import {
 } from "./feedback.ts";
 import {
   type Axis,
+  BASE_DRAFT_KIND,
   CORE_GATE_INDEPENDENT_REVIEW,
   FEEL_ROLE,
   FEEL_SCOPE,
   FETCHED_KIND,
+  isDraftKind,
   type ModuleSwitches,
   PRIOR_DRAFT_KIND,
   RESULT_FILE,
@@ -137,6 +145,12 @@ export interface PacketDraft {
   fetched?: PacketFetched;
   /** The write and review steps: the technique principles the person picked, when they picked any. */
   techniques?: PacketTechniques;
+  /**
+   * The review step of a round with a base draft: every passage the writer
+   * said a variant removed or rewrote, with whether the host found it in its
+   * own copy of the base draft.
+   */
+  base_changes?: CheckedBaseChange[];
   /**
    * What the host rejected in the earlier attempts at this step of this
    * round, for exactly the same inputs: the validator's own words, most
@@ -854,6 +868,58 @@ function priorDraftSection(items: PacketDraft["material"], step: DraftStepId): s
   return lines;
 }
 
+/**
+ * The version of the piece the person wants rewritten: what each step is told
+ * about it. The writer starts from it and keeps what was not asked to change;
+ * it is never evidence about the subject (D-24).
+ */
+function baseDraftSection(
+  items: PacketDraft["material"],
+  step: DraftStepId,
+  changes: readonly CheckedBaseChange[] | undefined,
+): string[] {
+  const lines = [
+    "## The base draft of this piece",
+    "",
+    ...items.map((item) => `- ${BASE_DRAFT_KIND}: input \`${item.input}\``),
+    "",
+    "The person chose this version of the piece as the base: it is to be rewritten, not replaced. The passages the person did not ask to change are ones they keep. What to change comes from the goal, the person's words and the direction they chose. It is the piece's own starting text, not material about the subject and not evidence.",
+  ];
+  if (step === "brief" || step === "recheck")
+    lines.push(
+      "What it says about the subject is likely to stay in the piece: list those claims like any other the copy will state, and look for the passage that explains each one in the material, never in the base draft itself. Do not cite it as the passage that explains a claim: the host turns a claim whose passage is in it into a gap.",
+    );
+  else if (step === "write" || step === "outline")
+    lines.push(
+      "Start from it and revise it. Keep every passage the person did not ask to change as it is written; change what the goal, the person's words and the direction ask for, and only that. The variants are different revisions of this draft, not new pieces.",
+      'It is not a source: that a fact is in it does not explain it. A claim the brief lists as a gap follows the rule for gaps under "Hard rules" even where the base draft states it; when you leave such a passage out, say so in its list with the gap.',
+      ...(step === "write"
+        ? [
+            "In `variants.json`, give every variant `changes_from_base`: each passage of the base draft that variant removed or substantially rewrote, copied exactly as it is written in the base draft, with `change` (`removed` or `rewritten`) and `why`: what in the goal, in the person's words, in the direction or in a gap of the brief (name its claim id) asks for it. A small edit (a word, a mark, a line break) needs no entry. An empty list says the variant kept every passage. The reviewer compares each variant with the base draft and says where a passage went without a reason.",
+          ]
+        : []),
+    );
+  else if (step === "review") {
+    lines.push(
+      "Every variant is a revision of this draft. Compare each one with it, passage by passage. In `base_draft`, give one note per variant: name a passage of the base draft it removed or substantially rewrote and did not list in its `changes_from_base`; a listed change whose `why` is not in the goal, in the person's words, in the direction or in a gap of the brief; and say plainly when it kept what nobody asked to change. A passage in it is not a source quote.",
+    );
+    const missing = (changes ?? []).filter((c) => !c.found);
+    if (changes !== undefined)
+      lines.push(
+        "",
+        changes.length === 0
+          ? "The writer listed no change to the base draft in any variant."
+          : `The writer listed ${changes.length} change(s) to the base draft. The host looked each passage up in its own copy of the base draft${missing.length === 0 ? " and found every one." : `; ${missing.length} of them are not in it as written:`}`,
+        ...missing.map(
+          (c) => `- ${c.variant}: "${c.passage}" (${c.change}): not in the base draft`,
+        ),
+      );
+  } else if (step === "fill") lines.push("Fetch nothing for it: it is not a source.");
+  else lines.push("Do not take what it says as a source for any claim.");
+  lines.push("");
+  return lines;
+}
+
 /** Id a setup packet's goal carries when it is the project's default goal rather than one piece's. */
 export const SETUP_DEFAULT_GOAL = "setup-default-goal";
 
@@ -1101,10 +1167,11 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     );
   }
   const priorDrafts = (draft?.material ?? []).filter((item) => item.kind === PRIOR_DRAFT_KIND);
-  if (draft && draft.material.length > priorDrafts.length) {
+  const baseDrafts = (draft?.material ?? []).filter((item) => item.kind === BASE_DRAFT_KIND);
+  if (draft && draft.material.length > priorDrafts.length + baseDrafts.length) {
     lines.push("## Material", "");
     for (const item of draft.material)
-      if (item.kind !== PRIOR_DRAFT_KIND) lines.push(`- ${item.kind}: input \`${item.input}\``);
+      if (!isDraftKind(item.kind)) lines.push(`- ${item.kind}: input \`${item.input}\``);
     lines.push(
       "",
       draft.step === "brief"
@@ -1125,11 +1192,15 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     lines.push(
       "## Material",
       "",
-      "None is attached: the piece will be written from the topic and the goal alone. Every stance or term it would lean on is then a gap; list the ones a piece on this topic cannot do without, and leave `looked_in` empty.",
+      baseDrafts.length > 0
+        ? "None about the subject is attached: only the base draft below, which is the piece's own text and explains nothing. Every stance or term the piece would lean on is then a gap; list the ones the base draft and the topic cannot do without, and leave `looked_in` empty."
+        : "None is attached: the piece will be written from the topic and the goal alone. Every stance or term it would lean on is then a gap; list the ones a piece on this topic cannot do without, and leave `looked_in` empty.",
       "",
     );
   }
   if (draft && priorDrafts.length > 0) lines.push(...priorDraftSection(priorDrafts, draft.step));
+  if (draft && baseDrafts.length > 0)
+    lines.push(...baseDraftSection(baseDrafts, draft.step, draft.base_changes));
   if (draft?.step === "brief")
     lines.push(
       "## What goes into the material check, and what does not",
