@@ -1,0 +1,14 @@
+{
+  "schema": "bungo-setup-voice/v1",
+  "skill": "ih/voice",
+  "confirmed_tree_sha256": "621da186857258f4a62f396fac94dad00ace6acb22231f9da6209df050d71d0f",
+  "verbatim": "這版是頻道的聲音，就用這份。",
+  "source": {
+    "kind": "relayed",
+    "channel": "relay",
+    "said_at": "chat",
+    "words_sha256": "cb140c48f1085e301819bf8ee268a9767ce736d16d476dd7444cccfb0c36912f",
+    "recorded_by": "bungo-host"
+  },
+  "recorded_at": "2026-12-03T13:53:30.618Z"
+}

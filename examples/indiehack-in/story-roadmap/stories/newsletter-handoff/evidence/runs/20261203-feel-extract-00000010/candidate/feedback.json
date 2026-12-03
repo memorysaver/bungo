@@ -1,0 +1,30 @@
+{
+  "schema": "bungo-feedback-extract/v1",
+  "reaction": "reaction-r1-0000000e",
+  "entries": [
+    {
+      "field": "rationale",
+      "quote": "週日晚上那個場景我有感",
+      "text": "v2 的開頭對，因為週日晚上的場景是編輯自己有感的。"
+    },
+    {
+      "field": "material_reading",
+      "quote": "我想要先看到第三週選錯那件事，再講規則",
+      "text": "先講第三週選錯頭條那件事，規則放在它後面。"
+    }
+  ],
+  "questions": [
+    {
+      "field": "rhetoric",
+      "question": "有沒有想要或不想要的寫法？"
+    },
+    {
+      "field": "own_version",
+      "question": "你心裡有自己的那一句嗎？"
+    },
+    {
+      "field": "blind_spots",
+      "question": "有沒有我們還沒看到、該查的？"
+    }
+  ]
+}

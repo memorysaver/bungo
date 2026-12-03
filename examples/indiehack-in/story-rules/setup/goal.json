@@ -1,0 +1,20 @@
+{
+  "schema": "bungo-setup-goal/v1",
+  "project": {
+    "channel": "indiehack in",
+    "language": "zh-TW"
+  },
+  "answers": {
+    "audience": "在台灣用 AI 寫程式、做產品的工程師和獨立開發者",
+    "desired_action": "把一集裡的一個做法，帶回自己的工作試一次",
+    "takeaway": "一個這週就能試的判斷"
+  },
+  "source": {
+    "kind": "relayed",
+    "channel": "relay",
+    "said_at": "chat",
+    "words_sha256": "5967ae367a1a54d9d53a9b7da8e3113de0709aea9ca79a041e68315d5c84bccd",
+    "recorded_by": "bungo-host"
+  },
+  "recorded_at": "2026-12-03T01:00:14.000Z"
+}

@@ -1,0 +1,52 @@
+{
+  "schema": "bungo-scoring-standard/v1",
+  "title": "Reads well, and fits the goal",
+  "reason": "The copy is judged on how it reads and on whether it serves the goal; this project has no view data to compare with, so there is no performance bar.",
+  "bars": [
+    {
+      "id": "craft",
+      "kind": "craft",
+      "description": "How the title, cover text, opening and description read: rhythm, spoken Taiwan Mandarin, one thread, no machine tone (see ih/readability).",
+      "pass": "A reviewer who did not write it reads each block aloud without stumbling, and the four blocks say the same thing."
+    },
+    {
+      "id": "goal-fit",
+      "kind": "other",
+      "description": "Whether the copy serves the confirmed goal: who it is for, what they do, what they take away.",
+      "pass": "A reviewer can name the reader, the action and the takeaway from the copy alone, and all three match the goal."
+    }
+  ],
+  "origin": {
+    "run_id": "20261203-setup-standard-00000002",
+    "candidate": "reads-well-and-fits",
+    "recommended": true,
+    "review_run_id": "20261203-setup-standard-review-00000004",
+    "goal_ref": "setup-default-goal"
+  },
+  "tweaks": [],
+  "picked": {
+    "text": "Reads well, and fits the goal",
+    "matched_by": "content",
+    "bars": [
+      {
+        "bar": "craft",
+        "text": "How the title, cover text, opening and description read: rhythm, spoken Taiwan Mandarin, one thread, no machine tone (see ih/readability).",
+        "change": "kept"
+      },
+      {
+        "bar": "goal-fit",
+        "text": "Whether the copy serves the confirmed goal: who it is for, what they do, what they take away.",
+        "change": "kept"
+      }
+    ]
+  },
+  "confirmation": "用第一個，兩條都留。",
+  "source": {
+    "kind": "relayed",
+    "channel": "relay",
+    "said_at": "chat",
+    "words_sha256": "3255f15f7064c37faac11c656efb4b22d6d2d7849a9f9f53a092e800075bb7b8",
+    "recorded_by": "bungo-host"
+  },
+  "recorded_at": "2026-12-03T01:03:16.000Z"
+}

@@ -1,0 +1,1 @@
+{"schema":"bungo-worker-result/v1","run_id":"20261203-draft-brief-00000007","round":1,"attempt":1,"nonce":"00000000000000000000000000000008","package_sha256":"8a6a2994cc6ffb8d18f2ca914f93cf387f01663f89db7881035f2b4278924e67","outcome":"done","artifacts":[{"path":"brief.json"}],"blockers":[]}

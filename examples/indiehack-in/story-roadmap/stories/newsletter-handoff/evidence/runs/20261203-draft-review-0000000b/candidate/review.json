@@ -1,0 +1,79 @@
+{
+  "schema": "bungo-draft-review/v1",
+  "reviewed": [
+    {
+      "role": "writer",
+      "attempt_id": "20261203-draft-write-00000009.r1.a1",
+      "tree_sha256": "456c1a12360bf07bfa2c288ee56b113ca408a555be803de55941a5492f956b9e"
+    }
+  ],
+  "principles": {
+    "fit": "yes",
+    "notes": "閱讀體驗和事實關這兩條選得對；兩版都先講情境，再講規則或做法。"
+  },
+  "goal": {
+    "fit": "partly",
+    "notes": "兩版都講到能檢查和要判斷的分別；v1 把規則放在第一句，讀者還沒在乎就先拿到結論。"
+  },
+  "variants": [
+    {
+      "id": "v1",
+      "notes": "標題就是規則，清楚但太早；第二句的「選錯了」是最有力的地方，被放在中間。"
+    },
+    {
+      "id": "v2",
+      "notes": "開頭的場景讀起來順，手機上一眼懂；結尾收在讀者身上，沒有重述。"
+    }
+  ],
+  "directions": [
+    {
+      "id": "d1",
+      "label": "規則放最後",
+      "change": "先講第三週選錯的那件事，規則留到結尾當答案。"
+    },
+    {
+      "id": "d2",
+      "label": "場景開頭",
+      "change": "照 v2 用週日晚上開場，把 v1 的規則句換成結尾的一句話。"
+    },
+    {
+      "id": "d3",
+      "label": "講明限制",
+      "change": "加一句只試了一份週報、四週，讓讀者知道範圍。"
+    }
+  ],
+  "bars": [
+    {
+      "bar": "craft",
+      "notes": "v2 唸得順；v1 第一句太長，一口氣唸不完。"
+    },
+    {
+      "bar": "goal-fit",
+      "notes": "兩版都說得出給誰、做什麼、帶走哪句；v1 帶走的那句太早出現。"
+    }
+  ],
+  "reader_value": [
+    {
+      "variant": "v1",
+      "paragraphs": [
+        {
+          "starts": "週報交給 AI agent 四週：能檢查的交出去，要判斷的留下來。",
+          "gain": "partly",
+          "note": "規則講出來了，但讀者還不知道它從哪裡來。"
+        }
+      ],
+      "rejected": []
+    },
+    {
+      "variant": "v2",
+      "paragraphs": [
+        {
+          "starts": "週日晚上十一點，週報還沒寫。",
+          "gain": "yes",
+          "note": "讀者先認出自己的週日晚上，才在乎接下來的做法。"
+        }
+      ],
+      "rejected": []
+    }
+  ]
+}

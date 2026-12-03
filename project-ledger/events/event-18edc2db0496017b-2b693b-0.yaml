@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc2db0496017b-2b693b-0
+title: Records updated
+status: recorded
+description: 'Owner decision 2026-12-03: keep the brand name and model ids; the example uses the real voice skill, which will be released through the channel'
+refs:
+- D-examples-voice
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T13:54:32.321Z
+updated_at: 2026-12-03T13:54:32.321Z
+data:
+  recorded_at: 2026-12-03T13:54:32.321Z
+  revisions:
+    D-examples-voice: ac9023f1316de250f74c5f0948de31d85c0ccade21d199a8893a35a4cc0b9636
+  transitions:
+  - after_revision: ac9023f1316de250f74c5f0948de31d85c0ccade21d199a8893a35a4cc0b9636
+    before_revision: bb18abd0344cbcb84ddf6140efce61572c7573e2f62ff9943bd9876949e4a692
+    from: pending
+    id: D-examples-voice
+    kind: decision
+    to: accepted

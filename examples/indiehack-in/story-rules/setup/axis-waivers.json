@@ -1,0 +1,19 @@
+{
+  "schema": "bungo-axis-waivers/v1",
+  "waivers": [
+    {
+      "skill": "ih/voice",
+      "sentence_sha256": "57f825659ba5a6c8f34e44eb06f16381d6a89260b5057b80bf72c903eb677e31",
+      "sentence": "先放觀眾會拿去搜的詞，再放這集回答的問題或立場。",
+      "verbatim": "標題那句留在聲音檔裡。",
+      "source": {
+        "kind": "relayed",
+        "channel": "relay",
+        "said_at": "chat",
+        "words_sha256": "c9226c45fb4cfb01f3389df4af0515b48005d8633eb48b8cc04f3401ae63db5b",
+        "recorded_by": "bungo-host"
+      },
+      "recorded_at": "2026-12-03T13:53:30.567Z"
+    }
+  ]
+}

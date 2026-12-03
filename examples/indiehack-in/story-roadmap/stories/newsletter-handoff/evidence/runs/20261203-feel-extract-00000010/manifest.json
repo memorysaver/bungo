@@ -1,0 +1,67 @@
+{
+  "schema": "bungo-run-evidence/v1",
+  "run_id": "20261203-feel-extract-00000010",
+  "attempt_id": "20261203-feel-extract-00000010.r1.a1",
+  "story": "newsletter-handoff",
+  "stage": "feel",
+  "role": "extractor",
+  "feel": {
+    "round": 1,
+    "reaction": "reaction-r1-0000000e"
+  },
+  "route": {
+    "kind": "codex",
+    "model": "gpt-6.2-sol",
+    "effort": "medium"
+  },
+  "argv": [
+    "codex",
+    "--no-daemon",
+    "-m",
+    "gpt-6.2-sol",
+    "-c",
+    "model_reasoning_effort=medium",
+    "--dangerously-bypass-approvals-and-sandbox",
+    "Read packet/prompt.md in this directory and do exactly what it says. This is attempt 20261203-feel-extract-00000010.r1.a1."
+  ],
+  "package_sha256": "8401b486c388ee586ff52d65625bb9eeb4f4807d882937ecf47739e1753c364a",
+  "inputs_sha256": "5feabdf0cf42829579dc2474d8fb83253b48945b8d7c073a731c4266a14cf64c",
+  "tree_sha256": "77f917e421e6815d6604ac1a5d8305b524783bee201c7702cc5fbb4b2439d72a",
+  "hc": {
+    "version": "fake",
+    "core_id": "fake-core"
+  },
+  "standard_sha256": null,
+  "skills_selected_by_bungo": [
+    {
+      "id": "ih/persona-friend",
+      "axis": "persona",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-persona-friend",
+      "skill_sha256": "babd8c1b10ea50db0c5084525dbeb0e54237fb6c6fd2a4c56a883282f2415b94",
+      "tree_sha256": "a02ff2a4904307e5eff5020751d52efb4541b9552dcfa2d31885cc5686cefbce"
+    }
+  ],
+  "visible_in_environment": [],
+  "inputs": [
+    {
+      "name": "reaction",
+      "path": "packet/inputs/reaction.json",
+      "sha256": "17ed81b27ed27bab85c09907780306c3d73c53c165a726768a6f05d6e6415e61"
+    },
+    {
+      "name": "previous/write/variants.json",
+      "path": "packet/inputs/previous/write/variants.json",
+      "sha256": "09405fb6c1dc0197fd801c6278097c24625b226cc018752a38b7cfec8cde98d9"
+    },
+    {
+      "name": "previous/review/review.json",
+      "path": "packet/inputs/previous/review/review.json",
+      "sha256": "34df3d612e6e726fcb5457516100bb9780de004e802efc14f404823e029611e1"
+    }
+  ],
+  "review_targets": [],
+  "write_boundary": "host-verified candidate dir; agent permission flags are not relied on",
+  "warnings": []
+}

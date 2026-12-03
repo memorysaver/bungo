@@ -1,0 +1,66 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "shared",
+  "id": "shared",
+  "skills": {
+    "principles": ["ih/readability", "ih/fact-gate"]
+  },
+  "hard_rules": [
+    {
+      "id": "facts-from-sources",
+      "text": "Every factual sentence must be supported by the story's material or the adopted research."
+    },
+    {
+      "id": "writer-never-reviews",
+      "text": "The author of a piece never reviews it."
+    },
+    {
+      "id": "publish-needs-human",
+      "text": "Nothing is published without a person's approval."
+    }
+  ],
+  "routing": {
+    "researcher": { "kind": "codex", "model": "gpt-6.2-sol", "effort": "high" },
+    "writer": { "kind": "agy", "model": "gemini-4-neon-high", "effort": "model-encoded" },
+    "reviewer": { "kind": "claude", "model": "claude-opus-5-5", "effort": "high" },
+    "fact-checker": { "kind": "codex", "model": "gpt-6.2-sol", "effort": "high" },
+    "outline.reviewer": { "kind": "codex", "model": "gpt-6.2-sol", "effort": "medium" },
+    "feel.extractor": { "kind": "codex", "model": "gpt-6.2-sol", "effort": "medium" }
+  },
+  "review_loop": { "max_rounds": 2 },
+  "compounding": { "reactions_before_update": 5 },
+  "fill": { "max_attempts": 2, "max_gaps": 8 },
+  "genres": {
+    "tech-explainer": {
+      "kind": "non-fiction",
+      "description": "Long-form videos in Taiwan Mandarin for people who build with AI agents; one point of view per episode.",
+      "skills": {
+        "principles": ["ih/readability", "ih/fact-gate"],
+        "persona": ["ih/persona-friend"]
+      },
+      "modules": { "fact_check": false }
+    }
+  },
+  "genre": "tech-explainer",
+  "modules": { "research": false, "outline": true, "fact_check": false, "fill": false },
+  "stages": {
+    "topic": {
+      "roles": {
+        "reviewer": { "skills": { "route": ["ih/topic-review-scope"] } }
+      }
+    },
+    "outline": {
+      "roles": {
+        "reviewer": { "skills": { "route": ["ih/topic-review-scope"] } }
+      }
+    },
+    "copy": {
+      "roles": {
+        "writer": { "skills": { "route": ["ih/question-title", "ih/youtube-ops"] } },
+        "reviewer": {
+          "skills": { "route": ["ih/question-title", "ih/youtube-ops", "ih/copy-review-axes"] }
+        }
+      }
+    }
+  }
+}
