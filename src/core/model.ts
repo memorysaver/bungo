@@ -90,6 +90,40 @@ export const FETCHED_KIND = "fetched";
 export const PRIOR_DRAFT_KIND = "prior-draft";
 
 /**
+ * The kind of material that is the version of the piece the person wants
+ * rewritten: the writer starts from it and revises it, keeping every passage
+ * the person did not ask to change; what to change comes from the goal, the
+ * person's words and the direction. It is the piece's starting text, not
+ * evidence about the subject: the brief may not cite it. A story has at most
+ * one, and never together with a prior draft, which means the opposite.
+ * A person attaches it with `--kind base-draft`
+ * (docs/design/bungo-design.md D-24).
+ */
+export const BASE_DRAFT_KIND = "base-draft";
+
+/** The two kinds that mark a version of the piece itself, not material about the subject. */
+export function isDraftKind(kind: string): boolean {
+  return kind === PRIOR_DRAFT_KIND || kind === BASE_DRAFT_KIND;
+}
+
+/**
+ * What is wrong with the draft kinds of a story's material, or null:
+ *   base_draft_twice   more than one file is the base draft
+ *   draft_kinds_mixed  a base draft and a prior draft together: one says
+ *                      start from it and keep it, the other says do not copy it
+ * Each problem names the files it is about.
+ */
+export function draftKindProblem(
+  material: readonly { name: string; kind: string }[],
+): { code: "base_draft_twice" | "draft_kinds_mixed"; base: string[]; prior: string[] } | null {
+  const base = material.filter((m) => m.kind === BASE_DRAFT_KIND).map((m) => m.name);
+  const prior = material.filter((m) => m.kind === PRIOR_DRAFT_KIND).map((m) => m.name);
+  if (base.length > 1) return { code: "base_draft_twice", base, prior };
+  if (base.length > 0 && prior.length > 0) return { code: "draft_kinds_mixed", base, prior };
+  return null;
+}
+
+/**
  * A file name or a kind that looks like a draft of the piece: it holds the
  * word "draft" in any case ("drafts", "About-Draft"), or "草稿", the same word
  * in Chinese. A version mark alone ("v2") is not a draft: a review or notes

@@ -9,8 +9,22 @@ import {
   goalClaimProblems,
   validateBrief,
 } from "../../src/core/brief.ts";
-import { type DraftRecord, leftOut } from "../../src/core/draft.ts";
-import { looksLikeDraft, modulesOff, PRIOR_DRAFT_KIND } from "../../src/core/model.ts";
+import {
+  checkBaseChanges,
+  type DraftRecord,
+  draftReviewShape,
+  leftOut,
+  validateDraftReview,
+  validateVariants,
+} from "../../src/core/draft.ts";
+import {
+  BASE_DRAFT_KIND,
+  draftKindProblem,
+  isDraftKind,
+  looksLikeDraft,
+  modulesOff,
+  PRIOR_DRAFT_KIND,
+} from "../../src/core/model.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -72,6 +86,141 @@ describe("the goal is the effect on the reader, never a claim needing a source",
     expect(
       goalClaimProblems({ ...claim, who: "The goalkeeper in the story" }, "claims[0]", null),
     ).toEqual([]);
+  });
+});
+
+describe("a base draft is the piece's starting text, not evidence (D-24)", () => {
+  const asBase = REAL.material.map((m) => ({
+    ...m,
+    kind: m.kind === PRIOR_DRAFT_KIND ? BASE_DRAFT_KIND : m.kind,
+  }));
+
+  test("a passage cited from the base draft makes the claim a gap, with its own reason", () => {
+    const checked = checkBrief(claimsOf(REAL.brief), asBase);
+    const c9 = checked.find((c) => c.id === "c9");
+    expect(checked.find((c) => c.id === "c1")?.status).toBe("explained");
+    expect(c9).toMatchObject({ status: "gap", why: "base_draft", material: "about-draft-v2.md" });
+    expect(gapReason(c9 as NonNullable<typeof c9>)).toBe(
+      "the passage cited for it is in about-draft-v2.md, the base draft this piece is rewritten from, which is the piece's own text and not evidence about the subject",
+    );
+  });
+
+  test("the draft kinds: one base draft, never next to a prior draft", () => {
+    expect(isDraftKind(BASE_DRAFT_KIND)).toBe(true);
+    expect(isDraftKind(PRIOR_DRAFT_KIND)).toBe(true);
+    expect(isDraftKind("notes")).toBe(false);
+    const m = (name: string, kind: string) => ({ name, kind });
+    expect(draftKindProblem([m("a", "notes"), m("b", BASE_DRAFT_KIND)])).toBeNull();
+    expect(draftKindProblem([m("a", PRIOR_DRAFT_KIND), m("b", PRIOR_DRAFT_KIND)])).toBeNull();
+    expect(draftKindProblem([m("a", BASE_DRAFT_KIND), m("b", BASE_DRAFT_KIND)])).toEqual({
+      code: "base_draft_twice",
+      base: ["a", "b"],
+      prior: [],
+    });
+    expect(draftKindProblem([m("a", PRIOR_DRAFT_KIND), m("b", BASE_DRAFT_KIND)])).toEqual({
+      code: "draft_kinds_mixed",
+      base: ["b"],
+      prior: ["a"],
+    });
+  });
+
+  const doc = (changes: unknown[] | undefined) => ({
+    variants: [
+      {
+        id: "v1",
+        approach: "warmer",
+        text: "One.",
+        ...(changes !== undefined ? { changes_from_base: changes } : {}),
+      },
+      { id: "v2", approach: "shorter", text: "Two.", changes_from_base: [] },
+    ],
+  });
+
+  test("with a base draft every variant lists what it removed or rewrote, each with why", () => {
+    expect(validateVariants(doc([]), null, { baseDraft: true })).toEqual([]);
+    expect(validateVariants(doc(undefined), null)).toEqual([]);
+    expect(validateVariants(doc(undefined), null, { baseDraft: true })).toEqual([
+      "variants[0] needs changes_from_base: a list of the passages of the base draft it removed or substantially rewrote, each with why (an empty list when it kept them all)",
+    ]);
+    expect(
+      validateVariants(
+        doc([
+          { passage: "The line.", change: "removed", why: "the person asked to drop it" },
+          { passage: "", change: "moved", why: "" },
+        ]),
+        null,
+        { baseDraft: true },
+      ),
+    ).toEqual([
+      "variants[0].changes_from_base[1] needs passage: the passage of the base draft, as written there",
+      "variants[0].changes_from_base[1].change must be one of removed, rewritten",
+      "variants[0].changes_from_base[1] needs why: what in the goal, the person's words, the direction or a gap of the brief asks for it",
+    ]);
+  });
+
+  test("the host looks each listed passage up in the base draft, re-wrapped or not", () => {
+    const base = "# About\n\nEvery evening, close the laptop\non a written next step.\n";
+    const checked = checkBaseChanges(
+      [
+        {
+          id: "v1",
+          approach: "a",
+          text: "x",
+          changes_from_base: [
+            {
+              passage: "Every evening, close the laptop on a written next step.",
+              change: "rewritten",
+              why: "warmer",
+            },
+            { passage: "Never written.", change: "removed", why: "too long" },
+          ],
+        },
+        { id: "v2", approach: "b", text: "y" },
+      ],
+      base,
+    );
+    expect(checked.map((c) => [c.variant, c.found])).toEqual([
+      ["v1", true],
+      ["v1", false],
+    ]);
+  });
+
+  test("with a base draft the review gives one note per variant on how it treated it", () => {
+    expect(draftReviewShape({ bars: false, feedback: [], baseDraft: true })).toContain(
+      '"base_draft":[{"variant":"<variant id>"',
+    );
+    expect(draftReviewShape({ bars: false, feedback: [] })).not.toContain("base_draft");
+    const review = {
+      principles: { fit: "yes", notes: "fine" },
+      goal: { fit: "yes", notes: "fine" },
+      variants: [
+        { id: "v1", notes: "ok" },
+        { id: "v2", notes: "ok" },
+      ],
+      directions: [
+        { id: "d1", label: "one", change: "a" },
+        { id: "d2", label: "two", change: "b" },
+        { id: "d3", label: "three", change: "c" },
+      ],
+    };
+    const expected = { targets: [], variantIds: ["v1", "v2"], barIds: [] };
+    expect(validateDraftReview(review, expected)).toEqual([]);
+    expect(validateDraftReview(review, { ...expected, baseDraft: true })).toEqual([
+      "base_draft must be a list: one note per variant on how it treated the base draft",
+      'no base_draft note on variant "v1"',
+      'no base_draft note on variant "v2"',
+    ]);
+    const noted = {
+      ...review,
+      base_draft: [
+        { variant: "v1", notes: "dropped the second paragraph with no reason" },
+        { variant: "v3", notes: "?" },
+      ],
+    };
+    expect(validateDraftReview(noted, { ...expected, baseDraft: true })).toEqual([
+      'no base_draft note on variant "v2"',
+      'a base_draft note on "v3", which is not one of the variants',
+    ]);
   });
 });
 

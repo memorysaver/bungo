@@ -33,7 +33,7 @@ import {
   quoteLength,
   tight,
 } from "./feedback.ts";
-import { PRIOR_DRAFT_KIND } from "./model.ts";
+import { BASE_DRAFT_KIND, PRIOR_DRAFT_KIND } from "./model.ts";
 
 /** The goal's answers as the person gave them, by question. */
 export type GoalAnswers = Readonly<Record<string, string>>;
@@ -320,8 +320,16 @@ export interface CheckedClaim {
    *   unknown_material the brief named a file that is not part of the material
    *   quote_too_short  the cited passage is too short to explain anything
    *   prior_draft      the passage is in an earlier draft of the piece, which is no evidence
+   *   base_draft       the passage is in the base draft the piece is rewritten from, which is
+   *                    the piece's own starting text and no evidence about the subject
    */
-  why?: "brief" | "quote_not_found" | "unknown_material" | "quote_too_short" | "prior_draft";
+  why?:
+    | "brief"
+    | "quote_not_found"
+    | "unknown_material"
+    | "quote_too_short"
+    | "prior_draft"
+    | "base_draft";
   material?: string;
   quote?: string;
   missing?: string;
@@ -368,6 +376,9 @@ export function checkBrief(
     // An earlier draft of the piece says what someone once wrote, not what is
     // so: a passage in it explains nothing about the subject.
     if (file.kind === PRIOR_DRAFT_KIND) return { ...inFile, why: "prior_draft" as const };
+    // The base draft is what the piece says so far, not where its facts come
+    // from: a claim it states still needs a passage in the subject material.
+    if (file.kind === BASE_DRAFT_KIND) return { ...inFile, why: "base_draft" as const };
     if (quoteLength(claim.quote ?? "") < MIN_SOURCE_QUOTE)
       return { ...inFile, why: "quote_too_short" as const };
     if (!quotedInMaterial(file.text, claim.quote ?? ""))
@@ -393,6 +404,8 @@ export function gapReason(claim: CheckedClaim): string {
       return `the passage cited for it is too short to explain anything: "${claim.quote ?? ""}"`;
     case "prior_draft":
       return `the passage cited for it is in ${claim.material ?? "an earlier draft"}, an earlier draft of this piece, which is not evidence about the subject`;
+    case "base_draft":
+      return `the passage cited for it is in ${claim.material ?? "the base draft"}, the base draft this piece is rewritten from, which is the piece's own text and not evidence about the subject`;
     default:
       return claim.missing ?? "the material names it and does not explain it";
   }
