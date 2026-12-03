@@ -37,6 +37,15 @@ These things in it are the project's own choices, which bungo never fills in:
   writer and the reviewer of both stories are given it; `short-fiction` does
   not. To swap it, name another principle skill there; to switch it off, take
   it out of the list. bungo ships no writing principle of its own.
+- `story-rules/skills/techniques/` holds eight example technique principles,
+  one for each bias in Tuan Le's article "A Masterclass On The Cognitive
+  Biases Behind Creating Cult-like Fans" (2026-12-02). Each one keeps the
+  article's words for its tactic as its source text, and says how strong the
+  evidence is. Their front matter tags them with the effects they help:
+  `click`, `hold`, `trust`, `remember` and `join`. `shared.json` offers them
+  (`techniques`). Offering one changes no round: a person names an effect
+  (`bungo goal --effect click`), sees the suggestions, and picks
+  (`bungo technique pick`). bungo ships no technique and no effect of its own.
 - `story-rules/layers/shared.json` names the agent route of every role
   (`routing`), how many rounds are written before a person has to accept or
   raise the cap (`review_loop`), the genres the project writes in (`genres`,

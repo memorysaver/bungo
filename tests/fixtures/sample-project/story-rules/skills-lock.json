@@ -6,6 +6,28 @@
     "out_of_root_ref": "warn"
   },
   "skills": {
+    "house/audience-builds": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "techniques/audience-builds"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "ec9b8ebc16c9cca0f1ecc09bd53d616016081dd1357b5d4e5a2fd9b86a6f9903",
+      "tree_sha256": "f8d16490a21ae31aa5c7936f10ac68f9efcdd000fe86cee77ca151c79f3ad5ee",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 3694,
+          "sha256": "ec9b8ebc16c9cca0f1ecc09bd53d616016081dd1357b5d4e5a2fd9b86a6f9903"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
     "house/copy-draft": {
       "axis": "route",
       "removable": true,
@@ -57,6 +79,28 @@
       "external_refs": [],
       "unresolved_refs": []
     },
+    "house/flaw-after-proof": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "techniques/flaw-after-proof"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "04aa2869bba574182f01c40d611346a162a05fa4ac51f20ad7be9ab15a944017",
+      "tree_sha256": "c501519877c0577252ecabf77743af445415cb673b67a80a60b61a1d3329f736",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 4105,
+          "sha256": "04aa2869bba574182f01c40d611346a162a05fa4ac51f20ad7be9ab15a944017"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
     "house/independent-review": {
       "axis": "route",
       "removable": false,
@@ -81,6 +125,28 @@
       "external_refs": [],
       "unresolved_refs": []
     },
+    "house/name-test": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "techniques/name-test"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "9b8f618cbc17702df556b6e9f0f3acb69b702646a22f2f0204418e15b64cec9a",
+      "tree_sha256": "bb09173f8b556bf1fcf062c238680d9ae71e6a5538a227d53a709fd2c1b73792",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 3764,
+          "sha256": "9b8f618cbc17702df556b6e9f0f3acb69b702646a22f2f0204418e15b64cec9a"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
     "house/persona-friend": {
       "axis": "persona",
       "removable": true,
@@ -97,6 +163,28 @@
           "path": "SKILL.md",
           "size": 4671,
           "sha256": "789a2fd04ba903f1c65ab8c72f46a3b90bbdd3a2061cd85cb4777f2d52457bc4"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/proof-first": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "techniques/proof-first"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "6e7944b5d77f561c5eea4be22215ca1a8ee1c5e572e9399dcfb60ac85c1e158a",
+      "tree_sha256": "10a5dfa46ff7609d56f8a41b316ca862f0676aca371d4e81b8939c2737b6d581",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 3891,
+          "sha256": "6e7944b5d77f561c5eea4be22215ca1a8ee1c5e572e9399dcfb60ac85c1e158a"
         }
       ],
       "skill_refs": [],
@@ -149,6 +237,50 @@
       "external_refs": [],
       "unresolved_refs": []
     },
+    "house/shared-language": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "techniques/shared-language"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "3f45fbe9cee730a4458625f0543fbec5f4ad5228b4f66eabc46eafcb451ff8a2",
+      "tree_sha256": "0202dbcecce3be2e0da4bd826ce4d5633da15891fa5f9442d3a1272284da9732",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 3858,
+          "sha256": "3f45fbe9cee730a4458625f0543fbec5f4ad5228b4f66eabc46eafcb451ff8a2"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/show-the-work": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "techniques/show-the-work"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "e399a2c0b07238ebe4e8abb70a9e6ee8e51c4b7b09c181c4a4c4e23ed361db99",
+      "tree_sha256": "54f52bba42656cefdf59c207ea2925bcba5e0341125459fa0dcf5c94a252e366",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 3806,
+          "sha256": "e399a2c0b07238ebe4e8abb70a9e6ee8e51c4b7b09c181c4a4c4e23ed361db99"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
     "house/source-notes": {
       "axis": "route",
       "removable": true,
@@ -165,6 +297,50 @@
           "path": "SKILL.md",
           "size": 233,
           "sha256": "6bdf64956603d21fe6f17f252d95ff92f96fce257501c17f2c2bafec1da4fe34"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/stakes-title": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "techniques/stakes-title"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "99ebaf680518f29c1da6c7d48748dbce1f1f22de7fc6159a0f7a33ed84e4d00d",
+      "tree_sha256": "8d76e046ca69ffdfa28bea603d355850cfa892bb05020aa12bd637fb976ebce1",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 4288,
+          "sha256": "99ebaf680518f29c1da6c7d48748dbce1f1f22de7fc6159a0f7a33ed84e4d00d"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "house/three-frames": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "house",
+        "path": "techniques/three-frames"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "3f9b04bd57e79985cee269b55d7e15d7244390d8af18c93e3ad315c8d3e0488b",
+      "tree_sha256": "a36e81857b9b830cff4039515a8545b19e001adb86344aabd4cf3251e807148a",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 3592,
+          "sha256": "3f9b04bd57e79985cee269b55d7e15d7244390d8af18c93e3ad315c8d3e0488b"
         }
       ],
       "skill_refs": [],

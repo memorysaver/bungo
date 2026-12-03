@@ -95,7 +95,8 @@ describe("voice check: an explicit scope, stable identities, and decisions that 
     expect(packet.scope).toEqual({
       input: "voice-check-scope",
       sentences: 6,
-      skills: 6,
+      // Six skills, and the eight technique principles the sample project registers.
+      skills: 14,
       known: 0,
     });
     const scope = JSON.parse(packetFile(run, "inputs/voice-check-scope.json")) as {
@@ -113,7 +114,7 @@ describe("voice check: an explicit scope, stable identities, and decisions that 
     expect(scope.skills.map((s) => s.id)).toEqual(run.context.checked?.map((s) => s.id));
     const prompt = packetFile(run, "prompt.md");
     expect(prompt).toContain("## Scope of this check");
-    expect(prompt).toContain("6 voice sentence(s), each with an id, against 6 skill(s)");
+    expect(prompt).toContain("6 voice sentence(s), each with an id, against 14 skill(s)");
     expect(prompt).toContain("Name a voice sentence by its id");
     expect(prompt).toContain("a difference in emphasis is not one");
   });
@@ -374,8 +375,16 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     const run = setupRun(proposal.runId);
     expect(run.role).toBe("writer");
     expect(run.skills.map((s) => `${s.axis}:${s.id}`)).toEqual([
+      "principles:house/audience-builds",
       "principles:house/fact-floor",
+      "principles:house/flaw-after-proof",
+      "principles:house/name-test",
+      "principles:house/proof-first",
       "principles:house/reader-first",
+      "principles:house/shared-language",
+      "principles:house/show-the-work",
+      "principles:house/stakes-title",
+      "principles:house/three-frames",
     ]);
     const handed = JSON.parse(packetFile(run, "inputs/voice-log.json")) as {
       entries: { id: string; words: string; direction: string; story: string; round: number }[];

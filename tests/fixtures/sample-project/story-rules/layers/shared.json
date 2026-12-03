@@ -38,6 +38,16 @@
     }
   },
   "genre": "explainer",
+  "techniques": [
+    "house/stakes-title",
+    "house/three-frames",
+    "house/proof-first",
+    "house/show-the-work",
+    "house/flaw-after-proof",
+    "house/name-test",
+    "house/shared-language",
+    "house/audience-builds"
+  ],
   "modules": { "research": true, "outline": true },
   "stages": {
     "topic": {
