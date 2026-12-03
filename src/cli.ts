@@ -99,6 +99,7 @@ export const BOOLEAN_FLAGS = new Set([
   "no-entries",
   "pick-none",
   "needs-source-quote",
+  "drop",
 ]);
 
 /**
@@ -139,6 +140,8 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
     "no-entries",
     "needs-source-quote",
     "replayed-words",
+    "run",
+    "drop",
   ],
   accept: ["story", "variant", ...RELAY],
   next: ["story"],
@@ -184,12 +187,21 @@ function onlyOwnFlags(parsed: Parsed, command: string): void {
   if (own === undefined) return;
   for (const name of parsed.flags.keys()) {
     if (EVERY_COMMAND.has(name) || own.includes(name)) continue;
+    // `--drop` is feel's own flag; anywhere else it is the retired pick by number.
+    if (RETIRED_FLAGS[name] !== undefined) throw retiredFlag(name, command);
     const shown = name === "skill-id" ? "skill" : name;
     throw configError(
       "unknown_option",
       `bungo ${key} does not take --${shown}. Nothing was read or recorded. See bungo ${command} --help.`,
     );
   }
+}
+
+function retiredFlag(name: string, command: string): Error {
+  return configError(
+    "pick_needs_text",
+    `--${name} named an item by its number or id until 0.6.6. A relayed pick now names each item by its full text, word for word as the person was shown it: --${RETIRED_FLAGS[name] ?? ""} "<the item's text>". Nothing was read or recorded. See bungo ${command} --help.`,
+  );
 }
 
 /** The flags every command that takes a person's relayed words shares. */
@@ -241,11 +253,7 @@ function parseArgs(argv: readonly string[]): Parsed {
         const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
         if (value === undefined) throw configError("missing_value", `--${name} needs a value.`);
         push(name === "skill" ? "skill-id" : name, value);
-      } else if (RETIRED_FLAGS[name] !== undefined)
-        throw configError(
-          "pick_needs_text",
-          `--${name} named an item by its number or id until 0.6.6. A relayed pick now names each item by its full text, word for word as the person was shown it: --${RETIRED_FLAGS[name]} "<the item's text>". Nothing was read or recorded. See bungo ${positional[0] ?? ""} --help.`,
-        );
+      } else if (RETIRED_FLAGS[name] !== undefined) throw retiredFlag(name, positional[0] ?? "");
       else throw configError("unknown_option", `Unknown option --${name}. See bungo --help.`);
     } else positional.push(arg);
   }
@@ -427,6 +435,7 @@ export async function main(
         const replaySource = one(parsed, "replay-source");
         const direction = one(parsed, "direction");
         const replayedWords = one(parsed, "replayed-words");
+        const heldRun = one(parsed, "run");
         result = await cmdFeel(deps, project, need(parsed, "story"), {
           ...(replay !== undefined ? { replay } : {}),
           ...(replaySource !== undefined ? { replaySource } : {}),
@@ -442,6 +451,8 @@ export async function main(
           ...(parsed.flags.has("no-entries") ? { noEntries: true } : {}),
           ...(parsed.flags.has("needs-source-quote") ? { needsSourceQuote: true } : {}),
           ...(replayedWords !== undefined ? { replayedWords } : {}),
+          ...(heldRun !== undefined ? { run: heldRun } : {}),
+          ...(parsed.flags.has("drop") ? { drop: true } : {}),
         });
         break;
       }

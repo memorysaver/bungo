@@ -275,6 +275,7 @@ export type RunState =
   | "invalid" // collected, failed host validation
   | "held" // collected and valid, frozen by the host, waiting for its gates
   | "adopted"
+  | "dropped" // held, then set aside by a person (`bungo feel --run <id> --drop`); a record on the ledger says so
   | "failed"; // never started, or ended without a usable result
 
 export const IN_FLIGHT: readonly RunState[] = ["prepared", "dispatched", "delivery_uncertain"];
