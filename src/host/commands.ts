@@ -3552,7 +3552,7 @@ export interface SetupOptions extends RelayOptions {
   answers?: Partial<Record<GoalQuestion, string>>;
   /**
    * What the person picked, each named by its text as the listing showed it
-   * (project-designs/bungo-design.md D-14). `setup choose`: the sample lines; `setup standard`: the
+   * (docs/design/bungo-design.md D-14). `setup choose`: the sample lines; `setup standard`: the
    * standard, by its title.
    */
   pickText?: string[];

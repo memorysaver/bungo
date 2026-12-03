@@ -100,7 +100,7 @@ export const BOOLEAN_FLAGS = new Set([
 
 /**
  * Flags that named an item of a proposal by number or id until 0.6.6. A
- * relayed pick now names each item by its text (project-designs/bungo-design.md D-14); these are
+ * relayed pick now names each item by its text (docs/design/bungo-design.md D-14); these are
  * refused with the flag that takes the text, before anything is read.
  */
 const RETIRED_FLAGS: Readonly<Record<string, string>> = {

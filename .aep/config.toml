@@ -7,7 +7,7 @@ ledger = "project-ledger"
 roadmap = "project-roadmap"
 rules = "project-rules"
 lessons = "lesson-learned"
-designs = "project-designs"
+designs = "docs/design"
 
 [policy]
 max_parallel = 2

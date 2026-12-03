@@ -25,12 +25,12 @@ Index of project-specific maintenance rules. The binding text of every product a
 | Writing principles | 19. How to write well is a skill, not a rule of the code | `AGENTS.md`, rule 19 |
 | `src/help.ts`, `src/skill/` | 20. The CLI's guidance is for agents, and it is held to the code | `AGENTS.md`, rule 20 |
 | Any tracked file, branches, remotes | Public repository rules | `AGENTS.md`, "Public repository rules" |
-| Design decisions | Long-form design, decisions, status and limits | `project-designs/bungo-design.md`, `decisions/`, native records in `project-roadmap/decisions/` (D-1 to D-14, D-skill-inventory) |
+| Design decisions | Long-form design, decisions, status and limits | `docs/design/bungo-design.md`, `decisions/`, native records in `project-roadmap/decisions/` (D-1 to D-14, D-docs-store, D-skill-inventory) |
 | Open items and product direction | Draft roadmap records | `project-roadmap/` (`aep roadmap list`) |
 | Lessons | Lessons the design file states | `lesson-learned/` (`aep lesson list`) |
 | Repository checks | `npm test` and `npm run check` | `.aep/config.toml` |
 | How to verify a change | Commands, and when to rebuild the shipped CLI | `project-rules/skills/verify-bungo/SKILL.md` (`aep --skill verify-bungo`) |
 
-`AGENTS.md` reserves `docs/` and says not to create it. The AEP designs store is `project-designs/` (set in `.aep/config.toml`); new design drafts go there, and `docs/` must not be created.
+`docs/` holds AEP-managed project docs, written through `aep`, and uses AEP's default paths under it. The designs store is `docs/design/` (set in `.aep/config.toml`). `docs-draft/` stays untracked and must never be staged.
 
 Release history lives in `CHANGELOG.md`; no ledger records exist for versions before this migration to AEP.
