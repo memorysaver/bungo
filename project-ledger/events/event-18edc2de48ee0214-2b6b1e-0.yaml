@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edc2de48ee0214-2b6b1e-0
+title: Records updated
+status: recorded
+description: Owner answered the open questions of D-examples-public (D-examples-voice)
+refs:
+- RM-41
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T13:54:46.352Z
+updated_at: 2026-12-03T13:54:46.352Z
+data:
+  recorded_at: 2026-12-03T13:54:46.352Z
+  revisions:
+    RM-41: 46a598615c5ed7e3c4c6c6e8a3984b084d578d22f688352820cb41fa6b275aa8
+  transitions:
+  - after_revision: 46a598615c5ed7e3c4c6c6e8a3984b084d578d22f688352820cb41fa6b275aa8
+    before_revision: 3205d07b618b57d3954221a3e2353fed0606c1bd8bf41619a523165e0ce3f798
+    from: pending
+    id: RM-41
+    kind: roadmap
+    to: pending

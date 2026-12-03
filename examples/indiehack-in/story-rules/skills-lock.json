@@ -190,14 +190,14 @@
         "root": "ih",
         "path": "ih-voice"
       },
-      "entry": "SKILL.md",
-      "skill_sha256": "de290c95f386a55206646c615111fab458a3de17ac7921ca254904f062ee3bd6",
-      "tree_sha256": "c02e59aea790b66ce3725e75dbed0e8ba88b9b48468723e4b75c8c7361d02fc0",
+      "entry": "voice.md",
+      "skill_sha256": "10ee7a3ddcf5983c32cbe9ca3bfb21fe7372c96aede8251e24373ce8803f658a",
+      "tree_sha256": "621da186857258f4a62f396fac94dad00ace6acb22231f9da6209df050d71d0f",
       "files": [
         {
-          "path": "SKILL.md",
-          "size": 1946,
-          "sha256": "de290c95f386a55206646c615111fab458a3de17ac7921ca254904f062ee3bd6"
+          "path": "voice.md",
+          "size": 6865,
+          "sha256": "10ee7a3ddcf5983c32cbe9ca3bfb21fe7372c96aede8251e24373ce8803f658a"
         }
       ],
       "skill_refs": [],

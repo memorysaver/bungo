@@ -25,8 +25,8 @@ Index of project-specific maintenance rules. The binding text of every product a
 | Writing principles | 19. How to write well is a skill, not a rule of the code | `AGENTS.md`, rule 19 |
 | `src/help.ts`, `src/skill/` | 20. The CLI's guidance is for agents, and it is held to the code | `AGENTS.md`, rule 20 |
 | Any tracked file, branches, remotes | Public repository rules | `AGENTS.md`, "Public repository rules" |
-| `examples/` | Examples are public, de-identified, invented where a person speaks, and run | `AGENTS.md`, "Public repository rules"; `tests/examples.test.ts` |
-| Design decisions | Long-form design, decisions, status and limits | `docs/design/bungo-design.md`, `decisions/`, native records in `project-roadmap/decisions/` (D-1 to D-14, D-docs-store, D-examples-public, D-skill-inventory) |
+| `examples/` | Examples are public, de-identified, invented where a person speaks (the released voice file of `examples/indiehack-in` is the one exception), and run | `AGENTS.md`, "Public repository rules"; `tests/examples.test.ts` |
+| Design decisions | Long-form design, decisions, status and limits | `docs/design/bungo-design.md`, `decisions/`, native records in `project-roadmap/decisions/` (D-1 to D-14, D-docs-store, D-examples-public, D-examples-voice, D-skill-inventory) |
 | Open items and product direction | Draft roadmap records | `project-roadmap/` (`aep roadmap list`) |
 | Lessons | Lessons the design file states | `lesson-learned/` (`aep lesson list`) |
 | Repository checks | `npm test` and `npm run check` | `.aep/config.toml` |

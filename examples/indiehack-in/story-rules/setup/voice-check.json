@@ -2,7 +2,7 @@
   "schema": "bungo-voice-check-record/v1",
   "voice": {
     "skill": "ih/voice",
-    "tree_sha256": "c02e59aea790b66ce3725e75dbed0e8ba88b9b48468723e4b75c8c7361d02fc0"
+    "tree_sha256": "621da186857258f4a62f396fac94dad00ace6acb22231f9da6209df050d71d0f"
   },
   "checked": [
     {
@@ -38,8 +38,8 @@
       "tree_sha256": "81d059c0d93fd27584ec4377db4cc66c6c12c53c880fd0e3c8cf38632f0c26ef"
     }
   ],
-  "run_id": "20261203-setup-voice-check-00000000",
-  "attempt_id": "20261203-setup-voice-check-00000000.r1.a1",
-  "recorded_at": "2026-12-03T01:01:17.000Z",
+  "run_id": "20261203-setup-voice-check-628c78f1",
+  "attempt_id": "20261203-setup-voice-check-628c78f1.r1.a1",
+  "recorded_at": "2026-12-03T13:53:39.413Z",
   "flags": []
 }

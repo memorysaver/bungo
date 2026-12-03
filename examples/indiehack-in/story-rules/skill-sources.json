@@ -11,7 +11,7 @@
     "out_of_root_ref": "warn"
   },
   "skills": {
-    "ih/voice": { "root": "ih", "path": "ih-voice", "axis": "style" },
+    "ih/voice": { "root": "ih", "path": "ih-voice", "axis": "style", "entry": "voice.md" },
     "ih/principles": { "root": "ih", "path": "ih-principles", "axis": "principles", "removable": false },
     "ih/readability": { "root": "ih", "path": "ih-readability", "axis": "principles", "removable": false },
     "ih/fact-gate": { "root": "ih", "path": "ih-fact-gate", "axis": "principles", "removable": false },

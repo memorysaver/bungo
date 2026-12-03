@@ -5,22 +5,36 @@ is derived from the bungo setup of a real YouTube channel that writes
 long-form explainers in Taiwan Mandarin about building with AI agents. It is
 **de-identified and simplified**:
 
-- The skills are short, generic rewrites written for this repository. They
-  keep the structure of the channel's skills (what tension each one settles,
-  the rule, an example both ways) and none of their text. The channel's own
-  voice file and craft notes are not published.
-- **Every answer and every word attributed to a person here is invented**: the
-  project goal, the piece's goal, the voice confirmation, the standard choice,
-  the reaction to the round and the read-back answers. So are the topic and
-  the material (handing a weekly newsletter to an agent for four weeks).
-  Nothing in it is a real quote.
-- The brand id `indiehack-in`, the skill-id prefix `ih/` and the model ids in
-  the routes are kept on purpose; they are what the example is about. Nothing
-  else that identifies the channel or a person is in it.
-- The round was written by a stand-in agent, the same kind of fake the test
-  suite uses: the evidence manifests say `"hc": {"version": "fake"}`. bungo
-  itself checked and recorded every step, through its own commands, so the
-  ledger, the digests and the skills lock are the ones bungo writes.
+- **The voice skill `ih/voice` is the channel's real voice file**
+  (`story-rules/skills/ih-voice/voice.md`), published because the channel
+  will release that voice itself. Section 1, the voice, is word for word.
+  Section 2 keeps the supporting quotes of the person the voice belongs to,
+  with their dates and whether each is their own message or a paraphrase;
+  message ids, internal file names and the name of an internal episode are
+  taken out, and so are the internal file names in sections 3 to 5. The file
+  calls the speaker 「頻道主持人」 (the channel's host); no name is given.
+  Its frontmatter was added for bungo.
+- **Every other skill is a short, generic rewrite** written for this
+  repository. They keep the structure of the channel's skills (what tension
+  each one settles, the rule, an example both ways) and none of their text.
+  The channel's craft notes are not published.
+- **Every answer and every word attributed to a person outside the voice file
+  is invented**: the project goal, the piece's goal, the voice confirmation,
+  the sentence kept in the voice, the standard choice, the reaction to the
+  round and the read-back answers. So are the topic and the material (handing
+  a weekly newsletter to an agent for four weeks). The only real quotes are
+  the ones inside the voice file.
+- The brand name indiehack in, the brand id `indiehack-in`, the skill-id
+  prefix `ih/` and the model ids in the routes are kept on purpose; they are
+  what the example is about. Nothing else that identifies the channel or a
+  person is in it.
+- The round and the voice check were done by a stand-in agent, the same kind
+  of fake the test suite uses: the evidence manifests say
+  `"hc": {"version": "fake"}`. bungo itself checked and recorded every step,
+  through its own commands, so the ledger, the setup records, the digests and
+  the skills lock are the ones bungo writes. The round was written before the
+  real voice replaced a generic one, so its drafts do not follow the voice
+  file; a new round would.
 
 ## Layers
 
@@ -42,12 +56,16 @@ long-form explainers in Taiwan Mandarin about building with AI agents. It is
 
 All live in `story-rules/skills/` and are registered in
 `story-rules/skill-sources.json`; `story-rules/skills-lock.json` pins them.
+`ih/voice` names its entry file, `voice.md` (`"entry": "voice.md"`); the
+others use the default `SKILL.md`.
 
 ## What is on record
 
-- `story-rules/setup/`: the project's default goal, the confirmed voice, a
-  clean voice check, a scoring standard chosen from a reviewed proposal, and
-  the voice log. All relayed from `chat`, with invented words.
+- `story-rules/setup/`: the project's default goal, the confirmed voice, the
+  one voice sentence the axis lint flagged and the person kept
+  (`axis-waivers.json`), a clean voice check, a scoring standard chosen from a
+  reviewed proposal, and the voice log. All relayed from `chat`, with invented
+  words.
 - `story-ledger/stories/newsletter-handoff.json`: one story with its own goal,
   draft round 1 (brief, two variants, an independent review), the person's
   reaction with a direction, and the two entries they kept from the
