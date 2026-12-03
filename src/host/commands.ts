@@ -188,6 +188,7 @@ import {
   type GoalRecord,
   IN_FLIGHT,
   type LedgerRecord,
+  type MaterialRemovalRecord,
   type NextStep,
   type ReplaySource,
   type ReviewRecord,
@@ -5379,7 +5380,14 @@ function storyLines(story: Story, topic: string | null): string[] {
   ];
 }
 
-export const STORY_ACTIONS = ["add", "add-material", "topic", "brand", "show"] as const;
+export const STORY_ACTIONS = [
+  "add",
+  "add-material",
+  "remove-material",
+  "topic",
+  "brand",
+  "show",
+] as const;
 
 /** How one material entry is shown in a line. */
 function materialLine(m: { name: string; kind: string; bytes: number; sha256: string }): string {
@@ -5400,6 +5408,161 @@ function draftLikeWarnings(storyId: string, added: readonly StoryMaterial[]): st
       (m) =>
         `"${m.name}" (kind ${m.kind}) looks like a draft of this piece. If it is an earlier version, attach it as one, so the writer does not copy it and the brief does not cite it as evidence: bungo story remove-material --story ${storyId} ${m.name}, then bungo story add-material --story ${storyId} <path> --kind ${PRIOR_DRAFT_KIND}`,
     );
+}
+
+/** The material taken out of a story so far, newest last. */
+function removals(story: Story): MaterialRemovalRecord[] {
+  return story.records.filter((r): r is MaterialRemovalRecord => r.type === "material-removal");
+}
+
+const DIGEST_PREFIX = /^[0-9a-f]{4,64}$/;
+
+/** Which entries a reference names: the one with that name, or every one whose sha256 starts with it. */
+function materialMatches<T extends { name: string; sha256: string }>(
+  items: readonly T[],
+  ref: string,
+): T[] {
+  const byName = items.filter((m) => m.name === ref);
+  if (byName.length > 0) return byName;
+  const hex = ref.toLowerCase();
+  return DIGEST_PREFIX.test(hex) ? items.filter((m) => m.sha256.startsWith(hex)) : [];
+}
+
+/**
+ * `bungo story remove-material`: take material out of a story. A new
+ * revision; the removed entries are kept in a `material-removal` record, the
+ * host's copies stay in the evidence, and draft records that cite them keep
+ * citing them. Nothing a person said is recorded, so it needs no terminal and
+ * no relay; it refuses from a run's shell like every story change.
+ */
+function removeMaterial(
+  deps: Deps,
+  project: Project,
+  id: string,
+  refs: readonly string[],
+): CommandResult {
+  if (refs.length === 0)
+    throw configError(
+      "material_required",
+      "story remove-material needs the name or sha256 of each file to take out: bungo story remove-material --story <id> <name|sha256>...",
+    );
+  const ctx = loadContext(project, id);
+  const story = ctx.story;
+  const current = story.material ?? [];
+  const listed = current.map((m) => `${m.name} (sha256 ${m.sha256.slice(0, 12)})`).join(", ");
+  const taking: StoryMaterial[] = [];
+  const already: { ref: string; name: string; sha256: string; record: string; revision: number }[] =
+    [];
+  for (const ref of refs) {
+    const hits = materialMatches(current, ref.trim());
+    if (hits.length > 1)
+      throw configError(
+        "ambiguous_material",
+        `"${ref}" names more than one file of story ${id}: ${hits.map((m) => `${m.name} (sha256 ${m.sha256.slice(0, 12)})`).join(", ")}. Give its name or more of its sha256. Nothing was changed.`,
+        { ref, matches: hits.map((m) => ({ name: m.name, sha256: m.sha256 })) },
+      );
+    const hit = hits[0];
+    if (hit) {
+      if (!taking.includes(hit)) taking.push(hit);
+      continue;
+    }
+    const gone = removals(story)
+      .flatMap((record) => record.removed.map((m) => ({ record, m })))
+      .filter(({ m }) => materialMatches([m], ref.trim()).length > 0);
+    const last = gone[gone.length - 1];
+    if (last) {
+      already.push({
+        ref,
+        name: last.m.name,
+        sha256: last.m.sha256,
+        record: last.record.id,
+        revision: last.record.revision,
+      });
+      continue;
+    }
+    const fromLayer = storyBrief(ctx.layers).material.find(
+      (item) => safeFileName(item.path) === ref.trim() || item.path === ref.trim(),
+    );
+    if (fromLayer)
+      throw configError(
+        "material_from_layer",
+        `"${ref}" is named by the story's rules layer (${fromLayer.path}), not attached to the story. Take it out of that layer's "material"; bungo does not write story-rules/. Nothing was changed.`,
+      );
+    throw configError(
+      "unknown_material",
+      `Story ${id} has no material "${ref}". ${current.length > 0 ? `Its material: ${listed}.` : "It has none."} Give a name or a sha256 (or the start of one). Nothing was changed.`,
+      { ref, material: current.map((m) => ({ name: m.name, sha256: m.sha256 })) },
+    );
+  }
+  const alreadyLines = already.map(
+    (a) =>
+      `"${a.ref}": ${a.name} (sha256 ${a.sha256.slice(0, 12)}) was already taken out at revision ${a.revision} (${a.record}); nothing to do.`,
+  );
+  if (taking.length === 0) {
+    return {
+      exit: 0,
+      data: {
+        story: id,
+        revision: story.revision,
+        removed: [],
+        already_removed: already,
+        material: current,
+      },
+      text: [...alreadyLines, `Nothing changed: story ${id} stays at revision ${story.revision}.`],
+    };
+  }
+  const names = new Set(taking.map((m) => m.name));
+  const citedBy = story.records
+    .filter((r): r is DraftRecord => r.type === "draft")
+    .map((r) => ({
+      draft: r.id,
+      round: r.round,
+      claims: (r.material_check ?? [])
+        .filter(
+          (c) =>
+            (c.material !== undefined && names.has(c.material)) ||
+            c.looked_in.some((name) => names.has(name)),
+        )
+        .map((c) => c.id),
+    }))
+    .filter((r) => r.claims.length > 0);
+  const record: MaterialRemovalRecord = {
+    type: "material-removal",
+    id: `material-removal-${deps.randomHex(8)}`,
+    removed: taking,
+    asked: refs.filter((ref) => !already.some((a) => a.ref === ref)),
+    cited_by: citedBy,
+    revision: story.revision + 1,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = updateStory(project, id, story.revision, (now) => ({
+    ...now,
+    material: (now.material ?? []).filter((m) => !taking.includes(m) && !names.has(m.name)),
+    records: [...now.records, record],
+  }));
+  return {
+    exit: 0,
+    data: {
+      story: id,
+      revision: next.revision,
+      record: record.id,
+      removed: taking,
+      already_removed: already,
+      cited_by: citedBy,
+      material: next.material ?? [],
+    },
+    text: [
+      `Took ${taking.length} file(s) out of story ${id}'s material (revision ${next.revision}, ${record.id}). Later rounds are not given them.`,
+      ...taking.map((m) => `  - ${materialLine(m)}`),
+      ...citedBy.map(
+        (c) =>
+          `  Round ${c.round} (${c.draft}) cites it in its material check (${c.claims.join(", ")}); that record keeps it, as history.`,
+      ),
+      `  The host's copies stay in ${materialRel(id)}/ for the record; the removed entries are kept in ${record.id}.`,
+      ...alreadyLines,
+      `Next: bungo story show --story ${id}  ·  bungo draft --story ${id}`,
+    ],
+  };
 }
 
 function requireBrandLayer(project: Project, brand: string): void {
@@ -5429,6 +5592,9 @@ export function cmdStory(
     const ctx = loadContext(project, id);
     const material = resolveMaterial(project, ctx.story, ctx.layers, false);
     const loop = draftState(ctx.story, ctx.maxRounds);
+    const removed = removals(ctx.story).flatMap((record) =>
+      record.removed.map((m) => ({ m, record })),
+    );
     return {
       exit: 0,
       data: {
@@ -5439,6 +5605,12 @@ export function cmdStory(
         genre: packetGenre(ctx.genre),
         modules: ctx.modules.switches,
         material: material.map(({ file: _file, ...rest }) => rest),
+        removed_material: removed.map(({ m, record }) => ({
+          ...m,
+          removed_by: record.id,
+          removed_at: record.recorded_at,
+          revision: record.revision,
+        })),
         draft: {
           rounds: loop.rounds.length,
           next: loop.next,
@@ -5453,11 +5625,16 @@ export function cmdStory(
         `  modules: ${moduleLine(ctx.modules)}`,
         ...(material.length === 0 ? ["  material: none"] : []),
         ...material.map((m) => `  material: ${materialLine(m)}`),
+        ...removed.map(
+          ({ m, record }) =>
+            `  removed: ${m.name} (${m.kind}, sha256 ${m.sha256.slice(0, 12)}) at revision ${record.revision}, ${record.recorded_at.slice(0, 10)}`,
+        ),
         ...draftLoopLines(id, loop, ctx.maxRounds, ctx.story),
       ],
     };
   }
   requireHost(deps.env, "Changing a story");
+  if (action === "remove-material") return removeMaterial(deps, project, id, options.material);
   if (action === "brand") {
     if (options.brand === undefined)
       throw configError("brand_required", "story brand needs --brand <id>.");

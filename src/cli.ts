@@ -374,15 +374,25 @@ export async function main(
             "extra_arguments",
             "Give the topic once: as --topic <text>, or as the words after the command. See bungo --help.",
           );
-        if (action !== "topic" && action !== "add-material")
+        if (action !== "topic" && action !== "add-material" && action !== "remove-material")
           noExtraWords(parsed, 2, `story ${action} takes options only`);
+        if (action === "remove-material") {
+          const extra = ["material", "kind", "topic", "brand", "series"].filter((flag) =>
+            parsed.flags.has(flag),
+          );
+          if (extra.length > 0)
+            throw configError(
+              "unknown_option",
+              `story remove-material takes --story <id> and the names or sha256 of the files to take out, nothing else (${extra.map((f) => `--${f}`).join(", ")} given). Nothing was changed.`,
+            );
+        }
         const topic = flagTopic ?? (action === "topic" ? rest.join(" ") : undefined);
         result = cmdStory(deps, project, action, {
           story: need(parsed, "story"),
           ...(topic !== undefined ? { topic } : {}),
           material: [
             ...(parsed.flags.get("material") ?? []),
-            ...(action === "add-material" ? rest : []),
+            ...(action === "add-material" || action === "remove-material" ? rest : []),
           ],
           ...(kind !== undefined ? { kind } : {}),
           ...(brand !== undefined ? { brand } : {}),
