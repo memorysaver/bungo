@@ -1515,9 +1515,9 @@ Each stage is a roadmap record (RM-66 for the feature, RM-62 to RM-65 for the st
 
 After stage 4, one live run on the worked example, with real agents, before the decision's limits are rewritten from evidence.
 
-### D-22: `bungo feel --run <id>` decides a held proposal, `--drop` sets it aside; neither reopens an accepted piece (proposed, not accepted)
+### D-22: `bungo feel --run <id>` decides a held proposal, `--drop` sets it aside; neither reopens an accepted piece (accepted, unreleased)
 
-Proposed 2026-12-04 for the owner to decide (decision record D-22, RM-67 to RM-69, lesson LL-10). In a real project a person's words about a round were relayed, the extractor's proposal was held in its run, and the person accepted a variant before the entries were gone through. Then `feel --no-entries` exited 3 with `no_entries_to_decide` and named no run: the entry flags only decided the open reaction's proposal, and an accepted piece has none. Recording a new reaction to get past it would have reopened the piece (D-5).
+Proposed 2026-12-04 and accepted by the owner the same day (decision record D-22, RM-67 to RM-69, lesson LL-10). In a real project a person's words about a round were relayed, the extractor's proposal was held in its run, and the person accepted a variant before the entries were gone through. Then `feel --no-entries` exited 3 with `no_entries_to_decide` and named no run: the entry flags only decided the open reaction's proposal, and an accepted piece has none. Recording a new reaction to get past it would have reopened the piece (D-5).
 
 - `bungo feel --story <id> --run <run id>` decides one held run's proposal with the entry flags of D-6 and D-14, typed or relayed (D-10), whatever the loop is doing.
 - `bungo feel --story <id> --run <run id> --drop` sets it aside: a feedback record with status `dropped`, no entries, the person's words (`words`) and the source; the run's state is `dropped`. A dropped record gives the next round no feedback.
@@ -1526,15 +1526,15 @@ Proposed 2026-12-04 for the owner to decide (decision record D-22, RM-67 to RM-6
 
 Limits of D-22: a run that was never collected has to be collected first; a held run of a replay is settled with `--replayed-words`, not `--run`.
 
-### D-23: the setup reviewer falls back to `copy.reviewer` (proposed, not accepted)
+### D-23: the setup reviewer falls back to `copy.reviewer` (accepted, unreleased)
 
-Proposed 2026-12-04 from a scope addition the owner approved, for the owner to accept (decision record D-23, RM-70). A real project routes its reviewers per stage (`copy.reviewer`, `outline.reviewer`) and has no `setup.reviewer` and no bare `reviewer`, so `bungo setup assist voice-check` stopped with `no_route`.
+Proposed 2026-12-04 from a scope addition the owner approved, and accepted by the owner the same day (decision record D-23, RM-70). A real project routes its reviewers per stage (`copy.reviewer`, `outline.reviewer`) and has no `setup.reviewer` and no bare `reviewer`, so `bungo setup assist voice-check` stopped with `no_route`.
 
 - The setup reviewer's route is looked up in the shared layer as `setup.reviewer`, then `reviewer`, then `copy.reviewer` (`SETUP_ROUTE_FALLBACK`, `setupRouteChoice` in `src/core/compose.ts`). An explicit `setup.reviewer` wins; a bare `reviewer` keeps its place. No other setup role and no other stage falls back.
 - When the fallback is used, `setup assist` says so, and `--dry-run --json` carries `route_key`.
 - With none set, `no_route` lists the keys looked up in order, names `story-rules/layers/shared.json` and shows an example `setup.<role>` entry.
 
-Limits of D-23: the fallback is a key of the project's own routing, so bungo still picks no model; AGENTS.md rule 9 ("a role without a route is not dispatched") is left for the owner to reword.
+Limits of D-23: the fallback is a key of the project's own routing, so bungo still picks no model; AGENTS.md rule 9 ("a role without a route is not dispatched") is unchanged.
 
 ## 3. Review findings → decisions
 
@@ -1700,8 +1700,8 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | D-13. Relayed project goal; a goal's answers in one file    | fixed   | a file must hold every answer                                                                                       |
 | D-13. Relayed choose, log, standard, principles             | fixed   | one reply for every item of a relay; numbers name the latest reviewed proposal                                      |
 | D-21. Reading comprehension before writing (accepted)       | not yet | accepted as a design on 2026-12-03; nothing of it is built (RM-62 to RM-66)                                         |
-| D-22. `feel --run` decides, `--drop` sets aside a held run  | fixed   | proposed, not accepted; a run must be collected before it can be decided                                            |
-| D-23. Setup reviewer falls back to `copy.reviewer`          | fixed   | proposed, not accepted; the reviewer only                                                                           |
+| D-22. `feel --run` decides, `--drop` sets aside a held run  | fixed   | accepted, unreleased; a run must be collected before it can be decided                                              |
+| D-23. Setup reviewer falls back to `copy.reviewer`          | fixed   | accepted, unreleased; the reviewer only; rule 9 unchanged                                                           |
 | Pitfalls listed by the review                               | partial | see the table in section 3; a draft step's terminal is ended once its result is collected                           |
 
 ## 5. Known limits
