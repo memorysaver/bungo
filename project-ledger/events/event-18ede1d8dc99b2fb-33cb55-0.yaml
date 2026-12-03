@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ede1d8dc99b2fb-33cb55-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-04: "接受 D-24，合併 #25"'
+refs:
+- D-24
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T23:22:27.920Z
+updated_at: 2026-12-03T23:22:27.920Z
+data:
+  recorded_at: 2026-12-03T23:22:27.920Z
+  revisions:
+    D-24: 530c9b3656f0703ee9656ce902be2d691bab5274582a1b7b7d9a350e973a1b4a
+  transitions:
+  - after_revision: 530c9b3656f0703ee9656ce902be2d691bab5274582a1b7b7d9a350e973a1b4a
+    before_revision: f4178eb20b875d5f2d4ea0cb8916b82f318e1d38387b54f793aba30abf801814
+    from: pending
+    id: D-24
+    kind: decision
+    to: accepted
