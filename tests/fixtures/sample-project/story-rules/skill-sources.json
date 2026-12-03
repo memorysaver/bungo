@@ -52,6 +52,46 @@
       "root": "house",
       "path": "persona-friend",
       "axis": "persona"
+    },
+    "house/stakes-title": {
+      "root": "house",
+      "path": "techniques/stakes-title",
+      "axis": "principles"
+    },
+    "house/three-frames": {
+      "root": "house",
+      "path": "techniques/three-frames",
+      "axis": "principles"
+    },
+    "house/proof-first": {
+      "root": "house",
+      "path": "techniques/proof-first",
+      "axis": "principles"
+    },
+    "house/show-the-work": {
+      "root": "house",
+      "path": "techniques/show-the-work",
+      "axis": "principles"
+    },
+    "house/flaw-after-proof": {
+      "root": "house",
+      "path": "techniques/flaw-after-proof",
+      "axis": "principles"
+    },
+    "house/name-test": {
+      "root": "house",
+      "path": "techniques/name-test",
+      "axis": "principles"
+    },
+    "house/shared-language": {
+      "root": "house",
+      "path": "techniques/shared-language",
+      "axis": "principles"
+    },
+    "house/audience-builds": {
+      "root": "house",
+      "path": "techniques/audience-builds",
+      "axis": "principles"
     }
   }
 }

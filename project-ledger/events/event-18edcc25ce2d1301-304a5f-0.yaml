@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcc25ce2d1301-304a5f-0
+title: Records updated
+status: recorded
+description: 'D-20 technique principles: roadmap item'
+refs:
+- RM-56
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T16:44:49.135Z
+updated_at: 2026-12-03T16:44:49.135Z
+data:
+  recorded_at: 2026-12-03T16:44:49.135Z
+  revisions:
+    RM-56: 1515fb304fc0d182ec6abb1f1105f7f3ed8a21906df3f72efe931308001b342a
+  transitions:
+  - after_revision: 1515fb304fc0d182ec6abb1f1105f7f3ed8a21906df3f72efe931308001b342a
+    before_revision: null
+    from: null
+    id: RM-56
+    kind: roadmap
+    to: pending

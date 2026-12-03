@@ -145,16 +145,39 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary:
           "the person's goal for one piece: who it is for, what they do, what they take away",
         usage: [
-          `bungo goal --story <id> [--stage <stage>] ${RELAY} --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"`,
-          `bungo goal --story <id> [--stage <stage>] ${RELAY} --verbatim-file <answers.json>`,
+          `bungo goal --story <id> [--stage <stage>] ${RELAY} --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>" [--effect <name>]...`,
+          `bungo goal --story <id> [--stage <stage>] ${RELAY} --verbatim-file <answers.json> [--effect <name>]...`,
+          `bungo goal --story <id> ${RELAY} --effect <name>...   (the effect alone; the answers are kept)`,
           "bungo goal --story <id> [--stage <stage>]   (the person, at a terminal)",
         ],
         notes: [
           "This is how a goal is recorded without a terminal. Relayed words are the person's exact words, never a summary. An answer left out keeps this story's earlier answer, or the project's default goal when the story has none.",
           'There is no --verbatim for a goal: each answer goes word for word in its own flag, or all three in a JSON file: {"audience": "<their words>", "desired-action": "<their words>", "takeaway": "<their words>"}. A file must hold all three.',
           "A longer note of theirs about the piece is material: bungo story add-material --story <id> <file> --kind direction.",
+          "--effect names an effect the person wants the piece to have (bungo technique list shows them), exactly as listed; a person at a terminal gives it on their own command line, and without a terminal it is relayed like an answer; an unknown name is refused and nothing is recorded (effect_unknown). Effects left out keep this story's earlier ones. With an effect the technique principles that help it are suggested at once; nothing is applied until the person picks (bungo technique pick).",
         ],
         skill: "setup",
+      },
+      {
+        name: "technique",
+        summary:
+          "technique principles for the effect a piece should have: list, suggest, and the person's pick",
+        usage: [
+          "bungo technique list [--story <id>] [--effect <name>]...",
+          "bungo technique suggest --story <id> [--effect <name>]...",
+          `bungo technique pick --story <id> [--effect <name>]... ${RELAY} --pick-text "<the title, as shown>"... [--skip-text "<the title, as shown>"]... --verbatim "<their words>"`,
+          `bungo technique pick --story <id> ${RELAY} --pick-none --verbatim "<their words>"`,
+          "bungo technique pick --story <id>   (the person, at a terminal)",
+        ],
+        notes: [
+          "list and suggest read only and record nothing: run them without asking. suggest uses the effects of the story's goal unless --effect is given.",
+          "A suggestion lists, for each technique, the effects it helps, when it fits and when it does not, its evidence and source, why it stands where it stands, and conflicts with the person's own words. A technique that needs something from the material is withheld while the story has none.",
+          "The order comes from the person's own earlier picks, set-asides and acceptances in stories of the same brand; with none, it is the order the rules layers list them, and it says so.",
+          "pick records the person's choice, typed or relayed: the person's exact words, never a summary. Each technique is named by its title, word for word as shown; a title that names none or two is refused and nothing is recorded (pick_mismatch, pick_ambiguous). What is not named is not chosen. --pick-none clears an earlier pick.",
+          "Only a pick changes a round: the writer and the reviewer of later rounds are given the picked skills. Without a pick nothing changes.",
+          "--verbatim-file <path> takes their words when they do not fit a flag.",
+        ],
+        skill: "technique",
       },
       {
         name: "draft",

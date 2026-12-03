@@ -25,6 +25,7 @@ import {
   STAGES,
 } from "./model.ts";
 import type { BarResult } from "./standard.ts";
+import type { TechniqueChoiceRecord } from "./technique.ts";
 
 /** What a person typed at a terminal carries this source. Workers cannot produce it. */
 export interface HumanSource {
@@ -90,6 +91,14 @@ export interface GoalRecord {
   kept_project_default?: GoalQuestion[];
   /** Answers not given this time that were kept from this story's earlier goal, and which goal. */
   kept_story_goal?: { id: string; answers: GoalQuestion[] };
+  /**
+   * The effects the person wants the piece to have, each the name of an
+   * effect an offered technique principle is tagged with. They select the
+   * technique principles bungo suggests; they never enter a packet (D-20).
+   */
+  effects?: string[];
+  /** Set when `effects` were not given this time and were kept from this story's earlier goal. */
+  kept_effects_from?: string;
 }
 
 /** The latest goal a person gave for this story at this stage, or null. */
@@ -179,7 +188,8 @@ export type LedgerRecord =
   | ReactionRecord
   | FeedbackRecord
   | AcceptanceRecord
-  | MaterialRemovalRecord;
+  | MaterialRemovalRecord
+  | TechniqueChoiceRecord;
 
 /**
  * Material taken out of a story with `bungo story remove-material`. The story's

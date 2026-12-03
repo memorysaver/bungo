@@ -672,6 +672,12 @@ export interface DraftRecord {
    * before it existed (`leftOut` reads those from `material_check`).
    */
   left_out?: LeftOut;
+  /**
+   * The technique principles the person picked that this round's writer and
+   * reviewer were given: the choice record and the skill ids. Absent when no
+   * pick was in force (docs/design/bungo-design.md D-20).
+   */
+  techniques?: { choice: string; skills: string[] };
   recorded_at: string;
 }
 

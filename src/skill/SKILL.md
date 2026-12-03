@@ -37,6 +37,11 @@ goal → draft → (read it to your person) → feel → draft → … → accep
 | `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |
 | `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |
 
+When your person wants the piece to have an effect, such as getting the
+click, they name it with their goal (`bungo goal --effect <name>`). bungo
+then suggests technique principles for it. Nothing is used until your person
+picks: see the procedure `technique`.
+
 `bungo draft` runs a whole round without anybody watching: a brief (who
 reads the piece, and what the material explains or only names), a fetch of
 the original sources for what is only named when the project has the fill
@@ -112,6 +117,7 @@ Read one with `bungo --skill <name>`.
 
 - `setup`: start a project or a story: layout, routes, caps, the goal.
 - `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.
+- `technique`: suggest technique principles for an effect, and record your person's pick.
 - `draft`: run a round, read it to your person, and what each part means.
 - `feel`: record how a round reads, and what it comes down to.
 - `accept`: record that your person takes a variant as the piece.

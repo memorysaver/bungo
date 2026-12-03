@@ -584,12 +584,20 @@ describe("contradictions between the voice and principles or route skills", () =
     expect(run.role).toBe("reviewer");
     expect(run.skills.map((s) => `${s.axis}:${s.id}`)).toEqual([
       "style:house/voice-demo",
+      "principles:house/audience-builds",
       "route:house/copy-draft",
       "principles:house/fact-floor",
+      "principles:house/flaw-after-proof",
       "route:house/independent-review",
+      "principles:house/name-test",
+      "principles:house/proof-first",
       "principles:house/reader-first",
       "route:house/research-basics",
+      "principles:house/shared-language",
+      "principles:house/show-the-work",
       "route:house/source-notes",
+      "principles:house/stakes-title",
+      "principles:house/three-frames",
     ]);
     expect(run.context.checked?.map((s) => s.id)).not.toContain(VOICE);
     expect(

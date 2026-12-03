@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Technique principles, suggested for an effect and used only when the person picks them (docs/design/bungo-design.md D-20). A technique is a skill on the `principles` axis whose front matter has a `technique:` block (`title`, `effects`, `fits`, `not_for`, `evidence`, `source`, optional `requires` and `clashes`); a rules layer offers it with `"techniques": [...]`. bungo has no effect list and no default technique.
+- `bungo goal --effect <name>` (repeatable) records the effect the person wants on the goal (`effects`), refuses an unknown name before recording anything (`effect_unknown`, exit 2), and prints the suggestion at once. Effects left out keep the story's earlier ones (`kept_effects_from`). An effect alone can be relayed.
+- `bungo technique list [--story <id>] [--effect <name>]` and `bungo technique suggest --story <id> [--effect <name>]` read only. The suggestion starts with a summary and says that nothing is applied until the person picks; then each technique gives its effect, when it fits and when it does not, what it needs from the material, its evidence and source, why it stands where it stands, and conflicts with the person's own words, quoted. A technique that needs material is withheld from a story with none (`no_material`); one not locked is withheld (`unavailable`). `suggest` without an effect exits 3 (`no_effect`).
+- `bungo technique pick --story <id> --pick-text "<title>"... [--skip-text "<title>"]... | --pick-none`, typed at a terminal or relayed with `--relayed-from` and `--verbatim`/`--verbatim-file`, records a `technique-choice`. Titles are matched as in D-14.
+- Only the latest pick changes a round: its write and review steps are given the picked skills and a section on using them only where the material holds what they need. The brief, fill and re-check steps are unchanged. The `draft` record and `draft`/`round` output carry `techniques`.
+- The order of suggestions comes from the person's own picks, set-asides and acceptances in stories of the same brand, and says why; with none, it is the order the layers list them in, and says so. `feel` words after a round that used a technique are shown, not scored.
+- The sample project offers eight example technique principles seeded from Tuan Le's article "A Masterclass On The Cognitive Biases Behind Creating Cult-like Fans" (2026-12-02), each with the article's words as its source text and the evidence caveats of a fact-checked reading, written the way the Claude Fable 5.2 prompting guide recommends. Setup's voice check and principles update now also list them.
+- New bundled procedure: `bungo --skill technique`.
+
 ## 0.7.0 (2026-12-04)
 
 - The repository adopts AEP 5.0.1 (`.aep/config.toml`, required checks `npm test` and `npm run check`). The project's knowledge is in AEP's native stores, written through the `aep` CLI: decisions D-1 to D-14 in `project-roadmap/decisions/`, open items and the product direction in `project-roadmap/plans/`, lessons in `lesson-learned/`, and `project-rules/README.md`, which indexes the rules of `AGENTS.md` by pointer; `AGENTS.md` stays the entry point and `CHANGELOG.md` the release history.

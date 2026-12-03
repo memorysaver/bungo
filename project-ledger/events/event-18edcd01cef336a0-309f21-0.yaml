@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcd01cef336a0-309f21-0
+title: Records updated
+status: recorded
+description: Names its pull request
+refs:
+- RM-60
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:00:34.041Z
+updated_at: 2026-12-03T17:00:34.041Z
+data:
+  recorded_at: 2026-12-03T17:00:34.041Z
+  revisions:
+    RM-60: ca4d079bb4b6ba24fd30354b4e197ba62f54a7be05b5b4f400b6841999c091ec
+  transitions:
+  - after_revision: ca4d079bb4b6ba24fd30354b4e197ba62f54a7be05b5b4f400b6841999c091ec
+    before_revision: 07e67c768f337b2984a82c1644e2b5f4fb7144f576cf5d68cdc8ac43d1a0170d
+    from: pending
+    id: RM-60
+    kind: roadmap
+    to: pending

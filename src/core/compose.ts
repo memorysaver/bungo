@@ -135,6 +135,13 @@ export interface LayerRules extends ScopeRules {
    */
   fill?: FillRules;
   stages?: Partial<Record<StageId, StageRules>>;
+  /**
+   * Technique principles this layer offers, by skill id: skills on the
+   * principles axis whose entry file has a `technique:` block. Lists are
+   * unions over the layers. Offering one composes it nowhere; only a
+   * person's pick puts it into a round (docs/design/bungo-design.md D-20).
+   */
+  techniques?: string[];
 }
 
 export interface ReviewLoopRules {
@@ -207,6 +214,7 @@ const LAYER_KEYS = new Set([
   "topic",
   "material",
   "compounding",
+  "techniques",
 ]);
 
 const GENRE_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -366,6 +374,17 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       }
     }
   }
+  const techniques = layer["techniques"];
+  if (
+    techniques !== undefined &&
+    (!Array.isArray(techniques) ||
+      techniques.some((t) => typeof t !== "string" || t.trim() === "") ||
+      new Set(techniques).size !== techniques.length)
+  )
+    throw configError(
+      "invalid_layer",
+      `${where}.techniques: expected a list of skill ids, each once.`,
+    );
   const loop = layer["review_loop"];
   if (loop !== undefined) {
     const rounds = isRecord(loop) ? loop["max_rounds"] : undefined;
@@ -913,6 +932,42 @@ function composeScoped(
     ...(route ? { route } : {}),
     ...(!route && placeholder !== undefined ? { route_placeholder: placeholder } : {}),
     sha256,
+  };
+}
+
+/**
+ * The technique principles a story's layers offer, outside in, each once,
+ * with every layer that lists it. Nothing here composes them.
+ */
+export function offeredTechniques(
+  layers: readonly LayerRules[],
+): { skill: string; offered_by: string[] }[] {
+  const out = new Map<string, string[]>();
+  for (const layer of layers)
+    for (const skill of layer.techniques ?? [])
+      out.set(skill, [...(out.get(skill) ?? []), `${layer.layer}:${layer.id}`]);
+  return [...out.entries()].map(([skill, offered_by]) => ({ skill, offered_by }));
+}
+
+/**
+ * The layer a person's pick of technique principles becomes for the write
+ * and review steps of a draft round: it adds the picked skills on the
+ * principles axis for the writer and the reviewer of the copy stage, and
+ * nothing else. The brief, fill and re-check steps are not given it.
+ */
+export function techniqueLayer(choiceId: string, skills: readonly string[]): LayerRules {
+  return {
+    schema: "bungo-layer/v1",
+    layer: "invocation",
+    id: `technique-pick:${choiceId}`,
+    stages: {
+      copy: {
+        roles: {
+          writer: { skills: { principles: [...skills] } },
+          reviewer: { skills: { principles: [...skills] } },
+        },
+      },
+    },
   };
 }
 

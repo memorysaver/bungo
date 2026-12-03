@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcce371c13992-3093c4-0
+title: Records updated
+status: recorded
+description: At a terminal the effect is given on the command line, not asked
+refs:
+- D-20
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T16:58:23.628Z
+updated_at: 2026-12-03T16:58:23.628Z
+data:
+  recorded_at: 2026-12-03T16:58:23.628Z
+  revisions:
+    D-20: bcb936733f4a1ad15ad4320c97886c66d9b6f62bb618fa6c394ab6de052b2f31
+  transitions:
+  - after_revision: bcb936733f4a1ad15ad4320c97886c66d9b6f62bb618fa6c394ab6de052b2f31
+    before_revision: 9232c086891c15189084022c2a074e6bd5d85a37fa2d726e04fb63a4fcb1ad70
+    from: pending
+    id: D-20
+    kind: decision
+    to: pending
