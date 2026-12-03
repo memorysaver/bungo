@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ede24142caec27-33fc52-0
+title: Records updated
+status: recorded
+description: Propose setup decide --supersede for the owner to accept
+refs:
+- D-25
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T23:29:56.312Z
+updated_at: 2026-12-03T23:29:56.312Z
+data:
+  recorded_at: 2026-12-03T23:29:56.312Z
+  revisions:
+    D-25: 36c5e1cdfb58ca5239f8bebc9f9f16881e4338136c3f217aec6469a9547054be
+  transitions:
+  - after_revision: 36c5e1cdfb58ca5239f8bebc9f9f16881e4338136c3f217aec6469a9547054be
+    before_revision: null
+    from: null
+    id: D-25
+    kind: decision
+    to: pending
