@@ -234,6 +234,10 @@ import {
 } from "../core/packet.ts";
 import {
   applyPrincipleEdit,
+  currentDecision,
+  decisionId,
+  type DecisionState,
+  decisionStates,
   editsOf,
   type FlagStatus,
   flagsFromCheck,
@@ -265,7 +269,9 @@ import {
   validateVoiceLogProposal,
   VOICE_UPDATE_THRESHOLD,
   voiceCheckScope,
+  type VoiceCheckDecision,
   type VoiceCheckDecisionFile,
+  type VoiceCheckFlag,
   type VoiceCheckRecord,
   type VoiceCheckState,
   voiceCheckState,
@@ -3301,6 +3307,16 @@ function contradictionLines(flags: readonly FlagStatus[]): string[] {
   );
 }
 
+/** A line for each decision a person revised: which one is current, and what it superseded (D-25). */
+function revisionLines(decisions: readonly DecisionState[]): string[] {
+  return decisions
+    .filter((d) => d.state === "current" && d.supersedes !== undefined)
+    .map((d) => {
+      const before = decisions.filter((e) => e.flag_id === d.flag_id && e.state === "superseded");
+      return `  revised decision of ${d.flag_id.slice(0, 12)}: ${d.id.slice(0, 12)} is current (supersedes ${(d.supersedes as string).slice(0, 12)}; ${before.length} earlier on record as superseded): "${brief(d.verbatim, 200)}"`;
+    });
+}
+
 function proposalLines(proposals: readonly VoiceUpdateProposal[]): string[] {
   return proposals.map(
     (p) =>
@@ -4210,6 +4226,8 @@ export interface SetupOptions extends RelayOptions {
   sentence?: string;
   /** `setup decide`: id prefix of the contradiction to decide. */
   flag?: string;
+  /** `setup decide`: revise the person's current decision of the flag; the earlier one stays, superseded (D-25). */
+  supersede?: boolean;
   /** `setup assist`: which task to hand to an agent. */
   task?: string;
   dryRun?: boolean;
@@ -4494,6 +4512,7 @@ export async function cmdSetup(
       : null;
     const contradictions = sources ? contradictionStatus(project, sources, setup) : [];
     const undecided = openContradictions(contradictions);
+    const decisions = decisionStates(setup.decisions);
     const checkState: VoiceCheckState | null =
       voiceSkill !== undefined && lock !== null
         ? voiceCheckState(setup.voiceCheck, lockedInfo(lock), voiceSkill)
@@ -4579,6 +4598,7 @@ export async function cmdSetup(
               : `  axis lint (${voiceSkill}): ${flags.length} flagged, ${open.length} unresolved`,
             `  voice check: ${checkState === null ? "no voice named yet" : checkWords[checkState]}; ${contradictions.length} contradiction(s) on record, ${undecided.length} undecided`,
             ...contradictionLines(undecided),
+            ...revisionLines(decisions),
             `  voice log: ${setup.voiceLog.length} entr${setup.voiceLog.length === 1 ? "y" : "ies"} on record`,
             `  principles update: ${
               compounding.due
@@ -4615,6 +4635,7 @@ export async function cmdSetup(
         voice_check_state: checkState,
         contradictions,
         contradictions_unresolved: undecided.length,
+        decisions,
         voice_log_entries: setup.voiceLog.length,
         voice_update_proposals: proposals,
         principles_update: compounding,
@@ -5656,34 +5677,81 @@ export async function cmdSetup(
   }
 
   if (action === "decide") {
-    const relay = relayed(
-      deps,
-      options,
-      "Recording a decision about a contradiction",
-      `bungo setup decide --flag <id prefix> ${RELAY_HINT}`,
-    );
+    const supersede = options.supersede === true;
+    const template = `bungo setup decide --flag <id prefix>${supersede ? " --supersede" : ""} ${RELAY_HINT}`;
+    const relay = relayed(deps, options, "Recording a decision about a contradiction", template);
     if (!relay)
-      requirePerson(
-        deps.human,
-        deps.env,
-        "Recording a decision about a contradiction",
-        `bungo setup decide --flag <id prefix> ${RELAY_HINT}`,
-      );
+      requirePerson(deps.human, deps.env, "Recording a decision about a contradiction", template);
     if (options.flag === undefined)
       throw configError(
         "flag_required",
         "setup decide needs --flag <id prefix>. See `bungo setup status`.",
       );
+    const prefix = options.flag;
     const sources = loadSources(project);
-    const hits = openContradictions(contradictionStatus(project, sources, setup)).filter((f) =>
-      f.id.startsWith(options.flag as string),
+    // A flag is looked up in the voice check on record and in the person's
+    // decisions, not only in the files as they are now: a sentence that was
+    // reworded or removed leaves its flag, and its decision, on record (D-25).
+    const statuses = contradictionStatus(project, sources, setup);
+    const undecided = statuses.filter((f) => !f.decided && f.id.startsWith(prefix));
+    const live = undecided.filter((f) => f.live);
+    const decidedHits = decisionStates(setup.decisions).filter(
+      (d) => d.state === "current" && d.flag_id.startsWith(prefix),
     );
-    const flag = hits[0];
-    if (!flag || hits.length > 1) {
-      throw configError(
-        "flag_not_found",
-        `"${options.flag}" does not name exactly one undecided contradiction. See \`bungo setup status\`.`,
-      );
+    let flag: Omit<VoiceCheckFlag, "problem" | "recommendation"> &
+      Partial<Pick<VoiceCheckFlag, "problem" | "recommendation">> & { voice_skill: string };
+    let earlier: DecisionState | undefined;
+    let first: FlagStatus | undefined;
+    if (!supersede) {
+      // A live flag is preferred, as before, so a prefix that named one still does.
+      const hits = live.length > 0 ? live : undecided;
+      const hit = hits[0];
+      if (hits.length === 1 && hit !== undefined) {
+        first = hit;
+        flag = { ...hit, voice_skill: (setup.voiceCheck as VoiceCheckRecord).voice.skill };
+      } else if (hits.length === 0 && decidedHits.length === 1) {
+        const old = decidedHits[0] as DecisionState;
+        const short = old.flag_id.slice(0, 12);
+        throw configError(
+          "flag_decided",
+          `Contradiction ${short} is already decided: decision ${old.id.slice(0, 12)}, ${sourceText(old.source)}, recorded ${stamp(old.recorded_at, deps.timeZone)}: "${brief(old.verbatim, 200)}". Nothing was recorded. If the person changed their mind, record their new words as a revision; the earlier decision stays on record as superseded:\n  bungo setup decide --flag ${short} --supersede ${RELAY_HINT}\n  (at a terminal: bungo setup decide --flag ${short} --supersede)`,
+          {
+            flag_id: old.flag_id,
+            decision: old.id,
+            command: `bungo setup decide --flag ${short} --supersede ${RELAY_HINT}`,
+          },
+        );
+      } else
+        throw configError(
+          "flag_not_found",
+          `"${prefix}" does not name exactly one undecided contradiction. See \`bungo setup status\`.`,
+        );
+    } else {
+      const hit = decidedHits[0];
+      if (decidedHits.length === 1 && hit !== undefined) {
+        earlier = hit;
+        const old = currentDecision(setup.decisions, hit.flag_id) as VoiceCheckDecision;
+        const raised = setup.voiceCheck?.flags.find((f) => f.id === hit.flag_id);
+        flag = {
+          id: old.flag_id,
+          voice_skill: old.voice_skill,
+          voice_sentence: old.voice_sentence,
+          other_skill: old.other_skill,
+          other_sentence: old.other_sentence,
+          ...(raised ? { problem: raised.problem, recommendation: raised.recommendation } : {}),
+        };
+      } else if (decidedHits.length === 0 && undecided.length === 1) {
+        const short = (undecided[0] as FlagStatus).id.slice(0, 12);
+        throw configError(
+          "flag_not_decided",
+          `Contradiction ${short} has no decision yet, so there is nothing to supersede. Nothing was recorded. Record the person's first decision without --supersede:\n  bungo setup decide --flag ${short} ${RELAY_HINT}`,
+          { flag_id: (undecided[0] as FlagStatus).id },
+        );
+      } else
+        throw configError(
+          "flag_not_found",
+          `"${prefix}" does not name exactly one decided contradiction to revise. See \`bungo setup status\`.`,
+        );
     }
     let verbatim: string;
     let source: PersonSource = HUMAN_SOURCE;
@@ -5692,7 +5760,12 @@ export async function cmdSetup(
       source = relayedSource(relay.from, relay.words);
     } else {
       heading(deps.human, "Project setup: a contradiction to decide", [
-        `The voice and "${flag.other_skill}" disagree:\n  voice: ${flag.voice_sentence}\n  ${flag.other_skill}: ${flag.other_sentence}\nProblem: ${flag.problem}\nThe reviewer suggests: ${flag.recommendation}`,
+        `The voice and "${flag.other_skill}" disagree:\n  voice: ${flag.voice_sentence}\n  ${flag.other_skill}: ${flag.other_sentence}${flag.problem !== undefined ? `\nProblem: ${flag.problem}\nThe reviewer suggests: ${flag.recommendation ?? ""}` : ""}`,
+        ...(earlier
+          ? [
+              `You decided before (${earlier.id.slice(0, 12)}, ${sourceText(earlier.source)}): "${brief(earlier.verbatim, 200)}". Your new decision supersedes it; it stays on record as superseded.`,
+            ]
+          : []),
       ]);
       verbatim = await deps.human.ask(
         "What do you decide? Answer in your own words: for example that both stay as they are, or which one gives way.",
@@ -5705,26 +5778,41 @@ export async function cmdSetup(
         "decision_declined",
       );
     }
+    const decision: VoiceCheckDecision = {
+      flag_id: flag.id,
+      voice_skill: flag.voice_skill,
+      voice_sentence: flag.voice_sentence,
+      other_skill: flag.other_skill,
+      other_sentence: flag.other_sentence,
+      verbatim,
+      source,
+      recorded_at: at,
+      ...(earlier ? { supersedes: earlier.id } : {}),
+    };
     const file: VoiceCheckDecisionFile = {
       schema: "bungo-voice-check-decisions/v1",
-      decisions: [
-        ...setup.decisions,
-        {
-          flag_id: flag.id,
-          voice_skill: (setup.voiceCheck as VoiceCheckRecord).voice.skill,
-          voice_sentence: flag.voice_sentence,
-          other_skill: flag.other_skill,
-          other_sentence: flag.other_sentence,
-          verbatim,
-          source,
-          recorded_at: at,
-        },
-      ],
+      decisions: [...setup.decisions, decision],
     };
     writeJson(files.decisions, file);
+    if (earlier) {
+      const { voice_skill: _voiceSkill, ...decided } = flag;
+      const id = decisionId(decision);
+      return {
+        exit: 0,
+        data: { decided, source, decision: id, supersedes: earlier.id },
+        text: recorded(
+          [
+            relay
+              ? `the person's new decision ${id.slice(0, 12)} about this pair of sentences, ${sourceText(source)}: "${brief(verbatim, 200)}". It supersedes ${earlier.id.slice(0, 12)}, which stays on record as superseded`
+              : `your new decision ${id.slice(0, 12)}. It supersedes ${earlier.id.slice(0, 12)}, which stays on record as superseded.`,
+          ],
+          ["bungo setup status"],
+        ),
+      };
+    }
     return {
       exit: 0,
-      data: { decided: flag, source },
+      data: { decided: first, source },
       text: recorded(
         [
           relay
