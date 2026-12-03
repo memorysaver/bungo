@@ -10,10 +10,11 @@ import {
   cmdStory,
   type CommandResult,
 } from "../../src/host/commands.ts";
-import { openProject } from "../../src/host/project.ts";
+import { materialRel, openProject } from "../../src/host/project.ts";
 import { listDraftRuns } from "../../src/host/runs.ts";
 import {
   draftAgent,
+  editLayer,
   makeWorld,
   promptOf,
   QUICK,
@@ -337,6 +338,10 @@ describe("gaps left out without a source are said loudly", () => {
   });
 });
 
+/** The warning for a file that looks like a draft and is attached under another kind. */
+const draftWarning = (name: string, kind: string): string =>
+  `"${name}" (kind ${kind}) looks like a draft of this piece. If it is one, ask the person which it is, and attach it as that: --kind prior-draft for an earlier version the writer must not copy, or --kind base-draft for the version to rewrite, which the writer starts from and keeps what the person did not ask to change. Either way the brief does not cite it as evidence: bungo story remove-material --story ${QUICK} ${name}, then bungo story add-material --story ${QUICK} <path> --kind prior-draft|base-draft`;
+
 describe("an earlier draft of the piece is marked as one", () => {
   const OLD = "about-draft-v2.md";
   const OLD_TEXT = "# About (v2)\n\nEvery evening, close the laptop on a written next step.\n";
@@ -385,9 +390,7 @@ describe("an earlier draft of the piece is marked as one", () => {
   test("a file that looks like a draft attached under another kind is warned about, and attached", () => {
     const added = attach(OLD, OLD_TEXT, "current-draft-v2");
     expect(added.exit).toBe(0);
-    expect(added.data["warnings"]).toEqual([
-      `"${OLD}" (kind current-draft-v2) looks like a draft of this piece. If it is an earlier version, attach it as one, so the writer does not copy it and the brief does not cite it as evidence: bungo story remove-material --story ${QUICK} ${OLD}, then bungo story add-material --story ${QUICK} <path> --kind prior-draft`,
-    ]);
+    expect(added.data["warnings"]).toEqual([draftWarning(OLD, "current-draft-v2")]);
     expect(all(added)).toContain(`Warning: "${OLD}" (kind current-draft-v2) looks like a draft`);
     expect((readStoryOf(world, QUICK).material ?? []).map((m) => m.name)).toEqual([OLD]);
     expect(attach("direction.md", "keep the tagline\n", "direction").data["warnings"]).toEqual([]);
@@ -403,9 +406,7 @@ describe("an earlier draft of the piece is marked as one", () => {
 
     for (const name of ["about-draft-v2.md", "drafts-notes.md", "About-Draft.md"]) {
       const added = attach(name, `# ${name}\n\nEvery evening, a next step.\n`, "notes");
-      expect(added.data["warnings"], name).toEqual([
-        `"${name}" (kind notes) looks like a draft of this piece. If it is an earlier version, attach it as one, so the writer does not copy it and the brief does not cite it as evidence: bungo story remove-material --story ${QUICK} ${name}, then bungo story add-material --story ${QUICK} <path> --kind prior-draft`,
-      ]);
+      expect(added.data["warnings"], name).toEqual([draftWarning(name, "notes")]);
     }
   });
 
@@ -415,6 +416,266 @@ describe("an earlier draft of the piece is marked as one", () => {
       expect(added.exit, name).toBe(0);
       expect(added.data["warnings"], name).toEqual([]);
       expect(all(added), name).not.toContain("Warning:");
+    }
+  });
+});
+
+describe("a base draft is the version of the piece to rewrite (D-24)", () => {
+  const BASE = "about-draft-v3.md";
+  const KEPT = "Every evening, close the laptop on a written next step.";
+  const BASE_TEXT = `# About (v3)\n\n${KEPT}\n\nThe person approved this line.\n`;
+  const OLD = "about-v1.md";
+  const OLD_TEXT = "# About (v1)\n\nAn older try.\n";
+
+  const stepPrompt = (step: string): string =>
+    promptOf(
+      world,
+      listDraftRuns(openProject(world.root), QUICK).find((r) => r.step === step)?.run_id as string,
+    );
+
+  test("attached and shown as the base draft, with no warning", () => {
+    const added = attach(BASE, BASE_TEXT, "base-draft");
+    expect(added.exit).toBe(0);
+    expect(added.data["warnings"]).toEqual([]);
+    const sha = (added.data["added"] as { sha256: string }[])[0]?.sha256 ?? "";
+    const label = `${BASE} (base-draft, ${BASE_TEXT.length} B, sha256 ${sha.slice(0, 12)}): the base draft of this piece; the writer starts from it, keeps every passage the person did not ask to change and lists what it removed or rewrote, and the brief does not cite it`;
+    expect(all(added)).toContain(label);
+    const show = cmdStory(world.deps, world.root, "show", { story: QUICK, material: [] });
+    expect(all(show)).toContain(`material: ${label}`);
+  });
+
+  test("story add attaches a base draft the same way", () => {
+    const dir = path.join(world.root, "..", "attach");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, BASE), BASE_TEXT);
+    const made = cmdStory({ ...world.deps, cwd: dir }, world.root, "add", {
+      story: "base-story",
+      material: [BASE],
+      kind: "base-draft",
+    });
+    expect(made.exit).toBe(0);
+    expect(all(made)).not.toContain("Warning:");
+    expect(all(made)).toContain(`${BASE} (base-draft,`);
+    expect(readStoryOf(world, "base-story").material?.[0]?.["kind"]).toBe("base-draft");
+  });
+
+  test("the brief, the writer and the reviewer are told what it is, under its own heading", async () => {
+    attach(BASE, BASE_TEXT, "base-draft");
+    draftAgent(world);
+    const first = await draft();
+    expect(first.exit).toBe(0);
+    for (const step of ["brief", "write", "review"]) {
+      const prompt = stepPrompt(step);
+      expect(prompt, step).toContain("## The base draft of this piece");
+      expect(prompt, step).toContain(`- base-draft: input \`material/${BASE}\``);
+      expect(prompt, step).toContain(
+        "The person chose this version of the piece as the base: it is to be rewritten, not replaced.",
+      );
+      expect(prompt, step).not.toContain("## An earlier draft of this piece");
+      const material = prompt.slice(
+        prompt.indexOf("## Material"),
+        prompt.indexOf("## The base draft"),
+      );
+      expect(material, step).not.toContain(BASE);
+    }
+    expect(stepPrompt("write")).toContain(
+      "Start from it and revise it. Keep every passage the person did not ask to change as it is written;",
+    );
+    expect(stepPrompt("write")).toContain("give every variant `changes_from_base`");
+    expect(stepPrompt("write")).toContain('"changes_from_base":[{"passage"');
+    expect(stepPrompt("review")).toContain(
+      "Every variant is a revision of this draft. Compare each one with it, passage by passage.",
+    );
+    expect(stepPrompt("review")).toContain('"base_draft":[{"variant"');
+    expect(stepPrompt("review")).toContain(
+      "The writer listed no change to the base draft in any variant.",
+    );
+    expect(stepPrompt("brief")).toContain(
+      "Do not cite it as the passage that explains a claim: the host turns a claim whose passage is in it into a gap.",
+    );
+    // The writer's list reaches the person with the round, in the writer's words.
+    const round = all(first);
+    expect(round).toContain("The writer says this variant kept every passage of the base draft.");
+    expect(round).toContain("What each variant kept and dropped of the base draft:");
+  });
+
+  test("the reviewer is told which listed passages are not in the base draft", async () => {
+    attach(BASE, BASE_TEXT, "base-draft");
+    draftAgent(world, {
+      baseChanges: (i) =>
+        i === 0
+          ? [
+              { passage: KEPT, change: "rewritten", why: "the goal asks for a warmer opening" },
+              { passage: "A line nobody wrote.", change: "removed", why: "too long" },
+            ]
+          : [],
+    });
+    const result = await draft();
+    expect(result.exit).toBe(0);
+    const review = stepPrompt("review");
+    expect(review).toContain(
+      "The writer listed 2 change(s) to the base draft. The host looked each passage up in its own copy of the base draft; 1 of them are not in it as written:",
+    );
+    expect(review).toContain('- v1: "A line nobody wrote." (removed): not in the base draft');
+    expect(all(result)).toContain(`  - rewritten: "${KEPT}" — the goal asks for a warmer opening`);
+  });
+
+  test("a writer that leaves out changes_from_base is rejected; so is a review with no base_draft notes", async () => {
+    attach(BASE, BASE_TEXT, "base-draft");
+    draftAgent(world, { noBaseChanges: true });
+    expect(await code(() => draft())).toBe("draft_step_rejected/1");
+    const write = listDraftRuns(openProject(world.root), QUICK).find((r) => r.step === "write");
+    expect(write?.problems).toContain(
+      "variants[0] needs changes_from_base: a list of the passages of the base draft it removed or substantially rewrote, each with why (an empty list when it kept them all)",
+    );
+    draftAgent(world, { baseDraftNote: null });
+    expect(await code(() => draft())).toBe("draft_step_rejected/1");
+    const review = listDraftRuns(openProject(world.root), QUICK).find((r) => r.step === "review");
+    expect(review?.problems).toContain(
+      "base_draft must be a list: one note per variant on how it treated the base draft",
+    );
+  });
+
+  test("a story with only a base draft: the brief is told nothing about the subject is attached", async () => {
+    const dir = path.join(world.root, "..", "attach");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, BASE), BASE_TEXT);
+    cmdStory({ ...world.deps, cwd: dir }, world.root, "add", {
+      story: "base-story",
+      topic: "One habit",
+      material: [BASE],
+      kind: "base-draft",
+    });
+    draftAgent(world);
+    expect((await cmdDraft(world.deps, world.root, "base-story", { dryRun: false })).exit).toBe(0);
+    const brief = promptOf(
+      world,
+      listDraftRuns(openProject(world.root), "base-story").find((r) => r.step === "brief")
+        ?.run_id as string,
+    );
+    expect(brief).toContain(
+      "None about the subject is attached: only the base draft below, which is the piece's own text and explains nothing.",
+    );
+    expect(brief).not.toContain("None is attached: the piece will be written from the topic");
+  });
+
+  test("without a base draft nothing of it is asked for", async () => {
+    draftAgent(world);
+    expect((await draft()).exit).toBe(0);
+    expect(stepPrompt("write")).not.toContain("changes_from_base");
+    expect(stepPrompt("review")).not.toContain("base_draft");
+  });
+
+  test("a second base draft is refused, exit 2, and nothing is written", async () => {
+    attach(BASE, BASE_TEXT, "base-draft");
+    const before = readStoryOf(world, QUICK);
+    expect(await code(() => attach("about-v4.md", "# v4\n\nAnother.\n", "base-draft"))).toBe(
+      "base_draft_twice/2",
+    );
+    let message = "";
+    try {
+      attach("about-v4.md", "# v4\n\nAnother.\n", "base-draft");
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    {
+      expect(message).toContain(
+        `Story ${QUICK} can have one base-draft, and this would give it 2: "${BASE}", "about-v4.md". Nothing was attached.`,
+      );
+      expect(message).toContain(`bungo story remove-material --story ${QUICK} <name>`);
+    }
+    expect(readStoryOf(world, QUICK)).toEqual(before);
+    const copies = fs.readdirSync(path.join(world.root, ...materialRel(QUICK).split("/")));
+    expect(copies.some((f) => f.endsWith("about-v4.md"))).toBe(false);
+    // Two at once are refused the same way.
+    const dir = path.join(world.root, "..", "attach");
+    fs.writeFileSync(path.join(dir, "a.md"), "a\n");
+    fs.writeFileSync(path.join(dir, "b.md"), "b\n");
+    expect(
+      await code(() =>
+        cmdStory({ ...world.deps, cwd: dir }, world.root, "add", {
+          story: "base-story",
+          material: ["a.md", "b.md"],
+          kind: "base-draft",
+        }),
+      ),
+    ).toBe("base_draft_twice/2");
+    expect(fs.existsSync(path.join(world.root, "story-ledger", "stories", "base-story.json"))).toBe(
+      false,
+    );
+  });
+
+  test("attaching the same base draft again changes nothing", () => {
+    attach(BASE, BASE_TEXT, "base-draft");
+    const again = attach(BASE, BASE_TEXT, "base-draft");
+    expect(again.exit).toBe(0);
+    expect(again.data["added"]).toEqual([]);
+  });
+
+  for (const [first, second] of [
+    ["prior-draft", "base-draft"],
+    ["base-draft", "prior-draft"],
+  ] as const) {
+    test(`a ${second} next to a ${first} is refused, and the error says they mean opposite things`, () => {
+      attach(
+        first === "base-draft" ? BASE : OLD,
+        first === "base-draft" ? BASE_TEXT : OLD_TEXT,
+        first,
+      );
+      const before = readStoryOf(world, QUICK);
+      let message = "";
+      try {
+        attach(
+          second === "base-draft" ? BASE : OLD,
+          second === "base-draft" ? BASE_TEXT : OLD_TEXT,
+          second,
+        );
+      } catch (error) {
+        expect(error).toBeInstanceOf(BungoError);
+        expect((error as BungoError).code).toBe("draft_kinds_mixed");
+        expect((error as BungoError).exit).toBe(2);
+        message = (error as Error).message;
+      }
+      expect(message).toContain(
+        `Story ${QUICK} cannot have a base-draft ("${BASE}") and a prior-draft ("${OLD}") at once. Nothing was attached.`,
+      );
+      expect(message).toContain(
+        "They mean opposite things. A base-draft is the version of the piece to rewrite: the writer starts from it and keeps every passage the person did not ask to change. A prior-draft is an earlier version the writer must not copy.",
+      );
+      expect(message).toContain(`bungo story remove-material --story ${QUICK} <name>`);
+      expect(readStoryOf(world, QUICK)).toEqual(before);
+    });
+  }
+
+  test("the same bytes attached again under the other draft kind are refused, not silently skipped", async () => {
+    attach(BASE, BASE_TEXT, "prior-draft");
+    expect(await code(() => attach(BASE, BASE_TEXT, "base-draft"))).toBe("draft_kinds_mixed/2");
+  });
+
+  test("a layer that names a base draft next to a prior draft stops the round, exit 2", async () => {
+    attach(OLD, OLD_TEXT, "prior-draft");
+    const rel = "base-draft-from-layer.md";
+    fs.writeFileSync(path.join(world.root, rel), BASE_TEXT);
+    editLayer(world, `story/${QUICK}.json`, (layer) => {
+      layer["material"] = [
+        ...((layer["material"] as unknown[]) ?? []),
+        { path: rel, kind: "base-draft" },
+      ];
+    });
+    draftAgent(world);
+    expect(await code(() => draft())).toBe("draft_kinds_mixed/2");
+  });
+
+  test("a file attached as base-draft never warns, whatever its name", () => {
+    for (const [i, name] of ["about-draft-v2.md", "草稿.md"].entries()) {
+      if (i > 0)
+        cmdStory(world.deps, world.root, "remove-material", {
+          story: QUICK,
+          material: ["about-draft-v2.md"],
+        });
+      const added = attach(name, `# ${name}\n\nThe version to rewrite.\n`, "base-draft");
+      expect(added.exit, name).toBe(0);
+      expect(added.data["warnings"], name).toEqual([]);
     }
   });
 });

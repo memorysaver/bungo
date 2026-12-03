@@ -572,6 +572,15 @@ export interface DraftScript {
    * filled with one passage from one saved page.
    */
   fetch?: (gaps: FakeGap[], attempt: number) => { doc: unknown; files?: Record<string, string> };
+  /**
+   * When the round has a base draft: what each variant (by index) says it
+   * removed or rewrote of it. Without it, every variant lists nothing; with
+   * `noBaseChanges` the writer leaves the list out.
+   */
+  baseChanges?: (index: number) => unknown[];
+  noBaseChanges?: boolean;
+  /** When the round has a base draft: what the reviewer says per variant; null leaves it out. */
+  baseDraftNote?: ((variant: string) => unknown) | null;
   /** The claims the re-check hands in; without it, every gap is explained by its first fetched passage. */
   recheck?: (
     asked: { material: string; gaps: { id: string }[] },
@@ -642,6 +651,7 @@ interface DraftPacketFile {
       entries: { id: string; field: string; anchor?: { requires_source_quote: boolean } }[];
     };
     brief?: { input: string };
+    material?: { input: string; kind: string }[];
     fill?: { gaps: FakeGap[] };
     recheck?: { input: string; material: string; gaps: { id: string }[] };
   };
@@ -662,6 +672,7 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
   script.played?.push(step);
   const dir = path.join(cwd, ...packet.output.dir.split("/"));
   const label = `${script.text ?? "draft"} round ${packet.draft.round}`;
+  const hasBase = (packet.draft.material ?? []).some((m) => m.kind === "base-draft");
   const variants = (): { id: string; text: string }[] => {
     const input = packet.inputs.find((i) => i.name === "write/variants.json");
     if (!input) return [];
@@ -742,6 +753,9 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
           text:
             script.texts?.[i] ??
             `Variant ${i + 1} text, ${label}.\nSecond line of variant ${i + 1}.`,
+          ...(hasBase && script.noBaseChanges !== true
+            ? { changes_from_base: script.baseChanges?.(i) ?? [] }
+            : {}),
         })),
         open_questions: [],
       };
@@ -789,6 +803,17 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
                       },
                     ],
                     rejected: [],
+                  },
+              ),
+            }
+          : {}),
+        ...(hasBase && script.baseDraftNote !== null
+          ? {
+              base_draft: variantIds().map(
+                (id) =>
+                  script.baseDraftNote?.(id) ?? {
+                    variant: id,
+                    notes: `${id} kept the base draft where nothing asked for a change`,
                   },
               ),
             }

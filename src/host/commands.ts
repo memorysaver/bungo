@@ -111,6 +111,9 @@ import {
   validateFactCheck,
   validateOutline,
   validateVariants,
+  WRITE_SHAPE_WITH_BASE,
+  checkBaseChanges,
+  type CheckedBaseChange,
   type Variant,
   variantsOf,
 } from "../core/draft.ts";
@@ -167,6 +170,9 @@ import {
   FETCHED_KIND,
   looksLikeDraft,
   PRIOR_DRAFT_KIND,
+  BASE_DRAFT_KIND,
+  draftKindProblem,
+  isDraftKind,
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
   type GoalQuestion,
@@ -5802,13 +5808,19 @@ function attachMaterial(
   const have = story.material ?? [];
   const taken = new Set(have.map((m) => m.name));
   const added: StoryMaterial[] = [];
-  for (const file of files) {
+  // Every file is read and the kinds checked before anything is copied, so a
+  // refusal leaves nothing behind.
+  const sources = files.map((file) => {
     if (file.kind === FETCHED_KIND)
       throw configError(
         "material_kind_reserved",
         `The kind "${FETCHED_KIND}" is for what bungo's own fill step fetched from the original sources. Use another word for a file you attach.`,
       );
-    const source = readMaterial(file.abs, file.shown);
+    return readMaterial(file.abs, file.shown);
+  });
+  checkDraftKinds(story.id, have, files, sources);
+  for (const [i, file] of files.entries()) {
+    const source = sources[i] as MaterialSource;
     if ([...have, ...added].some((m) => m.sha256 === source.sha256)) continue;
     const name = safeFileName(file.abs);
     const rel = `${materialRel(story.id)}/${source.sha256.slice(0, 12)}-${name}`;
@@ -5828,6 +5840,65 @@ function attachMaterial(
     });
   }
   return added;
+}
+
+/**
+ * Refuse files whose kinds would give a story two base drafts, or a base
+ * draft and a prior draft (D-24). A file already attached byte for byte under
+ * the other of the two kinds is refused too: attaching it again would leave
+ * its old kind in place without a word.
+ */
+function checkDraftKinds(
+  storyId: string,
+  have: readonly StoryMaterial[],
+  files: readonly { shown: string; kind: string }[],
+  sources: readonly MaterialSource[],
+): void {
+  const after: { name: string; kind: string }[] = have.map((m) => ({ name: m.name, kind: m.kind }));
+  const seen = new Set(have.map((m) => m.sha256));
+  for (const [i, file] of files.entries()) {
+    const sha = sources[i]?.sha256 ?? "";
+    const same = have.find((m) => m.sha256 === sha);
+    if (same && isDraftKind(file.kind) && same.kind !== file.kind)
+      throw draftKindError(storyId, {
+        code: "draft_kinds_mixed",
+        base: [file.kind === BASE_DRAFT_KIND ? file.shown : same.name],
+        prior: [file.kind === PRIOR_DRAFT_KIND ? file.shown : same.name],
+      });
+    if (seen.has(sha)) continue;
+    seen.add(sha);
+    after.push({ name: file.shown, kind: file.kind });
+  }
+  const problem = draftKindProblem(after);
+  if (problem) throw draftKindError(storyId, problem);
+}
+
+/** The refusal for draft kinds that cannot stand together, exit 2. */
+function draftKindError(
+  storyId: string,
+  problem: NonNullable<ReturnType<typeof draftKindProblem>>,
+): BungoError {
+  const quoted = (names: readonly string[]): string => names.map((n) => `"${n}"`).join(", ");
+  const meaning = `A ${BASE_DRAFT_KIND} is the version of the piece to rewrite: the writer starts from it and keeps every passage the person did not ask to change. A ${PRIOR_DRAFT_KIND} is an earlier version the writer must not copy.`;
+  if (problem.code === "base_draft_twice")
+    return configError(
+      "base_draft_twice",
+      [
+        `Story ${storyId} can have one ${BASE_DRAFT_KIND}, and this would give it ${problem.base.length}: ${quoted(problem.base)}. Nothing was attached.`,
+        meaning,
+        `Ask the person which version to rewrite. To replace the base draft: bungo story remove-material --story ${storyId} <name>, then bungo story add-material --story ${storyId} <path> --kind ${BASE_DRAFT_KIND}. An earlier version that is not the base can go in as --kind ${PRIOR_DRAFT_KIND} only once no ${BASE_DRAFT_KIND} is attached.`,
+      ].join("\n"),
+      problem,
+    );
+  return configError(
+    "draft_kinds_mixed",
+    [
+      `Story ${storyId} cannot have a ${BASE_DRAFT_KIND} (${quoted(problem.base)}) and a ${PRIOR_DRAFT_KIND} (${quoted(problem.prior)}) at once. Nothing was attached.`,
+      `They mean opposite things. ${meaning}`,
+      `Ask the person which one they mean. Take the other out first: bungo story remove-material --story ${storyId} <name>, then attach the file with the kind they chose: bungo story add-material --story ${storyId} <path> --kind ${BASE_DRAFT_KIND}|${PRIOR_DRAFT_KIND}`,
+    ].join("\n"),
+    problem,
+  );
 }
 
 interface ResolvedMaterial {
@@ -5985,7 +6056,16 @@ export const STORY_ACTIONS = [
 
 /** How one material entry is shown in a line. */
 function materialLine(m: { name: string; kind: string; bytes: number; sha256: string }): string {
-  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${m.kind === PRIOR_DRAFT_KIND ? ": an earlier draft of this piece; the writer is told not to copy it and the brief does not cite it" : ""}`;
+  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${draftKindNote(m.kind)}`;
+}
+
+/** What a material line adds for the two kinds that are a version of the piece itself. */
+function draftKindNote(kind: string): string {
+  if (kind === PRIOR_DRAFT_KIND)
+    return ": an earlier draft of this piece; the writer is told not to copy it and the brief does not cite it";
+  if (kind === BASE_DRAFT_KIND)
+    return ": the base draft of this piece; the writer starts from it, keeps every passage the person did not ask to change and lists what it removed or rewrote, and the brief does not cite it";
+  return "";
 }
 
 /**
@@ -5995,12 +6075,10 @@ function materialLine(m: { name: string; kind: string; bytes: number; sha256: st
  */
 function draftLikeWarnings(storyId: string, added: readonly StoryMaterial[]): string[] {
   return added
-    .filter(
-      (m) => m.kind !== PRIOR_DRAFT_KIND && (looksLikeDraft(m.name) || looksLikeDraft(m.kind)),
-    )
+    .filter((m) => !isDraftKind(m.kind) && (looksLikeDraft(m.name) || looksLikeDraft(m.kind)))
     .map(
       (m) =>
-        `"${m.name}" (kind ${m.kind}) looks like a draft of this piece. If it is an earlier version, attach it as one, so the writer does not copy it and the brief does not cite it as evidence: bungo story remove-material --story ${storyId} ${m.name}, then bungo story add-material --story ${storyId} <path> --kind ${PRIOR_DRAFT_KIND}`,
+        `"${m.name}" (kind ${m.kind}) looks like a draft of this piece. If it is one, ask the person which it is, and attach it as that: --kind ${PRIOR_DRAFT_KIND} for an earlier version the writer must not copy, or --kind ${BASE_DRAFT_KIND} for the version to rewrite, which the writer starts from and keeps what the person did not ask to change. Either way the brief does not cite it as evidence: bungo story remove-material --story ${storyId} ${m.name}, then bungo story add-material --story ${storyId} <path> --kind ${PRIOR_DRAFT_KIND}|${BASE_DRAFT_KIND}`,
     );
 }
 
@@ -6732,6 +6810,10 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
   const goal = draftGoal(story, setup);
   const topic = storyBrief(layers).topic ?? story.topic ?? null;
   const material = resolveMaterial(project, story, layers, write);
+  // A layer can name material too, so the kinds are checked again here, as a
+  // round would see them, before anything is written.
+  const kindProblem = draftKindProblem(material);
+  if (kindProblem) throw draftKindError(storyId, kindProblem);
   if (topic === null && material.length === 0) {
     throw notReady(
       "nothing_to_write_from",
@@ -7065,7 +7147,7 @@ function draftCollectSpec(
         case "outline":
           return validateOutline(doc);
         case "write":
-          return validateVariants(doc, run.goal_id);
+          return validateVariants(doc, run.goal_id, { baseDraft: run.base_draft === true });
         case "fact-check":
           return validateFactCheck(doc, { targets, variantIds: run.variant_ids });
         case "review": {
@@ -7086,6 +7168,7 @@ function draftCollectSpec(
             variantIds: run.variant_ids,
             barIds: run.bar_ids,
             ...(run.reader_value === true && writer ? { reader: { variants } } : {}),
+            ...(run.base_draft === true ? { baseDraft: true } : {}),
             ...(entries.length > 0 && writer ? { feedback: { entries, variants } } : {}),
           });
         }
@@ -7203,7 +7286,14 @@ interface StepPlan {
   fetched?: PacketFetched;
   /** The write and review steps, when the person picked technique principles. */
   techniques?: PacketTechniques;
+  /** The review step of a round with a base draft: what the writer listed, looked up. */
+  baseChanges?: CheckedBaseChange[];
   sha256: string;
+}
+
+/** Whether a round is a rewrite of a base draft the person attached (D-24). */
+function hasBaseDraft(asm: Assembly): boolean {
+  return asm.material.some((m) => m.kind === BASE_DRAFT_KIND);
 }
 
 /** Everything one step of a round is given. Nothing is written here. */
@@ -7411,11 +7501,17 @@ function planStep(
         },
       ]
     : [];
-  const variantIds = reads
-    ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? "")).map(
-        (v) => v.id,
-      )
+  const variants = reads
+    ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? ""))
     : [];
+  const variantIds = variants.map((v) => v.id);
+  // The reviewer is told which passages the writer listed are not in the
+  // host's own copy of the base draft; nothing is refused for them.
+  const base =
+    reads && step.def.id === "review"
+      ? materialTexts(asm).find((m) => m.kind === BASE_DRAFT_KIND)
+      : undefined;
+  const baseChanges = base ? checkBaseChanges(variants, base.text) : undefined;
   const digest = digestJson({
     step: step.def.id,
     round: asm.round,
@@ -7441,6 +7537,7 @@ function planStep(
     ...(recheck ? { recheck } : {}),
     ...(fetched ? { fetched } : {}),
     ...(techniques ? { techniques } : {}),
+    ...(baseChanges ? { baseChanges } : {}),
     sha256: digest,
   };
 }
@@ -7487,6 +7584,7 @@ function buildStep(
     ...(plan.recheck ? { recheck: plan.recheck } : {}),
     ...(plan.fetched ? { fetched: plan.fetched } : {}),
     ...(plan.techniques ? { techniques: plan.techniques } : {}),
+    ...(plan.baseChanges ? { base_changes: plan.baseChanges } : {}),
     ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
   };
   const { packet, package_sha256 } = buildDraftPacket({
@@ -7521,8 +7619,11 @@ function buildStep(
           bars: view !== null,
           feedback: plan.feedback?.entries ?? [],
           reader: plan.brief !== undefined,
+          baseDraft: hasBaseDraft(asm),
         })
-      : step.def.shape;
+      : step.def.id === "write" && hasBaseDraft(asm)
+        ? WRITE_SHAPE_WITH_BASE
+        : step.def.shape;
   const prompt = renderPrompt(packet, shape);
   const argv = adapterFor(step.route.kind).buildArgv({
     model: step.route.model,
@@ -7858,6 +7959,7 @@ async function runStep(
       variant_ids: plan.variantIds,
       ...(name === "review" && plan.feedback ? { feedback_entries: plan.feedback.entries } : {}),
       ...(name === "review" && plan.brief ? { reader_value: true } : {}),
+      ...((name === "write" || name === "review") && hasBaseDraft(asm) ? { base_draft: true } : {}),
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
       ...(plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {}),
       discoverable,
@@ -8503,18 +8605,36 @@ function directionLines(directions: readonly Direction[]): string[] {
   return directions.map((d, i) => `  ${i + 1}. ${d.label}: ${d.change}`);
 }
 
+/** What a variant says it removed or rewrote of the base draft, in the writer's words (D-24). */
+function baseChangeLines(variant: Variant): string[] {
+  const changes = variant.changes_from_base;
+  if (changes === undefined) return [];
+  if (changes.length === 0)
+    return ["  The writer says this variant kept every passage of the base draft.", ""];
+  return [
+    `  What this variant removed or rewrote of the base draft, as the writer lists it (${changes.length}):`,
+    ...changes.map((c) => `  - ${c.change}: "${c.passage}" — ${c.why}`),
+    "",
+  ];
+}
+
 /** A round as the person reads it: the variants, then the reviewer's short notes. */
 function roundLines(content: RoundContent, standardTitle: string | null): string[] {
   const lines: string[] = [];
   if (content.brief) lines.push(...briefLines(content.brief, { fill: content.fill ?? "off" }), "");
   for (const variant of content.variants) {
     lines.push(`── Variant ${variant.id}: ${variant.approach} ──`, variant.text.trimEnd(), "");
+    lines.push(...baseChangeLines(variant));
   }
   const review = content.review;
   lines.push("── Reviewer's notes (an independent run; it wrote none of the above) ──");
   lines.push(`Principles for this genre (${review.principles.fit}): ${review.principles.notes}`);
   lines.push(`Content for the goal (${review.goal.fit}): ${review.goal.notes}`);
   for (const note of review.variants) lines.push(`  ${note.id}: ${note.notes}`);
+  if (review.base_draft && review.base_draft.length > 0) {
+    lines.push("What each variant kept and dropped of the base draft:");
+    for (const note of review.base_draft) lines.push(`  ${note.variant}: ${note.notes}`);
+  }
   if (review.bars && review.bars.length > 0) {
     lines.push(`Against the standard${standardTitle !== null ? ` "${standardTitle}"` : ""}:`);
     for (const bar of review.bars) lines.push(`  ${bar.bar}: ${bar.notes}`);

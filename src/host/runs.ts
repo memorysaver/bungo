@@ -146,6 +146,8 @@ export interface DraftRunFile extends RunCore {
   feedback_entries?: BriefEntry[];
   /** For the review of a round that has a brief: it has to say what each paragraph gives the reader. */
   reader_value?: boolean;
+  /** For the write and review steps of a round with a base draft: the writer lists what it changed of it, the reviewer notes it per variant. */
+  base_draft?: boolean;
   /** For the fill step: the gaps it was sent to fetch for, as the host handed them out. */
   fill_gaps?: FillGap[];
   /** For the re-check step: the gaps that got passages, which it has to speak to. */
