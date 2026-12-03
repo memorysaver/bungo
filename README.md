@@ -77,6 +77,8 @@ topic → outline → copy → script → social → ready → published → lea
 ```text
 bungo init --story <id> [--brand <id>] --topic "<text>"  # Lay out a project and a first story
 bungo story add-material --story <id> <path>...   # Attach what the piece is written from
+bungo story add-material --story <id> <path> --kind base-draft
+                                                  # The version to rewrite: kept where you ask no change
 bungo story remove-material --story <id> <name>   # Take a file out of the material (a new revision)
 bungo draft --story <id>                          # Write one round and have it reviewed
 bungo round --story <id>                          # Print the latest round again
@@ -88,7 +90,7 @@ bungo accept --story <id> [--variant <id>]        # (you) Take one variant as th
 bungo --skill                                     # For agents: the bundled skill; --skill <name> for one procedure
 ```
 
-`init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic.
+`init` writes the rule layers, a story and the host config, and prints what to fill in. The agent routes are placeholders: bungo names no model. `story add-material` attaches an existing script, outline or notes; bungo copies and hashes each file into the story's evidence, and the writer works from it instead of starting again from the topic. Two kinds mark a version of the piece itself, and neither is evidence for the brief: `--kind prior-draft` is an earlier version the writer must not copy, and `--kind base-draft` is the one version you want rewritten: the writer starts from it, keeps every passage you did not ask to change, and lists what it removed or rewrote and why. A story takes one base draft, never next to a prior draft.
 
 At a terminal, `init` may ask: "Record the project's default goal now? It is five short answers." You can skip it and run `bungo setup goal` later, or give a piece's goal with `bungo goal --story <id>`. Your agent can relay the answers exactly with `--relayed-from`, `--audience`, `--desired-action` and `--takeaway` (and, for the project's goal, `--channel` and `--language`), or all of them in one JSON file with `--verbatim-file`.
 

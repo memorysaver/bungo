@@ -34,10 +34,38 @@ brief does not cite it as evidence:
 bungo story add-material --story <id> <path> --kind prior-draft
 ```
 
+## The draft to rewrite
+
+When your person says to take a version of the piece as the base and rewrite
+it, attach that version as the base draft:
+
+```text
+bungo story add-material --story <id> <path> --kind base-draft
+```
+
+The writer starts from it and revises it. Every passage your person did not
+ask to change stays; what to change comes from their goal, their words in
+`bungo feel` and the direction they chose. Each variant lists what it removed
+or substantially rewrote of the base draft and why, and the reviewer says
+where a passage went without a reason. The base draft is the piece's own
+text, not evidence: the brief does not cite it, and a claim it states still
+needs a passage in the other material, or it is a gap.
+
+A story has one base draft. A second is refused (`base_draft_twice`), and so
+is a base draft next to a prior draft, either way round
+(`draft_kinds_mixed`): they mean opposite things, start from this and keep
+it, against do not copy it. Both exit 2 and attach nothing. Ask your person
+which they mean, take the other out with `bungo story remove-material`, then
+attach the file with the kind they chose.
+
+## A file that looks like a draft
+
 A file whose name or kind holds the word `draft` (any case: `drafts`,
 `About-Draft`; or `草稿`) attached under another kind is attached with a
-warning that says how to attach it as one. A version mark alone, like `v2`,
-does not warn: a review of a draft can carry one too.
+warning. Ask your person which it is: an earlier version not to copy
+(`prior-draft`) or the version to rewrite (`base-draft`), and attach it
+again as that. A file attached as either kind never warns. A version mark
+alone, like `v2`, does not warn: a review of a draft can carry one too.
 
 ## Take material out
 
