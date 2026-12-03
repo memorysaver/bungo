@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edaba777757cfe-27b414-0
+title: Records updated
+status: recorded
+description: "Recorded from project-designs/bungo-design.md (D-13: relayed goal and setup: no step needs a terminal (0.6.5)) at f6c4ae6"
+refs:
+  - D-13
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:49:22.142Z
+updated_at: 2026-12-03T06:49:22.142Z
+data:
+  recorded_at: 2026-12-03T06:49:22.142Z
+  revisions:
+    D-13: ebb316caa02aeeb644d8b11814fffef1f53e3fc63d7cab50f3ac3d4c57b78f52
+  transitions:
+    - after_revision: ebb316caa02aeeb644d8b11814fffef1f53e3fc63d7cab50f3ac3d4c57b78f52
+      before_revision: null
+      from: null
+      id: D-13
+      kind: decision
+      to: pending

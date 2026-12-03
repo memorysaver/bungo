@@ -17,7 +17,7 @@ Used by `tests/host/feedback.test.ts`, `tests/core/feedback.test.ts` and
   round, about the variant they liked best: first about its title, then
   about its description. Their words, byte for byte, one remark per line,
   with nothing added to say which part each is about. The second remark is
-  why every round now starts with a brief (`DESIGN.md`, D-8): the draft was
+  why every round now starts with a brief (`project-designs/bungo-design.md`, D-8): the draft was
   sourced line by line and still told the reader nothing.
 - `testimony.md` is made-up source material with two camps speaking, so the
   check of rhetorical lines against real quotes has something to find, and

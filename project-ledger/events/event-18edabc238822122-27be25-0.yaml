@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edabc238822122-27be25-0
+title: Records updated
+status: recorded
+description: Recorded from project-designs/bungo-design.md (Design decisions) at f6c4ae6
+refs:
+  - LL-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:51:17.050Z
+updated_at: 2026-12-03T06:51:17.050Z
+data:
+  recorded_at: 2026-12-03T06:51:17.050Z
+  revisions:
+    LL-1: 025b6b169df0dfd640acc66847d1ed6b8cc368227025fcc71fb5e004ff2e45cb
+  transitions:
+    - after_revision: 025b6b169df0dfd640acc66847d1ed6b8cc368227025fcc71fb5e004ff2e45cb
+      before_revision: null
+      from: null
+      id: LL-1
+      kind: lesson
+      to: pending

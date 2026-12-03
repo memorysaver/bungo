@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edaba774290f6c-27b3f1-0
+title: Records updated
+status: recorded
+description: "Recorded from project-designs/bungo-design.md (D-8: the brief: who reads it and what the material holds, before anything is written; reader value in the review (0.5.0)) at f6c4ae6"
+refs:
+  - D-8
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:49:22.087Z
+updated_at: 2026-12-03T06:49:22.087Z
+data:
+  recorded_at: 2026-12-03T06:49:22.087Z
+  revisions:
+    D-8: 7bfd879280c5c86a05b7b3be0a3cd78905196947d779c4298c2fb23395499af1
+  transitions:
+    - after_revision: 7bfd879280c5c86a05b7b3be0a3cd78905196947d779c4298c2fb23395499af1
+      before_revision: null
+      from: null
+      id: D-8
+      kind: decision
+      to: pending

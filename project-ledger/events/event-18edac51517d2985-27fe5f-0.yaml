@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edac51517d2985-27fe5f-0
+title: Records updated
+status: recorded
+description: Add the D-14 limit from project-designs/bungo-design.md at 753aa32
+refs:
+- RM-29
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T07:01:31.650Z
+updated_at: 2026-12-03T07:01:31.650Z
+data:
+  recorded_at: 2026-12-03T07:01:31.650Z
+  revisions:
+    RM-29: d7b8e8bfbd20e40496e34e55ffaafee7338e4e37655a376b5c163fdc944978b9
+  transitions:
+  - after_revision: d7b8e8bfbd20e40496e34e55ffaafee7338e4e37655a376b5c163fdc944978b9
+    before_revision: 5acb4b31f2c2e19d61b5b7246e2bfbaacd00b736ae136af3320000add239a960
+    from: pending
+    id: RM-29
+    kind: roadmap
+    to: pending

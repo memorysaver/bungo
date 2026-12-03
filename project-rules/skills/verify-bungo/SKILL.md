@@ -23,4 +23,4 @@ npm run bundle       # vp pack, writes dist/cli.mjs
 
 Do not add npm lifecycle scripts. Do not add separate formatter, linter, test or bundler config files; those settings live in `vite.config.ts`.
 
-Do not create `docs/`. Leave `docs-draft/` untracked. Product decisions stay in `DESIGN.md` and `decisions/`.
+Do not create `docs/`. Leave `docs-draft/` untracked. Product decisions stay in `project-designs/bungo-design.md` and `decisions/`, with native decision records under `project-roadmap/decisions/`.

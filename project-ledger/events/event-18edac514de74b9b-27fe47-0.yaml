@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edac514de74b9b-27fe47-0
+title: Records updated
+status: recorded
+description: Delivered in 0.6.6 (753aa32) by D-14
+refs:
+- RM-40
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T07:01:31.590Z
+updated_at: 2026-12-03T07:01:31.590Z
+data:
+  recorded_at: 2026-12-03T07:01:31.590Z
+  revisions:
+    RM-40: 04b6488436b81765cf9aab1d1a337c43e5df97490fd6e83f9b094c1863f2abca
+  transitions:
+  - after_revision: 04b6488436b81765cf9aab1d1a337c43e5df97490fd6e83f9b094c1863f2abca
+    before_revision: caa03110f94903391a331d245d9a1059e89328b84c3394b7b6ad651cdfa48467
+    from: pending
+    id: RM-40
+    kind: roadmap
+    to: pending

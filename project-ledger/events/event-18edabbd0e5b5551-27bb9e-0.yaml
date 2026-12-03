@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edabbd0e5b5551-27bb9e-0
+title: Records updated
+status: recorded
+description: Recorded from project-designs/bungo-design.md at f6c4ae6
+refs:
+  - RM-37
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:50:54.868Z
+updated_at: 2026-12-03T06:50:54.868Z
+data:
+  recorded_at: 2026-12-03T06:50:54.868Z
+  revisions:
+    RM-37: ae21623c4989f66433c1fcfd01c3fd0263fe3b392670f81c6c2deef401bc279d
+  transitions:
+    - after_revision: ae21623c4989f66433c1fcfd01c3fd0263fe3b392670f81c6c2deef401bc279d
+      before_revision: null
+      from: null
+      id: RM-37
+      kind: roadmap
+      to: pending

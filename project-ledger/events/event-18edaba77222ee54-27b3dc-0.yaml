@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edaba77222ee54-27b3dc-0
+title: Records updated
+status: recorded
+description: "Recorded from project-designs/bungo-design.md (D-5: the draft loop: one command writes, one review pass notes, the person says how it reads (0.3.0)) at f6c4ae6"
+refs:
+  - D-5
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:49:22.053Z
+updated_at: 2026-12-03T06:49:22.053Z
+data:
+  recorded_at: 2026-12-03T06:49:22.053Z
+  revisions:
+    D-5: e6008ce856a6bd8cc05c2cd21ddb0df933525654f00a53cd360ededce75c3dae
+  transitions:
+    - after_revision: e6008ce856a6bd8cc05c2cd21ddb0df933525654f00a53cd360ededce75c3dae
+      before_revision: null
+      from: null
+      id: D-5
+      kind: decision
+      to: pending

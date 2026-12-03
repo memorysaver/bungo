@@ -34,6 +34,16 @@ export default defineConfig({
     // Fixtures are byte-exact test data (their digests are locked), and so is
     // an example project: its evidence and its skills lock are pinned by digest.
     // README.md is owned by the project owner and is not reformatted.
-    ignorePatterns: ["dist/**", "docs-draft/**", "examples/**", "tests/fixtures/**", "README.md"],
+    // AEP record stores are written by the aep CLI and stay as it writes them.
+    ignorePatterns: [
+      "dist/**",
+      "docs-draft/**",
+      "examples/**",
+      "tests/fixtures/**",
+      "README.md",
+      "project-ledger/**",
+      "project-roadmap/**",
+      "lesson-learned/**",
+    ],
   },
 });
