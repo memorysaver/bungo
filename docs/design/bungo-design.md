@@ -10,7 +10,7 @@ This file records what bungo has decided up to version 0.5.0, and maps every fin
 
 0.5.0 adds one owner decision made after the second real round was read (D-8). The round was sourced line by line and told its reader nothing: the material only named the stances it relayed, the writer strung the names together, and the review checked sources without asking what a reader gains. D-8 puts a brief in front of every round (who reads it, and what the material explains or only names), gives the writer a rule to explain a thing or leave it out, and has the review say what each paragraph gives the reader. It adds a step to the draft loop of D-5 and a third question to its review.
 
-D-15 (reading comprehension, 2026-12-03) is a proposal awaiting the owner, not a decision: an agent reads a story's sources before anything is written, another role checks the reading, and the person says what they think of the source, typed or relayed. Nothing of it is built.
+D-15 (reading comprehension, 2026-12-03) is an owner decision accepted as a design and not built: an agent reads a story's sources before anything is written, another role checks the reading, bungo lists what to read further and which facts to check and has a routed worker fetch them into the same reading, the reading is read again automatically within the project's cap, and the person says what they think of the source, typed or relayed. From that viewpoint and the person's past feedback bungo derives a goal proposal, and from viewpoints across stories a proposal for the house voice and principles; the person confirms both. Nothing of it is built.
 
 Status words: **fixed** means implemented and tested; **partial** means the main risk is handled and a named part is not; **not yet** means nothing in the code addresses it.
 
@@ -749,44 +749,54 @@ Proposed 2026-12-04 and accepted by the owner the same day (decision record D-20
 - The seeded skills and the suggestion text follow the Claude Fable 5.2 prompting guide (https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2): key point first for a reader without context, plain full sentences, no unscoped "never", the steps that need no approval named, ownership stated, and an ordinary obstacle (no history, a conflict) worked through rather than treated as a stop.
 
 Limits of D-20: a clash is found only when a declared phrase is in the person's words, so the agent is told to read `not_for` against the goal too. Whether the material really shows what `requires` names is not checked by the host; the writer and the reviewer are told. Effects cannot be cleared from a goal except by naming others. History counts within one brand only.
+### D-15: reading comprehension: an agent reads the sources, another checks the reading, bungo lists what to read further and check, the person says what they think, before anything is written (accepted design, not built)
 
-### D-15: reading comprehension: an agent reads the sources, another checks the reading, the person says what they think, before anything is written (proposed)
+**Status: accepted by the owner on 2026-12-03, as a design. Nothing of it is built.** No code, help text, skill, test or version changed with it. The rule changes it needs are listed under "Proposed rule changes" and are not in `AGENTS.md` yet; they go in with the code that carries them. The owner answered every open question of the proposal the same day; their answers are bound below ("The owner's answers") and are not open again.
 
-**Status: proposed, awaiting the owner. Nothing of it is built.** No code, help text, skill, test or version changed with it. The rule changes it would need are listed under "Proposed rule changes" and are not in `AGENTS.md`.
+The owner's request, 2026-12-03: 「我想幫 bungo 做一個功能 叫做閱讀理解 在寫我們的腳本之前 我們很常需要 先理解素材 我才能提供觀點」. Before a script is written, the material has to be understood, so that the person can give a viewpoint on it. The example the owner named is an X Article, "Your Ambition is your Agent's Bottleneck." by Addy Osmani (<https://x.com/addyosmani/status/2128026328871952420>), worked through at the end of this section.
 
-The owner's request, 2026-12-03: 「我想幫 bungo 做一個功能 叫做閱讀理解 在寫我們的腳本之前 我們很常需要 先理解素材 我才能提供觀點」. Before a script is written, the material has to be understood, so that the owner can give a viewpoint on it. The example the owner named is an X Article, "Your Ambition is your Agent's Bottleneck." by Addy Osmani (<https://x.com/addyosmani/status/2128026328871952420>), worked through at the end of this section.
+What bungo has today does not cover it. The brief (D-8) asks who reads the piece and whether the material explains what the piece will lean on: it is about the reader, it is remade every round, and nobody answers it. The fill step (D-9) fetches passages for gaps. `feel` (D-6) takes the person's words about a round that is already written; its `material_reading` field is the closest thing, and it only exists after a draft. Nothing reads the source as an argument (what it claims, on what evidence, whose idea each part is, what it leaves out), nothing says what to read next or which fact to check, and nothing asks the person what they think of it before the first line is written.
 
-What bungo has today does not cover it. The brief (D-8) asks who reads the piece and whether the material explains what the piece will lean on: it is about the reader, it is remade every round, and nobody answers it. The fill step (D-9) fetches passages for gaps. `feel` (D-6) takes the person's words about a round that is already written; its `material_reading` field is the closest thing, and it only exists after a draft. Nothing reads the source as an argument (what it claims, on what evidence, whose idea each part is, what it leaves out) and nothing asks the person what they think of it before the first line is written.
+#### Three standing principles
+
+With their answers the owner gave three principles that hold for the whole feature. In the owner's words:
+
+1. 「核心是幫助使用者理解素材」: the core purpose is to help the person understand the material. The reading is for the person's understanding, not a summary to publish; `read show` is ordered for that (what the text lost first, then the thesis, the claims with their findings, what to read further and check, then the questions).
+2. 「bungo 應該引導延伸閱讀 跟你剛講的事實確認」: bungo guides further reading and fact checks. From the reading it lists where an idea comes from (a cited name such as Astro Teller in the example), what the text lost (a table, an image), what it links to, and which figures stand without evidence; a worker the project routes fetches them, and what it brings back joins the same reading (see "Further reading and fact checks").
+3. 「自動的原則 應該也要從過去使用者給的 回饋中總結 而不是自己隨機選 所有的功能都是要逐漸跟使用者對齊」: whatever bungo chooses on its own is summarized from what the person has said before (reactions, picks, goals, viewpoints), never chosen arbitrarily, and every feature aligns with the person step by step. In D-15 that governs three things: the goal derived from a viewpoint, the proposals for the house voice and principles, and the order in which leads are followed. Each of them cites the person's own recorded words for every part, and the host looks those words up. Where nothing the person said bears on a part, bungo says so and asks; it does not fill the part in.
+
+The reading itself is not such a choice. It is a reading of the source, and it is kept blind to the goal, the voice and the person's past feedback on purpose, so that it finds what the source says and not what the person is expected to want (principle 1 outranks a reading tuned to the person).
 
 #### Where it sits
 
-**A story-level step before the draft loop, in an optional module.** The module is `reading`, off unless a rules layer switches it on, for the project, a genre or one story, like `research`, `outline`, `fact_check` and `fill`. It is never a precondition of `draft` (rule 3), and a viewpoint is never waited for (rule 18 holds the brief to the same line).
+**A story-level step before the draft loop, in an optional module.** The module is `reading`, off unless a rules layer switches it on, for the project, a genre or one story, like `research`, `outline`, `fact_check` and `fill`. It is never a precondition of `draft` (rule 3), and nothing in it waits for the person (rule 18 holds the brief to the same line).
 
 **It belongs to no stage.** Like the extractor of `feel` (D-6), its roles run in a scope of their own, `reading`. It is not a stage of the staged path, because it is about the source, not about a piece at a stage, and a source read once serves the outline, the copy and the script alike.
 
-**Two existing roles, one new scope.** The reading is done by `researcher` and checked by `reviewer`, both in the scope `reading`. No new role noun is added to the closed list. Routing keys: `reading.researcher`, then `researcher`; `reading.reviewer`, then `reviewer`. As with `outline.*` and `script.*`, the `reading.*` routes do not inherit `copy.*`. bungo names no model (rule 9): a project that wants its strongest model on reading routes it there. Without a route nothing is dispatched (`no_route`).
+**Existing roles, one new scope.** The reading, the following of leads and a re-read are done by `researcher`; the review of the reading and the check of what a lead brought back by `reviewer`; the goal proposal by `recommender`, all in the scope `reading`. No role noun is added to the closed list. Routing keys: `reading.<role>`, then `<role>`. As with `outline.*` and `script.*`, the `reading.*` routes do not inherit `copy.*`. bungo names no model (rule 9); the reading runs as every worker does, in an isolated run dir through hc. Without a route nothing is dispatched (`no_route`); for the goal proposal, without a route the person is asked for the goal as today.
 
 **The order on the draft path.**
 
 ```text
-[goal] → read → read-review → (person: view) → draft: brief → [fill → recheck] → [research] → [outline] → write → [fact-check] → review → feel → …
+[goal] → read → read-review → [follow → lead-check] → [re-read → read-review]… → (person: view → [goal proposal → person: goal]) → draft: brief → [fill → recheck] → [research] → [outline] → write → [fact-check] → review → feel → …
 ```
 
-`bungo next` proposes, when the module is on and no round exists yet: `read run`, then `read view` once the review is in, then `goal` if the piece has none, then `draft`. The goal may come before or after; the reading does not use it (see "What the reading is given"). When the module is on and `draft` finds no reading held for the current sources, it runs `read` and `read-review` as its first two steps, as any module adds its step to a round, and goes on without a viewpoint. It prints `viewpoint: none on record; the round is written from the reading alone` and names `bungo read view`. It does not wait.
+`read run` runs everything up to the person in the foreground and unattended: the reading, its review, the following of leads when the project has set its caps, and the automatic re-reads up to the project's cap. `bungo next` proposes, when the module is on and no round exists yet: `read run`, then `read view` once the latest revision is reviewed, then `goal` if the piece has none of its own (with the derived proposal when one is held), then `draft`. When the module is on and `draft` finds no reading held for the current sources, it runs `read run` as its first steps, as any module adds its step to a round, and goes on without a viewpoint. It prints `viewpoint: none on record; the round is written from the reading alone` and names `bungo read view`. It does not wait (owner answer 2).
 
-**The order on the staged path.** `topic` (module `research`) → `read` → `read-review` → (person: view) → `outline` → `copy` → `script` → `social`. No stage and no gate is added. `next` lists the reading before the outline stage when the module is on, as information. Whether the staged path should hold the outline until a viewpoint is recorded is open question 3.
+**The order on the staged path.** `topic` (module `research`) → `read run` → (person: view) → `outline` → `copy` → `script` → `social`. No stage and no gate is added, and in the first version the outline does not wait for a viewpoint (owner answer 3). `next` lists the reading before the outline stage when the module is on, as information.
 
 **Relation to what exists.**
 
-| Existing                 | How the reading relates                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| goal (`bungo goal`, D-1) | Separate. The goal is the person's three answers about the reader. The viewpoint is the person's stance on the source. bungo never writes one from the other.                                                                  |
-| material (D-5)           | A source is material with provenance. One store, one digest scheme; the brief, the fill step and the writer already read material.                                                                                             |
-| brief (D-8)              | Still made every round. It is given the checked reading and the viewpoint as inputs. The reader card starts from the goal and the viewpoint. The material check still cites its own passages and the host still looks them up. |
-| fill (D-9)               | Unchanged. The reading's `not_said` list and its links out reach the brief; what the piece needs from them becomes a gap, which the fill step may fetch. The reading itself fetches nothing.                                   |
-| research (module)        | Unchanged. Research looks for what a topic needs; reading reads what is attached.                                                                                                                                              |
-| outline (module)         | The outline writer is given what the copy writer is given (below).                                                                                                                                                             |
-| `feel` (D-6)             | Separate. `feel` is about a round; a viewpoint is about the source and comes before any round. A later reaction outranks an earlier viewpoint where they differ: the packet orders them reaction, viewpoint, reading.          |
+| Existing                 | How the reading relates                                                                                                                                                                                                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| goal (`bungo goal`, D-1) | The goal is still the person's answers. After a viewpoint, bungo derives a goal **proposal** from it and from the person's past feedback; it becomes the goal only when the person confirms it, typed or relayed (owner answer 5). Nothing derived is the goal by default.                   |
+| material (D-5)           | A source is material with provenance. One store, one digest scheme; the brief, the fill step and the writer already read material.                                                                                                                                                           |
+| brief (D-8)              | Still made every round. It is given the checked reading and the viewpoint as inputs. The reader card starts from the goal and the viewpoint. The material check still cites its own passages and the host still looks them up.                                                               |
+| fill (D-9)               | Unchanged. The reading's leads are followed by the reading's own `follow` step before the first round; what the piece still needs becomes a gap of the brief, which the fill step may fetch in the round. Both steps fetch with the same contract and the same host lookup.                  |
+| research (module)        | Unchanged. Research looks for what a topic needs; reading reads what is attached and what its leads bring back.                                                                                                                                                                              |
+| outline (module)         | The outline writer is given what the copy writer is given (below).                                                                                                                                                                                                                           |
+| `feel` (D-6)             | Separate. `feel` is about a round; a viewpoint is about the source and comes before any round. A later reaction outranks an earlier viewpoint where they differ: the packet orders them reaction, viewpoint, reading.                                                                        |
+| voice log, compounding   | A viewpoint is appended to the voice log as the person's words, like a reaction. Viewpoints from enough stories that point the same way make bungo draft a proposal for the house voice and principles; it is integrated only when the person confirms it, between pieces (owner answer 13). |
 
 #### Sources
 
@@ -794,7 +804,7 @@ What bungo has today does not cover it. The brief (D-8) asks who reads the piece
 
 ```text
 bungo story add-material --story <id> <file> --url <address> --author "<name>" --retrieved <YYYY-MM-DD>
-    [--title "<title>"] [--published <date as the source gives it>] [--credit "<credit line>"] [--source-note "<what the text lost>"] [--kind <word>]
+    [--title "<title>"] [--published <date as the source gives it>] [--credit "<credit line>"] [--source-note "<what the text lost>"] [--kind <word>] [--lead <lead id>]
 ```
 
 The host copies and hashes the file as it does any material and adds to its entry:
@@ -808,52 +818,55 @@ The host copies and hashes the file as it does any material and adds to its entr
   "retrieved_on": "2026-12-03",
   "credit": "<the line given, or author — title — url>",
   "note": "<what the person's agent says the text lost>",
-  "attached_by": "add-material"
+  "attached_by": "add-material | follow",
+  "lead": "<lead id, when it answers one>"
 }
 ```
 
 - `--url`, `--author` and `--retrieved` are required together (`source_incomplete`, exit 2). One file per command when `--url` is given (`source_one_file`, exit 2): provenance belongs to one file.
-- The file must be UTF-8 text (`source_not_text`, exit 2). A PDF, a video or an image is attached as text the person's agent extracted (a transcript, the text of a PDF), and the original may be attached beside it with another kind. D-6 already reads material as UTF-8 only.
+- The file must be UTF-8 text (`source_not_text`, exit 2). A PDF, a video or an image is attached as text the person's agent extracted (a transcript, the text of a PDF, a table typed from an image, with `--source-note` saying so), and the original may be attached beside it with another kind. D-6 already reads material as UTF-8 only.
 - `kind` stays a free word told to the agents: `x-article`, `x-thread`, `essay`, `pdf-text`, `transcript`. The code never tests it (rule 14). What a kind tends to lose in extraction is for the reading skill to say.
+- `--lead <id>` says the file answers an open lead of the story's reading (see "Further reading and fact checks"); an id that is not an open lead is refused (`lead_unknown`, exit 2). It is how the person's agent attaches by hand what a worker could not reach.
 - `fetched` stays bungo's own kind and is refused here, as now.
 - `story show` lists every source with its provenance and credit line; `--json` carries the `source` block.
 
-**Who fetches.** Not the host: it opens no connection (D-9). Not the reading step: it runs with `network: false` and reads only the host's copies, so the reviewer checks the reading against the same bytes the reader had. The agent the person talks to retrieves the source and attaches it; that is material, not the person's words, so rule 4 is not involved. A source the reading finds linked from another is listed under `links_out`; the person's agent attaches it as a second source before the reading is run again, or, with `fill` on, the brief lists what the piece needs from it as a gap and the fill step fetches it in the round (rule 15 already gives that step the network). Fetching a source from an address alone is open question 7.
+**Who fetches.** Never the host: it opens no connection (D-9), and that does not change. Not the reading, the review, the lead check or a re-read: they run with `network: false` and read only the host's copies, so every reviewer checks the same bytes the reader had. The first sources are attached by the agent the person talks to, as material (rule 4 is not involved). What the reading leads to is fetched by the `follow` step, a worker with `network: true` like the fill step, or attached by hand by the person's agent with `--lead`.
 
-**Several sources per story.** One reading covers all of a story's sources. Every claim names the file it is from; `relations` says where two sources meet or differ, with a quote from each.
+**Several sources per story.** One reading covers all of a story's sources and marks the relations between them (owner answer 4). Every claim names the file it is from; `relations` says where two sources meet or differ, with a quote from each.
 
-**Credit flows by data, not by wording.** The writer's packet carries a `credits` list: each source's credit line from its provenance, and every person the reading says a claim is `cited` from, with the source that cites them. How credit appears in the copy, and how long a quote may be, is a principle skill's to say (rule 19); bungo holds no quote limit and no credit format. `accept` would write `accepted/sources.json` beside `accepted/copy.md`: the provenance of every source the round was written from.
+**Credit flows by data, not by wording.** The writer's packet carries a `credits` list: each source's credit line from its provenance, and every person the reading says a claim is `cited` from, with the source that cites them and, when a lead found it, the original. How credit appears in the copy, and how long a quote may be, is a principle skill's to say (rule 19); bungo holds no quote limit and no credit format. `accept` writes `accepted/sources.json` beside `accepted/copy.md`: the provenance of every source the round was written from.
 
-**Keeping the text.** The full text is kept in the story's evidence, because every quote is looked up in it. Whether a project's evidence may hold third-party text, and whether it is tracked in a public repository, is the project's call; `story add-material --url` prints a one-line reminder. Open question 8.
+**Keeping the text.** Sources are kept with the story's evidence, because every quote is looked up in them (owner answer 8). Third-party originals stay local to the project: they are not committed to a public repository, and `story add-material --url` prints a one-line reminder that third-party text lands in the project's evidence. This repository's own `examples/` and fixtures hold no third-party source text.
 
 #### What the reading is given
 
-The host's copies of the sources with their provenance, the story's topic, the project's language when setup has one, and the skills composed for the scope `reading` (below). Not the goal, not the voice, not the style: the reading is about the source, not about the piece, and a reading made for one reader tends to find only what that reader wants. Claims and questions are written in the project's language; quotes stay in the source's language and characters.
+The host's copies of the sources with their provenance, the story's topic, the project's language when setup has one, and the skills composed for the scope `reading` (below). On a re-read, also the previous revision's checked reading, its held findings and what the leads brought back. Not the goal, not the voice, not the style, not the person's past feedback: the reading is about the source, not about the piece, and a reading made for one reader tends to find only what that reader wants. Claims and questions are written in the project's language; quotes stay in the source's language and characters.
 
 #### What it produces
 
 **The reading** (`reading.json`, schema `bungo-reading/v1`), written by `reading.researcher` in its candidate dir. Bounds are of the file format, like the brief's: at most 16 claims, 4 quotes per claim, each quote at most 600 characters and at least 6.
 
-| Field                  | Required             | What it holds                                                                                                                                                                                                                                                                                                                              |
-| ---------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sources`              | yes                  | Every source read: `file` (the material file), `role` (`primary`, `linked` or `context`, the reader's call), `language`.                                                                                                                                                                                                                   |
-| `thesis`               | yes                  | One sentence: what the source argues as a whole, with `quotes`.                                                                                                                                                                                                                                                                            |
-| `claims`               | yes, at least one    | Each: `id`, `text` (one sentence in the project's language; what the person is shown and picks by), `file`, `evidence` (quotes, each with a free `kind` word such as argument, example, data, anecdote, analogy, citation), `strength` (`asserted`, `argued` or `evidenced`), `origin` (`author`, `cited` with `cited_name`, or `common`). |
-| `definitions`          | no                   | Terms the source uses and what it means by them, each with a quote.                                                                                                                                                                                                                                                                        |
-| `caveats`              | no                   | Limits of the argument. `by: "source"` (the source's own concession, quoted) or `by: "reader"` (a weak point the reader sees, labelled as the reader's).                                                                                                                                                                                   |
-| `not_said`             | yes, may be empty    | What a reader might take the source to say and it does not: no data for a figure, a step it does not name, a mapping it leaves out. Each with `why_it_matters`. Nothing here is filled in.                                                                                                                                                 |
-| `open_questions`       | no                   | Questions the source raises and does not answer.                                                                                                                                                                                                                                                                                           |
-| `relations`            | when several sources | Where two sources meet or differ, with a quote from each.                                                                                                                                                                                                                                                                                  |
-| `links_out`            | no                   | Addresses in the source text that the argument leans on, with why. The address must be in the source text.                                                                                                                                                                                                                                 |
-| `source_quality`       | yes, may be empty    | What the text visibly lost: each with the `file` and an `anchor`, the words just before the loss (a sentence that announces a table, a list or an image that is not there).                                                                                                                                                                |
-| `angles`               | no                   | Ways a piece could take the source, each written as a question and tied to claims (`about`). An angle that is not a question is rejected. They are not hooks or titles, and no field or list in the code names kinds of angle (rule 5).                                                                                                    |
-| `questions_for_person` | yes, at least one    | Short questions that ask for the person's stance, each tied to claims (`about`). The persona composed for the scope applies to their wording (D-7).                                                                                                                                                                                        |
+| Field                  | Required             | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sources`              | yes                  | Every source read: `file` (the material file), `role` (`primary`, `linked` or `context`, the reader's call), `language`.                                                                                                                                                                                                                                                                                                                                           |
+| `thesis`               | yes                  | One sentence: what the source argues as a whole, with `quotes`.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `claims`               | yes, at least one    | Each: `id`, `text` (one sentence in the project's language; what the person is shown and picks by), `file`, `evidence` (quotes, each with a free `kind` word such as argument, example, data, anecdote, analogy, citation), `strength` (`asserted`, `argued` or `evidenced`), `origin` (`author`, `cited` with `cited_name`, or `common`), and optionally `verify`: what would confirm it, when the claim rests on a figure or a fact the source does not support. |
+| `definitions`          | no                   | Terms the source uses and what it means by them, each with a quote.                                                                                                                                                                                                                                                                                                                                                                                                |
+| `caveats`              | no                   | Limits of the argument. `by: "source"` (the source's own concession, quoted) or `by: "reader"` (a weak point the reader sees, labelled as the reader's, optionally with `verify`).                                                                                                                                                                                                                                                                                 |
+| `not_said`             | yes, may be empty    | What a reader might take the source to say and it does not: no data for a figure, a step it does not name, a mapping it leaves out. Each with `why_it_matters`. Nothing here is filled in by the reading.                                                                                                                                                                                                                                                          |
+| `open_questions`       | no                   | Questions the source raises and does not answer.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `relations`            | when several sources | Where two sources meet or differ, with a quote from each.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `links_out`            | no                   | Addresses in the source text that the argument leans on, with why. The address must be in the source text.                                                                                                                                                                                                                                                                                                                                                         |
+| `source_quality`       | yes, may be empty    | What the text visibly lost: each with the `file` and an `anchor`, the words just before the loss (a sentence that announces a table, a list or an image that is not there).                                                                                                                                                                                                                                                                                        |
+| `angles`               | no                   | Ways a piece could take the source, each written as a question and tied to claims (`about`). An angle that is not a question is rejected. They are not hooks or titles, and no field or list in the code names kinds of angle (rule 5).                                                                                                                                                                                                                            |
+| `questions_for_person` | yes, at least one    | Short questions that ask for the person's stance, each tied to claims (`about`). The persona composed for the scope applies to their wording (D-7).                                                                                                                                                                                                                                                                                                                |
+| `responses`            | on a re-read         | One per held finding and per checked lead of the previous revision: `fixed` (naming the items changed) or `kept` (with a reason and a quote from a source). See "The automatic re-read".                                                                                                                                                                                                                                                                           |
 
-Whether something is new or already known is carried by `origin` and `strength`: what the author brings, what they cite from someone else, and what is common ground. I chose that over a free "new or known" label because it can be checked in part (a `cited_name` must be in the source text) and because it is what credit needs.
+Whether something is new or already known is carried by `origin` and `strength`: what the author brings, what they cite from someone else, and what is common ground. That was chosen over a free "new or known" label because it can be checked in part (a `cited_name` must be in the source text) and because it is what credit needs.
 
-**The host's check** (`bungo-reading-checked/v1`). The host looks every quote up in its own copy of the file it is said to come from, compared without whitespace, and keeps the source's own characters (rule 16), as for a brief (D-8) and a fill (D-9). It also looks up every `cited_name`, every `links_out` address and every `source_quality` anchor. A claim with no quote found is moved to `rejected` with the reason and shown as rejected; a definition, a source caveat or a relation whose quote is not found is dropped and listed. A `reader` caveat needs no quote and stays labelled as the reader's. Rejected with the whole attempt (not a result): a missing required field, a claim with no `file` or with a file that is not a source of the story, two claims with the same `text` (they could not be picked apart, D-14), an angle or a question that is not a question. Every later step is handed the checked copy, never the agent's file.
+**The host's check** (`bungo-reading-checked/v1`). The host looks every quote up in its own copy of the file it is said to come from, compared without whitespace, and keeps the source's own characters (rule 16), as for a brief (D-8) and a fill (D-9). It also looks up every `cited_name`, every `links_out` address and every `source_quality` anchor. A claim with no quote found is moved to `rejected` with the reason and shown as rejected; a definition, a source caveat or a relation whose quote is not found is dropped and listed. A `reader` caveat needs no quote and stays labelled as the reader's. Rejected with the whole attempt (not a result): a missing required field, a claim with no `file` or with a file that is not a source of the story, two claims with the same `text` (they could not be picked apart, D-14), an angle or a question that is not a question, and on a re-read a held finding or checked lead left without a response. Every later step is handed the checked copy, never the agent's file. Each checked reading is a **revision** of the story's one reading: revision 1 is the first read, and each re-read adds one.
 
-**The review of the reading** (`reading-review.json`, `bungo-reading-review/v1`), written by `reading.reviewer` in its own run, given the sources and the checked reading and naming its digest. It is the writer≠reviewer rule of rule 3 applied to reading. It reports findings, each tied to an item by id (`c3`, `thesis`, `not_said[1]`, …) or to `none` for something missing:
+**The review of the reading** (`reading-review.json`, `bungo-reading-review/v1`), written by `reading.reviewer` in its own run, given the sources and the checked revision and naming its digest. It is the writer≠reviewer rule of rule 3 applied to reading, and it holds for every revision. It reports findings, each tied to an item by id (`c3`, `thesis`, `not_said[1]`, …) or to `none` for something missing:
 
 | Kind               | What it says                                                                                    |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
@@ -865,28 +878,81 @@ Whether something is new or already known is carried by `origin` and `strength`:
 | `origin`           | A claim marked as the author's that the source credits to someone else, or the other way round. |
 | `source_quality`   | A loss in the text the reading did not note.                                                    |
 
-A finding that says what the source says must quote it, and the host looks the quote up; one it cannot find is rejected and shown as rejected. The review gives notes and no verdict, as for drafts (D-5): it never keeps the reading from the person and never stands in for them. `read show` prints each finding under the item it is about.
+A finding that says what the source says must quote it, and the host looks the quote up; one it cannot find is rejected and shown as rejected. On a re-read the reviewer is also given the previous findings and the reader's responses and says, per response, `settled` or `not_settled` with a note. The review gives notes and no verdict, as for drafts (D-5): it never keeps the reading from the person and never stands in for them. `read show` prints each finding under the item it is about.
 
-**Not the person's words.** The reading and its review are an agent's reading, labelled so wherever they are shown or handed on, never recorded as the person's (rule 4), like the reader card (D-8).
+**Not the person's words.** The reading, its review, the leads and the lead check are agents' work, labelled so wherever they are shown or handed on, never recorded as the person's (rule 4), like the reader card (D-8).
+
+#### Further reading and fact checks
+
+Owner answer 7: bungo guides further reading and fact checks; the person's side fetches; bungo itself still opens no connection.
+
+**Who lists: the host, from the checked reading.** After each review, the host builds the story's **leads** from fields that were checked, so nothing on the list is an agent's say-so about a source it did not quote:
+
+| Lead kind         | Built from                                                                                                            | What following it brings back                                                                 |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `further_reading` | a `links_out` address whose url is not already a source of the story                                                  | the linked text, saved whole, to be read as a source of the next revision                     |
+| `origin`          | a claim with `origin: cited` and its `cited_name`; an `origin` finding                                                | the cited person's own words, where they said it first, with its address                      |
+| `recover`         | a `source_quality` note, a material's `--source-note`, a `source_quality` finding                                     | the lost table, list or image as text, from the original page or another copy                 |
+| `fact_check`      | a claim's or a reader caveat's `verify`; a `counter_evidence` finding that names an objection from outside the source | a passage that supports or contradicts the figure or fact, or a statement that none was found |
+
+The four kinds are kinds of following up a reading, not kinds of copy (rule 5). A lead names the item it comes from, what to get, and where to start (the address, the cited name, the anchor). Leads are numbered `L1`, `L2`, … in the order they are followed, which is not a choice of bungo's own (principle 3): leads tied to a claim the person took a stance on come first, in the order of their stances, then the rest in the order of the reading. Before any viewpoint that is the reading's order.
+
+**Who fetches: a worker, the `follow` step; or the person's agent by hand.** The `follow` step runs as `reading.researcher` with `network: true`, started with the same flags as the fill step (rule 15). It is chosen over leaving all fetching to the person's agent for the reason D-9 gave: 「bungo 自己派 agent 補素材、寫完，人只讀感」. A list handed from one agent to another was the bottleneck D-9 removed, and a reading that says "the table is missing" and stops would leave the person to go and get it. The person's agent keeps a path of its own, `story add-material --lead <id>`, for what a worker cannot reach: a page behind the person's login, an image only a person or their agent can transcribe, a source the person already has. Both paths end in the same reading the same way.
+
+The `follow` contract is the fill contract (D-9) with leads in place of gaps: for each lead it was given, passages from the original, each with the source's address, title, where in it the words are, the day, and a saved copy (`source-1.txt` … `source-24.txt`); or `unfilled` with `not_found`, `no_access`, `no_transcript`, `editorial` or `other` and a note on what was tried. It never writes a claim, a passage of its own or a verdict on what it found. For a `further_reading` lead it saves the linked text whole.
+
+**How what comes back joins the same reading.** The host checks every passage against the saved copy it is said to come from (rule 16), keeps the saved copy's own characters, and then:
+
+- the saved copy of a `further_reading` lead is attached as a source of the story, with a `source` block that says `attached_by: "follow"`, the lead, the address and the day; the next revision reads it as a `linked` source;
+- the passages of the other kinds are written into one material file of the kind `fetched` (`fetched-reading-r<revision>.md`) with the `fetched` provenance block of D-9 naming the follow run and the leads;
+- each lead is marked `fetched`, `unfilled` with its reason, or with the host's own `rejected` (every passage rejected), `not_attempted` (past `max_leads`) or `no_result`.
+
+A file attached by hand with `--lead` marks its lead `attached` and is a source like any other.
+
+**Who checks it: the reviewer's role, never the role that fetched.** A `lead-check` step runs as `reading.reviewer` in its own run, given the item each lead came from, the fetched material and the host's check of the fetch (never the follow agent's file). For each `origin`, `recover` and `fact_check` lead with a held passage it says `confirms`, `contradicts`, `qualifies` or `does_not_bear`, with the exact words it rests on, which the host looks up in its copy of the fetched file or the attached source. A quote not found is rejected. A `further_reading` source is not judged here; it is read by the next revision and that revision is reviewed. So writer≠reviewer holds on the extended reading: the researcher's role reads and fetches, the reviewer's role checks both, and every quote either of them leans on is looked up by the host.
+
+**Shown, never a gate.** `read show` prints the leads after the claims, each under the item it came from: what it asked for, its state, what came back with address, place and day, the lead check's verdict, and for an open or unfilled lead the `story add-material --lead` form the person's agent can use. It says, as D-9 does: "bungo found each passage in the copy of the source the agent saved, and did not open the sources itself". `next` prints one line, `leads: n (fetched a, unfilled b, open c)`. Nothing waits on a lead: a lead that stays open goes to the brief as a gap where the piece needs it, and the writer explains a thing from what it was given or leaves it out (rule 18).
+
+**Caps.** From the project's rules layers, in the block `reading_loop` (rule 13): `max_leads` (how many leads one follow is given; the rest stay `not_attempted`) and `max_fetch_attempts` (how many follow and lead-check attempts one reading may use across its revisions; rejected attempts count, a run that never started does not). Without both, leads are listed and nothing is fetched, and `read show` and `read run --dry-run` say so. bungo has no number of its own.
+
+#### The automatic re-read
+
+Owner answer 12: v1 includes an automatic re-read from the reviewer's findings, capped by the project, and the person is not waited for.
+
+**When it fires.** After a review of the latest revision (and its lead check, when there is one), `read run` writes another revision when at least one of these holds and the project's cap allows it:
+
+- the review holds a finding that was not rejected (a finding whose quote was not found does not count);
+- the lead check holds a verdict other than `does_not_bear`;
+- a source was attached by `follow` or by hand with `--lead` since the latest revision.
+
+There is no score and no threshold: any held finding is a reason, because every kind of finding says the reading is wrong or incomplete somewhere.
+
+**The cap.** `reading_loop.max_rereads` in the project's rules layers: how many re-reads one reading may have, counted across `read run` and `draft`. Without it no automatic re-read is dispatched (the `review_loop` pattern): the findings travel with the reading to the person and the writer, and `read show` and `next` say `re-read: no cap set (reading_loop.max_rereads)`. At the cap the same happens and they say `re-read: cap reached (n of n)`. Raising the cap, then `read run`, is how a person asks for more. Running the command again never resets what was used. `read run` may be called with the module off (owner answer 11), and then it runs the same loop with the same caps.
+
+**What is reused and what is handed on.** The sources and their digests are reused; nothing already held is made again. The re-read (`reading.researcher`, no network) is given the sources (new ones included), the previous checked revision, the held findings with their quotes, and the checked lead results. It is told to keep a claim's `text` exactly as it was where no finding or lead touches the claim, so that the person's stances on it carry over (D-14), and to answer every held finding and every checked lead in `responses`: `fixed`, naming what changed, or `kept`, with a reason and a quote from a source that the host looks up. A response that is missing rejects the attempt. Each revision is reviewed again by `reading.reviewer` in its own run, which says per response `settled` or `not_settled`; the loop goes on until a review holds nothing new or the cap is reached.
+
+**What it never does.** It never waits for the person: `read view` is refused while a revision's review is not in (`reading_unreviewed`), and a person who wants to answer sooner reads what is held. It never drops a finding silently: a finding the last revision did not settle is shown under its item.
+
+**`--dry-run` and `next`.** `read run --dry-run` lists the steps with their routes and how each agent would be started (`follow` with its network switch), and the caps as they stand: `follow: up to 4 leads, 2 attempts (reading_loop)` or `follow: no caps; leads listed only`, `re-read: up to 1 (reading_loop.max_rereads)` or `re-read: none, no cap`. It starts nothing. `next` names `read run` while a re-read is due within the cap, and `read view` once the latest revision is reviewed and nothing more is due.
 
 #### The person's viewpoint
 
-The agent the person talks to reads the reading back item by item with the review's findings under each, asks the questions, and relays what the person says. No terminal is needed (D-13); typing at a terminal works too.
+The agent the person talks to reads the reading back item by item with the findings and the leads under each, asks the questions, and relays what the person says. No terminal is needed (D-13); typing at a terminal works too.
 
 ```text
 bungo read view --story <id> --relayed-from "<where>" --verbatim "<their reply, exactly>"
-    [--stance-text "<claim text>=<agree|disagree|extend|unsure|misread>[: <their words for it, as they appear in the reply>]"]...
+    [--stance-text "<claim text>=<agree|disagree|extend|unsure|misread>[: <a short summary, the agent's>]"]...
     [--angle-text "<angle text>"]...
 bungo read view --story <id> --relayed-from "<where>" --verbatim "<their reply, exactly>" --no-stances
 ```
 
-- **The reply is the take.** `--verbatim` (or `--verbatim-file`) holds what the person said, exactly; it is stored as given with the relayed source and its digest (D-10).
-- **A stance is a pick bound to content** (D-14). The claim is named by its `text` as shown; it must match exactly one claim of the latest reviewed reading after whitespace is normalized (`pick_mismatch`, `pick_ambiguous`, `pick_needs_text`). A claim not named gets no stance. Nothing is kept by default.
-- **A stance word is one of five**, a closed list like the feedback fields (D-6): `agree`, `disagree`, `extend` (agrees and goes further), `unsure`, and `misread` (the person says the reading misstates the source). The list is kinds of things a person says about a claim, not kinds of copy. Another word is refused (`stance_unknown`, exit 2). `misread` is my addition to the four asked for: it is the one answer that is about the reading and not the source, and the writer must treat it differently (open question 9).
-- **The words for a stance are the person's.** After the stance, optional words name the part of the reply that is about this claim. They must be found in the reply (whitespace-normalized), and the host stores the reply's own characters (`span_not_in_reply`, exit 2). So an agent cannot reword the person claim by claim: every word in a viewpoint is a span of what was relayed. At a terminal each claim's words are typed directly.
+- **The reply is the take.** `--verbatim` (or `--verbatim-file`) holds what the person said, exactly; it is stored as given with the relayed source and its digest (D-10). It is the part of the viewpoint that is the person's words, and it is what later steps quote when they quote the person.
+- **A stance is a pick bound to content** (D-14). The claim is named by its `text` as shown; it must match exactly one claim of the latest reviewed revision after whitespace is normalized (`pick_mismatch`, `pick_ambiguous`, `pick_needs_text`). A claim not named gets no stance. Nothing is kept by default.
+- **A stance word is one of five**, a closed list like the feedback fields (D-6): `agree`, `disagree`, `extend` (agrees and goes further), `unsure`, and `misread` (the person says the reading misstates the source; owner answer 9). The list is kinds of things a person says about a claim, not kinds of copy. Another word is refused (`stance_unknown`, exit 2).
+- **The words after a stance may be a summary** (owner answer 10). After the stance, optional words say what the person meant about this claim. They may be the relaying agent's short summary; they are not looked up in the reply. They are stored as the stance's `note` with `by: "relaying agent"` and are labelled wherever they are shown or handed on: `summary by the relaying agent, not the person's words`, followed by the take. They are never `fromPerson`, never enter the voice log, and are never quoted as the person's in a goal proposal or a house-rules proposal; where a note and the take differ, the take wins, and the writer and the copy reviewer are told so. A note is at most 400 characters, a bound of the format (`stance_note_too_long`, exit 2). The stance word is the person's pick, relayed like any pick; the summary only labels it. At a terminal the person types their own words for a stance, and the note is stored with `by: "person"`.
 - **An angle is picked by content** the same way; an angle not picked never reaches the writer.
-- **Refused as everywhere** (D-10, D-13): a relay without words or a place, a shell that belongs to a run (`host_only`), neither a stance nor `--no-stances` (`decision_required`), `--no-stances` beside `--stance-text` (`invalid_selection`), and a viewpoint before the reading's review is in (`reading_unreviewed`, exit 3), so the person is always shown the review's findings with the reading.
-- **At a terminal**: each claim with its findings, `[a] agree · [d] disagree · [e] extend · [u] unsure · [m] misread · [s] skip`, then "In your words, why? (Enter to skip)", then the free take, then one confirmation, `[y] record · [n] cancel` (D-5's terminal experience).
+- **Refused as everywhere** (D-10, D-13): a relay without words or a place, a shell that belongs to a run (`host_only`), neither a stance nor `--no-stances` (`decision_required`), `--no-stances` beside `--stance-text` (`invalid_selection`), `--dry-run` (D-12), and a viewpoint while the latest revision's review is not in (`reading_unreviewed`, exit 3), so the person is always shown the review's findings with the reading.
+- **At a terminal**: each claim with its findings and leads, `[a] agree · [d] disagree · [e] extend · [u] unsure · [m] misread · [s] skip`, then "In your words, why? (Enter to skip)", then the free take, then one confirmation, `[y] record · [n] cancel` (D-5's terminal experience).
 
 **The record.** A `viewpoint` ledger record, written by the host only (rule 2):
 
@@ -894,16 +960,16 @@ bungo read view --story <id> --relayed-from "<where>" --verbatim "<their reply, 
 {
   "kind": "viewpoint",
   "story": "<id>",
-  "reading": { "run_id": "…", "checked_sha256": "…", "review_sha256": "…" },
+  "reading": { "revision": 2, "run_id": "…", "checked_sha256": "…", "review_sha256": "…" },
   "sources": [{ "file": "…", "sha256": "…" }],
   "take": "<the reply, exactly>",
   "stances": [
     {
-      "claim_id": "c4",
+      "claim_id": "c3",
       "text": "<claim text, byte for byte as shown>",
       "matched_by": "content",
       "stance": "agree",
-      "words": "<span of the reply>"
+      "note": { "text": "<a short summary>", "by": "relaying agent" }
     }
   ],
   "angles": [{ "text": "<angle text as shown>", "matched_by": "content" }],
@@ -911,37 +977,99 @@ bungo read view --story <id> --relayed-from "<where>" --verbatim "<their reply, 
     "kind": "relayed",
     "channel": "relay",
     "said_at": "<where>",
-    "words_sha256": "…",
+    "words_sha256": "<digest of the take>",
     "recorded_by": "bungo-host"
   },
   "recorded_at": "<ISO UTC>"
 }
 ```
 
-It counts as the person's own wherever a typed one does (`fromPerson`). A new `read view` adds a record; the latest one is the viewpoint. Nothing of it goes to the voice log or counts towards a principles update: it is about a source, not about how copy reads (open question 13).
+The record counts as the person's own wherever a typed one does (`fromPerson`): the take, the stance words and the picked angles. The notes inside it carry their own `by`, and a note by the relaying agent is not the person's. A new `read view` adds a record; the latest one is the viewpoint. The host appends the take and the stances (claim text and stance word, without the notes) to the project's voice log as an entry of the kind `viewpoint`, as it appends a reaction (D-5); what follows from that is under "Viewpoints and the house voice and principles".
 
-**Viewpoint and goal.** The viewpoint is not an input that writes the goal, and bungo never fills the goal from it: that would be an agent putting the person's goal into words. What a person thinks of a source often decides what the reader should take away, so `next` asks for the goal after the viewpoint when the piece has none, and the `read` procedure tells the agent to read the viewpoint back when it asks for the goal. The brief is given both.
+After recording, `read view` runs, in the foreground and unattended, the goal proposal when it is due, and the drafting of a house-rules proposal when that is due (both below). The viewpoint is on record first; neither step can undo it or hold it up (D-6's order: words first).
+
+#### A goal derived from the viewpoint
+
+Owner answer 5 overturns the proposal's "the viewpoint does not feed the goal". What a person thinks of a source often decides what the reader should take away, so bungo derives a goal from the viewpoint, under principle 3, and the person confirms it.
+
+**When.** After a viewpoint is recorded on a story that has no goal of its own (the project's default goal does not count: it does not know this source), or whose goal is older than the viewpoint, in which case the proposal is offered beside the goal and replaces it only when the person confirms it. A story whose own goal is newer than its viewpoint gets no proposal.
+
+**What it is derived from.** The latest viewpoint (the take, the stances, the picked angles) and the person's past feedback: every record that is `fromPerson` in the project, that is, goals of other stories and the default goal, reactions and confirmed feedback entries, voice-log entries, setup picks, and earlier viewpoints. The host hands them over with a ref each, as it hands words to the voice-log task (D-3). Nothing else: no agent's reading, no stance note, no replay nobody confirmed, no reader card.
+
+**No past feedback.** When the project holds no record of the person's beyond this viewpoint, no proposal is dispatched. `read view` and `next` say `goal: no earlier feedback on record to derive a goal from; ask the person` and name the relayed `bungo goal` with the three answers, and the `read` procedure tells the agent to read the viewpoint back when it asks. bungo does not invent a goal from the source.
+
+**Who proposes.** `reading.recommender` (then `recommender`), in its own run, with no network. Without a route nothing is dispatched and the person is asked as above. It writes `goal-proposal.json` (`bungo-goal-proposal/v1`): for each of the three answers (`audience`, `desired-action`, `takeaway`) either a proposed `text` with `rests_on`, a list of refs each with the exact words of that record it rests on, or `ask` with one short question when nothing the person said bears on it. The host looks every quoted span up in the record it names, ignoring whitespace (rule 16); a span not found is rejected, and an answer left with no span found becomes `ask`. Every proposed answer has to rest on the viewpoint or on at least one past record, and the proposal as a whole has to rest on the viewpoint at least once, or the attempt is rejected: a goal derived from nothing the person said is exactly what principle 3 forbids. There is no separate review: as with the extractor (D-6), the checks are the host's span lookup and the person going through every answer.
+
+**The proposal record.** A `goal_proposal` ledger record written by the host: the story, the viewpoint it was derived from (ledger id and take digest), the run and the checked candidate's digest, and per answer the proposed text and its checked `rests_on`, or the question. It has no person source and is never `fromPerson`. A newer viewpoint makes it stale; the next `read view` makes another.
+
+**Confirming.** The goal is recorded only from the person's own words, typed or relayed (rule 4, D-13), and only what they name is kept:
+
+```text
+bungo goal --story <id> --relayed-from "<where>" --keep-text "<answer as shown>"... [--audience "<their words>"] [--desired-action "<their words>"] [--takeaway "<their words>"] --verbatim "<their reply>"
+```
+
+- An answer's item text is `<key>: <proposed text>`, as `goal` prints it and as `--json` carries it; it is matched to the latest proposal exactly as D-14 matches (`pick_mismatch`, `pick_ambiguous`).
+- An answer the person rewords, or gives instead, goes in its existing flag, in their words. Two ways of settling one answer are refused (`invalid_pick`).
+- An answer neither kept nor given is not taken from the proposal: nothing is kept by default. It falls back to what `bungo goal` does today (the project's default answer, listed in `kept_previous`) or, without one, the goal is refused (`goal_incomplete`).
+- `--verbatim` (or `--verbatim-file` holding the reply as text) is required with `--keep-text`: it is the person's reply, stored as the goal's `confirmation`. Without `--keep-text`, `goal` is exactly as today, and `--verbatim` alone is still `goal_takes_answers`.
+- At a terminal each proposed answer is shown with the person's own words it rests on, `[y] keep · [e] edit · [d] drop`; an edit is typed; a dropped answer is asked as today.
+
+**The goal record.** The existing `goal` record, with a `PersonSource` as today and so `fromPerson`, plus `derived_from` (the proposal's ledger id and digest), `picked` (each kept answer's text byte for byte, `matched_by: "content"`), each answer's `from` (`proposal`, `person` or `default`), and `confirmation` (the reply). The source's digest covers the reply and the answers given in the person's words, as a JSON list of `[key, words]` pairs with the reply as `["reply", …]`. Only this record is the person's goal; the proposal never is.
+
+**What `next` says.** With a proposal held: `goal: a proposal from the viewpoint is waiting for the person` and the `--keep-text` form, and `next --json` carries the items. With an `ask`: the question beside the answer. With no past feedback or no route: as above. `draft` never uses a proposal: it takes the piece's goal, else the project's default goal, as D-5 says, and prints `goal: a proposal from the viewpoint is not confirmed; the round uses <which goal>` when one is waiting.
+
+#### Viewpoints and the house voice and principles
+
+Owner answer 13 overturns the proposal's "viewpoints do not go to the voice log or principles". The owner's words: 「我要自動寫 但是要慎選提案整合的時機」: write automatically, and choose with care the moment a proposal is integrated.
+
+**What is written automatically.** Two things, and neither is a rule of the project yet:
+
+- every viewpoint, as an entry of the kind `viewpoint` in the voice log (the take and the stances; never the notes), by the host at `read view`;
+- the text of a proposal for the house voice and principles, drafted by agents from the accumulated viewpoints, when one is due (below). The person does not draft it from nothing. That changes D-3, where bungo only said a voice update was due and the person wrote the new text; it is still the person who decides what of it is written.
+
+**When a proposal is drafted.** The host counts the distinct stories with a `viewpoint` entry in the voice log since the last integration from viewpoints. When the count reaches the project's `compounding.viewpoint_stories_before_update`, `read view` drafts, unattended, through the machinery compounding already has: `setup assist principles` with the viewpoint entries as its points (routed `setup.writer`, then `writer`), then `setup assist principles-review` in its own run (`setup.reviewer`, then `reviewer`). Without the setting, bungo only reports the count (rule 13). Without a route, it says so and drafts nothing.
+
+**What a proposed edit must hold.** Each edit adds to, replaces in or removes from a skill kept in the project: a principle skill, or the voice skill on the style axis. It states its `direction` in one line and rests on viewpoint entries from at least `viewpoint_stories_before_update` distinct stories, each cited with the exact words of that entry's take (or a stance word and its claim text). The host looks every quote up in the take it names and counts the distinct stories; an edit that rests on fewer, or on a quote not found, is rejected. A stance note cannot be cited: it is not in the voice log. The review says per edit whether the cited viewpoints really point the same way (`same` or `not_same`) and whether the edit says no more than they do (`says_no_more` or `overreaches`); an edit that is `not_same` or `overreaches` is not offered and is listed in `setup status` with the review's note. Sameness is never a string match (D-6): an agent proposes it, another checks it, and the person confirms it.
+
+**When it is integrated: between pieces, never per piece.** "Across stories" means two or more stories, the way "came back" means two reactions in D-6, so a `viewpoint_stories_before_update` below 2 is refused as a config error (`compounding_per_piece`, exit 2): one story's viewpoint never changes the house rules. A drafted proposal is then **offered** only at a boundary between pieces: right after `bungo accept` of any story, and by `next` and `setup status` on a story that has no round yet. Inside a piece (rounds written and nothing accepted), `next` says only `house rules: an update from viewpoints across n stories is drafted; it is offered between pieces`. The reason is concrete: an edit to the voice or a principle skill changes what the next round is composed from (lock drift, a changed voice, D-3), and a person who is reacting to a draft is not asked, in the same breath, to change the rules that draft was written under. `bungo setup principles` can still be run at any time; the moment is when bungo offers it, not when the person may act.
+
+This keeps D-3's pattern (an update only after the same direction comes back several times) and changes two things in it: the count is of stories with viewpoints, set by the project, not D-3's fixed three voice-log entries, and the new text arrives drafted.
+
+**The person sees what would be integrated, and decides each edit.**
+
+```text
+bungo setup principles --relayed-from "<where>" [--keep-text "<the edit's text>"]... [--edit-text "<the edit's text>=<their wording>"]... --verbatim "<their reply>"
+bungo setup principles --relayed-from "<where>" --no-entries --verbatim "<their reply>"
+```
+
+The edit's text is D-14's (`add to <skill>: <text>`, `replace in <skill>: <passage> -> <text>`, `remove from <skill>: <passage>`); the listing shows each edit with the person's own words it rests on, from the record. `--edit-text` is new for `setup principles`: the person's wording replaces the proposed text and is stored as theirs (`edited`); at a terminal it is `[y] keep · [e] edit · [d] drop`. Nothing is kept by default; an edit not named is dropped. The host writes what the person kept or reworded into the skill file, only where the quoted passage is found exactly once (D-5), and nothing else; then the person reviews the change and runs `bungo lock`. An edit to the voice skill makes the voice changed (D-3): it is confirmed again with `setup voice` and the voice check covers it. Agents never write `story-rules/` (rule 10): they wrote a candidate, and the host wrote what the person decided.
+
+Answering the proposal, by keeping, rewording or dropping, ends that integration: the count of stories starts again from it. A direction the person dropped comes back only when that many more stories point that way.
+
+**Why this is consistent with rule 4 and with aligning step by step.** The person's words are the take, recorded as given; the agents' part is a draft that cites them and is labelled as a proposal; the review checks the agents' claim of sameness; the person keeps, rewords or drops every edit; the host writes only that. Nothing an agent wrote is recorded as the person's, and nothing is kept by default. What is automatic is that bungo notices the person saying the same thing about sources across stories and puts it in front of them as a rule, which is what "gradually align with the person" asks. No new confirmation rule is needed: rule 4 gains `read view`, `--keep-text` on `goal` and `--edit-text` on `setup principles`, each with a relayed form (see "Proposed rule changes").
 
 #### How later steps use it
 
-| Step            | Given                                                                                                                                                                         | Not given                                                                               |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| brief           | checked reading, review findings, viewpoint, credits                                                                                                                          |                                                                                         |
-| fill            | through the brief: gaps it lists from `not_said` and `links_out`                                                                                                              | the reading itself                                                                      |
-| outline, writer | checked claims with each finding attached to its item; definitions; caveats; `not_said`; credits; the viewpoint: stances with the person's words, the take, the picked angles | rejected items; angles the person did not pick; `questions_for_person`; the review file |
-| copy reviewer   | everything above, plus the review file and the sources                                                                                                                        |                                                                                         |
-| fact check      | sources and the checked reading, as material                                                                                                                                  |                                                                                         |
-| goal            | nothing: the goal is the person's answers                                                                                                                                     |                                                                                         |
+| Step            | Given                                                                                                                                                                                                                          | Not given                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| brief           | the latest checked revision, its findings, the leads with what came back and the lead check, the viewpoint (take, stances with labelled notes), credits                                                                        |                                                                                                               |
+| fill            | through the brief: gaps it lists from `not_said` and open or unfilled leads                                                                                                                                                    | the reading itself                                                                                            |
+| outline, writer | checked claims with each finding attached to its item; definitions; caveats; `not_said`; leads with checked results; credits; the viewpoint: the take, the stances (notes labelled as the relaying agent's), the picked angles | rejected items; angles the person did not pick; `questions_for_person`; the review file; unchecked lead files |
+| copy reviewer   | everything above, plus the review file and the sources                                                                                                                                                                         |                                                                                                               |
+| fact check      | sources, fetched lead material and the checked reading, as material                                                                                                                                                            |                                                                                                               |
+| goal proposal   | the viewpoint and the person's past feedback (above)                                                                                                                                                                           | the reading, the leads, any agent's text                                                                      |
 
-**One rule added by the host to the writer, like `explain-or-leave-out` (D-8): `source-faithful`.** What the copy says a source says is one of the checked claims or a quote found in the source; a claim with a `misread` stance or a `misread` or `overclaim` finding is not used as stated; where the person disagrees, the piece does not present the claim as its own view. It is process, not taste: how to write a stance well is a principle skill's (rule 19).
+**One rule added by the host to the writer, like `explain-or-leave-out` (D-8): `source-faithful`.** What the copy says a source says is one of the checked claims or a quote found in a source; a claim with a `misread` stance, a held `misread` or `overclaim` finding, or a lead check that `contradicts` it is not used as stated; a `fact_check` lead that stayed open or unfilled means the figure is not presented as fact; where the person disagrees, the piece does not present the claim as its own view. It is process, not taste: how to write a stance well is a principle skill's (rule 19).
 
-**The copy reviewer gets a fourth part,** after principles, goal and reader (D-5, D-8): source and stance. For every variant, each sentence that attributes something to a source is `faithful`, `overclaims` or `not_in_source`, with the source quote it rests on, looked up by the host; one not found is reported as rejected. For every stance, `kept`, `contradicted` or `not_used`, with a note. Notes only: nothing passes or fails and the person sees every draft (rule 3).
+**The copy reviewer gets a fourth part,** after principles, goal and reader (D-5, D-8): source and stance. For every variant, each sentence that attributes something to a source is `faithful`, `overclaims` or `not_in_source`, with the source quote it rests on, looked up by the host; one not found is reported as rejected. For every stance, `kept`, `contradicted` or `not_used`, judged against the take and not the note, with a note. Notes only: nothing passes or fails and the person sees every draft (rule 3).
 
-**Staleness.** A reading is held for its inputs: the digests of the sources, the topic, the language and the locked digests of the composed skills. It is reused for the same inputs and made again when they change; with the module on, `draft` does that itself. A viewpoint names the reading it was given on. When a newer reading exists, a stance whose claim text is still a claim of the new reading carries over and is marked `carried` (the same text is what the person agreed to, D-14); the others are `orphaned` and shown. `next`, `read show` and `draft` say `viewpoint given on an earlier reading: n of m stances carry over` and name `read view`. Nothing waits: the writer is given the carried stances and the take, marked as given on an earlier reading.
+**Staleness.** A reading is held for its inputs: the digests of the sources, the topic, the language and the locked digests of the composed skills. It is reused for the same inputs and made again from revision 1 when a source the person attached changes or is added; a source attached by `follow` or with `--lead` leads to a re-read instead (above). With the module on, `draft` does that itself. A viewpoint names the revision it was given on. When a newer revision exists, a stance whose claim text is still a claim of the new revision carries over and is marked `carried` (the same text is what the person agreed to, D-14); the others are `orphaned` and shown. `next`, `read show` and `draft` say `viewpoint given on an earlier revision: n of m stances carry over` and name `read view`. Nothing waits: the writer is given the carried stances and the take, marked as given on an earlier revision.
+
+**Per story.** A reading is held per story; stories with the same sources do not share one (owner answer 14). Sharing needs a project-level store and is not part of this design.
 
 #### Skills and layers
 
-The reading roles are given the skills composed for the scope `reading` and the persona composed for every role (D-7), and nothing else: no style, no voice, no genre principles, because they write no copy. A layer composes reading skills under a new key that mirrors a stage's shape:
+The reading roles are given the skills composed for the scope `reading` and the persona composed for every role (D-7), and nothing else: no style, no voice, no genre principles, because they write no copy. A layer composes reading skills under a key that mirrors a stage's shape:
 
 ```json
 "reading": {
@@ -956,37 +1084,61 @@ Layers compose it shared → brand → series → story as everywhere; a genre m
 
 | Skill                    | Axis       | Composed for                                                         | Purpose                                                                                |
 | ------------------------ | ---------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `house/close-reading`    | principles | `reading.researcher`, `reading.reviewer`                             | How to read an argument and how to check a reading of one.                             |
+| `house/close-reading`    | principles | `reading.researcher`, `reading.reviewer`                             | How to read an argument, what is worth following up, and how to check a reading.       |
 | `house/credit-and-quote` | principles | `copy.writer`, `copy.reviewer`, by a genre that relays others' views | How sources and the people they cite are credited in copy, and how much may be quoted. |
 
-Outline of `house/close-reading`: (1) what a reading is for: the person's stance, not a summary to publish; (2) thesis in one sentence; (3) claims apart from evidence, and the kinds of evidence; (4) origin: the author's, cited (name them), common ground, and why it matters for credit; (5) strength: asserted, argued, evidenced; (6) steelman before weak points, and the source's own concessions first; (7) definitions as the source uses the words; (8) what the text does not say, without filling it in; (9) source kinds and what their text loses (an X Article through an API drops its images and tables; a thread drops order and replies; a PDF drops columns and footnotes; a transcript drops speakers and times); (10) angles as questions, never hooks; (11) questions for the person: one claim each, answerable with a stance; (12) reviewing a reading: misread, overclaim, missing, counter-evidence, out of context, origin; good and bad examples for each.
+Outline of `house/close-reading`: (1) what a reading is for: the person's understanding of the material, not a summary to publish; (2) thesis in one sentence; (3) claims apart from evidence, and the kinds of evidence; (4) origin: the author's, cited (name them), common ground, and why it matters for credit; (5) strength: asserted, argued, evidenced, and when to write `verify`; (6) steelman before weak points, and the source's own concessions first; (7) definitions as the source uses the words; (8) what the text does not say, without filling it in; (9) source kinds and what their text loses (an X Article through an API drops its images and tables; a thread drops order and replies; a PDF drops columns and footnotes; a transcript drops speakers and times); (10) following up: an origin is the cited person's own words, a lost table comes from the original, a figure needs its source; (11) angles as questions, never hooks; (12) questions for the person: one claim each, answerable with a stance; (13) reviewing a reading and judging a lead's result: misread, overclaim, missing, counter-evidence, out of context, origin; confirms, contradicts, qualifies; good and bad examples for each; (14) a re-read: answer every finding, keep claim texts where nothing touches them.
 
 Outline of `house/credit-and-quote`: credit the source and the person it cites, not only the one who relayed it; where the credit line goes for the project's formats; quote or paraphrase, and the project's own limit on quote length; never put the person's stance in the source's mouth, or the source's claim in the person's.
 
-Persona and style are not on the list: a persona already applies to how the questions are put (D-7), and style is about copy. The route axis gets nothing: what the reading step does is in its packet, which the code builds (rule 20).
+Persona and style are not on the list: a persona already applies to how the questions are put (D-7), and style is about copy. The route axis gets nothing: what each reading step does is in its packet, which the code builds (rule 20).
 
-The bundled CLI skill (`src/skill/`) would gain a procedure `read` for the agent that drives bungo: attach sources with provenance, run the reading, read it back item by item with its findings, ask the questions, relay the reply with the stances, when to read again. The references `settings` (module, scope, route keys, layer key), `json` (the three schemas and `next --json`) and `worker` (one line each for `read` and `read-review`) would grow with it.
+The bundled CLI skill (`src/skill/`) gains a procedure `read` for the agent that drives bungo: attach sources with provenance, run the reading, read it back item by item with its findings and leads, attach by hand what a lead could not reach, ask the questions, relay the reply with the stances (the reply exact, a note only as a labelled summary), go through a goal proposal, and offer a house-rules proposal between pieces. The references `settings` (module, scope, route keys, layer key, `reading_loop`, `compounding.viewpoint_stories_before_update`), `json` (the schemas and `next --json`) and `worker` (one line each for `read`, `read-review`, `follow`, `lead-check`, `re-read` and `goal-proposal`) grow with it.
+
+#### Settings
+
+All of them are the project's, in its rules layers. bungo has none of its own (rules 9 and 13).
+
+| Setting                                        | What it controls                                                         | Without it                                             |
+| ---------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `modules.reading`                              | whether `draft` runs `read run` and `next` proposes it                   | off; `read run` can still be called by hand            |
+| `routing`: `reading.researcher`                | the reading, `follow` and re-reads                                       | `no_route`; nothing is dispatched                      |
+| `routing`: `reading.reviewer`                  | the review of every revision and the lead check                          | `no_route`; nothing is dispatched                      |
+| `routing`: `reading.recommender`               | the goal proposal                                                        | no proposal; the person is asked for the goal          |
+| `reading_loop.max_leads`, `max_fetch_attempts` | how many leads one follow is given; follow and lead-check attempts       | leads are listed; nothing is fetched                   |
+| `reading_loop.max_rereads`                     | automatic re-reads per reading                                           | no automatic re-read; findings travel with the reading |
+| `compounding.viewpoint_stories_before_update`  | stories with viewpoints that make a house-rules proposal due (2 or more) | the count is reported; nothing is drafted              |
+| `reading` (layer key), `genres.<id>.reading`   | skills for the reading roles                                             | none                                                   |
 
 #### CLI surface
 
-One new command with three actions, and flags on one existing command.
+One new command with three actions, and flags on three existing commands.
 
-| Command                                   | Why it exists                                                                                                                             |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `bungo story add-material … --url …`      | A source is material; only its provenance is new.                                                                                         |
-| `bungo read run --story <id> [--dry-run]` | Runs `read` and `read-review` in the foreground, like `draft`; picks up again; reuses what is held; prints the reading with its findings. |
-| `bungo read show --story <id>`            | Prints the reading, its review, the questions and the viewpoint from the record; reads only, like `round` (D-11).                         |
-| `bungo read view --story <id> …`          | Records the person's viewpoint, typed or relayed.                                                                                         |
+| Command                                            | Why it exists                                                                                                                                                           |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bungo story add-material … --url … [--lead <id>]` | A source is material; only its provenance is new. `--lead` attaches what a lead asked for.                                                                              |
+| `bungo read run --story <id> [--dry-run]`          | Runs the reading loop in the foreground, like `draft`: read, review, follow and lead check, re-reads up to the cap; picks up again; reuses what is held; prints it all. |
+| `bungo read show --story <id>`                     | Prints the latest revision, its review, the leads, the questions, the viewpoint and any goal proposal from the record; reads only, like `round` (D-11).                 |
+| `bungo read view --story <id> …`                   | Records the person's viewpoint, typed or relayed; then runs a due goal proposal and a due house-rules draft.                                                            |
+| `bungo goal … --keep-text … --verbatim …`          | Confirms answers of a goal proposal by their text, with the person's reply.                                                                                             |
+| `bungo setup principles … --edit-text …`           | Rewords an edit in the person's words; edits drafted from viewpoints are confirmed here.                                                                                |
 
-Every form takes `--project` and `--json`, and only its own flags (D-12): `--dry-run` belongs to `read run` alone; on `read view` it is refused before anything is read. `read run --dry-run` lists the two steps with their routes and how each agent would be started, and starts nothing.
+Every form takes `--project` and `--json`, and only its own flags (D-12): `--dry-run` belongs to `read run` alone; on `read view` it is refused before anything is read. `read run --dry-run` lists the steps with their routes and how each agent would be started, and the caps as they stand, and starts nothing.
 
 `read show --json` and `read run --json`:
 
 ```json
 {
   "story": "<id>",
-  "state": "none | reading | reviewed | viewed | stale",
-  "sources": [{ "file": "…", "sha256": "…", "source": { "url": "…", "credit": "…" } }],
+  "state": "none | reading | reviewed | rereading | viewed | stale",
+  "revision": 2,
+  "sources": [
+    {
+      "file": "…",
+      "sha256": "…",
+      "source": { "url": "…", "credit": "…", "attached_by": "add-material" }
+    }
+  ],
   "reading": {
     "schema": "bungo-reading-checked/v1",
     "claims": [{ "id": "c1", "text": "…", "evidence": [{ "quote": "…", "found": true }] }],
@@ -998,58 +1150,106 @@ Every form takes `--project` and `--json`, and only its own flags (D-12): `--dry
         "item": "c3",
         "kind": "overclaim",
         "note": "…",
-        "quotes": [{ "quote": "…", "found": true }]
+        "quotes": [{ "quote": "…", "found": true }],
+        "settled": null
       }
     ],
     "rejected": []
+  },
+  "leads": [
+    {
+      "id": "L1",
+      "kind": "origin",
+      "from": "c4",
+      "ask": "…",
+      "state": "open | fetched | attached | unfilled | rejected | not_attempted | no_result",
+      "reason": null,
+      "passages": [{ "quote": "…", "url": "…", "where": "…", "retrieved_on": "…", "found": true }],
+      "check": { "verdict": "confirms", "quote": "…", "found": true }
+    }
+  ],
+  "caps": {
+    "max_leads": 4,
+    "max_fetch_attempts": 2,
+    "max_rereads": 1,
+    "fetch_attempts_used": 1,
+    "rereads_used": 1
   },
   "items": [
     { "kind": "claim | angle", "id": "c1", "text": "<what --stance-text or --angle-text names>" }
   ],
   "questions": [{ "text": "…", "about": ["c1"] }],
   "viewpoint": null,
-  "next": "read view"
+  "goal_proposal": null,
+  "next": "read run | read view | goal | null"
 }
 ```
 
-`bungo next --json` gains a `reading` block: `{ "module": true, "state": "…", "next": "read run | read view | null" }`. `draft.next` keeps its four values: the reading never stops a round. `story show` lists the sources and the reading's state.
+`bungo next --json` gains a `reading` block: `{ "module": true, "state": "…", "revision": n, "rereads": { "used": n, "cap": n | null }, "leads": { "open": n, "fetched": n, "unfilled": n }, "goal": { "state": "none | proposed | confirmed | no_past_feedback | no_route" }, "house_rules": { "state": "counting | drafted | offered | none", "stories": n, "needed": n | null }, "next": "read run | read view | goal | null" }`. `draft.next` keeps its four values: the reading never stops a round. `story show` lists the sources and the reading's state.
 
 New error codes:
 
-| Code                 | Exit | Meaning                                                                                          |
-| -------------------- | ---- | ------------------------------------------------------------------------------------------------ |
-| `source_incomplete`  | 2    | `--url` without `--author` or `--retrieved`, or one of them without `--url`.                     |
-| `source_one_file`    | 2    | `--url` with more than one file.                                                                 |
-| `source_not_text`    | 2    | A source file that is not UTF-8 text.                                                            |
-| `sources_missing`    | 3    | `read run` on a story with no material that has a `source` block. Names the `add-material` form. |
-| `reading_missing`    | 3    | `read show` or `read view` with no reading held.                                                 |
-| `reading_unreviewed` | 3    | `read view` while the latest reading's review is not in.                                         |
-| `stance_unknown`     | 2    | A stance word not in the list of five.                                                           |
-| `span_not_in_reply`  | 2    | The words given for a stance are not in the reply.                                               |
+| Code                    | Exit | Meaning                                                                                          |
+| ----------------------- | ---- | ------------------------------------------------------------------------------------------------ |
+| `source_incomplete`     | 2    | `--url` without `--author` or `--retrieved`, or one of them without `--url`.                     |
+| `source_one_file`       | 2    | `--url` with more than one file.                                                                 |
+| `source_not_text`       | 2    | A source file that is not UTF-8 text.                                                            |
+| `lead_unknown`          | 2    | `--lead` with an id that is not an open lead of the story's reading.                             |
+| `sources_missing`       | 3    | `read run` on a story with no material that has a `source` block. Names the `add-material` form. |
+| `reading_missing`       | 3    | `read show` or `read view` with no reading held.                                                 |
+| `reading_unreviewed`    | 3    | `read view` while the latest revision's review is not in.                                        |
+| `stance_unknown`        | 2    | A stance word not in the list of five.                                                           |
+| `stance_note_too_long`  | 2    | A stance note over the format's bound.                                                           |
+| `compounding_per_piece` | 2    | `compounding.viewpoint_stories_before_update` below 2: one story would change the house rules.   |
 
-Reused as they are: `no_route`, `route_not_filled`, `host_only`, `relay_needs_source`, `relay_needs_verbatim`, `decision_required`, `invalid_selection`, `pick_mismatch`, `pick_ambiguous`, `pick_needs_text`, `lock_drift`. The help map would list `read` under "Material": `read  understand the sources first: an agent reads them, another checks the reading, the person says what they think`. The agent block would name the procedure `read`.
+Reused as they are: `no_route`, `route_not_filled`, `host_only`, `relay_needs_source`, `relay_needs_verbatim`, `decision_required`, `invalid_selection`, `invalid_pick`, `pick_mismatch`, `pick_ambiguous`, `pick_needs_text`, `goal_incomplete`, `goal_takes_answers`, `lock_drift`. `span_not_in_reply` of the proposal is dropped (owner answer 10). The help map lists `read` under "Material": `read  understand the sources first: an agent reads them, another checks the reading, bungo lists what to read further and check, the person says what they think`. The agent block names the procedure `read`.
 
 **Rejected alternatives.**
 
-- _The viewpoint as a `feel` on a round 0._ `feel` is bound to a round: directions, the round count, the voice log, replay. A stance per claim, bound to the claim's text, is another shape, and a "round 0" would make "no round without a reaction" mean two things.
-- _The viewpoint inside `goal`._ A goal is three answers about the reader; a stance is about the source. Merging them would make every goal change look like a change of mind about the source.
+- _The viewpoint as a `feel` on a round 0._ `feel` is bound to a round: directions, the round count, replay. A stance per claim, bound to the claim's text, is another shape, and a "round 0" would make "no round without a reaction" mean two things.
+- _The viewpoint inside `goal`._ A goal is three answers about the reader; a stance is about the source. The goal is derived from the viewpoint as a proposal instead, and stays a record of its own.
+- _A derived goal recorded as the goal until the person objects._ That would keep an agent's text by default (rule 4). The proposal is a proposal until the person names what they keep.
 - _The reading inside the brief._ The brief is made every round, by the reviewer's role, and is not reviewed. A reading has to stay put while the person answers it, and needs its own check.
 - _A separate `bungo source add`._ It would duplicate the material store and its digests.
 - _A top-level `bungo view`._ One record does not need its own entry on the map; the three actions belong together.
 - _A `reading` stage on the staged path._ It would add a stage and a gate for a step that is not about a piece at a stage; the scope of `feel` is the precedent.
-- _Letting the reading step reach the web._ The reviewer could then not check the reading against the bytes the reader had, and rule 15 keeps the network for the steps that fetch.
+- _Letting the reading step reach the web._ The reviewer could then not check the reading against the bytes the reader had. The network belongs to `follow`, whose results are checked by the host and by another role before a re-read reads them.
+- _Only the person's agent fetches leads._ It would hand a list from one agent to another, the relay D-9 removed. It stays as a second path (`--lead`) for what a worker cannot reach.
+- _The host fetching leads itself._ bungo opens no connection; that is unchanged.
+- _A re-read on every finding with no cap, or with a cap in the code._ The cap is the project's (rule 13); without one the findings travel to the person instead.
+- _Stance words required to be a span of the reply._ Overturned by the owner (answer 10). The reply is kept whole beside a labelled summary instead.
+- _Integrating a house-rules proposal at the end of each piece._ That is per piece, which the owner ruled out. It is offered only when viewpoints from enough stories point the same way, and only between pieces.
 
 #### Proposed rule changes (not applied)
 
-- Rule 3: `reading` joins the optional modules.
-- Rule 4: `bungo read view` joins the commands that record a person's words; stances and angles are picks bound to content; the words for a stance are a span of the reply.
-- Rule 15: the reading steps run without network.
-- Rule 16: a quote, a cited name, a link and a quality anchor of a reading, and a quote of its review, are looked up by the host in its copy of the source.
-- A new rule 21: a reading is an agent's reading, checked by another role, shown and never a gate; it is never recorded as the person's words; an angle the person did not pick never reaches the writer.
+These go into `AGENTS.md` with the code that carries them, not before.
+
+- **Rule 3**: `reading` joins the optional modules; its `follow` step and automatic re-reads belong to it and run only within the project's caps. Every revision of a reading is reviewed by the reviewer's role in another run, and a lead's result is judged by that role, never by the one that fetched it.
+- **Rule 4**: `bungo read view` joins the commands that record a person's words; stances and angles are picks bound to content; the reply is stored exactly and is the person's; the words after a stance may be the relaying agent's summary, stored labelled as the agent's, never as the person's, never cited as the person's and never written to the voice log. `bungo goal --keep-text` confirms a derived proposal's answers by their text with the person's reply; `bungo setup principles --edit-text` rewords an edit in the person's words. A goal proposal and a house-rules proposal are agents' text until the person keeps or rewords each part; nothing is kept by default.
+- **Rule 9**: the `reading.researcher`, `reading.reviewer` and `reading.recommender` routes do not inherit `copy.*`; without a route, nothing of that step is dispatched, and without `reading.recommender` the person is asked for the goal.
+- **Rule 10**: unchanged, and restated for viewpoints: an edit drafted from viewpoints is a candidate; the host writes into `story-rules/` only what the person kept or reworded.
+- **Rule 13**: `reading_loop.max_rereads`, `reading_loop.max_leads`, `reading_loop.max_fetch_attempts` and `compounding.viewpoint_stories_before_update` are the project's; without each, its automatic step is not dispatched and bungo only lists or counts. "Across stories" means two or more, as "came back" means two reactions, so a value under two is refused.
+- **Rule 15**: `read`, `read-review`, `lead-check`, `re-read` and the goal proposal run without network; `follow` runs with `network: true`, like the fill step.
+- **Rule 16**: looked up by the host: a reading's quotes, cited names, links and quality anchors; a review's quotes; a re-read's `kept` quotes; a follow passage in the saved copy; a lead check's quote in the fetched material; a goal proposal's quote in the person's record it names; a house-rules edit's quote in the take it names. A stance note is not looked up, and is labelled as the relaying agent's wherever it appears.
+- **Rule 18**: the leads list is shown and never a gate; a lead is filled only from its source, by `follow` or by the person's agent with `--lead`, and checked like a fill.
+- **A new rule 21**: a reading is an agent's reading, checked by another role, shown and never a gate; it is never recorded as the person's words; an angle the person did not pick never reaches the writer. What bungo chooses on its own (a derived goal, a house-rules proposal, the order of leads) is summarized from the person's own recorded words, each part citing them, and is never recorded as the person's until they confirm it; a house-rules proposal is integrated only across stories and only between pieces.
+
+#### What D-15 changes in earlier decisions
+
+| Earlier decision                                                    | With D-15                                                                                                                                                                     |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-1: the goal comes from the person                                 | Still. bungo may now derive a goal **proposal** from a viewpoint and past feedback; it is the goal only once the person keeps or rewords its answers, typed or relayed.       |
+| D-3: a voice update after three entries; the person writes the text | For viewpoints the count is the project's (stories, not entries) and the text arrives drafted as a proposal; the person still decides each edit. D-3's own path is unchanged. |
+| D-6: what accumulates is rationale and rhetoric                     | Viewpoints accumulate too, in the voice log, and count towards a house-rules proposal by story.                                                                               |
+| D-8: the brief                                                      | It is given the reading, the leads and the viewpoint.                                                                                                                         |
+| D-9: the fill step                                                  | Its contract and host lookup are reused by `follow`, which runs before the first round and is bounded by `reading_loop`, not by `fill`.                                       |
+| D-13 / D-14: relayed picks by content                               | `read view`, `goal --keep-text` and `setup principles --edit-text` use the same matching. A stance's note is the one place a relay may carry the agent's summary, labelled.   |
 
 #### Worked example: "Your Ambition is your Agent's Bottleneck."
 
-Source: an X Article by Addy Osmani, posted 2026-12-02, <https://x.com/addyosmani/status/2128026328871952420>. It links an essay by Felix Rieseberg, "How to be more ambitious: A tutorial for humans with models", 2026-10-13, <https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/>. What follows paraphrases both; the few short quotes are the authors' and are credited to them. The viewpoint at the end is **invented** to show the shape of a relay. Nobody said it.
+Source: an X Article by Addy Osmani, posted 2026-12-02, <https://x.com/addyosmani/status/2128026328871952420>. It links an essay by Felix Rieseberg, "How to be more ambitious: A tutorial for humans with models", 2026-10-13, <https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/>. What follows paraphrases both; the few short quotes are the authors' and are credited to them. Everything the person says below, every past record of theirs, the settings and every result of a fetch are **invented** to show the shapes. Nobody said them, and no fetch was run.
+
+The project's settings for the example (invented): `"modules": {"reading": true}`, routes for `reading.researcher`, `reading.reviewer` and `reading.recommender`, `"reading_loop": {"max_leads": 4, "max_fetch_attempts": 2, "max_rereads": 1}`, `"compounding": {"viewpoint_stories_before_update": 3}`.
 
 **1. Attaching.** The person's agent retrieves the article's text through an API, which returns the text without its images and tables, and the essay's page as text.
 
@@ -1065,7 +1265,7 @@ bungo story add-material --story ambition --kind essay essay.txt \
 bungo read run --story ambition
 ```
 
-**2. The reading, abbreviated.** Claims are paraphrases; `quote` fields hold the source's words.
+**2. Revision 1, abbreviated.** Claims are paraphrases; `quote` fields hold the source's words.
 
 ```json
 {
@@ -1145,7 +1345,8 @@ bungo read run --story ambition
     },
     {
       "by": "reader",
-      "text": "The figure that slop is now 1000x cheaper is stated without the evidence it mentions."
+      "text": "The figure that slop is now 1000x cheaper is stated without the evidence it mentions.",
+      "verify": "Where the 1000x figure comes from, and what it measures."
     }
   ],
   "not_said": [
@@ -1197,57 +1398,119 @@ The host finds the quotes that are spelled out above in the two files; the ancho
 - `source_quality` on a reading that described the ladder's bottlenecks rung by rung: the text has no such rows; they were in a table the extraction dropped, so whatever the reading said about them came from elsewhere.
 - `origin` on a reading that gave c4 to the author: the source credits it to Astro Teller.
 
-**4. What the person is shown.** `read show` prints the sources with credit lines and the quality notes first (so the person knows the table is missing), the thesis, the claims numbered with their findings under them, what the source does not say, and the questions. The agent asks the questions one at a time.
+For the rest of the example, suppose the review of revision 1 holds one finding, a `missing` on `thesis`: the reading never says what the article means by "validated", quoting "10x validated production is the goal now". (An illustration of the kind, not a finding a real review made.)
 
-**5. A relayed viewpoint (invented).** Suppose the person replied, in chat (an illustration, not anyone's words): _"[invented] Yes on the checks, that is our problem too. The 2x-thinks-10x line is true for us. The 100x part reads like it was written from inside an AI lab. I want the piece to ask what our channel's checks are."_ The agent relays it:
+**4. The leads bungo lists.** From revision 1 and its review, the host lists, in the reading's order since there is no viewpoint yet:
+
+| Lead | Kind         | From                       | What to get                                                                                           |
+| ---- | ------------ | -------------------------- | ----------------------------------------------------------------------------------------------------- |
+| L1   | `origin`     | c4, cited "Astro Teller"   | Where Astro Teller says that 10x is easier than 10%, in his own words.                                |
+| L2   | `recover`    | `--source-note`, quality 2 | The ladder's table: its rows and the bottleneck column, from the post with its media.                 |
+| L3   | `recover`    | quality 1 (anchor found)   | The three kinds of answer the article announces after "notice that they fall into three categories:". |
+| L4   | `fact_check` | reader caveat, `verify`    | Where the "1000x cheaper" figure comes from, and what it measures.                                    |
+
+The essay's link is not a lead: its address is already a source of the story.
+
+**5. Following them (invented results).** `follow` is given all four (`max_leads` 4). Suppose it comes back with: for L1, an essay published under Teller's own name, saved as `source-1.txt`, and one passage where he makes the 10x-versus-10% argument; for L2 and L3, `unfilled: no_access`, note "the post's media are images behind a login; the page as fetched has no table text"; for L4, `unfilled: not_found`, note "the article names no source; searches for the figure found only re-posts of this article". The host finds the L1 passage in `source-1.txt` and attaches it in `fetched-reading-r1.md` with its address and day. `lead-check`, as the reviewer's role, says L1 `confirms` c4's origin and quotes Teller's words from the fetched file; the host finds them. `read show` names, under L2 and L3, the form for the person's agent:
+
+```text
+bungo story add-material --story ambition --lead L2 ladder-table.txt --kind table-text \
+  --url https://x.com/addyosmani/status/2128026328871952420 --author "Addy Osmani" --retrieved 2026-12-03 \
+  --source-note "typed from the post's table image by the person's agent"
+```
+
+Suppose the person's agent, which can see the post with the person's login, does that for L2 (the file and its content are invented here). L3 stays open; L4 stays unfilled, so `source-faithful` keeps the 1000x figure from being presented as fact.
+
+**6. The automatic re-read.** Three reasons hold: a held finding (`missing` on `thesis`), a lead check that is not `does_not_bear` (L1), and a source attached with `--lead` (L2). `max_rereads` is 1, so `read run` writes revision 2. It is given the sources (with `ladder-table.txt`), revision 1, the finding and the checked L1 result. Revision 2 answers both in `responses`: the finding `fixed` (the thesis now says what "validated" means, quoting the article), L1 `fixed` (c4's evidence now carries Teller's words from the fetched file beside the article's citation). It reads the ladder table as a `context` source and adds c6 for the bottleneck at each rung, quoting the table file, which the reading labels as typed from an image. c1 to c5 keep their texts. The review of revision 2 says both responses are `settled` and holds no new finding, so the loop ends; had it held one, the cap would have been reached and the finding would travel with the reading. `read show` says `re-read: 1 of 1`.
+
+**7. What the person is shown.** `read show` prints the sources with credit lines and the quality notes first (so the person knows the table was missing and how it was recovered), the thesis, the claims numbered with their findings under them, the leads with what came back (L1 with Teller's words and their address, L2 attached by hand and labelled as typed from an image, L3 open, L4 unfilled with its note), what the source does not say, and the questions. The agent asks the questions one at a time.
+
+**8. A relayed viewpoint (invented).** Suppose the person replied, in chat (an illustration, not anyone's words): _"[invented] Yes on the checks, that is our problem too. The 2x-thinks-10x line is true for us. The 100x part reads like it was written from inside an AI lab. I want the piece to ask what our channel's checks are."_ The agent relays it, with a short summary of its own for each stance:
 
 ```text
 bungo read view --story ambition --relayed-from "chat, 2026-12-03" \
   --verbatim "[invented] Yes on the checks, that is our problem too. The 2x-thinks-10x line is true for us. The 100x part reads like it was written from inside an AI lab. I want the piece to ask what our channel's checks are." \
-  --stance-text "You may skip rungs of ambition but not the checks that go with them.=agree: Yes on the checks, that is our problem too." \
-  --stance-text "Asking what you would do if the work were 2x, 5x, 10x or 100x cheaper shows where the bottleneck is, because each multiplier breaks at a different point.=extend: The 2x-thinks-10x line is true for us." \
+  --stance-text "You may skip rungs of ambition but not the checks that go with them.=agree: checks are the channel's own problem as well" \
+  --stance-text "Asking what you would do if the work were 2x, 5x, 10x or 100x cheaper shows where the bottleneck is, because each multiplier breaks at a different point.=extend: the gap between 2x and believed 10x holds for their own team" \
   --angle-text "What would change in our own work if it were 10x cheaper, and which check would we need first?"
 ```
 
-The host matches both claim texts and the angle to the latest reviewed reading, finds both spans in the reply, and records a `viewpoint` with a relayed source. The remark about the AI lab is in the take; the agent did not turn it into a stance, and nothing was chosen for the person. A stance on c4 would have been recorded only if named.
+The host matches both claim texts and the angle to revision 2, stores the reply whole as the take, and stores each summary as a note `by: "relaying agent"`, without looking it up. `read show` prints each stance as `agree · summary by the relaying agent, not the person's words: checks are the channel's own problem as well`, with the take beneath. The remark about the AI lab is in the take; the agent did not turn it into a stance, and nothing was chosen for the person. The take and the two stances go to the voice log as a `viewpoint` entry; the notes do not.
 
-**6. What the brief and the writer get.** The brief is given the checked reading, the findings, the viewpoint and the credits. Its reader card starts from the goal and the take; its material check finds the ladder's bottlenecks a gap (the reading's `not_said`), which, with `fill` on, the fill step may try to fetch from the article's page with its images. The writer is given c2 and c3 with the person's words beside them, the picked angle, c5 and the source's caveats, the credit lines for both authors and the cited Astro Teller, and the rule `source-faithful`. It is not given the questions, the angle nobody picked, or anything the review marked as an overclaim as stated. The copy reviewer then says, per variant, whether each sentence about the article is faithful to it and whether the person's two stances are kept.
+**9. The goal proposal (invented).** The story has no goal of its own. Suppose the project holds past feedback of the person's: a default goal whose audience is "[invented] people who run a small channel and use agents for it", and a reaction to an earlier story, "[invented] don't sell the tool, tell them what to check". `reading.recommender` proposes:
 
-#### Open questions for the owner
+| Answer           | Proposed (invented)                                                             | Rests on                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `audience`       | People who run a small channel with agents.                                     | the default goal's audience: "people who run a small channel and use agents for it"                                |
+| `desired-action` | Name the one check their own work needs before they aim higher.                 | the take: "I want the piece to ask what our channel's checks are"; the earlier reaction: "tell them what to check" |
+| `takeaway`       | `ask`: "What should a viewer remember a week later: the ladder, or the checks?" | nothing the person said bears on it                                                                                |
 
-1. **A new `read` command, or fold into what exists?** Recommendation: the new command with `run`, `show` and `view`. A reading is not a round, a goal or a brief; folding it in would change the meaning of each (see "Rejected alternatives").
-2. **Should a missing viewpoint stop the first round when the module is on?** Recommendation: no. `next` puts the viewpoint first and `draft` says plainly when it writes without one. A wait would make the module a precondition of `draft` (rule 3). Revisit after a real run if rounds keep starting without one.
-3. **On the staged path, should the outline wait for a viewpoint?** Recommendation: not in the first version; no new stage and no new gate. The staged path is kept, not polished (§5).
-4. **One reading for all sources, or one per source?** Recommendation: one, claims tagged by file and `relations` between files. Two readings would hide where the sources meet, which is what the example turns on.
-5. **Does the viewpoint feed the goal?** Recommendation: not by itself. `next` asks for the goal after the viewpoint and the agent reads the viewpoint back when it asks; the goal stays the person's answers.
-6. **Where does the reading run, and on which model?** Recommendation: as every worker does, in an isolated run dir through hc, on the project's `reading.researcher` and `reading.reviewer` routes, which do not inherit `copy.*`. A project that wants its strongest model there routes it there; bungo names none.
-7. **Who fetches a source?** Recommendation: the person's agent, before `add-material`; the reading fetches nothing; a linked source is attached or, with `fill` on, fetched as a gap. A `read run --url` that fetches from an address alone would be a later step with `network: true` and the D-9 checks.
-8. **How long are sources kept, and where?** Recommendation: as long as the story's evidence, since every quote is looked up in them, with a reminder at attach that third-party text lands in the project. The project decides whether that evidence is tracked in a public repository.
-9. **Is `misread` a fifth stance?** Recommendation: yes. "The reading got the source wrong" is not "I disagree with the source", and the writer must not use such a claim as stated.
-10. **Must the words for a stance be a span of the reply?** Recommendation: yes. It is the only way to keep an agent from rewording the person claim by claim, and it costs nothing at a terminal, where the words are typed per claim.
-11. **May `read run` be called with the module off?** Recommendation: yes. Calling it is a request; the module decides only whether `draft` runs it and whether `next` proposes it.
-12. **Should a reading be redone from its review's findings?** Recommendation: later. In the first version the findings travel with the reading to the person and the writer. A `read run --again` that hands the reader its earlier reading and the findings can follow once real readings show how often it is needed.
-13. **Should viewpoints accumulate like reactions?** Recommendation: no. They are about sources, not about how copy reads; the voice log and principles updates stay as they are.
-14. **Should a reading be shared by stories with the same sources?** Recommendation: not yet. A reading is held per story; sharing it needs a project-level store.
+The host finds every quoted span in the record it names. `next` says the proposal is waiting and shows the `--keep-text` form. The agent reads it back and asks the question; suppose the person answers "[invented] yes to both; they should remember that the checks come first". The agent relays:
+
+```text
+bungo goal --story ambition --relayed-from "chat, 2026-12-03" \
+  --keep-text "audience: People who run a small channel with agents." \
+  --keep-text "desired-action: Name the one check their own work needs before they aim higher." \
+  --takeaway "[invented] they should remember that the checks come first" \
+  --verbatim "[invented] yes to both; they should remember that the checks come first"
+```
+
+The goal record is `fromPerson`, with two answers `from: "proposal"` (picked by content), one `from: "person"`, the reply as `confirmation`, and `derived_from` naming the proposal.
+
+**10. What the brief and the writer get.** The brief is given revision 2, the settled findings, the leads with their results, the viewpoint and the credits. Its reader card starts from the confirmed goal and the take; its material check finds the ladder's rows explained by the table source and the three kinds of answer (L3) still a gap, which with `fill` on the fill step may try again. The writer is given c2, c3 and c6 with the stances (notes labelled as the agent's, the take beside them), the picked angle, c5 and the source's caveats, the credit lines for both authors, Teller with the original L1 found, and the table labelled as typed from an image, and the rule `source-faithful`: the 1000x figure is not presented as fact. It is not given the questions, the angle nobody picked, or anything marked as an overclaim as stated. The copy reviewer then says, per variant, whether each sentence about the article is faithful to it and whether the person's two stances are kept, judged against the take.
+
+**11. The house rules (invented).** Suppose two earlier stories also have viewpoints in the voice log, and in each the person said something like "[invented] the piece should ask what this means for our own checks". With `ambition` that is three stories, `viewpoint_stories_before_update` is 3, and `read view` drafts a proposal: `add to <the project's principle skill>: When a source claims a gain of scale, the piece asks what check the reader would need first.`, resting on a span of each of the three takes. `principles-review` says the three point the same way and the edit says no more than they do. Since `ambition` has no accepted round yet, `next` says only that an update is drafted and will be offered between pieces. After `bungo accept --story ambition …`, the edit is offered with the three spans of the person's words under it, and the agent relays the answer:
+
+```text
+bungo setup principles --relayed-from "chat, 2026-12-04" \
+  --keep-text "add to <the project's principle skill>: When a source claims a gain of scale, the piece asks what check the reader would need first." \
+  --verbatim "[invented] yes, keep that one"
+```
+
+The host writes the line into the skill, the person reviews it and runs `bungo lock`, and the count of stories starts again from here.
+
+#### The owner's answers (2026-12-03)
+
+The fourteen questions of the proposal, as the owner answered them. They are decided; the sections above carry them.
+
+| #   | Question                                      | Answer                                                                                                                                                                                                  | Where                                         |
+| --- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| 1   | A new `read` command?                         | Yes, as proposed.                                                                                                                                                                                       | CLI surface                                   |
+| 2   | Does a missing viewpoint stop drafting?       | No, as proposed.                                                                                                                                                                                        | Where it sits                                 |
+| 3   | Does the staged outline wait for a viewpoint? | Not in v1, as proposed.                                                                                                                                                                                 | Where it sits                                 |
+| 4   | One reading for all sources?                  | Yes, one reading that marks the relations between sources, as proposed.                                                                                                                                 | Sources                                       |
+| 5   | Does the viewpoint feed the goal?             | Overturned: the goal is derived from the viewpoint, summarized from it and the person's past feedback, shown as a proposal, recorded only when the person confirms it; nothing kept by default.         | A goal derived from the viewpoint             |
+| 6   | Where does the reading run?                   | An isolated hc run on the project's `reading.*` routes; bungo names no model, as proposed.                                                                                                              | Where it sits, Settings                       |
+| 7   | Who fetches?                                  | Overturned in part: bungo lists further reading and fact checks; the person's side (a routed worker, or the person's agent) fetches and attaches them into the same reading; bungo opens no connection. | Further reading and fact checks               |
+| 8   | Where are sources kept?                       | With the story's evidence; third-party originals stay local, never in the public repository, as proposed, with the reminder at attach.                                                                  | Sources                                       |
+| 9   | Is `misread` a fifth stance?                  | Yes, as proposed.                                                                                                                                                                                       | The person's viewpoint                        |
+| 10  | Must stance words be a span of the reply?     | Overturned: they may be a summary, labelled as the agent's; the full reply is stored verbatim beside it and is the person's.                                                                            | The person's viewpoint                        |
+| 11  | May `read run` be called with the module off? | Yes, as proposed.                                                                                                                                                                                       | The automatic re-read                         |
+| 12  | Redo a reading from its findings?             | Overturned: v1 re-reads automatically, capped by the project's rules layers; without a cap no re-read is dispatched; the person is not waited for.                                                      | The automatic re-read                         |
+| 13  | Do viewpoints accumulate like reactions?      | Overturned: 「我要自動寫 但是要慎選提案整合的時機」. Viewpoints write voice and principles proposals automatically; integration only at a chosen moment, never per piece, confirmed by the person.      | Viewpoints and the house voice and principles |
+| 14  | Share a reading between stories?              | Not yet; each story does its own reading, as proposed.                                                                                                                                                  | How later steps use it                        |
 
 #### Risks and what is not built
 
 - **A reading is one agent's reading.** The host proves its quotes exist; whether a paraphrase is faithful is the reviewer's judgement, and the reviewer can miss things. The person reads both.
-- **Extraction loss.** A text that lost its tables reads complete. `source_quality` and `--source-note` make the loss visible; nothing can recover it but a better copy.
-- **Cost.** Two more agent runs before the first round; no estimate has been measured. There is no cap of its own: like a draft step, a new attempt is a person running the command again.
-- **Fatigue.** Sixteen claims read back one by one is a lot. The bound is of the format; how many claims a reading should have is the reading skill's to say.
+- **Extraction loss.** A text that lost its tables reads complete (LL-4). `source_quality`, `--source-note` and `recover` leads make the loss visible and give a way to get it back; a table typed from an image is the typist's reading and is labelled so.
+- **What `follow` saved.** As in D-9, a passage is proven to be in the copy the agent saved, not on the page; the address and the saved copy are there so a person can check.
+- **Cost.** The reading, its review, a follow, a lead check, re-reads and a goal proposal are up to six agent runs before the first round, and a house-rules draft adds two; no estimate has been measured. The project's caps are the only cost control, and without them the steps that cost most are not dispatched.
+- **Fatigue.** Sixteen claims and their leads read back one by one is a lot. The bound is of the format; how many claims a reading should have is the reading skill's to say.
+- **Summaries in a relay.** A stance note is the relaying agent's and may not say what the person meant. It is labelled, kept out of the voice log and of every citation of the person, and the take outranks it; it is still read by the writer.
+- **Derived proposals.** A goal or a house rule drafted from the person's words can still miss what they meant. Each part cites their words, the host finds them, and nothing is kept until the person names it.
 - **Relays.** Everything D-10 and D-14 say bungo cannot check holds here: a matching text proves an item was named, not that the person saw it.
 
-Not built, on purpose: the host fetching anything; a summary meant for publishing; angle or hook kinds; a score or a pass for a reading; a stance chosen for the person; a default route, model or cap; the reading inside the brief.
+Not built, on purpose: the host fetching anything; a summary meant for publishing; angle or hook kinds; a score or a pass for a reading; a stance chosen for the person; a goal or a house rule recorded without the person's words; a default route, model, cap or threshold; the reading inside the brief; a reading shared between stories.
 
 #### Staged implementation plan
 
-Each stage is a roadmap record (RM-41 for the feature, RM-42 to RM-45 for the stages). Tests describe behaviour, with the fake hc and fake agents (rule 7).
+Each stage is a roadmap record (RM-46 for the feature, RM-42 to RM-45 for the stages), pending until it is built. Tests describe behaviour, with the fake hc and fake agents (rule 7).
 
-1. **Sources with provenance (RM-42).** `add-material` with `--url` and its companions; `source` on the material entry; `story show`. Tests: `--url` without `--author` or `--retrieved` records nothing; two files with `--url` are refused; a non-UTF-8 file is refused; `--kind fetched` is still refused; provenance appears in `story show --json`; attaching the same bytes twice attaches once.
-2. **The reading and its review (RM-43).** `read run`, the two steps in scope `reading`, the host's check, the review, `read show`. Tests: without a `reading.researcher` route nothing starts (`no_route`) and a `copy.researcher` route is not used; the reading packet holds the sources and no goal, voice or style; a quote not in the source rejects its claim and `read show` prints it as rejected; two claims with one text reject the attempt; the review runs in another run as another role and names the checked reading's digest; a review quote not in the source is rejected; a held reading is reused for the same sources and made again when a source is added; `--dry-run` starts nothing.
-3. **The viewpoint (RM-44).** `read view`, typed and relayed. Tests: a stance on a claim text not in the latest reading is `pick_mismatch` and records nothing; stance words not in the reply are `span_not_in_reply`; nothing named and no `--no-stances` is `decision_required`; a viewpoint before the review is `reading_unreviewed`; a shell of a run is `host_only`; `--dry-run` is refused; the record is `fromPerson` with the reply's digest; after a new reading, stances on unchanged claim texts are `carried` and the rest `orphaned`.
-4. **Use in the round (RM-45).** The `reading` module in `draft` and `next`; brief, writer, outline, reviewer and fact-check packets; `source-faithful`; the reviewer's fourth part; `accepted/sources.json`; help map, `read` procedure, references; the sample project's `house/close-reading`. Tests: with the module on and no reading, `draft` runs `read` and `read-review` first and does not wait for a viewpoint; with it off, nothing of the reading is in any packet; the writer gets picked angles only and no questions; a reviewer's source quote that is not in the source is reported as rejected and the round still reaches the person; `skill.test.ts` holds the new names to the code; no reading skill text is in `src/`.
+1. **Sources with provenance (RM-42).** `add-material` with `--url` and its companions; `source` on the material entry; `--lead` (refused until a reading exists); the reminder that third-party text stays local; `story show`. Tests: `--url` without `--author` or `--retrieved` records nothing; two files with `--url` are refused; a non-UTF-8 file is refused; `--kind fetched` is still refused; provenance appears in `story show --json`; attaching the same bytes twice attaches once; `--lead` with an unknown id is `lead_unknown`.
+2. **The reading loop (RM-43).** `read run` and `read show`: the reading and the host's check, the review, the leads the host lists, `follow` and `lead-check`, the automatic re-read, the `reading_loop` caps, `--dry-run`. Tests: without a `reading.researcher` route nothing starts (`no_route`) and a `copy.researcher` route is not used; the reading packet holds the sources and no goal, voice, style or past feedback; a quote not in the source rejects its claim and is printed as rejected; two claims with one text reject the attempt; the review is another run and role and names the revision's digest; a review quote not in the source is rejected; leads are built only from checked fields, a link that is already a source is no lead, and leads on claims with stances come first; without `max_leads` and `max_fetch_attempts` nothing is fetched and the leads are listed; `follow` starts with the network switch and the reading steps without; a follow passage not in its saved copy is rejected; a lead check runs as the reviewer's role and its quote is looked up; a `--lead` attachment marks its lead; a re-read fires on a held finding, a bearing lead check or a source attached for a lead, and not on a rejected finding; without `max_rereads` no re-read is dispatched, and at the cap the findings travel; a re-read that leaves a finding without a response is rejected; claim texts that nothing touched are kept; a held reading is reused and a new person-attached source starts again from revision 1; `--dry-run` starts nothing and prints the caps.
+3. **The viewpoint and the derived goal (RM-44).** `read view`, typed and relayed; the `viewpoint` record and its voice-log entry; the goal proposal; `goal --keep-text`. Tests: a claim text not in the latest revision is `pick_mismatch` and records nothing; a stance note is stored `by: "relaying agent"`, is not looked up, is not in the voice-log entry and is labelled wherever shown; a note over the bound is `stance_note_too_long`; nothing named and no `--no-stances` is `decision_required`; before the latest review is in, `reading_unreviewed`; a run's shell is `host_only`; `--dry-run` is refused; the record is `fromPerson` with the take's digest; after a new revision, stances on unchanged claim texts carry and the rest are orphaned; with no past feedback no proposal is dispatched and `next` asks; without a `reading.recommender` route nothing is dispatched; a proposal span not found turns its answer into `ask`, and a proposal that rests on no span of the viewpoint is rejected; the proposal is never `fromPerson` and `draft` never uses it; `goal --keep-text` records only named answers, by content, with the reply, and an answer neither kept nor given falls back as today; `--verbatim` without `--keep-text` is still `goal_takes_answers`.
+4. **Use in the round and the house rules (RM-45).** The `reading` module in `draft` and `next`; the reading, leads and viewpoint in the brief, outline, writer, copy reviewer and fact-check packets; `source-faithful`; the copy reviewer's source-and-stance part; `accepted/sources.json`; the house-rules proposal from viewpoints, its count, its offer between pieces and `setup principles --edit-text`; `compounding.viewpoint_stories_before_update`; the help map entry, the `read` procedure and the `settings`, `json` and `worker` references; the sample project's `house/close-reading`. Tests: with the module on and no reading, `draft` runs the reading loop first and does not wait for a viewpoint; with it off nothing of a reading is in any packet; the writer gets picked angles only and no questions, and notes labelled with the take beside them; an open `fact_check` lead reaches the writer as not to be presented as fact; a reviewer source quote not in the source is reported rejected and the round still reaches the person; with the setting below 2, `compounding_per_piece`; without it only the count is reported; an edit resting on fewer stories or on a span not in a take is rejected; an edit reviewed `not_same` is not offered; inside a piece the proposal is announced and not offered, after `accept` it is offered; nothing is written to `story-rules/` until the person keeps or rewords an edit, and an edit to the voice skill makes the voice changed; answering the proposal restarts the count; `tests/skill.test.ts` holds the new names to the code; no reading skill text is in `src/`.
 
 After stage 4, one live run on the worked example, with real agents, before the decision's limits are rewritten from evidence.
 
@@ -1414,14 +1677,14 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | D-12. A command refuses flags it does not take              | fixed   |                                                                                                                     |
 | D-13. Relayed project goal; a goal's answers in one file    | fixed   | a file must hold every answer                                                                                       |
 | D-13. Relayed choose, log, standard, principles             | fixed   | one reply for every item of a relay; numbers name the latest reviewed proposal                                      |
-| D-15. Reading comprehension before writing (proposed)       | not yet | a proposal awaiting the owner; nothing of it is built                                                               |
+| D-15. Reading comprehension before writing (accepted)       | not yet | accepted as a design on 2026-12-03; nothing of it is built (RM-42 to RM-46)                                         |
 | Pitfalls listed by the review                               | partial | see the table in section 3; a draft step's terminal is ended once its result is collected                           |
 
 ## 5. Known limits
 
 What is true of 0.5.0 and easy to assume otherwise:
 
-- **Nothing reads a source as an argument before writing.** The brief (D-8) checks what the material explains for the reader, and `feel` (D-6) takes the person's reading only after a round. Reading comprehension and the person's viewpoint before the first round are proposed in D-15 and not built.
+- **Nothing reads a source as an argument before writing.** The brief (D-8) checks what the material explains for the reader, and `feel` (D-6) takes the person's reading only after a round. Reading comprehension, further reading and fact checks from the reading, and the person's viewpoint before the first round are accepted as a design in D-15 and not built; so are a goal derived from the viewpoint and house-rules proposals from viewpoints across stories.
 - **The brief and the reader-value check have not run with real agents.** The reader card, the material check, the writer's rule and what the review says about the reader (D-8) are tested with a fake hc and a fake agent. The two real rounds predate them; how long the brief takes is an estimate.
 - **A material check finds what the brief agent finds.** The host proves that a passage cited as an explanation exists in the material. It does not prove that the passage explains anything, or that no claim was missed.
 - **A gap stays a gap until someone adds material.** bungo looks nothing up to fill one, and a writer is told to leave it out.
