@@ -138,6 +138,83 @@ async function reviewedSamples(
   return { samples, review };
 }
 
+describe("the setup reviewer falls back to the copy stage's reviewer (D-23)", () => {
+  const route = (model: string) => ({ kind: "codex", model, effort: "low" });
+  const setRouting = (change: (routing: Record<string, unknown>) => void): void => {
+    const layer = JSON.parse(fs.readFileSync(sharedLayer(), "utf8")) as {
+      routing: Record<string, unknown>;
+    };
+    change(layer.routing);
+    fs.writeFileSync(sharedLayer(), JSON.stringify(layer));
+  };
+  const voiceCheck = () =>
+    cmdSetup(world.deps, world.root, "assist", { task: "voice-check", skill: VOICE, dryRun: true });
+
+  beforeEach(async () => {
+    await confirmGoal();
+    await confirmVoice();
+    // A project that routes its reviewers per stage only, as a real one did.
+    setRouting((routing) => {
+      delete routing["reviewer"];
+      routing["copy.reviewer"] = route("example-copy-review-model");
+      routing["outline.reviewer"] = route("example-outline-review-model");
+    });
+  });
+
+  test("with no setup.reviewer and no bare reviewer, copy.reviewer is used, and the output says so", async () => {
+    const dry = await voiceCheck();
+    expect(dry.exit).toBe(0);
+    expect(dry.data["argv"]).toEqual(
+      expect.arrayContaining(["codex", "-m", "example-copy-review-model"]),
+    );
+    expect(dry.data["route_key"]).toBe("copy.reviewer");
+    const text = dry.text.join("\n");
+    expect(text).toContain('"setup.reviewer" is not routed in story-rules/layers/shared.json');
+    expect(text).toContain('uses the copy stage\'s route "copy.reviewer"');
+    expect(world.hc.calls).toEqual([]);
+  });
+
+  test("an explicit setup.reviewer wins over the fallback", async () => {
+    setRouting((routing) => {
+      routing["setup.reviewer"] = route("example-setup-review-model");
+    });
+    const dry = await voiceCheck();
+    expect(dry.data["argv"]).toEqual(
+      expect.arrayContaining(["codex", "-m", "example-setup-review-model"]),
+    );
+    expect(dry.data["route_key"]).toBe("setup.reviewer");
+    expect(dry.text.join("\n")).not.toContain("copy.reviewer");
+  });
+
+  test("with neither, no_route names setup.reviewer, the file it is looked up in and an example entry", async () => {
+    setRouting((routing) => {
+      delete routing["copy.reviewer"];
+    });
+    let refused: BungoError | undefined;
+    try {
+      await voiceCheck();
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+      refused = error;
+    }
+    expect(`${refused?.code}/${refused?.exit}`).toBe("no_route/2");
+    const message = refused?.message ?? "";
+    expect(message).toContain(
+      'Add "setup.reviewer" to "routing" in story-rules/layers/shared.json',
+    );
+    expect(message).toContain('the shared layer, story-rules/layers/shared.json ("routing")');
+    expect(message).toContain('as "setup.reviewer", then "reviewer", then "copy.reviewer"');
+    expect(message).toContain(
+      '"routing": { "setup.reviewer": {"kind":"<agent cli>","model":"<model>","effort":"<effort>"} }',
+    );
+    expect(refused?.details).toMatchObject({
+      key: "setup.reviewer",
+      file: "story-rules/layers/shared.json",
+    });
+    expect(world.hc.calls).toEqual([]);
+  });
+});
+
 describe("project setup with an agent assisting: the person leads", () => {
   test("a setup role without a route is not dispatched; setup.<role> in the shared layer names it", async () => {
     await confirmGoal();

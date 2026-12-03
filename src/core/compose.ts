@@ -590,10 +590,37 @@ function checkRouteKey(key: string, where: string): void {
  * Undefined when the project configured neither; there is no fallback.
  */
 export function setupRoute(shared: LayerRules, role: RoleId): RouteSpec | undefined {
-  const spec = [shared.routing?.[`${SETUP_SCOPE}.${role}`], shared.routing?.[role]].find(
-    (candidate) => candidate !== undefined && !isPlaceholderRoute(candidate),
-  );
-  return spec ? { kind: spec.kind, model: spec.model, effort: spec.effort } : undefined;
+  return setupRouteChoice(shared, role)?.route;
+}
+
+/**
+ * The copy-stage route a setup role falls back to when the shared layer
+ * routes neither `setup.<role>` nor a bare `<role>`. Only the reviewer has
+ * one: a project that reviews its copy has said who reviews, and the setup
+ * reviewer reads the same kind of thing (docs/design/bungo-design.md D-23).
+ * It is a key of the project's own routing, never a model.
+ */
+export const SETUP_ROUTE_FALLBACK: Readonly<Partial<Record<RoleId, string>>> = {
+  reviewer: "copy.reviewer",
+};
+
+/**
+ * A setup role's route and the key of the shared layer's `routing` it came
+ * from: `setup.<role>` first, then `<role>`, then the role's copy-stage
+ * fallback, if it has one. A placeholder is skipped. Undefined when none is set.
+ */
+export function setupRouteChoice(
+  shared: LayerRules,
+  role: RoleId,
+): { route: RouteSpec; key: string } | undefined {
+  const fallback = SETUP_ROUTE_FALLBACK[role];
+  const keys = [`${SETUP_SCOPE}.${role}`, role, ...(fallback !== undefined ? [fallback] : [])];
+  for (const key of keys) {
+    const spec = shared.routing?.[key];
+    if (spec === undefined || isPlaceholderRoute(spec)) continue;
+    return { route: { kind: spec.kind, model: spec.model, effort: spec.effort }, key };
+  }
+  return undefined;
 }
 
 /**

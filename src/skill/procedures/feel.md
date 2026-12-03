@@ -66,6 +66,31 @@ words alone.
 bungo draft --story <id>
 ```
 
+## A proposal that was never decided
+
+The entries an agent proposed are held in a run until the person decides
+them. If the piece was accepted first, or the person moved on, plain
+`--keep-text` / `--no-entries` is refused with `no_entries_to_decide`, and
+the refusal names each held run. Decide one by naming it:
+
+```text
+bungo feel --story <id> --run <run id> --relayed-from chat --verbatim "<the words in which they answered>" --keep-text "<an entry's text>"
+bungo feel --story <id> --run <run id> --relayed-from chat --verbatim "<the words in which they answered>" --no-entries
+bungo feel --story <id> --run <run id> --drop --relayed-from chat --verbatim "<the words in which they said to set it aside>"
+```
+
+- `--run` takes the same entry flags as above. `--drop` takes none of them:
+  it sets the proposal aside, keeps no entry, and records the person's
+  words and where they said them.
+- Neither records a reaction. An accepted piece stays accepted, and no
+  round is written from it. What the person keeps goes into the voice log,
+  for later pieces.
+- Do not record a new reaction to get rid of a held proposal: a reaction
+  after an acceptance reopens the piece.
+- A run that is unknown (`unknown_run`), not a held run of feel for this
+  story (`run_not_held_feel`) or already decided (`run_already_decided`) is
+  refused, and nothing is recorded.
+
 ## Words that were replayed earlier
 
 If `next` or `feel` says a replay is unconfirmed (words read from a file

@@ -198,6 +198,9 @@ export interface ExtractionRef {
  *                       extractor's proposal as it stands; nobody confirmed them
  *   disowned            a person said at a terminal that replayed words are
  *                       not theirs; the reaction no longer counts
+ *   dropped             a person set the extractor's proposal aside without
+ *                       going through it (`bungo feel --run <id> --drop`); the
+ *                       reaction counts, as words alone, and no entry is kept
  * The latest record for a reaction is the one that counts.
  */
 export interface FeedbackRecord {
@@ -208,7 +211,7 @@ export interface FeedbackRecord {
   reaction: string;
   draft: string;
   round: number;
-  status: "confirmed" | "unconfirmed-replay" | "disowned";
+  status: "confirmed" | "unconfirmed-replay" | "disowned" | "dropped";
   entries: FeedbackEntry[];
   /** The extractor's question for each field it could not fill, with the person's answer when they gave one. */
   questions: { field: FeedbackField; question: string; answered: boolean }[];
@@ -220,6 +223,8 @@ export interface FeedbackRecord {
    * shown it, matched by its text (D-14), with the id it is filed under.
    */
   picked?: (ContentPick & { entry: string })[];
+  /** For a drop: the words in which the person said to set the proposal aside, as typed or relayed. */
+  words?: string;
   source: WordsSource;
   recorded_at: string;
 }

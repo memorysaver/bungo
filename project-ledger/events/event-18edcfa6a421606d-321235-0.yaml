@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcfa6a421606d-321235-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-04 01:48: "都照建議"'
+refs:
+- D-22
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T17:49:01.015Z
+updated_at: 2026-12-03T17:49:01.015Z
+data:
+  recorded_at: 2026-12-03T17:49:01.015Z
+  revisions:
+    D-22: e3cc57c1a7a688d631a3ad86c842c44d5d9ebe0f94fc6ead9aaa087a3b8c0d65
+  transitions:
+  - after_revision: e3cc57c1a7a688d631a3ad86c842c44d5d9ebe0f94fc6ead9aaa087a3b8c0d65
+    before_revision: 487e433630a4ef74ff5ac67e80159f9b253e3da698e5f8fea1bd7d96b50a4d00
+    from: pending
+    id: D-22
+    kind: decision
+    to: accepted

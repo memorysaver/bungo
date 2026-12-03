@@ -27,7 +27,8 @@ import {
   resolveModules,
   reviewLoopCap,
   type RouteSpec,
-  setupRoute,
+  SETUP_ROUTE_FALLBACK,
+  setupRouteChoice,
   storyBrief,
 } from "../core/compose.ts";
 import {
@@ -3662,13 +3663,27 @@ async function setupAssist(
   if (!dryRun) requireHost(deps.env, "Dispatching setup work");
   const task = setupTaskDef(taskArg);
   const shared = loadSharedLayer(project);
-  const route = setupRoute(shared, task.role);
-  if (!route) {
+  const chosen = setupRouteChoice(shared, task.role);
+  const fallbackKey = SETUP_ROUTE_FALLBACK[task.role];
+  const sharedFile = `${RULES_DIR}/layers/shared.json`;
+  if (!chosen) {
+    const key = `${SETUP_SCOPE}.${task.role}`;
     throw configError(
       "no_route",
-      `No agent route is configured for "${SETUP_SCOPE}.${task.role}" or "${task.role}" in ${RULES_DIR}/layers/shared.json. Add "${SETUP_SCOPE}.${task.role}" to "routing" there, for example: "${SETUP_SCOPE}.${task.role}": {"kind":"<agent cli>","model":"<model>","effort":"<effort>"}. bungo does not pick a model.`,
+      [
+        `No agent route is configured for the ${task.role} of setup task ${task.id}. It is looked up in the shared layer, ${sharedFile} ("routing"), as "${key}", then "${task.role}"${fallbackKey !== undefined ? `, then "${fallbackKey}"` : ""}, and none of them is set.`,
+        `Add "${key}" to "routing" in ${sharedFile}, for example:`,
+        `  "routing": { "${key}": {"kind":"<agent cli>","model":"<model>","effort":"<effort>"} }`,
+        "bungo does not pick a model.",
+      ].join("\n"),
+      {
+        key,
+        file: sharedFile,
+        looked_up: [key, task.role, ...(fallbackKey !== undefined ? [fallbackKey] : [])],
+      },
     );
   }
+  const route = chosen.route;
   const adapter = adapterFor(route.kind);
   const earlier = listSetupRuns(project, task.id);
   const flying = earlier.find((r) => IN_FLIGHT.includes(r.state));
@@ -3693,6 +3708,10 @@ async function setupAssist(
   let scope: WorkPacket["scope"];
   let earlierInput: WorkPacket["earlier"];
   const assistWarnings: string[] = [];
+  if (chosen.key === fallbackKey)
+    assistWarnings.push(
+      `"${SETUP_SCOPE}.${task.role}" is not routed in ${sharedFile}, so the ${task.role} of setup work uses the copy stage's route "${chosen.key}" (${chosen.route.kind} ${chosen.route.model}). Add "${SETUP_SCOPE}.${task.role}" there to route it on its own.`,
+    );
   const addText = (name: string, to: string, value: unknown): void => {
     const text = `${JSON.stringify(value, null, 2)}\n`;
     texts.push({ to, text });
@@ -4053,7 +4072,7 @@ async function setupAssist(
   if (dryRun) {
     return {
       exit: 0,
-      data: { dry_run: true, packet, package_sha256, argv },
+      data: { dry_run: true, packet, package_sha256, argv, route_key: chosen.key },
       text: [
         "Dry run: nothing was written and hc was not contacted.",
         `Would dispatch ${what} as ${attemptId(identity)}.`,
@@ -6793,8 +6812,10 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
       'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
     );
   const loop = draftState(story, capInfo.max_rounds);
-  const feedback = loop.reaction ? feedbackOf(story, loop.reaction.id) : null;
-  if (loop.reaction && !feedback && composeFeel(layers, locked).route)
+  const filedFeedback = loop.reaction ? feedbackOf(story, loop.reaction.id) : null;
+  // A proposal the person set aside gives the round nothing: it is written from the words alone.
+  const feedback = filedFeedback?.status === "dropped" ? null : filedFeedback;
+  if (loop.reaction && !filedFeedback && composeFeel(layers, locked).route)
     hints.push(
       loop.reaction.source.kind === "replay"
         ? `The replayed words about round ${loop.reaction.round} were not taken apart into entries, so this round is written from the words alone. To have that done first, run the same \`bungo feel --replay\` command again; it picks the replay up.`
@@ -9510,6 +9531,8 @@ function fileFeedback(
     picked?: FeedbackRecord["picked"];
     /** What the person typed to confirm; kept with every voice-log entry. */
     confirmation?: string;
+    /** For a drop: the words in which the person said to set the proposal aside. */
+    words?: string;
   },
 ): { record: FeedbackRecord; story: Story; logged: VoiceLogEntry[] } {
   const at = deps.now().toISOString();
@@ -9537,6 +9560,7 @@ function fileFeedback(
     ...(recordOf.picked !== undefined && recordOf.picked.length > 0
       ? { picked: recordOf.picked }
       : {}),
+    ...(recordOf.words !== undefined ? { words: recordOf.words } : {}),
     source: recordOf.source,
     recorded_at: at,
   };
@@ -9545,8 +9569,10 @@ function fileFeedback(
     saveRun(
       project,
       { ...held.run, feedback_record: record.id },
-      "adopted",
-      `filed as part of ${record.id} at revision ${story.revision}`,
+      record.status === "dropped" ? "dropped" : "adopted",
+      record.status === "dropped"
+        ? `set aside by the person, ${record.id} at revision ${story.revision}`
+        : `filed as part of ${record.id} at revision ${story.revision}`,
       at,
     );
   const logged: VoiceLogEntry[] = [];
@@ -9786,6 +9812,10 @@ export interface FeelOptions extends RelayOptions {
   needsSourceQuote?: boolean;
   /** Relayed: what the person said about a replay nobody confirmed: the words are theirs, or not. */
   replayedWords?: string;
+  /** A held run of the extractor whose proposal the person decides now, also once the piece is accepted. */
+  run?: string;
+  /** With `run`: the person sets that proposal aside; no entry is recorded. */
+  drop?: boolean;
 }
 
 /**
@@ -9807,6 +9837,8 @@ export async function cmdFeel(
   options: FeelOptions = {},
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
+  if (options.run !== undefined || options.drop === true)
+    return feelHeldRun(deps, project, storyId, options);
   if (options.replay !== undefined || options.replaySource !== undefined)
     return feelReplay(deps, project, storyId, options);
   const feelRelay = `bungo feel --story ${storyId} ${RELAY_HINT}`;
@@ -9905,6 +9937,14 @@ export async function cmdFeel(
   // 3. A new reaction: the words first, exactly as typed.
   const content = readRound(project, latest, story);
   const standard = loadStandard(project);
+  const held = heldUndecided(project, story);
+  if (held.length > 0) {
+    deps.human.say("Proposed entries nobody decided are still held:");
+    for (const line of heldRunLines(story, held)) deps.human.say(line);
+    deps.human.say(
+      `To decide one instead, without a new reaction: bungo feel --story ${storyId} --run <run id> (add --drop to set it aside).${loop.acceptance ? " A new reaction reopens the accepted piece." : ""}`,
+    );
+  }
   heading(
     deps.human,
     `How does it read? Story ${storyId}, round ${latest.round}${cap !== null ? ` of ${cap}` : ""}`,
@@ -10191,8 +10231,7 @@ async function feelRelayed(
     (options.editText ?? []).length > 0 ||
     (options.add ?? []).length > 0 ||
     options.noEntries === true;
-  const entryFlags =
-    '--keep-text "<the entry\'s text>", --edit-text "<the entry\'s text>=<their words>", --add "<field>=<their words>" or --no-entries';
+  const entryFlags = FEEL_ENTRY_FLAGS;
   const again = `bungo feel --story ${storyId} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>"`;
   const done = (
     exit: ExitCode,
@@ -10315,11 +10354,29 @@ async function feelRelayed(
   const loop = draftState(story, cap);
   const open = loop.reaction;
   if (deciding) {
-    if (!open || !fromPerson(open.source) || feedbackOf(story, open.id) !== null)
+    if (!open || !fromPerson(open.source) || feedbackOf(story, open.id) !== null) {
+      const held = heldUndecided(project, story);
+      const named = held.length === 1 ? (held[0] as FeelRunFile).run_id : "<run id>";
       throw notReady(
         "no_entries_to_decide",
-        `No words of the person about round ${latest.round} are waiting for their entries to be decided. Record how the round reads first: bungo feel --story ${storyId} ${RELAY_HINT}`,
+        [
+          `No words of the person about round ${latest.round} are waiting for their entries to be decided${loop.acceptance ? `: the piece is accepted (variant ${loop.acceptance.variant} of round ${latest.round}), and its latest words were answered or set aside before that` : ""}. Nothing was recorded.`,
+          ...(held.length > 0
+            ? [
+                `What an agent proposed for earlier words of the person is still held, and nobody decided it:`,
+                ...heldRunLines(story, held),
+                `Name the run to decide its entries (this does not reopen the piece): bungo feel --story ${storyId} --run ${named} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>" with ${FEEL_ENTRY_FLAGS}`,
+                `  or, when the person says to set it aside: bungo feel --story ${storyId} --run ${named} --drop --relayed-from "${relay.from}" --verbatim "<the words in which they said so>"`,
+              ]
+            : [
+                loop.acceptance
+                  ? `No held proposal of bungo feel waits for this story either. To reopen the piece, relay what should change: bungo feel --story ${storyId} ${RELAY_HINT}`
+                  : `Record how the round reads first: bungo feel --story ${storyId} ${RELAY_HINT}`,
+              ]),
+        ].join("\n"),
+        { held_runs: held.map(heldRunItem) },
       );
+    }
     const proposal: Proposal =
       "missing" in extractor
         ? { entries: [], questions: [], run: null, filed: null }
@@ -10428,6 +10485,303 @@ async function feelRelayed(
       `  or have the words read again and relay what the person decides: ${again}   with ${entryFlags}`,
     ]);
   }
+}
+
+const FEEL_ENTRY_FLAGS =
+  '--keep-text "<the entry\'s text>", --edit-text "<the entry\'s text>=<their words>", --add "<field>=<their words>" or --no-entries';
+
+/**
+ * Held runs of the extractor for this story whose proposal nobody decided:
+ * the person's words are on record, an agent proposed what they come down
+ * to, and no feedback record answers it. Replays are settled another way.
+ */
+function heldUndecided(project: Project, story: Story): FeelRunFile[] {
+  return listFeelRuns(project, story.id).filter((run) => {
+    if (run.state !== "held" || run.feedback_record !== undefined) return false;
+    const reaction = reactionById(story, run.reaction);
+    return (
+      reaction !== null && fromPerson(reaction.source) && feedbackOf(story, reaction.id) === null
+    );
+  });
+}
+
+function reactionById(story: Story, id: string): ReactionRecord | null {
+  return (
+    story.records.find((r): r is ReactionRecord => r.type === "reaction" && r.id === id) ?? null
+  );
+}
+
+function heldRunItem(run: FeelRunFile): { run_id: string; round: number; reaction: string } {
+  return { run_id: run.run_id, round: run.round, reaction: run.reaction };
+}
+
+/** One line per held run: its id, the round and the words it read. */
+function heldRunLines(story: Story, runs: readonly FeelRunFile[]): string[] {
+  return runs.map((run) => {
+    const words = reactionById(story, run.reaction)?.words ?? "";
+    return `  run ${run.run_id}: round ${run.round}, the words "${brief(words, 120)}"`;
+  });
+}
+
+/** What a run is, for a refusal that says it is not a held run of `bungo feel`. */
+function runKind(run: AnyRun): string {
+  if (isSetupRun(run)) return `a setup run (${run.task}), which belongs to no story`;
+  if (isDraftRun(run))
+    return `the ${run.step} step of draft round ${run.round} of story "${run.story}"`;
+  if (isFeelRun(run)) return `a run of bungo feel for story "${run.story}"`;
+  return `the ${run.role} of stage ${run.stage} of story "${run.story}"`;
+}
+
+/**
+ * The held run `--run` names, checked: it exists, it is the extractor's run
+ * for this story, it read the person's own words, nobody decided it, and its
+ * result is still the one the host froze. Each failure has its own code.
+ */
+function heldFeelRun(
+  project: Project,
+  story: Story,
+  runId: string,
+): { run: FeelRunFile; frozen: string; reaction: ReactionRecord } {
+  const held = heldUndecided(project, story);
+  const waiting =
+    held.length > 0
+      ? [
+          `Held runs of bungo feel for story "${story.id}" that nobody decided:`,
+          ...heldRunLines(story, held),
+        ]
+      : [`No held run of bungo feel waits for a decision in story "${story.id}".`];
+  const refuse = (code: string, why: string): never => {
+    throw configError(code, [why, ...waiting, "Nothing was recorded."].join("\n"), {
+      run: runId,
+      held_runs: held.map(heldRunItem),
+    });
+  };
+  if (!exists(stateFile(project, runId)))
+    refuse("unknown_run", `No run "${runId}" in this project.`);
+  const run = loadAnyRun(project, runId);
+  const notHeld = (why: string): never =>
+    refuse(
+      "run_not_held_feel",
+      `Run "${runId}" is not a held run of bungo feel for story "${story.id}": ${why}. --run takes a run that holds what an agent proposed for the person's words.`,
+    );
+  if (!isFeelRun(run)) return notHeld(`it is ${runKind(run)}`);
+  if (run.story !== story.id)
+    return notHeld(`it read words about story "${run.story}"; name that story with --story`);
+  const reaction = reactionById(story, run.reaction);
+  if (!reaction) return notHeld(`the words it read (${run.reaction}) are no longer on the ledger`);
+  if (!fromPerson(reaction.source))
+    return notHeld(
+      `it read words that were replayed, and whether they are the person's is settled first: bungo feel --story ${story.id} ${RELAY_HINT} --replayed-words mine|not-mine`,
+    );
+  const filed = feedbackOf(story, reaction.id);
+  if (
+    filed ||
+    run.feedback_record !== undefined ||
+    run.state === "adopted" ||
+    run.state === "dropped"
+  )
+    refuse(
+      "run_already_decided",
+      filed
+        ? `What run "${runId}" proposed was decided already: ${filed.id}, ${filed.status === "dropped" ? "set aside" : filed.status === "confirmed" ? `${filed.entries.length} entr${filed.entries.length === 1 ? "y" : "ies"} kept` : filed.status}, recorded ${filed.recorded_at}. A decision is recorded once.`
+        : `What run "${runId}" proposed was decided already (${run.state}${run.feedback_record !== undefined ? `, ${run.feedback_record}` : ""}). A decision is recorded once.`,
+    );
+  if (run.state !== "held")
+    return notHeld(
+      IN_FLIGHT.includes(run.state)
+        ? `it is still at work (${run.state}); collect it first: bungo collect --run ${runId}`
+        : `it handed in nothing that can be decided (${run.state})`,
+    );
+  const frozen = frozenDir(project, runId);
+  if (run.tree_sha256 === undefined || candidateDigest(scanDir(frozen)) !== run.tree_sha256)
+    throw conflict(
+      "evidence_changed",
+      `The host's frozen copy of what run "${runId}" proposed no longer matches its recorded digest. It will not be used. Nothing was recorded.`,
+    );
+  return { run, frozen, reaction };
+}
+
+/**
+ * `bungo feel --run <id>`: the person decides what one held run of the
+ * extractor proposed, or with `--drop` sets it aside, typed at a terminal or
+ * relayed word for word. It names its run, so it works whatever the loop is
+ * doing, also after the piece was accepted. It records a feedback record and
+ * nothing else: no reaction, so the accepted variant stays accepted and no
+ * round is opened. What the person keeps counts for later pieces, through
+ * the voice log, as every confirmed entry does.
+ */
+async function feelHeldRun(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  options: FeelOptions,
+): Promise<CommandResult> {
+  const deciding =
+    (options.keepText ?? []).length > 0 ||
+    (options.editText ?? []).length > 0 ||
+    (options.add ?? []).length > 0 ||
+    options.noEntries === true;
+  const drop = options.drop === true;
+  if (drop && (deciding || options.needsSourceQuote === true))
+    throw configError(
+      "drop_with_entries",
+      "--drop sets a proposal aside and records no entry, so it does not take --keep-text, --edit-text, --add, --no-entries or --needs-source-quote. To decide the entries instead, leave out --drop. Nothing was recorded.",
+    );
+  const reactionFlags = [
+    ["--direction", options.direction],
+    ["--replay", options.replay],
+    ["--replay-source", options.replaySource],
+    ["--replayed-words", options.replayedWords],
+  ]
+    .filter(([, value]) => value !== undefined)
+    .map(([flag]) => flag);
+  if (reactionFlags.length > 0)
+    throw configError(
+      "run_takes_no_reaction",
+      `--run and --drop decide a proposal an agent already made; they record no new reaction, so they do not take ${reactionFlags.join(", ")}. Nothing was recorded.`,
+    );
+  let story = loadStory(project, storyId);
+  if (options.run === undefined) {
+    const held = heldUndecided(project, story);
+    throw configError(
+      "drop_needs_run",
+      [
+        "--drop sets aside what one held run of bungo feel proposed: name it with --run <run id>.",
+        ...(held.length > 0
+          ? [`Held runs of story "${storyId}" that nobody decided:`, ...heldRunLines(story, held)]
+          : [`No held run of bungo feel waits for a decision in story "${storyId}".`]),
+        "Nothing was recorded.",
+      ].join("\n"),
+      { held_runs: held.map(heldRunItem) },
+    );
+  }
+  const runId = options.run;
+  const template = `bungo feel --story ${storyId} --run ${runId} ${RELAY_HINT}`;
+  const action = drop
+    ? "Setting aside what an agent proposed"
+    : "Recording what the person's words come down to";
+  const relay = relayed(deps, options, action, template);
+  if (!relay)
+    requirePerson(
+      deps.human,
+      deps.env,
+      action,
+      drop ? `${template} --drop` : `${template} with ${FEEL_ENTRY_FLAGS}`,
+    );
+  const { run, frozen, reaction } = heldFeelRun(project, story, runId);
+  if (relay && !drop && !deciding)
+    throw configError(
+      "entries_undecided",
+      `Say what the person decided about the entries run ${runId} proposed: ${FEEL_ENTRY_FLAGS}, or --drop when they set them aside. Nothing was recorded.`,
+    );
+  const layers = loadLayers(project, story);
+  const cap = reviewLoopCap(layers)?.max_rounds ?? null;
+  const proposal: Proposal = {
+    ...extractionOf(readCandidateJson(frozen, "feedback.json"), reaction.words),
+    run: { run, frozen },
+    filed: null,
+  };
+  const source: PersonSource = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
+  const what = `what run ${runId} proposed for the words about round ${reaction.round} ("${brief(reaction.words, 120)}")`;
+  let filed: ReturnType<typeof fileFeedback>;
+  if (drop) {
+    const words = relay
+      ? relay.words
+      : await confirm(
+          deps.human,
+          [`set aside ${what}; no entry of it is kept, and your words stay on record as they are`],
+          "feedback_declined",
+        );
+    filed = fileFeedback(deps, project, storyId, reaction, proposal, {
+      status: "dropped",
+      entries: [],
+      questions: [],
+      source,
+      words,
+    });
+  } else {
+    let went: {
+      entries: FeedbackEntry[];
+      questions: FeedbackRecord["questions"];
+      picked?: FeedbackRecord["picked"];
+    };
+    let confirmation: string;
+    if (relay) {
+      went = relayedEntries(proposal, options, `${template}   with ${FEEL_ENTRY_FLAGS}`);
+      confirmation = relay.words;
+    } else {
+      heading(
+        deps.human,
+        `What your words come down to. Story ${storyId}, round ${reaction.round}`,
+        [
+          `Your words: "${brief(reaction.words, 160)}"`,
+          proposal.entries.length > 0
+            ? `Run ${runId} proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it. This does not reopen the piece.`
+            : `Run ${runId} proposes no entry. You can add your own.`,
+        ],
+      );
+      went = await goThroughEntries(deps, proposal);
+      confirmation = await confirm(
+        deps.human,
+        went.entries.length > 0
+          ? went.entries.map(entrySummary)
+          : ["no entry; your words stand as they are"],
+        "feedback_declined",
+      );
+    }
+    filed = fileFeedback(deps, project, storyId, reaction, proposal, {
+      status: "confirmed",
+      entries: went.entries,
+      questions: went.questions,
+      source,
+      confirmation,
+      ...(went.picked !== undefined ? { picked: went.picked } : {}),
+    });
+  }
+  story = filed.story;
+  const after = draftState(story, cap);
+  const entries = filed.record.entries;
+  const points = filed.logged.filter((e) => isAccumulating(e.kind));
+  const stands =
+    after.next === "accepted"
+      ? [
+          `This does not reopen story ${storyId}: variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length} stays accepted, and no round is written from it.${drop ? "" : " What was kept counts for later pieces."}`,
+        ]
+      : [];
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      ...(relay ? { relayed: true } : {}),
+      run: runId,
+      revision: story.revision,
+      draft: { rounds: after.rounds.length, next: after.next },
+      reaction,
+      feedback: filed.record,
+    },
+    text: [
+      ...recorded(
+        drop
+          ? [
+              `the person set aside ${what}, ${sourceText(source)}; no entry is kept (${filed.record.id})`,
+            ]
+          : [
+              `${entries.length} entr${entries.length === 1 ? "y" : "ies"} the person confirmed${entries.length > 0 ? ` (${entryCounts(entries)})` : ""} from run ${runId}, for round ${reaction.round} of story ${storyId}, ${sourceText(source)} (${filed.record.id})`,
+              ...entries.map((entry) => `  ${entrySummary(entry)}`),
+              ...(points.length > 0
+                ? [
+                    `${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log`,
+                  ]
+                : []),
+            ],
+        [],
+      ),
+      ...stands,
+      `Next: ${nextAfterFeel(storyId, after, !drop && entries.length > 0)}`,
+      compoundingLine(project, layers),
+      ...recurrenceLines(project),
+    ],
+  };
 }
 
 /** The banner a replay carries wherever it is printed. */
