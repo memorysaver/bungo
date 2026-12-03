@@ -618,7 +618,7 @@ export function cmdNext(
       max_rounds: ctx.maxRounds,
       next: loop.next,
       command: draftNextCommand(ctx.story.id, loop),
-      left_out: loop.latest ? leftOutView(loop.latest) : null,
+      ...leftOutNow(ctx.story, loop),
     },
   };
   // A first round needs a goal. Without one, say how the person's words are recorded.
@@ -733,17 +733,17 @@ function draftLoopLines(
   storyId: string,
   loop: DraftState,
   maxRounds: number | null,
-  story?: Story,
+  story: Story,
 ): string[] {
-  const replays = story ? unconfirmedReplays(story) : [];
-  const setAside =
-    story && loop.latest
-      ? replayNotes(story, loop.latest, storyId).filter((line) => line.includes("NOT yours"))
-      : [];
-  const dropped = loop.latest && loop.next !== "accepted" ? leftOutView(loop.latest) : null;
+  const replays = unconfirmedReplays(story);
+  const setAside = loop.latest
+    ? replayNotes(story, loop.latest, storyId).filter((line) => line.includes("NOT yours"))
+    : [];
+  const { left_out: dropped, previous_left_out: before } = leftOutNow(story, loop);
   return [
     ...loopLines(storyId, loop, maxRounds),
-    ...(dropped ? leftOutLines(storyId, dropped, "Draft loop: ") : []),
+    ...(dropped && loop.next !== "accepted" ? leftOutLines(storyId, dropped, "Draft loop: ") : []),
+    ...(before ? leftOutHistoryLines(storyId, before, "Draft loop: ") : []),
     ...setAside.map((line) => `Draft loop: round ${loop.rounds.length}: ${line}`),
     ...replays.map(
       (r) =>
@@ -5662,7 +5662,7 @@ export function cmdStory(
         draft: {
           rounds: loop.rounds.length,
           next: loop.next,
-          left_out: loop.latest ? leftOutView(loop.latest) : null,
+          ...leftOutNow(ctx.story, loop),
         },
       },
       text: [
@@ -7622,6 +7622,58 @@ function leftOutView(
       };
     }),
   };
+}
+
+/** A round's list once the next step is a new round: history, with the material attached since. */
+interface LeftOutHistory extends LeftOutView {
+  /** Names of the story's material attached after the round was recorded. */
+  material_added_since: string[];
+}
+
+/**
+ * What a story's latest round left out, as `next` and `story show` give it.
+ * `left_out` is the current list: the latest round's, while that round is
+ * the one the person reads, has at the cap or accepted. Once the person has
+ * reacted and a new round is what comes next, that list is no longer an
+ * instruction for anyone: the next round gets a new brief from the material
+ * as it is then, and its writer leaves out only what that brief finds
+ * unexplained. The old list is then `previous_left_out`, history, with the
+ * material attached since (docs/design/bungo-design.md D-19).
+ */
+function leftOutNow(
+  story: Pick<Story, "material">,
+  loop: DraftState,
+): { left_out: LeftOutView | null; previous_left_out: LeftOutHistory | null } {
+  const view = loop.latest ? leftOutView(loop.latest) : null;
+  if (!view || !loop.latest || loop.next !== "draft")
+    return { left_out: view, previous_left_out: null };
+  const since = loop.latest.recorded_at;
+  return {
+    left_out: null,
+    previous_left_out: {
+      ...view,
+      material_added_since: (story.material ?? [])
+        .filter((m) => m.added_at > since)
+        .map((m) => m.name),
+    },
+  };
+}
+
+/**
+ * An earlier round's list, said as what it is: what that round left out
+ * given the material it had, and not an order for the next writer.
+ */
+function leftOutHistoryLines(storyId: string, out: LeftOutHistory, prefix = ""): string[] {
+  return [
+    `${prefix}History: round ${out.round} left out ${out.gaps.length} gap(s), given the material it had then. Not an instruction for the next round: its brief checks the material again as it is then, and its writer leaves out only what that brief still finds unexplained.`,
+    ...out.gaps.map(
+      (gap) =>
+        `${prefix}  - ${gap.id} ${gap.who !== null ? `${gap.who}: ` : ""}${brief(gap.claim, 160)}`,
+    ),
+    out.material_added_since.length > 0
+      ? `${prefix}  Material attached since round ${out.round}: ${out.material_added_since.join(", ")}.`
+      : `${prefix}  No material was attached since round ${out.round}. To have one of these in the next round, attach material that explains it (bungo story add-material --story ${storyId} <file>)${out.because === "fill_off" ? ', or switch the fill module on in a rules layer ("modules": {"fill": true})' : ""} before you write it.`,
+  ];
 }
 
 /**
