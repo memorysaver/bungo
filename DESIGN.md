@@ -484,14 +484,14 @@ bungo accept --story <id> --variant <id> --relayed-from "<where>" --verbatim "<t
 
 **Replay.** `feel --replay <file> --replay-source "<where>"` stays, unchanged, as the legacy path for words the running agent did not hear from the person itself, such as an old log. It still records them as a replay, confirms nothing and cannot follow another unconfirmed replay. I kept it and did not make it an alias for a relay, because the two say different things about where the words come from: "the person told me this" and "this file says the person said this". For what a person tells their agent, a relay is the right command and a replay is no longer needed. A replay nobody confirmed can now be settled without a terminal: the agent shows the person the words and relays the answer with `--replayed-words mine` (plus what they decided about the entries) or `--replayed-words not-mine`. A relayed reaction is refused while a replay is unconfirmed (`replay_unconfirmed`), as it is at a terminal.
 
-**What still needs a terminal.** `bungo setup goal`, `choose`, `log`, `standard` and `principles`. They were not part of this decision. None of them is needed for a draft loop once a story has a goal, which `bungo goal` records relayed. (At 0.6.0 this list also held `setup voice`, `keep`, `decide` and `bungo approve`; D-12 takes them out.)
+**What still needed a terminal.** `bungo setup goal`, `choose`, `log`, `standard` and `principles`. They were not part of this decision. None of them is needed for a draft loop once a story has a goal, which `bungo goal` records relayed. (At 0.6.0 this list also held `setup voice`, `keep`, `decide` and `bungo approve`; D-12 takes them out, and D-13 the rest. Since 0.6.5 no step needs a terminal.)
 
 → tests in `tests/host/relay.test.ts`.
 
 Limits of D-10:
 
 - Nothing proves that relayed words are the person's. See above.
-- A goal is relayed as three answers, one flag each. There is no single `--verbatim` for a goal (`goal_takes_answers` shows the template; a longer note goes in as material of the kind `direction`), and the project's default goal (`bungo setup goal`) is still typed.
+- A goal is relayed as three answers, one flag each, or (since 0.6.5) one JSON file of them. There is no single `--verbatim` for a goal (`goal_takes_answers` shows the template; a longer note goes in as material of the kind `direction`). The project's default goal is relayed the same way since 0.6.5 (D-13).
 - Going through the entries is two commands, and the second one names entries by the numbers the first one printed. If the extractor is run again in between and proposes differently, the numbers are those of the latest proposal; the result of a held run is reused, so in practice they do not move.
 - `--add` for a `rhetoric` entry takes no condition; `--needs-source-quote` sets the one flag for every rhetoric entry added in that command.
 - The read-back is the agent's to do. bungo prints the entries and cannot see whether the person was shown them.
@@ -543,7 +543,7 @@ bungo setup decide --flag <id prefix> --relayed-from "<where>" --verbatim "<thei
 
 `--verbatim-file` works as for `feel`. The same helpers do the work: `relayed` reads the words and the place and refuses a shell that belongs to a run (`host_only`), `relayedSource` writes the source, `requirePerson` names the relayed form when there is neither a terminal nor a relay. The records (`ApprovalRecord`, the axis waiver, `SetupVoice`, `VoiceCheckDecision`) take a `PersonSource`, and every place that asked `source.kind === "human"` of them now asks `fromPerson`. A relayed approval is bound to the stage's seal exactly as a typed one: `bound_sha256` is the seal when it is recorded, and a later change to the stage undoes it. Each of these four is one free-form answer about one thing that bungo shows first (the gate's questions, the voice, a flagged sentence, a contradiction), so the relay carries the whole decision. The output, `setup status`, `setup lint` and the words an agent proposes voice-log entries from say `relayed from "<where>"` wherever such a record is shown.
 
-**What stays terminal-only.** `setup goal` (a channel, a language and three answers), `setup choose` (one choice per pair of sample lines), `setup log` (one answer per proposed entry), `setup standard` (a choice, then keep, drop or rewrite per bar) and `setup principles` (yes or no per edit). Each is several answers in a row about things shown one at a time. A relay of them would need a numbered, two-command form like `feel --keep`; that is a larger change and the owner has not asked for it. At the command line they refuse the relay flags outright (exit 2), so nobody mistakes a terminal-only command for one that recorded relayed words.
+**What stayed terminal-only at 0.6.4.** `setup goal` (a channel, a language and three answers), `setup choose` (one choice per pair of sample lines), `setup log` (one answer per proposed entry), `setup standard` (a choice, then keep, drop or rewrite per bar) and `setup principles` (yes or no per edit). Each is several answers in a row about things shown one at a time. A relay of them would need a numbered, two-command form like `feel --keep`; that was a larger change and the owner had not asked for it then. At the command line they refused the relay flags outright (exit 2). The owner then asked for it: D-13 gives each of them that form.
 
 **What is still refused.** Everything D-10 refuses: a relay without words or without a place, a relay from inside a run, and an agent's reading kept by default. `approve` still records only the gate that is pending (`not_next`).
 
@@ -558,6 +558,46 @@ Limits of D-12:
 - Everything D-10 says bungo cannot check holds here too: a relayed approval is the agent's word that the person said it.
 - The agent shows the person what they decide on (the gate's recommendations, the flagged sentence, the contradiction). bungo prints them from `next`, `setup lint` and `setup status`, and cannot see whether the person was shown them.
 - Multiple reviewers per stage are not offered: there is one `copy.reviewer` route. That is for a later release.
+
+### D-13: relayed goal and setup: no step needs a terminal (0.6.5)
+
+Owner decision, 2026-12-03, from the same usage model as D-10: the owner never wants to touch a terminal, and agents drive the whole of bungo. Every command that recorded a person's words only from a TTY gets a relayed form, the same mechanism as D-10 and D-12, with nothing new beside it: `--relayed-from` and the person's exact words, stored as given, never summarized, recorded with a `relayed` source and counted as the person's own (`fromPerson`). A shell that belongs to a run still relays nothing (`host_only`), on every new path.
+
+**The project's default goal.** `bungo setup goal` takes the channel, the language and the three answers of a goal, each the person's words in its own flag:
+
+```text
+bungo setup goal --relayed-from "<where>" --channel "<their words>" --language "<their words>" --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
+```
+
+It mirrors `bungo goal`: an answer not given keeps what the project has, as Enter does at a terminal, and is listed in `kept_previous`; without a goal on record it is refused (`goal_incomplete`). The digest of the source covers the answers that were given, as a JSON list of `[key, words]` pairs, as for a piece's goal. The goal is shown as relayed in `setup status`, and `draft` uses it like a typed one (it asked `source.kind === "human"` before; it asks `fromPerson` now). A terminal keeps a channel and a language already on record without asking again; a relay can change them.
+
+**A goal's answers in one file.** Both `bungo goal` and `bungo setup goal` take `--verbatim-file <file>`: a JSON object with one key per answer, named like its flag (`audience`, `desired-action`, `takeaway`, and for the project `channel`, `language`), each a non-empty string stored as it is. The file must hold every answer and nothing else (`answers_file_invalid`): a file is the whole answer, and nothing in it is read as "keep the default". A file and answer flags together are refused (`relay_one_verbatim`). I chose JSON over a Markdown file with labelled headings because JSON keeps every answer byte for byte, several lines and quotes included, and cannot mistake a line of the person's words for the next heading. `--verbatim` stays refused with the template (`goal_takes_answers`), which now also names the file form.
+
+**The choices among proposals.** `choose`, `log`, `standard` and `principles` decide several things at once. Each is reduced to what the person picked, named by an id or a number in flags, and their reply, word for word, in `--verbatim`:
+
+```text
+bungo setup choose     --relayed-from "<where>" --pick <pair id>=<a|b>[,...]... --verbatim "<their reply>"
+bungo setup log        --relayed-from "<where>" --keep <numbers|all> [--edit "<n>=<the direction in their words>"]... --verbatim "<their reply>"
+bungo setup standard   --relayed-from "<where>" --pick <number|id|none> [--drop <bar id>]... [--edit "<bar id>=<their pass criterion>"]... --verbatim "<their reply>"
+bungo setup principles --relayed-from "<where>" --keep <numbers|all> --verbatim "<their reply>"
+```
+
+The shapes follow `feel --keep` (D-10). What a terminal asks per item maps onto them one to one: a, b or neither per pair (`--pick <pair>=<a|b>`; a pair not named is set aside, as "neither"); yes, no or `direction: <words>` per entry (`--keep`, or `--edit` with their direction); a number or none, then Enter, `drop` or a pass criterion per bar (`--pick`, then a bar not named stays as Enter keeps it, `--drop`, `--edit` with their criterion); yes or no per edit (`--keep`). Nothing at a terminal asks for anything that cannot be named this way, so no step needed a decision of the owner's. None is `--pick none` or `--no-entries`. The reply is stored where the terminal stores what was typed: `confirmation` of a voice-log entry and of the standard, `answer` of each principle edit, and `verbatim` of a dropped bar's tweak; the text of an `--edit` is the person's words for that item. The records (`VoiceLogEntry`, `ScoringStandard`, `PrinciplesUpdate`, `SetupGoal`) take a `PersonSource`; a standard chosen by relay counts as chosen by a person, and the warning about a hand-written standard asks `fromPerson`.
+
+**Two steps, like `feel`.** Without a terminal and without a relay, these four commands still record nothing, but the refusal (`needs_person`) now holds what the person decides on, as the terminal would show it (pairs by id, entries and edits numbered, standards numbered and with their ids) and the relayed form, and `--json` carries the items in `error.details`. The agent shows that to its person and relays the answer. The proposal is loaded and checked before that, so a missing or unreviewed proposal is reported first; nothing unreviewed is ever shown.
+
+**What is refused.** A pick named without a relay (`relay_needs_source`): it would be a choice with no words of the person's behind it. A relay without the reply (`relay_needs_verbatim`), with an empty one, or without a pick (`decision_required`): nothing is chosen for the person and nothing is kept by default. An id or number that is not shown (`unknown_pair`, `unknown_entry`, `unknown_bar`), an unclear side (`choice_unclear`), two picks of one pair or of the standard, `none` beside a pick (`invalid_pick`), a bar both dropped and rewritten, or an `--edit` without words (`invalid_edit`), `--no-entries` beside `--keep` (`invalid_selection`). A standard with no bar left is refused as at a terminal (`standard_empty`). Each command takes only its own decision flags (`COMMAND_FLAGS`): `principles` takes no `--edit`, because the terminal offers no rewording of an edit.
+
+**What is left of the terminal.** Typing at a terminal works and is unchanged. `bungo init` still offers to ask for the default goal when a person is at its terminal; without one it names the relayed `setup goal`. `requirePerson` now always names a relayed form, and `bungo next` names the relayed goal when a story has none for its first round. Every place that tells an agent how to relay says the same as before: the person's exact words, never a summary, a tidied version or the agent's own wording.
+
+→ tests in `tests/host/relayed-setup.test.ts`.
+
+Limits of D-13:
+
+- Everything D-10 says bungo cannot check holds here too. A relayed pick is the agent's word that the person picked it, and bungo cannot see whether the person was shown the items it printed.
+- The numbers and ids are those of the latest reviewed proposal. If a new proposal is reviewed between showing and relaying, a number can name another item than the one shown; standards can be named by id to avoid that. As for `feel`, a held proposal does not move by itself.
+- One reply is stored for all the items of a relay; at a terminal each item has its own answer. A dropped bar's tweak carries the whole reply.
+- Multiple reviewers per stage are still not offered: one `copy.reviewer` route.
 
 ## 3. Review findings → decisions
 
@@ -712,12 +752,14 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | D-9. Fetched passages attached as material, with provenance | fixed   | one file per round; the saved copies stay in the run's evidence                                                     |
 | D-9. Re-check by another role; host looks the quote up      | partial | fake agents only; it answers only the gaps that got passages                                                        |
 | D-9. Fill caps are the project's; unattended, never a gate  | fixed   | one fetch per round; a gap left unfilled is not tried again in the same round                                       |
-| D-10. Relayed words count as the person's own               | partial | goal, feel, accept, approve, setup voice/keep/decide; bungo cannot tell a quote from a paraphrase (D-12)            |
+| D-10. Relayed words count as the person's own               | partial | every command that records a person's words (D-12, D-13); bungo cannot tell a quote from a paraphrase               |
 | D-10. A replay can be confirmed by a relayed answer         | fixed   | `feel --replay` stays as the legacy path for words the agent did not hear itself                                    |
 | D-11. Help as a command map; a skill bundled in the CLI     | fixed   | tests hold names to the code, not the truth of each sentence                                                        |
 | D-11. `bungo round` prints the latest round again           | fixed   | the latest round only                                                                                               |
-| D-12. Relayed approve and one-answer setup decisions        | fixed   | setup goal, choose, log, standard and principles still need a TTY                                                   |
+| D-12. Relayed approve and one-answer setup decisions        | fixed   | the rest of setup is relayed since D-13                                                                             |
 | D-12. A command refuses flags it does not take              | fixed   |                                                                                                                     |
+| D-13. Relayed project goal; a goal's answers in one file    | fixed   | a file must hold every answer                                                                                       |
+| D-13. Relayed choose, log, standard, principles             | fixed   | one reply for every item of a relay; numbers name the latest reviewed proposal                                      |
 | Pitfalls listed by the review                               | partial | see the table in section 3; a draft step's terminal is ended once its result is collected                           |
 
 ## 5. Known limits
@@ -739,7 +781,7 @@ What is true of 0.5.0 and easy to assume otherwise:
 - **The first-output check is a heuristic.** It accepts an agent that reports itself working, a screen that changes twice, or a first file. A waiting screen that redraws could pass it; then the round stops at the wait timeout (`hc.wait_timeout_seconds`, 30 minutes by default) with the run left in place. For an agent that reports no status that is the only stop: to give up on it sooner, end its terminal with `hc kill` and run `draft` again.
 - **Only agy's folder-trust dialog is answered by the host**, and that answer has never been needed in a real run. Any other dialog fails the run with the screen shown.
 - **The write boundary is checked, not enforced.** The host refuses to read or adopt anything outside an attempt's candidate dir. Agents now run with their permission prompts off, so nothing but the isolated run dir and the host's check stands between a worker and the rest of the disk. hc variables are only blanked in its environment.
-- **A TTY is the signal for "a person typed this".** Together with the host-only environment check it makes recording a goal, a reaction, an acceptance or a setup answer by accident hard. It is not proof of a human. The same signal is what turns an extractor's proposal into a person's confirmed entries. Where a command takes relayed words (D-10, D-12), the stated place and the digest are what is left; nothing there proves a human either.
+- **A TTY is the signal for "a person typed this".** Together with the host-only environment check it makes recording a goal, a reaction, an acceptance or a setup answer by accident hard. It is not proof of a human. The same signal is what turns an extractor's proposal into a person's confirmed entries. Since 0.6.5 every such command also takes relayed words (D-10, D-12, D-13); there the stated place and the digest are what is left, and nothing proves a human either.
 - **A review does not gate a draft round.** That is the design: the person reads every round. What is enforced is that the review exists, comes from another run and role, and names the writer's exact bytes.
 - **The accepted copy stops at `accepted/copy.md`.** The staged script and social stages do not read it; they still need the staged copy stage. `published` and `learned` are not driven, and bungo publishes nothing.
 - **The staged path is kept, not polished.** Its copy stage still needs a scoring standard and a current voice check, its review loop still hands a draft to a person by stopping, and its count of failed rounds does not start over.
@@ -750,7 +792,7 @@ What is true of 0.5.0 and easy to assume otherwise:
 - **Evidence is checked for where it points, not for whether it is true** (staged path, D-4). In a draft round a bar gets a note only.
 - **The attempt cap of the staged path is still fixed** at 2 failed attempts per round. A draft step has no attempt cap: every new attempt is a person running `bungo draft` again.
 - **Principle edits are applied narrowly.** The host writes a confirmed edit only into a skill kept in the project, where the quoted passage is found exactly once. The person still reviews the change and runs `bungo lock`; until then `draft` stops on lock drift.
-- **A standard written by hand is accepted**, and so is a layer: bungo reports that a standard carries no record of being chosen at a terminal and uses it.
+- **A standard written by hand is accepted**, and so is a layer: bungo reports that a standard carries no record of being chosen by a person, typed or relayed, and uses it.
 - **Setup limits** are listed under D-3: the new voice text is the person's to write, a contradiction is found only if the reviewing agent finds it, and the keyword lint matches wording, not meaning.
 - **Local only.** No remote hosts, no hc events or framed mode. The client uses line-delimited JSON-RPC and the methods `hello`, `terminal.run`, `terminal.get`, `terminal.list`, `terminal.read`, `terminal.keys` and `terminal.kill` (plus `interrupt`, unused). Staged-path terminals are not ended after adoption.
 - **`--expect` protects one checkout.** Two checkouts of the same project can both adopt, and both can file a draft round.

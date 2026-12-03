@@ -19,9 +19,10 @@ in a rules layer, record a goal with `bungo setup goal` or
 `draft`. With fill on, also set the `copy.researcher` route and fill caps.
 
 At a terminal, `init` may ask: "Record the project's default goal now? It is
-five short answers." It can be skipped; `bungo setup goal` records it later
-at a terminal. A piece's goal can be relayed word for word with
-`bungo goal --story <id>` and the flags in the `setup` procedure.
+five short answers." It can be skipped. Without a terminal, the project's
+default goal is relayed word for word with `bungo setup goal --relayed-from`
+and its five answer flags, and a piece's goal with `bungo goal --story <id>`;
+the `setup` procedure has both.
 
 `bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`
 attach a brand to a new story. Fresh `init` writes a missing brand layer as

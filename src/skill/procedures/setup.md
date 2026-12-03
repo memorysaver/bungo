@@ -91,30 +91,48 @@ confirmed or named with `--skill`, and says so when there is none.
 
 ## The goal
 
-At a terminal, `init` may ask: "Record the project's default goal now? It is
-five short answers." The person can skip it and run `bungo setup goal`
-later at a terminal, or give this piece's goal through `bungo goal`.
-
 A round is written for a goal: who the piece is for, what they should do,
-and what they take away. It is your person's to say. Ask them the three
-questions, and relay each answer word for word:
+and what they take away. It is your person's to say. No step needs a
+terminal: ask them the questions, and relay each answer word for word,
+never a summary, a tidied version or your own wording.
+
+For the whole project, once: the channel, the language and the three
+answers. `bungo next` names this form when a story has no goal yet.
+
+```text
+bungo setup goal --relayed-from chat --channel "<their words>" --language "<their words>" --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
+```
+
+For one piece, when it is for someone else than the project's default:
 
 ```text
 bungo goal --story <id> --relayed-from chat --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
 ```
 
-An answer they do not give for this piece stays the project's default goal,
-when the project has one. Without any goal `bungo draft` refuses
-(`goal_missing`).
+An answer they do not give keeps what the project already has: for a piece,
+the project's default goal; for the project, its goal on record. When there
+is none to keep, it is refused (`goal_incomplete`). Without any goal
+`bungo draft` refuses (`goal_missing`).
 
-A goal takes no `--verbatim` (`goal_takes_answers`): put their exact words
-for each question in its own flag, one per question. When they say more
-about the piece than the three answers, save their exact words in a file and
+Words that do not fit a flag (several lines, quotes) go in one JSON file
+with `--verbatim-file <file>`, each answer under its flag's name. The file
+must hold every answer: three for `bungo goal`, five for `bungo setup goal`.
+
+```json
+{ "audience": "<their words>", "desired-action": "<their words>", "takeaway": "<their words>" }
+```
+
+A goal takes no `--verbatim` (`goal_takes_answers`). When they say more
+about the piece than the answers, save their exact words in a file and
 attach it as material:
 
 ```text
 bungo story add-material --story <id> <file> --kind direction
 ```
+
+At a terminal, `init` may also ask: "Record the project's default goal now?
+It is five short answers." That is a convenience for a person who is there;
+the relayed `bungo setup goal` above does the same.
 
 ## Project setup that is the person's part
 
@@ -124,12 +142,12 @@ bungo story add-material --story <id> <file> --kind direction
 
 `bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`
 and `principles` record your person's own choices. None of them is needed
-for a first round once the story has a goal.
+for a first round once the story has a goal, and none needs a terminal.
 
 `voice`, `keep` and `decide` are one answer each. Show your person what the
 command is about (the voice, the flagged sentence from `bungo setup lint`,
 the contradiction from `bungo setup status`), ask them, and relay their
-exact words, never a summary, a tidied version or your own wording:
+exact words:
 
 ```text
 bungo setup voice  --skill <id> --relayed-from chat --verbatim "<their words>"
@@ -137,11 +155,36 @@ bungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim "<t
 bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their words>"
 ```
 
-`setup goal`, `choose`, `log`, `standard` and `principles` take several
-answers in a row and still need your person at a terminal. Tell them the
-command and stop.
+`choose`, `log`, `standard` and `principles` decide several things at once,
+from a proposal that passed its independent review. Two steps:
 
-The staged path's gates work the same way:
+1. Run the command with no relay, for example `bungo setup choose`. With
+   nobody at a terminal it records nothing and prints what your person
+   decides on (pairs of sample lines by id, entries or edits by number,
+   standards by number and id) and the relayed form (`needs_person`;
+   `--json` has them in `error.details`). Show all of it to your person,
+   as printed.
+2. Relay what they picked, with the flags below, and their reply word for
+   word in `--verbatim`. bungo records the picks named in the flags; their
+   reply is kept beside them as the person's words. Never pick for them,
+   and never relay a pick without their reply.
+
+```text
+bungo setup choose     --relayed-from chat --pick <pair id>=<a|b>[,<pair id>=<a|b>]... --verbatim "<their reply>"
+bungo setup log        --relayed-from chat --keep <numbers|all> [--edit "<n>=<the direction in their words>"]... --verbatim "<their reply>"
+bungo setup standard   --relayed-from chat --pick <number|id> [--drop <bar id>]... [--edit "<bar id>=<their pass criterion>"]... --verbatim "<their reply>"
+bungo setup principles --relayed-from chat --keep <numbers|all> --verbatim "<their reply>"
+```
+
+What is not named is not chosen, as at a terminal: a pair not picked is set
+aside, an entry not kept is not filed, an edit not kept is not made. When
+they want none: `--pick none` for `choose` and `standard`, `--no-entries`
+for `log` and `principles`. For a standard, a bar not named stays as
+proposed; `--drop` leaves it out and `--edit` gives it their own pass
+criterion. A relay that names no choice is refused (`decision_required`),
+and so is a choice named without a relay (`relay_needs_source`).
+
+The staged path's gates work the same way as `voice`:
 
 ```text
 bungo approve --story <id> --gate <gate> --relayed-from chat --verbatim "<their words>"

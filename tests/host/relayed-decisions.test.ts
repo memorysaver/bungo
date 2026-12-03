@@ -279,19 +279,19 @@ describe("setup decisions relayed: this sentence stays, the voice", () => {
     expect(fs.existsSync(setupFile("voice-check-decisions.json"))).toBe(false);
   });
 
-  test("the setup choices that take several answers are still terminal-only, relayed or not", async () => {
+  test("the setup choices that take several answers take only their own decision flags (0.6.5 relays them)", async () => {
     world.human.interactive = false;
-    for (const action of ["goal", "choose", "log", "standard", "principles"]) {
-      const refused = await cli([
-        "setup",
-        action,
-        "--relayed-from",
-        CHAT,
-        "--verbatim",
-        "whatever they said",
-      ]);
-      expect(refused.code, action).toBe(2);
-      expect(refused.err, action).toContain(`bungo setup ${action} does not take --relayed-from`);
+    for (const [action, flag] of [
+      ["goal", "--pick"],
+      ["choose", "--keep"],
+      ["log", "--pick"],
+      ["standard", "--keep"],
+      ["principles", "--edit"],
+      ["principles", "--drop"],
+    ] as const) {
+      const refused = await cli(["setup", action, "--relayed-from", CHAT, flag, "1"]);
+      expect(refused.code, `${action} ${flag}`).toBe(2);
+      expect(refused.err, action).toContain(`bungo setup ${action} does not take ${flag}`);
     }
   });
 });

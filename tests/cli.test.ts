@@ -68,9 +68,13 @@ describe("cli", () => {
       "bungo setup standard",
       "bungo setup principles",
       "status, lint and assist are an agent's to run",
-      "record the person's own choices.",
-      "voice, keep and decide also take their words relayed",
-      "goal, choose, log, standard and principles need them at a terminal",
+      "record the person's own choices, typed at a terminal or relayed",
+      "None needs a terminal.",
+      "bungo setup goal --relayed-from",
+      "bungo setup choose --relayed-from",
+      "bungo setup log --relayed-from",
+      "bungo setup standard --relayed-from",
+      "bungo setup principles --relayed-from",
     ]) {
       expect(help).toContain(word);
     }
@@ -133,12 +137,12 @@ describe("cli", () => {
     ]);
     expect(assist.code).toBe(3);
     expect(JSON.parse(assist.out)).toMatchObject({ ok: false, error: { code: "goal_missing" } });
-    // Choosing a standard needs a person at a terminal.
+    // Choosing a standard needs a proposal first, at a terminal or not; the refusal says how to get one.
     const world = makeWorld();
     world.human.interactive = false;
     const choose = await run(["setup", "standard"], world);
     expect(choose.code).toBe(3);
-    expect(choose.err).toContain("needs someone at a terminal");
+    expect(choose.err).toContain("bungo setup assist standard");
   });
 
   test("next against the sample project, as text and as one JSON document", async () => {

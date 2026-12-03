@@ -497,7 +497,7 @@ describe("recommending a standard: an agent proposes, another reviews, the perso
     const proposal = await propose();
     const reviewed = await review("pass");
     expect(reviewed.collected.text.join("\n")).toContain(
-      "Next, a person at a terminal: bungo setup standard",
+      "Next, the person decides: bungo setup standard (at a terminal; without one it prints what to show them and the relayed form)",
     );
     expect(fs.existsSync(standardFile(world))).toBe(false);
 

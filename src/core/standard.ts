@@ -20,7 +20,7 @@ import { abolishedKeys } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
 import { configError } from "./errors.ts";
 import type { ContractId } from "./model.ts";
-import type { HumanSource } from "./next.ts";
+import type { PersonSource } from "./next.ts";
 
 export const STANDARD_SCHEMA = "bungo-scoring-standard/v1";
 
@@ -58,7 +58,7 @@ export interface StandardView {
 export interface StandardTweak {
   bar: string;
   change: "dropped" | "pass_rewritten";
-  /** What the person typed. */
+  /** What the person typed; relayed, their pass criterion, or for a dropped bar their reply. */
   verbatim: string;
 }
 
@@ -74,9 +74,10 @@ export interface ScoringStandard extends StandardView {
     goal_ref: string;
   };
   tweaks?: StandardTweak[];
-  /** What the person typed to choose it. */
+  /** What the person typed to choose it, or said and had relayed. */
   confirmation?: string;
-  source?: HumanSource;
+  /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
+  source?: PersonSource;
   recorded_at?: string;
 }
 

@@ -3,8 +3,9 @@
  * confirmed voice, the voice log, and their decisions about flagged voice
  * sentences and contradictions. Files live in story-rules/setup/ and are
  * written by the host only (in commands.ts). Everything a person said is
- * recorded from words typed at a terminal; an agent's setup work reaches
- * these files only through the person's confirmation. This module reads.
+ * recorded from words typed at a terminal or relayed word for word by the
+ * agent they talk to; an agent's setup work reaches these files only through
+ * the person's confirmation. This module reads.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -17,12 +18,7 @@ import {
 } from "../core/axislint.ts";
 import { lockedInfo, type SkillsLock } from "../core/lock.ts";
 import type { GoalQuestion, StageId } from "../core/model.ts";
-import {
-  type ApprovalRecord,
-  fromPerson,
-  type HumanSource,
-  type PersonSource,
-} from "../core/next.ts";
+import { type ApprovalRecord, fromPerson, type PersonSource } from "../core/next.ts";
 import {
   type FlagStatus,
   flagStatuses,
@@ -45,7 +41,10 @@ export interface SetupGoal {
   project: { channel: string; language: string };
   /** Defaults for each piece's goal. Each piece still gets its own confirmation. */
   answers: Record<GoalQuestion, string>;
-  source: HumanSource;
+  /** Relayed: the answers that were not given and kept what the project had. */
+  kept_previous?: string[];
+  /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
+  source: PersonSource;
   recorded_at: string;
 }
 

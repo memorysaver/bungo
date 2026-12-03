@@ -77,10 +77,12 @@ bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their 
   tell you to.
 - A gap that is a decision about the piece ("editorial"), or one nobody
   could fill. Tell them; do not fill it yourself.
-- Anything in `bungo setup` that is the person's part. `setup voice`,
-  `keep` and `decide`, and `approve` on the staged path, take their words
-  relayed like `feel`; the others need them at a terminal. See the procedure
-  `setup`.
+- Anything in `bungo setup` that is the person's part, and `approve` on the
+  staged path. Every one of them takes their words relayed like `feel`; no
+  step needs a terminal. Where several things are decided at once (`setup
+  choose`, `log`, `standard`, `principles`), run the command without a relay
+  first: it prints what to show them, numbered, and the relayed form. Then
+  relay what they picked and their reply. See the procedure `setup`.
 
 ## What you never do
 

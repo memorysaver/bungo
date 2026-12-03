@@ -235,11 +235,22 @@ describe("project setup with an agent assisting: the person leads", () => {
     expect((wrong.data["problems"] as string[]).join()).toContain("run id mismatch");
   });
 
-  test("what a person says in setup is recorded from a terminal, or for voice, keep and decide from relayed words", async () => {
+  test("what a person says in setup is recorded from a terminal or from relayed words; without either it is refused and says how", async () => {
     world.human.interactive = false;
     const setupDir = path.join(world.root, "story-rules", "setup");
     const before = fs.readdirSync(setupDir);
-    for (const action of ["goal", "voice", "choose", "log", "decide", "keep", "standard"]) {
+    // With nothing proposed yet, choose, log, standard and principles say what is missing first.
+    const expected: Record<string, string> = {
+      goal: "needs_person/3",
+      voice: "needs_person/3",
+      decide: "needs_person/3",
+      keep: "needs_person/3",
+      choose: "samples_missing/3",
+      log: "no_proposals/3",
+      standard: "standard_missing/3",
+      principles: "principles_missing/3",
+    };
+    for (const [action, wanted] of Object.entries(expected)) {
       let message = "";
       try {
         await cmdSetup(world.deps, world.root, action, {
@@ -248,15 +259,12 @@ describe("project setup with an agent assisting: the person leads", () => {
           sentence: "ab",
         });
       } catch (error) {
-        expect(`${(error as BungoError).code}/${(error as BungoError).exit}`, action).toBe(
-          "needs_person/3",
-        );
+        expect(`${(error as BungoError).code}/${(error as BungoError).exit}`, action).toBe(wanted);
         message = (error as BungoError).message;
       }
-      // Where a relay is taken, the refusal says how; where it is not, it says a terminal is needed.
-      if (["voice", "decide", "keep"].includes(action))
-        expect(message, action).toContain(`bungo setup ${action}`);
-      else expect(message, action).toContain("needs someone at a terminal");
+      // Where nobody is at a terminal, the refusal names the relayed form.
+      if (wanted === "needs_person/3") expect(message, action).toContain(`bungo setup ${action}`);
+      if (wanted === "needs_person/3") expect(message, action).toContain("--relayed-from");
     }
     // Nothing was written: the folder holds only the sample project's own standard.
     expect(fs.readdirSync(setupDir)).toEqual(before);

@@ -217,7 +217,7 @@ describe("init: a project to start from", () => {
     expect(world.human.asked).toEqual([]);
     expect(quiet.data["goal_recorded"]).toBe(false);
     expect(all(quiet)).toContain(
-      "At a terminal, say who this project writes for: bungo setup goal",
+      'Say who this project writes for: bungo setup goal at a terminal, or relay the person\'s exact words: bungo setup goal --relayed-from "<where they said it>" --channel',
     );
     expect(all(quiet)).toContain("Say what the piece is about, or attach what it is written from");
   });

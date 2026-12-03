@@ -184,6 +184,7 @@ import {
   type FetchedProvenance,
   fromPerson,
   type PersonSource,
+  type RelayedSource,
   type StoryMaterial,
 } from "../core/next.ts";
 import {
@@ -266,6 +267,7 @@ import {
   STANDARD_SCHEMA,
   standardDigest,
   type StandardProposal,
+  type StandardCandidate,
   type StandardTweak,
   type StandardView,
   standardView,
@@ -361,6 +363,7 @@ import {
   loadSetup,
   loadStandard,
   personWords,
+  type PersonWords,
   type Setup,
   SETUP_REL,
   type SetupGoal,
@@ -496,7 +499,7 @@ const STAGE_MODULE: Partial<Record<StageId, ModuleId>> = { topic: "research", ou
 
 const STANDARD_FLOW =
   "To get one: `bungo setup assist standard` (an agent proposes a recommended standard and one or two alternatives), " +
-  "`bungo setup assist standard-review` (an independent review of the proposal), then a person chooses at a terminal with `bungo setup standard`.";
+  "`bungo setup assist standard-review` (an independent review of the proposal), then a person chooses with `bungo setup standard`, at a terminal or relayed (`--relayed-from`, `--pick`, `--verbatim`).";
 
 function noStandard(stage: StageId): string {
   return (
@@ -511,9 +514,9 @@ function noStandard(stage: StageId): string {
  * a layer. bungo uses both and says which one it is looking at.
  */
 function standardWarnings(standard: ScoringStandard | null): string[] {
-  return standard && standard.source?.kind !== "human"
+  return standard && !fromPerson(standard.source)
     ? [
-        `The scoring standard in ${STANDARD_REL} carries no record of a person choosing it at a terminal; it was written into the rules dir by hand. bungo uses it as it is.`,
+        `The scoring standard in ${STANDARD_REL} carries no record of a person choosing it, at a terminal or relayed; it was written into the rules dir by hand. bungo uses it as it is.`,
       ]
     : [];
 }
@@ -600,8 +603,26 @@ export function cmdNext(
       command: draftNextCommand(ctx.story.id, loop),
     },
   };
+  // A first round needs a goal. Without one, say how the person's words are recorded.
+  let goalLines: string[] = [];
+  if (loop.next === "draft" && !loop.latest) {
+    let from: DraftGoal["from"] | null = null;
+    try {
+      from = draftGoal(ctx.story, loadSetup(project)).from;
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+    }
+    (data["draft"] as Record<string, unknown>)["goal"] = from;
+    if (from === null)
+      goalLines = [
+        "Draft loop: no goal on record yet; a round is written for one. Ask the person the three questions and relay each answer word for word:",
+        `  bungo goal --story ${ctx.story.id} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`,
+        `  or for every piece of the project: ${SETUP_GOAL_RELAY}`,
+      ];
+  }
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
+    ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
@@ -2133,6 +2154,61 @@ const MAX_RELAY_BYTES = 256 * 1024;
 /** How the relayed form of a command is written, for messages that name it. */
 const RELAY_HINT = '--relayed-from "<where they said it>" --verbatim "<their exact words>"';
 
+/** The text of a file an agent relays a person's words in, as it is on disk. */
+function readRelayFile(deps: Deps, name: string): string {
+  const file = path.resolve(deps.cwd, name);
+  if (!exists(file) || !fs.statSync(file).isFile())
+    throw configError("relay_missing", `There is no file "${name}".`);
+  if (fs.statSync(file).size > MAX_RELAY_BYTES)
+    throw configError("relay_too_large", `"${name}" is larger than ${MAX_RELAY_BYTES / 1024} kB.`);
+  return fs.readFileSync(file, "utf8");
+}
+
+/**
+ * Answers relayed in one file, for a command that takes several answers (a
+ * goal): a JSON object with exactly the given keys, each the person's words
+ * for one question as a non-empty string. Each answer is taken as it is; a
+ * file without one of the keys is refused, because a file is the whole
+ * answer and nothing in it is read as "keep the default".
+ */
+function relayedAnswersFile(
+  deps: Deps,
+  name: string,
+  keys: readonly string[],
+  template: string,
+): Record<string, string> {
+  const shape = `{${keys.map((k) => `"${k}": "<their exact words>"`).join(", ")}}`;
+  const refuse = (why: string): never => {
+    throw configError(
+      "answers_file_invalid",
+      `${why} --verbatim-file for answers takes a JSON object with one key per answer, each the person's exact words: ${shape}. Without the file: ${template}. Nothing was recorded.`,
+    );
+  };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readRelayFile(deps, name));
+  } catch (error) {
+    if (error instanceof BungoError) throw error;
+    return refuse(`"${name}" is not JSON.`);
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    return refuse(`"${name}" does not hold a JSON object.`);
+  const record = raw as Record<string, unknown>;
+  const unknown = Object.keys(record).filter((k) => !keys.includes(k));
+  if (unknown.length > 0)
+    refuse(
+      `"${name}" has key(s) a goal does not take: ${unknown.map((k) => `"${k}"`).join(", ")}.`,
+    );
+  const answers: Record<string, string> = {};
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value !== "string" || value.trim() === "")
+      refuse(`"${name}" has no answer for "${key}".`);
+    answers[key] = value as string;
+  }
+  return answers;
+}
+
 /**
  * The person's words as an agent relayed them, with where they were said.
  * Null when the command was given no relay at all. The words are taken as
@@ -2143,6 +2219,7 @@ function relayed(
   deps: Deps,
   options: RelayOptions,
   action: string,
+  template?: string,
 ): { from: string; words: string } | null {
   if (
     options.relayedFrom === undefined &&
@@ -2150,28 +2227,19 @@ function relayed(
     options.verbatimFile === undefined
   )
     return null;
-  const from = requireRelay(deps.env, action, options.relayedFrom);
+  const from = requireRelay(deps.env, action, options.relayedFrom, template);
   if (options.verbatim !== undefined && options.verbatimFile !== undefined)
     throw configError(
       "relay_one_verbatim",
       "Give the person's words once: as --verbatim, or in a file with --verbatim-file.",
     );
   let words = options.verbatim;
-  if (options.verbatimFile !== undefined) {
-    const file = path.resolve(deps.cwd, options.verbatimFile);
-    if (!exists(file) || !fs.statSync(file).isFile())
-      throw configError("relay_missing", `There is no file "${options.verbatimFile}".`);
-    if (fs.statSync(file).size > MAX_RELAY_BYTES)
-      throw configError(
-        "relay_too_large",
-        `"${options.verbatimFile}" is larger than ${MAX_RELAY_BYTES / 1024} kB.`,
-      );
-    words = fs.readFileSync(file, "utf8").replace(/\s+$/, "");
-  }
+  if (options.verbatimFile !== undefined)
+    words = readRelayFile(deps, options.verbatimFile).replace(/\s+$/, "");
   if (words === undefined || words.trim() === "")
     throw configError(
       "relay_needs_verbatim",
-      `${action} from relayed words needs the words themselves: --verbatim "<their exact words>" or --verbatim-file <file>. Pass on what the person said, word for word; a summary or your own wording is not theirs. Nothing was recorded.`,
+      `${action} from relayed words needs the words themselves: --verbatim "<their exact words>" or --verbatim-file <file>. Pass on what the person said, word for word; a summary or your own wording is not theirs.${template !== undefined ? ` The relayed form: ${template}.` : ""} Nothing was recorded.`,
     );
   return { from, words };
 }
@@ -2187,6 +2255,86 @@ export const GOAL_FLAGS: Record<GoalQuestion, string> = {
   desired_action: "desired-action",
   takeaway: "takeaway",
 };
+
+/**
+ * The answers of a goal as the agent the person talks to relayed them: each
+ * in its own flag, or all of them in one JSON file (`--verbatim-file`). Each
+ * answer is stored as it was given. An answer not given keeps the previous
+ * one (the project's default goal), as Enter does at a terminal; without one
+ * it is refused. `--verbatim` is refused: a goal is several answers, and one
+ * block of words would leave bungo to split them. The digest of the source
+ * covers the answers that were given, under their keys.
+ */
+function relayedAnswers<K extends string>(
+  deps: Deps,
+  options: RelayOptions,
+  ask: {
+    action: string;
+    keys: readonly K[];
+    flags: Record<K, string>;
+    labels: Record<K, string>;
+    said: Partial<Record<K, string>>;
+    previous: Partial<Record<K, string>> | null;
+    template: string;
+    note: string;
+    noPrevious: string;
+  },
+): { answers: Record<K, string>; kept: K[]; source: RelayedSource } {
+  if (options.verbatim !== undefined)
+    throw configError(
+      "goal_takes_answers",
+      [
+        `A goal is ${ask.keys.length} answers, one per question, so it takes no --verbatim. Put the person's exact words for each question in its own flag:`,
+        `  ${ask.template}`,
+        ...ask.keys.map((k) => `  --${ask.flags[k]}: ${ask.labels[k]}`),
+        `Or put all of them in one JSON file and pass --verbatim-file <file>: {${ask.keys.map((k) => `"${ask.flags[k]}": "<their exact words>"`).join(", ")}}.`,
+        `${ask.note} Nothing was recorded.`,
+      ].join("\n"),
+    );
+  const from = requireRelay(deps.env, ask.action, options.relayedFrom, ask.template);
+  let said: Partial<Record<K, string>> = ask.said;
+  const flagged = ask.keys.filter((k) => (ask.said[k] ?? "").trim() !== "");
+  if (options.verbatimFile !== undefined) {
+    if (flagged.length > 0)
+      throw configError(
+        "relay_one_verbatim",
+        "Give the answers once: each in its own flag, or all of them in a file with --verbatim-file. Nothing was recorded.",
+      );
+    const file = relayedAnswersFile(
+      deps,
+      options.verbatimFile,
+      ask.keys.map((k) => ask.flags[k]),
+      ask.template,
+    );
+    said = Object.fromEntries(ask.keys.map((k) => [k, file[ask.flags[k]]])) as Record<K, string>;
+  }
+  const given = ask.keys.filter((k) => (said[k] ?? "").trim() !== "");
+  if (given.length === 0)
+    throw configError(
+      "relay_needs_verbatim",
+      `${ask.action} from relayed words needs the words themselves: ${ask.template}. Pass on what the person said, word for word; a summary or your own wording is not theirs. Nothing was recorded.`,
+    );
+  const answers = {} as Record<K, string>;
+  const kept: K[] = [];
+  for (const key of ask.keys) {
+    const value = said[key];
+    const before = ask.previous?.[key];
+    if (value !== undefined && value.trim() !== "") answers[key] = value;
+    else if (before !== undefined) {
+      answers[key] = before;
+      kept.push(key);
+    } else
+      throw configError(
+        "goal_incomplete",
+        `No answer for "${ask.labels[key]}" (--${ask.flags[key]}), and ${ask.noPrevious}. The relayed form: ${ask.template}. Nothing was recorded.`,
+      );
+  }
+  return {
+    answers,
+    kept,
+    source: relayedSource(from, JSON.stringify(given.map((key) => [key, answers[key]]))),
+  };
+}
 
 /**
  * `bungo goal`: record the person's goal for a piece, in their own words.
@@ -2218,41 +2366,20 @@ export async function cmdGoal(
   const story = loadStory(project, storyId);
   const setup = loadSetup(project);
   if (relayGiven) {
-    if (options.verbatim !== undefined || options.verbatimFile !== undefined)
-      throw configError(
-        "goal_takes_answers",
-        [
-          "A goal is three answers, one per question, so it takes no --verbatim or --verbatim-file. Put the person's exact words for each question in its own flag:",
-          `  ${goalRelay}`,
-          ...GOAL_QUESTIONS.map((q) => `  --${GOAL_FLAGS[q]}: ${GOAL_QUESTION_TEXT[q]}`),
-          `A longer note of theirs about the piece is material, not a goal: save their exact words in a file and attach it with bungo story add-material --story ${storyId} <file> --kind direction. Nothing was recorded.`,
-        ].join("\n"),
-      );
-    const from = requireRelay(deps.env, "Recording a goal", options.relayedFrom);
-    if (given.length === 0)
-      throw configError(
-        "relay_needs_verbatim",
-        `Recording a goal from relayed words needs the words themselves: ${goalRelay}. Pass on what the person said, word for word. Nothing was recorded.`,
-      );
-    answers = {} as Record<GoalQuestion, string>;
-    fromDefault = [];
-    for (const question of GOAL_QUESTIONS) {
-      const said = options.answers?.[question];
-      if (said !== undefined && said.trim() !== "") answers[question] = said;
-      else if (setup.goal?.answers[question] !== undefined) {
-        // An answer the person did not give for this piece stays the project's default, as at a terminal.
-        answers[question] = setup.goal.answers[question];
-        fromDefault.push(question);
-      } else
-        throw configError(
-          "goal_incomplete",
-          `No answer for "${GOAL_QUESTION_TEXT[question]}" (--${GOAL_FLAGS[question]}), and the project has no default goal to keep. Nothing was recorded.`,
-        );
-    }
-    source = relayedSource(
-      from,
-      JSON.stringify(given.map((question) => [question, answers[question]])),
-    );
+    const relay = relayedAnswers(deps, options, {
+      action: "Recording a goal",
+      keys: GOAL_QUESTIONS,
+      flags: GOAL_FLAGS,
+      labels: GOAL_QUESTION_TEXT,
+      said: options.answers ?? {},
+      previous: setup.goal?.answers ?? null,
+      template: goalRelay,
+      note: `A longer note of theirs about the piece is material, not a goal: save their exact words in a file and attach it with bungo story add-material --story ${storyId} <file> --kind direction.`,
+      noPrevious: "the project has no default goal to keep",
+    });
+    answers = relay.answers;
+    fromDefault = relay.kept;
+    source = relay.source;
   } else {
     requirePerson(deps.human, deps.env, "Recording a goal", goalRelay);
     heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
@@ -2289,6 +2416,79 @@ function goalSummary(answers: Record<GoalQuestion, string>): string[] {
     `what they should do: "${brief(answers.desired_action)}"`,
     `what they take away: "${brief(answers.takeaway)}"`,
   ];
+}
+
+type SetupGoalKey = "channel" | "language" | GoalQuestion;
+const SETUP_GOAL_KEYS: readonly SetupGoalKey[] = ["channel", "language", ...GOAL_QUESTIONS];
+const SETUP_GOAL_FLAGS: Record<SetupGoalKey, string> = {
+  channel: "channel",
+  language: "language",
+  ...GOAL_FLAGS,
+};
+const SETUP_GOAL_TEXT: Record<SetupGoalKey, string> = {
+  channel: "Which channel is this project for?",
+  language: "Which language does it publish in?",
+  ...GOAL_QUESTION_TEXT,
+};
+const SETUP_GOAL_RELAY = `bungo setup goal --relayed-from "<where they said it>" ${SETUP_GOAL_KEYS.map((k) => `--${SETUP_GOAL_FLAGS[k]} "<their exact words>"`).join(" ")}`;
+
+/** True when `bungo setup goal` was given any part of the relayed form. */
+function setupGoalRelayGiven(options: SetupOptions): boolean {
+  return (
+    options.relayedFrom !== undefined ||
+    options.verbatim !== undefined ||
+    options.verbatimFile !== undefined ||
+    options.channel !== undefined ||
+    options.language !== undefined ||
+    Object.values(options.answers ?? {}).some((v) => v !== undefined)
+  );
+}
+
+/**
+ * The project's default goal as the agent the person talks to relayed it:
+ * the channel, the language and the three answers, each the person's own
+ * words. One that is not given keeps what the project already has, as at a
+ * terminal; without it the goal is refused (`goal_incomplete`).
+ */
+function relaySetupGoal(
+  deps: Deps,
+  project: Project,
+  setup: Setup,
+  options: SetupOptions,
+): { goal: SetupGoal; kept: SetupGoalKey[] } {
+  const previous: Record<SetupGoalKey, string> | null = setup.goal
+    ? {
+        channel: setup.goal.project.channel,
+        language: setup.goal.project.language,
+        ...setup.goal.answers,
+      }
+    : null;
+  const relay = relayedAnswers(deps, options, {
+    action: "Recording the project's default goal",
+    keys: SETUP_GOAL_KEYS,
+    flags: SETUP_GOAL_FLAGS,
+    labels: SETUP_GOAL_TEXT,
+    said: {
+      ...(options.channel !== undefined ? { channel: options.channel } : {}),
+      ...(options.language !== undefined ? { language: options.language } : {}),
+      ...options.answers,
+    },
+    previous,
+    template: SETUP_GOAL_RELAY,
+    note: "One piece's own goal is recorded with bungo goal --story <id>.",
+    noPrevious: "the project has no default goal yet to keep it from",
+  });
+  const { channel, language, ...answers } = relay.answers;
+  const goal: SetupGoal = {
+    schema: "bungo-setup-goal/v1",
+    project: { channel, language },
+    answers,
+    ...(relay.kept.length > 0 ? { kept_previous: relay.kept } : {}),
+    source: relay.source,
+    recorded_at: deps.now().toISOString(),
+  };
+  writeJson(setupFiles(project).goal, goal);
+  return { goal, kept: relay.kept };
 }
 
 /**
@@ -2340,7 +2540,12 @@ export async function cmdApprove(
   options: RelayOptions = {},
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
-  const relay = relayed(deps, options, "Recording an approval");
+  const relay = relayed(
+    deps,
+    options,
+    "Recording an approval",
+    `bungo approve --story ${storyId} --gate ${gate} ${RELAY_HINT}`,
+  );
   if (!relay)
     requirePerson(
       deps.human,
@@ -2660,7 +2865,7 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
               review.verdict === "pass"
                 ? [
                     `The independent review of ${words.what} passed.`,
-                    `Next, a person at a terminal: bungo setup ${words.choose}`,
+                    `Next, the person decides: bungo setup ${words.choose} (at a terminal; without one it prints what to show them and the relayed form)`,
                   ]
                 : [
                     `The independent review of ${words.what} failed; they will not be shown:`,
@@ -2675,7 +2880,7 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
             run,
             lines: [
               "The proposed voice-log entries are held. Nothing is recorded until a person confirms each one.",
-              "Next, a person at a terminal: bungo setup log",
+              "Next, the person decides: bungo setup log (at a terminal; without one it prints what to show them and the relayed form)",
             ],
             data: {},
           };
@@ -3324,6 +3529,21 @@ function barLine(bar: Bar): string {
 export interface SetupOptions extends RelayOptions {
   /** `setup assist standard`: propose for this story's confirmed goal instead of the project's default. */
   story?: string;
+  /** `setup goal`, relayed: the person's words for the channel and the language. */
+  channel?: string;
+  language?: string;
+  /** `setup goal`, relayed: the person's answers to the three questions of a goal. */
+  answers?: Partial<Record<GoalQuestion, string>>;
+  /** `setup choose`: "<pair id>=<a|b>", or "none"; `setup standard`: a number, an id, or "none". */
+  pick?: string[];
+  /** `setup standard`: bars the person leaves out. */
+  drop?: string[];
+  /** `setup log` and `principles`: the numbers the person keeps, or "all". */
+  keep?: string[];
+  /** `setup log`: "<n>=<direction in their words>"; `setup standard`: "<bar id>=<their pass criterion>". */
+  edit?: string[];
+  /** `setup log` and `principles`: the person keeps none. */
+  noEntries?: boolean;
   skill?: string;
   sentence?: string;
   /** `setup decide`: id prefix of the contradiction to decide. */
@@ -3331,6 +3551,171 @@ export interface SetupOptions extends RelayOptions {
   /** `setup assist`: which task to hand to an agent. */
   task?: string;
   dryRun?: boolean;
+}
+
+/** The relayed forms of the setup steps that decide several items at once. */
+const CHOOSE_RELAY = `bungo setup choose --relayed-from "<where they said it>" --pick <pair id>=<a|b>... --verbatim "<their exact words>"   (--pick none when they pick no line; a pair not named is set aside)`;
+const STANDARD_RELAY = `bungo setup standard --relayed-from "<where they said it>" --pick <number|id|none> [--drop <bar id>]... [--edit "<bar id>=<their pass criterion>"]... --verbatim "<their exact words>"   (a bar not named stays as proposed)`;
+const PRINCIPLES_RELAY = `bungo setup principles --relayed-from "<where they said it>" --keep <numbers|all> --verbatim "<their exact words>"   (--no-entries when they confirm none; an edit not named is not made)`;
+const LOG_RELAY = `bungo setup log --relayed-from "<where they said it>" --keep <numbers|all> [--edit "<n>=<the direction in their words>"]... --verbatim "<their exact words>"   (--no-entries when they keep none; an entry not named is not filed)`;
+
+/**
+ * Where a setup step that decides several items takes its answer from: a
+ * relay, or the person at the terminal. A decision flag (`decided`) given
+ * without a relay is refused: it would be a choice with no words of the
+ * person's behind it. A shell that belongs to a run gets neither.
+ */
+function setupRelay(
+  deps: Deps,
+  options: SetupOptions,
+  action: string,
+  decided: boolean,
+  template: string,
+): { from: string; words: string } | null {
+  const relay = relayed(deps, options, action, template);
+  if (relay) return relay;
+  if (decided) requireRelay(deps.env, action, undefined, template);
+  requireHost(deps.env, action);
+  return null;
+}
+
+/**
+ * Refuse a setup step that decides several items when nobody is at the
+ * terminal and nothing was relayed. The refusal holds what the person decides
+ * on, exactly as the terminal shows it, and the relayed form, so the agent
+ * that talks to them can show them and pass on their answer.
+ */
+function requireTerminalOr(
+  deps: Deps,
+  action: string,
+  template: string,
+  shown: readonly string[],
+  details: unknown,
+): void {
+  if (deps.human.interactive) return;
+  throw notReady(
+    "needs_person",
+    [
+      `${action} records a person's own choices. Nobody is at a terminal here, so show the person what follows, then pass on their answer word for word, never a summary: ${template}. Nothing was recorded.`,
+      ...shown,
+    ].join("\n"),
+    details,
+  );
+}
+
+/** A relay that says nothing of what the person decided. Nothing is chosen for them. */
+function decisionRequired(action: string, template: string, shown: readonly string[]): BungoError {
+  return configError(
+    "decision_required",
+    [
+      `${action} from relayed words needs what the person decided, named with its flags: ${template}. Nothing is chosen for them and nothing is kept by default. Nothing was recorded.`,
+      ...shown,
+    ].join("\n"),
+  );
+}
+
+/** The non-empty items of a repeatable flag, comma-separated values split. */
+function flagItems(values: readonly string[] | undefined): string[] {
+  return (values ?? [])
+    .flatMap((value) => value.split(","))
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+}
+
+/**
+ * What the person kept of a numbered list, as it was relayed: `--keep
+ * <numbers|all>`, `--edit "<n>=<their words>"` (kept, with their words), or
+ * `--no-entries`. Items not named are not kept. The map holds the index of
+ * each kept item and, for an edited one, the person's words.
+ */
+function relayedSelection(
+  count: number,
+  options: SetupOptions,
+  edit: string | null,
+): Map<number, string | null> {
+  const numbered = (text: string, flag: string): number => {
+    const n = /^\d+$/.test(text.trim()) ? Number(text.trim()) : 0;
+    if (n < 1 || n > count)
+      throw configError(
+        "unknown_entry",
+        `--${flag} names "${text.trim()}", and ${count === 0 ? "nothing is proposed" : `what is proposed is numbered 1 to ${count}`}. Nothing was recorded.`,
+      );
+    return n - 1;
+  };
+  const keep = flagItems(options.keep);
+  const edits = options.edit ?? [];
+  if (options.noEntries === true && (keep.length > 0 || edits.length > 0))
+    throw configError(
+      "invalid_selection",
+      "--no-entries keeps none, so it cannot be given with --keep or --edit. Nothing was recorded.",
+    );
+  const chosen = new Map<number, string | null>();
+  for (const item of keep) {
+    if (item.toLowerCase() === "all") {
+      for (let i = 0; i < count; i++) if (!chosen.has(i)) chosen.set(i, null);
+      continue;
+    }
+    const at = numbered(item, "keep");
+    if (!chosen.has(at)) chosen.set(at, null);
+  }
+  for (const item of edits) {
+    const eq = item.indexOf("=");
+    const words = eq === -1 ? "" : item.slice(eq + 1);
+    if (edit === null || eq === -1 || words.trim() === "")
+      throw configError(
+        "invalid_edit",
+        edit === null
+          ? "--edit is not taken here. Nothing was recorded."
+          : `--edit takes "${edit}". Nothing was recorded.`,
+      );
+    chosen.set(numbered(item.slice(0, eq), "edit"), words);
+  }
+  return chosen;
+}
+
+/** Which line of each pair the person picked, as relayed: "<pair id>=<a|b|neither>", or "none". */
+function relayedPairPicks(
+  values: readonly string[] | undefined,
+  pairs: readonly { id: string }[],
+): Map<string, "a" | "b"> {
+  const items = flagItems(values);
+  const picks = new Map<string, "a" | "b" | "skip">();
+  if (items.length === 1 && items[0]?.toLowerCase() === "none") return new Map();
+  for (const item of items) {
+    const eq = item.lastIndexOf("=");
+    if (item.toLowerCase() === "none" || eq === -1)
+      throw configError(
+        "invalid_pick",
+        item.toLowerCase() === "none"
+          ? "--pick none means no line of any pair, so it cannot be given with other picks. Nothing was recorded."
+          : `--pick takes "<pair id>=<a|b>", one per pair the person picked a line of, or "none". "${item}" is not one. Nothing was recorded.`,
+      );
+    const id = item.slice(0, eq).trim();
+    const side = item
+      .slice(eq + 1)
+      .trim()
+      .toLowerCase();
+    if (!pairs.some((pair) => pair.id === id))
+      throw configError(
+        "unknown_pair",
+        `--pick names pair "${id}", and the pairs shown are ${pairs.map((p) => p.id).join(", ")}. Nothing was recorded.`,
+      );
+    const choice = side === "a" || side === "b" ? side : side === "neither" ? "skip" : null;
+    if (choice === null)
+      throw configError(
+        "choice_unclear",
+        `--pick ${item}: "${side}" is not a, b or neither. Nothing was recorded.`,
+      );
+    if (picks.has(id) && picks.get(id) !== choice)
+      throw configError(
+        "invalid_pick",
+        `--pick names pair "${id}" twice, with different lines. Nothing was recorded.`,
+      );
+    picks.set(id, choice);
+  }
+  const out = new Map<string, "a" | "b">();
+  for (const [id, choice] of picks) if (choice !== "skip") out.set(id, choice);
+  return out;
 }
 
 export const SETUP_ACTIONS = [
@@ -3350,7 +3735,8 @@ export const SETUP_ACTIONS = [
 /**
  * `bungo setup <action>`: project setup for one channel and one language.
  * The person leads. `assist` hands a task to an agent, whose output is a
- * proposal; every other writing action needs the person at a terminal.
+ * proposal; every other writing action records the person's own words,
+ * typed at a terminal or relayed word for word by the agent they talk to.
  */
 export async function cmdSetup(
   deps: Deps,
@@ -3465,7 +3851,7 @@ export async function cmdSetup(
             setup.started
               ? "Project setup:"
               : "Project setup has not been run. Copy work is allowed with a warning until it is.",
-            `  default goal: ${setup.goal ? `confirmed ${when(setup.goal.recorded_at)} (${setup.goal.project.channel}, ${setup.goal.project.language})` : "not confirmed"}`,
+            `  default goal: ${setup.goal ? `confirmed ${when(setup.goal.recorded_at)} (${setup.goal.project.channel}, ${setup.goal.project.language}), ${sourceText(setup.goal.source)}` : "not confirmed"}`,
             `  voice: ${setup.voice ? `${setup.voice.skill}, ${voiceCurrent ? "confirmed text is current" : "CHANGED since it was confirmed"}, ${sourceText(setup.voice.source)}` : "not confirmed"}`,
             voiceSkill === undefined
               ? "  axis lint: not run: no voice skill is confirmed or named (bungo setup lint --skill <id>)"
@@ -3488,7 +3874,7 @@ export async function cmdSetup(
                 ]),
             `  scoring standard: ${
               standard
-                ? `"${standard.title}", ${standard.bars.length} bar(s) (${standard.bars.map((b) => b.id).join(", ")}), ${standard.source?.kind === "human" ? `chosen by a person ${when(standard.recorded_at)}`.trim() : "written into the rules dir by hand"}`
+                ? `"${standard.title}", ${standard.bars.length} bar(s) (${standard.bars.map((b) => b.id).join(", ")}), ${standard.source !== undefined && fromPerson(standard.source) ? `chosen by a person ${when(standard.recorded_at)}`.trim() + `, ${sourceText(standard.source)}` : "written into the rules dir by hand"}`
                 : "none. `bungo draft` works without one (the reviewer judges from the principles and the goal); the staged copy stage needs one. bungo has no standard of its own: bungo setup assist standard"
             }`,
             ...waiting.map((line) => `  waiting: ${line}`),
@@ -3516,7 +3902,7 @@ export async function cmdSetup(
               title: standard.title,
               sha256: standardDigest(standard),
               bars: standard.bars,
-              chosen_by_person: standard.source?.kind === "human",
+              chosen_by_person: fromPerson(standard.source),
             }
           : null,
         waiting,
@@ -3528,7 +3914,26 @@ export async function cmdSetup(
   if (action === "assist") return setupAssist(deps, project, setup, options);
 
   if (action === "goal") {
-    requirePerson(deps.human, deps.env, "Recording the project's default goal");
+    if (setupGoalRelayGiven(options)) {
+      const { goal, kept } = relaySetupGoal(deps, project, setup, options);
+      return {
+        exit: 0,
+        data: { goal, kept_previous: kept },
+        text: recorded(
+          [
+            `the project's default goal, ${sourceText(goal.source)}. A piece can still be given its own with \`bungo goal\`.`,
+            `channel: "${brief(goal.project.channel)}"`,
+            `language: "${brief(goal.project.language)}"`,
+            ...goalSummary(goal.answers),
+            ...(kept.length > 0
+              ? [`kept as it was: ${kept.map((k) => SETUP_GOAL_FLAGS[k]).join(", ")}`]
+              : []),
+          ],
+          ["bungo draft --story <id>"],
+        ),
+      };
+    }
+    requirePerson(deps.human, deps.env, "Recording the project's default goal", SETUP_GOAL_RELAY);
     const goal = await recordSetupGoal(deps, project, setup);
     return {
       exit: 0,
@@ -3541,7 +3946,12 @@ export async function cmdSetup(
   }
 
   if (action === "voice") {
-    const relay = relayed(deps, options, "Recording the voice confirmation");
+    const relay = relayed(
+      deps,
+      options,
+      "Recording the voice confirmation",
+      `bungo setup voice --skill <id> ${RELAY_HINT}`,
+    );
     if (!relay)
       requirePerson(
         deps.human,
@@ -3636,7 +4046,12 @@ export async function cmdSetup(
   }
 
   if (action === "keep") {
-    const relay = relayed(deps, options, 'Recording "this sentence stays"');
+    const relay = relayed(
+      deps,
+      options,
+      'Recording "this sentence stays"',
+      `bungo setup keep --sentence <sha256 prefix> ${RELAY_HINT}`,
+    );
     if (!relay)
       requirePerson(
         deps.human,
@@ -3710,7 +4125,9 @@ export async function cmdSetup(
   }
 
   if (action === "choose") {
-    requirePerson(deps.human, deps.env, "Recording which sample lines you prefer");
+    const what = "Recording which sample lines the person prefers";
+    const decided = flagItems(options.pick).length > 0;
+    const relay = setupRelay(deps, options, what, decided, CHOOSE_RELAY);
     const samples = latestHeld(project, "samples");
     if (!samples)
       throw notReady(
@@ -3735,45 +4152,64 @@ export async function cmdSetup(
     if (contract.length > 0)
       throw checkFailed("contract", `The sample lines are not valid: ${contract.join("; ")}`);
     const pairs = (doc as SamplesDoc).pairs;
-    heading(deps.human, "Project setup: sample lines", [
-      `${pairs.length} pair(s) of sample lines, written by an agent and reviewed independently. Both lines of a pair say the same thing; pick the one that sounds more like how you want this project to speak.`,
-    ]);
-    const entries: VoiceLogEntry[] = [];
-    for (const pair of pairs) {
-      deps.human.say(
+    const intro = `${pairs.length} pair(s) of sample lines, written by an agent and reviewed independently. Both lines of a pair say the same thing; pick the one that sounds more like how you want this project to speak.`;
+    const pairLines = pairs.map(
+      (pair) =>
         `${pair.id}: ${pair.says}\n  a) ${pair.a.text}   [${pair.a.trait}]\n  b) ${pair.b.text}   [${pair.b.trait}]`,
-      );
-      const answer = await deps.human.ask("Type a, b or neither. You can add why.");
-      const choice = parseChoice(answer);
-      if (choice === null)
-        throw notReady(
-          "choice_unclear",
-          `"${answer}" is not a, b or neither. Nothing was recorded.`,
-        );
-      if (choice === "skip") continue;
-      entries.push({
-        id: `vl-${deps.randomHex(8)}`,
-        kind: "choice",
-        direction: pair[choice].trait,
-        words: pair[choice].text,
-        origin: {
-          run_id: samples.run_id,
-          pair: pair.id,
-          chosen: choice,
-          review_run_id: review.run_id,
-        },
-        confirmation: answer,
-        source: HUMAN_SOURCE,
-        recorded_at: at,
-      });
-    }
-    await confirm(
-      deps.human,
-      entries.length > 0
-        ? entries.map((e) => `${e.origin.pair}: "${brief(e.words)}" [${e.direction}]`)
-        : ["no line picked; these sample lines are set aside"],
-      "choice_declined",
     );
+    if (!relay) requireTerminalOr(deps, what, CHOOSE_RELAY, [intro, ...pairLines], { pairs });
+    else if (!decided) throw decisionRequired(what, CHOOSE_RELAY, pairLines);
+    const entryFor = (
+      pair: (typeof pairs)[number],
+      choice: "a" | "b",
+      confirmation: string,
+      source: PersonSource,
+    ): VoiceLogEntry => ({
+      id: `vl-${deps.randomHex(8)}`,
+      kind: "choice",
+      direction: pair[choice].trait,
+      words: pair[choice].text,
+      origin: {
+        run_id: samples.run_id,
+        pair: pair.id,
+        chosen: choice,
+        review_run_id: review.run_id,
+      },
+      confirmation,
+      source,
+      recorded_at: at,
+    });
+    const entries: VoiceLogEntry[] = [];
+    let source: PersonSource = HUMAN_SOURCE;
+    if (relay) {
+      source = relayedSource(relay.from, relay.words);
+      const picks = relayedPairPicks(options.pick, pairs);
+      for (const pair of pairs) {
+        const choice = picks.get(pair.id);
+        if (choice !== undefined) entries.push(entryFor(pair, choice, relay.words, source));
+      }
+    } else {
+      heading(deps.human, "Project setup: sample lines", [intro]);
+      for (const [i, pair] of pairs.entries()) {
+        deps.human.say(pairLines[i] as string);
+        const answer = await deps.human.ask("Type a, b or neither. You can add why.");
+        const choice = parseChoice(answer);
+        if (choice === null)
+          throw notReady(
+            "choice_unclear",
+            `"${answer}" is not a, b or neither. Nothing was recorded.`,
+          );
+        if (choice === "skip") continue;
+        entries.push(entryFor(pair, choice, answer, HUMAN_SOURCE));
+      }
+      await confirm(
+        deps.human,
+        entries.length > 0
+          ? entries.map((e) => `${e.origin.pair}: "${brief(e.words)}" [${e.direction}]`)
+          : ["no line picked; these sample lines are set aside"],
+        "choice_declined",
+      );
+    }
     const log: VoiceLogFile = {
       schema: "bungo-voice-log/v1",
       entries: [...setup.voiceLog, ...entries],
@@ -3783,16 +4219,35 @@ export async function cmdSetup(
     const proposals = voiceUpdateProposals(log.entries, setup.voice?.recorded_at ?? null);
     return {
       exit: 0,
-      data: { recorded: entries, voice_update_proposals: proposals },
+      data: { recorded: entries, source, voice_update_proposals: proposals },
       text: [
-        ...recorded([`${entries.length} choice(s) in the voice log`], ["bungo setup status"]),
+        ...recorded(
+          relay
+            ? [
+                `${entries.length} choice(s) in the voice log, ${sourceText(source)}: "${brief(relay.words, 200)}"`,
+                ...entries.map((e) => `${e.origin.pair}: "${brief(e.words)}" [${e.direction}]`),
+                ...(entries.length === 0
+                  ? ["no line picked; these sample lines are set aside"]
+                  : []),
+              ]
+            : [`${entries.length} choice(s) in the voice log`],
+          ["bungo setup status"],
+        ),
         ...proposalLines(proposals),
       ],
     };
   }
 
   if (action === "standard") {
-    requirePerson(deps.human, deps.env, "Choosing the project's scoring standard");
+    const what = "Choosing the project's scoring standard";
+    const picked = flagItems(options.pick);
+    const relay = setupRelay(
+      deps,
+      options,
+      what,
+      picked.length > 0 || flagItems(options.drop).length > 0 || (options.edit ?? []).length > 0,
+      STANDARD_RELAY,
+    );
     const proposal = latestHeld(project, "standard");
     if (!proposal)
       throw notReady(
@@ -3817,30 +4272,66 @@ export async function cmdSetup(
     if (contract.length > 0)
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
     const shown = orderCandidates((doc as StandardProposal).candidates);
-    heading(deps.human, "Project setup: the scoring standard", [
-      `${shown.length} scoring standards, proposed by an agent and reviewed independently. A standard says what copy is held to; it never replaces your own reading or your acceptance.`,
-    ]);
-    for (const [i, candidate] of shown.entries()) {
-      deps.human.say(
-        `${i + 1}) ${candidate.title}${candidate.recommended === true ? "   (recommended)" : ""}\n   why: ${candidate.reason}\n${candidate.bars.map(barLine).join("\n")}`,
+    const intro = `${shown.length} scoring standards, proposed by an agent and reviewed independently. A standard says what copy is held to; it never replaces your own reading or your acceptance.`;
+    // Shown at a terminal as before; for a relay each candidate also carries its id.
+    const candidateLines = (ids: boolean): string[] =>
+      shown.map(
+        (candidate, i) =>
+          `${i + 1}) ${candidate.title}${candidate.recommended === true ? "   (recommended)" : ""}${ids ? `   [id ${candidate.id}]` : ""}\n   why: ${candidate.reason}\n${candidate.bars.map(barLine).join("\n")}`,
       );
+    if (!relay)
+      requireTerminalOr(deps, what, STANDARD_RELAY, [intro, ...candidateLines(true)], {
+        candidates: shown,
+      });
+    else if (picked.length === 0)
+      throw decisionRequired(what, STANDARD_RELAY, candidateLines(true));
+    let choice: StandardCandidate | "none" | null;
+    let answer: string;
+    let source: PersonSource = HUMAN_SOURCE;
+    if (relay) {
+      source = relayedSource(relay.from, relay.words);
+      answer = relay.words;
+      if (picked.length > 1 || /\s/.test(picked[0] ?? ""))
+        throw configError(
+          "invalid_pick",
+          `--pick names one standard: its number as shown, its id, or none. Nothing was recorded.`,
+        );
+      choice = parseStandardChoice(picked[0] ?? "", shown);
+      if (choice === null)
+        throw configError(
+          "choice_unclear",
+          `--pick "${picked[0] ?? ""}" is not one of the numbers 1 to ${shown.length}, an id shown, or none. Nothing was recorded.`,
+        );
+      if (
+        choice === "none" &&
+        (flagItems(options.drop).length > 0 || (options.edit ?? []).length > 0)
+      )
+        throw configError(
+          "invalid_pick",
+          "--pick none chooses no standard, so there are no bars to --drop or --edit. Nothing was recorded.",
+        );
+    } else {
+      heading(deps.human, "Project setup: the scoring standard", [intro]);
+      for (const line of candidateLines(false)) deps.human.say(line);
+      answer = await deps.human.ask(
+        "Which one do you choose? Type its number, or none. You can add why.",
+      );
+      choice = parseStandardChoice(answer, shown);
+      if (choice === null)
+        throw notReady(
+          "choice_unclear",
+          `"${answer}" is not one of the numbers shown, or none. Nothing was recorded.`,
+        );
     }
-    const answer = await deps.human.ask(
-      "Which one do you choose? Type its number, or none. You can add why.",
-    );
-    const choice = parseStandardChoice(answer, shown);
-    if (choice === null)
-      throw notReady(
-        "choice_unclear",
-        `"${answer}" is not one of the numbers shown, or none. Nothing was recorded.`,
-      );
     if (choice === "none") {
       saveRun(project, proposal, "adopted", "a person chose none of the proposed standards", at);
       return {
         exit: 0,
-        data: { recorded: null },
+        data: { recorded: null, source },
         text: [
-          "Nothing was recorded; the project's scoring standard is unchanged.",
+          relay
+            ? `Nothing was recorded; the person chose none of the proposed standards (${sourceText(source)}: "${brief(relay.words, 200)}"). The project's scoring standard is unchanged.`
+            : "Nothing was recorded; the project's scoring standard is unchanged.",
           "For a new proposal: bungo setup assist standard",
         ],
       };
@@ -3848,28 +4339,69 @@ export async function cmdSetup(
     // Confirm or tweak: each bar stays, goes, or gets the person's own pass criterion.
     const bars: Bar[] = [];
     const tweaks: StandardTweak[] = [];
-    for (const bar of choice.bars) {
-      deps.human.say(barLine(bar));
-      const typed = await deps.human.ask(
-        `Bar "${bar.id}": press Enter to keep it, type drop to leave it out, or type your own pass criterion.`,
-      );
-      const parsed = parseBarAnswer(typed);
-      if (parsed.change === "dropped")
-        tweaks.push({ bar: bar.id, change: "dropped", verbatim: typed });
-      else if (parsed.change === "pass_rewritten") {
-        bars.push({ ...bar, pass: parsed.pass });
-        tweaks.push({ bar: bar.id, change: "pass_rewritten", verbatim: typed });
-      } else bars.push(bar);
+    if (relay) {
+      const title = choice.title;
+      const ids = choice.bars.map((bar) => bar.id);
+      const known = (id: string, flag: string): string => {
+        if (!ids.includes(id))
+          throw configError(
+            "unknown_bar",
+            `--${flag} names bar "${id}", and the bars of "${title}" are ${ids.join(", ")}. Nothing was recorded.`,
+          );
+        return id;
+      };
+      const dropped = new Set(flagItems(options.drop).map((id) => known(id, "drop")));
+      const rewritten = new Map<string, string>();
+      for (const item of options.edit ?? []) {
+        const eq = item.indexOf("=");
+        const words = eq === -1 ? "" : item.slice(eq + 1);
+        if (eq === -1 || words.trim() === "")
+          throw configError(
+            "invalid_edit",
+            `--edit takes "<bar id>=<their pass criterion>", the bar's pass criterion in the person's words. Nothing was recorded.`,
+          );
+        const id = known(item.slice(0, eq).trim(), "edit");
+        if (dropped.has(id))
+          throw configError(
+            "invalid_edit",
+            `Bar "${id}" is both dropped and given a new pass criterion. Nothing was recorded.`,
+          );
+        rewritten.set(id, words);
+      }
+      for (const bar of choice.bars) {
+        const words = rewritten.get(bar.id);
+        if (dropped.has(bar.id))
+          tweaks.push({ bar: bar.id, change: "dropped", verbatim: relay.words });
+        else if (words !== undefined) {
+          bars.push({ ...bar, pass: words });
+          tweaks.push({ bar: bar.id, change: "pass_rewritten", verbatim: words });
+        } else bars.push(bar);
+      }
+    } else {
+      for (const bar of choice.bars) {
+        deps.human.say(barLine(bar));
+        const typed = await deps.human.ask(
+          `Bar "${bar.id}": press Enter to keep it, type drop to leave it out, or type your own pass criterion.`,
+        );
+        const parsed = parseBarAnswer(typed);
+        if (parsed.change === "dropped")
+          tweaks.push({ bar: bar.id, change: "dropped", verbatim: typed });
+        else if (parsed.change === "pass_rewritten") {
+          bars.push({ ...bar, pass: parsed.pass });
+          tweaks.push({ bar: bar.id, change: "pass_rewritten", verbatim: typed });
+        } else bars.push(bar);
+      }
     }
     if (bars.length === 0)
       throw notReady("standard_empty", "A standard needs at least one bar. Nothing was recorded.");
-    await confirm(
-      deps.human,
-      [
-        `"${choice.title}" with ${bars.length} bar(s) (${bars.map((b) => b.id).join(", ")}) is this project's scoring standard`,
-      ],
-      "standard_declined",
-    );
+    if (!relay)
+      await confirm(
+        deps.human,
+        [
+          `"${choice.title}" with ${bars.length} bar(s) (${bars.map((b) => b.id).join(", ")}) is this project's scoring standard`,
+        ],
+        "standard_declined",
+      );
     const before = loadStandard(project);
     const standard: ScoringStandard = parseStandard(
       {
@@ -3888,7 +4420,7 @@ export async function cmdSetup(
         },
         tweaks,
         confirmation: answer,
-        source: HUMAN_SOURCE,
+        source,
         recorded_at: at,
       },
       STANDARD_REL,
@@ -3901,7 +4433,13 @@ export async function cmdSetup(
       text: [
         ...recorded(
           [
-            `the project's scoring standard in ${STANDARD_REL}: "${standard.title}", ${bars.length} bar(s)`,
+            `the project's scoring standard in ${STANDARD_REL}: "${standard.title}", ${bars.length} bar(s)${relay ? `, ${sourceText(source)}: "${brief(relay.words, 200)}"` : ""}`,
+            ...(relay
+              ? tweaks.map(
+                  (t) =>
+                    `bar ${t.bar}: ${t.change === "dropped" ? "left out" : `passes when "${brief(t.verbatim)}"`}`,
+                )
+              : []),
           ],
           ["bungo draft --story <id>"],
         ),
@@ -3914,7 +4452,9 @@ export async function cmdSetup(
   }
 
   if (action === "principles") {
-    requirePerson(deps.human, deps.env, "Confirming principle edits");
+    const what = "Confirming principle edits";
+    const decided = flagItems(options.keep).length > 0 || options.noEntries === true;
+    const relay = setupRelay(deps, options, what, decided, PRINCIPLES_RELAY);
     const proposal = latestHeld(project, "principles");
     if (!proposal)
       throw notReady(
@@ -3950,40 +4490,53 @@ export async function cmdSetup(
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
     const proposed = editsOf(doc);
     const byId = new Map(setup.voiceLog.map((e) => [e.id, e]));
-    heading(deps.human, "Project setup: principle edits from your reactions", [
-      `${proposed.length} edit(s), proposed by an agent from what you said about drafts and reviewed independently. Only what you confirm changes anything.`,
-    ]);
-    const answered: PrinciplesUpdate["edits"] = [];
-    for (const edit of proposed) {
+    const intro = `${proposed.length} edit(s), proposed by an agent from what you said about drafts and reviewed independently. Only what you confirm changes anything.`;
+    const editLines = proposed.map((edit) => {
       const said = edit.because
         .map((id) => byId.get(id))
         .filter((e): e is VoiceLogEntry => e !== undefined);
-      deps.human.say(
-        [
-          `${edit.id}: ${edit.change} in ${edit.skill}${edit.recurs !== undefined ? ` (a ${edit.recurs} that came back)` : ""}`,
-          ...(edit.find !== undefined ? [`  now:  ${edit.find}`] : []),
-          ...(edit.text !== undefined ? [`  new:  ${edit.text}`] : []),
-          "  it rests on what you said:",
-          ...said.map((e) => `    "${brief(e.words, 200)}"`),
-          `  the agent's note: ${edit.note}`,
-        ].join("\n"),
-      );
-      const answer = await deps.human.ask("Make this edit? [y] yes  ·  [n] no");
-      answered.push({
-        ...edit,
-        answer,
-        confirmed: answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "yes",
-        applied: false,
-      });
+      return [
+        `${edit.id}: ${edit.change} in ${edit.skill}${edit.recurs !== undefined ? ` (a ${edit.recurs} that came back)` : ""}`,
+        ...(edit.find !== undefined ? [`  now:  ${edit.find}`] : []),
+        ...(edit.text !== undefined ? [`  new:  ${edit.text}`] : []),
+        "  it rests on what you said:",
+        ...said.map((e) => `    "${brief(e.words, 200)}"`),
+        `  the agent's note: ${edit.note}`,
+      ].join("\n");
+    });
+    const numbered = editLines.map((line, i) => `${i + 1}) ${line}`);
+    if (!relay)
+      requireTerminalOr(deps, what, PRINCIPLES_RELAY, [intro, ...numbered], { edits: proposed });
+    else if (!decided) throw decisionRequired(what, PRINCIPLES_RELAY, numbered);
+    const answered: PrinciplesUpdate["edits"] = [];
+    let source: PersonSource = HUMAN_SOURCE;
+    if (relay) {
+      source = relayedSource(relay.from, relay.words);
+      const kept = relayedSelection(proposed.length, options, null);
+      for (const [i, edit] of proposed.entries())
+        answered.push({ ...edit, answer: relay.words, confirmed: kept.has(i), applied: false });
+    } else {
+      heading(deps.human, "Project setup: principle edits from your reactions", [intro]);
+      for (const [i, edit] of proposed.entries()) {
+        deps.human.say(editLines[i] as string);
+        const answer = await deps.human.ask("Make this edit? [y] yes  ·  [n] no");
+        answered.push({
+          ...edit,
+          answer,
+          confirmed: answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "yes",
+          applied: false,
+        });
+      }
     }
     const wanted = answered.filter((e) => e.confirmed);
-    await confirm(
-      deps.human,
-      wanted.length > 0
-        ? wanted.map((e) => `${e.id}: ${e.change} in ${e.skill}`)
-        : ["no edit; these proposals are set aside"],
-      "principles_declined",
-    );
+    if (!relay)
+      await confirm(
+        deps.human,
+        wanted.length > 0
+          ? wanted.map((e) => `${e.id}: ${e.change} in ${e.skill}`)
+          : ["no edit; these proposals are set aside"],
+        "principles_declined",
+      );
     // The host writes a confirmed edit into the skill file when the skill
     // lives in this project. Skills kept elsewhere are read-only to bungo.
     const sources = loadSources(project);
@@ -4014,7 +4567,7 @@ export async function cmdSetup(
       review_run_id: review.run_id,
       edits: answered,
       entries: proposal.context.entries ?? [],
-      source: HUMAN_SOURCE,
+      source,
       recorded_at: at,
     };
     const file: PrinciplesUpdateFile = {
@@ -4031,7 +4584,9 @@ export async function cmdSetup(
       text: [
         ...recorded(
           [
-            `${wanted.length} principle edit(s) you confirmed, in ${SETUP_REL}/principles-updates.json`,
+            relay
+              ? `${wanted.length} principle edit(s) the person confirmed (${wanted.map((e) => e.id).join(", ") || "none"}), in ${SETUP_REL}/principles-updates.json, ${sourceText(source)}: "${brief(relay.words, 200)}"`
+              : `${wanted.length} principle edit(s) you confirmed, in ${SETUP_REL}/principles-updates.json`,
             ...applied.map((e) => `${e.id} written into ${e.file}`),
           ],
           applied.length > 0
@@ -4048,7 +4603,12 @@ export async function cmdSetup(
   }
 
   if (action === "log") {
-    requirePerson(deps.human, deps.env, "Recording voice-log entries");
+    const what = "Recording voice-log entries";
+    const decided =
+      flagItems(options.keep).length > 0 ||
+      (options.edit ?? []).length > 0 ||
+      options.noEntries === true;
+    const relay = setupRelay(deps, options, what, decided, LOG_RELAY);
     const run = latestHeld(project, "voice-log");
     if (!run)
       throw notReady(
@@ -4060,43 +4620,82 @@ export async function cmdSetup(
     if (contract.length > 0)
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
     const onRecord = new Map(personWords(project, setup).map((w) => [w.ref, w]));
-    const entries: VoiceLogEntry[] = [];
-    heading(deps.human, "Project setup: the voice log", [
-      "An agent proposes these voice-log entries from words you already said. Only what you confirm is recorded.",
-    ]);
-    for (const proposal of (doc as { entries: VoiceLogProposal[] }).entries) {
+    const proposed = (doc as { entries: VoiceLogProposal[] }).entries;
+    const intro =
+      "An agent proposes these voice-log entries from words you already said. Only what you confirm is recorded.";
+    const proposalLine = (proposal: VoiceLogProposal): string | null => {
       const words = onRecord.get(proposal.source_ref);
-      if (!words) {
-        deps.human.say(`Skipped: the record ${proposal.source_ref} is no longer there.`);
-        continue;
-      }
-      deps.human.say(
-        `You said (${words.ref}, ${sourceText(words.source)}):\n  ${words.text}\nProposed direction: ${proposal.direction}\nThe agent's note: ${proposal.note}`,
-      );
-      const answer = await deps.human.ask(
-        "File this in the voice log? [y] yes  ·  [n] no  ·  or `direction: <your words>` to file it under a different direction.",
-      );
-      const parsed = parseLogAnswer(answer, proposal.direction);
-      if (!parsed.record) continue;
-      entries.push({
-        id: `vl-${deps.randomHex(8)}`,
-        kind: "feedback",
-        direction: parsed.direction,
-        words: words.text,
-        origin: { run_id: run.run_id, ref: words.ref },
-        agent_note: proposal.note,
-        confirmation: answer,
-        source: HUMAN_SOURCE,
-        recorded_at: at,
-      });
-    }
-    await confirm(
-      deps.human,
-      entries.length > 0
-        ? entries.map((e) => `"${brief(e.words)}" [${e.direction}]`)
-        : ["no entry; these proposals are set aside"],
-      "log_declined",
+      return words
+        ? `You said (${words.ref}, ${sourceText(words.source)}):\n  ${words.text}\nProposed direction: ${proposal.direction}\nThe agent's note: ${proposal.note}`
+        : null;
+    };
+    const numbered = proposed.map(
+      (proposal, i) =>
+        `${i + 1}) ${proposalLine(proposal) ?? `Skipped: the record ${proposal.source_ref} is no longer there.`}`,
     );
+    if (!relay)
+      requireTerminalOr(deps, what, LOG_RELAY, [intro, ...numbered], { entries: proposed });
+    else if (!decided) throw decisionRequired(what, LOG_RELAY, numbered);
+    const entryFor = (
+      proposal: VoiceLogProposal,
+      words: PersonWords,
+      direction: string,
+      confirmation: string,
+      source: PersonSource,
+    ): VoiceLogEntry => ({
+      id: `vl-${deps.randomHex(8)}`,
+      kind: "feedback",
+      direction,
+      words: words.text,
+      origin: { run_id: run.run_id, ref: words.ref },
+      agent_note: proposal.note,
+      confirmation,
+      source,
+      recorded_at: at,
+    });
+    const entries: VoiceLogEntry[] = [];
+    let source: PersonSource = HUMAN_SOURCE;
+    if (relay) {
+      source = relayedSource(relay.from, relay.words);
+      const kept = relayedSelection(
+        proposed.length,
+        options,
+        "<number>=<the direction in their words>",
+      );
+      for (const [i, own] of [...kept.entries()].sort((a, b) => a[0] - b[0])) {
+        const proposal = proposed[i] as VoiceLogProposal;
+        const words = onRecord.get(proposal.source_ref);
+        if (!words)
+          throw configError(
+            "unknown_entry",
+            `Entry ${i + 1} cannot be filed: the record ${proposal.source_ref} is no longer there. Nothing was recorded.`,
+          );
+        entries.push(entryFor(proposal, words, own ?? proposal.direction, relay.words, source));
+      }
+    } else {
+      heading(deps.human, "Project setup: the voice log", [intro]);
+      for (const proposal of proposed) {
+        const words = onRecord.get(proposal.source_ref);
+        if (!words) {
+          deps.human.say(`Skipped: the record ${proposal.source_ref} is no longer there.`);
+          continue;
+        }
+        deps.human.say(proposalLine(proposal) as string);
+        const answer = await deps.human.ask(
+          "File this in the voice log? [y] yes  ·  [n] no  ·  or `direction: <your words>` to file it under a different direction.",
+        );
+        const parsed = parseLogAnswer(answer, proposal.direction);
+        if (!parsed.record) continue;
+        entries.push(entryFor(proposal, words, parsed.direction, answer, HUMAN_SOURCE));
+      }
+      await confirm(
+        deps.human,
+        entries.length > 0
+          ? entries.map((e) => `"${brief(e.words)}" [${e.direction}]`)
+          : ["no entry; these proposals are set aside"],
+        "log_declined",
+      );
+    }
     const log: VoiceLogFile = {
       schema: "bungo-voice-log/v1",
       entries: [...setup.voiceLog, ...entries],
@@ -4106,10 +4705,15 @@ export async function cmdSetup(
     const proposals = voiceUpdateProposals(log.entries, setup.voice?.recorded_at ?? null);
     return {
       exit: 0,
-      data: { recorded: entries, voice_update_proposals: proposals },
+      data: { recorded: entries, source, voice_update_proposals: proposals },
       text: [
         ...recorded(
-          [`${entries.length} voice-log entr${entries.length === 1 ? "y" : "ies"}`],
+          relay
+            ? [
+                `${entries.length} voice-log entr${entries.length === 1 ? "y" : "ies"}, ${sourceText(source)}: "${brief(relay.words, 200)}"`,
+                ...entries.map((e) => `"${brief(e.words)}" [${e.direction}]`),
+              ]
+            : [`${entries.length} voice-log entr${entries.length === 1 ? "y" : "ies"}`],
           ["bungo setup status"],
         ),
         ...proposalLines(proposals),
@@ -4118,7 +4722,12 @@ export async function cmdSetup(
   }
 
   if (action === "decide") {
-    const relay = relayed(deps, options, "Recording a decision about a contradiction");
+    const relay = relayed(
+      deps,
+      options,
+      "Recording a decision about a contradiction",
+      `bungo setup decide --flag <id prefix> ${RELAY_HINT}`,
+    );
     if (!relay)
       requirePerson(
         deps.human,
@@ -4788,7 +5397,9 @@ export async function cmdInit(
         `Optional: declare the genres you write in under "genres" and choose one with "genre". A genre can carry its own principle skills and switch modules, e.g. {"kind": "fiction", "modules": {"fact_check": false}}.`,
       );
     if (!goalRecorded)
-      steps.push("At a terminal, say who this project writes for: bungo setup goal");
+      steps.push(
+        `Say who this project writes for: bungo setup goal at a terminal, or relay the person's exact words: ${SETUP_GOAL_RELAY}`,
+      );
   }
   if (story.topic === undefined && (story.material ?? []).length === 0)
     steps.push(
@@ -4930,7 +5541,7 @@ function draftGoal(story: Story, setup: Setup): DraftGoal {
   );
   const own = goals[goals.length - 1];
   if (own) return { id: own.id, answers: own.answers, recorded_at: own.recorded_at, from: "story" };
-  if (setup.goal && setup.goal.source?.kind === "human") {
+  if (setup.goal && fromPerson(setup.goal.source)) {
     return {
       id: SETUP_DEFAULT_GOAL,
       answers: setup.goal.answers,
@@ -7871,14 +8482,10 @@ export async function cmdFeel(
   const project = openProject(projectDir ?? deps.cwd);
   if (options.replay !== undefined || options.replaySource !== undefined)
     return feelReplay(deps, project, storyId, options);
-  const relay = relayed(deps, options, "Recording how a draft reads");
+  const feelRelay = `bungo feel --story ${storyId} ${RELAY_HINT}`;
+  const relay = relayed(deps, options, "Recording how a draft reads", feelRelay);
   if (relay) return feelRelayed(deps, project, storyId, options, relay);
-  requirePerson(
-    deps.human,
-    deps.env,
-    "Recording how a draft reads",
-    `bungo feel --story ${storyId} ${RELAY_HINT}`,
-  );
+  requirePerson(deps.human, deps.env, "Recording how a draft reads", feelRelay);
   let story = loadStory(project, storyId);
   const layers = loadLayers(project, story);
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
@@ -8698,7 +9305,12 @@ export async function cmdAccept(
   options: AcceptOptions,
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
-  const relay = relayed(deps, options, "Accepting a draft");
+  const relay = relayed(
+    deps,
+    options,
+    "Accepting a draft",
+    `bungo accept --story ${storyId} --variant <id> ${RELAY_HINT}`,
+  );
   if (!relay)
     requirePerson(
       deps.human,

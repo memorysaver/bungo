@@ -35,3 +35,11 @@ In `draft` and `round`:
 A source of a person's words is `{"kind": "human"}` when typed at a
 terminal, `{"kind": "relayed", "said_at", "words_sha256"}` when you relayed
 them, and `{"kind": "replay", ...}` for unconfirmed words read from a file.
+The same source is on the project's default goal, the scoring standard, the
+voice-log entries and the principles updates that `bungo setup` records.
+For a goal, `words_sha256` is the digest of the answers that were given, as
+a JSON list of `[key, words]` pairs.
+
+`bungo setup choose`, `log`, `standard` and `principles` refused for want of
+a terminal (`needs_person`) carry in `error.details` what the person decides
+on: `pairs`, `entries`, `candidates` or `edits`.
