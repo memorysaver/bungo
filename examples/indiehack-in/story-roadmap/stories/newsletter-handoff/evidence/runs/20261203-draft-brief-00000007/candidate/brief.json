@@ -1,0 +1,40 @@
+{
+  "schema": "bungo-brief/v1",
+  "goal_ref": "goal-copy-00000006",
+  "reader": {
+    "who": "一個人做產品、每週要寫一份週報或更新的獨立開發者",
+    "knows": [
+      "什麼是 AI agent，也用過它寫程式",
+      "週報很花時間，又不能不寫"
+    ],
+    "takeaways": [
+      "能說出自己手上哪一件每週的工作可以整件交給 agent，為什麼",
+      "知道哪一種決定要留在自己手上：要判斷、不能逐行檢查的那種"
+    ],
+    "basis": "給誰看和帶走什麼來自已確認的目標；「每週要寫週報」是我從素材讀出來的，不是編輯說的。"
+  },
+  "claims": [
+    {
+      "id": "c1",
+      "claim": "能檢查的工作交出去，要判斷的留下來",
+      "who": "the host",
+      "status": "explained",
+      "material": "material/newsletter-notes.md",
+      "quote": "hand over the work you can check; keep the work you have\nto judge.",
+      "looked_in": [
+        "material/newsletter-notes.md"
+      ]
+    },
+    {
+      "id": "c2",
+      "claim": "多人一起寫的週報也適用同一條規則",
+      "who": null,
+      "status": "gap",
+      "missing": "素材只試過一個人寫的週報，沒有多人合寫的例子",
+      "get": "一個多人合寫週報的團隊，交給 agent 之後的實際經驗",
+      "looked_in": [
+        "material/newsletter-notes.md"
+      ]
+    }
+  ]
+}

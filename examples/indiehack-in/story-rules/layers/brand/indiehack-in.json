@@ -1,0 +1,13 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "brand",
+  "id": "indiehack-in",
+  "skills": {
+    "principles": ["ih/principles"]
+  },
+  "stages": {
+    "copy": { "skills": { "style": ["ih/voice"] } },
+    "script": { "skills": { "style": ["ih/voice"] } },
+    "social": { "skills": { "style": ["ih/voice"] } }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "schema": "bungo-variants/v1",
+  "goal_ref": "goal-copy-00000006",
+  "variants": [
+    {
+      "id": "v1",
+      "approach": "Open on the rule, then the four weeks as proof.",
+      "text": "週報交給 AI agent 四週：能檢查的交出去，要判斷的留下來。\n我讓 agent 寫了四週的週報，第三週它自己選了頭條，選錯了，那週我收回來自己寫。\n這集講哪些工作可以整件交出去，哪些要留在自己手上。"
+    },
+    {
+      "id": "v2",
+      "approach": "Open on the Sunday-night scene, then the week it went wrong.",
+      "text": "週日晚上十一點，週報還沒寫。\n所以我把它交給 agent 四週。前兩週只要改十分鐘，第三週它把頭條選錯了。\n看完你會知道，自己手上哪一件工作可以交出去，哪一件不行。"
+    }
+  ],
+  "open_questions": [
+    "結尾要不要講「多人合寫」那個還不知道的部分？"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "story",
+  "id": "newsletter-handoff",
+  "modules": { "outline": false }
+}

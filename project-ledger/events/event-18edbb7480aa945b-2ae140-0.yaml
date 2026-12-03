@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edbb7480aa945b-2ae140-0
+title: Records updated
+status: recorded
+description: Track the public, de-identified indiehack-in example
+refs:
+- RM-41
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T11:38:55.439Z
+updated_at: 2026-12-03T11:38:55.439Z
+data:
+  recorded_at: 2026-12-03T11:38:55.439Z
+  revisions:
+    RM-41: 3205d07b618b57d3954221a3e2353fed0606c1bd8bf41619a523165e0ce3f798
+  transitions:
+  - after_revision: 3205d07b618b57d3954221a3e2353fed0606c1bd8bf41619a523165e0ce3f798
+    before_revision: null
+    from: null
+    id: RM-41
+    kind: roadmap
+    to: pending

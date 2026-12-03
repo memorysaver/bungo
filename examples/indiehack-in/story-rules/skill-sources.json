@@ -1,0 +1,25 @@
+{
+  "schema": "bungo-skill-sources/v1",
+  "roots": {
+    "ih": {
+      "kind": "in-repo",
+      "path": "story-rules/skills"
+    }
+  },
+  "policy": {
+    "missing_skill_ref": "warn",
+    "out_of_root_ref": "warn"
+  },
+  "skills": {
+    "ih/voice": { "root": "ih", "path": "ih-voice", "axis": "style" },
+    "ih/principles": { "root": "ih", "path": "ih-principles", "axis": "principles", "removable": false },
+    "ih/readability": { "root": "ih", "path": "ih-readability", "axis": "principles", "removable": false },
+    "ih/fact-gate": { "root": "ih", "path": "ih-fact-gate", "axis": "principles", "removable": false },
+    "ih/outline-first": { "root": "ih", "path": "ih-outline-first", "axis": "principles" },
+    "ih/persona-friend": { "root": "ih", "path": "ih-persona-friend", "axis": "persona" },
+    "ih/question-title": { "root": "ih", "path": "ih-question-title", "axis": "route" },
+    "ih/youtube-ops": { "root": "ih", "path": "ih-youtube-ops", "axis": "route" },
+    "ih/copy-review-axes": { "root": "ih", "path": "ih-copy-review-axes", "axis": "route" },
+    "ih/topic-review-scope": { "root": "ih", "path": "ih-topic-review-scope", "axis": "route" }
+  }
+}

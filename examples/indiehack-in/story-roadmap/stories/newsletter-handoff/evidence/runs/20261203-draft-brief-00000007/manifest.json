@@ -1,0 +1,124 @@
+{
+  "schema": "bungo-run-evidence/v1",
+  "run_id": "20261203-draft-brief-00000007",
+  "attempt_id": "20261203-draft-brief-00000007.r1.a1",
+  "story": "newsletter-handoff",
+  "stage": "copy",
+  "role": "reviewer",
+  "draft": {
+    "round": 1,
+    "step": "brief"
+  },
+  "route": {
+    "kind": "claude",
+    "model": "claude-opus-5-5",
+    "effort": "high"
+  },
+  "argv": [
+    "claude",
+    "--dangerously-skip-permissions",
+    "--model",
+    "claude-opus-5-5",
+    "--effort",
+    "high",
+    "Read packet/prompt.md in this directory and do exactly what it says. This is attempt 20261203-draft-brief-00000007.r1.a1."
+  ],
+  "package_sha256": "8a6a2994cc6ffb8d18f2ca914f93cf387f01663f89db7881035f2b4278924e67",
+  "inputs_sha256": "93d6a0754f060a7a368746e5a7c1f53b0a582fdca2b36f8f4cdfe3aaba6e7158",
+  "tree_sha256": "f9c440dfc4229a02889c723fcce5f55b03d58a1fde24fccc1102842a88e4f1d3",
+  "hc": {
+    "version": "fake",
+    "core_id": "fake-core"
+  },
+  "standard_sha256": null,
+  "skills_selected_by_bungo": [
+    {
+      "id": "ih/readability",
+      "axis": "principles",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-readability",
+      "skill_sha256": "b644b4a28de904b82616ff3cc8cf8e0407a28e775dbd7f472564cb1c41d35f3c",
+      "tree_sha256": "edb83b45b7343a4aa3e83c24d0ecc809905b824c1ef01063799e55ff9f5fd42d"
+    },
+    {
+      "id": "ih/fact-gate",
+      "axis": "principles",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-fact-gate",
+      "skill_sha256": "ab97c52a8ffb9490a9a5bd8dded1e2396814cd8f209deba40dedc65e9949d8e9",
+      "tree_sha256": "b5b7d1c39ef7bd345b1308c2017d8bf9b3fca65b4b584b928c14689431d96650"
+    },
+    {
+      "id": "ih/persona-friend",
+      "axis": "persona",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-persona-friend",
+      "skill_sha256": "babd8c1b10ea50db0c5084525dbeb0e54237fb6c6fd2a4c56a883282f2415b94",
+      "tree_sha256": "a02ff2a4904307e5eff5020751d52efb4541b9552dcfa2d31885cc5686cefbce"
+    },
+    {
+      "id": "ih/question-title",
+      "axis": "route",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-question-title",
+      "skill_sha256": "89ea199d046b9ad3f31529a84c65cf5e82c261d39788cfcaa6113101548c53bd",
+      "tree_sha256": "9e2884d30f7e9005ed04bc52ce43d9622d54f37856df3cd14659cc8f4d485986"
+    },
+    {
+      "id": "ih/youtube-ops",
+      "axis": "route",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-youtube-ops",
+      "skill_sha256": "c71c479bd2a9fc289afa871b4094db1a7d5f0d71205bd56cb0f9bf556cc157a7",
+      "tree_sha256": "81d059c0d93fd27584ec4377db4cc66c6c12c53c880fd0e3c8cf38632f0c26ef"
+    },
+    {
+      "id": "ih/copy-review-axes",
+      "axis": "route",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-copy-review-axes",
+      "skill_sha256": "25b91d572d17faf5cc7d1ea54980ac6c464057a181894b74d053e89b84bf490b",
+      "tree_sha256": "e03e076804e3d1bff4f9a4e906816458562bf1bbd4a0a0434e9ba84173a14115"
+    },
+    {
+      "id": "ih/principles",
+      "axis": "principles",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-principles",
+      "skill_sha256": "77b3b9eaf864c4da3351e6c34c31726644cc87c9c9c79b96cf237bf854284bb1",
+      "tree_sha256": "9ae0d22ebe13e457496bad05b95d48a6bc9481a97b72f5c7956f3cfe8cb2c159"
+    },
+    {
+      "id": "ih/voice",
+      "axis": "style",
+      "why": "selected",
+      "entry": "SKILL.md",
+      "path": "packet/skills/ih/ih-voice",
+      "skill_sha256": "de290c95f386a55206646c615111fab458a3de17ac7921ca254904f062ee3bd6",
+      "tree_sha256": "c02e59aea790b66ce3725e75dbed0e8ba88b9b48468723e4b75c8c7361d02fc0"
+    }
+  ],
+  "visible_in_environment": [],
+  "inputs": [
+    {
+      "name": "goal",
+      "path": "packet/inputs/goal.json",
+      "sha256": "56871edc47d9a582971522525cdf223f9dfdfed8857c20bfa1d9ffc2a06f895c"
+    },
+    {
+      "name": "material/newsletter-notes.md",
+      "path": "packet/inputs/material/newsletter-notes.md",
+      "sha256": "5251dfdd471be1a14f73c05ef021dc9cba7d69f2c42ef0fe36d66ff7ced076c1"
+    }
+  ],
+  "review_targets": [],
+  "write_boundary": "host-verified candidate dir; agent permission flags are not relied on",
+  "warnings": []
+}

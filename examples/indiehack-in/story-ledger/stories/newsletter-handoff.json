@@ -1,0 +1,225 @@
+{
+  "schema": "bungo-story/v1",
+  "id": "newsletter-handoff",
+  "brand": "indiehack-in",
+  "series": "teaching-longform",
+  "status": "active",
+  "topic": "週報交給 AI agent 四週：哪些工作能整件交出去，哪些要留在自己手上",
+  "revision": 5,
+  "records": [
+    {
+      "type": "goal",
+      "id": "goal-copy-00000006",
+      "stage": "copy",
+      "answers": {
+        "audience": "用 AI agent 做事、正在想哪些工作可以整件交出去的獨立開發者",
+        "desired_action": "挑一件自己每週重複、又能逐行檢查的工作，交給 agent 試一個月",
+        "takeaway": "能檢查的交出去，要判斷的留下來。"
+      },
+      "kept_project_default": [],
+      "source": {
+        "kind": "relayed",
+        "channel": "relay",
+        "said_at": "chat",
+        "words_sha256": "01c448b9a017ce26ffa54cbb2828360840219fa8dd6fb111cd364559dc58e6f9",
+        "recorded_by": "bungo-host"
+      },
+      "recorded_at": "2026-12-03T01:03:23.000Z"
+    },
+    {
+      "type": "draft",
+      "id": "draft-r1-0000000d",
+      "stage": "copy",
+      "round": 1,
+      "runs": [
+        {
+          "step": "brief",
+          "role": "reviewer",
+          "run_id": "20261203-draft-brief-00000007",
+          "attempt_id": "20261203-draft-brief-00000007.r1.a1",
+          "tree_sha256": "f9c440dfc4229a02889c723fcce5f55b03d58a1fde24fccc1102842a88e4f1d3",
+          "evidence": "story-roadmap/stories/newsletter-handoff/evidence/runs/20261203-draft-brief-00000007"
+        },
+        {
+          "step": "write",
+          "role": "writer",
+          "run_id": "20261203-draft-write-00000009",
+          "attempt_id": "20261203-draft-write-00000009.r1.a1",
+          "tree_sha256": "456c1a12360bf07bfa2c288ee56b113ca408a555be803de55941a5492f956b9e",
+          "evidence": "story-roadmap/stories/newsletter-handoff/evidence/runs/20261203-draft-write-00000009"
+        },
+        {
+          "step": "review",
+          "role": "reviewer",
+          "run_id": "20261203-draft-review-0000000b",
+          "attempt_id": "20261203-draft-review-0000000b.r1.a1",
+          "tree_sha256": "f2e2c5c2188a950b03a11f0debc2229f497013aa9a50ebb2bce80be130ee7cde",
+          "evidence": "story-roadmap/stories/newsletter-handoff/evidence/runs/20261203-draft-review-0000000b"
+        }
+      ],
+      "goal": {
+        "id": "goal-copy-00000006",
+        "sha256": "cab4bf407b7baa760a5893c37e14f05e8d34957edb6b48f5f0fa7ca3977202bd",
+        "from": "story"
+      },
+      "genre": "tech-explainer",
+      "modules": {
+        "research": false,
+        "outline": false,
+        "fact_check": false,
+        "fill": false
+      },
+      "variants": [
+        "v1",
+        "v2"
+      ],
+      "reader": {
+        "who": "一個人做產品、每週要寫一份週報或更新的獨立開發者",
+        "knows": [
+          "什麼是 AI agent，也用過它寫程式",
+          "週報很花時間，又不能不寫"
+        ],
+        "takeaways": [
+          "能說出自己手上哪一件每週的工作可以整件交給 agent，為什麼",
+          "知道哪一種決定要留在自己手上：要判斷、不能逐行檢查的那種"
+        ],
+        "basis": "給誰看和帶走什麼來自已確認的目標；「每週要寫週報」是我從素材讀出來的，不是編輯說的。"
+      },
+      "material_check": [
+        {
+          "id": "c1",
+          "claim": "能檢查的工作交出去，要判斷的留下來",
+          "who": "the host",
+          "looked_in": [
+            "newsletter-notes.md"
+          ],
+          "material": "newsletter-notes.md",
+          "quote": "hand over the work you can check; keep the work you have\nto judge.",
+          "status": "explained"
+        },
+        {
+          "id": "c2",
+          "claim": "多人一起寫的週報也適用同一條規則",
+          "who": null,
+          "looked_in": [
+            "newsletter-notes.md"
+          ],
+          "status": "gap",
+          "why": "brief",
+          "missing": "素材只試過一個人寫的週報，沒有多人合寫的例子",
+          "get": "一個多人合寫週報的團隊，交給 agent 之後的實際經驗"
+        }
+      ],
+      "recorded_at": "2026-12-03T01:07:28.000Z"
+    },
+    {
+      "type": "reaction",
+      "id": "reaction-r1-0000000e",
+      "stage": "copy",
+      "draft": "draft-r1-0000000d",
+      "round": 1,
+      "words": "v2 的開頭比較對，週日晚上那個場景我有感。但規則講太快了，我想要先看到第三週選錯那件事，再講規則。",
+      "direction": {
+        "from": "reviewer",
+        "id": "d1",
+        "label": "規則放最後",
+        "change": "先講第三週選錯的那件事，規則留到結尾當答案。"
+      },
+      "source": {
+        "kind": "relayed",
+        "channel": "relay",
+        "said_at": "chat",
+        "words_sha256": "068a5495660fe4020afdf3839ccd51c4ea015dcb0125014d0b53b5a406df2c0e",
+        "recorded_by": "bungo-host"
+      },
+      "recorded_at": "2026-12-03T01:07:49.000Z"
+    },
+    {
+      "type": "feedback",
+      "id": "feedback-r1-00000012",
+      "stage": "copy",
+      "reaction": "reaction-r1-0000000e",
+      "draft": "draft-r1-0000000d",
+      "round": 1,
+      "status": "confirmed",
+      "entries": [
+        {
+          "id": "f1",
+          "field": "rationale",
+          "text": "v2 的開頭對，因為週日晚上的場景是編輯自己有感的。",
+          "quote": "週日晚上那個場景我有感",
+          "span": {
+            "start": 10,
+            "end": 21
+          },
+          "origin": "extracted"
+        },
+        {
+          "id": "f2",
+          "field": "material_reading",
+          "text": "先講第三週選錯頭條那件事，規則放在它後面。",
+          "quote": "我想要先看到第三週選錯那件事，再講規則",
+          "span": {
+            "start": 30,
+            "end": 49
+          },
+          "origin": "extracted"
+        }
+      ],
+      "questions": [
+        {
+          "field": "rhetoric",
+          "question": "有沒有想要或不想要的寫法？",
+          "answered": false
+        },
+        {
+          "field": "own_version",
+          "question": "你心裡有自己的那一句嗎？",
+          "answered": false
+        },
+        {
+          "field": "blind_spots",
+          "question": "有沒有我們還沒看到、該查的？",
+          "answered": false
+        }
+      ],
+      "extraction": {
+        "run_id": "20261203-feel-extract-00000010",
+        "attempt_id": "20261203-feel-extract-00000010.r1.a1",
+        "tree_sha256": "77f917e421e6815d6604ac1a5d8305b524783bee201c7702cc5fbb4b2439d72a",
+        "evidence": "story-roadmap/stories/newsletter-handoff/evidence/runs/20261203-feel-extract-00000010"
+      },
+      "picked": [
+        {
+          "text": "v2 的開頭對，因為週日晚上的場景是編輯自己有感的。",
+          "matched_by": "content",
+          "entry": "f1"
+        },
+        {
+          "text": "先講第三週選錯頭條那件事，規則放在它後面。",
+          "matched_by": "content",
+          "entry": "f2"
+        }
+      ],
+      "source": {
+        "kind": "relayed",
+        "channel": "relay",
+        "said_at": "chat",
+        "words_sha256": "2006239ec724899f30fac1f0772e6645df8cd732cbc603e11db487314983a50a",
+        "recorded_by": "bungo-host"
+      },
+      "recorded_at": "2026-12-03T01:09:13.000Z"
+    }
+  ],
+  "material": [
+    {
+      "name": "newsletter-notes.md",
+      "kind": "notes",
+      "sha256": "5251dfdd471be1a14f73c05ef021dc9cba7d69f2c42ef0fe36d66ff7ced076c1",
+      "bytes": 1252,
+      "path": "story-roadmap/stories/newsletter-handoff/evidence/material/5251dfdd471b-newsletter-notes.md",
+      "from": "material/newsletter-notes.md",
+      "added_at": "2026-12-03T01:00:00.000Z"
+    }
+  ]
+}

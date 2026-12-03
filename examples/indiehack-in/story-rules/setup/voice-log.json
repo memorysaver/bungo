@@ -1,0 +1,49 @@
+{
+  "schema": "bungo-voice-log/v1",
+  "entries": [
+    {
+      "id": "vl-0000000f",
+      "kind": "reaction",
+      "direction": "規則放最後",
+      "words": "v2 的開頭比較對，週日晚上那個場景我有感。但規則講太快了，我想要先看到第三週選錯那件事，再講規則。",
+      "origin": {
+        "run_id": "20261203-draft-write-00000009",
+        "ref": "story/newsletter-handoff/reaction-r1-0000000e",
+        "story": "newsletter-handoff",
+        "round": 1
+      },
+      "confirmation": "relayed from \"chat\"",
+      "source": {
+        "kind": "relayed",
+        "channel": "relay",
+        "said_at": "chat",
+        "words_sha256": "068a5495660fe4020afdf3839ccd51c4ea015dcb0125014d0b53b5a406df2c0e",
+        "recorded_by": "bungo-host"
+      },
+      "recorded_at": "2026-12-03T01:07:49.000Z"
+    },
+    {
+      "id": "vl-00000013",
+      "kind": "rationale",
+      "direction": "v2 的開頭對，因為週日晚上的場景是編輯自己有感的。",
+      "words": "週日晚上那個場景我有感",
+      "origin": {
+        "run_id": "20261203-feel-extract-00000010",
+        "story": "newsletter-handoff",
+        "round": 1,
+        "reaction": "reaction-r1-0000000e",
+        "ref": "story/newsletter-handoff/feedback-r1-00000012/f1"
+      },
+      "agent_note": "the wording of this entry is the extractor's; the person kept it",
+      "confirmation": "兩條都對，留著。",
+      "source": {
+        "kind": "relayed",
+        "channel": "relay",
+        "said_at": "chat",
+        "words_sha256": "2006239ec724899f30fac1f0772e6645df8cd732cbc603e11db487314983a50a",
+        "recorded_by": "bungo-host"
+      },
+      "recorded_at": "2026-12-03T01:09:13.000Z"
+    }
+  ]
+}

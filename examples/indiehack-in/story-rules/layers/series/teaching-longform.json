@@ -1,0 +1,10 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "series",
+  "id": "teaching-longform",
+  "stages": {
+    "outline": {
+      "skills": { "principles": ["ih/outline-first"] }
+    }
+  }
+}

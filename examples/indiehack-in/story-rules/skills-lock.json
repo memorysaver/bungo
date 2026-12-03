@@ -1,0 +1,230 @@
+{
+  "schema": "bungo-skills-lock/v1",
+  "written_by": "bungo lock",
+  "policy": {
+    "missing_skill_ref": "warn",
+    "out_of_root_ref": "warn"
+  },
+  "skills": {
+    "ih/copy-review-axes": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-copy-review-axes"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "25b91d572d17faf5cc7d1ea54980ac6c464057a181894b74d053e89b84bf490b",
+      "tree_sha256": "e03e076804e3d1bff4f9a4e906816458562bf1bbd4a0a0434e9ba84173a14115",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1029,
+          "sha256": "25b91d572d17faf5cc7d1ea54980ac6c464057a181894b74d053e89b84bf490b"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/fact-gate": {
+      "axis": "principles",
+      "removable": false,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-fact-gate"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "ab97c52a8ffb9490a9a5bd8dded1e2396814cd8f209deba40dedc65e9949d8e9",
+      "tree_sha256": "b5b7d1c39ef7bd345b1308c2017d8bf9b3fca65b4b584b928c14689431d96650",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1174,
+          "sha256": "ab97c52a8ffb9490a9a5bd8dded1e2396814cd8f209deba40dedc65e9949d8e9"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/outline-first": {
+      "axis": "principles",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-outline-first"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "87810a53806d9c6de7cbcc12fc53ada3e7706c7db064574b170bca209fb81850",
+      "tree_sha256": "152188410a64f472f44a2fcada046355b78fe2e214751bb92f24368d67b9b72d",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1398,
+          "sha256": "87810a53806d9c6de7cbcc12fc53ada3e7706c7db064574b170bca209fb81850"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/persona-friend": {
+      "axis": "persona",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-persona-friend"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "babd8c1b10ea50db0c5084525dbeb0e54237fb6c6fd2a4c56a883282f2415b94",
+      "tree_sha256": "a02ff2a4904307e5eff5020751d52efb4541b9552dcfa2d31885cc5686cefbce",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1381,
+          "sha256": "babd8c1b10ea50db0c5084525dbeb0e54237fb6c6fd2a4c56a883282f2415b94"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/principles": {
+      "axis": "principles",
+      "removable": false,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-principles"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "77b3b9eaf864c4da3351e6c34c31726644cc87c9c9c79b96cf237bf854284bb1",
+      "tree_sha256": "9ae0d22ebe13e457496bad05b95d48a6bc9481a97b72f5c7956f3cfe8cb2c159",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 2317,
+          "sha256": "77b3b9eaf864c4da3351e6c34c31726644cc87c9c9c79b96cf237bf854284bb1"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/question-title": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-question-title"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "89ea199d046b9ad3f31529a84c65cf5e82c261d39788cfcaa6113101548c53bd",
+      "tree_sha256": "9e2884d30f7e9005ed04bc52ce43d9622d54f37856df3cd14659cc8f4d485986",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1563,
+          "sha256": "89ea199d046b9ad3f31529a84c65cf5e82c261d39788cfcaa6113101548c53bd"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/readability": {
+      "axis": "principles",
+      "removable": false,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-readability"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "b644b4a28de904b82616ff3cc8cf8e0407a28e775dbd7f472564cb1c41d35f3c",
+      "tree_sha256": "edb83b45b7343a4aa3e83c24d0ecc809905b824c1ef01063799e55ff9f5fd42d",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1370,
+          "sha256": "b644b4a28de904b82616ff3cc8cf8e0407a28e775dbd7f472564cb1c41d35f3c"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/topic-review-scope": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-topic-review-scope"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "0214acc65fabd5bffe5db83a5ee2972ca3964a01a83e65dfac63a0ce5efb0028",
+      "tree_sha256": "8b75ed13f6d54bc257dd7fec073e02cf0e4f86e5742095208c53ecb9b185d4a6",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 997,
+          "sha256": "0214acc65fabd5bffe5db83a5ee2972ca3964a01a83e65dfac63a0ce5efb0028"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/voice": {
+      "axis": "style",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-voice"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "de290c95f386a55206646c615111fab458a3de17ac7921ca254904f062ee3bd6",
+      "tree_sha256": "c02e59aea790b66ce3725e75dbed0e8ba88b9b48468723e4b75c8c7361d02fc0",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1946,
+          "sha256": "de290c95f386a55206646c615111fab458a3de17ac7921ca254904f062ee3bd6"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    },
+    "ih/youtube-ops": {
+      "axis": "route",
+      "removable": true,
+      "source": {
+        "kind": "in-repo",
+        "root": "ih",
+        "path": "ih-youtube-ops"
+      },
+      "entry": "SKILL.md",
+      "skill_sha256": "c71c479bd2a9fc289afa871b4094db1a7d5f0d71205bd56cb0f9bf556cc157a7",
+      "tree_sha256": "81d059c0d93fd27584ec4377db4cc66c6c12c53c880fd0e3c8cf38632f0c26ef",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 1275,
+          "sha256": "c71c479bd2a9fc289afa871b4094db1a7d5f0d71205bd56cb0f9bf556cc157a7"
+        }
+      ],
+      "skill_refs": [],
+      "external_refs": [],
+      "unresolved_refs": []
+    }
+  }
+}
