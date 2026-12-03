@@ -683,9 +683,9 @@ Limits of D-15:
 - The page contract is advice to the writer and bars for the reviewer. The host does not count pages or characters.
 - Adding route skills makes the voice check out of date, and running it again needs an agent. In the example it is out of date until it runs: `bungo draft` warns, and the staged copy stage waits.
 
-### D-16: an earlier draft of the piece is material of the kind `prior-draft` (proposed, unreleased)
+### D-16: an earlier draft of the piece is material of the kind `prior-draft` (accepted, unreleased)
 
-Proposed 2026-12-03 for the owner to confirm (decision record D-16, RM-52). A real first round was written from material that held an earlier draft of the same piece and a review of it. The writer's packet told it to work from the material directly ("when it already holds a script or an outline, work from that"), so it anchored to the old draft, and the brief cited the old draft's sentences as passages that explain claims about the subject.
+Proposed 2026-12-03 and accepted by the owner the same day (decision record D-16, RM-52). A real first round was written from material that held an earlier draft of the same piece and a review of it. The writer's packet told it to work from the material directly ("when it already holds a script or an outline, work from that"), so it anchored to the old draft, and the brief cited the old draft's sentences as passages that explain claims about the subject.
 
 Kinds stay free words. One more word gets a meaning, as `fetched` did in D-9: `prior-draft` marks an earlier version of the piece itself. No existing kind fits, because every other kind means material to work from. It is not reserved: the person attaches it (`story add-material --kind prior-draft`, or a layer's `"kind": "prior-draft"`).
 
@@ -696,9 +696,9 @@ Kinds stay free words. One more word gets a meaning, as `fetched` did in D-9: `p
 
 Limits of D-16: the review's rhetoric check is not told about the kind; the warning reads names and kinds only, so a draft named `about.md` or `about-v2.md` is not noticed; whether a writer copied anyway is the reviewer's note and the person's reading, not a check of the host.
 
-### D-17: `bungo story remove-material` (proposed, unreleased)
+### D-17: `bungo story remove-material` (accepted, unreleased)
 
-Proposed 2026-12-03 for the owner to confirm (decision record D-17, RM-53). 0.6.6 could attach material and not take it out, so a project took three files out of a story by editing its ledger by hand: they left the list and the revision went up, and nothing on the ledger said they had been there.
+Proposed 2026-12-03 and accepted by the owner the same day, with no person gate (decision record D-17, RM-53). 0.6.6 could attach material and not take it out, so a project took three files out of a story by editing its ledger by hand: they left the list and the revision went up, and nothing on the ledger said they had been there.
 
 ```text
 bungo story remove-material --story <id> <name|sha256>...
