@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edcc2719ad7650-304ae0-0
+title: Records updated
+status: recorded
+description: D-20 names its roadmap items
+refs:
+- D-20
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T16:44:54.697Z
+updated_at: 2026-12-03T16:44:54.697Z
+data:
+  recorded_at: 2026-12-03T16:44:54.697Z
+  revisions:
+    D-20: 9232c086891c15189084022c2a074e6bd5d85a37fa2d726e04fb63a4fcb1ad70
+  transitions:
+  - after_revision: 9232c086891c15189084022c2a074e6bd5d85a37fa2d726e04fb63a4fcb1ad70
+    before_revision: cc39ea8954501dba793252b3a7b97d9e928a050eaa43fb46d80a4d33dd953046
+    from: pending
+    id: D-20
+    kind: decision
+    to: pending
