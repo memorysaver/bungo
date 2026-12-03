@@ -160,29 +160,40 @@ from a proposal that passed its independent review. Two steps:
 
 1. Run the command with no relay, for example `bungo setup choose`. With
    nobody at a terminal it records nothing and prints what your person
-   decides on (pairs of sample lines by id, entries or edits by number,
-   standards by number and id) and the relayed form (`needs_person`;
-   `--json` has them in `error.details`). Show all of it to your person,
-   as printed.
-2. Relay what they picked, with the flags below, and their reply word for
-   word in `--verbatim`. bungo records the picks named in the flags; their
-   reply is kept beside them as the person's words. Never pick for them,
-   and never relay a pick without their reply.
+   decides on, each item numbered and with its full text (sample lines,
+   entries, edits, standards and their bars), and the relayed form
+   (`needs_person`; `--json` has the items in `error.details.items`, each
+   with its `text`). Show all of it to your person, as printed.
+2. Relay what they picked, each item named by its text, and their reply
+   word for word in `--verbatim`. The text of an item is what follows its
+   number, up to the first line marked with a dot; copy it as it was
+   shown (from `items[].text` with `--json`). bungo matches it against the
+   latest reviewed proposal and records the picks only if every one names
+   exactly one item there. Never pick for them, and never relay a pick
+   without their reply.
 
 ```text
-bungo setup choose     --relayed-from chat --pick <pair id>=<a|b>[,<pair id>=<a|b>]... --verbatim "<their reply>"
-bungo setup log        --relayed-from chat --keep <numbers|all> [--edit "<n>=<the direction in their words>"]... --verbatim "<their reply>"
-bungo setup standard   --relayed-from chat --pick <number|id> [--drop <bar id>]... [--edit "<bar id>=<their pass criterion>"]... --verbatim "<their reply>"
-bungo setup principles --relayed-from chat --keep <numbers|all> --verbatim "<their reply>"
+bungo setup choose     --relayed-from chat --pick-text "<the line's text>"... --verbatim "<their reply>"
+bungo setup log        --relayed-from chat [--keep-text "<the entry's text>"]... [--edit-text "<the entry's text>=<the direction in their words>"]... --verbatim "<their reply>"
+bungo setup standard   --relayed-from chat --pick-text "<the standard's title>" [--keep-text "<bar text>"]... [--drop-text "<bar text>"]... [--edit-text "<bar text>=<their pass criterion>"]... --verbatim "<their reply>"
+bungo setup principles --relayed-from chat --keep-text "<the edit's text>"... --verbatim "<their reply>"
 ```
+
+The text is matched exactly, apart from spacing and line breaks: no
+abbreviation, no part of it, no change of case. A number or an id is not
+taken. When the text names no item (`pick_mismatch`) or two
+(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed
+now: the proposal may have changed since your person saw it, so show them
+the new items and ask again. Never re-pick for them from the new list.
 
 What is not named is not chosen, as at a terminal: a pair not picked is set
 aside, an entry not kept is not filed, an edit not kept is not made. When
-they want none: `--pick none` for `choose` and `standard`, `--no-entries`
-for `log` and `principles`. For a standard, a bar not named stays as
-proposed; `--drop` leaves it out and `--edit` gives it their own pass
-criterion. A relay that names no choice is refused (`decision_required`),
-and so is a choice named without a relay (`relay_needs_source`).
+they want none: `--pick-none` for `choose` and `standard`, `--no-entries`
+for `log` and `principles`. For a standard, name every one of its bars
+once: `--keep-text` when it stays as shown, `--drop-text` when it goes,
+`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A
+relay that names no choice is refused (`decision_required`), and so is a
+choice named without a relay (`relay_needs_source`).
 
 The staged path's gates work the same way as `voice`:
 

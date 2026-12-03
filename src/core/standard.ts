@@ -21,6 +21,7 @@ import { digestJson } from "./digest.ts";
 import { configError } from "./errors.ts";
 import type { ContractId } from "./model.ts";
 import type { PersonSource } from "./next.ts";
+import type { ContentPick } from "./picks.ts";
 
 export const STANDARD_SCHEMA = "bungo-scoring-standard/v1";
 
@@ -62,6 +63,14 @@ export interface StandardTweak {
   verbatim: string;
 }
 
+/**
+ * A standard chosen by a relay: the standard and each of its bars named by
+ * its text, matched against the proposal the person was shown (D-14).
+ */
+export interface StandardPick extends ContentPick {
+  bars: { bar: string; text: string; change: "kept" | "dropped" | "pass_rewritten" }[];
+}
+
 /** The project's standard as it is stored. Everything after `bars` is the record of how it was chosen. */
 export interface ScoringStandard extends StandardView {
   origin?: {
@@ -74,6 +83,8 @@ export interface ScoringStandard extends StandardView {
     goal_ref: string;
   };
   tweaks?: StandardTweak[];
+  /** Relayed: the standard and its bars as the person was shown them, named by their text. */
+  picked?: StandardPick;
   /** What the person typed to choose it, or said and had relayed. */
   confirmation?: string;
   /** Typed at a terminal, or relayed word for word by the agent the person talks to. */

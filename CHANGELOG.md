@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.6 (2026-12-03)
+
+- A relayed pick names each item by its content, the text the person was shown, not by a number or an id (DESIGN.md D-14). `bungo setup choose --pick-text "<the line's text>"`, `setup log --keep-text "<the entry's text>"` and `--edit-text "<the entry's text>=<their direction>"`, `setup standard --pick-text "<the standard's title>"` with `--keep-text`, `--drop-text` or `--edit-text "<bar text>=<their pass criterion>"` for each of its bars, `setup principles --keep-text "<the edit's text>"`, and `feel --keep-text "<the entry's text>"` and `--edit-text "<the entry's text>=<their words>"`. `--pick-none` is "none" for `choose` and `standard`; `--no-entries` stays.
+- The text is matched against the latest proposal (for setup, the latest reviewed one): exactly, once whitespace is trimmed and every run of it read as one space. No case folding, no part of a text, nothing fuzzy. A pick is recorded only if every text names exactly one item. A text that names none (`pick_mismatch`) or two (`pick_ambiguous`) is refused (exit 2), nothing is recorded, and the items proposed now are listed in full, in the message and in `error.details.items`. A proposal that changed between showing and relaying is caught this way.
+- Every bar of a standard chosen by relay is named once, kept, dropped or given the person's own pass criterion (`bar_not_named`), so the standard recorded holds only bars the person was shown. In 0.6.5 a bar not named stayed as proposed.
+- The listings print each item numbered and in full, later lines indented under the first and what goes with it on lines marked with a dot: sample lines one by one, voice-log entries as `<proposed direction>: <the words>`, a standard's title and each bar's text, a principle edit as `add to <skill>: <text>`, `remove from <skill>: <passage>` or `replace in <skill>: <passage> -> <text>`, and the extractor's entries. `needs_person` carries them in `error.details.items`, `feel` in `proposal.items`.
+- A record made from a relayed pick stores what was matched, byte for byte as shown, with `matched_by: "content"`: `picked` on a voice-log entry, on a confirmed principle edit and on the scoring standard (with its bars), and `picked` (with the entry id) on a feedback record.
+- `--pick`, `--keep`, `--edit` and `--drop` are gone; given, they are refused before anything is read (`pick_needs_text`, exit 2) and the message names the flag that takes the text. So is an empty text.
+
 ## 0.6.5 (2026-12-03)
 
 - No step needs a terminal (DESIGN.md D-13). `bungo setup goal` takes the project's default goal relayed: `--relayed-from "<where>" --channel --language --audience --desired-action --takeaway`, each the person's words. An answer not given keeps what the project has; without a goal on record it is refused (`goal_incomplete`). The goal carries the `relayed` source, is shown as relayed in `setup status`, and `draft` uses it like a typed one.

@@ -279,15 +279,15 @@ describe("setup decisions relayed: this sentence stays, the voice", () => {
     expect(fs.existsSync(setupFile("voice-check-decisions.json"))).toBe(false);
   });
 
-  test("the setup choices that take several answers take only their own decision flags (0.6.5 relays them)", async () => {
+  test("the setup choices that take several answers take only their own decision flags (0.6.5 relays them, 0.6.6 by text)", async () => {
     world.human.interactive = false;
     for (const [action, flag] of [
-      ["goal", "--pick"],
-      ["choose", "--keep"],
-      ["log", "--pick"],
-      ["standard", "--keep"],
-      ["principles", "--edit"],
-      ["principles", "--drop"],
+      ["goal", "--pick-text"],
+      ["choose", "--keep-text"],
+      ["log", "--pick-text"],
+      ["choose", "--edit-text"],
+      ["principles", "--edit-text"],
+      ["principles", "--drop-text"],
     ] as const) {
       const refused = await cli(["setup", action, "--relayed-from", CHAT, flag, "1"]);
       expect(refused.code, `${action} ${flag}`).toBe(2);

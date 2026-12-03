@@ -42,4 +42,16 @@ a JSON list of `[key, words]` pairs.
 
 `bungo setup choose`, `log`, `standard` and `principles` refused for want of
 a terminal (`needs_person`) carry in `error.details` what the person decides
-on: `pairs`, `entries`, `candidates` or `edits`.
+on: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its
+`number` and its full `text` (a standard's items hold its `bars`, each with
+its own `number` and `text`). A relayed pick names an item by that `text`.
+`bungo feel` prints the extractor's entries the same way, in
+`proposal.items`. A pick that names no item of the latest proposal, or two,
+is refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`
+holds the items proposed now.
+
+A record made from a relayed pick holds what was matched, as the person was
+shown it: `picked: {"text", "matched_by": "content"}` on a voice-log entry
+and on a confirmed principle edit, `picked` with `bars` on the scoring
+standard, and `picked: [{"entry", "text", "matched_by"}]` on a feedback
+record.

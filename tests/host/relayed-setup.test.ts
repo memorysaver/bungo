@@ -3,8 +3,9 @@
  * choices that take several answers (choose, log, standard, principles) take
  * the person's words relayed by the agent they talk to, like goal, feel,
  * accept, approve, voice, keep and decide. What the person picked is named
- * with flags; their own words come only as --verbatim (or --edit text, which
- * is theirs too). A goal's answers can also come in one JSON file.
+ * with flags, each item by its text as shown (0.6.6, D-14); their own words
+ * come only as --verbatim (or --edit-text words, which are theirs too). A
+ * goal's answers can also come in one JSON file.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -289,7 +290,7 @@ describe("bungo setup goal, relayed: the project's default goal without a termin
     ]);
     expect(result.code).toBe(0);
     expect(readSetup<{ answers: { takeaway: string } }>("goal.json").answers.takeaway).toBe(WORDS);
-    for (const flag of ["--pick", "--keep", "--story"]) {
+    for (const flag of ["--pick-text", "--keep-text", "--story"]) {
       const refused = await cli(["setup", "goal", "--relayed-from", CHAT, flag, "1"]);
       expect(refused.code, flag).toBe(2);
       expect(refused.err).toContain(`bungo setup goal does not take ${flag}`);
@@ -435,25 +436,39 @@ async function reviewedSamples(): Promise<{ samples: string; review: string }> {
 }
 
 describe("bungo setup choose, relayed", () => {
-  test("without a terminal or a relay it shows the pairs and the relayed form, and records nothing", async () => {
+  test("without a terminal or a relay it lists every line, numbered and in full, with the relayed form, and records nothing", async () => {
     await reviewedSamples();
     const before = setupBytes();
     const refused = await failure(() => setup("choose"));
     expect(`${refused.code}/${refused.exit}`).toBe("needs_person/3");
     expect(refused.message).toContain(
-      'bungo setup choose --relayed-from "<where they said it>" --pick <pair id>=<a|b>... --verbatim "<their exact words>"',
+      'bungo setup choose --relayed-from "<where they said it>" --pick-text "<the line\'s text>"... --verbatim "<their exact words>"',
     );
-    expect(refused.message).toContain("p1: A new video is out\n  a) New video. Go watch.");
+    expect(refused.message).toContain(
+      "p1: A new video is out\n  1) New video. Go watch.\n     · sounds: short and blunt\n  2) We have just published a new video for you.",
+    );
+    expect(refused.message).toContain("  6) Perhaps you could find a moment to try it.");
+    expect(refused.message).toContain("A number or an id is not taken.");
     expect(refused.message).toContain("never a summary");
-    expect((refused.details as { pairs: unknown[] }).pairs).toHaveLength(3);
+    const details = refused.details as { pairs: unknown[]; items: Record<string, string>[] };
+    expect(details.pairs).toHaveLength(3);
+    expect(details.items).toHaveLength(6);
+    expect(details.items[5]).toEqual({
+      number: "6",
+      text: "Perhaps you could find a moment to try it.",
+      pair: "p3",
+      side: "b",
+      trait: "soft and tentative",
+    });
     expect(setupBytes()).toEqual(before);
   });
 
-  test("the lines named are recorded with the person's reply byte for byte; a pair not named is set aside", async () => {
+  test("the lines named by their text are recorded with the person's reply byte for byte; a pair not named is set aside", async () => {
     const { samples, review } = await reviewedSamples();
     const result = await setup("choose", {
       relayedFrom: CHAT,
-      pick: ["p1=a", "p3=B,p2=neither"],
+      // Spacing and line breaks may differ from the listing; nothing else.
+      pickText: ["New video. Go watch.", "  Perhaps you could\n\tfind a moment to try it. "],
       verbatim: WORDS,
     });
     expect(result.exit).toBe(0);
@@ -472,12 +487,15 @@ describe("bungo setup choose, relayed", () => {
         direction: "short and blunt",
         words: "New video. Go watch.",
         origin: { run_id: samples, pair: "p1", chosen: "a", review_run_id: review },
+        picked: { text: "New video. Go watch.", matched_by: "content" },
         confirmation: WORDS,
         source,
       }),
       expect.objectContaining({
         direction: "soft and tentative",
+        words: "Perhaps you could find a moment to try it.",
         origin: expect.objectContaining({ pair: "p3", chosen: "b" }),
+        picked: { text: "Perhaps you could find a moment to try it.", matched_by: "content" },
         confirmation: WORDS,
         source,
       }),
@@ -485,15 +503,15 @@ describe("bungo setup choose, relayed", () => {
     expect(all(result)).toContain(`2 choice(s) in the voice log, relayed from "${CHAT}"`);
     // The set is used up.
     expect(
-      await code(() => setup("choose", { relayedFrom: CHAT, pick: ["none"], verbatim: "x" })),
+      await code(() => setup("choose", { relayedFrom: CHAT, pickNone: true, verbatim: "x" })),
     ).toBe("samples_missing/3");
   });
 
-  test("--pick none sets the lines aside and records no entry", async () => {
+  test("--pick-none sets the lines aside and records no entry", async () => {
     await reviewedSamples();
     const result = await setup("choose", {
       relayedFrom: CHAT,
-      pick: ["none"],
+      pickNone: true,
       verbatim: "都不像我們。",
     });
     expect(result.exit).toBe(0);
@@ -502,44 +520,59 @@ describe("bungo setup choose, relayed", () => {
     expect(await code(() => setup("choose"))).toBe("samples_missing/3");
   });
 
-  test("a relay that does not name a choice, names it badly, or has no words is refused", async () => {
+  test("a relay that names no line, names one by number, id or a part of it, names both lines of a pair, or has no words is refused", async () => {
     await reviewedSamples();
     const before = setupBytes();
     const relay = { relayedFrom: CHAT, verbatim: "a for the first" };
     const refused = await failure(() => setup("choose", relay));
     expect(`${refused.code}/${refused.exit}`).toBe("decision_required/2");
     expect(refused.message).toContain("Nothing is chosen for them");
-    expect(refused.message).toContain("p2: The tool is free");
-    expect(await code(() => setup("choose", { ...relay, pick: ["p9=a"] }))).toBe("unknown_pair/2");
-    expect(await code(() => setup("choose", { ...relay, pick: ["p1=c"] }))).toBe(
-      "choice_unclear/2",
+    expect(refused.message).toContain("p2: The tool is free\n  3) It costs nothing.");
+    // A number, the 0.6.5 form, a part of the text, another case: none is the content shown.
+    for (const text of ["1", "p1=a", "New video.", "new video. go watch."]) {
+      const mismatch = await failure(() => setup("choose", { ...relay, pickText: [text] }));
+      expect(`${mismatch.code}/${mismatch.exit}`, text).toBe("pick_mismatch/2");
+      expect(mismatch.message, text).toContain("  1) New video. Go watch.");
+      expect(mismatch.message, text).toContain("bungo setup choose --relayed-from");
+      expect((mismatch.details as { items: unknown[] }).items, text).toHaveLength(6);
+    }
+    expect(await code(() => setup("choose", { ...relay, pickText: [" \n "] }))).toBe(
+      "pick_needs_text/2",
     );
-    expect(await code(() => setup("choose", { ...relay, pick: ["p1"] }))).toBe("invalid_pick/2");
-    expect(await code(() => setup("choose", { ...relay, pick: ["none", "p1=a"] }))).toBe(
-      "invalid_pick/2",
-    );
-    expect(await code(() => setup("choose", { ...relay, pick: ["p1=a", "p1=b"] }))).toBe(
-      "invalid_pick/2",
-    );
-    expect(await code(() => setup("choose", { relayedFrom: CHAT, pick: ["p1=a"] }))).toBe(
+    expect(
+      await code(() =>
+        setup("choose", {
+          ...relay,
+          pickText: ["New video. Go watch.", "We have just published a new video for you."],
+        }),
+      ),
+    ).toBe("invalid_pick/2");
+    expect(
+      await code(() =>
+        setup("choose", { ...relay, pickNone: true, pickText: ["New video. Go watch."] }),
+      ),
+    ).toBe("invalid_pick/2");
+    const named = { pickText: ["New video. Go watch."] };
+    expect(await code(() => setup("choose", { relayedFrom: CHAT, ...named }))).toBe(
       "relay_needs_verbatim/2",
     );
     expect(
-      await code(() => setup("choose", { relayedFrom: CHAT, pick: ["p1=a"], verbatim: " \n " })),
+      await code(() => setup("choose", { relayedFrom: CHAT, ...named, verbatim: " \n " })),
     ).toBe("relay_needs_verbatim/2");
-    expect(await code(() => setup("choose", { pick: ["p1=a"], verbatim: "a" }))).toBe(
+    expect(await code(() => setup("choose", { ...named, verbatim: "a" }))).toBe(
       "relay_needs_source/2",
     );
     // A choice with no words of the person's behind it.
-    expect(await code(() => setup("choose", { pick: ["p1=a"] }))).toBe("relay_needs_source/2");
-    expect(
-      await code(() => cmdSetup(worker(), world.root, "choose", { ...relay, pick: ["p1=a"] })),
-    ).toBe("host_only/3");
+    expect(await code(() => setup("choose", named))).toBe("relay_needs_source/2");
+    expect(await code(() => cmdSetup(worker(), world.root, "choose", { ...relay, ...named }))).toBe(
+      "host_only/3",
+    );
     expect(setupBytes()).toEqual(before);
   });
 });
 
 describe("bungo setup log, relayed", () => {
+  const SAID = "Yes, go ahead with this.";
   async function proposed(): Promise<{ runId: string; ref: string }> {
     await advance(world, (s) => s.kind === "dispatch" && s.stage === "outline");
     let ref = "";
@@ -564,27 +597,37 @@ describe("bungo setup log, relayed", () => {
     return { runId, ref };
   }
 
-  test("without a terminal or a relay it shows the numbered entries and the relayed form", async () => {
+  test("without a terminal or a relay it lists the entries, numbered and in full, and the relayed form", async () => {
     world.human.interactive = true;
-    await proposed();
+    const { ref } = await proposed();
     const refused = await failure(() => setup("log"));
     expect(`${refused.code}/${refused.exit}`).toBe("needs_person/3");
-    expect(refused.message).toContain("1) You said (");
-    expect(refused.message).toContain("3) You said (");
-    expect(refused.message).toContain("Proposed direction: formal");
     expect(refused.message).toContain(
-      'bungo setup log --relayed-from "<where they said it>" --keep',
+      'Each entry reads "<proposed direction>: <the words you said>".',
     );
+    expect(refused.message).toContain(
+      `1) brief approvals: ${SAID}\n   · the proposed direction, then words you said (${ref}`,
+    );
+    expect(refused.message).toContain(`3) formal: ${SAID}`);
+    expect(refused.message).toContain(
+      'bungo setup log --relayed-from "<where they said it>" [--keep-text "<the entry\'s text>"]...',
+    );
+    expect((refused.details as { items: unknown[] }).items).toEqual([
+      { number: "1", text: `brief approvals: ${SAID}`, source_ref: ref },
+      { number: "2", text: `plain yes: ${SAID}`, source_ref: ref },
+      { number: "3", text: `formal: ${SAID}`, source_ref: ref },
+    ]);
     expect(fs.existsSync(setupFile("voice-log.json"))).toBe(false);
   });
 
-  test("the entries kept are filed, an edited one under the person's own direction; one not named is not", async () => {
+  test("the entries named are filed, an edited one under the person's own direction; one not named is not", async () => {
     world.human.interactive = true;
     const { runId, ref } = await proposed();
     const result = await setup("log", {
       relayedFrom: CHAT,
-      keep: ["1"],
-      edit: ["2=直接說 yes\n不繞圈"],
+      keepText: [`brief approvals: ${SAID}`],
+      // Their words may hold "=" too: the entry's text is found before it.
+      editText: [`plain yes:\n${SAID}=直接說 yes\n不繞圈 = 好`],
       verbatim: WORDS,
     });
     expect(result.exit).toBe(0);
@@ -593,9 +636,10 @@ describe("bungo setup log, relayed", () => {
       expect.objectContaining({
         kind: "feedback",
         direction: "brief approvals",
-        words: "Yes, go ahead with this.",
+        words: SAID,
         origin: { run_id: runId, ref },
         agent_note: "They answer in one line.",
+        picked: { text: `brief approvals: ${SAID}`, matched_by: "content" },
         confirmation: WORDS,
         source: expect.objectContaining({
           kind: "relayed",
@@ -603,29 +647,50 @@ describe("bungo setup log, relayed", () => {
           words_sha256: digest(WORDS),
         }),
       }),
-      expect.objectContaining({ direction: "直接說 yes\n不繞圈", confirmation: WORDS }),
+      expect.objectContaining({
+        direction: "直接說 yes\n不繞圈 = 好",
+        picked: { text: `plain yes: ${SAID}`, matched_by: "content" },
+        confirmation: WORDS,
+      }),
     ]);
     expect(all(result)).toContain(`2 voice-log entries, relayed from "${CHAT}"`);
   });
 
-  test("--no-entries files none; a bad selection is refused and records nothing", async () => {
+  test("--no-entries files none; a selection that names no entry, or badly, is refused and records nothing", async () => {
     world.human.interactive = true;
     await proposed();
     const relay = { relayedFrom: CHAT, verbatim: "不要" };
+    const keep = { keepText: [`formal: ${SAID}`] };
     expect(await code(() => setup("log", relay))).toBe("decision_required/2");
-    expect(await code(() => setup("log", { ...relay, keep: ["4"] }))).toBe("unknown_entry/2");
-    expect(await code(() => setup("log", { ...relay, keep: ["first"] }))).toBe("unknown_entry/2");
-    expect(await code(() => setup("log", { ...relay, edit: ["2"] }))).toBe("invalid_edit/2");
-    expect(await code(() => setup("log", { ...relay, keep: ["1"], noEntries: true }))).toBe(
+    // The direction alone, or a number, is not the entry's text.
+    for (const text of ["formal", "3", "all"])
+      expect(await code(() => setup("log", { ...relay, keepText: [text] })), text).toBe(
+        "pick_mismatch/2",
+      );
+    expect(await code(() => setup("log", { ...relay, editText: [`formal: ${SAID}`] }))).toBe(
+      "invalid_edit/2",
+    );
+    expect(await code(() => setup("log", { ...relay, editText: ["formal=x"] }))).toBe(
+      "pick_mismatch/2",
+    );
+    expect(await code(() => setup("log", { ...relay, editText: ["=x"] }))).toBe(
+      "pick_needs_text/2",
+    );
+    expect(
+      await code(() =>
+        setup("log", { ...relay, editText: [`formal: ${SAID}=a`, `formal: ${SAID}=b`] }),
+      ),
+    ).toBe("invalid_edit/2");
+    expect(await code(() => setup("log", { ...relay, ...keep, noEntries: true }))).toBe(
       "invalid_selection/2",
     );
-    expect(await code(() => setup("log", { keep: ["all"], verbatim: "all" }))).toBe(
+    expect(await code(() => setup("log", { ...keep, verbatim: "all" }))).toBe(
       "relay_needs_source/2",
     );
-    expect(await code(() => setup("log", { relayedFrom: CHAT, keep: ["all"] }))).toBe(
+    expect(await code(() => setup("log", { relayedFrom: CHAT, ...keep }))).toBe(
       "relay_needs_verbatim/2",
     );
-    expect(await code(() => cmdSetup(worker(), world.root, "log", { ...relay, keep: ["1"] }))).toBe(
+    expect(await code(() => cmdSetup(worker(), world.root, "log", { ...relay, ...keep }))).toBe(
       "host_only/3",
     );
     expect(fs.existsSync(setupFile("voice-log.json"))).toBe(false);
@@ -635,86 +700,128 @@ describe("bungo setup log, relayed", () => {
     expect(await code(() => setup("log"))).toBe("no_proposals/3");
   });
 
-  test("--keep all files every entry", async () => {
+  test("every entry is filed when every entry is named", async () => {
     world.human.interactive = true;
     await proposed();
-    await setup("log", { relayedFrom: CHAT, keep: ["all"], verbatim: "全部都對" });
+    await setup("log", {
+      relayedFrom: CHAT,
+      keepText: ["brief approvals", "plain yes", "formal"].map((d) => `${d}: ${SAID}`),
+      verbatim: "全部都對",
+    });
     const log = readSetup<{ entries: { direction: string }[] }>("voice-log.json");
     expect(log.entries.map((e) => e.direction)).toEqual(["brief approvals", "plain yes", "formal"]);
   });
 });
 
+const CRAFT = {
+  id: "craft",
+  kind: "craft",
+  description: "The writing, against the level of shortlisted award work for short copy.",
+  pass: "A reader stops at the first line and can repeat the point.",
+};
+const REACH = {
+  id: "reach",
+  kind: "performance",
+  description: "The title, against same-topic videos that did well.",
+  pass: "The title is as specific as the best-performing fetched titles.",
+  evidence_source: "Titles and view counts of same-topic videos, fetched with a data tool.",
+};
+const CANDIDATES = [
+  {
+    id: "reach-first",
+    title: "Reach first",
+    reason: "A new channel has to be found before it is judged on craft.",
+    bars: [REACH],
+  },
+  {
+    id: "craft-and-reach",
+    recommended: true,
+    title: "Craft and reach",
+    reason: "This audience finds pieces by search and stays for the writing.",
+    bars: [CRAFT, REACH],
+  },
+];
+
+async function proposeStandard(candidates: unknown = CANDIDATES): Promise<{
+  proposal: string;
+  review: string;
+}> {
+  const proposal = await assistAndCollect(world, "standard", "standard-proposal.json", () => ({
+    schema: "bungo-standard-proposal/v1",
+    candidates,
+  }));
+  const review = await assistAndCollect(world, "standard-review", "review.json", passingReview);
+  expect(review.collected.exit).toBe(0);
+  return { proposal: proposal.runId, review: review.runId };
+}
+
+async function reviewedProposal(): Promise<{ proposal: string; review: string }> {
+  fs.rmSync(standardFile(world));
+  await relayProjectGoal();
+  return proposeStandard();
+}
+
+const savedStandard = (): Record<string, unknown> =>
+  JSON.parse(fs.readFileSync(standardFile(world), "utf8")) as Record<string, unknown>;
+
 describe("bungo setup standard, relayed", () => {
-  const CRAFT = {
-    id: "craft",
-    kind: "craft",
-    description: "The writing, against the level of shortlisted award work for short copy.",
-    pass: "A reader stops at the first line and can repeat the point.",
-  };
-  const REACH = {
-    id: "reach",
-    kind: "performance",
-    description: "The title, against same-topic videos that did well.",
-    pass: "The title is as specific as the best-performing fetched titles.",
-    evidence_source: "Titles and view counts of same-topic videos, fetched with a data tool.",
-  };
-  const CANDIDATES = [
-    {
-      id: "reach-first",
-      title: "Reach first",
-      reason: "A new channel has to be found before it is judged on craft.",
-      bars: [REACH],
-    },
-    {
-      id: "craft-and-reach",
-      recommended: true,
-      title: "Craft and reach",
-      reason: "This audience finds pieces by search and stays for the writing.",
-      bars: [CRAFT, REACH],
-    },
-  ];
-
-  async function reviewedProposal(): Promise<{ proposal: string; review: string }> {
-    fs.rmSync(standardFile(world));
-    await relayProjectGoal();
-    const proposal = await assistAndCollect(world, "standard", "standard-proposal.json", () => ({
-      schema: "bungo-standard-proposal/v1",
-      candidates: CANDIDATES,
-    }));
-    const review = await assistAndCollect(world, "standard-review", "review.json", passingReview);
-    expect(review.collected.exit).toBe(0);
-    return { proposal: proposal.runId, review: review.runId };
-  }
-
-  test("without a terminal or a relay it shows the candidates, numbered and with ids, and the relayed form", async () => {
+  test("without a terminal or a relay it lists each standard and each of its bars, numbered and in full", async () => {
     await reviewedProposal();
     const refused = await failure(() => setup("standard"));
     expect(`${refused.code}/${refused.exit}`).toBe("needs_person/3");
-    expect(refused.message).toContain("1) Craft and reach   (recommended)   [id craft-and-reach]");
-    expect(refused.message).toContain("2) Reach first   [id reach-first]");
-    expect(refused.message).toContain("--pick <number|id|none>");
+    expect(refused.message).toContain(
+      "1) Craft and reach\n   · recommended by the agent\n   · why: This audience finds pieces by search and stays for the writing.\n   · its bars, each named by its text:\n   1.1) The writing, against the level of shortlisted award work for short copy.\n        · kind: craft",
+    );
+    expect(refused.message).toContain(
+      "2) Reach first\n   · why: A new channel has to be found before it is judged on craft.",
+    );
+    expect(refused.message).toContain('--pick-text "<the standard\'s title>"');
+    expect((refused.details as { items: unknown[] }).items).toEqual([
+      {
+        number: "1",
+        text: "Craft and reach",
+        id: "craft-and-reach",
+        recommended: true,
+        bars: [
+          { number: "1.1", text: CRAFT.description, id: "craft" },
+          { number: "1.2", text: REACH.description, id: "reach" },
+        ],
+      },
+      {
+        number: "2",
+        text: "Reach first",
+        id: "reach-first",
+        recommended: false,
+        bars: [{ number: "2.1", text: REACH.description, id: "reach" }],
+      },
+    ]);
     expect(fs.existsSync(standardFile(world))).toBe(false);
   });
 
-  test("the standard named is written with the person's reply and their own pass criterion; bars not named stay", async () => {
+  test("the standard named by its title is written with each bar as the person decided, their reply, and what was matched", async () => {
     const { proposal, review } = await reviewedProposal();
     const criterion = "標題比抓到的標題中位數更清楚。\nNo clickbait.";
     const result = await setup("standard", {
       relayedFrom: CHAT,
-      pick: ["1"],
-      edit: [`reach=${criterion}`],
+      pickText: ["Craft and reach"],
+      keepText: [CRAFT.description],
+      editText: [`${REACH.description}=${criterion}`],
       verbatim: WORDS,
     });
     expect(result.exit).toBe(0);
-    const saved = JSON.parse(fs.readFileSync(standardFile(world), "utf8")) as Record<
-      string,
-      unknown
-    >;
-    expect(saved).toMatchObject({
+    expect(savedStandard()).toMatchObject({
       title: "Craft and reach",
       bars: [CRAFT, { ...REACH, pass: criterion }],
       origin: { run_id: proposal, candidate: "craft-and-reach", review_run_id: review },
       tweaks: [{ bar: "reach", change: "pass_rewritten", verbatim: criterion }],
+      picked: {
+        text: "Craft and reach",
+        matched_by: "content",
+        bars: [
+          { bar: "craft", text: CRAFT.description, change: "kept" },
+          { bar: "reach", text: REACH.description, change: "pass_rewritten" },
+        ],
+      },
       confirmation: WORDS,
       source: { kind: "relayed", said_at: CHAT, words_sha256: digest(WORDS) },
     });
@@ -728,75 +835,99 @@ describe("bungo setup standard, relayed", () => {
     ).not.toContain("carries no record of a person choosing it");
   });
 
-  test("by id, with a bar dropped; --pick none records nothing", async () => {
+  test("a bar dropped by its text; --pick-none records nothing", async () => {
     await reviewedProposal();
     await setup("standard", {
       relayedFrom: CHAT,
-      pick: ["craft-and-reach"],
-      drop: ["reach"],
+      pickText: ["Craft and reach"],
+      keepText: [CRAFT.description],
+      dropText: [REACH.description],
       verbatim: "只要 craft。",
     });
-    const saved = JSON.parse(fs.readFileSync(standardFile(world), "utf8")) as Record<
-      string,
-      unknown
-    >;
-    expect(saved).toMatchObject({
+    expect(savedStandard()).toMatchObject({
       bars: [CRAFT],
       tweaks: [{ bar: "reach", change: "dropped", verbatim: "只要 craft。" }],
     });
 
     fs.rmSync(standardFile(world));
-    await assistAndCollect(world, "standard", "standard-proposal.json", () => ({
-      schema: "bungo-standard-proposal/v1",
-      candidates: CANDIDATES,
-    }));
-    await assistAndCollect(world, "standard-review", "review.json", passingReview);
-    const none = await setup("standard", { relayedFrom: CHAT, pick: ["none"], verbatim: "都不要" });
+    await proposeStandard();
+    const none = await setup("standard", { relayedFrom: CHAT, pickNone: true, verbatim: "都不要" });
     expect(none.exit).toBe(0);
     expect(none.data["recorded"]).toBeNull();
     expect(all(none)).toContain("the person chose none of the proposed standards");
     expect(fs.existsSync(standardFile(world))).toBe(false);
   });
 
-  test("a bad pick, an unknown bar, a bar both dropped and edited, or no bar left is refused", async () => {
+  test("a number or an id, two standards, a bar not named, named twice or not of this standard, or no bar left is refused", async () => {
     await reviewedProposal();
     const relay = { relayedFrom: CHAT, verbatim: "the first" };
+    const craft = { pickText: ["Craft and reach"] };
+    const bars = { keepText: [CRAFT.description], dropText: [REACH.description] };
     expect(await code(() => setup("standard", relay))).toBe("decision_required/2");
-    expect(await code(() => setup("standard", { ...relay, drop: ["reach"] }))).toBe(
+    expect(await code(() => setup("standard", { ...relay, dropText: [REACH.description] }))).toBe(
       "decision_required/2",
     );
-    expect(await code(() => setup("standard", { ...relay, pick: ["3"] }))).toBe("choice_unclear/2");
-    expect(await code(() => setup("standard", { ...relay, pick: ["1", "2"] }))).toBe(
-      "invalid_pick/2",
-    );
-    expect(await code(() => setup("standard", { ...relay, pick: ["1 because"] }))).toBe(
-      "invalid_pick/2",
-    );
-    expect(await code(() => setup("standard", { ...relay, pick: ["none"], drop: ["reach"] }))).toBe(
-      "invalid_pick/2",
-    );
-    expect(await code(() => setup("standard", { ...relay, pick: ["1"], drop: ["speed"] }))).toBe(
-      "unknown_bar/2",
-    );
+    for (const text of ["1", "craft-and-reach", "craft and reach"])
+      expect(
+        await code(() => setup("standard", { ...relay, pickText: [text], ...bars })),
+        text,
+      ).toBe("pick_mismatch/2");
     expect(
       await code(() =>
-        setup("standard", { ...relay, pick: ["1"], drop: ["reach"], edit: ["reach=x"] }),
+        setup("standard", { ...relay, pickText: ["Craft and reach", "Reach first"], ...bars }),
+      ),
+    ).toBe("invalid_pick/2");
+    expect(
+      await code(() =>
+        setup("standard", { ...relay, pickNone: true, dropText: [REACH.description] }),
+      ),
+    ).toBe("invalid_pick/2");
+    // Every bar of the standard is named once.
+    const unnamed = await failure(() =>
+      setup("standard", { ...relay, ...craft, keepText: [CRAFT.description] }),
+    );
+    expect(`${unnamed.code}/${unnamed.exit}`).toBe("bar_not_named/2");
+    expect(unnamed.message).toContain("bar 1.2");
+    expect(unnamed.message).toContain(`1.2) ${REACH.description}`);
+    expect(
+      await code(() =>
+        setup("standard", {
+          ...relay,
+          ...craft,
+          ...bars,
+          editText: [`${REACH.description}=x`],
+        }),
+      ),
+    ).toBe("invalid_pick/2");
+    expect(
+      await code(() =>
+        setup("standard", {
+          ...relay,
+          ...craft,
+          keepText: [CRAFT.description],
+          editText: [`${REACH.description}=`],
+        }),
       ),
     ).toBe("invalid_edit/2");
-    expect(await code(() => setup("standard", { ...relay, pick: ["1"], edit: ["reach="] }))).toBe(
-      "invalid_edit/2",
-    );
-    expect(await code(() => setup("standard", { ...relay, pick: ["2"], drop: ["reach"] }))).toBe(
-      "standard_empty/3",
-    );
-    expect(await code(() => setup("standard", { pick: ["1"], verbatim: "1" }))).toBe(
+    // A bar of another standard is not a bar of this one.
+    expect(
+      await code(() =>
+        setup("standard", { ...relay, pickText: ["Reach first"], keepText: [CRAFT.description] }),
+      ),
+    ).toBe("pick_mismatch/2");
+    expect(
+      await code(() =>
+        setup("standard", { ...relay, pickText: ["Reach first"], dropText: [REACH.description] }),
+      ),
+    ).toBe("standard_empty/3");
+    expect(await code(() => setup("standard", { ...craft, ...bars, verbatim: "1" }))).toBe(
       "relay_needs_source/2",
     );
-    expect(await code(() => setup("standard", { relayedFrom: CHAT, pick: ["1"] }))).toBe(
+    expect(await code(() => setup("standard", { relayedFrom: CHAT, ...craft, ...bars }))).toBe(
       "relay_needs_verbatim/2",
     );
     expect(
-      await code(() => cmdSetup(worker(), world.root, "standard", { ...relay, pick: ["1"] })),
+      await code(() => cmdSetup(worker(), world.root, "standard", { ...relay, ...craft, ...bars })),
     ).toBe("host_only/3");
     expect(fs.existsSync(standardFile(world))).toBe(false);
   });
@@ -804,12 +935,13 @@ describe("bungo setup standard, relayed", () => {
 
 describe("bungo setup principles, relayed", () => {
   const FLOOR = "house/fact-floor";
+  const ADD = "Say a thing once. A hedge is a second, weaker way of saying it.";
   const EDITS = [
     {
       id: "e1",
       skill: FLOOR,
       change: "add",
-      text: "Say a thing once. A hedge is a second, weaker way of saying it.",
+      text: ADD,
       note: "two reactions ask for fewer hedges",
     },
     {
@@ -821,6 +953,8 @@ describe("bungo setup principles, relayed", () => {
       note: "plainer",
     },
   ];
+  const E1 = `add to ${FLOOR}: ${ADD}`;
+  const E2 = `replace in ${FLOOR}: remove it. -> cut it.`;
   const skillFile = (): string =>
     path.join(world.root, "story-rules", "skills", "fact-floor", "SKILL.md");
 
@@ -837,41 +971,40 @@ describe("bungo setup principles, relayed", () => {
       schema: "bungo-principles-proposal/v1",
       edits: EDITS.map((e) => ({ ...e, because: run.context.entries ?? [] })),
     }));
-    await assistAndCollect(world, "principles-review", "review.json", (run) => ({
-      schema: "bungo-review/v1",
-      verdict: "pass",
-      reviewed: run.review_targets.map(({ role, attempt_id, tree_sha256 }) => ({
-        role,
-        attempt_id,
-        tree_sha256,
-      })),
-      findings: [],
-      cards: [],
-    }));
+    await assistAndCollect(world, "principles-review", "review.json", passingReview);
     world.human.interactive = false;
   }
 
-  test("without a terminal or a relay it shows the numbered edits and the relayed form", async () => {
+  test("without a terminal or a relay it lists the edits, numbered and in full, and the relayed form", async () => {
     await reviewedEdits();
     const refused = await failure(() => setup("principles"));
     expect(`${refused.code}/${refused.exit}`).toBe("needs_person/3");
-    expect(refused.message).toContain("1) e1: add in house/fact-floor");
-    expect(refused.message).toContain("2) e2: replace in house/fact-floor");
+    expect(refused.message).toContain(`1) ${E1}\n   · id: e1`);
+    expect(refused.message).toContain(`2) ${E2}\n   · id: e2`);
     expect(refused.message).toContain('"It sounds like an ad."');
     expect(refused.message).toContain("bungo setup principles --relayed-from");
+    expect((refused.details as { items: unknown[] }).items).toEqual([
+      { number: "1", text: E1, id: "e1" },
+      { number: "2", text: E2, id: "e2" },
+    ]);
     expect(fs.existsSync(setupFile("principles-updates.json"))).toBe(false);
   });
 
-  test("the edits kept are made and recorded with the person's reply; one not named is not made", async () => {
+  test("the edits named by their text are made and recorded with the person's reply; one not named is not made", async () => {
     await reviewedEdits();
     const before = fs.readFileSync(skillFile(), "utf8");
-    const result = await setup("principles", { relayedFrom: CHAT, keep: ["1"], verbatim: WORDS });
+    const result = await setup("principles", {
+      relayedFrom: CHAT,
+      keepText: [E1],
+      verbatim: WORDS,
+    });
     expect(result.exit).toBe(0);
-    expect(fs.readFileSync(skillFile(), "utf8")).toBe(
-      `${before.trimEnd()}\n\nSay a thing once. A hedge is a second, weaker way of saying it.\n`,
-    );
+    expect(fs.readFileSync(skillFile(), "utf8")).toBe(`${before.trimEnd()}\n\n${ADD}\n`);
     const updates = readSetup<{
-      updates: { edits: { id: string; confirmed: boolean; answer: string }[]; source: unknown }[];
+      updates: {
+        edits: { id: string; confirmed: boolean; answer: string; picked?: unknown }[];
+        source: unknown;
+      }[];
     }>("principles-updates.json");
     expect(updates.updates[0]?.source).toEqual({
       kind: "relayed",
@@ -880,9 +1013,9 @@ describe("bungo setup principles, relayed", () => {
       words_sha256: digest(WORDS),
       recorded_by: "bungo-host",
     });
-    expect(updates.updates[0]?.edits.map((e) => [e.id, e.confirmed, e.answer])).toEqual([
-      ["e1", true, WORDS],
-      ["e2", false, WORDS],
+    expect(updates.updates[0]?.edits.map((e) => [e.id, e.confirmed, e.answer, e.picked])).toEqual([
+      ["e1", true, WORDS, { text: E1, matched_by: "content" }],
+      ["e2", false, WORDS, undefined],
     ]);
     expect(all(result)).toContain(`1 principle edit(s) the person confirmed (e1)`);
     expect(all(result)).toContain(`relayed from "${CHAT}"`);
@@ -891,23 +1024,27 @@ describe("bungo setup principles, relayed", () => {
     expect(status.reactions).toBe(0);
   });
 
-  test("--no-entries makes none; a bad selection is refused", async () => {
+  test("--no-entries makes none; a selection that names no edit is refused", async () => {
     await reviewedEdits();
     const before = fs.readFileSync(skillFile(), "utf8");
     const relay = { relayedFrom: CHAT, verbatim: "先不要" };
     expect(await code(() => setup("principles", relay))).toBe("decision_required/2");
-    expect(await code(() => setup("principles", { ...relay, keep: ["3"] }))).toBe(
-      "unknown_entry/2",
+    for (const text of ["1", "e1", ADD])
+      expect(await code(() => setup("principles", { ...relay, keepText: [text] })), text).toBe(
+        "pick_mismatch/2",
+      );
+    expect(await code(() => setup("principles", { ...relay, editText: [`${E1}=x`] }))).toBe(
+      "invalid_edit/2",
     );
     expect(
-      await code(() => setup("principles", { ...relay, keep: ["all"], noEntries: true })),
+      await code(() => setup("principles", { ...relay, keepText: [E1], noEntries: true })),
     ).toBe("invalid_selection/2");
-    expect(await code(() => setup("principles", { keep: ["1"] }))).toBe("relay_needs_source/2");
-    expect(await code(() => setup("principles", { relayedFrom: CHAT, keep: ["1"] }))).toBe(
+    expect(await code(() => setup("principles", { keepText: [E1] }))).toBe("relay_needs_source/2");
+    expect(await code(() => setup("principles", { relayedFrom: CHAT, keepText: [E1] }))).toBe(
       "relay_needs_verbatim/2",
     );
     expect(
-      await code(() => cmdSetup(worker(), world.root, "principles", { ...relay, keep: ["1"] })),
+      await code(() => cmdSetup(worker(), world.root, "principles", { ...relay, keepText: [E1] })),
     ).toBe("host_only/3");
     expect(fs.existsSync(setupFile("principles-updates.json"))).toBe(false);
     const none = await setup("principles", { ...relay, noEntries: true });
@@ -920,17 +1057,165 @@ describe("bungo setup principles, relayed", () => {
   });
 });
 
+describe("D-14: a relayed pick is bound to the content the person was shown", () => {
+  /** Lines with non-ASCII text over several lines, and two that read the same apart from spacing. */
+  const TRICKY = [
+    {
+      id: "q1",
+      says: "Slow down",
+      a: { text: "慢慢來，\n  別急 —— «naïve» 🙂", trait: "gentle" },
+      b: { text: "Hurry up.", trait: "blunt" },
+    },
+    {
+      id: "q2",
+      says: "Try it",
+      a: { text: "Try it.\nThis week.", trait: "short" },
+      b: { text: "Maybe give it a go sometime.", trait: "loose" },
+    },
+    {
+      id: "q3",
+      says: "Try it, again",
+      a: { text: "Try it.   This\tweek.", trait: "short again" },
+      b: { text: "Do give it a try.", trait: "polite" },
+    },
+  ];
+
+  async function tricky(pairs: unknown = TRICKY): Promise<void> {
+    await assistAndCollect(world, "samples", "samples.json", () => ({
+      schema: "bungo-voice-samples/v1",
+      pairs,
+    }));
+    await assistAndCollect(world, "samples-review", "review.json", passingReview);
+  }
+
+  test("a match: the text may be spaced and broken differently, and what is stored is the item as shown, byte for byte", async () => {
+    await relayProjectGoal();
+    await tricky();
+    const shown = await failure(() => setup("choose"));
+    // The listing prints the whole line, its later lines indented under the first.
+    expect(shown.message).toContain(
+      "  1) 慢慢來，\n       別急 —— «naïve» 🙂\n     · sounds: gentle",
+    );
+    const result = await setup("choose", {
+      relayedFrom: CHAT,
+      pickText: ["慢慢來， 別急 —— «naïve» 🙂"],
+      verbatim: WORDS,
+    });
+    expect(result.exit).toBe(0);
+    const entry = readSetup<{ entries: Record<string, unknown>[] }>("voice-log.json").entries[0];
+    expect(entry?.["words"]).toBe("慢慢來，\n  別急 —— «naïve» 🙂");
+    expect(entry?.["picked"]).toEqual({
+      text: "慢慢來，\n  別急 —— «naïve» 🙂",
+      matched_by: "content",
+    });
+    expect(entry?.["confirmation"]).toBe(WORDS);
+  });
+
+  test("ambiguity: two lines that read the same apart from spacing are not told apart, and both are listed", async () => {
+    await relayProjectGoal();
+    await tricky();
+    const before = setupBytes();
+    const refused = await failure(() =>
+      setup("choose", { relayedFrom: CHAT, pickText: ["Try it. This week."], verbatim: "this" }),
+    );
+    expect(`${refused.code}/${refused.exit}`).toBe("pick_ambiguous/2");
+    expect(refused.message).toContain("is the text of 2 sample lines (3, 5)");
+    expect(refused.message).toContain("  3) Try it.\n     This week.");
+    expect(refused.message).toContain("  5) Try it.   This\tweek.");
+    expect(setupBytes()).toEqual(before);
+    // A line that is not one of the two is still picked.
+    expect(
+      (await setup("choose", { relayedFrom: CHAT, pickText: ["Hurry up."], verbatim: "this" }))
+        .exit,
+    ).toBe(0);
+  });
+
+  test("a stale proposal: a line of the set the person saw is refused once another set is the latest, and the new lines are listed", async () => {
+    await reviewedSamples();
+    const seen = await failure(() => setup("choose"));
+    expect(seen.message).toContain("  6) Perhaps you could find a moment to try it.");
+    // A new set is proposed and reviewed before the person's answer is relayed.
+    await tricky();
+    const before = setupBytes();
+    const refused = await failure(() =>
+      setup("choose", {
+        relayedFrom: CHAT,
+        pickText: ["Perhaps you could find a moment to try it."],
+        verbatim: "the soft one",
+      }),
+    );
+    expect(`${refused.code}/${refused.exit}`).toBe("pick_mismatch/2");
+    expect(refused.message).toContain("the proposal has changed since");
+    expect(refused.message).toContain("  2) Hurry up.");
+    expect(refused.message).not.toContain("Perhaps you could find a moment to try it.\n");
+    expect(
+      (refused.details as { items: { text: string }[] }).items.map((item) => item.text),
+    ).toEqual(TRICKY.flatMap((pair) => [pair.a.text, pair.b.text]));
+    expect(setupBytes()).toEqual(before);
+  });
+
+  test("a stale standard: the same title with a bar the person was not shown is not recorded", async () => {
+    await reviewedProposal();
+    const relayed = {
+      relayedFrom: CHAT,
+      pickText: ["Craft and reach"],
+      keepText: [CRAFT.description, REACH.description],
+      verbatim: "the recommended one, as it is",
+    };
+    // A new proposal keeps the title and adds a bar.
+    const EXTRA = { id: "plain", kind: "other", description: "Plain words.", pass: "No jargon." };
+    await proposeStandard([{ ...CANDIDATES[1], bars: [CRAFT, REACH, EXTRA] }, CANDIDATES[0]]);
+    const refused = await failure(() => setup("standard", relayed));
+    expect(`${refused.code}/${refused.exit}`).toBe("bar_not_named/2");
+    expect(refused.message).toContain("1.3) Plain words.");
+    expect(fs.existsSync(standardFile(world))).toBe(false);
+  });
+
+  test("--json: the listing carries each item's full text, and a refused pick the items proposed now", async () => {
+    await relayProjectGoal();
+    await tricky();
+    const listed = await cli(["setup", "choose", "--json"]);
+    expect(listed.code).toBe(3);
+    const error = (
+      JSON.parse(listed.out) as { error: { code: string; details: { items: { text: string }[] } } }
+    ).error;
+    expect(error.code).toBe("needs_person");
+    expect(error.details.items[0]?.text).toBe("慢慢來，\n  別急 —— «naïve» 🙂");
+    const refused = await cli([
+      "setup",
+      "choose",
+      "--relayed-from",
+      CHAT,
+      "--pick-text",
+      "Not shown.",
+      "--verbatim",
+      "x",
+      "--json",
+    ]);
+    expect(refused.code).toBe(2);
+    const mismatch = (
+      JSON.parse(refused.out) as { error: { code: string; details: { items: unknown[] } } }
+    ).error;
+    expect(mismatch.code).toBe("pick_mismatch");
+    expect(mismatch.details.items).toHaveLength(6);
+  });
+});
+
 describe("every refusal on a relayed path names the relayed form, ready to fill in", () => {
   test("missing place, missing or empty words, no terminal: each message holds the template", async () => {
     const cases: [string, SetupOptions, string][] = [
-      ["choose", { pick: ["p1=a"], verbatim: "a" }, "relay_needs_source"],
-      ["choose", { relayedFrom: CHAT, pick: ["p1=a"] }, "relay_needs_verbatim"],
-      ["choose", { relayedFrom: CHAT, pick: ["p1=a"], verbatim: "  " }, "relay_needs_verbatim"],
-      ["log", { keep: ["1"], verbatim: "y" }, "relay_needs_source"],
-      ["log", { relayedFrom: CHAT, keep: ["1"] }, "relay_needs_verbatim"],
-      ["standard", { pick: ["1"], verbatim: "1" }, "relay_needs_source"],
-      ["standard", { relayedFrom: CHAT, pick: ["1"], verbatim: "" }, "relay_needs_verbatim"],
-      ["principles", { keep: ["1"], verbatim: "y" }, "relay_needs_source"],
+      ["choose", { pickText: ["a line"], verbatim: "a" }, "relay_needs_source"],
+      ["choose", { relayedFrom: CHAT, pickText: ["a line"] }, "relay_needs_verbatim"],
+      ["choose", { relayedFrom: CHAT, pickNone: true, verbatim: "  " }, "relay_needs_verbatim"],
+      ["log", { keepText: ["an entry"], verbatim: "y" }, "relay_needs_source"],
+      ["log", { relayedFrom: CHAT, keepText: ["an entry"] }, "relay_needs_verbatim"],
+      ["standard", { pickText: ["a title"], verbatim: "1" }, "relay_needs_source"],
+      [
+        "standard",
+        { relayedFrom: CHAT, pickText: ["a title"], verbatim: "" },
+        "relay_needs_verbatim",
+      ],
+      ["principles", { keepText: ["an edit"], verbatim: "y" }, "relay_needs_source"],
       ["principles", { relayedFrom: CHAT, noEntries: true }, "relay_needs_verbatim"],
       ["goal", { channel: "x" }, "relay_needs_source"],
       ["goal", { relayedFrom: CHAT, channel: "" }, "relay_needs_verbatim"],
@@ -961,42 +1246,73 @@ describe("every refusal on a relayed path names the relayed form, ready to fill 
 describe("relay flags at the command line", () => {
   test("each multi-answer setup step takes its own decision flags and no other", async () => {
     for (const [action, flag] of [
-      ["choose", "--drop"],
+      ["choose", "--drop-text"],
       ["choose", "--no-entries"],
-      ["log", "--drop"],
+      ["log", "--drop-text"],
+      ["log", "--pick-none"],
       ["standard", "--no-entries"],
-      ["principles", "--pick"],
+      ["principles", "--pick-text"],
+      ["principles", "--edit-text"],
       ["status", "--relayed-from"],
-      ["lint", "--pick"],
+      ["lint", "--pick-text"],
     ] as const) {
-      const argv = flag === "--no-entries" ? ["setup", action, flag] : ["setup", action, flag, "1"];
-      const refused = await cli(argv);
+      const bare = flag === "--no-entries" || flag === "--pick-none";
+      const refused = await cli(bare ? ["setup", action, flag] : ["setup", action, flag, "1"]);
       expect(refused.code, `${action} ${flag}`).toBe(2);
       expect(refused.err, `${action} ${flag}`).toContain(
         `bungo setup ${action} does not take ${flag}`,
       );
     }
-    // feel and accept do not take the setup goal's flags.
+    // feel and accept do not take the setup goal's flags, or a setup pick.
     expect((await cli(["accept", "--story", QUICK, "--channel", "x"])).code).toBe(2);
-    expect((await cli(["feel", "--story", QUICK, "--pick", "p1=a"])).code).toBe(2);
+    expect((await cli(["feel", "--story", QUICK, "--pick-text", "a line"])).code).toBe(2);
   });
 
-  test("setup choose at the command line: the comma form and the words arrive unchanged", async () => {
+  test("a pick by number or id, the 0.6.5 form, is refused with the flag that takes the text; nothing is recorded", async () => {
+    await reviewedSamples();
+    const before = setupBytes();
+    for (const argv of [
+      ["setup", "choose", "--relayed-from", CHAT, "--pick", "p1=a", "--verbatim", "a"],
+      ["setup", "log", "--relayed-from", CHAT, "--keep", "1", "--verbatim", "y"],
+      ["setup", "standard", "--relayed-from", CHAT, "--drop", "reach", "--verbatim", "y"],
+      ["feel", "--story", QUICK, "--relayed-from", CHAT, "--edit", "1=x", "--verbatim", "y"],
+    ]) {
+      const refused = await cli(argv);
+      const flag = argv.find((a) => ["--pick", "--keep", "--drop", "--edit"].includes(a)) as string;
+      expect(refused.code, flag).toBe(2);
+      expect(refused.err, flag).toContain(`${flag} named an item by its number or id until 0.6.6`);
+      expect(refused.err, flag).toContain(`${flag}-text "<the item's text>"`);
+      expect(refused.err, flag).toContain("Nothing was read or recorded.");
+    }
+    expect(setupBytes()).toEqual(before);
+    expect(quickRecords().some((r) => r["type"] === "reaction")).toBe(false);
+  });
+
+  test("setup choose at the command line: each --pick-text is one item, commas and line breaks included, and the words arrive unchanged", async () => {
     await reviewedSamples();
     const result = await cli([
       "setup",
       "choose",
       "--relayed-from",
       CHAT,
-      "--pick",
-      "p1=a,p2=b",
+      "--pick-text",
+      "New video. Go watch.",
+      "--pick-text",
+      "You will be glad to hear\nthere is no charge.",
       "--verbatim",
       WORDS,
       "--json",
     ]);
     expect(result.code).toBe(0);
-    const out = JSON.parse(result.out) as { recorded: { confirmation: string }[]; source: unknown };
+    const out = JSON.parse(result.out) as {
+      recorded: { confirmation: string; picked: { text: string } }[];
+      source: unknown;
+    };
     expect(out.recorded.map((e) => e.confirmation)).toEqual([WORDS, WORDS]);
+    expect(out.recorded.map((e) => e.picked.text)).toEqual([
+      "New video. Go watch.",
+      "You will be glad to hear there is no charge.",
+    ]);
     expect(out.source).toMatchObject({ kind: "relayed", said_at: CHAT });
   });
 });

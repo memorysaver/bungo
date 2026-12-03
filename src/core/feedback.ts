@@ -19,6 +19,7 @@
 import { abolishedKeys } from "./contracts.ts";
 import type { ReactionRecord, Variant } from "./draft.ts";
 import { fromPerson, type LedgerRecord, type WordsSource } from "./next.ts";
+import type { ContentPick } from "./picks.ts";
 
 export const FEEDBACK_FIELDS = [
   "material_reading",
@@ -213,6 +214,11 @@ export interface FeedbackRecord {
   extraction: ExtractionRef | null;
   /** The unconfirmed record this one takes the place of. */
   confirms?: string;
+  /**
+   * Relayed: each proposed entry the person kept or reworded, as they were
+   * shown it, matched by its text (D-14), with the id it is filed under.
+   */
+  picked?: (ContentPick & { entry: string })[];
   source: WordsSource;
   recorded_at: string;
 }
