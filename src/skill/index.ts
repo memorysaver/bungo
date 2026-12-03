@@ -11,6 +11,7 @@ import draft from "./procedures/draft.md";
 import feel from "./procedures/feel.md";
 import material from "./procedures/material.md";
 import setup from "./procedures/setup.md";
+import technique from "./procedures/technique.md";
 import json from "./references/json.md";
 import settings from "./references/settings.md";
 import worker from "./references/worker.md";
@@ -44,6 +45,12 @@ export const PROCEDURES: readonly SkillDoc[] = [
     path: "procedures/material.md",
     summary: "what a piece is written from, and how to attach it",
     text: material,
+  },
+  {
+    name: "technique",
+    path: "procedures/technique.md",
+    summary: "suggest technique principles for an effect, and record your person's pick",
+    text: technique,
   },
   {
     name: "draft",

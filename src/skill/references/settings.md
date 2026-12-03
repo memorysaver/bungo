@@ -91,6 +91,44 @@ Skills sit on four axes: `route` (what a step does), `style` (the voice),
 `principles` (quality floors), `persona` (how an agent talks to the person).
 bungo ships none; the project composes them by layer.
 
+## Technique principles
+
+A technique principle is a `principles` skill whose entry file has a
+`technique:` block in its front matter. A layer offers techniques by id:
+`"techniques": ["house/stakes-title", "house/proof-first"]`. Lists are
+unions over shared, brand, series and story, so a brand or a series can add
+its own. Offering a technique composes it nowhere: only a person's pick
+(`bungo technique pick`) gives it to the writer and the reviewer of a story's
+later rounds. The block holds one `key: value` per indented line:
+
+```text
+---
+name: stakes-title
+description: Put what was at stake in the title, when the piece shows it.
+metadata:
+  axis: principles
+technique:
+  title: Put what was at stake in the title
+  effects: click
+  fits: The piece is about a cost, a near miss or a mistake that the material shows.
+  not_for: The piece is a plain win, or the material does not show the problem.
+  requires: The material shows the problem, the cost or the mistake the title names.
+  evidence: verified (one study of headline tests); the examples are successes only
+  source: The author, "The title of the article", 2026-12-02, https://example.com/article
+  clashes: positive only | no negativity
+---
+```
+
+`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.
+`effects` is a comma-separated list of effect names (lowercase letters,
+digits and hyphens); bungo has no list of its own, and `bungo technique
+list` shows the names the offered techniques use. `requires` says what the
+material has to hold so the technique does not mislead the reader; while a
+story has no material, such a technique is withheld. `clashes` holds
+phrases, separated by `|`, that mark a stated preference the technique works
+against; a phrase found in the person's goal or confirmed feedback is shown
+as a conflict. Register and lock the skill like any other.
+
 ## Register an existing skill folder
 
 Use small skill folders. If an existing kit must not move, link only the

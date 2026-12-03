@@ -102,7 +102,14 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
 
   test("every command that takes relayed words says they are the person's exact words, never a summary", () => {
     const relaying = COMMANDS.filter((c) => c.usage.some((u) => u.includes("--relayed-from")));
-    expect(relaying.map((c) => c.name)).toEqual(["setup", "goal", "feel", "accept", "approve"]);
+    expect(relaying.map((c) => c.name)).toEqual([
+      "setup",
+      "goal",
+      "technique",
+      "feel",
+      "accept",
+      "approve",
+    ]);
     for (const command of relaying)
       expect(command.notes.join(" "), command.name).toContain(
         "the person's exact words, never a summary",
@@ -123,7 +130,12 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
       for (const line of command.usage) {
         const words = /^bungo ([a-z-]+)(?: ([a-z-]+))?/.exec(line.trim());
         if (!words) continue;
-        const key = words[1] === "setup" ? `setup ${words[2] ?? "status"}` : (words[1] as string);
+        const key =
+          words[1] === "setup"
+            ? `setup ${words[2] ?? "status"}`
+            : words[1] === "technique"
+              ? `technique ${words[2] ?? "list"}`
+              : (words[1] as string);
         const own = COMMAND_FLAGS[key];
         expect(own, key).toBeDefined();
         for (const typed of flagsNamed(`\`${line}\``)) {
@@ -176,7 +188,7 @@ describe("bungo --skill: the guidance an agent reads straight from the executabl
     expect((await run(["--skill", "--ref", "procedures/draft.md"])).out).toContain("# Draft");
     const none = await run(["--skill", "frobnicate"]);
     expect(none.code).toBe(2);
-    expect(none.err).toContain("Procedures: setup, material, draft, feel, accept");
+    expect(none.err).toContain("Procedures: setup, material, technique, draft, feel, accept");
     const noRef = await run(["--skill", "--ref", "nope"]);
     expect(noRef.code).toBe(2);
     expect(noRef.err).toContain("References: settings, json, worker");

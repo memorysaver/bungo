@@ -20,7 +20,10 @@ Every command takes `--json` and then prints one JSON document on stdout:
 | `round`                 | the same as `draft`, for a round that is already written                                                                                                                    |
 | `feel`                  | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                                       |
 | `accept`                | `acceptance`, `output` (where the accepted text is)                                                                                                                         |
-| `goal`                  | `goal`                                                                                                                                                                      |
+| `goal`                  | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                         |
+| `technique list`        | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                           |
+| `technique suggest`     | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                          |
+| `technique pick`        | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                  |
 
 In `draft` and `round`:
 
@@ -67,3 +70,17 @@ shown it: `picked: {"text", "matched_by": "content"}` on a voice-log entry
 and on a confirmed principle edit, `picked` with `bars` on the scoring
 standard, and `picked: [{"entry", "text", "matched_by"}]` on a feedback
 record.
+
+In `technique suggest` (and `goal` with an effect), each item of
+`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects
+asked for that it helps), `fits`, `not_for`, `requires`, `evidence`,
+`source`, `score` and `why_here` (why it stands where it stands), `history`
+(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said
+in `feel` after a round that used it, never scored) and `conflicts` (each
+with `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is
+`layers` when no earlier decision of the person's changed the order.
+`withheld` lists what is not offered, with `code` (`no_material`,
+`unavailable`) and `why`. `bungo technique pick` refused for want of a
+terminal (`needs_person`) carries the techniques in `error.details.items`,
+each with its `number` and its `text` (the title). A relayed pick names a
+technique by that `text`.
