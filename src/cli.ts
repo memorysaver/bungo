@@ -26,6 +26,7 @@ import {
   cmdSetup,
   cmdStatus,
   cmdStory,
+  cmdTechnique,
   type CommandResult,
   type Deps,
 } from "./host/commands.ts";
@@ -83,6 +84,8 @@ export const VALUE_FLAGS = new Set([
   "language",
   "pick-text",
   "drop-text",
+  "skip-text",
+  "effect",
   "ref",
 ]);
 export const BOOLEAN_FLAGS = new Set([
@@ -147,7 +150,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   lock: ["check"],
   // --verbatim is taken only to say how a goal is relayed instead (goal_takes_answers);
   // --verbatim-file holds the answers as a JSON object.
-  goal: ["story", "stage", "audience", "desired-action", "takeaway", ...RELAY],
+  goal: ["story", "stage", "audience", "desired-action", "takeaway", "effect", ...RELAY],
   approve: ["story", "gate", ...RELAY],
   "setup status": ["skill-id"],
   "setup lint": ["skill-id"],
@@ -160,6 +163,9 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "setup decide": ["flag", ...RELAY],
   "setup standard": ["pick-text", "pick-none", "keep-text", "drop-text", "edit-text", ...RELAY],
   "setup principles": ["keep-text", "no-entries", ...RELAY],
+  "technique list": ["story", "effect"],
+  "technique suggest": ["story", "effect"],
+  "technique pick": ["story", "effect", "pick-text", "skip-text", "pick-none", ...RELAY],
 };
 
 /** Flags every command takes. */
@@ -167,7 +173,12 @@ const EVERY_COMMAND = new Set(["project", "json", "help", "version"]);
 
 /** Refuse a flag the command does not take, before anything is read or written. */
 function onlyOwnFlags(parsed: Parsed, command: string): void {
-  const key = command === "setup" ? `setup ${parsed.positional[1] ?? "status"}` : command;
+  const key =
+    command === "setup"
+      ? `setup ${parsed.positional[1] ?? "status"}`
+      : command === "technique"
+        ? `technique ${parsed.positional[1] ?? "list"}`
+        : command;
   const own = COMMAND_FLAGS[key];
   // An unknown command or setup action is refused by the command itself, with its own message.
   if (own === undefined) return;
@@ -498,8 +509,27 @@ export async function main(
           project,
           need(parsed, "story"),
           one(parsed, "stage") ?? "copy",
-          { ...relayFlags(parsed), answers: goalAnswers(parsed) },
+          {
+            ...relayFlags(parsed),
+            answers: goalAnswers(parsed),
+            ...(parsed.flags.has("effect") ? { effects: parsed.flags.get("effect") ?? [] } : {}),
+          },
         );
+        break;
+      }
+      case "technique": {
+        noExtraWords(parsed, 2, "technique takes an action (list, suggest, pick) and options");
+        const story = one(parsed, "story");
+        const list = (name: string, key: string): Record<string, string[]> =>
+          parsed.flags.has(name) ? { [key]: parsed.flags.get(name) ?? [] } : {};
+        result = await cmdTechnique(deps, project, parsed.positional[1] ?? "list", {
+          ...(story !== undefined ? { story } : {}),
+          ...list("effect", "effects"),
+          ...list("pick-text", "pickText"),
+          ...list("skip-text", "skipText"),
+          ...(parsed.flags.has("pick-none") ? { pickNone: true } : {}),
+          ...relayFlags(parsed),
+        });
         break;
       }
       case "approve":

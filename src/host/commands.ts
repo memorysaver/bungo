@@ -19,6 +19,8 @@ import {
   fillCaps,
   invocationLayer,
   type LayerRules,
+  offeredTechniques,
+  techniqueLayer,
   type ResolvedGenre,
   type ResolvedModules,
   resolveGenre,
@@ -215,6 +217,7 @@ import {
   type PacketFill,
   type PacketRecheck,
   type PacketGenre,
+  type PacketTechniques,
   type PacketInput,
   type PacketRevision,
   type PacketSkill,
@@ -395,6 +398,21 @@ import {
 } from "./setup.ts";
 import { brief, confirm, heading, keepEditDelete, recorded, yesNo } from "./ux.ts";
 import { confirmStarted, screenTail, WATCH_DEFAULTS, waitForResult } from "./watch.ts";
+import {
+  effectsOf,
+  latestTechniqueChoice,
+  matchEffects,
+  parseTechnique,
+  type HistoryStory,
+  type PersonText,
+  type Suggestion,
+  type SuggestResult,
+  suggestionLines,
+  suggestTechniques,
+  type Technique,
+  type TechniqueChoiceRecord,
+  type TechniqueItem,
+} from "../core/technique.ts";
 
 export interface Deps {
   cwd: string;
@@ -2331,6 +2349,8 @@ function relayed(
 export interface GoalOptions extends RelayOptions {
   /** The person's answers to the three questions of a goal, word for word. */
   answers?: Partial<Record<GoalQuestion, string>>;
+  /** The effects the person wants the piece to have, each named as an offered technique principle names it (D-20). */
+  effects?: string[];
 }
 
 /** The flag each answer of a goal is relayed with. */
@@ -2362,6 +2382,8 @@ function relayedAnswers<K extends string>(
     template: string;
     note: string;
     noPrevious: string;
+    /** Words relayed besides the answers (a goal's effects): with them, no answer has to be given, and they are in the digest. */
+    extra?: [string, unknown][];
   },
 ): { answers: Record<K, string>; kept: K[]; source: RelayedSource } {
   if (options.verbatim !== undefined)
@@ -2393,7 +2415,8 @@ function relayedAnswers<K extends string>(
     said = Object.fromEntries(ask.keys.map((k) => [k, file[ask.flags[k]]])) as Record<K, string>;
   }
   const given = ask.keys.filter((k) => (said[k] ?? "").trim() !== "");
-  if (given.length === 0)
+  const extra = ask.extra ?? [];
+  if (given.length === 0 && extra.length === 0)
     throw configError(
       "relay_needs_verbatim",
       `${ask.action} from relayed words needs the words themselves: ${ask.template}. Pass on what the person said, word for word; a summary or your own wording is not theirs. Nothing was recorded.`,
@@ -2416,7 +2439,10 @@ function relayedAnswers<K extends string>(
   return {
     answers,
     kept,
-    source: relayedSource(from, JSON.stringify(given.map((key) => [key, answers[key]]))),
+    source: relayedSource(
+      from,
+      JSON.stringify([...given.map((key) => [key, answers[key]]), ...extra]),
+    ),
   };
 }
 
@@ -2438,11 +2464,15 @@ export async function cmdGoal(
     throw configError("no_goal_gate", `Stage "${stageArg}" does not take a goal.`);
   }
   const given = GOAL_QUESTIONS.filter((q) => (options.answers?.[q] ?? "").trim() !== "");
+  const effectsGiven = options.effects ?? [];
+  // A person at a terminal may name the effect on their own command line;
+  // without a terminal, an effect is relayed like an answer.
   const relayGiven =
     options.relayedFrom !== undefined ||
     options.verbatim !== undefined ||
     options.verbatimFile !== undefined ||
-    given.length > 0;
+    given.length > 0 ||
+    (effectsGiven.length > 0 && !deps.human.interactive);
   const goalRelay = `bungo goal --story ${storyId} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`;
   let answers: Record<GoalQuestion, string>;
   let kept: GoalQuestion[];
@@ -2453,6 +2483,11 @@ export async function cmdGoal(
   // story never answered takes the project's default.
   const earlier = latestGoal(story.records, stageArg);
   const fallbacks = goalFallbacks(earlier, setup.goal?.answers ?? null);
+  // Effects are checked against the technique principles the story is
+  // offered before anything is recorded.
+  let catalog: Technique[] = [];
+  if (effectsGiven.length > 0) catalog = loadTechniques(project, loadLayers(project, story));
+  let effects = effectsGiven.length > 0 ? knownEffects(catalog, effectsGiven) : [];
   if (relayGiven) {
     const previous: Partial<Record<GoalQuestion, string>> = {};
     for (const question of GOAL_QUESTIONS) {
@@ -2469,6 +2504,7 @@ export async function cmdGoal(
       template: goalRelay,
       note: `A longer note of theirs about the piece is material, not a goal: save their exact words in a file and attach it with bungo story add-material --story ${storyId} <file> --kind direction.`,
       noPrevious: "neither this story nor the project's default goal has an answer to keep",
+      ...(effects.length > 0 ? { extra: [["effects", effects]] as [string, unknown][] } : {}),
     });
     answers = relay.answers;
     kept = relay.kept;
@@ -2477,8 +2513,18 @@ export async function cmdGoal(
     requirePerson(deps.human, deps.env, "Recording a goal", goalRelay);
     heading(deps.human, `Goal for story ${storyId}`, ["Your words are recorded exactly as typed."]);
     ({ answers, kept } = await askAnswers(deps.human, fallbacks));
-    await confirm(deps.human, goalSummary(answers), "goal_declined");
+    await confirm(
+      deps.human,
+      [
+        ...goalSummary(answers),
+        ...(effects.length > 0 ? [`the effect you want: ${effects.join(", ")}`] : []),
+      ],
+      "goal_declined",
+    );
   }
+  // Effects not named this time keep this story's earlier ones, as answers do.
+  const keptEffects = effects.length === 0 && (earlier?.effects ?? []).length > 0;
+  if (keptEffects) effects = [...(earlier?.effects ?? [])];
   const keptStory = kept.filter((q) => fallbacks[q]?.from === "story");
   const at = deps.now().toISOString();
   const record: GoalRecord & { kept_project_default: GoalQuestion[] } = {
@@ -2490,19 +2536,496 @@ export async function cmdGoal(
     ...(earlier !== null && keptStory.length > 0
       ? { kept_story_goal: { id: earlier.id, answers: keptStory } }
       : {}),
+    ...(effects.length > 0 ? { effects } : {}),
+    ...(keptEffects && earlier !== null ? { kept_effects_from: earlier.id } : {}),
     source,
     recorded_at: at,
   };
   const next = appendRecords(project, storyId, story.revision, [record]);
+  // With an effect, the suggestion follows at once. It records nothing and
+  // changes nothing: only the person's pick does.
+  let suggestion: SuggestResult | null = null;
+  if (effects.length > 0 && stageArg === "copy") {
+    if (catalog.length === 0) catalog = loadTechniques(project, loadLayers(project, next));
+    suggestion = suggestFor(project, next, loadLayers(project, next), catalog, effects);
+  }
   return {
     exit: 0,
-    data: { story: storyId, goal: record, revision: next.revision },
+    data: {
+      story: storyId,
+      goal: record,
+      revision: next.revision,
+      ...(suggestion ? { suggestion } : {}),
+    },
+    text: [
+      ...recorded(
+        [
+          `goal ${record.id} for story ${storyId} (revision ${next.revision}), ${sourceText(source)}`,
+          ...(source.kind === "relayed" ? goalSummary(answers) : []),
+          ...(effects.length > 0
+            ? [
+                `the effect you want: ${effects.join(", ")}${keptEffects ? " (kept from this piece's earlier goal)" : ""}`,
+              ]
+            : []),
+        ],
+        [],
+      ),
+      ...(suggestion ? ["", ...suggestionLines(suggestion), ""] : []),
+      ...recorded(
+        [],
+        suggestion && suggestion.offered.length > 0
+          ? [
+              `show the person these, then relay what they pick: ${pickTemplate(storyId)}`,
+              `or write without one: bungo draft --story ${storyId}`,
+            ]
+          : [
+              `bungo draft --story ${storyId}   (or, on the staged path: bungo next --story ${storyId})`,
+            ],
+      ),
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Technique principles (docs/design/bungo-design.md D-20)
+// ---------------------------------------------------------------------------
+
+/**
+ * The technique principles a story's layers offer, each read from its skill's
+ * entry file and checked against the lock. One that cannot be offered now
+ * carries the reason in `problem`; nothing is refused for it here.
+ */
+function loadTechniques(project: Project, layers: readonly LayerRules[]): Technique[] {
+  const offered = offeredTechniques(layers);
+  if (offered.length === 0) return [];
+  const sources = loadSources(project);
+  const lock = loadLock(project);
+  return offered.map(({ skill, offered_by }) => {
+    const base = { skill, offered_by, tree_sha256: lock?.skills[skill]?.tree_sha256 ?? null };
+    const source = sources.skills[skill];
+    if (!source)
+      return {
+        ...base,
+        meta: null,
+        problem: `it is not registered in ${RULES_DIR}/skill-sources.json`,
+      };
+    if (source.axis !== "principles")
+      return {
+        ...base,
+        meta: null,
+        problem: `it is registered on the ${source.axis} axis; a technique principle is a principles skill`,
+      };
+    let text: string;
+    try {
+      const dir = path.join(rootDir(project, sources, source.root), ...source.path.split("/"));
+      text = readSkillFile(dir, project.root, source.entry ?? "SKILL.md", skill).toString("utf8");
+    } catch (error) {
+      if (error instanceof BungoError) return { ...base, meta: null, problem: error.message };
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { ...base, meta: null, problem: "its entry file does not exist" };
+      throw error;
+    }
+    const parsed = parseTechnique(text);
+    if (!parsed.meta)
+      return {
+        ...base,
+        meta: null,
+        problem:
+          parsed.problems.length > 0
+            ? parsed.problems.join("; ")
+            : "its entry file has no technique: block in its front matter",
+      };
+    if (!lock || base.tree_sha256 === null)
+      return {
+        ...base,
+        meta: parsed.meta,
+        problem: "it is not in the skills lock; run `bungo lock`",
+      };
+    const drift = verifyLock(lock, observeSkills(project, sources, [skill]), [skill]);
+    if (drift.length > 0)
+      return {
+        ...base,
+        meta: parsed.meta,
+        problem: `it changed since the skills lock (${drift.map((d) => d.kind).join(", ")}); review it and run \`bungo lock\``,
+      };
+    return { ...base, meta: parsed.meta };
+  });
+}
+
+/** The effects a catalog offers, as one line for a person. */
+function effectList(catalog: readonly Technique[]): string {
+  const effects = effectsOf(catalog);
+  return effects.length === 0
+    ? "none (no technique principle is offered)"
+    : effects.map((e) => `${e.name} (${e.techniques.length})`).join(", ");
+}
+
+const NO_TECHNIQUES =
+  'No rules layer of this story offers a technique principle. A layer offers them with "techniques": ["<skill id>", ...]; each is a principles skill whose entry file has a technique: block in its front matter.';
+
+/** Effects a person named, checked against the catalog. Anything unknown is refused and nothing is recorded. */
+function knownEffects(catalog: readonly Technique[], named: readonly string[]): string[] {
+  const { known, unknown } = matchEffects(catalog, named);
+  if (unknown.length > 0)
+    throw configError(
+      "effect_unknown",
+      `${unknown.map((u) => `"${u}"`).join(", ")} ${unknown.length === 1 ? "is not an effect" : "are not effects"} of the technique principles this story is offered. Effects: ${effectList(catalog)}. An effect is named exactly as listed.${catalog.length === 0 ? ` ${NO_TECHNIQUES}` : ""} Nothing was recorded.`,
+      { unknown, effects: effectsOf(catalog) },
+    );
+  return known;
+}
+
+/**
+ * The person's own words a technique's `clashes` are looked for in: the
+ * answers of the story's goal and the entries of their confirmed feedback.
+ */
+function personTexts(story: Story): PersonText[] {
+  const out: PersonText[] = [];
+  const goal = latestGoal(story.records, "copy");
+  if (goal) {
+    for (const question of GOAL_QUESTIONS)
+      out.push({
+        where: `your goal (${GOAL_LABEL[question]})`,
+        text: goal.answers[question],
+      });
+  }
+  for (const record of story.records) {
+    if (record.type !== "reaction") continue;
+    const feedback = feedbackOf(story, record.id);
+    if (!feedbackConfirmed(feedback)) continue;
+    for (const entry of feedback?.entries ?? [])
+      out.push({
+        where: `your feedback on round ${record.round} (${FIELD_TEXT[entry.field].label})`,
+        text: entry.text,
+      });
+  }
+  return out;
+}
+
+const GOAL_LABEL: Record<GoalQuestion, string> = {
+  audience: "who it is for",
+  desired_action: "what they should do",
+  takeaway: "what they take away",
+};
+
+/** The stories whose decisions about techniques count for this one: the same brand, this one included. */
+function historyStories(project: Project, story: Story): HistoryStory[] {
+  const out: HistoryStory[] = [];
+  for (const id of listStoryIds(project)) {
+    if (id === story.id) {
+      out.push({ id, records: story.records });
+      continue;
+    }
+    try {
+      const other = loadStory(project, id);
+      if (other.brand === story.brand) out.push({ id, records: other.records });
+    } catch (error) {
+      // A story that does not load holds no decisions for this one.
+      if (!(error instanceof BungoError)) throw error;
+    }
+  }
+  return out;
+}
+
+function suggestFor(
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+  catalog: readonly Technique[],
+  effects: readonly string[],
+): SuggestResult {
+  return suggestTechniques({
+    catalog,
+    effects,
+    words: personTexts(story),
+    hasMaterial:
+      (story.material ?? []).length > 0 || layers.some((l) => (l.material ?? []).length > 0),
+    history: historyStories(project, story),
+  });
+}
+
+/** The effects a suggestion is for: the ones given, else the ones on the story's goal. */
+function effectsToSuggest(
+  storyId: string,
+  story: Story,
+  catalog: readonly Technique[],
+  given: readonly string[],
+): string[] {
+  if (given.length > 0) return knownEffects(catalog, given);
+  const effects = latestGoal(story.records, "copy")?.effects ?? [];
+  if (effects.length === 0)
+    throw notReady(
+      "no_effect",
+      `The goal of story ${storyId} names no effect, so there is nothing to suggest for. Effects: ${effectList(catalog)}. The person names one with their goal: bungo goal --story ${storyId} --relayed-from "<where they said it>" --effect <name>. To look before that: bungo technique suggest --story ${storyId} --effect <name>.${catalog.length === 0 ? ` ${NO_TECHNIQUES}` : ""}`,
+      { effects: effectsOf(catalog) },
+    );
+  return effects;
+}
+
+/** A technique as `technique list` shows it. */
+function techniqueView(t: Technique): Record<string, unknown> {
+  return {
+    skill: t.skill,
+    offered_by: t.offered_by,
+    tree_sha256: t.tree_sha256,
+    ...(t.meta ? t.meta : {}),
+    ...(t.problem !== undefined ? { problem: t.problem } : {}),
+  };
+}
+
+function pickTemplate(storyId: string): string {
+  return `bungo technique pick --story ${storyId} --relayed-from "<where they said it>" --pick-text "<the title, as shown>"... [--skip-text "<the title, as shown>"]... --verbatim "<their exact words>"`;
+}
+
+/** The latest pick of a story, in one line. */
+function choiceLine(choice: TechniqueChoiceRecord | null): string {
+  if (!choice) return "No technique principle is picked for this story yet.";
+  if (choice.picked.length === 0)
+    return `The latest choice (${choice.id}, ${choice.recorded_at.slice(0, 10)}) picked none, so later rounds use none.`;
+  return `Picked now (${choice.id}, ${choice.recorded_at.slice(0, 10)}): ${choice.picked.map((p) => p.title).join("; ")}. Later rounds' writer and reviewer are given these.`;
+}
+
+export interface TechniqueOptions extends RelayOptions {
+  story?: string;
+  effects?: string[];
+  pickText?: string[];
+  skipText?: string[];
+  pickNone?: boolean;
+}
+
+export const TECHNIQUE_ACTIONS = ["list", "suggest", "pick"] as const;
+
+/**
+ * `bungo technique <action>`: technique principles, for the effect a person
+ * wants a piece to have. `list` and `suggest` read and record nothing; an
+ * agent runs them without asking. `pick` records the person's own choice,
+ * typed at a terminal or relayed word for word, and only that choice puts a
+ * technique into a round (docs/design/bungo-design.md D-20).
+ */
+export async function cmdTechnique(
+  deps: Deps,
+  projectDir: string | undefined,
+  action: string,
+  options: TechniqueOptions = {},
+): Promise<CommandResult> {
+  if (!(TECHNIQUE_ACTIONS as readonly string[]).includes(action))
+    throw configError(
+      "unknown_action",
+      `Unknown action "${action}". bungo technique ${TECHNIQUE_ACTIONS.join(" | ")}. See bungo technique --help.`,
+    );
+  const project = openProject(projectDir ?? deps.cwd);
+  const given = options.effects ?? [];
+
+  if (action === "list") {
+    const story = options.story !== undefined ? loadStory(project, options.story) : null;
+    const layers = story ? loadLayers(project, story) : [loadSharedLayer(project)];
+    const scope = story ? `story ${story.id}'s rules layers` : "the shared layer";
+    const catalog = loadTechniques(project, layers);
+    const wanted = given.length > 0 ? knownEffects(catalog, given) : [];
+    const shown =
+      wanted.length > 0
+        ? catalog.filter((t) => t.meta?.effects.some((e) => wanted.includes(e)) ?? false)
+        : catalog;
+    const text: string[] = [];
+    if (catalog.length === 0) text.push(NO_TECHNIQUES);
+    else {
+      text.push(
+        `${catalog.length} technique principle${catalog.length === 1 ? " is" : "s are"} offered by ${scope}${wanted.length > 0 ? `; ${shown.length} help${shown.length === 1 ? "s" : ""} ${wanted.join(", ")}` : ""}. They are suggestions: none is used until a person picks it for a story.`,
+        `Effects: ${effectList(catalog)}.`,
+        "",
+      );
+      for (const t of shown) {
+        text.push(`- ${t.meta?.title ?? t.skill}   [${t.skill}]`);
+        if (t.meta)
+          text.push(
+            `  helps: ${t.meta.effects.join(", ")}`,
+            `  fits: ${t.meta.fits}`,
+            `  evidence: ${t.meta.evidence}`,
+          );
+        if (t.problem !== undefined) text.push(`  not offered now: ${t.problem}`);
+      }
+      text.push(
+        "",
+        `Next: bungo technique suggest --story <id> [--effect <name>]   (reads only; ranks them for one story)`,
+      );
+    }
+    return {
+      exit: 0,
+      data: {
+        scope: story ? { story: story.id } : { layer: "shared" },
+        effects: effectsOf(catalog),
+        ...(wanted.length > 0 ? { filter: wanted } : {}),
+        techniques: shown.map(techniqueView),
+      },
+      text,
+    };
+  }
+
+  if (options.story === undefined)
+    throw configError("missing_option", `--story is required for bungo technique ${action}.`);
+  const storyId = options.story;
+  const story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const catalog = loadTechniques(project, layers);
+  const effects = effectsToSuggest(storyId, story, catalog, given);
+  const result = suggestFor(project, story, layers, catalog, effects);
+  const current = latestTechniqueChoice(story.records);
+  const template = pickTemplate(storyId);
+
+  if (action === "suggest") {
+    return {
+      exit: 0,
+      data: { story: storyId, effects, suggestion: result, choice: current },
+      text: [
+        ...suggestionLines(result),
+        "",
+        choiceLine(current),
+        ...(result.offered.length > 0
+          ? [
+              "",
+              "Show the person these, then pass on what they picked, each by its title as shown, and their reply word for word:",
+              `  ${template}`,
+              `  bungo technique pick --story ${storyId} --relayed-from "<where they said it>" --pick-none --verbatim "<their exact words>"   (none)`,
+            ]
+          : []),
+      ],
+    };
+  }
+
+  // pick
+  const what = "Recording which technique principles the person picked";
+  const pickText = options.pickText ?? [];
+  const skipText = options.skipText ?? [];
+  const decided = pickText.length > 0 || skipText.length > 0 || options.pickNone === true;
+  const relay = relayed(deps, options, what, template);
+  if (!relay && decided) requireRelay(deps.env, what, undefined, template);
+  requireHost(deps.env, what);
+  const offered = result.offered;
+  const listing = offered.map((s) =>
+    listItem(String(s.rank), s.title, [
+      `helps: ${s.serves.join(", ")}  [${s.skill}]`,
+      ...s.conflicts.map((c) =>
+        c.kind === "stated"
+          ? `conflict: ${c.where} says "${c.quote}"`
+          : `conflict: you set it aside before (${c.where})`,
+      ),
+    ]),
+  );
+  const items = offered.map((s) => ({
+    number: String(s.rank),
+    text: s.title,
+    skill: s.skill,
+    serves: s.serves,
+  }));
+  const scope: PickScope = {
+    action: what,
+    template,
+    noun: "technique",
+    of: "the techniques suggested now",
+    texts: offered.map((s) => s.title),
+    numbers: offered.map((s) => String(s.rank)),
+    listing,
+    items,
+  };
+  if (!relay)
+    requireTerminalOr(
+      deps,
+      what,
+      template,
+      [
+        `For the effect${effects.length === 1 ? "" : "s"} ${effects.join(", ")}, these technique principles are suggested. The person picks the ones to use (--pick-text), may set some aside (--skip-text), or picks none (--pick-none).`,
+        ...listing,
+      ],
+      { effects, items },
+    );
+  else if (!decided) throw decisionRequired(what, template, listing);
+  const item = (s: Suggestion, byContent: boolean): TechniqueItem => ({
+    skill: s.skill,
+    title: s.title,
+    tree_sha256: s.tree_sha256,
+    ...(byContent ? { matched_by: "content" as const } : {}),
+  });
+  const picked: TechniqueItem[] = [];
+  const setAside: TechniqueItem[] = [];
+  let words: string;
+  let source: PersonSource;
+  if (relay) {
+    if (options.pickNone === true && (pickText.length > 0 || skipText.length > 0))
+      throw configError(
+        "invalid_pick",
+        "--pick-none picks none, so it cannot be given with --pick-text or --skip-text. Nothing was recorded.",
+      );
+    const pickedAt = new Set(pickText.map((t) => pickByText(scope, "pick-text", t)));
+    const skippedAt = new Set(skipText.map((t) => pickByText(scope, "skip-text", t)));
+    const both = [...pickedAt].filter((i) => skippedAt.has(i));
+    if (both.length > 0)
+      throw configError(
+        "invalid_pick",
+        `${both.map((i) => `"${offered[i]?.title ?? ""}"`).join(", ")} is named both as picked and as set aside. Nothing was recorded.`,
+      );
+    offered.forEach((s, i) => {
+      if (pickedAt.has(i)) picked.push(item(s, true));
+      if (skippedAt.has(i)) setAside.push(item(s, true));
+    });
+    words = relay.words;
+    source = relayedSource(relay.from, relay.words);
+  } else {
+    heading(deps.human, `Technique principles for story ${storyId}`, [
+      "Your answers are recorded exactly as typed. Nothing is used until you pick it.",
+    ]);
+    for (const line of suggestionLines(result)) deps.human.say(line);
+    const answers: string[] = [];
+    for (const s of offered) {
+      const answer = await deps.human.ask(
+        `${s.rank}) ${s.title}: type y to use it, n to set it aside, or press Enter to leave it.`,
+      );
+      const said = answer.trim().toLowerCase();
+      if (said === "") continue;
+      if (/^(y|yes|use)\b/.test(said)) picked.push(item(s, false));
+      else if (/^(n|no|skip)\b/.test(said)) setAside.push(item(s, false));
+      else
+        throw notReady("choice_unclear", `"${answer}" is not y, n or Enter. Nothing was recorded.`);
+      answers.push(`${s.title}: ${answer}`);
+    }
+    const why = await deps.human.ask("In your own words, why? (press Enter to skip)");
+    words = why.trim() !== "" ? why : answers.join("\n");
+    source = HUMAN_SOURCE;
+    await confirm(
+      deps.human,
+      [
+        picked.length > 0
+          ? `use: ${picked.map((p) => p.title).join("; ")}`
+          : "use none: later rounds of this piece use no technique principle",
+        ...(setAside.length > 0 ? [`set aside: ${setAside.map((p) => p.title).join("; ")}`] : []),
+      ],
+      "choice_declined",
+    );
+  }
+  const record: TechniqueChoiceRecord = {
+    type: "technique-choice",
+    id: `technique-${deps.randomHex(8)}`,
+    effects,
+    offered: offered.map((s) => item(s, false)),
+    picked,
+    set_aside: setAside,
+    words,
+    source,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  return {
+    exit: 0,
+    data: { story: storyId, choice: record, revision: next.revision },
     text: recorded(
       [
-        `goal ${record.id} for story ${storyId} (revision ${next.revision}), ${sourceText(source)}`,
-        ...(source.kind === "relayed" ? goalSummary(answers) : []),
+        `technique choice ${record.id} for story ${storyId} (revision ${next.revision}), ${sourceText(source)}`,
+        picked.length > 0
+          ? `use: ${picked.map((p) => p.title).join("; ")}`
+          : "use none: later rounds of this piece use no technique principle",
+        ...(setAside.length > 0 ? [`set aside: ${setAside.map((p) => p.title).join("; ")}`] : []),
+        "The writer and the reviewer of the next rounds are given what was picked; earlier rounds are unchanged.",
       ],
-      [`bungo draft --story ${storyId}   (or, on the staged path: bungo next --story ${storyId})`],
+      [`bungo draft --story ${storyId}`],
     ),
   };
 }
@@ -3704,6 +4227,8 @@ interface PickScope {
   noun: string;
   /** What two or more are called, when it is not the noun with an "s". */
   plural?: string;
+  /** What the items are, in a refusal: "the latest reviewed proposal" unless said otherwise. */
+  of?: string;
   texts: readonly (string | null)[];
   numbers: readonly string[];
   /** The items as they are listed for the person. */
@@ -3752,7 +4277,7 @@ function pickByText(scope: PickScope, flag: string, supplied: string): number {
     );
   throw pickRefusal(
     "pick_mismatch",
-    `--${flag} "${brief(supplied, 200)}" is not the text of any ${scope.noun} of the latest reviewed proposal.`,
+    `--${flag} "${brief(supplied, 200)}" is not the text of any ${scope.noun} of ${scope.of ?? "the latest reviewed proposal"}.`,
     scope,
     flag,
     supplied,
@@ -3786,7 +4311,7 @@ function pickEditByText(
     );
   throw pickRefusal(
     "pick_mismatch",
-    `--${flag} "${brief(supplied, 200)}" does not start with the text of any ${scope.noun} of the latest reviewed proposal, followed by "=".`,
+    `--${flag} "${brief(supplied, 200)}" does not start with the text of any ${scope.noun} of ${scope.of ?? "the latest reviewed proposal"}, followed by "=".`,
     scope,
     flag,
     supplied,
@@ -6074,6 +6599,11 @@ interface Assembly {
   feedback: FeedbackRecord | null;
   /** How the person read the material of similar pieces, offered to the writer. */
   seeds: Seed[];
+  /**
+   * The technique principles the person picked for this story, in force for
+   * this round's write and review steps; null when no pick is in force.
+   */
+  techniques: PacketTechniques | null;
   round: number;
   warnings: string[];
   hints: string[];
@@ -6156,9 +6686,21 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
   const planProblems = draftPlanProblems(plan);
   if (planProblems.length > 0)
     throw configError("invalid_draft_plan", planProblems.join("; "), planProblems);
+  // A person's pick of technique principles reaches the write and review
+  // steps only, as a layer of its own; nothing is composed without a pick.
+  const choice = latestTechniqueChoice(story.records);
+  const picked = choice && choice.picked.length > 0 ? choice : null;
+  const pickLayer = picked
+    ? techniqueLayer(
+        picked.id,
+        picked.picked.map((p) => p.skill),
+      )
+    : null;
   // In the order a new project is filled in: routes, the round cap, the goal.
   const composed = plan.map((def) => {
-    const composition = composeRules(layers, def.stage, def.role, locked);
+    const stepLayers =
+      pickLayer && TECHNIQUE_STEPS.includes(def.id) ? [...layers, pickLayer] : layers;
+    const composition = composeRules(stepLayers, def.stage, def.role, locked);
     if (!composition.route) throw noRoute(composition, `the ${def.id} step`);
     adapterFor(composition.route.kind);
     return { def, composition, route: composition.route };
@@ -6287,6 +6829,14 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
     loop,
     feedback,
     seeds,
+    techniques: picked
+      ? {
+          input: "techniques",
+          choice: picked.id,
+          effects: picked.effects,
+          picked: picked.picked.map((p) => ({ skill: p.skill, title: p.title })),
+        }
+      : null,
     round: loop.rounds.length + 1,
     warnings,
     hints,
@@ -6596,6 +7146,8 @@ function heldBrief(asm: Assembly, held: ReadonlyMap<DraftStepId, HeldStep>): Rou
 
 /** The steps that are handed the brief: the ones that plan, write or judge the copy. */
 const BRIEF_READERS: readonly DraftStepId[] = ["outline", "write", "review"];
+/** The steps a person's pick of technique principles reaches: the writer and the reviewer of the copy. */
+const TECHNIQUE_STEPS: readonly DraftStepId[] = ["write", "review"];
 
 /** What the fill step of a round handed in, checked by the host against the copies of the sources it saved. */
 function checkedFill(done: HeldStep, asked: readonly FillGap[]): FillOutcome[] {
@@ -6628,6 +7180,8 @@ interface StepPlan {
   recheck?: PacketRecheck;
   /** The steps after the fill step: what was fetched, and what was not. */
   fetched?: PacketFetched;
+  /** The write and review steps, when the person picked technique principles. */
+  techniques?: PacketTechniques;
   sha256: string;
 }
 
@@ -6799,6 +7353,19 @@ function planStep(
       entries: entries.entries,
     };
   }
+  // The technique principles the person picked: their skills are composed
+  // for these two steps; this input says which ones were picked, and for what.
+  let techniques: PacketTechniques | undefined;
+  if (asm.techniques && TECHNIQUE_STEPS.includes(step.def.id)) {
+    addText("techniques", "packet/inputs/techniques.json", {
+      schema: "bungo-technique-pick/v1",
+      note: "Technique principles the person picked for the effects below. Their skills are listed with the principle skills. Use each only where the material holds what it needs.",
+      choice: asm.techniques.choice,
+      effects: asm.techniques.effects,
+      picked: asm.techniques.picked,
+    });
+    techniques = asm.techniques;
+  }
   let seeds: PacketDraft["seeds"];
   if (asm.seeds.length > 0 && step.def.id === "write") {
     addText("seeds", "packet/inputs/seeds.json", {
@@ -6852,6 +7419,7 @@ function planStep(
     ...(fill ? { fill } : {}),
     ...(recheck ? { recheck } : {}),
     ...(fetched ? { fetched } : {}),
+    ...(techniques ? { techniques } : {}),
     sha256: digest,
   };
 }
@@ -6897,6 +7465,7 @@ function buildStep(
     ...(plan.fill ? { fill: { ...plan.fill, today: now.slice(0, 10) } } : {}),
     ...(plan.recheck ? { recheck: plan.recheck } : {}),
     ...(plan.fetched ? { fetched: plan.fetched } : {}),
+    ...(plan.techniques ? { techniques: plan.techniques } : {}),
     ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
   };
   const { packet, package_sha256 } = buildDraftPacket({
@@ -7949,6 +8518,21 @@ function roundLines(content: RoundContent, standardTitle: string | null): string
   return lines;
 }
 
+/** The technique principles a round's writer and reviewer were given, by title, when the person had picked any. */
+function roundTechniqueLines(story: Story, record: DraftRecord): string[] {
+  if (!record.techniques) return [];
+  const choice = story.records.find(
+    (r): r is TechniqueChoiceRecord =>
+      r.type === "technique-choice" && r.id === record.techniques?.choice,
+  );
+  const titles = record.techniques.skills.map(
+    (skill) => choice?.picked.find((p) => p.skill === skill)?.title ?? skill,
+  );
+  return [
+    `Technique principles the person picked, given to this round's writer and reviewer (${record.techniques.choice}): ${titles.join("; ")}.`,
+  ];
+}
+
 function compoundingLine(project: Project, layers: readonly LayerRules[]): string {
   const setup = loadSetup(project);
   const status = principlesUpdate(
@@ -8014,6 +8598,7 @@ export function cmdRound(
       material_check: content.brief?.claims ?? [],
       gaps: (content.brief?.claims ?? []).filter((claim) => claim.status === "gap"),
       left_out: leftOutView(latest),
+      techniques: latest.techniques ?? null,
       fill: content.fill,
       reader_value: readerValue,
       rejected_terms: readerValue.flatMap((item) =>
@@ -8025,6 +8610,7 @@ export function cmdRound(
       `Round ${latest.round}${cap !== null ? ` of ${cap}` : ""}, story ${storyId}. Recorded ${stamp(latest.recorded_at, deps.timeZone)}.`,
       "",
       ...roundLines(content, standard?.title ?? null),
+      ...roundTechniqueLines(story, latest),
       "",
       ...replayNotes(story, latest, storyId).map((line) => `Note: ${line}`),
       ...draftLoopLines(storyId, loop, cap, story),
@@ -8319,6 +8905,14 @@ export async function cmdDraft(
     ...(rhetoric !== null ? { rhetoric_check: rhetoric } : {}),
     ...(made ? { reader: made.reader, material_check: made.claims } : {}),
     ...(asm.fetched ? { fill: asm.fetched } : {}),
+    ...(asm.techniques
+      ? {
+          techniques: {
+            choice: asm.techniques.choice,
+            skills: asm.techniques.picked.map((p) => p.skill),
+          },
+        }
+      : {}),
     ...(gapIds.length > 0
       ? {
           left_out: {
@@ -8369,6 +8963,7 @@ export async function cmdDraft(
       material_check: content.brief?.claims ?? [],
       gaps,
       left_out: dropped,
+      techniques: record.techniques ?? null,
       fill: content.fill,
       reader_value: readerValue,
       rejected_terms: rejectedTerms,
@@ -8382,6 +8977,7 @@ export async function cmdDraft(
       `Round ${asm.round} of ${asm.cap.max_rounds}, story ${storyId}. Written ${clock(began, deps.timeZone)} to ${clock(deps.now(), deps.timeZone)} (${elapsed(began, deps.now())}).`,
       "",
       ...roundLines(content, asm.standard?.title ?? null),
+      ...roundTechniqueLines(story, record),
       "",
       ...asm.hints.map((h) => `Hint: ${h}`),
       ...(rejected.length > 0
