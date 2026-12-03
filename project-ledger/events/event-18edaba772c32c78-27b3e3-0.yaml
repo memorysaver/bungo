@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edaba772c32c78-27b3e3-0
+title: Records updated
+status: recorded
+description: "Recorded from project-designs/bungo-design.md (D-6: structured feedback: a reaction is kept as said, taken apart into five fields, and answered entry by entry (0.4.0)) at f6c4ae6"
+refs:
+  - D-6
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:49:22.063Z
+updated_at: 2026-12-03T06:49:22.063Z
+data:
+  recorded_at: 2026-12-03T06:49:22.063Z
+  revisions:
+    D-6: ad9e79946ec266dde42f97bff285062fe797108020ecdb7dfd699641bee3a774
+  transitions:
+    - after_revision: ad9e79946ec266dde42f97bff285062fe797108020ecdb7dfd699641bee3a774
+      before_revision: null
+      from: null
+      id: D-6
+      kind: decision
+      to: pending

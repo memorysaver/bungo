@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edac514fc001f4-27fe53-0
+title: Records updated
+status: recorded
+description: Add D-14 from project-designs/bungo-design.md at 753aa32
+refs:
+- RM-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T07:01:31.621Z
+updated_at: 2026-12-03T07:01:31.621Z
+data:
+  recorded_at: 2026-12-03T07:01:31.621Z
+  revisions:
+    RM-1: e5ce11299584029afa9e0d359a48c16c1d1a64b09b642950cac6c94da20b6586
+  transitions:
+  - after_revision: e5ce11299584029afa9e0d359a48c16c1d1a64b09b642950cac6c94da20b6586
+    before_revision: b3cf8a2c25db55fdd982520aa6b91c86369a2bbcf44d5593127cce10cefc240e
+    from: pending
+    id: RM-1
+    kind: roadmap
+    to: pending

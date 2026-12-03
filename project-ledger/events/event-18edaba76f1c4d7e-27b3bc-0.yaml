@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edaba76f1c4d7e-27b3bc-0
+title: Records updated
+status: recorded
+description: "Recorded from project-designs/bungo-design.md (D-1: the goal comes from the person; fixed copy and hook types are abolished) at f6c4ae6"
+refs:
+  - D-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:49:22.002Z
+updated_at: 2026-12-03T06:49:22.002Z
+data:
+  recorded_at: 2026-12-03T06:49:22.002Z
+  revisions:
+    D-1: a0f5cf897859e70b7e8121ad2ad8ad005b2da8e79b8b5007d7440af40c9022c8
+  transitions:
+    - after_revision: a0f5cf897859e70b7e8121ad2ad8ad005b2da8e79b8b5007d7440af40c9022c8
+      before_revision: null
+      from: null
+      id: D-1
+      kind: decision
+      to: pending

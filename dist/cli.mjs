@@ -5900,7 +5900,7 @@ function requireHost(env, action) {
 * Refuse to record a person's words unless a person is at the terminal.
 * `relay` is the relayed form of the same command, which the refusal names:
 * since 0.6.5 every command that records a person's words has one, so no
-* step needs a terminal (DESIGN.md D-13).
+* step needs a terminal (project-designs/bungo-design.md D-13).
 */
 function requirePerson(human, env, action, relay) {
 	requireHost(env, action);
@@ -13633,7 +13633,7 @@ const BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
 ]);
 /**
 * Flags that named an item of a proposal by number or id until 0.6.6. A
-* relayed pick now names each item by its text (DESIGN.md D-14); these are
+* relayed pick now names each item by its text (project-designs/bungo-design.md D-14); these are
 * refused with the flag that takes the text, before anything is read.
 */
 const RETIRED_FLAGS = {

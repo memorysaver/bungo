@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edabbd11be7386-27bbb3-0
+title: Records updated
+status: recorded
+description: Recorded from the maintainer at f6c4ae6
+refs:
+  - RM-40
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:50:54.925Z
+updated_at: 2026-12-03T06:50:54.925Z
+data:
+  recorded_at: 2026-12-03T06:50:54.925Z
+  revisions:
+    RM-40: caa03110f94903391a331d245d9a1059e89328b84c3394b7b6ad651cdfa48467
+  transitions:
+    - after_revision: caa03110f94903391a331d245d9a1059e89328b84c3394b7b6ad651cdfa48467
+      before_revision: null
+      from: null
+      id: RM-40
+      kind: roadmap
+      to: pending

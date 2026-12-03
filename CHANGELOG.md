@@ -2,7 +2,7 @@
 
 ## 0.6.6 (2026-12-03)
 
-- A relayed pick names each item by its content, the text the person was shown, not by a number or an id (DESIGN.md D-14). `bungo setup choose --pick-text "<the line's text>"`, `setup log --keep-text "<the entry's text>"` and `--edit-text "<the entry's text>=<their direction>"`, `setup standard --pick-text "<the standard's title>"` with `--keep-text`, `--drop-text` or `--edit-text "<bar text>=<their pass criterion>"` for each of its bars, `setup principles --keep-text "<the edit's text>"`, and `feel --keep-text "<the entry's text>"` and `--edit-text "<the entry's text>=<their words>"`. `--pick-none` is "none" for `choose` and `standard`; `--no-entries` stays.
+- A relayed pick names each item by its content, the text the person was shown, not by a number or an id (project-designs/bungo-design.md D-14). `bungo setup choose --pick-text "<the line's text>"`, `setup log --keep-text "<the entry's text>"` and `--edit-text "<the entry's text>=<their direction>"`, `setup standard --pick-text "<the standard's title>"` with `--keep-text`, `--drop-text` or `--edit-text "<bar text>=<their pass criterion>"` for each of its bars, `setup principles --keep-text "<the edit's text>"`, and `feel --keep-text "<the entry's text>"` and `--edit-text "<the entry's text>=<their words>"`. `--pick-none` is "none" for `choose` and `standard`; `--no-entries` stays.
 - The text is matched against the latest proposal (for setup, the latest reviewed one): exactly, once whitespace is trimmed and every run of it read as one space. No case folding, no part of a text, nothing fuzzy. A pick is recorded only if every text names exactly one item. A text that names none (`pick_mismatch`) or two (`pick_ambiguous`) is refused (exit 2), nothing is recorded, and the items proposed now are listed in full, in the message and in `error.details.items`. A proposal that changed between showing and relaying is caught this way.
 - Every bar of a standard chosen by relay is named once, kept, dropped or given the person's own pass criterion (`bar_not_named`), so the standard recorded holds only bars the person was shown. In 0.6.5 a bar not named stayed as proposed.
 - The listings print each item numbered and in full, later lines indented under the first and what goes with it on lines marked with a dot: sample lines one by one, voice-log entries as `<proposed direction>: <the words>`, a standard's title and each bar's text, a principle edit as `add to <skill>: <text>`, `remove from <skill>: <passage>` or `replace in <skill>: <passage> -> <text>`, and the extractor's entries. `needs_person` carries them in `error.details.items`, `feel` in `proposal.items`.
@@ -11,7 +11,7 @@
 
 ## 0.6.5 (2026-12-03)
 
-- No step needs a terminal (DESIGN.md D-13). `bungo setup goal` takes the project's default goal relayed: `--relayed-from "<where>" --channel --language --audience --desired-action --takeaway`, each the person's words. An answer not given keeps what the project has; without a goal on record it is refused (`goal_incomplete`). The goal carries the `relayed` source, is shown as relayed in `setup status`, and `draft` uses it like a typed one.
+- No step needs a terminal (project-designs/bungo-design.md D-13). `bungo setup goal` takes the project's default goal relayed: `--relayed-from "<where>" --channel --language --audience --desired-action --takeaway`, each the person's words. An answer not given keeps what the project has; without a goal on record it is refused (`goal_incomplete`). The goal carries the `relayed` source, is shown as relayed in `setup status`, and `draft` uses it like a typed one.
 - `bungo goal` and `bungo setup goal` take `--verbatim-file <file>`: a JSON object with every answer under its flag's name, each stored as it is. A file missing an answer, with another key, or not JSON is refused (`answers_file_invalid`). `--verbatim` is still refused, with the template and the file form.
 - `bungo setup choose`, `log`, `standard` and `principles` take the relayed form: what the person picked, by id or number (`--pick <pair>=<a|b>`, `--keep <numbers|all>`, `--edit "<n>=<their direction>"`, `--pick <number|id|none>`, `--drop <bar>`, `--edit "<bar>=<their pass criterion>"`, `--no-entries`), and their reply in `--verbatim`. What is not named is not chosen, as at a terminal. A pick without a relay, a relay without a reply, and a relay without a pick are refused.
 - Without a terminal and without a relay, those four commands print what the person decides on (numbered, with ids) and the relayed form, and record nothing (`needs_person`; the items are in `error.details` with `--json`).
@@ -75,7 +75,7 @@ The third real round had a reader card and a list of six gaps, and then the work
 
 ### Changed
 
-- **A person's words no longer need a terminal.** This reverses a rule that stood from the first owner decision on (D-1). What is kept: the words and where they were said are both required, a shell that belongs to a run cannot relay, the variant a person accepts is named and not read out of their words, and nothing an agent proposes is kept by default. What is given up: at a terminal the TTY showed that a person typed; a relayed quote cannot be told from a paraphrase. `DESIGN.md` D-10 says so in full.
+- **A person's words no longer need a terminal.** This reverses a rule that stood from the first owner decision on (D-1). What is kept: the words and where they were said are both required, a shell that belongs to a run cannot relay, the variant a person accepts is named and not read out of their words, and nothing an agent proposes is kept by default. What is given up: at a terminal the TTY showed that a person typed; a relayed quote cannot be told from a paraphrase. `project-designs/bungo-design.md` D-10 says so in full.
 - **`bungo --help` is a command map for agents**: "Start here", the groups of the work with one line per command, options, examples, exit codes, and a closing "For coding agents" block. The tutorial prose is gone; what it said about routes, modules and caps is in `bungo --skill --ref settings`.
 - **`bungo --skill` prints the bundled `SKILL.md`**, where it printed a flat operating manual.
 - **A gap can be filled, by the fill step and only from its source.** In 0.5.0 a gap was listed and never filled. With the module off that is still so, and the gap list says how to switch it on.
@@ -96,7 +96,7 @@ The third real round had a reader card and a list of six gaps, and then the work
 
 ## 0.5.0 (2026-12-01)
 
-The second real round was read. Every rhetorical line in it traced to the material, and it still told its reader nothing: the material only named the stances it relayed, the writer strung the names together, and the review checked sources without asking what a reader gains. The owner's question about one of its lines was "what does that even mean?". This version puts a brief in front of every round, gives the writer a rule to explain a thing or leave it out, and has the review say what each paragraph gives the reader. `DESIGN.md` has the decision (D-8). None of it has run with real agents yet: it is tested with a fake hc and a fake agent.
+The second real round was read. Every rhetorical line in it traced to the material, and it still told its reader nothing: the material only named the stances it relayed, the writer strung the names together, and the review checked sources without asking what a reader gains. The owner's question about one of its lines was "what does that even mean?". This version puts a brief in front of every round, gives the writer a rule to explain a thing or leave it out, and has the review say what each paragraph gives the reader. `project-designs/bungo-design.md` has the decision (D-8). None of it has run with real agents yet: it is tested with a fake hc and a fake agent.
 
 ### Added
 
@@ -158,7 +158,7 @@ The first real round of drafts was read, and the feedback on it showed what one 
 
 ## 0.3.0 (2026-12-01)
 
-A redesign of how copy is written. A real piece taken through 0.2.0 needed more than two hours and never reached a line of copy. Copy is now written in a loop of three commands: `bungo draft` writes a round and has it reviewed, `bungo feel` records how it reads to you, `bungo accept` takes a variant. `DESIGN.md` has the decision (D-5), what it changes in the earlier ones, the status table and the known limits.
+A redesign of how copy is written. A real piece taken through 0.2.0 needed more than two hours and never reached a line of copy. Copy is now written in a loop of three commands: `bungo draft` writes a round and has it reviewed, `bungo feel` records how it reads to you, `bungo accept` takes a variant. `project-designs/bungo-design.md` has the decision (D-5), what it changes in the earlier ones, the status table and the known limits.
 
 ### Added
 
@@ -216,7 +216,7 @@ A redesign of how copy is written. A real piece taken through 0.2.0 needed more 
 
 ## 0.2.0 (2026-12-01)
 
-A swappable scoring standard with a review loop, and a voice check that is now required. `DESIGN.md` describes both (D-4, and the 0.2.0 answer under D-3) and has the status table and the known limits in full.
+A swappable scoring standard with a review loop, and a voice check that is now required. `project-designs/bungo-design.md` describes both (D-4, and the 0.2.0 answer under D-3) and has the status table and the known limits in full.
 
 ### Added
 
@@ -255,7 +255,7 @@ A swappable scoring standard with a review loop, and a voice check that is now r
 
 ## 0.1.0 (2026-12-01)
 
-First version. `DESIGN.md` has the decisions behind it, a status table for every design-review finding, and the known limits in full.
+First version. `project-designs/bungo-design.md` has the decisions behind it, a status table for every design-review finding, and the known limits in full.
 
 ### What is in
 

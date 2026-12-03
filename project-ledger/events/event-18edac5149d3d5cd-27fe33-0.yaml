@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edac5149d3d5cd-27fe33-0
+title: Records updated
+status: recorded
+description: 'Recorded from project-designs/bungo-design.md (D-14: a relayed pick is bound to the content the person was shown (0.6.6)) at 753aa32'
+refs:
+- D-14
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T07:01:31.521Z
+updated_at: 2026-12-03T07:01:31.521Z
+data:
+  recorded_at: 2026-12-03T07:01:31.521Z
+  revisions:
+    D-14: 8fb12c44e58c37a0268ddb9339b986e11b5d8ee54ec9c357636453dda79c460e
+  transitions:
+  - after_revision: 8fb12c44e58c37a0268ddb9339b986e11b5d8ee54ec9c357636453dda79c460e
+    before_revision: null
+    from: null
+    id: D-14
+    kind: decision
+    to: pending

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edaba8634e01eb-27b454-0
+title: Records updated
+status: recorded
+description: Recorded from DESIGN.md, which states the owner's decision
+refs:
+  - D-2
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:49:26.099Z
+updated_at: 2026-12-03T06:49:26.099Z
+data:
+  recorded_at: 2026-12-03T06:49:26.099Z
+  revisions:
+    D-2: b3cf8fbf59a7cfee31e9c38a39435c3ca65ef9c37b76984cd7e40df4c22156f6
+  transitions:
+    - after_revision: b3cf8fbf59a7cfee31e9c38a39435c3ca65ef9c37b76984cd7e40df4c22156f6
+      before_revision: bb2124fff72fc5e9bb63ab549e6f15fe5eeff67cae7ab184ee12bbcbe4702321
+      from: pending
+      id: D-2
+      kind: decision
+      to: accepted

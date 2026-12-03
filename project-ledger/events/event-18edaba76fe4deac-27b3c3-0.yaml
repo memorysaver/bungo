@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edaba76fe4deac-27b3c3-0
+title: Records updated
+status: recorded
+description: "Recorded from project-designs/bungo-design.md (D-2: the system recommends the writing; the person confirms or tweaks) at f6c4ae6"
+refs:
+  - D-2
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:49:22.015Z
+updated_at: 2026-12-03T06:49:22.015Z
+data:
+  recorded_at: 2026-12-03T06:49:22.015Z
+  revisions:
+    D-2: bb2124fff72fc5e9bb63ab549e6f15fe5eeff67cae7ab184ee12bbcbe4702321
+  transitions:
+    - after_revision: bb2124fff72fc5e9bb63ab549e6f15fe5eeff67cae7ab184ee12bbcbe4702321
+      before_revision: null
+      from: null
+      id: D-2
+      kind: decision
+      to: pending

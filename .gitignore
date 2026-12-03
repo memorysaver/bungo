@@ -4,3 +4,5 @@ dist/*
 !dist/cli.mjs
 *.log
 .DS_Store
+.aep/*
+!.aep/config.toml

@@ -58,7 +58,7 @@ export function requireHost(env: Record<string, string | undefined>, action: str
  * Refuse to record a person's words unless a person is at the terminal.
  * `relay` is the relayed form of the same command, which the refusal names:
  * since 0.6.5 every command that records a person's words has one, so no
- * step needs a terminal (DESIGN.md D-13).
+ * step needs a terminal (project-designs/bungo-design.md D-13).
  */
 export function requirePerson(
   human: HumanInput,

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edaba7762b5f41-27b406-0
+title: Records updated
+status: recorded
+description: "Recorded from project-designs/bungo-design.md (D-11: the CLI guides the agent: a command map for help, and a skill bundled in the executable (0.6.0)) at f6c4ae6"
+refs:
+  - D-11
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-03T06:49:22.121Z
+updated_at: 2026-12-03T06:49:22.121Z
+data:
+  recorded_at: 2026-12-03T06:49:22.121Z
+  revisions:
+    D-11: b1c244f101dff17ad2909baf2026bb16888557a45492c26732f7a7d2dd186604
+  transitions:
+    - after_revision: b1c244f101dff17ad2909baf2026bb16888557a45492c26732f7a7d2dd186604
+      before_revision: null
+      from: null
+      id: D-11
+      kind: decision
+      to: pending
