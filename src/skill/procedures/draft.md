@@ -70,7 +70,10 @@ Show your person these parts, in this order, and say what each is:
    `LEFT OUT` block that says so: how many, which, and why nothing filled
    them. Say it to your person plainly: these are in no variant. They can
    attach material that explains one, switch the fill step on, or say the
-   piece does not need it.
+   piece does not need it. Once they have reacted, that list is history:
+   `next` says so and names the material attached since. Do not tell
+   anyone to leave those gaps out of the next round; its own brief decides
+   what is still a gap.
 4. **The variants**, in full, each with its one line on what it tries. Do
    not shorten or rewrite them.
 5. **The reviewer's notes**, and what it rejected: terms used and never

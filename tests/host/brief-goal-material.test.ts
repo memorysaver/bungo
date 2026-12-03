@@ -204,6 +204,10 @@ describe("gaps left out without a source are said loudly", () => {
     const show = cmdStory(world.deps, world.root, "show", { story: QUICK, material: [] });
     expect(all(show)).toContain("Draft loop: LEFT OUT: round 1 dropped 1 gap(s)");
     expect((show.data["draft"] as { left_out: unknown }).left_out).toEqual(leftOut);
+    // While the round waits for the person, its list is the current one and there is no history.
+    for (const data of [next.data, show.data])
+      expect((data["draft"] as { previous_left_out: unknown }).previous_left_out).toBeNull();
+    expect(all(next)).not.toContain("History:");
   });
 
   test("a round with no gap says nothing of the kind", async () => {
@@ -214,14 +218,122 @@ describe("gaps left out without a source are said loudly", () => {
     expect(all(cmdNext(world.deps, world.root, QUICK))).not.toContain("LEFT OUT");
   });
 
-  test("after the person reacts, next still says what the round left out, until the next round is written", async () => {
+  test("after the person reacts, the round's list is history, not an order for the next writer", async () => {
     draftAgent(world, { claims: [GAP] });
-    await draft();
+    const result = await draft();
     await cmdFeel(world.deps, world.root, QUICK, {
       relayedFrom: "chat",
       verbatim: "the direction is off",
     });
-    expect(all(cmdNext(world.deps, world.root, QUICK))).toContain("LEFT OUT: round 1");
+    const next = cmdNext(world.deps, world.root, QUICK);
+    const show = cmdStory(world.deps, world.root, "show", { story: QUICK, material: [] });
+    for (const text of [all(next), all(show)]) {
+      expect(text).not.toContain("LEFT OUT");
+      expect(text).not.toContain("The writer was told to leave them out");
+      expect(text).toContain(
+        "Draft loop: History: round 1 left out 1 gap(s), given the material it had then. Not an instruction for the next round:",
+      );
+      expect(text).toContain("Draft loop:   - c2 a productivity author: Shutdown ritual");
+      expect(text).toContain("No material was attached since round 1.");
+    }
+    const history = {
+      round: 1,
+      draft: (result.data["draft"] as { id: string }).id,
+      because: "fill_off",
+      gaps: [
+        { id: "c2", claim: "Shutdown ritual", who: "a productivity author", missing: GAP.missing },
+      ],
+      material_added_since: [],
+    };
+    for (const data of [next.data, show.data]) {
+      const loop = data["draft"] as { left_out: unknown; previous_left_out: unknown };
+      expect(loop.left_out).toBeNull();
+      expect(loop.previous_left_out).toEqual(history);
+    }
+  });
+
+  test("material attached after a reaction is named, and the old gaps are never handed on as orders", async () => {
+    const script = draftAgent(world, { claims: [GAP] });
+    await draft();
+    await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: "chat",
+      verbatim: "say what the ritual is",
+    });
+    const RITUAL = "Close the laptop on a written next step, every evening.";
+    attach("ritual.md", `# The ritual\n\n${RITUAL}\n`, "source");
+
+    const next = cmdNext(world.deps, world.root, QUICK);
+    const show = cmdStory(world.deps, world.root, "show", { story: QUICK, material: [] });
+    for (const text of [all(next), all(show)]) {
+      expect(text).not.toContain("LEFT OUT");
+      expect(text).not.toContain("leave them out of every variant");
+      expect(text).toContain("History: round 1 left out 1 gap(s), given the material it had then");
+      expect(text).toContain("Draft loop:   Material attached since round 1: ritual.md.");
+    }
+    for (const data of [next.data, show.data]) {
+      const loop = data["draft"] as {
+        left_out: unknown;
+        previous_left_out: { material_added_since: string[] };
+      };
+      expect(loop.left_out).toBeNull();
+      expect(loop.previous_left_out.material_added_since).toEqual(["ritual.md"]);
+    }
+
+    // Round 2: the new material explains c2, and the brief finds another gap.
+    const OTHER = {
+      ...GAP,
+      id: "c8",
+      claim: "Where to see the address on a phone",
+      who: null,
+      missing: "The notes never say where a phone shows it.",
+    };
+    script.claims = [
+      {
+        id: "c2",
+        claim: "Shutdown ritual",
+        who: "a productivity author",
+        status: "explained",
+        material: "ritual.md",
+        quote: RITUAL,
+        looked_in: ["ritual.md"],
+      },
+      OTHER,
+    ];
+    const second = await draft();
+    expect(second.exit).toBe(0);
+    const runs = listDraftRuns(openProject(world.root), QUICK);
+    const round2 = (step: string): string =>
+      promptOf(world, runs.filter((r) => r.step === step).at(-1)?.run_id as string);
+    // The writer of round 2 is told to leave out round 2's gap, and nothing of round 1's.
+    const write = round2("write");
+    const gapsOf = (prompt: string): string =>
+      prompt.slice(prompt.indexOf("Gaps: named, and not explained"));
+    expect(gapsOf(write)).toContain("c8");
+    expect(gapsOf(write)).not.toContain("c2");
+    expect(write).not.toContain("History: round 1");
+    // The brief of round 2 is told the earlier check is history, and to look again.
+    expect(round2("brief")).toContain(
+      "That round's material check is history: its gaps were gaps in the material that round had. Look every claim up again in the material as it is now, and do not carry a gap over only because that round had it.",
+    );
+
+    // Once round 2 is written, only its list is the current one.
+    const after = cmdNext(world.deps, world.root, QUICK);
+    const afterShow = cmdStory(world.deps, world.root, "show", { story: QUICK, material: [] });
+    for (const text of [all(after), all(afterShow)]) {
+      expect(text).toContain("Draft loop: LEFT OUT: round 2 dropped 1 gap(s)");
+      expect(text).toContain("✗ c8 Where to see the address on a phone");
+      expect(text).not.toContain("Shutdown ritual");
+      expect(text).not.toContain("round 1");
+    }
+    for (const data of [after.data, afterShow.data]) {
+      const loop = data["draft"] as {
+        left_out: { round: number; gaps: { id: string }[] };
+        previous_left_out: unknown;
+      };
+      expect(loop.left_out.round).toBe(2);
+      expect(loop.left_out.gaps.map((g) => g.id)).toEqual(["c8"]);
+      expect(loop.previous_left_out).toBeNull();
+    }
   });
 });
 

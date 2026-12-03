@@ -1002,6 +1002,11 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
         `These are the person's own words (input \`${reaction.input}\`). The variants they read are among your inputs under \`${reaction.previous}/\`${reaction.brief !== undefined ? `, and the reader card and material check of that round are the input \`${reaction.brief}\`` : ""}.`,
         "Where their words say who the reader is, what the reader already knows or what the piece should give them, change the card to match and say so in `basis`. Where they say nothing about it, keep the card as it was.",
         "Where they say something was not explained, that is a claim to check again. Check the material as it is now: it may have been added to since.",
+        ...(reaction.brief !== undefined
+          ? [
+              "That round's material check is history: its gaps were gaps in the material that round had. Look every claim up again in the material as it is now, and do not carry a gap over only because that round had it.",
+            ]
+          : []),
         "Where their words take a part out of the piece, or say what the piece is no longer about, do not list the claims only that part would lean on: what nobody will write is not a gap, also when the material still holds it.",
         "",
       );
