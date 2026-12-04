@@ -58,8 +58,8 @@ approval lets writing start. See the procedure `draft`.
 
 ## Your person's words
 
-A goal, how a round reads, and an acceptance are your person's to say. You
-pass them on; you never write them.
+A goal, an outline approval or request for changes, how a round reads, and
+an acceptance are your person's to say. You pass them on; you never write them.
 
 - Pass on exactly what they said. Not a summary, not a tidied or translated
   version, not what you think they meant, and never something they did not
@@ -75,10 +75,14 @@ pass them on; you never write them.
 bungo goal   --story <id> --relayed-from chat --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
 bungo feel   --story <id> --relayed-from chat --verbatim "<their words>" [--direction "<a number above, or their words>"]
 bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their words>"
+bungo approve --story <id> --gate draft-outline-approved --run <run-id> [--revise] --relayed-from chat --verbatim "<their words>"
 ```
 
 ## When to stop and ask your person
 
+- An outline is held (`waiting_for_outline`). Show it in full and ask for
+  approval or changes. Relay their decision with its run ID; never decide
+  for them. See the procedure `draft`.
 - A round was printed. Show it and ask how it reads. Do not answer for them
   and do not start another round: `bungo draft` refuses until they have
   reacted.
@@ -89,8 +93,8 @@ bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their 
   tell you to.
 - A gap that is a decision about the piece ("editorial"), or one nobody
   could fill. Tell them; do not fill it yourself.
-- Anything in `bungo setup` that is the person's part, and `approve` on the
-  staged path. Every one of them takes their words relayed like `feel`; no
+- Anything in `bungo setup` that is the person's part, and every `approve`
+  decision (a draft outline or a staged gate). Every one of them takes their words relayed like `feel`; no
   step needs a terminal. Where several things are decided at once (`setup
   choose`, `log`, `standard`, `principles`), run the command without a relay
   first: it prints what to show them, numbered and in full, and the

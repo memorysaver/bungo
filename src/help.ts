@@ -35,7 +35,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary: "where a piece stands and which command comes next; starts nothing",
         usage: ["bungo next --story <id>"],
         notes: [
-          "Reads local state only. draft.next also reports waiting_for_outline, outline_changes_requested or outline_approved for a held outline.",
+          "Reads local state only. draft.next is draft, feel, cap or accepted; it also reports waiting_for_outline, outline_changes_requested or outline_approved for a held outline.",
           "Also reports the staged path and the skills its next step applies.",
         ],
       },

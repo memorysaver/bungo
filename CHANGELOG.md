@@ -4,6 +4,8 @@
 
 - With the outline module on, `draft` holds after the outline until the person approves its checked run with `approve --gate draft-outline-approved --run <id>`. `--revise` records changes in their own words and the next `draft` makes a new outline for approval. Typed decisions and verbatim relays use the existing person checks; changed inputs invalidate the decision. `next`, `status` and the dry-run JSON show the stop and next commands.
 
+- Outline revision prompts now explicitly carry the person's exact changes and source; missing prior outline evidence no longer blocks a new outline, and a newer decision ends the old request. Write/review prompts identify the approval. Missing outline `--run` exits 2; stale or wrong runs exit 4. `next` retains gap history and replay labels during a hold. Outline decisions are excluded from voice-log candidates, and rules cannot add `draft-outline-approved` as a staged gate. Guidance explains the whole-round approval binding and the outline JSON fields.
+
 - Docs: the design status table and decision headings mark shipped work as released in 0.7.0, 0.8.0, 0.9.0 or 0.10.0. Roadmap items RM-52 to RM-61 and RM-67 to RM-74 record that in `data.design_status` (their official status stays pending: aep 5.0.1 has no delivered or closed state for roadmap items). RM-62 to RM-66 stay open as an accepted design that is not built (D-21).
 
 ## 0.10.0 (2026-12-04)

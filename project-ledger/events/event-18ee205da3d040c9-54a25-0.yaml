@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee205da3d040c9-54a25-0
+title: Records updated
+status: recorded
+description: Clarify proposed outline revision recovery and whole-round approval binding
+refs:
+- D-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T18:28:07.919Z
+updated_at: 2026-12-04T18:28:07.919Z
+data:
+  recorded_at: 2026-12-04T18:28:07.919Z
+  revisions:
+    D-30: 9b161177d8afee465292d1cb34df0ab753b91dc0cbd9b53b6d57a2430e52a744
+  transitions:
+  - after_revision: 9b161177d8afee465292d1cb34df0ab753b91dc0cbd9b53b6d57a2430e52a744
+    before_revision: 1bdd0c3c7ce8d5fa30f4037b4e5dfe17dc039dc0b2337cf93953bf9b96236d40
+    from: draft
+    id: D-30
+    kind: decision
+    to: draft

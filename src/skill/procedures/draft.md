@@ -44,9 +44,17 @@ bungo draft --story <id>
 `--verbatim-file <path>` can replace `--verbatim`. A person at a terminal
 can omit the relay flags and type their words and confirmation. Approval is
 bound to this run and its checked bytes. Changed inputs or another outline
-need another decision. Approval resumes writing and independent review;
+need another decision. This binding covers the whole round setup: the goal,
+topic, material, modules and fill limits, standard, all step routes and skills,
+reactions and feedback, technique picks, reframe terms and readings from
+similar stories. Even a technique pick or reviewer route the outline does
+not read requires a new outline and approval. Approval resumes writing and independent review;
 `--revise` makes a new outline from their words and stops again. Neither is
-acceptance of the final copy. No project setting bypasses this stop.
+acceptance of the final copy. Revision words are given explicitly to the
+outline writer, with the previous checked outline when available; if its
+bytes or state are gone, the prompt says so and still carries the words.
+A decision on a newer outline ends the old revision request.
+No project setting bypasses this stop.
 
 While waiting, rerunning `draft` starts nothing. `next` and `status` print the
 outline and both exact decision commands. `draft --dry-run --json` includes
@@ -59,6 +67,9 @@ is picked up, and nothing is started twice.
 
 - exit 3, `waiting_for_outline` (the `state` in JSON): show the outline and
   record the person's decision as above. This is an intentional hold.
+- exit 2, `outline_needs_run`: supply the current outline's `--run` ID.
+- exit 4, `outline_changed`: the named outline is stale or wrong. Read the
+  current outline; if inputs changed, run `draft` to make a new one.
 - exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.
 - exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the
   reasons are listed, each with the limit and what was handed in. Run it

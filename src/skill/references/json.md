@@ -89,11 +89,19 @@ each with its `number` and its `text` (the title). A relayed pick names a
 technique by that `text`.
 
 For a held draft outline, `draft` exits 3 with `state: waiting_for_outline`
-and `outline` (story, round, run_id, tree_sha256, the complete outline, and
-commands). `next` reports that view in `draft.outline` and uses its state for
+and `outline` (story, round, run_id, tree_sha256, state, the complete outline,
+commands, and lines). `lines` is the rendered text view, including the full
+outline and decision guidance; `state` identifies the hold or decision. `next` reports that view in `draft.outline` and uses its state for
 `draft.next`; `status` carries `outlines`. After a decision the state is
 `outline_approved` or `outline_changes_requested`, and the command is `draft`.
 `draft --dry-run` includes `outline_stop` (after, gate, state, outline), or null
 with the module off. `approve` carries an `approval` with `draft_outline`
 (round, run_id, tree_sha256, decision: approve or revise), the person's
 verbatim words, and their source. It never satisfies a staged gate.
+
+An outline worker packet has `draft.outline_revision` when a revision request
+is still active: `input`, the person's exact `words`, their `source`, and
+`previous` (the input prefix of the checked earlier outline, or null when its
+bytes or state are unavailable). A newer outline decision supersedes the
+request. Write and review packets use `draft.outline_approval` to name the
+input containing the approval record.
