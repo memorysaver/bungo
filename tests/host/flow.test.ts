@@ -617,10 +617,18 @@ describe("human gates", () => {
     await cmdApprove(world.deps, world.root, STORY, "topic-go");
     const story = readStory(world);
     const approval = story.records.at(-1)!;
-    Object.assign(approval, { draft_outline: {
-      round: 1, run_id: "invented-outline", tree_sha256: approval["bound_sha256"], decision: "approve",
-    } });
-    fs.writeFileSync(path.join(world.root, "story-ledger", "stories", `${STORY}.json`), JSON.stringify(story));
+    Object.assign(approval, {
+      draft_outline: {
+        round: 1,
+        run_id: "invented-outline",
+        tree_sha256: approval["bound_sha256"],
+        decision: "approve",
+      },
+    });
+    fs.writeFileSync(
+      path.join(world.root, "story-ledger", "stories", `${STORY}.json`),
+      JSON.stringify(story),
+    );
     expect(nextStep(world)).toMatchObject({ kind: "human", stage: "topic", gate: "topic-go" });
   });
 
