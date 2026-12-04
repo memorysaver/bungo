@@ -170,9 +170,8 @@ describe("bungo approve, relayed by the agent the person talks to", () => {
     expect(wrongGate?.details).toMatchObject({
       staged_path: { offered: false, command: `bungo approve --story ${STORY} --gate ${gate}` },
     });
-    expect(
-      "command" in ((wrongGate?.details as Record<string, unknown>)["next_action"] as object),
-    ).toBe(false);
+    const wrongDetails = (wrongGate?.details ?? {}) as Record<string, unknown>;
+    expect("command" in (wrongDetails["next_action"] as object)).toBe(false);
     // Before the first draft round `bungo next` names the gate and offers no
     // staged command (D-29); the refusal above names the relayed form.
     const next = await cli(["next", "--story", STORY]);
