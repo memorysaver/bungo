@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (0.10.0)
+## Unreleased
+
+## 0.10.0 (2026-12-04)
 
 - Literary reframe (docs/design/bungo-design.md D-27). `bungo reframe --story <id> [--from feel|goal|direction] [--material <name>]` has a reframer read the person's words from the record (the reaction the next round answers, the goal's answers, or a note attached as material of kind `direction`; before the first round too; `no_open_reaction` once a later round is written or the piece is accepted; a replay once the person confirmed it, `replay_disowned` when they said it is not theirs) and propose 2 to 4 named terms for how the piece should feel, or say there is nothing to reframe with a reason (`already_specific`, `names_a_term`, `no_evaluative_span`). Each term is Traditional Chinese first with the English name in parentheses, a one-line plain meaning in the person's language, the exact span of their words it names, and its origin: `bank` with the bank id, or `new`.
 - The host checks every proposal: each span is looked up in the words handed out and the person's own characters are kept; a bank term must match the bank's id and both names exactly (a mismatch is rejected, never read as `new`); a `new` term needs a known category and may not be a bank term; 2 to 4 terms, none twice. Whether the words are vague and which term fits is the reframer's judgement and the person's call.
