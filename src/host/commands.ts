@@ -6962,7 +6962,8 @@ interface Assembly {
  * Readings of the material of other stories, offered to this one. The rule
  * is one a person can check: the other story is written in the same genre,
  * its topic shares at least one term with this one, and a person confirmed
- * the reading at a terminal. A story that has a reading of its own gets none.
+ * the reading, at a terminal or relayed. A story that has a reading of its
+ * own from a round gets none.
  */
 function findSeeds(
   project: Project,
@@ -6972,7 +6973,14 @@ function findSeeds(
   feedback: FeedbackRecord | null,
 ): Seed[] {
   if (genre === null || topic === null) return [];
-  if (materialReadings(story).length > 0) return [];
+  // A reading kept for words said before any round does not count as this
+  // story's own here: it already reaches the steps in said-before, and a
+  // held or running write keeps the seeds it was given (D-28). For other
+  // stories it is a reading like any other, and so a seed.
+  const own = {
+    records: story.records.filter((r) => !(r.type === "reaction" && isBeforeDraft(r))),
+  };
+  if (materialReadings(own).length > 0) return [];
   if (feedback?.entries.some((e) => e.field === "material_reading")) return [];
   const seeds: Seed[] = [];
   for (const id of listStoryIds(project)) {

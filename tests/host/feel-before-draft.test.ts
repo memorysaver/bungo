@@ -12,6 +12,7 @@ import {
   cmdFeel,
   cmdReframe,
   cmdRun,
+  cmdStory,
   type CommandResult,
   type FeelOptions,
 } from "../../src/host/commands.ts";
@@ -893,5 +894,67 @@ describe("where the words are tied when the stage cannot be derived", () => {
     const about = (reaction?.["about"] ?? {}) as Record<string, unknown>;
     expect(String(about["stage_note"])).not.toBe("");
     expect(all(said)).toContain("the staged path derived none");
+  });
+});
+
+describe("a reading kept before the first round never takes seeds away from a held write", () => {
+  const SECOND = "second-story";
+  const READING_QUICK = "這份素材的重點是兩派人怎麼看同一件事。";
+  const READING_SECOND = "素材其實在講一個人怎麼每天出一點貨。";
+  const keepReading = async (story: string, reading: string): Promise<void> => {
+    expect((await feel(story, { relayedFrom: CHAT, verbatim: WORDS })).exit).toBe(0);
+    expect(
+      (
+        await feel(story, {
+          relayedFrom: CHAT,
+          verbatim: REPLY,
+          add: [`material_reading=${reading}`],
+        })
+      ).exit,
+    ).toBe(0);
+  };
+
+  test("seeded write held, a material reading kept for the story's own words: only the review runs", async () => {
+    await recordSetupGoal(world);
+    world.human.interactive = false;
+    routeExtractor(world);
+    cmdStory(world.deps, world.root, "add", {
+      story: SECOND,
+      material: [],
+      topic: "A habit for shipping a solo product",
+    });
+    const script = draftAgent(world, {
+      extraction: (said) => ({
+        schema: "bungo-feedback-extract/v1",
+        reaction: said.reaction,
+        entries: [],
+        questions: FIELD_QUESTIONS,
+      }),
+      played: [],
+      badReview: true,
+    });
+    // A reading kept for another story's words before its first round is a
+    // seed, as one kept after a round is (D-28).
+    await keepReading(QUICK, READING_QUICK);
+    const second = (): Promise<CommandResult> =>
+      cmdDraft(world.deps, world.root, SECOND, { dryRun: false });
+    expect((await failure(() => second())).code).toBe("draft_step_rejected");
+    const write = listDraftRuns(openProject(world.root), SECOND).find((r) => r.step === "write");
+    expect(write?.state).toBe("held");
+    expect(inputNames(write?.run_id as string)).toContain("seeds");
+    const { state: _s, ...writeFiles } = runBytes(write?.run_id as string);
+
+    // This story's own reading, said before any round, travels in said-before;
+    // it does not take the seeds the held write was given away.
+    await keepReading(SECOND, READING_SECOND);
+    script.badReview = false;
+    script.played = [];
+    expect((await second()).exit).toBe(0);
+    expect(script.played).toEqual(["review"]);
+    expect(runBytes(write?.run_id as string)).toMatchObject(writeFiles);
+    const runs = listDraftRuns(openProject(world.root), SECOND);
+    expect(runs.filter((r) => r.step === "write")).toHaveLength(1);
+    const review = runs.findLast((r) => r.step === "review");
+    expect(promptOf(world, review?.run_id as string)).toContain(READING_SECOND);
   });
 });
