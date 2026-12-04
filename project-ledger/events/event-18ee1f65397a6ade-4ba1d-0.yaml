@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18ee1f65397a6ade-4ba1d-0
+title: Records updated
+status: recorded
+description: Record the proposed outline hold and its review scope without accepting either record
+refs:
+- D-30
+- RM-77
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T18:10:20.983Z
+updated_at: 2026-12-04T18:10:20.983Z
+data:
+  recorded_at: 2026-12-04T18:10:20.983Z
+  revisions:
+    D-30: 1bdd0c3c7ce8d5fa30f4037b4e5dfe17dc039dc0b2337cf93953bf9b96236d40
+    RM-77: eaf5176c5dac8e0751a7739a50b6ac20bf1aacfa8fd0d44093dfc0a22954d5d2
+  transitions:
+  - after_revision: 1bdd0c3c7ce8d5fa30f4037b4e5dfe17dc039dc0b2337cf93953bf9b96236d40
+    before_revision: null
+    from: null
+    id: D-30
+    kind: decision
+    to: draft
+  - after_revision: eaf5176c5dac8e0751a7739a50b6ac20bf1aacfa8fd0d44093dfc0a22954d5d2
+    before_revision: null
+    from: null
+    id: RM-77
+    kind: roadmap
+    to: pending
