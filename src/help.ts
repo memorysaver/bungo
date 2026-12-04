@@ -224,8 +224,29 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "The --keep-text/--edit-text/--add form records what the person decided; an entry that is not named is dropped.",
           "--keep-text and --edit-text name an entry by its text as it was read back, word for word (spacing may differ); a text that names no entry of the latest proposal, or two, is refused and the entries are listed again.",
           "--run <run id> decides the proposal of one held run of feel (shown by `no_entries_to_decide` and `bungo status --story <id>`), also after the piece is accepted; --drop sets it aside with no entry. Neither records a reaction or reopens the piece; kept entries count for later pieces.",
+          "After new words are recorded, a reframer (route feel.reframer, else reframer, else the extractor's) may propose 2 to 4 named terms for how the piece should feel, or say there is nothing to reframe. The words are on record first and are never changed. Terms are decided with bungo reframe.",
         ],
         skill: "feel",
+      },
+      {
+        name: "reframe",
+        summary:
+          "named terms from craft, rhetoric or visual design for how the person wants it to feel; they confirm each",
+        usage: [
+          "bungo reframe --story <id> [--from feel|goal|direction] [--material <name>]",
+          `bungo reframe --story <id> [--from ...] ${RELAY} --verbatim "<their answer>" [--keep-text "<the term, as shown>"]... [--edit-text "<the term, as shown>=<their words for what it means>"]... [--add "<a bank term>=<the words of theirs it names>"]...`,
+          `bungo reframe --story <id> [--from ...] ${RELAY} --verbatim "<their answer>" --no-terms`,
+          "bungo reframe terms                      (the term bank; needs no project)",
+        ],
+        notes: [
+          "Reads the person's words from the record only: the latest reaction (--from feel, the default when there is one), the goal (--from goal), or a note attached as material of kind direction (--from direction; --material names it when there are several). It works before the first round.",
+          "Without a relay it has the reframer propose and prints the numbered terms, each with the person's words it names; at a terminal the person goes through them. A term outside the bank is marked NEW everywhere.",
+          "The relayed form records what the person decided: the person's exact words, never a summary. Each term is named by its text as shown, word for word (pick_mismatch, pick_ambiguous); a term not named is dropped, and nothing is kept by default. --add takes only a bank term the person named in their reply, with the span of their words it names.",
+          "It never changes the person's words, the goal's effects or a technique pick. Kept terms go to the writer and the reviewer of later rounds, each next to its words; the reviewer notes answered, partly or not per variant.",
+          "--verbatim-file <path> takes their words when they do not fit a flag.",
+          "No route under feel.reframer, reframer or feel.extractor: it stops with no_route; bungo picks no model.",
+        ],
+        skill: "reframe",
       },
       {
         name: "accept",

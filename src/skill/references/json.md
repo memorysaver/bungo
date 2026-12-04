@@ -19,6 +19,8 @@ Every command takes `--json` and then prints one JSON document on stdout:
 | `draft --dry-run`       | `assembly` (routes, modules, caps, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                        |
 | `round`                 | the same as `draft`, for a round that is already written                                                                                                                    |
 | `feel`                  | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                                       |
+| `reframe`               | `from`, `words_sha256`, `route_key`, `proposal` (`kind` `terms` with `items`, or `none` with `reason`), `reframe` (the record, once decided)                                |
+| `reframe terms`         | `categories`, `terms` (each `id`, `category`, `zh`, `en`, `meaning`, `meaning_en`, `hints`)                                                                                 |
 | `accept`                | `acceptance`, `output` (where the accepted text is)                                                                                                                         |
 | `goal`                  | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                         |
 | `technique list`        | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                           |
@@ -61,7 +63,8 @@ on: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its
 `number` and its full `text` (a standard's items hold its `bars`, each with
 its own `number` and `text`). A relayed pick names an item by that `text`.
 `bungo feel` prints the extractor's entries the same way, in
-`proposal.items`. A pick that names no item of the latest proposal, or two,
+`proposal.items`, and `bungo reframe` its terms, in `proposal.items`
+(each with `text`, `origin`, `quote`, `meaning`). A pick that names no item of the latest proposal, or two,
 is refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`
 holds the items proposed now.
 

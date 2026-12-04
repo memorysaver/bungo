@@ -60,6 +60,14 @@ bungo feel --story <id> --relayed-from chat --verbatim "<the words in which they
 You may skip this step: `bungo draft` then writes the next round from their
 words alone.
 
+## Named terms for how it should feel
+
+When the project routes a reframer (`feel.reframer`, or the extractor's
+route), bungo then has it read the same words. It prints either nothing to
+reframe, with the reason, or 2 to 4 numbered terms, each next to the words
+it names. Read those back too, and relay what your person decides with
+`bungo reframe`: see the procedure `reframe`.
+
 ## 3. The next round
 
 ```text

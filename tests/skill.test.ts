@@ -107,6 +107,7 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
       "goal",
       "technique",
       "feel",
+      "reframe",
       "accept",
       "approve",
     ]);
@@ -135,7 +136,9 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
             ? `setup ${words[2] ?? "status"}`
             : words[1] === "technique"
               ? `technique ${words[2] ?? "list"}`
-              : (words[1] as string);
+              : words[1] === "reframe" && words[2] === "terms"
+                ? "reframe terms"
+                : (words[1] as string);
         const own = COMMAND_FLAGS[key];
         expect(own, key).toBeDefined();
         for (const typed of flagsNamed(`\`${line}\``)) {
@@ -188,7 +191,9 @@ describe("bungo --skill: the guidance an agent reads straight from the executabl
     expect((await run(["--skill", "--ref", "procedures/draft.md"])).out).toContain("# Draft");
     const none = await run(["--skill", "frobnicate"]);
     expect(none.code).toBe(2);
-    expect(none.err).toContain("Procedures: setup, material, technique, draft, feel, accept");
+    expect(none.err).toContain(
+      "Procedures: setup, material, technique, draft, feel, reframe, accept",
+    );
     const noRef = await run(["--skill", "--ref", "nope"]);
     expect(noRef.code).toBe(2);
     expect(noRef.err).toContain("References: settings, json, worker");

@@ -42,6 +42,11 @@ click, they name it with their goal (`bungo goal --effect <name>`). bungo
 then suggests technique principles for it. Nothing is used until your person
 picks: see the procedure `technique`.
 
+When your person says how it should feel only in open words ("make it grab
+people"), bungo can propose named terms for those words, from literary
+craft, rhetoric or visual design. Nothing counts until your person keeps a
+term, and their words are never changed: see the procedure `reframe`.
+
 `bungo draft` runs a whole round without anybody watching: a brief (who
 reads the piece, and what the material explains or only names), a fetch of
 the original sources for what is only named when the project has the fill
@@ -120,6 +125,7 @@ Read one with `bungo --skill <name>`.
 - `technique`: suggest technique principles for an effect, and record your person's pick.
 - `draft`: run a round, read it to your person, and what each part means.
 - `feel`: record how a round reads, and what it comes down to.
+- `reframe`: name how your person wants it to feel, in terms they confirm.
 - `accept`: record that your person takes a variant as the piece.
 
 ## References
