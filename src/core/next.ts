@@ -517,13 +517,22 @@ export function createEvaluator(ctx: DeriveContext) {
     return digestJson(items) === run.inputs_sha256;
   }
 
+  /**
+   * The latest adoption of a role, while it still holds. An adoption that a
+   * bungo made before the outline was bound to the goal and the material
+   * (0.10.0) is kept as it was, so work adopted then and every later stage
+   * bound to it stay valid (D-29); such an outline is not bound to a later
+   * change of the goal or the material until it is written again. A held run
+   * gets no such allowance (`heldRun`): it goes stale and is written again.
+   */
   function validAdoption(stage: StageId, role: RoleId): AdoptionRecord | null {
     const expected = expectedInputs(stage, role).sha256;
     const adoptions = story.records.filter(
       (r): r is AdoptionRecord => r.type === "adoption" && r.stage === stage && r.role === role,
     );
     const last = adoptions[adoptions.length - 1];
-    return last && last.inputs_sha256 === expected ? last : null;
+    if (!last) return null;
+    return last.inputs_sha256 === expected || madeBeforeBinding(last) ? last : null;
   }
 
   function heldRun(stage: StageId, role: RoleId): RunSummary | null {

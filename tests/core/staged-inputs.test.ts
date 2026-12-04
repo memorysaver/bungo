@@ -179,3 +179,129 @@ describe("outline work made by 0.10.0 goes stale and says why (D-29)", () => {
     expect(later.derive().step).toMatchObject({ kind: "human", stage: "copy", record: "goal" });
   });
 });
+
+describe("an outline 0.10.0 adopted is kept, and so is everything bound to it (D-29)", () => {
+  const model = STAGE_MODEL.map((s) => (s.id === "topic" ? { ...s, off: true } : s));
+  const base = { runs: [], compositionDigest: () => "c", addedGates: () => [], model };
+  const PERSON = { kind: "human", channel: "tty", recorded_by: "bungo-host" };
+  const at = "2026-01-01T00:00:00Z";
+
+  /** A story whose outline 0.10.0 wrote, reviewed, adopted and had approved, and whose copy researcher was adopted after. */
+  function upgraded(story: Story): { story: Story; legacy: string } {
+    const first = createEvaluator({ ...base, story });
+    const {
+      goal: _goal,
+      material: _material,
+      ...old
+    } = first.expectedInputs("outline", "writer").items;
+    const legacy = digestJson(old);
+    const records: LedgerRecord[] = [
+      ...story.records,
+      {
+        type: "adoption",
+        id: "a-outline",
+        stage: "outline",
+        role: "writer",
+        run_id: "w",
+        attempt_id: "w.r1.a1",
+        tree_sha256: "t-outline",
+        inputs_sha256: legacy,
+        package_sha256: "p",
+        evidence: "e",
+        recorded_at: at,
+      },
+      {
+        type: "review",
+        id: "r-outline",
+        stage: "outline",
+        reviewer_role: "reviewer",
+        reviewer_run_id: "rv",
+        reviewer_attempt_id: "rv.r1.a1",
+        verdict: "pass",
+        targets: [{ role: "writer", attempt_id: "w.r1.a1", tree_sha256: "t-outline", run_id: "w" }],
+        evidence: "e",
+        recorded_at: at,
+      },
+    ] as LedgerRecord[];
+    const reviewed = { ...story, records };
+    const sealed = createEvaluator({ ...base, story: reviewed }).seal("outline");
+    records.push({
+      type: "approval",
+      id: "ap-outline",
+      stage: "outline",
+      gate: "outline-approved",
+      verbatim: "Yes, this outline.",
+      bound_sha256: sealed,
+      source: PERSON,
+      recorded_at: at,
+    } as LedgerRecord);
+    const copy = createEvaluator({ ...base, story: { ...story, records } }).expectedInputs(
+      "copy",
+      "researcher",
+    ).sha256;
+    records.push({
+      type: "adoption",
+      id: "a-copy",
+      stage: "copy",
+      role: "researcher",
+      run_id: "c",
+      attempt_id: "c.r1.a1",
+      tree_sha256: "t-copy",
+      inputs_sha256: copy,
+      package_sha256: "p",
+      evidence: "e",
+      recorded_at: at,
+    } as LedgerRecord);
+    return { story: { ...story, records }, legacy };
+  }
+
+  test("the outline stays adopted and approved, the copy adoption stays valid, and next goes on at copy", () => {
+    const { story, legacy } = upgraded(FULL);
+    const ev = createEvaluator({ ...base, story });
+    expect(ev.expectedInputs("outline", "writer").sha256).not.toBe(legacy);
+    expect(ev.validAdoption("outline", "writer")?.id).toBe("a-outline");
+    expect(ev.validAdoption("copy", "researcher")?.id).toBe("a-copy");
+    const out = ev.derive();
+    expect(out.stage).toBe("copy");
+    expect(out.stages.find((s) => s.stage === "outline")?.complete).toBe(true);
+    expect(out.step).toMatchObject({ kind: "dispatch", stage: "copy", role: "writer" });
+  });
+
+  test("the cost: that outline is not bound to material added later, until it is written again", () => {
+    const { story } = upgraded(FULL);
+    const more = {
+      ...story,
+      material: [...MATERIAL, { ...MATERIAL[0], name: "late.md", sha256: "b".repeat(64) }],
+    } as Story;
+    const ev = createEvaluator({ ...base, story: more });
+    expect(ev.validAdoption("outline", "writer")?.id).toBe("a-outline");
+    expect(ev.derive().stage).toBe("copy");
+  });
+
+  test("a held, never adopted, 0.10.0 outline of a story with only a goal is still stale", () => {
+    const goalOnly: Story = { ...BARE, records: [GOAL] };
+    const ev = createEvaluator({ ...base, story: goalOnly });
+    const { goal: _goal, ...old } = ev.expectedInputs("outline", "writer").items;
+    const run: RunSummary = {
+      run_id: "r1",
+      story: "s",
+      stage: "outline",
+      role: "writer",
+      round: 1,
+      attempt: 1,
+      state: "held",
+      inputs_sha256: digestJson(old),
+      tree_sha256: "t",
+      created_at: at,
+    };
+    const later = createEvaluator({ ...base, story: goalOnly, runs: [run] });
+    expect(later.candidateOf("outline", "writer")).toBeNull();
+    expect(later.derive().step).toMatchObject({
+      kind: "dispatch",
+      stage: "outline",
+      role: "writer",
+      reason: "inputs_changed",
+      note: BOUND_LATER,
+    });
+  });
+});
