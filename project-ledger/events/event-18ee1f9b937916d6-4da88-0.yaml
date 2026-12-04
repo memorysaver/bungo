@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee1f9b937916d6-4da88-0
+title: Records updated
+status: recorded
+description: 'Re-review fixes: staged copy reviewer, seeds and before-draft readings, reframe after acceptance, term ids'
+refs:
+- D-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T18:14:14.421Z
+updated_at: 2026-12-04T18:14:14.421Z
+data:
+  recorded_at: 2026-12-04T18:14:14.421Z
+  revisions:
+    D-28: 0055f84ee8742de11756c4761c53af1a439f749b3da3e2a5c8f29716a1c2dbd4
+  transitions:
+  - after_revision: 0055f84ee8742de11756c4761c53af1a439f749b3da3e2a5c8f29716a1c2dbd4
+    before_revision: 603178e99687d15af7e936a3b3755bfdb9303fec7bbe0ab5e4c61e7829c4e4cc
+    from: pending
+    id: D-28
+    kind: decision
+    to: pending
