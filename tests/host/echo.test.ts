@@ -125,7 +125,7 @@ async function roundAndReaction(echo: DraftScript["echo"]): Promise<string[]> {
 describe("no agent copies an id the host knows", () => {
   test("every step of a round, and the extractor, pass with a result that repeats nothing", async () => {
     const played = await roundAndReaction("none");
-    expect([...played].sort()).toEqual([...EVERY_STEP, "extract"].sort());
+    expect([...played].sort()).toEqual([...EVERY_STEP, "extract", "reframe"].sort());
     for (const run of [...draftRuns(), ...feelRuns()]) {
       expect(run.state === "held" || run.state === "adopted", `${run.run_id}: ${run.state}`).toBe(
         true,
@@ -139,7 +139,7 @@ describe("no agent copies an id the host knows", () => {
 
   test("replay of a real failure: digests cut to 59 characters are a slip, not a reason to fail a step", async () => {
     const played = await roundAndReaction("slip");
-    expect([...played].sort()).toEqual([...EVERY_STEP, "extract"].sort());
+    expect([...played].sort()).toEqual([...EVERY_STEP, "extract", "reframe"].sort());
     for (const run of [...draftRuns(), ...feelRuns()]) {
       expect(run.state === "held" || run.state === "adopted", `${run.run_id}: ${run.state}`).toBe(
         true,
@@ -157,7 +157,7 @@ describe("no agent copies an id the host knows", () => {
 
   test("an older agent that repeats every value exactly is still accepted", async () => {
     const played = await roundAndReaction("exact");
-    expect([...played].sort()).toEqual([...EVERY_STEP, "extract"].sort());
+    expect([...played].sort()).toEqual([...EVERY_STEP, "extract", "reframe"].sort());
     for (const run of [...draftRuns(), ...feelRuns()])
       expect(run.state === "held" || run.state === "adopted").toBe(true);
   });

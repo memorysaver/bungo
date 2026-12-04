@@ -578,6 +578,11 @@ export interface DraftScript {
   texts?: string[];
   /** What the extractor hands in for a reaction; without it, one question per field and no entry. */
   extraction?: (feel: { reaction: string; words: string }) => unknown;
+  /**
+   * What the fake reframer hands in, given the words it was handed. Without
+   * it the reframer says there is nothing to reframe.
+   */
+  reframe?: (reframe: { from: string; parts: { part: string; text: string }[] }) => unknown;
   /** How the reviewer says every entry of the person's feedback was answered. */
   answered?: "answered" | "partly" | "not";
   /** The rhetorical lines the reviewer reports, when an entry needs source quotes. */
@@ -682,8 +687,10 @@ interface DraftPacketFile {
     material?: { input: string; kind: string }[];
     fill?: { gaps: FakeGap[] };
     recheck?: { input: string; material: string; gaps: { id: string }[] };
+    reframe?: { terms: { id: string }[] };
   };
   feel?: { reaction: string; words: string };
+  reframe?: { from: string; parts: { part: string; text: string }[] };
   output: { dir: string };
   review_targets: { role: string; attempt_id: string; tree_sha256: string }[];
   standard?: { bars: { id: string }[] };
@@ -861,6 +868,18 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
         ...(entries.some((entry) => entry.anchor?.requires_source_quote === true)
           ? { rhetoric: script.rhetoric ?? [] }
           : {}),
+        ...((packet.draft.reframe?.terms ?? []).length > 0
+          ? {
+              reframe: (packet.draft.reframe?.terms ?? []).map((term) => ({
+                term: term.id,
+                variants: variantIds().map((id) => ({
+                  id,
+                  answered: script.answered ?? "partly",
+                  note: `${id} on ${term.id}`,
+                })),
+              })),
+            }
+          : {}),
       };
     }
   }
@@ -951,13 +970,44 @@ export function playFeelStep(cwd: string, script: DraftScript = {}): boolean {
   return true;
 }
 
+/** What a reframer hands in when it finds nothing vague in the words. */
+export const NOTHING_TO_REFRAME = {
+  reframe: "none",
+  reason: "already_specific",
+  note: "The words say what to change.",
+};
+
+/** Stand in for the reframer: read the packet in its cwd, write a candidate. */
+export function playReframeStep(cwd: string, script: DraftScript = {}): boolean {
+  const text = fs.readFileSync(path.join(cwd, "packet", "work-packet.json"), "utf8");
+  const packet = JSON.parse(text) as DraftPacketFile;
+  if (!packet.reframe) return false;
+  script.played?.push("reframe");
+  const echo = script.echo ?? "none";
+  const doc = script.reframe?.(packet.reframe) ?? NOTHING_TO_REFRAME;
+  writeResult(
+    path.join(cwd, ...packet.output.dir.split("/")),
+    packet,
+    text,
+    "reframe.json",
+    doc,
+    echo,
+  );
+  return true;
+}
+
 /**
  * Let a well-behaved fake agent answer every draft step as soon as its
- * terminal starts, and the extractor of `bungo feel` too. Other runs are left to the test.
+ * terminal starts, and the extractor and the reframer of `bungo feel` too.
+ * Other runs are left to the test.
  */
 export function draftAgent(world: World, script: DraftScript = {}): DraftScript {
   world.hc.onRun = (params, terminal) => {
-    if (playDraftStep(params.cwd, script) || playFeelStep(params.cwd, script))
+    if (
+      playDraftStep(params.cwd, script) ||
+      playFeelStep(params.cwd, script) ||
+      playReframeStep(params.cwd, script)
+    )
       terminal.status = "done";
   };
   return script;
