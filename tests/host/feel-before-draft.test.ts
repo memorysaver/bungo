@@ -693,6 +693,51 @@ describe("before the first round: the reframer, and a held proposal decided by i
     expect(again.message).toContain("before any draft round");
   });
 
+  test("once the piece is accepted, --from feel reads no words said before a round and starts no reframer", async () => {
+    editShared(world, (layer) => {
+      (layer["routing"] as Record<string, unknown>)["feel.reframer"] = {
+        kind: "claude",
+        model: "example-naming-model",
+        effort: "low",
+      };
+    });
+    draftAgent(world, {
+      extraction,
+      reframe: (r) =>
+        r.parts.some((p) => p.text.includes("吸引人一點"))
+          ? { reframe: "terms", terms: [SUSPENSE] }
+          : { reframe: "none", reason: "already_specific", note: "says what to change" },
+    });
+    expect((await feel(QUICK, { relayedFrom: CHAT, verbatim: OPEN })).exit).toBe(0);
+    expect((await draft()).exit).toBe(0);
+    const accepted = await cmdAccept(world.deps, world.root, QUICK, {
+      variant: "v1",
+      relayedFrom: CHAT,
+      verbatim: "就用 v1",
+    });
+    expect(accepted.exit).toBe(0);
+    const runs = listReframeRuns(openProject(world.root), QUICK).length;
+    const relay = { story: QUICK, relayedFrom: CHAT, verbatim: "懸念對" };
+    // Deciding the held proposal now would reach no packet: refused.
+    const deciding = await failure(() =>
+      cmdReframe(world.deps, world.root, undefined, {
+        ...relay,
+        from: "feel",
+        keepText: ["懸念 (suspense)"],
+      }),
+    );
+    expect(deciding.code).toBe("no_open_reaction");
+    expect(deciding.message).toContain("the piece is accepted");
+    expect(deciding.message).toContain("Nothing was started");
+    // Nor is a new reframer started on the words.
+    const reading = await failure(() =>
+      cmdReframe(world.deps, world.root, undefined, { story: QUICK, from: "feel" }),
+    );
+    expect(reading.code).toBe("no_open_reaction");
+    expect(listReframeRuns(openProject(world.root), QUICK)).toHaveLength(runs);
+    expect(records(QUICK, "reframe")).toHaveLength(0);
+  });
+
   test("with no words said before a round, --from feel after the latest round is no_open_reaction, and says why", async () => {
     draftAgent(world, { extraction });
     expect((await draft()).exit).toBe(0);

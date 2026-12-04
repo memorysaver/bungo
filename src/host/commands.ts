@@ -12168,7 +12168,10 @@ function reframeWordsOf(
       // before any round, which every round of the story is given (D-28).
       // Those with a proposal still waiting for the person come first, so it
       // can be decided after round 1 too; else the latest of them.
-      const early = reaction ? undefined : wordsBeforeToReframe(project, story);
+      // Once the piece is accepted no round follows, so they reach no packet
+      // either and are not read, as a round's reaction is not.
+      const early =
+        reaction || loop.next === "accepted" ? undefined : wordsBeforeToReframe(project, story);
       if (early) return feelWords(early);
       if (!reaction) {
         const last = story.records.filter((r): r is ReactionRecord => r.type === "reaction").at(-1);
@@ -12176,6 +12179,11 @@ function reframeWordsOf(
           throw notReady(
             "replay_disowned",
             `The latest words about round ${last.round} of story "${story.id}" were replayed, and the person said they are not theirs; they are not reframed. Reframe the goal (--from goal) or a direction note (--from direction), or record what the person does say: bungo feel --story ${story.id}. Nothing was started.`,
+          );
+        if (loop.next === "accepted")
+          throw notReady(
+            "no_open_reaction",
+            `No words of the person's wait for a next round of story "${story.id}": the piece is accepted, so no round follows, and terms for any of their words, those said before the first round included, would reach no packet. Nothing was started.`,
           );
         const any = last !== undefined;
         throw notReady(
@@ -13113,7 +13121,8 @@ export async function cmdReframe(
     (options.from as ReframeFrom | undefined) ??
     (loopNow.reaction ||
     (!loopNow.latest && beforeDraftWords(story).length > 0) ||
-    beforeDraftWords(story).some((r) => heldReframe(project, story, feelWords(r)) !== null)
+    (loopNow.next !== "accepted" &&
+      beforeDraftWords(story).some((r) => heldReframe(project, story, feelWords(r)) !== null))
       ? "feel"
       : "goal");
   const words = reframeWordsOf(project, story, layers, from, options.material);
