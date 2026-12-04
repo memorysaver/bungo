@@ -19,14 +19,22 @@ The AI agent writes the drafts. bungo decides what step comes next, which rules 
 
 ## Install
 
-Node 24.11 or later. Install from GitHub (not from the npm registry):
+bungo is not on the npm registry. It installs only from a GitHub tag, and each tag carries the built `dist/cli.mjs`. It needs Node 24.11 or later.
+
+```bash
+npm i -g github:memorysaver/bungo#v0.8.0
+bungo --version      # prints 0.8.0
+```
+
+The global install puts `bungo` on your PATH. Then run `bungo --help` and `bungo --skill`.
+
+To run it once without installing, use `npx` with the same tag:
 
 ```bash
 npx github:memorysaver/bungo#v0.8.0 --help
-npm i -g github:memorysaver/bungo#v0.8.0
 ```
 
-`npx` runs it once. The global install puts `bungo` on your PATH. Then run `bungo --help` and `bungo --skill`.
+To upgrade, install again with a newer tag from the [tags page](https://github.com/memorysaver/bungo/tags), for example `npm i -g github:memorysaver/bungo#vX.Y.Z`, then check that `bungo --version` prints the new version.
 
 ## Why
 
