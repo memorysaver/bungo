@@ -314,3 +314,11 @@ describe("three-axis composition", () => {
     expect(a).not.toBe(b);
   });
 });
+
+
+test("rules cannot add the draft outline decision as a staged gate", () => {
+  expect(() => parseLayer({
+    schema: "bungo-layer/v1", layer: "shared", id: "test",
+    required_gates: { outline: ["draft-outline-approved"] },
+  }, "test layer")).toThrowError(/reserved.*draft outline/i);
+});
