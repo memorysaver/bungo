@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee007a8d9fc63e-3cfe47-0
+title: Records updated
+status: recorded
+description: 'second review: additive add-only, quiet setup errors, decide before draft, terminal meaning limit'
+refs:
+- D-27
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T08:43:47.729Z
+updated_at: 2026-12-04T08:43:47.729Z
+data:
+  recorded_at: 2026-12-04T08:43:47.729Z
+  revisions:
+    D-27: b2877b70f3aaf28baba4b59fedab912062af3a0fa3e6d37642ba1a8a111d6b4e
+  transitions:
+  - after_revision: b2877b70f3aaf28baba4b59fedab912062af3a0fa3e6d37642ba1a8a111d6b4e
+    before_revision: 4e822e5130d5e7d712462edf06b77bf37d504d5fb49d8eb375cf8a966d06324c
+    from: pending
+    id: D-27
+    kind: decision
+    to: pending
