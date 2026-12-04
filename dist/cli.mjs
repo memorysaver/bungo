@@ -9335,7 +9335,7 @@ function stagedJson(step, view) {
 }
 /** One line for a staged step while the path is not offered: no command, nothing called "Next". */
 function notOfferedLine(step, story) {
-	return `Staged path, once there is a draft round: ${(() => {
+	const what = (() => {
 		switch (step.kind) {
 			case "human": return `a person answers ${step.gate} (stage ${step.stage}): ${step.questions.join(" ")}`;
 			case "dispatch": return `the ${step.role} for stage ${step.stage}`;
@@ -9345,7 +9345,8 @@ function notOfferedLine(step, story) {
 			case "unsupported": return `stage ${step.stage}: ${step.reason}`;
 			case "complete": return "every stage is complete";
 		}
-	})()}. To work stage by stage, run bungo draft --story ${story} once; the staged path is offered from then on.`;
+	})();
+	return `Staged path, once there is a draft round: ${what}${/[.?!]$/.test(what) ? "" : "."} To work stage by stage, run bungo draft --story ${story} once; the staged path is offered from then on.`;
 }
 function describeStep(step, view) {
 	if (view !== void 0 && !view.offered) return [notOfferedLine(step, view.story)];

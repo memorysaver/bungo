@@ -725,7 +725,8 @@ function notOfferedLine(step: NextStep, story: string): string {
         return "every stage is complete";
     }
   })();
-  return `Staged path, once there is a draft round: ${what}. To work stage by stage, run bungo draft --story ${story} once; the staged path is offered from then on.`;
+  const end = /[.?!]$/.test(what) ? "" : ".";
+  return `Staged path, once there is a draft round: ${what}${end} To work stage by stage, run bungo draft --story ${story} once; the staged path is offered from then on.`;
 }
 
 function describeStep(step: NextStep, view?: StagedView): string[] {
