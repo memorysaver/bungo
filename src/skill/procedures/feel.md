@@ -67,7 +67,9 @@ When the project routes a reframer of its own (`feel.reframer` or
 the same words. It prints either nothing to
 reframe, with the reason, or 2 to 4 numbered terms, each next to the words
 it names. Read those back too, and relay what your person decides with
-`bungo reframe`: see the procedure `reframe`.
+`bungo reframe`: see the procedure `reframe`. Decide the terms before
+`bungo draft`: once the next round is written they are refused
+(`no_open_reaction`), and the proposal is lost for that reaction.
 
 ## 3. The next round
 

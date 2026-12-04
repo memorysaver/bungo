@@ -77,8 +77,10 @@ bungo reframe --story <id> [--from ...] --relayed-from chat --verbatim "<the wor
   themselves, and the span of their words it names. Only a bank term, as
   `bungo reframe terms` lists it, only when their reply names it, and at
   most 4. When no term proposal waits (none was made, or the reframer found
-  nothing to reframe), `--add` alone records the terms they named.
-- `--edit-text` words become one line of at most 200 characters.
+  nothing to reframe), `--add` alone adds the terms they named to those
+  already kept for the same words; the earlier ones stay.
+- `--edit-text` words become one line of at most 200 characters. At a
+  terminal a longer meaning is refused with the limit and asked for again.
 - `--no-terms`: they keep none.
 - A term you do not name is dropped. Nothing is kept by default.
 - The text is matched exactly, apart from spacing. One that names no term
