@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee1f09c4be5e43-4700e-0
+title: Records updated
+status: recorded
+description: narrowed to the outline stage after an independent review
+refs:
+- D-29
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T18:03:48.183Z
+updated_at: 2026-12-04T18:03:48.183Z
+data:
+  recorded_at: 2026-12-04T18:03:48.183Z
+  revisions:
+    D-29: 3aca16802514f91c6c19db8489158e918f9c972ba423c7e6bce5d2189d22748d
+  transitions:
+  - after_revision: 3aca16802514f91c6c19db8489158e918f9c972ba423c7e6bce5d2189d22748d
+    before_revision: ffec742483cb0f27468daefec89ed2e98b440ca4952b80eeb0e3568c42360a66
+    from: pending
+    id: D-29
+    kind: decision
+    to: pending
