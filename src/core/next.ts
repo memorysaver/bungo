@@ -12,6 +12,7 @@ import type { AcceptanceRecord, DraftRecord, ReactionRecord } from "./draft.ts";
 import type { FeedbackRecord } from "./feedback.ts";
 import {
   CORE_GATE_INDEPENDENT_REVIEW,
+  GOAL_STAGE,
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
   type GoalQuestion,
@@ -23,6 +24,7 @@ import {
   type StageId,
   STAGE_MODEL,
   STAGES,
+  stagedStoryInputs,
 } from "./model.ts";
 import type { BarResult } from "./standard.ts";
 import type { ReframeRecord } from "./reframe.ts";
@@ -317,7 +319,20 @@ export interface DeriveContext {
   maxRounds?: number | null;
   /** Digest of the project's scoring standard; null or absent when it has none. */
   standardDigest?: string | null;
+  /**
+   * Everything the story is written from, as the host resolved it (attached
+   * files and the story layer's own). Absent: the story's `material` list.
+   * Every staged packet carries it, so it is bound into every role's inputs.
+   */
+  material?: readonly MaterialDigest[];
   model?: readonly StageDef[];
+}
+
+/** One file of a story's material, as far as the inputs of a staged run are bound to it. */
+export interface MaterialDigest {
+  name: string;
+  kind: string;
+  sha256: string;
 }
 
 export interface Candidate {
@@ -394,6 +409,9 @@ export function createEvaluator(ctx: DeriveContext) {
   const def = (stage: StageId): StageDef => model.find((s) => s.id === stage) as StageDef;
   const inputsMemo = new Map<string, { items: Record<string, string>; sha256: string }>();
   const sealMemo = new Map<StageId, string>();
+  const material: readonly MaterialDigest[] =
+    ctx.material ??
+    (story.material ?? []).map((m) => ({ name: m.name, kind: m.kind, sha256: m.sha256 }));
 
   const runsOf = (stage: StageId, role: RoleId): RunSummary[] =>
     ctx.runs.filter((r) => r.story === story.id && r.stage === stage && r.role === role);
@@ -420,7 +438,22 @@ export function createEvaluator(ctx: DeriveContext) {
     if (stageD.before.some((g) => g.kind === "goal")) {
       const goal = goalOf(stage);
       items["goal"] = goal ? digestJson({ id: goal.id, answers: goal.answers }) : MISSING;
+    } else if (
+      stagedStoryInputs(stage).goal &&
+      STAGES.indexOf(stage) < STAGES.indexOf(GOAL_STAGE)
+    ) {
+      // A stage before the goal's own is given the goal when one is recorded
+      // and is bound to it then: work made without it, or for another goal, is
+      // not current. Stages after it are bound through that stage's seal.
+      const goal = goalOf(GOAL_STAGE);
+      if (goal) items["goal"] = digestJson({ id: goal.id, answers: goal.answers });
     }
+    // Every staged packet carries the story's material. Absent when there is
+    // none, so a story without material keeps the digests it had.
+    if (stagedStoryInputs(stage).material && material.length > 0)
+      items["material"] = digestJson(
+        material.map((m) => ({ name: m.name, kind: m.kind, sha256: m.sha256 })),
+      );
     if (stageD.scored === true) items["standard"] = ctx.standardDigest ?? MISSING;
     for (const need of roleD.needs)
       items[`need:${need}`] = candidateOf(stage, need)?.tree_sha256 ?? MISSING;

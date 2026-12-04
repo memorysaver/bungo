@@ -179,8 +179,10 @@ import {
   isDraftKind,
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
+  GOAL_STAGE,
   type GoalQuestion,
   isRole,
+  outlineTask,
   isStage,
   type ModuleId,
   MODULES,
@@ -192,6 +194,7 @@ import {
   stageDef,
   type StageId,
   STAGES,
+  stagedStoryInputs,
 } from "../core/model.ts";
 import {
   type AdoptionRecord,
@@ -201,6 +204,7 @@ import {
   type GoalRecord,
   IN_FLIGHT,
   type LedgerRecord,
+  type MaterialDigest,
   type MaterialRemovalRecord,
   type NextStep,
   type ReplaySource,
@@ -219,6 +223,7 @@ import {
   buildFeelPacket,
   buildPacket,
   buildSetupPacket,
+  checkCarried,
   CONTRACT_HINTS,
   draftBounds,
   type PacketBrief,
@@ -523,6 +528,29 @@ interface Context {
   topic: string | null;
 }
 
+/**
+ * The story's material as the inputs of staged runs are bound to it: what
+ * resolveMaterial finds, without writing. When a host copy is broken this
+ * falls back to the digests the story recorded; `bungo run` resolves the
+ * material itself and says what is wrong before anything is dispatched.
+ */
+function materialDigests(
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+): MaterialDigest[] {
+  try {
+    return resolveMaterial(project, story, layers, false).map((m) => ({
+      name: m.name,
+      kind: m.kind,
+      sha256: m.sha256,
+    }));
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return (story.material ?? []).map((m) => ({ name: m.name, kind: m.kind, sha256: m.sha256 }));
+  }
+}
+
 function loadContext(
   project: Project,
   storyId: string,
@@ -557,6 +585,7 @@ function loadContext(
     addedGates: (stage) => addedGatesFor(layers, stage),
     maxRounds,
     standardDigest: standard ? standardDigest(standard) : null,
+    material: materialDigests(project, story, layers),
     // Optional modules that are off take their stage, or their role, out of the staged path.
     model: applyModules(STAGE_MODEL, modules.switches),
   });
@@ -624,7 +653,38 @@ function standardWarnings(standard: ScoringStandard | null): string[] {
 const NO_ROUND_CAP =
   'No review-round cap is set. A review loop needs to know when the work goes to a person: add "review_loop": {"max_rounds": <n>} to a rules layer. bungo has no number of its own.';
 
-function describeStep(step: NextStep): string[] {
+/**
+ * Whether `next` offers the staged path's next dispatch as a command to run.
+ * Not before the first draft round: the piece is written with `bungo draft`,
+ * and the staged path is optional (D-29).
+ */
+interface StagedView {
+  story: string;
+  offered: boolean;
+  /** Why it is not offered; null when it is. */
+  why: string | null;
+  /** True when the story has no goal of its own (the outline is then written without one). */
+  noGoal: boolean;
+}
+
+function stagedView(ctx: Context): StagedView {
+  const rounds = draftState(ctx.story, ctx.maxRounds).rounds.length;
+  return {
+    story: ctx.story.id,
+    offered: rounds > 0,
+    why:
+      rounds > 0
+        ? null
+        : `no draft round yet: the piece is written with bungo draft --story ${ctx.story.id}; the staged path is optional and not offered before the first round`,
+    noGoal: ctx.evaluator.goalOf(GOAL_STAGE) === null,
+  };
+}
+
+function describeStep(step: NextStep, view?: StagedView): string[] {
+  if (step.kind === "dispatch" && view !== undefined && !view.offered)
+    return [
+      `Not offered yet: the ${step.role} for stage ${step.stage} would come next on this path. There is no draft round: write one with bungo draft --story ${view.story}.`,
+    ];
   switch (step.kind) {
     case "human":
       return [
@@ -640,6 +700,11 @@ function describeStep(step: NextStep): string[] {
     case "dispatch":
       return [
         `Next: dispatch the ${step.role} for stage ${step.stage} (round ${step.round}, attempt ${step.attempt}, ${step.reason}).`,
+        ...(view?.noGoal === true && stagedStoryInputs(step.stage).goal
+          ? [
+              `No goal is recorded for story ${view.story}: the ${step.role} works without one${STAGES.indexOf(step.stage) < STAGES.indexOf(GOAL_STAGE) ? ", and recording one later sends this stage back to be written for it" : ""}. The person gives it first with bungo goal --story ${view.story}.`,
+            ]
+          : []),
         `Run: ${step.command}`,
       ];
     case "wait":
@@ -721,13 +786,21 @@ export function cmdNext(
         `  or for every piece of the project: ${SETUP_GOAL_RELAY}`,
       ];
   }
+  const staged = stagedView(ctx);
+  data["staged_path"] = { offered: staged.offered, why: staged.why };
   const text = [
+    // Before the first round the first line is the draft loop's command.
+    ...(staged.offered
+      ? []
+      : [
+          `Next: bungo draft --story ${ctx.story.id}${goalLines.length > 0 ? " (after the goal is on record, see below)" : ""}`,
+        ]),
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
     ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
-    ...describeStep(step).map((line) => `  ${line}`),
+    ...describeStep(step, staged).map((line) => `  ${line}`),
   ];
   const warnings: string[] = [];
   if (step.kind === "dispatch") {
@@ -859,10 +932,12 @@ function loopLines(storyId: string, loop: DraftState, maxRounds: number | null):
   }
 }
 
-function notNext(step: NextStep, wanted: string): BungoError {
-  return notReady("not_next", `${wanted} is not what comes next. ${describeStep(step).join(" ")}`, {
-    next_action: step,
-  });
+function notNext(step: NextStep, wanted: string, view?: StagedView): BungoError {
+  return notReady(
+    "not_next",
+    `${wanted} is not what comes next. ${describeStep(step, view).join(" ")}`,
+    { next_action: step },
+  );
 }
 
 export interface RunOptions {
@@ -900,10 +975,11 @@ export async function cmdRun(
         `Switch it on with "modules": {"${stageModule}": true} in a rules layer, or write without it: bungo draft --story ${storyId}`,
     );
   }
-  if (derivation.stage !== stage) throw notNext(step, `Stage "${stage}"`);
-  if (step.kind !== "dispatch") throw notNext(step, `Dispatching for stage "${stage}"`);
+  const staged = stagedView(ctx);
+  if (derivation.stage !== stage) throw notNext(step, `Stage "${stage}"`, staged);
+  if (step.kind !== "dispatch") throw notNext(step, `Dispatching for stage "${stage}"`, staged);
   if (options.role !== undefined && options.role !== step.role)
-    throw notNext(step, `Role "${options.role}"`);
+    throw notNext(step, `Role "${options.role}"`, staged);
   const role = step.role;
   if (options.with.length > 0)
     ctx = loadContext(project, storyId, { stage, role, flags: options.with });
@@ -958,7 +1034,17 @@ export async function cmdRun(
   const runId = `${now.slice(0, 10).replaceAll("-", "")}-${stage}-${role}-${deps.randomHex(8)}`;
   const nonce = deps.randomHex(32);
   const candidateDir = candidateRel(step.round, step.attempt);
-  const goal = stageD.before.some((g) => g.kind === "goal") ? ctx.evaluator.goalOf(stage) : null;
+  // What of the story itself the stage is given (D-29): its material, and
+  // from the outline on the piece's goal, which is recorded for the copy stage.
+  const carries = stagedStoryInputs(stage);
+  const goal = carries.goal ? ctx.evaluator.goalOf(GOAL_STAGE) : null;
+  const storyMaterial = carries.material
+    ? resolveMaterial(project, ctx.story, ctx.layers, !options.dryRun)
+    : [];
+  if (!staged.offered)
+    warnings.push(
+      `Story ${storyId} has no draft round yet. The staged path is optional and \`bungo next\` does not offer it before the first round; the piece is written with bungo draft --story ${storyId}.`,
+    );
 
   // Plan the files that go into the packet. Nothing is written yet.
   const copies: { from: string; to: string }[] = [];
@@ -993,6 +1079,7 @@ export async function cmdRun(
       );
     }
   }
+  const material = addMaterial(storyMaterial, inputs, copies);
   const targets = roleD.kind === "review" ? (ctx.evaluator.reviewTargets(stage, role) ?? []) : [];
   const reviewTargets = targets.map((t) => ({
     role: t.role,
@@ -1063,6 +1150,34 @@ export async function cmdRun(
     };
   }
   const scores = scoresDrafts(stageD, roleD);
+  // Nothing is dispatched without what the story has: refused when the
+  // packet would carry none of it, warned about when it carries part of it.
+  const setupGoal = loadSetup(project).goal;
+  const carried = checkCarried({
+    storyId,
+    stage,
+    role,
+    carries,
+    story: {
+      goal: ctx.evaluator.goalOf(GOAL_STAGE) !== null,
+      defaultGoal: setupGoal !== undefined && setupGoal !== null && fromPerson(setupGoal.source),
+      material: storyMaterial.map((m) => `${MATERIAL_INPUT}${m.name}`),
+    },
+    packet: {
+      goal: goal !== null && inputs.some((i) => i.name === "goal"),
+      material: material.map((m) => m.input),
+    },
+  });
+  if (carried.refuse !== null) throw notReady("packet_empty", carried.refuse);
+  warnings.push(...carried.warnings);
+  // The outline writer's task names only what its packet holds.
+  const task =
+    stage === "outline" && roleD.kind === "content"
+      ? outlineTask({
+          goal: goal !== null,
+          research: inputs.some((i) => i.name.startsWith("topic/researcher/")),
+        })
+      : undefined;
   const { packet, package_sha256 } = buildPacket({
     runId,
     round: step.round,
@@ -1086,6 +1201,9 @@ export async function cmdRun(
     ...(revision ? { revision } : {}),
     topic: ctx.topic,
     genre: packetGenre(ctx.genre),
+    ...(task !== undefined ? { task } : {}),
+    goalStage: GOAL_STAGE,
+    ...(carries.material ? { material } : {}),
   });
   const identity = { run_id: runId, round: step.round, attempt: step.attempt };
   const prompt = renderPrompt(packet, scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract]);
@@ -1794,7 +1912,8 @@ export async function cmdCollect(
         : [];
     },
     held: (run, frozen) => {
-      const next = loadContext(project, run.story).evaluator.derive().step;
+      const after = loadContext(project, run.story);
+      const next = after.evaluator.derive().step;
       const judged = scored
         ? judgeRun(project, run, readCandidateJson(frozen, role.required[0] ?? ""))
         : null;
@@ -1802,7 +1921,7 @@ export async function cmdCollect(
         run,
         lines: [
           ...(judged ? scoreLines(judged.view, judged.judgement) : []),
-          ...describeStep(next),
+          ...describeStep(next, stagedView(after)),
         ],
         data: {
           next_action: next,
@@ -2263,7 +2382,8 @@ export function cmdAdopt(
   }
   const story = appendRecords(project, run.story, expect, [record]);
   saveRun(project, run, "adopted", `recorded as ${record.type} at revision ${story.revision}`, at);
-  const next = loadContext(project, run.story).evaluator.derive().step;
+  const after = loadContext(project, run.story);
+  const next = after.evaluator.derive().step;
   return {
     exit: 0,
     data: {
@@ -2282,7 +2402,7 @@ export function cmdAdopt(
         : `Adopted run ${runId} (${run.role}, ${run.stage}).`,
       ...(judged ? scoreLines(judged.view, judged.judgement) : []),
       `Story ${run.story} is now at revision ${story.revision}. Evidence: ${evidence}`,
-      ...describeStep(next),
+      ...describeStep(next, stagedView(after)),
     ],
   };
 }
@@ -2602,7 +2722,10 @@ export async function cmdGoal(
   if (!isStage(stageArg)) throw configError("unknown_stage", `Unknown stage "${stageArg}".`);
   const project = openProject(projectDir ?? deps.cwd);
   if (!stageDef(stageArg).before.some((g) => g.kind === "goal")) {
-    throw configError("no_goal_gate", `Stage "${stageArg}" does not take a goal.`);
+    throw configError(
+      "no_goal_gate",
+      `Stage "${stageArg}" does not take a goal. A piece has one goal, and it belongs to the ${GOAL_STAGE} stage: bungo goal --story ${storyId} (the default stage)${stagedStoryInputs(stageArg).goal ? `. It is also given to the ${stageArg} stage's writer and reviewer` : ""}. The draft loop is written for it too.`,
+    );
   }
   const given = GOAL_QUESTIONS.filter((q) => (options.answers?.[q] ?? "").trim() !== "");
   const effectsGiven = options.effects ?? [];
@@ -7418,6 +7541,25 @@ function draftCollectSpec(
 const MATERIAL_INPUT = "material/";
 
 /**
+ * How material enters a packet, the same for a draft step and a staged run:
+ * each file is copied from the host's copy under `material/<name>`, listed
+ * among the inputs with its digest, and named with its kind.
+ */
+function addMaterial(
+  items: readonly ResolvedMaterial[],
+  inputs: PacketInput[],
+  copies: RunDirPlan["copies"],
+): { input: string; kind: string }[] {
+  return items.map((item) => {
+    const name = `${MATERIAL_INPUT}${item.name}`;
+    const to = `packet/inputs/${name}`;
+    copies.push({ from: item.file, to });
+    inputs.push({ name, path: to, sha256: item.sha256 });
+    return { input: name, kind: item.kind };
+  });
+}
+
+/**
  * The material of a round as text, for looking quotes up in. Each copy is
  * hashed again first: a quote is only looked up in the bytes the round is
  * written from.
@@ -7557,16 +7699,14 @@ function planStep(
     }
   };
   addText("goal", "packet/inputs/goal.json", asm.goal);
-  const material: PacketDraft["material"] = [];
   // The brief and the fill step read what the round started from; every step
   // after them also reads what this round fetched.
   const early = step.def.id === "brief" || step.def.id === "fill";
-  for (const item of early ? beforeFill(asm) : asm.material) {
-    const to = `packet/inputs/${MATERIAL_INPUT}${item.name}`;
-    copies.push({ from: item.file, to });
-    inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
-    material.push({ input: `${MATERIAL_INPUT}${item.name}`, kind: item.kind });
-  }
+  const material: PacketDraft["material"] = addMaterial(
+    early ? beforeFill(asm) : asm.material,
+    inputs,
+    copies,
+  );
   // The host's checked copy of the brief, never the agent's own file: a claim
   // whose cited passage is not in the material travels as the gap it is.
   let given: PacketBrief | undefined;

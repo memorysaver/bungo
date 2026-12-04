@@ -149,7 +149,11 @@ describe("cli", () => {
     const text = await run(["next", "--story", STORY, "--project", FIXTURE]);
     expect(text.code).toBe(0);
     expect(text.out).toContain("stage: topic");
-    expect(text.out).toContain("dispatch the researcher");
+    // No draft round yet: the first line is the draft loop's, and the staged
+    // path names its next role without a command to run (D-29).
+    expect(text.out.split("\n")[0]).toContain("Next: bungo draft --story demo-story");
+    expect(text.out).toContain("Not offered yet: the researcher for stage topic");
+    expect(text.out).not.toContain("Run: bungo run");
     expect(text.out).toContain("[route] house/research-basics  (from shared:shared)");
     expect(text.out).toContain("[principles] house/fact-floor  (from shared:shared)");
     expect(text.out).toContain("Route: codex example-research-model (medium)");
@@ -161,6 +165,8 @@ describe("cli", () => {
       exit: 0,
       stage: "topic",
       next_action: { kind: "dispatch", role: "researcher" },
+      staged_path: { offered: false },
+      draft: { command: "bungo draft --story demo-story" },
       lock: { status: "ok" },
     });
   });

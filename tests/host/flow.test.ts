@@ -695,7 +695,14 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
       },
       source: { kind: "human", channel: "tty", recorded_by: "bungo-host" },
     });
-    expect(nextStep(world)).toMatchObject({ kind: "dispatch", stage: "copy", role: "researcher" });
+    // The outline was written before there was a goal; it is given the goal
+    // now, so the outline made without it is no longer current (D-29).
+    expect(nextStep(world)).toMatchObject({
+      kind: "dispatch",
+      stage: "outline",
+      role: "writer",
+      reason: "inputs_changed",
+    });
   });
 
   test("a goal record without a human source does not satisfy the gate", async () => {
@@ -791,12 +798,16 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
       "y",
     );
     await cmdGoal(world.deps, world.root, STORY, "copy");
+    // The outline is bound to the goal too (D-29): it is the first stage that
+    // goes back, and copy follows once the outline is current again.
     expect(nextStep(world)).toMatchObject({
       kind: "dispatch",
-      stage: "copy",
-      role: "researcher",
+      stage: "outline",
+      role: "writer",
       reason: "inputs_changed",
     });
+    await advance(world, (s) => "stage" in s && s.stage === "copy");
+    expect(nextStep(world)).toMatchObject({ kind: "dispatch", stage: "copy", role: "researcher" });
   });
 });
 

@@ -261,6 +261,44 @@ function approval(id: string, question: string): HumanGateDef {
   return { id, kind: "approval", questions: [question] };
 }
 
+/**
+ * The outline task, the same in the draft loop's outline step and on the
+ * staged path: it works from the goal, the topic and the attached material.
+ */
+export const OUTLINE_TASK =
+  "Write the angle and a descriptive outline for this piece, from the goal, the topic and the attached material. " +
+  "When the material already holds an outline, start from it: keep what serves the goal and say what you changed. Do not start again from nothing.";
+
+/**
+ * The staged outline writer's task for what its packet actually holds: the
+ * adopted research of the topic stage when there is one, and the goal when
+ * one is recorded. It never names an input the packet does not carry.
+ */
+export function outlineTask(given: { goal: boolean; research: boolean }): string {
+  const base = given.goal
+    ? OUTLINE_TASK
+    : "Write the angle and a descriptive outline for this piece, from the topic and the attached material. " +
+      "No goal is recorded for this piece yet: do not invent one, and list what a goal would settle as open questions. " +
+      "When the material already holds an outline, start from it and say what you changed. Do not start again from nothing.";
+  return given.research
+    ? `${base} The adopted research of the topic stage is among your inputs: build on it.`
+    : base;
+}
+
+/** The stage a piece's goal is recorded for (`bungo goal`); no other stage stores one. */
+export const GOAL_STAGE = "copy" satisfies StageId;
+
+/**
+ * What of the story itself every role of a staged stage is given, besides
+ * its own inputs (docs/design/bungo-design.md D-29): all of the story's
+ * material, with each file's kind, and, from the outline stage on, the
+ * story's goal (the one recorded for the copy stage, read-only). The topic
+ * stage researches the topic and comes before the goal, so it is not given one.
+ */
+export function stagedStoryInputs(stage: StageId): { goal: boolean; material: boolean } {
+  return { goal: STAGES.indexOf(stage) >= STAGES.indexOf("outline"), material: true };
+}
+
 const REVIEW_TASK =
   "Review the material in your inputs as a reader who has not seen how it was written. " +
   "You run in your own context and you are never the author of what you review. " +
@@ -292,14 +330,8 @@ export const STAGE_MODEL: readonly StageDef[] = [
     id: "outline",
     before: [],
     roles: [
-      content(
-        "writer",
-        "Write the angle and a descriptive outline from the adopted research.",
-        "draft.json",
-        {
-          contract: "draft",
-        },
-      ),
+      // The task a packet carries is outlineTask() for what that packet holds.
+      content("writer", OUTLINE_TASK, "draft.json", { contract: "draft" }),
       review("reviewer", REVIEW_TASK, ["writer"]),
     ],
     after: [

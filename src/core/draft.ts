@@ -65,7 +65,14 @@ import {
   type ReviewRhetoricLine,
   validateReviewFeedback,
 } from "./feedback.ts";
-import type { ModuleId, ModuleSwitches, RoleId, RoleKind, StageId } from "./model.ts";
+import {
+  type ModuleId,
+  type ModuleSwitches,
+  OUTLINE_TASK,
+  type RoleId,
+  type RoleKind,
+  type StageId,
+} from "./model.ts";
 import { fromPerson, type PersonSource, type Story, type WordsSource } from "./next.ts";
 
 export const DRAFT_STEP_IDS = [
@@ -256,9 +263,7 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     stage: "outline",
     role: "writer",
     kind: "content",
-    task:
-      "Write the angle and a descriptive outline for this piece, from the goal, the topic and the attached material. " +
-      "When the material already holds an outline, start from it: keep what serves the goal and say what you changed. Do not start again from nothing.",
+    task: OUTLINE_TASK,
     required: ["outline.json"],
     optional: ["notes.md"],
     shape:
