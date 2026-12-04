@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { digestJson } from "../../src/core/digest.ts";
 import { BungoError } from "../../src/core/errors.ts";
 import {
   cmdAdopt,
@@ -14,6 +15,7 @@ import {
 } from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
 import { loadAnyRun, type SetupRunFile } from "../../src/host/runs.ts";
+import { loadSetup, personWords } from "../../src/host/setup.ts";
 import {
   advance,
   BARE_RESULT,
@@ -778,7 +780,7 @@ describe("contradictions between the voice and principles or route skills", () =
     expect(recollected.data["unresolved"]).toBe(0);
     expect(await dryCopy()).toBe("no error");
     expect(await code(() => cmdSetup(world.deps, world.root, "decide", { flag: flagId }))).toBe(
-      "flag_not_found/2",
+      "flag_decided/2",
     );
   });
 
@@ -841,5 +843,180 @@ describe("contradictions between the voice and principles or route skills", () =
       voice_current: false,
       voice_check: { current: false },
     });
+  });
+
+  // ---- Revising a decision, and deciding a flag whose sentence is gone (D-25) ----
+
+  type Decision = Record<string, unknown> & { flag_id: string; verbatim: string };
+  const decisions = (): Decision[] =>
+    readSetup<{ decisions: Decision[] }>("voice-check-decisions.json").decisions;
+  const idOf = (d: Decision): string => digestJson(d);
+  const relayDecide = (flag: string, words: string, more: Record<string, unknown> = {}) =>
+    cmdSetup(world.deps, world.root, "decide", {
+      flag,
+      relayedFrom: "chat",
+      verbatim: words,
+      ...more,
+    });
+  /** A flag on record, with the person's agent at the other end of the chat. */
+  async function flagged(): Promise<string> {
+    await confirmGoal();
+    await confirmVoice();
+    const runId = await assist("voice-check");
+    await answer(runId, "voice-check.json", checkDoc(runId, [FLAG]));
+    world.human.interactive = false;
+    world.human.asked.length = 0;
+    return readSetup<{ flags: { id: string }[] }>("voice-check.json").flags[0]?.id as string;
+  }
+
+  test("a first decision is recorded as before; deciding it again without --supersede is refused and says how to revise", async () => {
+    const flagId = await flagged();
+    const prefix = flagId.slice(0, 12);
+    expect(await code(() => relayDecide(prefix, "Both stay.", { supersede: true }))).toBe(
+      "flag_not_decided/2",
+    );
+    const first = await relayDecide(prefix, "No winner: both stay.");
+    expect(first.exit).toBe(0);
+    expect(first.text.join("\n")).toContain(
+      "the person's decision about this pair of sentences, which will not be flagged again unless the wording of either one changes",
+    );
+    expect(first.data["supersedes"]).toBeUndefined();
+    // The record has exactly the fields it had before; `supersedes` is only on a revision.
+    expect(Object.keys(decisions()[0] as Decision).sort()).toEqual([
+      "flag_id",
+      "other_sentence",
+      "other_skill",
+      "recorded_at",
+      "source",
+      "verbatim",
+      "voice_sentence",
+      "voice_skill",
+    ]);
+
+    let message = "";
+    try {
+      await relayDecide(prefix, "The fact floor wins.");
+    } catch (error) {
+      message = (error as BungoError).message;
+      expect(`${(error as BungoError).code}/${(error as BungoError).exit}`).toBe("flag_decided/2");
+    }
+    const oldId = idOf(decisions()[0] as Decision);
+    expect(message).toContain(oldId.slice(0, 12));
+    expect(message).toContain("No winner: both stay.");
+    expect(message).toContain(`bungo setup decide --flag ${prefix} --supersede`);
+    expect(decisions()).toHaveLength(1);
+
+    // At a terminal the person is shown what they decided before.
+    world.human.interactive = true;
+    world.human.answers.push("The fact floor wins.", "y");
+    const typed = await cmdSetup(world.deps, world.root, "decide", {
+      flag: prefix,
+      supersede: true,
+    });
+    expect(said()).toContain(`You decided before (${oldId.slice(0, 12)}`);
+    expect(typed.text.join("\n")).toContain(`It supersedes ${oldId.slice(0, 12)}`);
+    expect(decisions()[1]).toMatchObject({
+      verbatim: "The fact floor wins.",
+      source: { kind: "human", channel: "tty" },
+      supersedes: oldId,
+    });
+  });
+
+  test("--supersede records a new decision linked to the old one; both stay, the new one is current, and a chain never forks", async () => {
+    const flagId = await flagged();
+    const prefix = flagId.slice(0, 12);
+    await relayDecide(prefix, "No winner: both stay.");
+    const [first] = decisions() as [Decision];
+    const firstBytes = JSON.stringify(first);
+
+    const revised = await relayDecide(
+      prefix,
+      "C: put the subscribe sentence first, then the hashtag.",
+      { supersede: true },
+    );
+    expect(revised.exit).toBe(0);
+    expect(revised.data["supersedes"]).toBe(idOf(first));
+    expect(revised.text.join("\n")).toContain(`supersedes ${idOf(first).slice(0, 12)}`);
+    const [kept, second] = decisions() as [Decision, Decision];
+    expect(JSON.stringify(kept)).toBe(firstBytes);
+    expect(second).toMatchObject({
+      flag_id: flagId,
+      verbatim: "C: put the subscribe sentence first, then the hashtag.",
+      supersedes: idOf(first),
+      source: { kind: "relayed", said_at: "chat" },
+    });
+
+    const shown = await status();
+    expect(shown).toMatchObject({ contradictions_unresolved: 0 });
+    expect(shown["decisions"]).toMatchObject([
+      { id: idOf(first), state: "superseded", superseded_by: idOf(second) },
+      { id: idOf(second), state: "current", supersedes: idOf(first) },
+    ]);
+    const text = (await cmdSetup(world.deps, world.root, "status", {})).text.join("\n");
+    expect(text).toContain(`${idOf(second).slice(0, 12)} is current`);
+    expect(text).toContain(`supersedes ${idOf(first).slice(0, 12)}`);
+    expect(cmdLock(world.deps, world.root, { check: true })).toMatchObject({
+      exit: 0,
+      data: { status: "ok" },
+    });
+    expect(cmdLock(world.deps, world.root, { check: false }).exit).toBe(0);
+    expect(cmdLock(world.deps, world.root, { check: true }).exit).toBe(0);
+    expect(await status()).toMatchObject({ contradictions_unresolved: 0 });
+
+    // Only the current words can go to the voice log, each under its own ref.
+    const words = personWords(openProject(world.root), loadSetup(openProject(world.root)))
+      .filter((w) => w.kind === "contradiction-decision")
+      .map((w) => w.text);
+    expect(words).toEqual(["C: put the subscribe sentence first, then the hashtag."]);
+
+    // Revising again supersedes the current one, never the first.
+    const third = await relayDecide(prefix, "Hashtag first after all.", { supersede: true });
+    expect(third.data["supersedes"]).toBe(idOf(second));
+    const all = decisions();
+    expect(all).toHaveLength(3);
+    expect((await status())["decisions"]).toMatchObject([
+      { id: idOf(first), state: "superseded", superseded_by: idOf(second) },
+      { id: idOf(second), state: "superseded", superseded_by: idOf(all[2] as Decision) },
+      { id: idOf(all[2] as Decision), state: "current", supersedes: idOf(second) },
+    ]);
+  });
+
+  test("a flag whose sentence was removed can be decided, and revised after a new check has dropped it", async () => {
+    const flagId = await flagged();
+    const prefix = flagId.slice(0, 12);
+    const voiceFile = path.join(world.root, "story-rules", "skills", "voice-demo", "SKILL.md");
+    fs.writeFileSync(voiceFile, fs.readFileSync(voiceFile, "utf8").replace("Short sentences.", ""));
+    cmdLock(world.deps, world.root, { check: false });
+    expect(await status()).toMatchObject({ contradictions_unresolved: 0 });
+
+    const decided = await relayDecide(prefix, "No winner: both stay.");
+    expect(decided.exit).toBe(0);
+    expect(decisions()).toMatchObject([
+      { flag_id: flagId, voice_sentence: "Short sentences.", verbatim: "No winner: both stay." },
+    ]);
+
+    // The voice is confirmed again and checked again: the flag leaves the record.
+    world.human.interactive = true;
+    await confirmVoice();
+    const again = await assist("voice-check");
+    await answer(again, "voice-check.json", checkDoc(again, []));
+    expect(readSetup<{ flags: unknown[] }>("voice-check.json").flags).toEqual([]);
+    world.human.interactive = false;
+
+    // The decision on record still names it, so it can be revised.
+    const revised = await relayDecide(prefix, "The sentence is gone; the fact floor wins.", {
+      supersede: true,
+    });
+    expect(revised.exit).toBe(0);
+    expect(decisions()).toMatchObject([
+      { flag_id: flagId },
+      {
+        flag_id: flagId,
+        voice_sentence: "Short sentences.",
+        other_skill: "house/fact-floor",
+        supersedes: idOf(decisions()[0] as Decision),
+      },
+    ]);
+    expect(await code(() => relayDecide("zzzz", "Both stay."))).toBe("flag_not_found/2");
   });
 });

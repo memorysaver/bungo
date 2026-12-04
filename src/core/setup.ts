@@ -537,6 +537,11 @@ export interface VoiceCheckDecision {
   /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
   source: PersonSource;
   recorded_at: string;
+  /**
+   * Only on a revision (`setup decide --supersede`): the id of the decision
+   * it replaces, which stays in the file as it was written (D-25).
+   */
+  supersedes?: string;
 }
 
 export interface VoiceCheckDecisionFile {
@@ -809,6 +814,58 @@ export function flagStatuses(
       quoted(texts.others[flag.other_skill] ?? [], flag.other_sentence),
     decided: decided.has(flag.id),
   }));
+}
+
+/**
+ * A decision's id: the digest of the record as it was written. Decisions are
+ * appended and never edited, so the id does not change.
+ */
+export function decisionId(decision: VoiceCheckDecision): string {
+  return digestJson(decision);
+}
+
+export interface DecisionState {
+  id: string;
+  flag_id: string;
+  verbatim: string;
+  source: PersonSource;
+  recorded_at: string;
+  /** "current": what the person decides now; "superseded": a later decision of theirs replaced it. */
+  state: "current" | "superseded";
+  supersedes?: string;
+  superseded_by?: string;
+}
+
+/**
+ * Where each of the person's decisions stands. For each flag the latest one
+ * is current and every earlier one is superseded, so a flag has at most one
+ * current decision whatever the file holds; `supersedes` records which one a
+ * revision replaced. Records not from a person count for nothing.
+ */
+export function decisionStates(decisions: readonly VoiceCheckDecision[]): DecisionState[] {
+  const own = decisions.filter((d) => fromPerson(d.source));
+  const ids = own.map(decisionId);
+  return own.map((d, i) => {
+    const later = own.findIndex((e, j) => j > i && e.flag_id === d.flag_id);
+    return {
+      id: ids[i] as string,
+      flag_id: d.flag_id,
+      verbatim: d.verbatim,
+      source: d.source,
+      recorded_at: d.recorded_at,
+      state: later === -1 ? ("current" as const) : ("superseded" as const),
+      ...(d.supersedes !== undefined ? { supersedes: d.supersedes } : {}),
+      ...(later === -1 ? {} : { superseded_by: ids[later] as string }),
+    };
+  });
+}
+
+/** The person's current decision for a flag, or undefined when they have not decided it. */
+export function currentDecision(
+  decisions: readonly VoiceCheckDecision[],
+  flagId: string,
+): VoiceCheckDecision | undefined {
+  return decisions.findLast((d) => d.flag_id === flagId && fromPerson(d.source));
 }
 
 export function openContradictions(statuses: readonly FlagStatus[]): FlagStatus[] {

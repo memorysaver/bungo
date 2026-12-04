@@ -20,6 +20,7 @@ import { lockedInfo, type SkillsLock } from "../core/lock.ts";
 import type { GoalQuestion, StageId } from "../core/model.ts";
 import { type ApprovalRecord, fromPerson, type PersonSource } from "../core/next.ts";
 import {
+  decisionStates,
   type FlagStatus,
   flagStatuses,
   openContradictions,
@@ -243,10 +244,15 @@ export function personWords(project: Project, setup: Setup): PersonWords[] {
       source: waiver.source,
     });
   }
-  for (const decision of setup.decisions) {
-    if (!fromPerson(decision.source)) continue;
+  // Only what the person decides now: a decision they later revised is not
+  // offered. A revision has a ref of its own, so it is not taken as logged.
+  for (const decision of decisionStates(setup.decisions)) {
+    if (decision.state !== "current") continue;
     out.push({
-      ref: `setup/decide/${decision.flag_id.slice(0, 12)}`,
+      ref:
+        decision.supersedes === undefined
+          ? `setup/decide/${decision.flag_id.slice(0, 12)}`
+          : `setup/decide/${decision.flag_id.slice(0, 12)}/${decision.id.slice(0, 12)}`,
       kind: "contradiction-decision",
       text: decision.verbatim,
       source: decision.source,

@@ -160,6 +160,18 @@ bungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim "<t
 bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their words>"
 ```
 
+A contradiction the person already decided is refused (`flag_decided`,
+exit 2) with their earlier decision and its id. When they change their
+mind, relay their new words with `--supersede`: the new decision is
+current and the earlier one stays on record as superseded. A second
+revision supersedes the current one. A flag whose sentence was reworded or
+removed can still be decided or revised by the id `bungo setup status`
+showed for it.
+
+```text
+bungo setup decide --flag <id prefix> --supersede --relayed-from chat --verbatim "<their words>"
+```
+
 `choose`, `log`, `standard` and `principles` decide several things at once,
 from a proposal that passed its independent review. Two steps:
 

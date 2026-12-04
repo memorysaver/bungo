@@ -279,6 +279,27 @@ describe("setup decisions relayed: this sentence stays, the voice", () => {
     expect(fs.existsSync(setupFile("voice-check-decisions.json"))).toBe(false);
   });
 
+  test("setup decide takes --supersede; no other setup action does (D-25)", async () => {
+    world.human.interactive = false;
+    const decide = await cli([
+      "setup",
+      "decide",
+      "--flag",
+      "zzzz",
+      "--supersede",
+      "--relayed-from",
+      CHAT,
+      "--verbatim",
+      "The fact floor wins.",
+    ]);
+    expect(decide.code).toBe(2);
+    expect(decide.err).toContain("does not name exactly one decided contradiction to revise");
+    const keep = await cli(["setup", "keep", "--sentence", "ab", "--supersede"]);
+    expect(keep.code).toBe(2);
+    expect(keep.err).toContain("bungo setup keep does not take --supersede");
+    expect(fs.existsSync(setupFile("voice-check-decisions.json"))).toBe(false);
+  });
+
   test("the setup choices that take several answers take only their own decision flags (0.6.5 relays them, 0.6.6 by text)", async () => {
     world.human.interactive = false;
     for (const [action, flag] of [
