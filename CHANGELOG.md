@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Docs: the README's Install section leads with the GitHub tag install (`npm i -g github:memorysaver/bungo#v0.8.0`), checks it with `bungo --version`, shows the one-off `npx` form, says the package is not on the npm registry and how to upgrade (install again with a newer tag). `AGENTS.md` carries the same pin.
+- Docs: the README's Install section leads with the GitHub tag install (`npm i -g github:memorysaver/bungo#v0.8.0`), checks it with `bungo --version`, shows the one-off `npx` form, says the package is not on the npm registry and how to upgrade (install again with a newer tag). `AGENTS.md` carries the same pin, and now tells people to run `npm test` and `npm run check`.
 
 ## 0.8.0 (2026-12-04)
 

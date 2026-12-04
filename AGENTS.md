@@ -23,18 +23,18 @@ The commands below are for work on this repository itself.
 The toolchain is Vite+ (`vite-plus`). There is no global `vp`; run it through npm.
 
 ```bash
-npm install          # once
-npx vp test          # run the tests (Vitest)
-npx vp check         # format check, lint and type check
-npx vp check --fix   # apply formatting and safe lint fixes
-npx vp pack          # build the single-file CLI into dist/cli.mjs
+npm install              # once
+npm test                 # run the tests (Vitest)
+npm run check            # format check, lint and type check
+npm run check -- --fix   # apply formatting and safe lint fixes
+npx vp pack              # build the single-file CLI into dist/cli.mjs
 node dist/cli.mjs --help
 node dist/cli.mjs --skill            # the bundled skill; --skill <name> a procedure, --skill --ref <name> a reference
 node dist/cli.mjs next --story demo-story --project tests/fixtures/sample-project
 node dist/cli.mjs story show --story quick-story --project tests/fixtures/sample-project
 ```
 
-Before you hand work back: `npx vp test` passes, `npx vp check` is clean, `npx vp pack` builds. Configuration for all three lives in `vite.config.ts`; do not add separate config files for the formatter, the linter, the test runner or the bundler.
+Before you hand work back: `npm test` passes, `npm run check` is clean, `npm run bundle` builds. Configuration for all three lives in `vite.config.ts`; do not add separate config files for the formatter, the linter, the test runner or the bundler.
 
 Node 24.11 or later. The CLI itself has no runtime dependencies: keep it that way unless the owner agrees. The built `dist/cli.mjs` is in the tree so a GitHub install has the binary; rebuild it with `npx vp pack`.
 
