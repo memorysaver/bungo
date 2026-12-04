@@ -286,8 +286,8 @@ export function proposalOf(raw: unknown, parts: readonly WordsPart[]): ReframePr
     const sign = typeof item["sign"] === "string" ? item["sign"].trim() : "";
     terms.push({
       id: `t${terms.length + 1}`,
-      term_zh: item["term_zh"] as string,
-      term_en: item["term_en"] as string,
+      term_zh: (item["term_zh"] as string).trim(),
+      term_en: (item["term_en"] as string).replace(/\s+/g, " ").trim(),
       category: bank ? bank.category : (item["category"] as string),
       meaning: (item["meaning"] as string).trim(),
       quote: text.slice(span.start, span.end),
@@ -373,10 +373,50 @@ export function bankTermByText(text: string): BankTerm | undefined {
   return TERM_BANK.find((t) => normalizeItemText(termText(t)) === wanted);
 }
 
-/** True when the person's words name the term: its Chinese, or its English in any case. */
+/** Where a name stands in a text: every [start, end), Chinese as is, English as whole words in any case. */
+function nameAt(text: string, name: string, latin: boolean): [number, number][] {
+  const out: [number, number][] = [];
+  if (latin) {
+    const words = name
+      .trim()
+      .split(/\s+/)
+      .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const pattern = new RegExp(`(?<![A-Za-z])${words.join("\\s+")}(?![A-Za-z])`, "gi");
+    for (const m of text.matchAll(pattern)) out.push([m.index, m.index + m[0].length]);
+    return out;
+  }
+  const flat = tight(name);
+  if (flat === "") return out;
+  for (let at = text.indexOf(flat); at !== -1; at = text.indexOf(flat, at + 1))
+    out.push([at, at + flat.length]);
+  return out;
+}
+
+/**
+ * True when the person's words name the term: its Chinese, or its English as
+ * whole words in any case. Where a longer bank name holds it at the same
+ * place, that is the name they said: naming 版面留白 does not name 留白, and
+ * "color contrast" does not name "contrast".
+ */
 export function wordsName(words: string, term: { zh: string; en: string }): boolean {
-  const flat = tight(words);
-  return flat.includes(tight(term.zh)) || flat.toLowerCase().includes(tight(term.en).toLowerCase());
+  const zhText = tight(words);
+  const enText = words.normalize("NFC");
+  const said = (text: string, name: string, latin: boolean, longer: string[]): boolean => {
+    const covers = longer.flatMap((other) => nameAt(text, other, latin));
+    return nameAt(text, name, latin).some(
+      ([start, end]) => !covers.some(([s, e]) => s <= start && e >= end),
+    );
+  };
+  const longerZh = TERM_BANK.map((t) => tight(t.zh)).filter(
+    (zh) => zh !== tight(term.zh) && zh.includes(tight(term.zh)),
+  );
+  const en = term.en.toLowerCase().replace(/\s+/g, " ").trim();
+  const longerEn = TERM_BANK.map((t) => t.en.toLowerCase().replace(/\s+/g, " ").trim()).filter(
+    (other) =>
+      other !== en &&
+      new RegExp(`(^|[^a-z])${en.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z])`).test(other),
+  );
+  return said(zhText, term.zh, false, longerZh) || said(enText, term.en, true, longerEn);
 }
 
 // ---------------------------------------------------------------------------

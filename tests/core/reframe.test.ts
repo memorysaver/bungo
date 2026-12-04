@@ -157,6 +157,23 @@ describe("what the reframer hands in is checked by the host", () => {
     );
   });
 
+  test("a new term's names are kept trimmed", () => {
+    const raw = proposal(SUSPENSE, {
+      origin: "new",
+      category: "rhetoric",
+      term_zh: " 頓呼 ",
+      term_en: "  apostrophe ",
+      quote: "有點平",
+      meaning: "m",
+    });
+    expect(validateReframeProposal(raw, { parts: PARTS })).toEqual([]);
+    const got = proposalOf(raw, PARTS);
+    expect(got.kind === "terms" && [got.terms[1]?.term_zh, got.terms[1]?.term_en]).toEqual([
+      "頓呼",
+      "apostrophe",
+    ]);
+  });
+
   test("candidates for one span carry a sign that tells them apart", () => {
     const raw = proposal(
       { ...SUSPENSE, sign: "留一個問題不回答" },
@@ -338,6 +355,21 @@ describe("which confirmed terms a round is given", () => {
       ["r1", true, "bank", "畫面要溫暖一些"],
       ["r2", false, "new", "有點平"],
     ]);
+  });
+
+  test("the longest bank name at a place is the one said; English names are whole words", () => {
+    const leave = { zh: "留白", en: "leaving things unsaid" };
+    expect(wordsName("要版面留白", leave)).toBe(false);
+    expect(wordsName("要版面留白，內文也要留白", leave)).toBe(true);
+    expect(wordsName("剪輯節奏快一點", { zh: "節奏", en: "pacing" })).toBe(false);
+    expect(wordsName("節奏再快一點", { zh: "節奏", en: "pacing" })).toBe(true);
+    expect(wordsName("視覺層次要清楚", { zh: "層次", en: "layering" })).toBe(false);
+    expect(wordsName("more color contrast", { zh: "反差", en: "contrast" })).toBe(false);
+    expect(wordsName("more contrast", { zh: "反差", en: "contrast" })).toBe(true);
+    expect(wordsName("a stone", { zh: "語氣", en: "tone" })).toBe(false);
+    expect(wordsName("the color tone", { zh: "語氣", en: "tone" })).toBe(false);
+    expect(wordsName("the Tone is off", { zh: "語氣", en: "tone" })).toBe(true);
+    expect(wordsName("light   and shadow", { zh: "光影", en: "light and shadow" })).toBe(true);
   });
 
   test("a term is added only when the person's words name it", () => {

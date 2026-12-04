@@ -71,10 +71,10 @@ export const TERM_BANK: readonly BankTerm[] = [
     hints: ["要有衝擊", "前後差很多比較會看", "要有落差感"],
   },
   {
-    id: "structure/ellipsis",
+    id: "structure/leaving-unsaid",
     category: "structure",
     zh: "留白",
-    en: "ellipsis",
+    en: "leaving things unsaid",
     meaning: "刻意不說滿，留一拍或一句讓讀者自己補上。",
     meaning_en: "Leave a beat or a line unsaid so the reader fills it in.",
     hints: ["不要寫太滿", "讓人自己想", "點到為止"],
@@ -120,9 +120,10 @@ export const TERM_BANK: readonly BankTerm[] = [
     id: "rhetoric/metaphor",
     category: "rhetoric",
     zh: "比喻",
-    en: "metaphor",
-    meaning: "用讀者已經有感覺的東西，去說明一個新的東西。",
-    meaning_en: "Explain a new thing as something the reader already knows the feel of.",
+    en: "figurative comparison",
+    meaning: "用讀者已經有感覺的東西，去說明一個新的東西；明喻、隱喻、借喻都算。",
+    meaning_en:
+      "Explain a new thing as something the reader already knows the feel of; simile and metaphor both count.",
     hints: ["講人話", "用生活的東西比喻", "好懂一點"],
   },
   {
@@ -146,7 +147,7 @@ export const TERM_BANK: readonly BankTerm[] = [
   {
     id: "rhetoric/hypophora",
     category: "rhetoric",
-    zh: "設問",
+    zh: "提問",
     en: "hypophora",
     meaning: "先自己提一個問題再回答，打開一個讀者想補上的缺口。",
     meaning_en: "Ask a question and answer it yourself, opening a gap the reader wants closed.",
@@ -232,7 +233,7 @@ export const TERM_BANK: readonly BankTerm[] = [
   {
     id: "text-on-image/typographic-hierarchy",
     category: "text-on-image",
-    zh: "字級層次",
+    zh: "文字層級",
     en: "typographic hierarchy",
     meaning: "用字的大小和粗細，讓眼睛先讀主標再讀副標。",
     meaning_en: "Size and weight of the type decide that the title is read before the subtitle.",
@@ -243,8 +244,9 @@ export const TERM_BANK: readonly BankTerm[] = [
     category: "text-on-image",
     zh: "斷行",
     en: "line breaks",
-    meaning: "標題在聲音會停頓的地方斷開，而不是框放不下才斷。",
-    meaning_en: "Break a title where a voice would pause, not where the box runs out of room.",
+    meaning: "一行字在哪裡換到下一行；斷點決定讀的人在哪裡停頓、哪幾個字落在行尾。",
+    meaning_en:
+      "Where a title or a line of text is broken; the break sets where the reader pauses and which words end a line.",
     hints: ["斷行要好念", "斷得很怪", "一行不要塞兩件事"],
   },
   {
@@ -334,7 +336,7 @@ export const TERM_BANK: readonly BankTerm[] = [
     id: "visual/lighting",
     category: "visual",
     zh: "光影",
-    en: "lighting",
+    en: "light and shadow",
     meaning: "光從哪裡來、多硬、明暗對比多強，造出氣氛和立體感。",
     meaning_en:
       "Where the light comes from, how hard it is and how strong the contrast, which make mood and volume.",
@@ -352,7 +354,7 @@ export const TERM_BANK: readonly BankTerm[] = [
   {
     id: "visual/visual-hierarchy",
     category: "visual",
-    zh: "層次",
+    zh: "視覺層次",
     en: "visual hierarchy",
     meaning: "靠大小、輕重、明暗安排，什麼先看、什麼後看。",
     meaning_en: "What is seen first, second and third, by size, weight and contrast.",
@@ -380,7 +382,7 @@ export const TERM_BANK: readonly BankTerm[] = [
     id: "visual/film-language",
     category: "visual",
     zh: "鏡頭語言",
-    en: "film language",
+    en: "shot language",
     meaning: "用景別和角度說話：遠景、特寫、仰角、過肩。",
     meaning_en: "What shot size and angle say: wide, close-up, low angle, over the shoulder.",
     hints: ["要有臨場感", "像在旁邊看", "太死板"],

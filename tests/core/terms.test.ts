@@ -64,6 +64,24 @@ describe("the term bank: a vocabulary for naming a feeling, shipped in the CLI",
     for (const zh of ["色調", "構圖", "景深", "光影", "動態"]) expect(visual).toContain(zh);
   });
 
+  test("names as their fields use them", () => {
+    const named = (id: string) => {
+      const term = bankTerm(id);
+      return term ? termText(term) : undefined;
+    };
+    expect(named("structure/leaving-unsaid")).toBe("留白 (leaving things unsaid)");
+    expect(named("rhetoric/metaphor")).toBe("比喻 (figurative comparison)");
+    expect(named("rhetoric/hypophora")).toBe("提問 (hypophora)");
+    expect(named("text-on-image/typographic-hierarchy")).toBe("文字層級 (typographic hierarchy)");
+    expect(named("visual/visual-hierarchy")).toBe("視覺層次 (visual hierarchy)");
+    expect(named("visual/lighting")).toBe("光影 (light and shadow)");
+    expect(named("visual/film-language")).toBe("鏡頭語言 (shot language)");
+    // A definition, not a rule about how to write (rule 19).
+    expect(bankTerm("text-on-image/line-breaks")?.meaning_en).not.toMatch(
+      /\bnot where\b|\bshould\b/,
+    );
+  });
+
   test("it names no genre, no hook type and no model", () => {
     const text = JSON.stringify({ TERM_CATEGORIES, TERM_BANK });
     expect(text).not.toMatch(/hook_type|claude|codex|gpt|opus|sonnet/i);
