@@ -309,10 +309,12 @@ import {
 import {
   type HcClient,
   HcRpcError,
+  type HcRunResult,
   type HcTerminal,
   HcTransportError,
   REQUIRED_METHODS,
 } from "../hc/client.ts";
+import { hcVersionWarning } from "../hc/version.ts";
 import { clock, elapsed, stamp } from "./clock.ts";
 import { type Discoverable, scanDiscoverable } from "./discover.ts";
 import {
@@ -410,7 +412,13 @@ import {
   type WaiverRecord,
 } from "./setup.ts";
 import { brief, confirm, heading, keepEditDelete, recorded, yesNo } from "./ux.ts";
-import { confirmStarted, screenTail, WATCH_DEFAULTS, waitForResult } from "./watch.ts";
+import {
+  confirmStarted,
+  retryUnavailable,
+  screenTail,
+  WATCH_DEFAULTS,
+  waitForResult,
+} from "./watch.ts";
 import {
   effectsOf,
   latestTechniqueChoice,
@@ -1125,12 +1133,8 @@ export async function cmdRun(
     history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
   };
   writeJson(stateFile(project, runId), run);
-  return dispatchResult(
-    deps,
-    await startTerminal(deps, project, run),
-    `${role} for ${stage}`,
-    warnings,
-  );
+  const started = await startTerminal(deps, project, run);
+  return dispatchResult(deps, started, `${role} for ${stage}`, started.warnings);
 }
 
 /**
@@ -1318,6 +1322,22 @@ function watchOptions(project: Project): {
   };
 }
 
+/**
+ * End a terminal the host started, tried again while hc answers
+ * `unavailable` (hc 0.1.23 lists that kind for terminal.kill). A kill that
+ * still fails is left as it is: the run's state says what happened.
+ */
+async function endTerminal(
+  deps: Deps,
+  project: Project,
+  hc: HcClient,
+  address: string,
+): Promise<void> {
+  await retryUnavailable(() => hc.kill(address), deps, watchOptions(project).pollMs).catch(
+    () => undefined,
+  );
+}
+
 /** One progress line, with the local time and its zone in front. */
 function say(deps: Deps, line: string): void {
   deps.progress(`[${clock(deps.now(), deps.timeZone)}] ${line}`);
@@ -1358,14 +1378,53 @@ async function launchRun<T extends AnyRun>(
       );
     }
     run = { ...run, hc: { version: hello.version, core_id: hello.core_id } };
+    // An older core is not refused: the protocol is the same. The run says so.
+    const tooOld = hcVersionWarning(hello.version);
+    if (tooOld !== null && !run.warnings.includes(tooOld))
+      run = { ...run, warnings: [...run.warnings, tooOld] };
     sent = true;
-    const started = await hc.run({
-      argv: run.argv,
-      cwd: run.run_dir,
-      name: run.terminal.name,
-      labels: run.terminal.labels,
-      env,
-    });
+    const watch = watchOptions(project);
+    let started: HcRunResult;
+    let startNote: string | null = null;
+    try {
+      started = await hc.run({
+        argv: run.argv,
+        cwd: run.run_dir,
+        name: run.terminal.name,
+        labels: run.terminal.labels,
+        env,
+      });
+    } catch (error) {
+      if (!(error instanceof HcRpcError)) throw error;
+      // hc can answer terminal.run with an error although the program
+      // started (since 0.1.23, when saving its registry fails). Look for this
+      // attempt's terminal before deciding anything; never start it again.
+      let found: HcTerminal[];
+      try {
+        found = await retryUnavailable(
+          () => hc.list({ bungo_attempt: attemptId(run) }),
+          deps,
+          watch.pollMs,
+        );
+      } catch (listError) {
+        return saveRun(
+          project,
+          run,
+          "delivery_uncertain",
+          `hc refused the start (${error.kind} — ${error.message}) and its terminals could not be listed (${listError instanceof Error ? listError.message : String(listError)}); it may or may not be running`,
+          deps.now().toISOString(),
+        );
+      }
+      const match = found[0];
+      if (!match)
+        throw new HcRpcError(
+          error.kind,
+          error.rpcCode,
+          `${error.message}; hc lists no terminal for this attempt`,
+        );
+      started = { ...match, first_message: null };
+      startNote = `hc answered the start with ${error.kind} (${error.message}), but lists terminal ${match.address} for this attempt (${match.state}); that terminal is this run's, and nothing was started again`;
+    }
     run = {
       ...run,
       terminal: {
@@ -1379,11 +1438,10 @@ async function launchRun<T extends AnyRun>(
       project,
       run,
       "dispatched",
-      `hc terminal ${started.address}`,
+      startNote ?? `hc terminal ${started.address}`,
       deps.now().toISOString(),
     );
     // A terminal that exists is not an agent at work. Look before waiting.
-    const watch = watchOptions(project);
     const check = await confirmStarted(
       hc,
       {
@@ -1412,7 +1470,7 @@ async function launchRun<T extends AnyRun>(
         deps.now().toISOString(),
       );
     } else {
-      await hc.kill(started.address).catch(() => undefined);
+      await endTerminal(deps, project, hc, started.address);
       run = saveRun(
         project,
         {
@@ -1446,7 +1504,7 @@ async function launchRun<T extends AnyRun>(
         run = saveRun(project, run, "failed", `${note}; nothing was started`, at);
       } else {
         // The terminal exists. A run that is given up on does not leave its agent behind.
-        await hc.kill(address).catch(() => undefined);
+        await endTerminal(deps, project, hc, address);
         run = saveRun(
           project,
           run,
@@ -1792,11 +1850,16 @@ async function collectRun<T extends AnyRun>(
   if (!options.offline) {
     let hc: HcClient | null = null;
     try {
-      hc = await deps.connectHc(hcConfig(project));
-      await hc.hello();
+      const client = await deps.connectHc(hcConfig(project));
+      hc = client;
+      await client.hello();
       if (run.terminal.address === undefined) {
         // The start was never confirmed. Look for it before deciding anything.
-        const found = await hc.list({ bungo_attempt: attemptId(run) });
+        const found = await retryUnavailable(
+          () => client.list({ bungo_attempt: attemptId(run) }),
+          deps,
+          watchOptions(project).pollMs,
+        );
         const match = found[0];
         if (match) {
           run = { ...run, terminal: { ...run.terminal, address: match.address } };
@@ -1821,7 +1884,12 @@ async function collectRun<T extends AnyRun>(
           ]);
         }
       } else {
-        terminal = await hc.get(run.terminal.address);
+        const address = run.terminal.address;
+        terminal = await retryUnavailable(
+          () => client.get(address),
+          deps,
+          watchOptions(project).pollMs,
+        );
       }
     } catch (error) {
       if (error instanceof HcRpcError && error.kind === "not_found") terminal = null;
@@ -4149,7 +4217,8 @@ async function setupAssist(
     history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
   };
   writeJson(stateFile(project, runId), run);
-  return dispatchResult(deps, await startTerminal(deps, project, run), what, warnings);
+  const started = await startTerminal(deps, project, run);
+  return dispatchResult(deps, started, what, started.warnings);
 }
 
 /**
@@ -7754,7 +7823,13 @@ async function reconcileInFlight<T extends AnyRun>(
   found: T | null,
 ): Promise<T | null> {
   if (!found || found.terminal.address !== undefined) return found;
-  const terminal = (await hc.list({ bungo_attempt: attemptId(found) }))[0];
+  const terminal = (
+    await retryUnavailable(
+      () => hc.list({ bungo_attempt: attemptId(found) }),
+      deps,
+      watchOptions(project).pollMs,
+    )
+  )[0];
   if (terminal) {
     return saveRun(
       project,
@@ -7783,7 +7858,7 @@ async function endStaleRun(
   talk: RunTalk,
 ): Promise<void> {
   if (run.terminal.address !== undefined)
-    await hc.kill(run.terminal.address).catch(() => undefined);
+    await endTerminal(deps, project, hc, run.terminal.address);
   saveRun(
     project,
     run,
@@ -7804,6 +7879,8 @@ async function launchChecked<T extends AnyRun>(
 ): Promise<T> {
   say(deps, `${talk.tag}: starting ${routeText(prepared.route)}, attempt ${prepared.attempt}`);
   const run = await launchRun(deps, project, hc, prepared);
+  for (const warning of run.warnings)
+    if (!prepared.warnings.includes(warning)) say(deps, `${talk.tag}: warning: ${warning}`);
   if (run.state === "delivery_uncertain") {
     throw notReady(
       "delivery_uncertain",
@@ -7880,7 +7957,7 @@ async function awaitHeld<T extends AnyRun>(
         () => "",
       ),
     );
-    await hc.kill(address).catch(() => undefined);
+    await endTerminal(deps, project, hc, address);
     run = saveRun(
       project,
       { ...run, start_screen: screen },
@@ -7914,7 +7991,7 @@ async function awaitHeld<T extends AnyRun>(
     ]);
   }
   const checked = verifyAndFreeze(deps, project, run, spec);
-  if (hcConfig(project).keep_terminals !== true) await hc.kill(address).catch(() => undefined);
+  if (hcConfig(project).keep_terminals !== true) await endTerminal(deps, project, hc, address);
   if (checked.problems.length > 0) {
     throw stepFailed(
       talk.rejected,

@@ -38,9 +38,20 @@ export const STORY = "demo-story";
 export class FakeHc implements HcClient {
   terminals: (HcTerminal & { params: HcRunParams })[] = [];
   calls: string[] = [];
-  /** "refuse": hc answers with an error. "drop": the connection dies after hc started the terminal. "drop-before": it dies and nothing started. */
-  failRun: null | "refuse" | "drop" | "drop-before" = null;
+  /**
+   * "refuse": hc answers with an error. "refuse-started": hc answers with an
+   * error although the terminal started (hc 0.1.23, a registry save that
+   * failed). "drop": the connection dies after hc started the terminal.
+   * "drop-before": it dies and nothing started.
+   */
+  failRun: null | "refuse" | "refuse-started" | "drop" | "drop-before" = null;
   failConnect = false;
+  /** The version `hello` reports. */
+  version = "fake";
+  /** How many of the next calls of each kind hc answers with `unavailable`. */
+  unavailable = { get: 0, read: 0, list: 0, kill: 0 };
+  /** `terminal.list` answers with an error that is not `unavailable`. */
+  failList = false;
   methods = [
     "hello",
     "terminal.run",
@@ -62,10 +73,15 @@ export class FakeHc implements HcClient {
   killed: string[] = [];
   private reads = 0;
 
+  private busy(kind: "get" | "read" | "list" | "kill"): boolean {
+    if (this.unavailable[kind] <= 0) return false;
+    this.unavailable[kind] -= 1;
+    return true;
+  }
   hello() {
     this.calls.push("hello");
     return Promise.resolve({
-      version: "fake",
+      version: this.version,
       generation: 1,
       core_id: "fake-core",
       methods: this.methods,
@@ -89,11 +105,15 @@ export class FakeHc implements HcClient {
     };
     this.terminals.push(terminal);
     if (this.failRun === "drop") return Promise.reject(new HcTransportError("connection lost"));
+    if (this.failRun === "refuse-started")
+      return Promise.reject(new HcRpcError("internal", -32603, "could not save the registry"));
     this.onRun?.(params, terminal);
     return Promise.resolve({ ...terminal, first_message: { sent: true, started: true, turn: 0 } });
   }
   get(address: string): Promise<HcTerminal> {
     this.calls.push("terminal.get");
+    if (this.busy("get"))
+      return Promise.reject(new HcRpcError("unavailable", -32000, "terminal is unavailable"));
     const found = this.terminals.find((t) => t.address === address);
     return found
       ? Promise.resolve(found)
@@ -101,11 +121,17 @@ export class FakeHc implements HcClient {
   }
   list(labels: Record<string, string>): Promise<HcTerminal[]> {
     this.calls.push("terminal.list");
+    if (this.failList) return Promise.reject(new HcRpcError("internal", -32603, "list failed"));
+    if (this.busy("list"))
+      return Promise.reject(new HcRpcError("unavailable", -32000, "registry is unavailable"));
     return Promise.resolve(
       this.terminals.filter((t) => Object.entries(labels).every(([k, v]) => t.labels[k] === v)),
     );
   }
   read() {
+    this.calls.push("terminal.read");
+    if (this.busy("read"))
+      return Promise.reject(new HcRpcError("unavailable", -32000, "terminal is unavailable"));
     const text = this.screens[Math.min(this.reads, this.screens.length - 1)] ?? "";
     this.reads += 1;
     return Promise.resolve({ text, complete: true });
@@ -120,6 +146,8 @@ export class FakeHc implements HcClient {
     return Promise.resolve();
   }
   kill(address: string) {
+    if (this.busy("kill"))
+      return Promise.reject(new HcRpcError("unavailable", -32000, "terminal is unavailable"));
     this.killed.push(address);
     const found = this.terminals.find((t) => t.address === address);
     if (found) found.state = "finished";

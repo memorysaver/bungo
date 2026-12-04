@@ -1094,6 +1094,34 @@ describe("hc: an agent that does not start is not waited for", () => {
     expect(world.hc.pressed.map((p) => p.keys)).toEqual([["enter"], ["enter"], ["enter"]]);
   });
 
+  test("a round on a core older than the minimum is written; each step says and records that hc should be updated", async () => {
+    draftAgent(world);
+    world.hc.version = "0.1.21";
+    const result = await draft();
+    expect(result.exit).toBe(0);
+    expect(shown()).toContain("brief: warning: hc 0.1.21 is older than 0.1.23");
+    expect(shown()).toContain("review: warning: hc 0.1.21 is older than 0.1.23");
+    for (const run of runsOf()) {
+      expect(run.hc?.version).toBe("0.1.21");
+      expect(run.warnings.filter((w) => w.includes("`hc update`"))).toHaveLength(1);
+    }
+  });
+
+  test("a kill hc answers with unavailable is tried again, so every step's terminal still ends", async () => {
+    draftAgent(world);
+    world.hc.unavailable.kill = 2;
+    expect((await draft()).exit).toBe(0);
+    expect(world.hc.killed).toEqual(["t1", "t2", "t3"]);
+  });
+
+  test("a round on hc 0.1.23 says nothing about hc's version", async () => {
+    draftAgent(world);
+    world.hc.version = "0.1.23";
+    expect((await draft()).exit).toBe(0);
+    expect(shown()).not.toContain("older than 0.1.23");
+    expect(runsOf().every((r) => r.hc?.version === "0.1.23")).toBe(true);
+  });
+
   test("an hc without terminal.read is refused before anything starts, since the host could not see the agent start", async () => {
     world.hc.methods = ["hello", "terminal.run", "terminal.get", "terminal.list"];
     expect(await code(() => draft())).toBe("hc_capability/3");

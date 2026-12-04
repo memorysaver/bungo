@@ -218,6 +218,95 @@ describe("run returns at once and can be picked up again", () => {
     expect(loadRun(openProject(world.root), runId).state).toBe("dispatched");
   });
 
+  test("a core older than the minimum is not refused: the run starts, records hc's version and a warning that says to run hc update", async () => {
+    world.hc.version = "0.1.21";
+    const result = await cmdRun(world.deps, world.root, "topic", STORY, {
+      with: [],
+      dryRun: false,
+    });
+    const runId = result.data["run_id"] as string;
+    expect(result.data["run_state"]).toBe("dispatched");
+    expect(world.hc.terminals).toHaveLength(1);
+    const run = loadRun(openProject(world.root), runId);
+    expect(run.hc).toEqual({ version: "0.1.21", core_id: "fake-core" });
+    const warning = run.warnings.find((w) => w.startsWith("hc 0.1.21 is older than 0.1.23"));
+    expect(warning).toContain("`hc update`");
+    expect(result.data["warnings"]).toContain(warning);
+    expect(result.text.join("\n")).toContain("Warning: hc 0.1.21 is older than 0.1.23");
+  });
+
+  test.each(["0.1.23", "v0.1.24", "0.2.0", "unknown", ""])(
+    "a core reporting %j starts with no hc warning, and its version is recorded as it was said",
+    async (version) => {
+      world.hc.version = version;
+      const result = await cmdRun(world.deps, world.root, "topic", STORY, {
+        with: [],
+        dryRun: false,
+      });
+      expect(result.data["run_state"]).toBe("dispatched");
+      const run = loadRun(openProject(world.root), result.data["run_id"] as string);
+      expect(run.hc?.version).toBe(version);
+      expect(run.warnings.some((w) => w.startsWith("hc "))).toBe(false);
+    },
+  );
+
+  test("hc answers the start with an error although the terminal started: the host finds it by label and starts nothing again", async () => {
+    world.hc.failRun = "refuse-started";
+    const result = await cmdRun(world.deps, world.root, "topic", STORY, {
+      with: [],
+      dryRun: false,
+    });
+    const runId = result.data["run_id"] as string;
+    expect(result.data["run_state"]).toBe("dispatched");
+    expect(world.hc.terminals).toHaveLength(1);
+    expect(world.hc.calls.filter((c) => c === "terminal.run")).toHaveLength(1);
+    const run = loadRun(openProject(world.root), runId);
+    expect(run.terminal.address).toBe("t1");
+    expect(run.history.map((h) => h.note).join("\n")).toContain(
+      "hc answered the start with internal (could not save the registry), but lists terminal t1 for this attempt (live)",
+    );
+    world.hc.failRun = null;
+    playAgent(world, runId);
+    world.hc.finishAll();
+    const collected = await cmdCollect(world.deps, world.root, runId, { offline: false });
+    expect(collected.exit).toBe(0);
+  });
+
+  test("hc refuses the start and lists no terminal for it: failed, and the note says hc was asked", async () => {
+    world.hc.failRun = "refuse";
+    world.hc.unavailable.list = 1;
+    const result = await cmdRun(world.deps, world.root, "topic", STORY, {
+      with: [],
+      dryRun: false,
+    });
+    expect(result.data["run_state"]).toBe("failed");
+    expect(world.hc.calls.filter((c) => c === "terminal.list")).toHaveLength(2);
+    const run = loadRun(openProject(world.root), result.data["run_id"] as string);
+    expect(run.history.at(-1)?.note).toContain(
+      "hc lists no terminal for this attempt; nothing was started",
+    );
+  });
+
+  test("hc refuses the start and its terminals cannot be listed: delivery uncertain, reconciled later and never re-sent", async () => {
+    world.hc.failRun = "refuse-started";
+    world.hc.failList = true;
+    const result = await cmdRun(world.deps, world.root, "topic", STORY, {
+      with: [],
+      dryRun: false,
+    });
+    const runId = result.data["run_id"] as string;
+    expect(result.data["run_state"]).toBe("delivery_uncertain");
+    world.hc.failRun = null;
+    world.hc.failList = false;
+    world.hc.unavailable.list = 2;
+    playAgent(world, runId);
+    world.hc.finishAll();
+    const collected = await cmdCollect(world.deps, world.root, runId, { offline: false });
+    expect(collected.exit).toBe(0);
+    expect(loadRun(openProject(world.root), runId).terminal.address).toBe("t1");
+    expect(world.hc.terminals).toHaveLength(1);
+  });
+
   test("an hc without the needed methods is refused before anything starts", async () => {
     world.hc.methods = ["hello"];
     await rejects(

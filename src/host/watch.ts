@@ -77,18 +77,56 @@ function trustPromptOn(screen: string): string | null {
   return TRUST_PROMPT_TEXTS.find((t) => lower.includes(t)) ?? null;
 }
 
-async function look(hc: HcClient, address: string): Promise<HcTerminal | null> {
+/** How often a call that hc answers with `unavailable` is tried again, one poll apart, before the error stands. */
+export const UNAVAILABLE_RETRIES = 3;
+
+/**
+ * A call to hc that is safe to repeat (`terminal.get`, `terminal.read`,
+ * `terminal.list`, and `terminal.kill` of a terminal the host started),
+ * tried again when hc answers `unavailable`: the core cannot serve the call
+ * for now (hc 0.1.23 lists the kind for terminal.kill). After
+ * {@link UNAVAILABLE_RETRIES} more tries the error stands. Any other error
+ * is not retried. `terminal.run` is never repeated: a start hc refused is
+ * looked up by label instead.
+ */
+export async function retryUnavailable<T>(
+  call: () => Promise<T>,
+  pacing: Pick<Pacing, "sleep">,
+  pollMs: number,
+): Promise<T> {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await call();
+    } catch (error) {
+      const transient = error instanceof HcRpcError && error.kind === "unavailable";
+      if (!transient || tries >= UNAVAILABLE_RETRIES) throw error;
+      await pacing.sleep(pollMs);
+    }
+  }
+}
+
+async function look(
+  hc: HcClient,
+  address: string,
+  pacing: Pick<Pacing, "sleep">,
+  pollMs: number,
+): Promise<HcTerminal | null> {
   try {
-    return await hc.get(address);
+    return await retryUnavailable(() => hc.get(address), pacing, pollMs);
   } catch (error) {
     if (error instanceof HcRpcError && error.kind === "not_found") return null;
     throw error;
   }
 }
 
-async function screenOf(hc: HcClient, address: string): Promise<string> {
+async function screenOf(
+  hc: HcClient,
+  address: string,
+  pacing: Pick<Pacing, "sleep">,
+  pollMs: number,
+): Promise<string> {
   try {
-    return (await hc.read(address, 0)).text;
+    return (await retryUnavailable(() => hc.read(address, 0), pacing, pollMs)).text;
   } catch (error) {
     if (error instanceof HcRpcError) return "";
     throw error;
@@ -135,9 +173,9 @@ export async function confirmStarted(
   });
   for (;;) {
     if (hasOutput(target.candidateDir)) return go("output");
-    const terminal = await look(hc, target.address);
+    const terminal = await look(hc, target.address, pacing, options.pollMs);
     if (!terminal) return stop("hc no longer has the terminal");
-    screen = await screenOf(hc, target.address);
+    screen = await screenOf(hc, target.address, pacing, options.pollMs);
     if (terminal.state !== "live") {
       return stop(
         `the program ended before it produced anything (${terminal.state}${terminal.exit_code !== null ? `, exit ${terminal.exit_code}` : ""})`,
@@ -236,7 +274,7 @@ export async function waitForResult(
   let told = began;
   for (;;) {
     const present = fs.existsSync(path.join(target.candidateDir, RESULT_FILE));
-    const terminal = await look(hc, target.address);
+    const terminal = await look(hc, target.address, pacing, options.pollMs);
     const now = pacing.now().getTime();
     if (present && resultSince === null) resultSince = now;
     const verdict = judgeCompletion(
