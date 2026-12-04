@@ -124,7 +124,11 @@ const claude: AgentAdapter = {
     }
     const argv = ["claude", "--dangerously-skip-permissions", "--model", launch.model];
     if (launch.effort !== MODEL_ENCODED) argv.push("--effort", launch.effort);
-    argv.push(launch.firstMessage);
+    // `--` ends the options, so the first message is never read as the value
+    // of a variadic flag (Claude Code's --allowedTools takes several). Proven
+    // through hc with Claude Code 2.1.336: the prompt after `--` arrives as
+    // the first message.
+    argv.push("--", launch.firstMessage);
     return argv;
   },
   unattendedFlag: "--dangerously-skip-permissions",

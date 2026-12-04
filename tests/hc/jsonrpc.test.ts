@@ -229,7 +229,7 @@ describe("agent adapters", () => {
     cwd: "run-dir-of-this-run",
   };
 
-  test("claude: no permission prompts, model and effort explicit, interactive, prompt as the first message", () => {
+  test("claude: no permission prompts, model and effort explicit, interactive, prompt as the first message after --", () => {
     expect(adapterFor("claude").buildArgv(launch)).toEqual([
       "claude",
       "--dangerously-skip-permissions",
@@ -237,6 +237,7 @@ describe("agent adapters", () => {
       "some-model",
       "--effort",
       "high",
+      "--",
       "Read packet/prompt.md",
     ]);
   });
@@ -323,6 +324,7 @@ describe("agent adapters", () => {
       launch.model,
       "--effort",
       "high",
+      "--",
       launch.firstMessage,
     ]);
     for (const flag of HEADLESS_FLAGS) expect(argv).not.toContain(flag);
