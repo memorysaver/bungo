@@ -295,7 +295,7 @@ export interface PacketSaidBefore {
   }[];
   /**
    * For a reviewer: the work it reads was started without these words
-   * (`without`), or with fewer of them or of their entries (`earlier`).
+   * (`without`), or with fewer of them or of their entries or terms (`earlier`).
    */
   work?: "without" | "earlier";
 }
@@ -908,7 +908,7 @@ function saidBeforeLines(said: PacketSaidBefore, use: "write" | "review" | "brie
         ? "Where their words say who the reader is, what the reader already knows or what the piece should give them, take that into the card and say so in `basis`."
         : said.work === undefined
           ? "Say in your notes where the work does not follow them, as you would for any other note."
-          : `${said.work === "without" ? "The work you read was started before these words were said" : "The work you read was started before some of these words or entries were on record"}: note where it does not follow them as information, not as a failure.`,
+          : `${said.work === "without" ? "The work you read was started before these words were said" : "The work you read was started before some of these words, or of the entries or terms kept for them, were on record"}: note where it does not follow them as information, not as a failure.`,
     "",
   );
   return lines;

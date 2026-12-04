@@ -7595,6 +7595,9 @@ function saidBeforeOf(
 ): { doc: unknown; packet: PacketSaidBefore } | null {
   const words = beforeDraftWords(story);
   if (words.length === 0) return null;
+  // Terms here are numbered b1, b2, … across all the words, so they never
+  // share an id with the r1, r2, … of a round's own reframe input.
+  let termNo = 0;
   const said = words.map((record) => {
     const filed = feedbackOf(story, record.id);
     // The terms the person kept for these words travel with them, in this
@@ -7602,7 +7605,7 @@ function saidBeforeOf(
     // held or running step look changed either.
     const terms = reframeBrief(
       reframesInForce(story.records, { reaction: record.id, goal: null, directions: [] }),
-    );
+    ).map((term) => ({ ...term, id: `b${++termNo}` }));
     return {
       reaction: record.id,
       stage: record.stage,
@@ -7639,7 +7642,7 @@ function saidBeforeOf(
 const SAID_BEFORE_WORK: Record<NonNullable<PacketSaidBefore["work"]>, string> = {
   without: "The work being reviewed was started before these words were said.",
   earlier:
-    "The work being reviewed was started before some of these words or kept entries were on record.",
+    "The work being reviewed was started before some of these words, or of the entries or terms kept for them, were on record.",
 };
 
 /**
@@ -7904,10 +7907,6 @@ function planStep(
     });
     reframe = asm.reframe.packet;
   }
-  // What the person said before any round: every later outline and draft
-  // packet of the story carries it (D-28). It is left out of the digest
-  // below, so a step already held or still at work is never redone or ended
-  // because of it; only a packet built from now on is given it.
   let seeds: PacketDraft["seeds"];
   if (asm.seeds.length > 0 && step.def.id === "write") {
     addText("seeds", "packet/inputs/seeds.json", {
@@ -7922,6 +7921,10 @@ function planStep(
   }
   const written = held.get("write");
   const reads = step.def.kind === "review" && written !== undefined;
+  // What the person said before any round: every later outline and draft
+  // packet of the story carries it (D-28). It is left out of the digest
+  // below, so a step already held or still at work is never redone or ended
+  // because of it; only a packet built from now on is given it.
   let saidBefore: PacketSaidBefore | undefined;
   const spoken = SAID_BEFORE_STEPS.includes(step.def.id)
     ? saidBeforeOf(asm.story, reads ? [written.run] : [])
@@ -7954,6 +7957,7 @@ function planStep(
   const digest = digestJson({
     step: step.def.id,
     round: asm.round,
+    // Not said-before: see above.
     inputs: inputs
       .filter((i) => i.name !== SAID_BEFORE_INPUT)
       .map((i) => ({ name: i.name, sha256: i.sha256 })),
@@ -11162,10 +11166,21 @@ function aboutText(about: BeforeDraftAbout): string {
 }
 
 /** What the person's words before any round are for, said wherever they are recorded. */
-function beforeDraftUse(storyId: string, about: BeforeDraftAbout): string {
-  // Once an outline is adopted no outline is written again unless a review sends it back.
-  const next =
-    about.outline?.state === "adopted" ? "next draft round" : "next outline and next draft round";
+function beforeDraftUse(
+  storyId: string,
+  about: BeforeDraftAbout,
+  layers: readonly LayerRules[],
+): string {
+  // An outline is written next only with the outline module on, and, once an
+  // outline is adopted, not again unless a review sends it back.
+  let outline = about.outline?.state !== "adopted";
+  if (outline)
+    try {
+      outline = resolveModules(layers).switches.outline;
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+    }
+  const next = outline ? "next outline and next draft round" : "next draft round";
   return `The words, and every entry the person keeps, go to story ${storyId}'s ${next}; kept rationale and rhetoric entries also go to the project's voice log, for later pieces. A run already at work or held keeps the packet it was given.`;
 }
 
@@ -11296,7 +11311,7 @@ async function feelBeforeDraft(
     story = filed.story;
     return done(0, { reaction: open, feedback: filed.record }, [
       ...filedLines(filed, open),
-      beforeDraftUse(storyId, about),
+      beforeDraftUse(storyId, about, layers),
       `Next: ${nextBeforeDraft(storyId, about)}`,
     ]);
   }
@@ -11320,7 +11335,7 @@ async function feelBeforeDraft(
           story = step.story;
           return done(0, { reaction: open, feedback: step.record }, [
             ...step.lines,
-            beforeDraftUse(storyId, about),
+            beforeDraftUse(storyId, about, layers),
             `Next: ${nextBeforeDraft(storyId, about)}`,
           ]);
         }
@@ -11416,7 +11431,7 @@ async function feelBeforeDraft(
     return await withTerms(0, { ...data, feedback: null, ...(relay ? { proposal: null } : {}) }, [
       ...wordsRecorded,
       `Hint: ${extractor.missing}`,
-      beforeDraftUse(storyId, about),
+      beforeDraftUse(storyId, about, layers),
       next,
     ]);
   }
@@ -11443,7 +11458,7 @@ async function feelBeforeDraft(
             ? `An agent read the words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until the person keeps it. Read these back to them, each with their own words next to it. ${BY_TEXT}`
             : "An agent read the words and proposes no entry.",
           ...readBackLines(proposal),
-          beforeDraftUse(storyId, about),
+          beforeDraftUse(storyId, about, layers),
           `Next: relay what they decide, with the words in which they said so: ${again}   with ${FEEL_ENTRY_FLAGS}`,
           '  An entry you do not name is dropped. A `?` line is a question for them: relay an answer with --add "<field>=<their words>".',
           `  or go on with the words alone: ${nextBeforeDraft(storyId, about)}`,
@@ -11457,7 +11472,7 @@ async function feelBeforeDraft(
         [
           ...wordsRecorded,
           `No entries were proposed: ${error.message}`,
-          beforeDraftUse(storyId, about),
+          beforeDraftUse(storyId, about, layers),
           `Next: have the words read again and relay what the person decides: ${again}   with ${FEEL_ENTRY_FLAGS}`,
           `  or go on with the words alone: ${nextBeforeDraft(storyId, about)}`,
         ],
@@ -11473,7 +11488,7 @@ async function feelBeforeDraft(
       return await withTerms(0, { ...data, feedback: step.record }, [
         ...wordsRecorded,
         ...step.lines,
-        beforeDraftUse(storyId, about),
+        beforeDraftUse(storyId, about, layers),
         next,
       ]);
     }
@@ -11488,7 +11503,7 @@ async function feelBeforeDraft(
   }
   return await withTerms(0, { ...data, feedback: null }, [
     ...wordsRecorded,
-    beforeDraftUse(storyId, about),
+    beforeDraftUse(storyId, about, layers),
     next,
   ]);
 }
@@ -11780,7 +11795,7 @@ async function feelHeldRun(
       ),
       ...stands,
       ...(isBeforeDraft(reaction) && !drop
-        ? [beforeDraftUse(storyId, beforeDraftAbout(project, story))]
+        ? [beforeDraftUse(storyId, beforeDraftAbout(project, story), layers)]
         : []),
       `Next: ${isBeforeDraft(reaction) && after.rounds.length === 0 ? nextBeforeDraft(storyId, beforeDraftAbout(project, story)) : nextAfterFeel(storyId, after, !drop && entries.length > 0)}`,
       compoundingLine(project, layers),
@@ -12180,7 +12195,7 @@ function reframeWordsOf(
             "replay_disowned",
             `The latest words about round ${last.round} of story "${story.id}" were replayed, and the person said they are not theirs; they are not reframed. Reframe the goal (--from goal) or a direction note (--from direction), or record what the person does say: bungo feel --story ${story.id}. Nothing was started.`,
           );
-        if (loop.next === "accepted")
+        if (loop.next === "accepted" && beforeDraftWords(story).length > 0)
           throw notReady(
             "no_open_reaction",
             `No words of the person's wait for a next round of story "${story.id}": the piece is accepted, so no round follows, and terms for any of their words, those said before the first round included, would reach no packet. Nothing was started.`,
