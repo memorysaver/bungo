@@ -43,7 +43,7 @@ class FakeTransport implements LineTransport {
 }
 
 describe("hc client over stdio JSON-RPC", () => {
-  test("hello negotiates plain mode, generation 1", async () => {
+  test("hello negotiates plain mode, generation 1 (an older 0.1.21 core)", async () => {
     const transport = new FakeTransport();
     transport.reply = () => ({
       result: {
@@ -144,6 +144,59 @@ describe("hc client over stdio JSON-RPC", () => {
     expect((error as HcRpcError).kind).toBe("name_taken");
   });
 
+  test("hello from hc 0.1.23: generation 1, the version as it says it; extra methods and features are ignored", async () => {
+    const transport = new FakeTransport();
+    transport.reply = () => ({
+      result: {
+        generation: 1,
+        version: "0.1.23",
+        core: { id: "core-2", name: "box" },
+        framed: false,
+        methods: [
+          "hello",
+          "terminal.run",
+          "terminal.get",
+          "terminal.list",
+          "terminal.read",
+          "terminal.keys",
+          "terminal.kill",
+          "terminal.wait",
+          "terminal.put_begin",
+          "terminal.put_chunk",
+          "terminal.put_abort",
+          "terminal.put_finish",
+        ],
+        features: ["framed", "events", "put_chunks", "restart_environment"],
+        keeps_running_after_logout: null,
+      },
+    });
+    const hello = await new JsonRpcHcClient(transport).hello();
+    expect(hello.version).toBe("0.1.23");
+    expect(hello.generation).toBe(1);
+    expect(hello.core_id).toBe("core-2");
+    expect(hello.methods).toContain("terminal.put_chunk");
+  });
+
+  test("hc 0.1.23's error kinds: unavailable (-32000) and an internal error (-32603) keep their kind and code", async () => {
+    const transport = new FakeTransport();
+    const client = new JsonRpcHcClient(transport);
+    transport.reply = () => ({
+      error: { code: -32000, message: "terminal is recovering", data: { kind: "unavailable" } },
+    });
+    const unavailable = (await client.get("t1").catch((e: unknown) => e)) as HcRpcError;
+    expect(unavailable).toBeInstanceOf(HcRpcError);
+    expect([unavailable.kind, unavailable.rpcCode]).toEqual(["unavailable", -32000]);
+    transport.reply = () => ({
+      error: { code: -32603, message: "could not save the registry", data: { kind: "internal" } },
+    });
+    const internal = (await client
+      .run({ argv: ["x"], cwd: ".", name: "n", labels: {}, env: {} })
+      .catch((e: unknown) => e)) as HcRpcError;
+    expect([internal.kind, internal.rpcCode]).toEqual(["internal", -32603]);
+    transport.reply = () => ({ error: { code: -32603, message: "no kind" } });
+    expect(((await client.list({}).catch((e: unknown) => e)) as HcRpcError).kind).toBe("unknown");
+  });
+
   test("a connection that closes mid-call is a transport error, distinct from an hc answer", async () => {
     const transport = new FakeTransport();
     transport.reply = () => undefined;
@@ -176,7 +229,7 @@ describe("agent adapters", () => {
     cwd: "run-dir-of-this-run",
   };
 
-  test("claude: no permission prompts, model and effort explicit, interactive, prompt as the first message", () => {
+  test("claude: no permission prompts, model and effort explicit, interactive, prompt as the first message after --", () => {
     expect(adapterFor("claude").buildArgv(launch)).toEqual([
       "claude",
       "--dangerously-skip-permissions",
@@ -184,6 +237,7 @@ describe("agent adapters", () => {
       "some-model",
       "--effort",
       "high",
+      "--",
       "Read packet/prompt.md",
     ]);
   });
@@ -270,6 +324,7 @@ describe("agent adapters", () => {
       launch.model,
       "--effort",
       "high",
+      "--",
       launch.firstMessage,
     ]);
     for (const flag of HEADLESS_FLAGS) expect(argv).not.toContain(flag);

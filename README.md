@@ -21,6 +21,8 @@ The AI agent writes the drafts. bungo decides what step comes next, which rules 
 
 bungo is not on the npm registry. It installs only from a GitHub tag, and each tag carries the built `dist/cli.mjs`. It needs Node 24.11 or later.
 
+It starts agents through hc (herdr-core) 0.1.23 or later: check with `hc --version`, update with `hc update`.
+
 ```bash
 npm i -g github:memorysaver/bungo#v0.8.0
 bungo --version      # prints 0.8.0
@@ -191,6 +193,8 @@ Keep data files (json, keyword lists, About paste), dated logs and binaries (png
 | Building work packages, validating outputs, writing to the ledger | Cross-machine connections, reporting terminal state |
 
 bungo talks to hc over stdio through `hc connect`. When hc reports "done", it only means the agent finished its turn; whether the output is usable is decided by bungo's validation.
+
+bungo supports hc 0.1.23 or later: check with `hc --version` and update with `hc update`; on an older hc a run still starts, with a warning on every step and in the run's record.
 
 ## Architecture
 

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edf66f9f941cda-372c16-0
+title: Records updated
+status: recorded
+description: hc 0.1.23 support, proposed for the owner
+refs:
+- D-26
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T05:39:45.669Z
+updated_at: 2026-12-04T05:39:45.669Z
+data:
+  recorded_at: 2026-12-04T05:39:45.669Z
+  revisions:
+    D-26: d03742a32c0064cc76bb0330c247c88a66d27ae8634ef85d51497bbf26aec369
+  transitions:
+  - after_revision: d03742a32c0064cc76bb0330c247c88a66d27ae8634ef85d51497bbf26aec369
+    before_revision: null
+    from: null
+    id: D-26
+    kind: decision
+    to: pending

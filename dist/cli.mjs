@@ -329,7 +329,7 @@ const ADAPTERS = {
 				launch.model
 			];
 			if (launch.effort !== "model-encoded") argv.push("--effort", launch.effort);
-			argv.push(launch.firstMessage);
+			argv.push("--", launch.firstMessage);
 			return argv;
 		},
 		unattendedFlag: "--dangerously-skip-permissions",
@@ -6295,6 +6295,51 @@ function buildRevisionNotes(input) {
 		cards: Array.isArray(doc["cards"]) ? doc["cards"] : []
 	};
 }
+// src/hc/version.ts
+/**
+* Which hc bungo supports. The protocol generation did not change between
+* hc releases bungo has run on, so an older core is not refused: a run on
+* one records a warning that says how to update. A version bungo cannot read
+* never blocks anything.
+*/
+/** The oldest hc release bungo is tested with and supports. */
+const MIN_HC_VERSION = "0.1.23";
+/** `major.minor.patch` of a version string, with an optional leading `v` and any suffix after it ignored; null when there is none. */
+function parseVersion(version) {
+	const match = /^v?(\d+)\.(\d+)\.(\d+)(?:$|[-+\s])/.exec(version.trim());
+	if (!match) return null;
+	const parts = [
+		match[1],
+		match[2],
+		match[3]
+	].map(Number);
+	if (parts.some((n) => !Number.isSafeInteger(n))) return null;
+	return parts;
+}
+/**
+* Compare two versions by number, part by part: negative when `a` is older,
+* 0 when equal, positive when newer. null when either cannot be read.
+* A pre-release suffix is ignored, so `0.1.23-rc.1` counts as `0.1.23`.
+*/
+function compareVersions(a, b) {
+	const left = parseVersion(a);
+	const right = parseVersion(b);
+	if (!left || !right) return null;
+	for (let i = 0; i < 3; i += 1) {
+		const diff = left[i] - right[i];
+		if (diff !== 0) return Math.sign(diff);
+	}
+	return 0;
+}
+/**
+* The warning for a core older than {@link MIN_HC_VERSION}, or null when the
+* core is that version or newer, or its version cannot be read.
+*/
+function hcVersionWarning(version) {
+	const order = compareVersions(version, MIN_HC_VERSION);
+	if (order === null || order >= 0) return null;
+	return `hc ${version} is older than ${MIN_HC_VERSION}, the oldest hc bungo supports. The run goes on, but an older core can hand an agent the environment of whatever started it, and can report a failed start for a program that is running. Run \`hc update\`, then check \`hc --version\`.`;
+}
 // src/host/clock.ts
 /**
 * Times as a person reads them: local time with the zone named, never a bare
@@ -7359,17 +7404,34 @@ function trustPromptOn(screen) {
 	const lower = flat(screen).toLowerCase();
 	return TRUST_PROMPT_TEXTS.find((t) => lower.includes(t)) ?? null;
 }
-async function look(hc, address) {
+/**
+* A call to hc that is safe to repeat (`terminal.get`, `terminal.read`,
+* `terminal.list`, and `terminal.kill` of a terminal the host started),
+* tried again when hc answers `unavailable`: the core cannot serve the call
+* for now (hc 0.1.23 lists the kind for terminal.kill). After
+* {@link UNAVAILABLE_RETRIES} more tries the error stands. Any other error
+* is not retried. `terminal.run` is never repeated: a start hc refused is
+* looked up by label instead.
+*/
+async function retryUnavailable(call, pacing, pollMs) {
+	for (let tries = 0;; tries += 1) try {
+		return await call();
+	} catch (error) {
+		if (!(error instanceof HcRpcError && error.kind === "unavailable") || tries >= 3) throw error;
+		await pacing.sleep(pollMs);
+	}
+}
+async function look(hc, address, pacing, pollMs) {
 	try {
-		return await hc.get(address);
+		return await retryUnavailable(() => hc.get(address), pacing, pollMs);
 	} catch (error) {
 		if (error instanceof HcRpcError && error.kind === "not_found") return null;
 		throw error;
 	}
 }
-async function screenOf(hc, address) {
+async function screenOf(hc, address, pacing, pollMs) {
 	try {
-		return (await hc.read(address, 0)).text;
+		return (await retryUnavailable(() => hc.read(address, 0), pacing, pollMs)).text;
 	} catch (error) {
 		if (error instanceof HcRpcError) return "";
 		throw error;
@@ -7409,9 +7471,9 @@ async function confirmStarted(hc, target, adapter, pacing, options) {
 	});
 	for (;;) {
 		if (hasOutput(target.candidateDir)) return go("output");
-		const terminal = await look(hc, target.address);
+		const terminal = await look(hc, target.address, pacing, options.pollMs);
 		if (!terminal) return stop("hc no longer has the terminal");
-		screen = await screenOf(hc, target.address);
+		screen = await screenOf(hc, target.address, pacing, options.pollMs);
 		if (terminal.state !== "live") return stop(`the program ended before it produced anything (${terminal.state}${terminal.exit_code !== null ? `, exit ${terminal.exit_code}` : ""})`);
 		const lower = flat(screen).toLowerCase();
 		const prompt = trustPromptOn(screen);
@@ -7457,7 +7519,7 @@ async function waitForResult(hc, target, pacing, options) {
 	let told = began;
 	for (;;) {
 		const present = fs.existsSync(path.join(target.candidateDir, RESULT_FILE));
-		const terminal = await look(hc, target.address);
+		const terminal = await look(hc, target.address, pacing, options.pollMs);
 		const now = pacing.now().getTime();
 		if (present && resultSince === null) resultSince = now;
 		const verdict = judgeCompletion(present, terminal ? {
@@ -8355,7 +8417,8 @@ async function cmdRun(deps, projectDir, stageArg, storyId, options) {
 		}]
 	};
 	writeJson(stateFile(project, runId), run);
-	return dispatchResult(deps, await startTerminal(deps, project, run), `${role} for ${stage}`, warnings);
+	const started = await startTerminal(deps, project, run);
+	return dispatchResult(deps, started, `${role} for ${stage}`, started.warnings);
 }
 /**
 * Why a role cannot be dispatched: no route at all, or only a placeholder
@@ -8465,6 +8528,14 @@ function watchOptions(project) {
 		pollMs: ms(hc.poll_seconds, WATCH_DEFAULTS.pollMs)
 	};
 }
+/**
+* End a terminal the host started, tried again while hc answers
+* `unavailable` (hc 0.1.23 lists that kind for terminal.kill). A kill that
+* still fails is left as it is: the run's state says what happened.
+*/
+async function endTerminal(deps, project, hc, address) {
+	await retryUnavailable(() => hc.kill(address), deps, watchOptions(project).pollMs).catch(() => void 0);
+}
 /** One progress line, with the local time and its zone in front. */
 function say(deps, line) {
 	deps.progress(`[${clock(deps.now(), deps.timeZone)}] ${line}`);
@@ -8495,14 +8566,39 @@ async function launchRun(deps, project, hc, prepared) {
 				core_id: hello.core_id
 			}
 		};
+		const tooOld = hcVersionWarning(hello.version);
+		if (tooOld !== null && !run.warnings.includes(tooOld)) run = {
+			...run,
+			warnings: [...run.warnings, tooOld]
+		};
 		sent = true;
-		const started = await hc.run({
-			argv: run.argv,
-			cwd: run.run_dir,
-			name: run.terminal.name,
-			labels: run.terminal.labels,
-			env
-		});
+		const watch = watchOptions(project);
+		let started;
+		let startNote = null;
+		try {
+			started = await hc.run({
+				argv: run.argv,
+				cwd: run.run_dir,
+				name: run.terminal.name,
+				labels: run.terminal.labels,
+				env
+			});
+		} catch (error) {
+			if (!(error instanceof HcRpcError)) throw error;
+			let found;
+			try {
+				found = await retryUnavailable(() => hc.list({ bungo_attempt: attemptId(run) }), deps, watch.pollMs);
+			} catch (listError) {
+				return saveRun(project, run, "delivery_uncertain", `hc refused the start (${error.kind} — ${error.message}) and its terminals could not be listed (${listError instanceof Error ? listError.message : String(listError)}); it may or may not be running`, deps.now().toISOString());
+			}
+			const match = found[0];
+			if (!match) throw new HcRpcError(error.kind, error.rpcCode, `${error.message}; hc lists no terminal for this attempt`);
+			started = {
+				...match,
+				first_message: null
+			};
+			startNote = `hc answered the start with ${error.kind} (${error.message}), but lists terminal ${match.address} for this attempt (${match.state}); that terminal is this run's, and nothing was started again`;
+		}
 		run = {
 			...run,
 			terminal: {
@@ -8512,8 +8608,7 @@ async function launchRun(deps, project, hc, prepared) {
 				...started.first_message ? { first_message_sent: started.first_message.sent } : {}
 			}
 		};
-		run = saveRun(project, run, "dispatched", `hc terminal ${started.address}`, deps.now().toISOString());
-		const watch = watchOptions(project);
+		run = saveRun(project, run, "dispatched", startNote ?? `hc terminal ${started.address}`, deps.now().toISOString());
 		const check = await confirmStarted(hc, {
 			address: started.address,
 			runId: run.run_id,
@@ -8533,7 +8628,7 @@ async function launchRun(deps, project, hc, prepared) {
 			};
 			run = saveRun(project, run, "dispatched", `the agent started (seen by its ${check.by})${check.trustConfirmed ? "; the host confirmed its folder-trust dialog for this run dir" : ""}`, deps.now().toISOString());
 		} else {
-			await hc.kill(started.address).catch(() => void 0);
+			await endTerminal(deps, project, hc, started.address);
 			run = saveRun(project, {
 				...run,
 				start_screen: screenTail(check.screen),
@@ -8549,7 +8644,7 @@ async function launchRun(deps, project, hc, prepared) {
 			const address = run.terminal.address;
 			if (address === void 0) run = saveRun(project, run, "failed", `${note}; nothing was started`, at);
 			else {
-				await hc.kill(address).catch(() => void 0);
+				await endTerminal(deps, project, hc, address);
 				run = saveRun(project, run, "failed", `${note}, after terminal ${address} had started; the terminal was ended`, at);
 			}
 		}
@@ -8766,10 +8861,11 @@ async function collectRun(deps, project, loaded, options, spec) {
 	if (!options.offline) {
 		let hc = null;
 		try {
-			hc = await deps.connectHc(hcConfig(project));
-			await hc.hello();
+			const client = await deps.connectHc(hcConfig(project));
+			hc = client;
+			await client.hello();
 			if (run.terminal.address === void 0) {
-				const match = (await hc.list({ bungo_attempt: attemptId(run) }))[0];
+				const match = (await retryUnavailable(() => client.list({ bungo_attempt: attemptId(run) }), deps, watchOptions(project).pollMs))[0];
 				if (match) {
 					run = {
 						...run,
@@ -8784,7 +8880,10 @@ async function collectRun(deps, project, loaded, options, spec) {
 					run = saveRun(project, run, "failed", "reconciled: hc has no terminal for this attempt; it never started", deps.now().toISOString());
 					return done(1, [`Run ${runId} never started (hc has no terminal for it). It is safe to start it again.`]);
 				}
-			} else terminal = await hc.get(run.terminal.address);
+			} else {
+				const address = run.terminal.address;
+				terminal = await retryUnavailable(() => client.get(address), deps, watchOptions(project).pollMs);
+			}
 		} catch (error) {
 			if (error instanceof HcRpcError && error.kind === "not_found") terminal = null;
 			else if (error instanceof BungoError) throw error;
@@ -10492,7 +10591,8 @@ async function setupAssist(deps, project, setup, options) {
 		}]
 	};
 	writeJson(stateFile(project, runId), run);
-	return dispatchResult(deps, await startTerminal(deps, project, run), what, warnings);
+	const started = await startTerminal(deps, project, run);
+	return dispatchResult(deps, started, what, started.warnings);
 }
 /**
 * The goal a scoring standard is proposed for: the confirmed goal of one
@@ -12901,7 +13001,7 @@ function stepFailed(code, lines, details) {
 */
 async function reconcileInFlight(deps, project, hc, found) {
 	if (!found || found.terminal.address !== void 0) return found;
-	const terminal = (await hc.list({ bungo_attempt: attemptId(found) }))[0];
+	const terminal = (await retryUnavailable(() => hc.list({ bungo_attempt: attemptId(found) }), deps, watchOptions(project).pollMs))[0];
 	if (terminal) return saveRun(project, {
 		...found,
 		terminal: {
@@ -12914,7 +13014,7 @@ async function reconcileInFlight(deps, project, hc, found) {
 }
 /** A run whose inputs changed since it was started: its result would be about something else, so it is ended. */
 async function endStaleRun(deps, project, hc, run, talk) {
-	if (run.terminal.address !== void 0) await hc.kill(run.terminal.address).catch(() => void 0);
+	if (run.terminal.address !== void 0) await endTerminal(deps, project, hc, run.terminal.address);
 	saveRun(project, run, "failed", "what the step is given changed since this run was started; its terminal was ended", deps.now().toISOString());
 	say(deps, `${talk.tag}: run ${run.run_id} was started from other inputs; ended it`);
 }
@@ -12922,6 +13022,7 @@ async function endStaleRun(deps, project, hc, run, talk) {
 async function launchChecked(deps, project, hc, prepared, talk) {
 	say(deps, `${talk.tag}: starting ${routeText(prepared.route)}, attempt ${prepared.attempt}`);
 	const run = await launchRun(deps, project, hc, prepared);
+	for (const warning of run.warnings) if (!prepared.warnings.includes(warning)) say(deps, `${talk.tag}: warning: ${warning}`);
 	if (run.state === "delivery_uncertain") throw notReady("delivery_uncertain", `The connection to hc dropped while the ${talk.what} was starting. It may or may not be running. Run \`${talk.again}\` again: it looks for the terminal before it starts anything.`, { run_id: run.run_id });
 	if (run.state !== "dispatched") throw stepFailed(run.start_prompt !== void 0 ? "agent_trust_prompt" : "agent_not_started", [
 		`The ${talk.what} did not start, so bungo is not waiting for it.`,
@@ -12957,7 +13058,7 @@ async function awaitHeld(deps, project, hc, started, talk, spec) {
 	if (waited.outcome === "timeout") throw notReady("still_working", `The ${talk.what} is still working after ${Math.round(watch.waitTimeoutMs / 6e4)} minutes (run ${run.run_id}, terminal ${address}). It was left running. Run \`${talk.again}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run the same command again: a new attempt is started.`, { run_id: run.run_id });
 	if (waited.outcome === "stopped_without_result") {
 		const screen = screenTail(await hc.read(address, 0).then((r) => r.text, () => ""));
-		await hc.kill(address).catch(() => void 0);
+		await endTerminal(deps, project, hc, address);
 		run = saveRun(project, {
 			...run,
 			start_screen: screen
@@ -12976,7 +13077,7 @@ async function awaitHeld(deps, project, hc, started, talk, spec) {
 		throw stepFailed("no_result", [`The ${talk.what} ended without a result (run ${run.run_id}).`, `Run \`${talk.again}\` again for another attempt; ${talk.kept}.`]);
 	}
 	const checked = verifyAndFreeze(deps, project, run, spec);
-	if (hcConfig(project).keep_terminals !== true) await hc.kill(address).catch(() => void 0);
+	if (hcConfig(project).keep_terminals !== true) await endTerminal(deps, project, hc, address);
 	if (checked.problems.length > 0) throw stepFailed(talk.rejected, [
 		`What the ${talk.what} handed in was rejected (run ${run.run_id}):`,
 		...checked.problems.map((p) => `  - ${p}`),
@@ -15391,7 +15492,7 @@ var technique_default = "---\nname: bungo-technique\ndescription: Suggest techni
 // src/skill/references/json.md
 var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                 | Keys worth reading                                                                                                                                                          |\n| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `next`                  | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`                      |\n| `status`                | the runs bungo knows about, with their state                                                                                                                                |\n| `story show`            | `topic`, `genre`, `modules`, `material`, `removed_material`, `draft` (with `left_out`, `previous_left_out`)                                                                 |\n| `story remove-material` | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                   |\n| `draft`                 | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next` |\n| `draft --dry-run`       | `assembly` (routes, modules, caps, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                        |\n| `round`                 | the same as `draft`, for a round that is already written                                                                                                                    |\n| `feel`                  | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`                                                                                       |\n| `accept`                | `acceptance`, `output` (where the accepted text is)                                                                                                                         |\n| `goal`                  | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                         |\n| `technique list`        | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                           |\n| `technique suggest`     | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                          |\n| `technique pick`        | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                  |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).\n  `gaps` is the gaps alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`. A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n\nIn `technique suggest` (and `goal` with an effect), each item of\n`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects\nasked for that it helps), `fits`, `not_for`, `requires`, `evidence`,\n`source`, `score` and `why_here` (why it stands where it stands), `history`\n(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said\nin `feel` after a round that used it, never scored) and `conflicts` (each\nwith `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is\n`layers` when no earlier decision of the person's changed the order.\n`withheld` lists what is not offered, with `code` (`no_material`,\n`unavailable`) and `why`. `bungo technique pick` refused for want of a\nterminal (`needs_person`) carries the techniques in `error.details.items`,\neach with its `number` and its `text` (the title). A relayed pick names a\ntechnique by that `text`.\n";
 // src/skill/references/settings.md
-var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- Setup work (`bungo setup assist`) is routed from the shared layer,\n  `story-rules/layers/shared.json`: `setup.<role>` first, then the bare\n  `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the\n  output says so; an explicit `setup.reviewer` always wins. No other setup\n  role and no other stage falls back. With none of them set, `setup assist`\n  stops with `no_route` and names `setup.<role>` and the file to add it to.\n- bungo never picks a model. The one fallback is a key of the project's own\n  routing, never another agent or model of bungo's.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Technique principles\n\nA technique principle is a `principles` skill whose entry file has a\n`technique:` block in its front matter. A layer offers techniques by id:\n`\"techniques\": [\"house/stakes-title\", \"house/proof-first\"]`. Lists are\nunions over shared, brand, series and story, so a brand or a series can add\nits own. Offering a technique composes it nowhere: only a person's pick\n(`bungo technique pick`) gives it to the writer and the reviewer of a story's\nlater rounds. The block holds one `key: value` per indented line:\n\n```text\n---\nname: stakes-title\ndescription: Put what was at stake in the title, when the piece shows it.\nmetadata:\n  axis: principles\ntechnique:\n  title: Put what was at stake in the title\n  effects: click\n  fits: The piece is about a cost, a near miss or a mistake that the material shows.\n  not_for: The piece is a plain win, or the material does not show the problem.\n  requires: The material shows the problem, the cost or the mistake the title names.\n  evidence: verified (one study of headline tests); the examples are successes only\n  source: The author, \"The title of the article\", 2026-12-02, https://example.com/article\n  clashes: positive only | no negativity\n---\n```\n\n`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.\n`effects` is a comma-separated list of effect names (lowercase letters,\ndigits and hyphens); bungo has no list of its own, and `bungo technique\nlist` shows the names the offered techniques use. `requires` says what the\nmaterial has to hold so the technique does not mislead the reader; while a\nstory has no material, such a technique is withheld. `clashes` holds\nphrases, separated by `|`, that mark a stated preference the technique works\nagainst; a phrase found in the person's goal or confirmed feedback is shown\nas a conflict. Register and lock the skill like any other.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
+var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\nbungo starts every agent through hc, and supports hc 0.1.23 or later. Check\nwith `hc --version`; update with `hc update`, which keeps running terminals.\nOn an older hc a run still starts, and each step prints a warning that is\nalso kept in the run's `warnings`; tell your person, and leave the update to\nthem when other work shares the same hc.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- Setup work (`bungo setup assist`) is routed from the shared layer,\n  `story-rules/layers/shared.json`: `setup.<role>` first, then the bare\n  `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the\n  output says so; an explicit `setup.reviewer` always wins. No other setup\n  role and no other stage falls back. With none of them set, `setup assist`\n  stops with `no_route` and names `setup.<role>` and the file to add it to.\n- bungo never picks a model. The one fallback is a key of the project's own\n  routing, never another agent or model of bungo's.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Technique principles\n\nA technique principle is a `principles` skill whose entry file has a\n`technique:` block in its front matter. A layer offers techniques by id:\n`\"techniques\": [\"house/stakes-title\", \"house/proof-first\"]`. Lists are\nunions over shared, brand, series and story, so a brand or a series can add\nits own. Offering a technique composes it nowhere: only a person's pick\n(`bungo technique pick`) gives it to the writer and the reviewer of a story's\nlater rounds. The block holds one `key: value` per indented line:\n\n```text\n---\nname: stakes-title\ndescription: Put what was at stake in the title, when the piece shows it.\nmetadata:\n  axis: principles\ntechnique:\n  title: Put what was at stake in the title\n  effects: click\n  fits: The piece is about a cost, a near miss or a mistake that the material shows.\n  not_for: The piece is a plain win, or the material does not show the problem.\n  requires: The material shows the problem, the cost or the mistake the title names.\n  evidence: verified (one study of headline tests); the examples are successes only\n  source: The author, \"The title of the article\", 2026-12-02, https://example.com/article\n  clashes: positive only | no negativity\n---\n```\n\n`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.\n`effects` is a comma-separated list of effect names (lowercase letters,\ndigits and hyphens); bungo has no list of its own, and `bungo technique\nlist` shows the names the offered techniques use. `requires` says what the\nmaterial has to hold so the technique does not mislead the reader; while a\nstory has no material, such a technique is withheld. `clashes` holds\nphrases, separated by `|`, that mark a stated preference the technique works\nagainst; a phrase found in the person's goal or confirmed feedback is shown\nas a conflict. Register and lock the skill like any other.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
 // src/skill/references/worker.md
 var worker_default = "---\nname: bungo-worker\ndescription: For an agent that bungo started inside a run. Not for the agent that drives bungo.\n---\n\n# Inside a run\n\nYou were started by bungo in a folder of your own, with a first message\nthat names `packet/prompt.md`. That file is your whole task and the only\nauthority for it: it says what to write, what the output looks like, which\nskills to read and from which paths, and the rules that hold. Where\nanything here differs from your packet, the packet is right.\n\nWhat holds for every run:\n\n- Read `packet/prompt.md` and do exactly what it says. Read the skills it\n  lists from the paths it gives, and no others.\n- Write only inside the output folder the packet names. No other files, no\n  subfolders, no links.\n- Write `result.json` last, exactly as the packet shows it. Never copy a run\n  id, an attempt, a nonce, a digest, a goal id or a schema name into any\n  file: the host knows which attempt this is and binds your files to it.\n- Do not start other agents. Do not ask the person anything: record a\n  question you could not settle where the packet says to.\n- You cannot approve, adopt or publish anything, and you cannot record\n  anything as the person's words. The host checks your files and decides.\n- Do not run `bungo goal`, `bungo feel` or `bungo accept`. They refuse\n  inside a run.\n\nWhat each step of a draft round is for (the packet has the details):\n\n- `brief`: the reader card and the material check. Write no copy, quote the\n  material exactly, mark what it only names as a gap, look nothing up.\n- `fill`: go to the original sources for the gaps you are given. Save the\n  text of each source as you retrieved it, quote it exactly, give its\n  address and where in it the words are. What you cannot retrieve is\n  unfilled, with the reason. Never write a passage from memory.\n- `recheck`: say for each gap whether what was fetched explains it, and\n  quote the words.\n- `write`: two or three variants. Explain a thing from what you were given\n  or leave it out; never make an explanation up.\n- `review`: notes, not a verdict. You did not write the drafts and you do\n  not edit them.\n\nbungo looks every quote up itself. A quote it cannot find is rejected.\n";
 // src/skill/index.ts
@@ -15639,7 +15740,8 @@ const COMMAND_GROUPS = [
 					"Foreground; progress on stderr, the round on stdout. Safe to run again: finished steps are kept.",
 					"fill and recheck run only with the fill module on and a gap in the brief.",
 					"Refuses (exit 3) while the last round has no reaction, and at the round cap.",
-					"--dry-run shows what would be assembled and how the fill agent would be started; starts nothing."
+					"--dry-run shows what would be assembled and how the fill agent would be started; starts nothing.",
+					"Starts agents through hc 0.1.23 or later (`hc --version`; `hc update`). An older hc is not refused: each step warns and records it on the run."
 				],
 				skill: "draft"
 			},

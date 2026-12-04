@@ -2,7 +2,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import { adapterFor } from "../../src/adapters/index.ts";
-import { confirmStarted, type Pacing } from "../../src/host/watch.ts";
+import { HcRpcError } from "../../src/hc/client.ts";
+import {
+  confirmStarted,
+  type Pacing,
+  retryUnavailable,
+  UNAVAILABLE_RETRIES,
+  waitForResult,
+} from "../../src/host/watch.ts";
 import { FakeHc } from "./../helpers.ts";
 
 /** confirmStarted against a fake hc: what the host presses at a folder-trust dialog, and when it gives up. */
@@ -115,5 +122,88 @@ describe("confirmStarted and folder-trust dialogs", () => {
     expect(check.started).toBe(false);
     expect(check.prompt).toBeUndefined();
     expect(check.reason).toBe("nothing happened within 20 seconds");
+  });
+});
+
+describe("hc answers unavailable: read-only calls are tried again, a few times", () => {
+  test("retryUnavailable tries again one poll apart and returns what the call then gives", async () => {
+    const pacing = clock();
+    let calls = 0;
+    const value = await retryUnavailable(
+      () => {
+        calls += 1;
+        return calls < 3
+          ? Promise.reject(new HcRpcError("unavailable", -32000, "busy"))
+          : Promise.resolve("ok");
+      },
+      pacing,
+      4_000,
+    );
+    expect(value).toBe("ok");
+    expect(calls).toBe(3);
+    expect(pacing.slept).toBe(8_000);
+  });
+
+  test("retryUnavailable gives up after its bounded tries, and never retries another error", async () => {
+    const pacing = clock();
+    let calls = 0;
+    await expect(
+      retryUnavailable(
+        () => {
+          calls += 1;
+          return Promise.reject(new HcRpcError("unavailable", -32000, "busy"));
+        },
+        pacing,
+        4_000,
+      ),
+    ).rejects.toMatchObject({ kind: "unavailable" });
+    expect(calls).toBe(UNAVAILABLE_RETRIES + 1);
+    expect(pacing.slept).toBe(UNAVAILABLE_RETRIES * 4_000);
+
+    calls = 0;
+    await expect(
+      retryUnavailable(
+        () => {
+          calls += 1;
+          return Promise.reject(new HcRpcError("not_found", -32000, "gone"));
+        },
+        clock(),
+        4_000,
+      ),
+    ).rejects.toMatchObject({ kind: "not_found" });
+    expect(calls).toBe(1);
+  });
+
+  test("confirmStarted looks past a terminal that is unavailable for a moment, and still sees the agent start", async () => {
+    const hc = new FakeHc();
+    const address = await start(hc);
+    const t = hc.terminals.find((x) => x.address === address);
+    if (t) t.status = "working";
+    hc.unavailable = { get: 2, read: 1, list: 0, kill: 0 };
+    const check = await confirmStarted(hc, target(address), adapterFor("claude"), clock(), options);
+    expect(check).toMatchObject({ started: true, by: "status" });
+    expect(hc.calls.filter((c) => c === "terminal.get")).toHaveLength(3);
+  });
+
+  test("waitForResult: a terminal that stays unavailable ends the wait with hc's error, after the bounded tries", async () => {
+    const hc = new FakeHc();
+    const address = await start(hc);
+    hc.unavailable = { get: 100, read: 0, list: 0, kill: 0 };
+    await expect(
+      waitForResult(hc, target(address), clock(), { timeoutMs: 1_800_000, pollMs: 4_000 }),
+    ).rejects.toMatchObject({ kind: "unavailable" });
+    expect(hc.calls.filter((c) => c === "terminal.get")).toHaveLength(UNAVAILABLE_RETRIES + 1);
+  });
+
+  test("not_found is not retried: hc lost the terminal, and the wait ends without a result", async () => {
+    const hc = new FakeHc();
+    const address = await start(hc);
+    hc.terminals = [];
+    const waited = await waitForResult(hc, target(address), clock(), {
+      timeoutMs: 1_800_000,
+      pollMs: 4_000,
+    });
+    expect(waited.outcome).toBe("ended_without_result");
+    expect(hc.calls.filter((c) => c === "terminal.get")).toHaveLength(1);
   });
 });

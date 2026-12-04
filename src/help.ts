@@ -192,6 +192,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "fill and recheck run only with the fill module on and a gap in the brief.",
           "Refuses (exit 3) while the last round has no reaction, and at the round cap.",
           "--dry-run shows what would be assembled and how the fill agent would be started; starts nothing.",
+          "Starts agents through hc 0.1.23 or later (`hc --version`; `hc update`). An older hc is not refused: each step warns and records it on the run.",
         ],
         skill: "draft",
       },

@@ -14,6 +14,8 @@ bungo --version      # prints 0.8.0
 npx github:memorysaver/bungo#v0.8.0 --help
 ```
 
+bungo starts its agents through hc (herdr-core) 0.1.23 or later; check with `hc --version` and update with `hc update` (an older hc is warned about, not refused).
+
 The global install puts `bungo` on your PATH (`bungo --help`, `bungo --skill`); `npx` runs it once. To upgrade, install again with the newer tag. `README.md` has the full section.
 
 The commands below are for work on this repository itself.

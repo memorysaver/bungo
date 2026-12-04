@@ -24,6 +24,12 @@ default goal is relayed word for word with `bungo setup goal --relayed-from`
 and its five answer flags, and a piece's goal with `bungo goal --story <id>`;
 the `setup` procedure has both.
 
+bungo starts every agent through hc, and supports hc 0.1.23 or later. Check
+with `hc --version`; update with `hc update`, which keeps running terminals.
+On an older hc a run still starts, and each step prints a warning that is
+also kept in the run's `warnings`; tell your person, and leave the update to
+them when other work shares the same hc.
+
 `bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`
 attach a brand to a new story. Fresh `init` writes a missing brand layer as
 a stub. To set or change an existing story's brand without a terminal:
