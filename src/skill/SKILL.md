@@ -44,8 +44,9 @@ picks: see the procedure `technique`.
 
 When your person says something about the piece before its first round
 (while the outline is being written, say), record it with `bungo feel` all
-the same: it is tied to the story's stage, and the next outline and the
-next round are written with it. See the procedure `feel`.
+the same: it is tied to the story's stage, and the next outline (when the
+story has one) and the next round are written with it. See the procedure
+`feel`.
 
 When your person says how it should feel only in open words ("make it grab
 people"), bungo can propose named terms for those words, from literary

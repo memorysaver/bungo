@@ -96,11 +96,17 @@ bungo feel --story <id> --relayed-from chat --verbatim "<their exact words>"
   with the same flags. Named terms work the same way too, and a term
   proposal for these words can still be decided after round 1.
 - The words, every entry and every term your person keeps go to the
-  story's next outline and next draft round, and stay with every later
-  round. A run already at work or held keeps the packet it was given:
-  nothing is restarted for the words. Its reviewer is told the work was
-  started before them, and notes where it does not follow them without
-  failing it for that.
+  story's next outline (when the story has the outline module on) and next
+  draft round, and stay with every later round. A run already at work or
+  held keeps the packet it was given: nothing is restarted for the words,
+  and a reading of the material kept for them does not take away what a
+  held write was given. Its reviewer is told the work was started before
+  them, and notes where it does not follow them without failing it for
+  that; a reviewer of work written with them holds it to them as to any
+  other note.
+- Terms kept for these words are shown to the writer and the reviewer with
+  the words, and are not checked term by term. Once the piece is accepted,
+  `bungo reframe` no longer reads them.
 - Kept rationale and rhetoric entries go to the project's voice log, for
   later pieces, as after a round.
 - There are no directions yet: leave `--direction` out. `--replay` does not

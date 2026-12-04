@@ -626,6 +626,14 @@ describe("before the first round: the reframer, and a held proposal decided by i
     expect(inputNames(writer?.run_id as string)).toContain("said-before");
     expect(inputNames(writer?.run_id as string)).not.toContain("reframe");
     expect(promptOf(world, writer?.run_id as string)).toContain('懸念 (suspense) for "吸引人一點"');
+    // Its id is one of said-before's own, never a round's r1.
+    const handed = JSON.parse(
+      fs.readFileSync(
+        path.join(writer?.run_dir as string, "packet", "inputs", "said-before.json"),
+        "utf8",
+      ),
+    ) as { said: { terms?: { id: string }[] }[] };
+    expect(handed.said[0]?.terms?.map((t) => t.id)).toEqual(["b1"]);
   });
 
   test("after round 1, --from feel still decides a held proposal for words said before it; with no such words it is no_open_reaction", async () => {
@@ -789,21 +797,32 @@ describe("help and the bundled skill say feel works before the first round", () 
       commandHelp("feel") as NonNullable<ReturnType<typeof commandHelp>>,
     );
     expect(help).toContain("before the first round");
-    expect(help).toContain("next outline and next draft round");
+    const flat = (text: string): string => text.replace(/\s+/g, " ");
+    expect(flat(help)).toContain("next outline (with the outline module on) and next draft round");
     expect(help).toContain("voice log");
     expect(help).not.toContain("Write a round first");
     const reframeHelp = renderCommandHelp(
       commandHelp("reframe") as NonNullable<ReturnType<typeof commandHelp>>,
     );
     expect(reframeHelp).toContain("Words the person said before the first round");
+    // Their terms travel with the words and get no per-term check.
+    expect(flat(reframeHelp)).toContain(
+      "they are shown to the writer and the reviewer with the words, and are not checked term by term",
+    );
+    expect(flat(procedure("reframe")?.text ?? "")).toContain(
+      "They are shown to the writer and the reviewer with the words, and are not checked term by term",
+    );
     expect(procedure("reframe")?.text ?? "").toContain(
       "A proposal for them can still be decided\nafter round 1.",
     );
     const doc = procedure("feel")?.text ?? "";
     expect(doc).toContain("## Before the first round");
-    expect(doc).toContain("story's next outline and next draft round");
+    expect(flat(doc)).toContain(
+      "story's next outline (when the story has the outline module on) and next draft round",
+    );
     expect(doc).toContain("keeps the packet it was given");
-    expect(doc).toContain("Its reviewer is told the work was\n  started before them");
+    expect(flat(doc)).toContain("Its reviewer is told the work was started before them");
+    expect(flat(doc)).toContain("are not checked term by term");
   });
 });
 
@@ -1001,5 +1020,21 @@ describe("a reading kept before the first round never takes seeds away from a he
     expect(runs.filter((r) => r.step === "write")).toHaveLength(1);
     const review = runs.findLast((r) => r.step === "review");
     expect(promptOf(world, review?.run_id as string)).toContain(READING_SECOND);
+  });
+});
+
+describe("where the output says the words go", () => {
+  test("a next outline is promised only when the story has the outline module on", async () => {
+    await recordSetupGoal(world);
+    world.human.interactive = false;
+    // The sample story switches the outline module off: no outline is written.
+    const off = all(await feel(QUICK, { relayedFrom: CHAT, verbatim: WORDS }));
+    expect(off).toContain(`go to story ${QUICK}'s next draft round;`);
+    expect(off).not.toContain("next outline");
+    editLayer(world, "story/quick-story.json", (layer) => {
+      layer["modules"] = { research: false, outline: true, fact_check: false };
+    });
+    const on = all(await feel(QUICK, { relayedFrom: CHAT, verbatim: `${WORDS} 再說一次。` }));
+    expect(on).toContain(`go to story ${QUICK}'s next outline and next draft round;`);
   });
 });
