@@ -62,8 +62,9 @@ words alone.
 
 ## Named terms for how it should feel
 
-When the project routes a reframer (`feel.reframer`, or the extractor's
-route), bungo then has it read the same words. It prints either nothing to
+When the project routes a reframer of its own (`feel.reframer` or
+`reframer`; the extractor's route does not start it), bungo then has it read
+the same words. It prints either nothing to
 reframe, with the reason, or 2 to 4 numbered terms, each next to the words
 it names. Read those back too, and relay what your person decides with
 `bungo reframe`: see the procedure `reframe`.

@@ -15,12 +15,13 @@ as a name for a part of what they said.
 ## 1. When it runs
 
 - After `bungo feel` records new words, bungo has the reframer read them,
-  when the project routes one. It runs after the words are on record and
-  never holds them up.
+  when the project routes a reframer of its own (`feel.reframer` or
+  `reframer`). It runs after the words are on record and never holds them
+  up. Deciding a held run (`--run`, `--drop`) and a replay start none.
 - On demand, from words already on record:
 
 ```text
-bungo reframe --story <id>                       (the latest reaction, or the goal before any)
+bungo reframe --story <id>                       (the reaction the next round answers, else the goal)
 bungo reframe --story <id> --from goal           (the goal's answers; works before the first round)
 bungo reframe --story <id> --from direction [--material <name>]
 ```
@@ -30,15 +31,22 @@ kind `direction` (`bungo story add-material --story <id> <file> --kind
 direction`). bungo reads the words from the record only. Do not pass words
 of your own; there is no flag for that.
 
-The route is `feel.reframer`, else `reframer`, else the extractor's. With
-none, `bungo reframe` stops with `no_route` and `bungo feel` records the
-words and says the reframer is missing. bungo picks no model: that is your
+`--from feel` reads the reaction the next round answers. Once a later round
+is written, or the piece is accepted, there is none (`no_open_reaction`):
+reframe the goal or a direction note instead. A replayed reaction counts
+once your person confirmed it is theirs.
+
+On demand the route is `feel.reframer`, else `reframer`, else the
+extractor's. With none, `bungo reframe` stops with `no_route`. After `feel`
+only the reframer's own route starts it, so a project that routes only the
+extractor sees `feel` as before. bungo picks no model: that is your
 person's setting.
 
 ## 2. What it prints
 
 Either nothing to reframe, with the reason (`already_specific`,
-`names_a_term`, `no_evaluative_span`): show nothing and go on. Or 2 to 4
+`names_a_term`, `no_evaluative_span`): show nothing and go on; run it again
+when your person asks, and the reframer reads the words again. Or 2 to 4
 numbered terms, each with:
 
 - the term: Traditional Chinese first, the English name in parentheses;
@@ -67,7 +75,10 @@ bungo reframe --story <id> [--from ...] --relayed-from chat --verbatim "<the wor
   their own words. The term and their words it names stay as they are.
 - `--add "<bank term>=<their words>"`: a term of the bank they named
   themselves, and the span of their words it names. Only a bank term, as
-  `bungo reframe terms` lists it, and only when their reply names it.
+  `bungo reframe terms` lists it, only when their reply names it, and at
+  most 4. When no term proposal waits (none was made, or the reframer found
+  nothing to reframe), `--add` alone records the terms they named.
+- `--edit-text` words become one line of at most 200 characters.
 - `--no-terms`: they keep none.
 - A term you do not name is dropped. Nothing is kept by default.
 - The text is matched exactly, apart from spacing. One that names no term

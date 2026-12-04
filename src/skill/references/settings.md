@@ -59,11 +59,11 @@ a stub. To set or change an existing story's brand without a terminal:
   `research` module). `feel.extractor` reads a reaction for entries; without
   it the words are recorded and nothing is taken from them.
 - `feel.reframer` proposes named terms for how the person wants a piece to
-  feel (`bungo reframe`, and after `bungo feel`). bungo looks up
-  `feel.reframer`, then `reframer`, then the extractor's route
-  (`feel.extractor`, `extractor`), and says which key it used. With none,
-  `bungo reframe` stops with `no_route` and `bungo feel` records the words
-  and says the reframer is missing.
+  feel. For `bungo reframe` bungo looks up `feel.reframer`, then
+  `reframer`, then the extractor's route (`feel.extractor`, `extractor`),
+  and says which key it used; with none it stops with `no_route`. After
+  `bungo feel` only `feel.reframer` or `reframer` starts it: a project that
+  routes only the extractor sees `feel` as before.
 - Setup work (`bungo setup assist`) is routed from the shared layer,
   `story-rules/layers/shared.json`: `setup.<role>` first, then the bare
   `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the
