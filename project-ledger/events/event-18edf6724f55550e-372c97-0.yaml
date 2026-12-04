@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edf6724f55550e-372c97-0
+title: Records updated
+status: recorded
+description: link RM-73
+refs:
+- D-26
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T05:39:57.208Z
+updated_at: 2026-12-04T05:39:57.208Z
+data:
+  recorded_at: 2026-12-04T05:39:57.208Z
+  revisions:
+    D-26: 3fcfa2f2615a5cb1975c630edadcefa8ee523fbc3f1f5a2c0e8ea7311dad69b5
+  transitions:
+  - after_revision: 3fcfa2f2615a5cb1975c630edadcefa8ee523fbc3f1f5a2c0e8ea7311dad69b5
+    before_revision: ed3cb772674e81ba598b937980d6c473ac288b94b275da9c06a9c7e8f8176b5f
+    from: pending
+    id: D-26
+    kind: decision
+    to: pending

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edf670f46b7742-372c4e-0
+title: Records updated
+status: recorded
+description: hc 0.1.23 support, pending D-26
+refs:
+- RM-73
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T05:39:51.388Z
+updated_at: 2026-12-04T05:39:51.388Z
+data:
+  recorded_at: 2026-12-04T05:39:51.388Z
+  revisions:
+    RM-73: c04846ce7cd413303c8b71fc6fc8300b88f2185f0f7d252b39bb2ebeb579d6f7
+  transitions:
+  - after_revision: c04846ce7cd413303c8b71fc6fc8300b88f2185f0f7d252b39bb2ebeb579d6f7
+    before_revision: null
+    from: null
+    id: RM-73
+    kind: roadmap
+    to: pending

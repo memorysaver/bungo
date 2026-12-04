@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## Unreleased (0.9.0)
 
+- bungo supports hc 0.1.23 or later (`MIN_HC_VERSION`; check with `hc --version`, update with `hc update`). On an older hc a run still starts: each `draft` step prints a warning, and the run's `warnings` keep it next to the version `hello` reported (`run.hc`); a version bungo cannot read never blocks. When `terminal.run` answers with an error, bungo looks for the attempt's terminal by label before it fails the run or starts anything again: found, the run goes on with it; the list failing too leaves it `delivery_uncertain`. `terminal.get`, `read`, `list` and `kill` answered with hc's `unavailable` are tried again up to three times, one poll apart. The claude adapter puts `--` before the first message. Proposed, not accepted (docs/design/bungo-design.md D-26).
 - Docs: the README's Install section leads with the GitHub tag install (`npm i -g github:memorysaver/bungo#v0.8.0`), checks it with `bungo --version`, shows the one-off `npx` form, says the package is not on the npm registry and how to upgrade (install again with a newer tag). `AGENTS.md` carries the same pin, and now tells people to run `npm test` and `npm run check`.
 
 ## 0.8.0 (2026-12-04)
