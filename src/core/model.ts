@@ -289,14 +289,17 @@ export function outlineTask(given: { goal: boolean; research: boolean }): string
 export const GOAL_STAGE = "copy" satisfies StageId;
 
 /**
- * What of the story itself every role of a staged stage is given, besides
- * its own inputs (docs/design/bungo-design.md D-29): all of the story's
- * material, with each file's kind, and, from the outline stage on, the
- * story's goal (the one recorded for the copy stage, read-only). The topic
- * stage researches the topic and comes before the goal, so it is not given one.
+ * What of the story itself a staged stage's packets are given, besides the
+ * stage's own inputs (docs/design/bungo-design.md D-29). Only the outline
+ * stage (its writer and its reviewer): all of the story's material, with each
+ * file's kind, and the piece's goal, read-only (the story's goal for the copy
+ * stage, else the project's default goal, as for `bungo draft`). Every other
+ * stage keeps the packet it had in 0.10.0; the draft loop carries the goal and
+ * the material to all of its steps.
  */
 export function stagedStoryInputs(stage: StageId): { goal: boolean; material: boolean } {
-  return { goal: STAGES.indexOf(stage) >= STAGES.indexOf("outline"), material: true };
+  const outline = stage === "outline";
+  return { goal: outline, material: outline };
 }
 
 const REVIEW_TASK =

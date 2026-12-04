@@ -628,7 +628,8 @@ describe("human gates", () => {
       verbatim: "GO, this is the right topic.",
       source: { kind: "human", channel: "tty" },
     });
-    expect(nextStep(world)).toMatchObject({ kind: "dispatch", stage: "outline", role: "writer" });
+    // The outline comes next; it is not written before the goal (D-29).
+    expect(nextStep(world)).toMatchObject({ kind: "human", stage: "copy", record: "goal" });
   });
 
   test("an approval is refused when nobody is at the terminal", async () => {
@@ -695,14 +696,16 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
       },
       source: { kind: "human", channel: "tty", recorded_by: "bungo-host" },
     });
-    // The outline was written before there was a goal; it is given the goal
-    // now, so the outline made without it is no longer current (D-29).
+    // The goal comes before the outline (D-29), so the outline is written
+    // once, for it: first, not again.
     expect(nextStep(world)).toMatchObject({
       kind: "dispatch",
       stage: "outline",
       role: "writer",
-      reason: "inputs_changed",
+      reason: "first",
     });
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy");
+    expect(nextStep(world)).toMatchObject({ kind: "dispatch", stage: "copy", role: "researcher" });
   });
 
   test("a goal record without a human source does not satisfy the gate", async () => {
@@ -790,7 +793,7 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
 
   test("changing the goal makes copy work built on the old goal stale", async () => {
     await atCopy();
-    await advance(world, (s) => s.kind === "dispatch" && s.role === "writer");
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy" && s.role === "writer");
     world.human.answers.push(
       "A different audience",
       "A different action",

@@ -45,7 +45,6 @@ import {
   type RoleDef,
   type RoleId,
   type StageId,
-  STAGES,
 } from "./model.ts";
 import type { GoalRecord } from "./next.ts";
 import {
@@ -350,7 +349,7 @@ export interface BuildPacketInput {
   route: RouteSpec;
   composition: Composition;
   skills: PacketSkill[];
-  goal: GoalRecord | null;
+  goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null;
   inputs: PacketInput[];
   inputsSha256: string;
   reviewTargets: ReviewTarget[];
@@ -1170,25 +1169,32 @@ function materialList(items: readonly { input: string; kind: string }[]): string
 }
 
 /**
- * The material of a staged packet: every file of the story, each with its
- * kind, the same files a draft round is written from (D-29).
+ * The material of a staged outline packet (D-29), worded for what the packet
+ * holds and for who reads it: the writer works from it, the reviewer is told
+ * it is what the writer was given. A version of the piece itself has staged
+ * wording of its own; the draft loop's speaks of variants and the brief.
  */
 function stagedMaterialSection(packet: WorkPacket): string[] {
   const items = packet.material ?? [];
+  const writer = packet.role === "writer";
+  const from = packet.goal ? "the goal and the topic" : "the topic";
   const lines = ["## Material", ""];
   if (items.length === 0) {
     lines.push(
-      "None is attached to this story: work from the goal and the topic, and say where the piece needs material it does not have.",
+      writer
+        ? `None is attached to this story: work from ${from}, and say where the outline needs material it does not have.`
+        : `None is attached to this story: the writer was given ${from} only.`,
       "",
     );
     return lines;
   }
-  const subject = items.filter((item) => !isDraftKind(item.kind));
-  if (subject.length > 0) {
+  if (items.some((item) => !isDraftKind(item.kind))) {
     lines.push(
       ...materialList(items),
       "",
-      "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic.",
+      writer
+        ? "This is what the piece is written from. Use it directly: when it already holds a script or an outline, work from that instead of starting again from the topic."
+        : "This is what the writer was given; you have the same files.",
       "",
     );
     if (items.some((item) => item.kind === FETCHED_KIND))
@@ -1197,71 +1203,110 @@ function stagedMaterialSection(packet: WorkPacket): string[] {
         "",
       );
   }
-  // A staged writer is told what an outline writer of the draft loop is told;
-  // every other staged role only that it is no source.
-  const readAs: DraftStepId = packet.role === "writer" ? "outline" : "research";
   const prior = items.filter((item) => item.kind === PRIOR_DRAFT_KIND);
+  if (prior.length > 0)
+    lines.push(
+      "## An earlier draft of this piece",
+      "",
+      ...prior.map((item) => `- ${PRIOR_DRAFT_KIND}: input \`${item.input}\``),
+      "",
+      "This is an earlier version of the piece, attached so you know what was tried before. It is not material about the subject, not a template and not a source for any claim.",
+      writer
+        ? "Do not take over its structure or its order of points: outline from the goal and the material."
+        : "Say in your findings where the outline takes over its structure instead of following the goal.",
+      "",
+    );
   const base = items.filter((item) => item.kind === BASE_DRAFT_KIND);
-  if (prior.length > 0) lines.push(...priorDraftSection(prior, readAs));
-  if (base.length > 0) lines.push(...baseDraftSection(base, readAs, undefined));
+  if (base.length > 0)
+    lines.push(
+      "## The base draft of this piece",
+      "",
+      ...base.map((item) => `- ${BASE_DRAFT_KIND}: input \`${item.input}\``),
+      "",
+      "The person chose this version of the piece as the base: it is to be rewritten, not replaced, and the parts they did not ask to change are ones they keep. It is the piece's own starting text, not material about the subject and not a source for any claim.",
+      writer
+        ? "Outline the rewrite: keep its parts where nobody asked for a change, and say for each part the outline changes or drops what in the goal or the material asks for it."
+        : "Say in your findings where the outline drops or changes a part of it without a reason in the goal or the material.",
+      "",
+    );
   return lines;
 }
 
 /**
- * What a staged packet is given of the story itself, checked against what
- * the story has before anything is dispatched (D-29). `refuse` is set when
- * the story has a goal or material the stage carries and the packet would
- * carry neither; `warnings` name every other gap, and say so when the packet
- * carries no goal and no material at all.
+ * The stages whose packets must carry what the story has (D-29), declared
+ * here apart from the rule the packet is built by (`stagedStoryInputs`), so
+ * that a packet built wrong is caught and not checked against itself.
+ */
+const MUST_CARRY: Partial<Record<StageId, { goal: boolean; material: boolean }>> = {
+  outline: { goal: true, material: true },
+};
+
+/**
+ * What a staged packet carries of the story, checked against an independent
+ * reading of what the story has, before anything is dispatched (D-29).
+ * `refuse` is set when a stage that must carry them would carry neither the
+ * goal nor any material the story has: a fault in bungo. `warnings` name
+ * everything else: a part left out, the project's default goal standing in,
+ * no material, and a stage that does not carry the story at all.
  */
 export function checkCarried(input: {
   storyId: string;
   stage: StageId;
   role: RoleId;
-  carries: { goal: boolean; material: boolean };
-  /** What the story has: its goal for the copy stage, a project default goal, its material files by input name. */
-  story: { goal: boolean; defaultGoal: boolean; material: readonly string[] };
-  /** What the packet carries. */
+  /** What the story has: the goal the draft loop would use (and whose), and its material by digest. */
+  story: { goal: "story" | "project-default" | null; material: readonly string[] };
+  /** What the built packet carries: a goal, and material inputs by digest. */
   packet: { goal: boolean; material: readonly string[] };
 }): { refuse: string | null; warnings: string[] } {
-  const { storyId, stage, role, carries, story, packet } = input;
-  const wantGoal = carries.goal && story.goal;
-  const wantMaterial = carries.material ? story.material : [];
-  const missingGoal = wantGoal && !packet.goal;
-  const missingMaterial = wantMaterial.filter((name) => !packet.material.includes(name));
-  const carried = (wantGoal && packet.goal) || wantMaterial.length > missingMaterial.length;
+  const { storyId, stage, role, story, packet } = input;
   const what = `the ${role} of stage ${stage}`;
-  if ((wantGoal || wantMaterial.length > 0) && !carried) {
+  const must = MUST_CARRY[stage];
+  const missingMaterial = story.material.filter((sha) => !packet.material.includes(sha));
+  if (!must) {
+    const left = [
+      ...(story.goal !== null && !packet.goal ? ["goal"] : []),
+      ...(missingMaterial.length > 0 ? [`material (${missingMaterial.length} file(s))`] : []),
+    ];
+    return {
+      refuse: null,
+      warnings:
+        left.length > 0
+          ? [
+              `The packet for ${what} does not carry the story's ${left.join(" or its ")}: on the staged path only the outline is given them. bungo draft --story ${storyId} is what writes from the goal and the material.`,
+            ]
+          : [],
+    };
+  }
+  const wantGoal = must.goal && story.goal !== null;
+  const wantMaterial = must.material ? story.material : [];
+  const carriedGoal = wantGoal && packet.goal;
+  const carriedMaterial = wantMaterial.length > missingMaterial.length;
+  if ((wantGoal || wantMaterial.length > 0) && !carriedGoal && !carriedMaterial) {
     const has = [
       ...(wantGoal ? ["a goal"] : []),
       ...(wantMaterial.length > 0 ? [`${wantMaterial.length} material file(s)`] : []),
     ].join(" and ");
     return {
-      refuse: `The packet for ${what} would carry neither the goal nor the material of story ${storyId}, which has ${has}. Nothing was dispatched. This is a fault in bungo: write the piece with bungo draft --story ${storyId}, and report it.`,
+      refuse: `The packet for ${what} would carry neither the goal nor the material of story ${storyId}, which has ${has}. Nothing was dispatched. This is a fault in bungo, not in the story: write the piece with bungo draft --story ${storyId}, and report it.`,
       warnings: [],
     };
   }
   const warnings: string[] = [];
-  if (missingGoal)
+  if (wantGoal && !packet.goal)
+    warnings.push(`The packet for ${what} does not carry the goal story ${storyId} has.`);
+  if (must.material && missingMaterial.length > 0)
     warnings.push(
-      `The packet for ${what} does not carry the goal story ${storyId} has. The agent works without it.`,
+      `The packet for ${what} leaves out ${missingMaterial.length} material file(s) of story ${storyId}. The agent does not see them.`,
     );
-  if (missingMaterial.length > 0)
+  if (must.goal && story.goal === "project-default" && packet.goal)
     warnings.push(
-      `The packet for ${what} leaves out material of story ${storyId}: ${missingMaterial.join(", ")}. The agent does not see it.`,
+      `Story ${storyId} has no goal of its own, so ${what} is given the project's default goal, as bungo draft is. The copy stage asks for the story's own goal; when its answers differ, the outline is written again for it.`,
     );
-  if (carries.goal && !story.goal) {
-    const later =
-      STAGES.indexOf(stage) < STAGES.indexOf("copy")
-        ? " Recording one later makes this work stale, and the stage is run again for it."
-        : "";
+  if (must.goal && story.goal === null)
+    warnings.push(`Story ${storyId} has no goal, so ${what} works without one.`);
+  if (must.material && story.material.length === 0)
     warnings.push(
-      `Story ${storyId} has no goal of its own, so ${what} works without one.${later}${story.defaultGoal ? " The project's default goal is used by bungo draft, not by the staged path." : ""} The person gives it with bungo goal --story ${storyId} (at a terminal, or relayed word for word).`,
-    );
-  }
-  if (carries.goal && !packet.goal && packet.material.length === 0)
-    warnings.push(
-      `The packet for ${what} carries no goal and no material: the agent has only the topic and what earlier stages adopted.`,
+      `Story ${storyId} has no material, so ${what} works from the goal and the topic alone.`,
     );
   return { refuse: null, warnings };
 }
@@ -1380,7 +1425,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
   }
   if (packet.goal) {
     lines.push(
-      setup && packet.goal.id === SETUP_DEFAULT_GOAL
+      (setup || packet.goal_stage !== undefined) && packet.goal.id === SETUP_DEFAULT_GOAL
         ? "## The project's default goal, in the person's own words"
         : "## The goal, in the person's own words",
       "",
@@ -1391,7 +1436,9 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     lines.push("");
     if (packet.goal_stage !== undefined)
       lines.push(
-        `This is the goal of the whole piece, recorded for the ${packet.goal_stage} stage (input \`goal\`). It is given to you read-only: work for it, do not restate or change it.`,
+        packet.goal.id === SETUP_DEFAULT_GOAL
+          ? "This story has no goal of its own, so this is the project's default goal, the one `bungo draft` writes the piece for too (input `goal`). It is given to you read-only: work for it, do not restate or change it."
+          : `This is the goal of the whole piece, recorded for the ${packet.goal_stage} stage (input \`goal\`). It is given to you read-only: work for it, do not restate or change it.`,
         "",
       );
     if (!setup) {
