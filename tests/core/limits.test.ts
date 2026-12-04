@@ -6,11 +6,13 @@ import { type DraftStepId, draftStep } from "../../src/core/draft.ts";
 import * as feedback from "../../src/core/feedback.ts";
 import type { BriefEntry } from "../../src/core/feedback.ts";
 import * as fill from "../../src/core/fill.ts";
+import * as reframe from "../../src/core/reframe.ts";
 import { LIMITS, type LimitPart, type LimitStep } from "../../src/core/limits.ts";
 import { modulesOff } from "../../src/core/model.ts";
 import {
   buildDraftPacket,
   buildFeelPacket,
+  buildReframePacket,
   draftBounds,
   type PacketDraft,
   renderPrompt,
@@ -40,6 +42,7 @@ const VALIDATOR_MODULES: Record<string, Record<string, unknown>> = {
   fill,
   feedback,
   contracts,
+  reframe,
 };
 
 function validatorConstants(): { module: string; name: string; values: number[] }[] {
@@ -95,6 +98,31 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
     });
     return renderPrompt(packet, "{}");
   }
+  if (step === "reframe") {
+    const parts = [{ part: "words", text: "make it grab people" }];
+    const { packet } = buildReframePacket({
+      runId: "r",
+      round: 1,
+      attempt: 1,
+      nonce: "n",
+      story: "s",
+      expectedRevision: 1,
+      route: { kind: "claude", model: "m", effort: "e" },
+      skills: [],
+      topic: "t",
+      genre: null,
+      reframe: {
+        from: "feel",
+        source: { kind: "feel", reaction: "x", round: 1 },
+        input: "words",
+        parts,
+        bank: "terms",
+      },
+      inputs: [],
+      candidateDir: "c",
+    });
+    return renderPrompt(packet, reframe.REFRAME_SHAPE);
+  }
   const id: DraftStepId = step;
   const shaped: PacketDraft = {
     round: 1,
@@ -114,6 +142,29 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
       : {}),
     ...(parts.includes("feedback") || parts.includes("rhetoric")
       ? { feedback: { input: "feedback", status: "confirmed" as const, entries: [ENTRY] } }
+      : {}),
+    ...(parts.includes("reframe")
+      ? {
+          reframe: {
+            input: "reframe",
+            terms: [
+              {
+                id: "r1",
+                term_zh: "懸念",
+                term_en: "suspense",
+                category: "structure",
+                picture: false,
+                meaning: "m",
+                quote: "grab",
+                from: "feel" as const,
+                origin: "bank" as const,
+                bank_id: "structure/suspense",
+                record: "reframe-1",
+                term: "k1",
+              },
+            ],
+          },
+        }
       : {}),
     ...(id === "fill" ? { fill: { input: "gaps", gaps: [], today: "2026-01-01" } } : {}),
   };

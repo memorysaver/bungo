@@ -21,6 +21,7 @@ import {
   type Axis,
   CORE_GATE_INDEPENDENT_REVIEW,
   FEEL_ROLE,
+  REFRAME_ROLE,
   FETCHED_KIND,
   FEEL_SCOPE,
   isModule,
@@ -555,10 +556,10 @@ function checkRouteKey(key: string, where: string): void {
   if (parts.length === 1 && isRole(key)) return;
   const [stage, role] = parts;
   if (parts.length === 2 && stage === FEEL_SCOPE) {
-    if (role === FEEL_ROLE) return;
+    if (role === FEEL_ROLE || role === REFRAME_ROLE) return;
     throw configError(
       "unknown_role",
-      `${where}: "${FEEL_SCOPE}" has one role, "${FEEL_ROLE}"; "${key}" is not a route.`,
+      `${where}: "${FEEL_SCOPE}" has two roles, "${FEEL_ROLE}" and "${REFRAME_ROLE}"; "${key}" is not a route.`,
     );
   }
   if (parts.length === 2 && stage === SETUP_SCOPE && role !== undefined && isRole(role)) {
@@ -580,7 +581,7 @@ function checkRouteKey(key: string, where: string): void {
   }
   throw configError(
     "unknown_role",
-    `${where}: "${key}" is not "<role>", "<stage>.<role>", "${SETUP_SCOPE}.<role>" or "${FEEL_SCOPE}.${FEEL_ROLE}".`,
+    `${where}: "${key}" is not "<role>", "<stage>.<role>", "${SETUP_SCOPE}.<role>", "${FEEL_SCOPE}.${FEEL_ROLE}" or "${FEEL_SCOPE}.${REFRAME_ROLE}".`,
   );
 }
 
@@ -819,6 +820,62 @@ export function composeFeel(
     keep: (axis) => axis === "persona",
   });
   return { role: FEEL_ROLE, ...composed };
+}
+
+/** The keys the reframer's route is looked up by, in order: its own, then the extractor's. */
+export const REFRAME_ROUTE_KEYS = [
+  `${FEEL_SCOPE}.${REFRAME_ROLE}`,
+  REFRAME_ROLE,
+  `${FEEL_SCOPE}.${FEEL_ROLE}`,
+  FEEL_ROLE,
+] as const;
+
+/** The routing key a role's route came from, as composition reads the layers: the last one set wins. */
+function routeKeyOf(layers: readonly LayerRules[], role: RoleId): string | undefined {
+  let found: string | undefined;
+  for (const layer of layers)
+    for (const key of [role, `${FEEL_SCOPE}.${role}`]) {
+      const spec = layer.routing?.[key];
+      if (spec !== undefined && !isPlaceholderRoute(spec)) found = key;
+    }
+  return found;
+}
+
+/**
+ * Composition for the reframer of `bungo reframe` and `bungo feel`. Like the
+ * extractor it belongs to no stage, writes no copy and is given only the
+ * persona skills. Its route is its own ("feel.reframer" or "reframer"); a
+ * project that routes neither has it read by the extractor's route
+ * ("feel.extractor" or "extractor"), and `route_key` says which key it was.
+ * With none of them set it has no route and is not dispatched (rule 9).
+ */
+export function composeReframer(
+  layers: readonly LayerRules[],
+  locked: Readonly<Record<string, LockedSkillInfo>> = {},
+): FeelComposition & { route_key?: string } {
+  const { added_gates: _unused, ...own } = composeScoped(layers, locked, {
+    stage: null,
+    role: REFRAME_ROLE,
+    keep: (axis) => axis === "persona",
+  });
+  if (own.route) return { role: REFRAME_ROLE, ...own, route_key: routeKeyOf(layers, REFRAME_ROLE) };
+  const extractor = composeFeel(layers, locked);
+  if (extractor.route) {
+    const { route_placeholder: _none, ...rest } = own;
+    return {
+      role: REFRAME_ROLE,
+      ...rest,
+      route: extractor.route,
+      route_key: routeKeyOf(layers, FEEL_ROLE),
+    };
+  }
+  return {
+    role: REFRAME_ROLE,
+    ...own,
+    ...(own.route_placeholder === undefined && extractor.route_placeholder !== undefined
+      ? { route_placeholder: extractor.route_placeholder }
+      : {}),
+  };
 }
 
 function composeScoped(

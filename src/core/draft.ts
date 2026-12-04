@@ -39,6 +39,12 @@ import {
 } from "./contracts.ts";
 import { schemaProblems } from "./echo.ts";
 import {
+  type ReframeBriefTerm,
+  REVIEW_REFRAME_SHAPE,
+  type ReviewReframeItem,
+  validateReviewReframe,
+} from "./reframe.ts";
+import {
   FILL_FILE,
   FILL_SHAPE,
   RECHECK_FILE,
@@ -120,12 +126,15 @@ export function draftReviewShape(has: {
   feedback: readonly BriefEntry[];
   reader?: boolean;
   baseDraft?: boolean;
+  /** The terms the person confirmed for how the piece should feel (D-27). */
+  reframe?: readonly ReframeBriefTerm[];
 }): string {
   const parts = [(has.bars ? DRAFT_REVIEW_SHAPE_WITH_BARS : DRAFT_REVIEW_SHAPE).slice(0, -1)];
   if (has.reader === true) parts.push(REVIEW_READER_SHAPE);
   if (has.baseDraft === true) parts.push(REVIEW_BASE_DRAFT_SHAPE);
   if (has.feedback.length > 0) parts.push(REVIEW_FEEDBACK_SHAPE);
   if (anchoredEntries(has.feedback).length > 0) parts.push(REVIEW_RHETORIC_SHAPE);
+  if ((has.reframe ?? []).length > 0) parts.push(REVIEW_REFRAME_SHAPE);
   return `${parts.join(",")}}`;
 }
 
@@ -548,6 +557,8 @@ export interface DraftReviewDoc {
   reader_value?: ReaderValueItem[];
   /** Per variant, when the round has a base draft: what it dropped or rewrote without a reason. */
   base_draft?: { variant: string; notes: string }[];
+  /** Per confirmed term and per variant: did the variant answer it (D-27). */
+  reframe?: ReviewReframeItem[];
 }
 
 function noteProblems(raw: unknown, at: string): string[] {
@@ -574,6 +585,8 @@ export function validateDraftReview(
     reader?: { variants: readonly Variant[] };
     /** Set when the round has a base draft: one note per variant on how it treated it. */
     baseDraft?: boolean;
+    /** The terms the person confirmed for how the piece should feel: one note per term and variant. */
+    reframe?: readonly ReframeBriefTerm[];
   },
 ): string[] {
   if (!isRecord(raw)) return ["review.json is not a JSON object"];
@@ -662,6 +675,10 @@ export function validateDraftReview(
         );
   }
   if (expected.feedback) problems.push(...validateReviewFeedback(raw, expected.feedback));
+  if (expected.reframe && expected.reframe.length > 0)
+    problems.push(
+      ...validateReviewReframe(raw, { terms: expected.reframe, variantIds: expected.variantIds }),
+    );
   for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
   return problems;
 }
@@ -807,6 +824,12 @@ export interface DraftRecord {
    * pick was in force (docs/design/bungo-design.md D-20).
    */
   techniques?: { choice: string; skills: string[] };
+  /**
+   * The terms the person confirmed for how the piece should feel that this
+   * round's writer and reviewer were given, as they were given them, and the
+   * reframe records they came from. Absent when none was in force (D-27).
+   */
+  reframe?: { records: string[]; terms: ReframeBriefTerm[] };
   recorded_at: string;
 }
 

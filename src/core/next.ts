@@ -25,6 +25,7 @@ import {
   STAGES,
 } from "./model.ts";
 import type { BarResult } from "./standard.ts";
+import type { ReframeRecord } from "./reframe.ts";
 import type { TechniqueChoiceRecord } from "./technique.ts";
 
 /** What a person typed at a terminal carries this source. Workers cannot produce it. */
@@ -189,7 +190,8 @@ export type LedgerRecord =
   | FeedbackRecord
   | AcceptanceRecord
   | MaterialRemovalRecord
-  | TechniqueChoiceRecord;
+  | TechniqueChoiceRecord
+  | ReframeRecord;
 
 /**
  * Material taken out of a story with `bungo story remove-material`. The story's
