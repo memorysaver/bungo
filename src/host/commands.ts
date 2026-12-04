@@ -13181,7 +13181,7 @@ export async function cmdReframe(
         data: { ...base, relayed: true, revision: story.revision, reframe: filed.record },
         text: [
           ...reframeRecordedLines(filed.record, words),
-          `Next: bungo draft --story ${storyId}`,
+          ...reframeNextLines(project, story, layers, words, filed.record.terms.length > 0),
         ],
       };
     }
@@ -13210,7 +13210,7 @@ export async function cmdReframe(
       data: { ...base, relayed: true, revision: story.revision, reframe: filed.record },
       text: [
         ...reframeRecordedLines(filed.record, words),
-        `Next: ${filed.record.terms.length > 0 ? `the writer and the reviewer of the next round are given each term with the person's words: bungo draft --story ${storyId}` : `bungo draft --story ${storyId}`}`,
+        ...reframeNextLines(project, story, layers, words, filed.record.terms.length > 0),
       ],
     };
   }
@@ -13241,8 +13241,40 @@ export async function cmdReframe(
   return {
     exit: 0,
     data: { ...data, revision: story.revision, reframe: filed.record },
-    text: [...reframeRecordedLines(filed.record, words), `Next: bungo draft --story ${storyId}`],
+    text: [
+      ...reframeRecordedLines(filed.record, words),
+      ...reframeNextLines(project, story, layers, words, filed.record.terms.length > 0),
+    ],
   };
+}
+
+/**
+ * What `bungo reframe` says comes next once terms are kept. For words said
+ * before any round the terms travel with those words (D-28): a run already at
+ * work or held keeps its packet, and the story may wait for something other
+ * than `bungo draft`, so the same next step `bungo feel` names is given.
+ */
+function reframeNextLines(
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+  words: ReframeWords,
+  kept: boolean,
+): string[] {
+  if (words.from.kind === "feel" && words.from.stage !== undefined) {
+    const about = beforeDraftAbout(project, story);
+    return [
+      ...(kept
+        ? [
+            `Each term goes with the person's words to story ${story.id}'s ${beforeDraftGoesTo(about, layers)}. A run already at work or held keeps the packet it was given.`,
+          ]
+        : []),
+      `Next: ${nextBeforeDraft(story.id, about)}`,
+    ];
+  }
+  return [
+    `Next: ${kept ? `the writer and the reviewer of the next round are given each term with the person's words: bungo draft --story ${story.id}` : `bungo draft --story ${story.id}`}`,
+  ];
 }
 
 /**

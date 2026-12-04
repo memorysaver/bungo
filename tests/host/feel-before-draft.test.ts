@@ -872,7 +872,7 @@ describe("what is kept before the first round never redoes or ends a step of a r
   });
 
   /** The person speaks, keeps the entry, and keeps a term: all relayed. */
-  async function speakAndKeep(): Promise<void> {
+  async function speakAndKeep(): Promise<CommandResult> {
     expect((await feel(QUICK, { relayedFrom: CHAT, verbatim: WORDS_BOTH })).exit).toBe(0);
     expect(
       (await feel(QUICK, { relayedFrom: CHAT, verbatim: REPLY, keepText: [ENTRY] })).exit,
@@ -884,6 +884,7 @@ describe("what is kept before the first round never redoes or ends a step of a r
       keepText: ["懸念 (suspense)"],
     });
     expect(kept.exit).toBe(0);
+    return kept;
   }
 
   test("a held write step: an entry and a term kept, then draft again; only the review runs, and it is told the write came first", async () => {
@@ -896,8 +897,17 @@ describe("what is kept before the first round never redoes or ends a step of a r
     expect((await failure(() => draft())).code).toBe("draft_step_rejected");
     const write = listDraftRuns(openProject(world.root), QUICK).find((r) => r.step === "write");
     const { state: _s, ...writeFiles } = runBytes(write?.run_id as string);
-    await speakAndKeep();
+    const kept = all(await speakAndKeep());
     expect(records(QUICK, "reframe")).toHaveLength(1);
+    // The held write keeps its packet: only packets built from now on get the term.
+    expect(kept).toContain("A run already at work or held keeps the packet it was given.");
+    expect(kept).toContain(
+      `Each term goes with the person's words to story ${QUICK}'s next draft round.`,
+    );
+    expect(kept).toContain(
+      `Next: bungo draft --story ${QUICK}   (the first round is written with these words)`,
+    );
+    expect(kept).not.toContain("the writer and the reviewer of the next round");
 
     script.badReview = false;
     script.played = [];
