@@ -11168,12 +11168,8 @@ function aboutText(about: BeforeDraftAbout): string {
   return runs.length > 0 ? `${stage}, while ${runs.join(" and ")}` : stage;
 }
 
-/** What the person's words before any round are for, said wherever they are recorded. */
-function beforeDraftUse(
-  storyId: string,
-  about: BeforeDraftAbout,
-  layers: readonly LayerRules[],
-): string {
+/** Which of the story's packets words said before any round go to next. */
+function beforeDraftGoesTo(about: BeforeDraftAbout, layers: readonly LayerRules[]): string {
   // An outline is written next only with the outline module on, and, once an
   // outline is adopted, not again unless a review sends it back.
   let outline = about.outline?.state !== "adopted";
@@ -11183,8 +11179,16 @@ function beforeDraftUse(
     } catch (error) {
       if (!(error instanceof BungoError)) throw error;
     }
-  const next = outline ? "next outline and next draft round" : "next draft round";
-  return `The words, and every entry the person keeps, go to story ${storyId}'s ${next}; kept rationale and rhetoric entries also go to the project's voice log, for later pieces. A run already at work or held keeps the packet it was given.`;
+  return outline ? "next outline and next draft round" : "next draft round";
+}
+
+/** What the person's words before any round are for, said wherever they are recorded. */
+function beforeDraftUse(
+  storyId: string,
+  about: BeforeDraftAbout,
+  layers: readonly LayerRules[],
+): string {
+  return `The words, and every entry the person keeps, go to story ${storyId}'s ${beforeDraftGoesTo(about, layers)}; kept rationale and rhetoric entries also go to the project's voice log, for later pieces. A run already at work or held keeps the packet it was given.`;
 }
 
 /** What to run once words before any round are on record. */
@@ -11361,7 +11365,7 @@ async function feelBeforeDraft(
   } else {
     heading(deps.human, `What do you want to say about story ${storyId}?`, [
       `No draft round of it is written yet; it is ${aboutText(about)}.`,
-      "Your words are recorded exactly as typed, before any draft round, and the story's next outline and draft are written with them.",
+      `Your words are recorded exactly as typed, before any draft round, and go to the story's ${beforeDraftGoesTo(about, layers)}.`,
       "",
     ]);
     words = await deps.human.ask("How should it read? Say it in your own words.");

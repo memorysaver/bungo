@@ -291,6 +291,9 @@ describe("feel before the first round, at a terminal", () => {
     expect(result.exit).toBe(0);
     expect(world.human.asked[0]).toContain("Say it in your own words");
     expect(world.human.said.join("\n")).toContain("before any draft round");
+    // The sample story has the outline module off: no outline is promised.
+    expect(world.human.said.join("\n")).toContain("and go to the story's next draft round.");
+    expect(world.human.said.join("\n")).not.toContain("next outline");
     const [reaction] = records(QUICK, "reaction");
     expect(reaction).toMatchObject({ before_draft: true, source: { kind: "human" } });
     expect(records(QUICK, "feedback")[0]).toMatchObject({
