@@ -104,6 +104,10 @@ bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their 
 - Fill a gap from what you know, or relay it to another agent. The fill step
   does that, from the sources, when the project has it on.
 - Accept for your person, or choose the variant for them.
+- Start the staged path (`bungo run`) in place of `bungo draft`. Before the
+  first round `next` does not offer it. It is optional; when your person
+  wants it, its packets carry the story's material and, from the outline
+  on, the goal, and `bungo run` warns when they cannot.
 
 ## Reading results
 

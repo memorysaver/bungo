@@ -37,6 +37,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: [
           "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted.",
           "Also reports the staged path and the skills its next step applies.",
+          "Before the first draft round it starts with `bungo draft` and offers no staged `bungo run` (`staged_path.offered` is false in --json).",
         ],
       },
       {
@@ -275,6 +276,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         ],
         notes: [
           "Stages: topic, outline, copy, script, social, ready, published, learned.",
+          "Every packet carries the story's material, each file with its kind; from the outline on also the piece's goal (recorded for copy, read-only).",
+          "Refused when the packet would carry none of the goal and material the story has; warned when it carries part, or there is no goal. --dry-run says the same.",
           "Returns once the agent is seen at work; exit 3 means in progress.",
         ],
       },
