@@ -685,7 +685,7 @@ Limits of D-15:
 - The page contract is advice to the writer and bars for the reviewer. The host does not count pages or characters.
 - Adding route skills makes the voice check out of date, and running it again needs an agent. In the example it is out of date until it runs: `bungo draft` warns, and the staged copy stage waits.
 
-### D-16: an earlier draft of the piece is material of the kind `prior-draft` (accepted, unreleased)
+### D-16: an earlier draft of the piece is material of the kind `prior-draft` (released in 0.7.0)
 
 Proposed 2026-12-03 and accepted by the owner the same day (decision record D-16, RM-52). A real first round was written from material that held an earlier draft of the same piece and a review of it. The writer's packet told it to work from the material directly ("when it already holds a script or an outline, work from that"), so it anchored to the old draft, and the brief cited the old draft's sentences as passages that explain claims about the subject.
 
@@ -698,7 +698,7 @@ Kinds stay free words. One more word gets a meaning, as `fetched` did in D-9: `p
 
 Limits of D-16: the review's rhetoric check is not told about the kind; the warning reads names and kinds only, so a draft named `about.md` or `about-v2.md` is not noticed; whether a writer copied anyway is the reviewer's note and the person's reading, not a check of the host.
 
-### D-17: `bungo story remove-material` (accepted, unreleased)
+### D-17: `bungo story remove-material` (released in 0.7.0)
 
 Proposed 2026-12-03 and accepted by the owner the same day, with no person gate (decision record D-17, RM-53). 0.6.6 could attach material and not take it out, so a project took three files out of a story by editing its ledger by hand: they left the list and the revision went up, and nothing on the ledger said they had been there.
 
@@ -714,7 +714,7 @@ bungo story remove-material --story <id> <name|sha256>...
 
 Limits of D-17: bungo never deletes the copy in the evidence; a run in flight that was given the file is ended as stale by the next `draft`, since its inputs changed; fetched material can be removed like any other.
 
-### D-18: the host binds a result to the attempt it dispatched; agents copy no ids (accepted, unreleased)
+### D-18: the host binds a result to the attempt it dispatched; agents copy no ids (released in 0.7.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-18, RM-54, lesson LL-6). A real draft round was rejected at its brief step with `package digest mismatch`: the agent had written the 64-hex package digest into `result.json` with five digits missing. Every prompt told the agent to copy the run id, the round, the attempt, a 32-hex nonce and the 64-hex package digest, and reviewers to copy the attempt id and the 64-hex tree digest of what they reviewed. Agents cannot transcribe such values reliably, and the host already knows every one of them.
 
@@ -724,7 +724,7 @@ Proposed 2026-12-04 and accepted by the owner the same day (decision record D-18
 
 Limits of D-18: the binding is the host's own file system state, as the write boundary is; a worker that copies another attempt's content files into its dir and writes a fresh `result.json` is not caught, which was true of the echoes as well. Runs prepared by an earlier bungo carry no recorded dir and are checked by their packet digest and echoes only.
 
-### D-19: an earlier round's left-out list is history, not an order for the next writer (accepted, unreleased)
+### D-19: an earlier round's left-out list is history, not an order for the next writer (released in 0.7.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-19, RM-55, lesson LL-7). In a real run, round 1 left seven gaps out with the fill module off; the person reacted, and three files that explain several of them (install steps, key generation, a teaser for what comes next) were attached. Until round 2 was written, `bungo next` and `bungo story show` still printed round 1's `LEFT OUT` block, "The writer was told to leave them out of every variant", as if it held for the next round. It did not: round 2's brief checked the material again, its writer used the new files, and it left out only one gap. An agent reading `next` could still have told the person, or a writer, to keep those seven out.
 
@@ -735,7 +735,7 @@ Proposed 2026-12-04 and accepted by the owner the same day (decision record D-19
 
 Limits of D-19: "attached since" compares each file's `added_at` with the round's `recorded_at`; a file removed since is not named here (`story show` lists removals). Whether the new material explains a gap is for the next brief to find, not for `next` to say.
 
-### D-20: effect-tagged technique principles, suggested for the effect a goal names, picked by the person (accepted, unreleased)
+### D-20: effect-tagged technique principles, suggested for the effect a goal names, picked by the person (released in 0.7.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-20, RM-56 to RM-61). The owner wants principles that help when a piece should have a certain effect, because their own preference may not suit that effect: 「我可能有偏好 可是效果可能不適合 要吸引人需要技巧 這時候原則可以組合上來建議」. The order should come from what the person decided before, not from a table: 「自動的原則 應該也要從過去使用者給的 回饋中總結 而不是自己隨機選」. The seed is Tuan Le, "A Masterclass On The Cognitive Biases Behind Creating Cult-like Fans", X Article, 2026-12-02 (https://x.com/tuanle/status/2128215753988165962), read together with a fact-checked reading of it.
 
@@ -1515,7 +1515,7 @@ Each stage is a roadmap record (RM-66 for the feature, RM-62 to RM-65 for the st
 
 After stage 4, one live run on the worked example, with real agents, before the decision's limits are rewritten from evidence.
 
-### D-22: `bungo feel --run <id>` decides a held proposal, `--drop` sets it aside; neither reopens an accepted piece (accepted, unreleased)
+### D-22: `bungo feel --run <id>` decides a held proposal, `--drop` sets it aside; neither reopens an accepted piece (released in 0.8.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-22, RM-67 to RM-69, lesson LL-10). In a real project a person's words about a round were relayed, the extractor's proposal was held in its run, and the person accepted a variant before the entries were gone through. Then `feel --no-entries` exited 3 with `no_entries_to_decide` and named no run: the entry flags only decided the open reaction's proposal, and an accepted piece has none. Recording a new reaction to get past it would have reopened the piece (D-5).
 
@@ -1526,7 +1526,7 @@ Proposed 2026-12-04 and accepted by the owner the same day (decision record D-22
 
 Limits of D-22: a run that was never collected has to be collected first; a held run of a replay is settled with `--replayed-words`, not `--run`.
 
-### D-23: the setup reviewer falls back to `copy.reviewer` (accepted, unreleased)
+### D-23: the setup reviewer falls back to `copy.reviewer` (released in 0.8.0)
 
 Proposed 2026-12-04 from a scope addition the owner approved, and accepted by the owner the same day (decision record D-23, RM-70). A real project routes its reviewers per stage (`copy.reviewer`, `outline.reviewer`) and has no `setup.reviewer` and no bare `reviewer`, so `bungo setup assist voice-check` stopped with `no_route`.
 
@@ -1536,7 +1536,7 @@ Proposed 2026-12-04 from a scope addition the owner approved, and accepted by th
 
 Limits of D-23: the fallback is a key of the project's own routing, so bungo still picks no model; AGENTS.md rule 9 ("a role without a route is not dispatched") is unchanged.
 
-### D-24: the version of the piece to rewrite is material of the kind `base-draft` (accepted, unreleased)
+### D-24: the version of the piece to rewrite is material of the kind `base-draft` (released in 0.8.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-24, RM-71). In a real run the person said, in their own words, to take a version of the piece as the base and rewrite it. The only kind for a version of the piece was `prior-draft` (D-16), which means the opposite: do not copy it. The writer, told so, deleted passages the person had already approved.
 
@@ -1554,7 +1554,7 @@ Recommended and built: refuse the combination rather than define a silent intera
 
 Limits of D-24: a claim the base draft states and no other material explains is a gap like any other, and the writer's rule for gaps still holds, so an approved passage that rests on such a claim is left out (and listed with the gap as its reason); to keep it, attach material that explains it. Whether a variant kept a passage the person did not ask to change is the reviewer's note and the person's reading, not a check of the host. From the second round on, `changes_from_base` is still measured against the base draft, not against the previous round. The review's rhetoric check is not told about the kind, as for `prior-draft`.
 
-### D-25: `setup decide --supersede` revises a decision; a flag whose sentence is gone can still be decided (accepted, unreleased)
+### D-25: `setup decide --supersede` revises a decision; a flag whose sentence is gone can still be decided (released in 0.8.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-25, RM-72). In a real project a contradiction flag still showed the person's earlier decision ("no winner"). Later the person answered differently (put the subscribe sentence first, then the hashtag), and the skill file was edited to match. `bungo setup decide` could record neither: it looked a flag up only among live, undecided flags, so a decided flag and a flag whose sentence had been removed were both `flag_not_found`.
 
@@ -1570,7 +1570,7 @@ Recommended and built: an explicit `--supersede`, so a relay cannot change a dec
 
 Limits of D-25: `bungo lock` and `lock --check` do not read decisions; they are unchanged and stay `ok` across a revision. A flag that a later check dropped and that was never decided is not on record any more, so it cannot be decided by its old id; it is raised again only if a check reports the pair again. Whether the new words really change the earlier decision is the person's; bungo records what is relayed, as for every decision.
 
-### D-26: bungo supports hc 0.1.23 or later; an older core is warned about, not refused (accepted, unreleased)
+### D-26: bungo supports hc 0.1.23 or later; an older core is warned about, not refused (released in 0.9.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-26, RM-73). The hc core bungo dispatches through moved from 0.1.21 to 0.1.23. The protocol generation is still 1, and no method bungo calls was removed or renamed; bungo already talks to hc only through `hc connect` and never through `hc run` or `hc send`. Three changes reach bungo: terminals no longer inherit the environment of whatever process started the core; `terminal.run` can answer with an error although the program already started (while saving hc's registry fails), so a caller has to look before it retries; and `terminal.kill` (with `wait`, `rm`, `keep`, `label`) can answer with a new error kind, `unavailable` (code -32000).
 
@@ -1586,7 +1586,7 @@ Recommended and built: warn, not refuse. No functional reason was found that mak
 
 Limits of D-26: a kill hc still refuses after the retries can leave a terminal live; blanking variables is not a sandbox (an empty `HC_SOCKET` still reaches the default core socket); a core older than 0.1.23 can still hand an agent the environment of whatever started it.
 
-### D-27: named terms for how a piece should feel, proposed from the person's words and confirmed by them (accepted, unreleased)
+### D-27: named terms for how a piece should feel, proposed from the person's words and confirmed by them (released in 0.10.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-27, RM-74). The owner often says how a piece should feel only in open words: it should grab people, it should be warmer. The writer and the reviewer then guess. The owner asked for a literary version of a reframe: take those words and name them in the terms of literary craft, rhetoric and visual design, so the person can say which name is what they meant. The owner asked for it both after `feel` and as its own command, and for the visual terms in full (color tone and composition included).
 
@@ -1700,84 +1700,90 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 
 ## 4. Status at 0.6.0
 
-| Item                                                        | Status  | What is missing                                                                                                     |
-| ----------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
-| 1. Write boundary relies on agent flags                     | fixed   | host-verified only; adapters now pass the unattended flag, which the boundary does not rely on; nothing at OS level |
-| 2. stage / role / step keys                                 | fixed   |                                                                                                                     |
-| 3. `run` as a long foreground command                       | fixed   | `run` returns once the agent is seen at work; `draft` is foreground by decision and can be picked up again          |
-| 4. A revision round picking up the previous result          | fixed   | revising inside the same terminal is not offered                                                                    |
-| 5. Skill inventory against an old checkout                  | fixed   |                                                                                                                     |
-| 6. Locking with cross-skill references                      | fixed   |                                                                                                                     |
-| 7. The agent loads more than bungo records                  | partial | a mode for work that must run inside the channel repo, next to that repo's own router                               |
-| 8. Lock lifecycle and ownership                             | fixed   | reusing the reference repo's third-party lock; a lock update flow through review                                    |
-| 9. Rules dir name                                           | fixed   |                                                                                                                     |
-| 10. Three axes vs five layers                               | partial | the mapping is a proposal in the inventory; it has not been applied to the reference skill set                      |
-| 11. Paragraph-level overrides                               | not yet | composition works on whole skills                                                                                   |
-| 12. Template vs direct argv                                 | partial | hc templates are not used; a first message that never lands is now caught by the first-output check                 |
-| 13. Agents that report no status                            | fixed   | the start check also accepts a changing screen or a first file                                                      |
-| 14. `--skills` semantics and hard skills                    | fixed   |                                                                                                                     |
-| 15. Skills in the settings schema; naming a style           | partial | the other per-stage settings of the design draft                                                                    |
-| 16. Independent review as a switch                          | fixed   | modules have switches; the review of a draft has none                                                               |
-| 17. Gates that live in issue labels and the editor's words  | not yet | bungo reads only its ledger                                                                                         |
-| 18. Small contradictions                                    | partial | production steps are not stages; work done by the caller itself cannot be recorded                                  |
-| 19. `--skills` vs "print the manual"                        | fixed   |                                                                                                                     |
-| D-1. The goal comes from the person; no fixed types         | fixed   | typed at a TTY, or relayed word for word by the person's agent (D-10); `draft` uses the project's default goal      |
-| D-2. The system recommends; the person confirms or tweaks   | fixed   | in the draft loop a tweak becomes the next round; on the staged path it is still recorded as words                  |
-| D-3. Agent-assisted setup flow                              | fixed   |                                                                                                                     |
-| D-3. Sample lines reviewed before the person sees them      | fixed   |                                                                                                                     |
-| D-3. Voice log: proposed, confirmed, host-written           | fixed   | skipped proposals come back; reactions to drafts are filed as they are                                              |
-| D-3. Voice update only after three same-direction entries   | fixed   | bungo says an update is due; the person writes the new text                                                         |
-| D-3. Contradiction check between voice and principles/route | fixed   | explicit scope and stable identities since 0.3.0; it holds up the staged copy stage and only warns in `draft`       |
-| D-3. Voice as a locked style skill; axis lint; default goal | fixed   | "keep the old result anyway" after a voice change; several brands in one repo                                       |
-| Model routing is per-project configuration                  | fixed   | `init` writes placeholders; a placeholder routes nothing                                                            |
-| D-4. The scoring standard is per-project; no default        | fixed   | one standard per project; optional for `draft`, required by the staged copy stage                                   |
-| D-4. Recommend flow: propose, review, person chooses        | fixed   | a person can keep, drop or reword bars, not add one; a second proposal is given the first one's findings            |
-| D-4. Data-backed bars need real evidence                    | partial | staged path only; in `draft` a bar gets a note and the reviewer says when it could not be judged                    |
-| D-4. Review loop with the notes going back                  | fixed   | staged path; in `draft` the person's words go back, with the notes                                                  |
-| D-4. Round cap is the project's; hand-off at the cap        | fixed   | in `draft` the person accepts with `bungo accept`; the staged hand-off is still a stop                              |
-| D-4. Passing the loop is not an approval                    | fixed   |                                                                                                                     |
-| D-5. One command drafts a round, end to end                 | fixed   | one real round so far (agy writer, claude reviewer, 8m18s); module steps and codex not run for real                 |
-| D-5. Optional modules, off by default, by project and genre | fixed   | one genre per story                                                                                                 |
-| D-5. The review gives notes on two questions, not a verdict | fixed   | whether the notes and directions are specific depends on the reviewer                                               |
-| D-5. Existing material, copied and hashed                   | fixed   | text and other files are copied as they are; nothing is converted                                                   |
-| D-5. `feel`: the person's words become the next round       | fixed   | typed at a TTY, or relayed word for word by the person's agent (D-10)                                               |
-| D-5. `accept`: the person's decision, at any round          | partial | the accepted copy does not feed the staged script and social stages                                                 |
-| D-5. Compounding: reactions, threshold, principle edits     | partial | the host applies an edit only to a skill kept in the project, on an exact single match                              |
-| D-5. Unattended agents, trust dialog, first-output check    | partial | claude's trust dialog answered in a real round; codex's flags are not exercised; the check is a heuristic           |
-| D-5. `init`, short terminal names, labels, local time, pipe | fixed   |                                                                                                                     |
-| D-5. One way of asking and confirming at the terminal       | fixed   |                                                                                                                     |
-| D-6. `feel`: words first, then five fields, entry by entry  | partial | fake agents only; one extractor pass with no independent review, checked by the person and by the span lookup       |
-| D-6. The next round answers each entry; reviewer per entry  | partial | fake agents only; whether a variant "answered" an entry is the reviewer's note, not a check                         |
-| D-6. Rhetoric traced to real quotes; host looks them up     | partial | fake agents only; the lookup proves the quote exists, not that it supports the line                                 |
-| D-6. Rationale and rhetoric accumulate; a point that recurs | partial | the host counts kinds across reactions; sameness is an agent's reviewed proposal, confirmed by a person             |
-| D-6. Seeds from confirmed readings of similar pieces        | fixed   | same genre and one shared topic term; a crude rule on purpose                                                       |
-| D-6. Replay of feedback already given, labelled             | partial | bungo cannot check that the file holds what the person said; one unconfirmed replay at a time                       |
-| D-7. Persona as a skill on its own axis; none shipped       | partial | not composed for setup tasks; the extractor takes the persona composed for every role                               |
-| D-8. A brief before writing: reader card and material check | partial | fake agents only; the card is one agent's reading, shown and not reviewed; the claim list may be incomplete         |
-| D-8. Gaps are shown; the writer's rule                      | partial | filled only by the fill step when its module is on (D-9); the rule is an instruction, checked by the reviewer       |
-| D-8. Reader value in the review, rejected terms printed     | partial | fake agents only; the host checks the quotes of paragraphs and terms, not that every paragraph was gone through     |
-| D-8. The principles are a skill the genre composes          | fixed   | one example skill in the sample project; a project writes its own                                                   |
-| D-9. Fill step: an agent fetches the sources for the gaps   | partial | fake agents only; the host checks a passage against the copy the agent saved and does not open the source itself    |
-| D-9. Fetched passages attached as material, with provenance | fixed   | one file per round; the saved copies stay in the run's evidence                                                     |
-| D-9. Re-check by another role; host looks the quote up      | partial | fake agents only; it answers only the gaps that got passages                                                        |
-| D-9. Fill caps are the project's; unattended, never a gate  | fixed   | one fetch per round; a gap left unfilled is not tried again in the same round                                       |
-| D-18. The host binds results; agents copy no ids            | fixed   | content files copied from another attempt with a fresh result are not caught                                        |
-| D-19. An earlier left-out list is history, not an order     | fixed   | "attached since" is by time; whether new material explains a gap is the next brief's to find                        |
-| D-10. Relayed words count as the person's own               | partial | every command that records a person's words (D-12, D-13); bungo cannot tell a quote from a paraphrase               |
-| D-10. A replay can be confirmed by a relayed answer         | fixed   | `feel --replay` stays as the legacy path for words the agent did not hear itself                                    |
-| D-11. Help as a command map; a skill bundled in the CLI     | fixed   | tests hold names to the code, not the truth of each sentence                                                        |
-| D-11. `bungo round` prints the latest round again           | fixed   | the latest round only                                                                                               |
-| D-12. Relayed approve and one-answer setup decisions        | fixed   | the rest of setup is relayed since D-13                                                                             |
-| D-12. A command refuses flags it does not take              | fixed   |                                                                                                                     |
-| D-13. Relayed project goal; a goal's answers in one file    | fixed   | a file must hold every answer                                                                                       |
-| D-13. Relayed choose, log, standard, principles             | fixed   | one reply for every item of a relay; numbers name the latest reviewed proposal                                      |
-| D-21. Reading comprehension before writing (accepted)       | not yet | accepted as a design on 2026-12-03; nothing of it is built (RM-62 to RM-66)                                         |
-| D-22. `feel --run` decides, `--drop` sets aside a held run  | fixed   | accepted, unreleased; a run must be collected before it can be decided                                              |
-| D-23. Setup reviewer falls back to `copy.reviewer`          | fixed   | accepted, unreleased; the reviewer only; rule 9 unchanged                                                           |
-| D-25. `setup decide --supersede`; removed flags             | fixed   | accepted, unreleased; lock does not read decisions; an undecided flag a later check dropped is gone                 |
-| D-26. hc 0.1.23 or later; an older core is warned           | fixed   | accepted, unreleased; a start hc reports as failed is looked up by label; an older core is warned, not refused      |
-| D-27. Named terms for how a piece should feel (reframe)     | fixed   | accepted, unreleased; terms are confirmed by the person; the bank is fixed in the CLI                               |
-| Pitfalls listed by the review                               | partial | see the table in section 3; a draft step's terminal is ended once its result is collected                           |
+The table was first written for 0.6.0 and has been updated through 0.10.0. A later item that has shipped says "released in 0.x.0" in the last column.
+
+| Item                                                         | Status  | What is missing                                                                                                     |
+| ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| 1. Write boundary relies on agent flags                      | fixed   | host-verified only; adapters now pass the unattended flag, which the boundary does not rely on; nothing at OS level |
+| 2. stage / role / step keys                                  | fixed   |                                                                                                                     |
+| 3. `run` as a long foreground command                        | fixed   | `run` returns once the agent is seen at work; `draft` is foreground by decision and can be picked up again          |
+| 4. A revision round picking up the previous result           | fixed   | revising inside the same terminal is not offered                                                                    |
+| 5. Skill inventory against an old checkout                   | fixed   |                                                                                                                     |
+| 6. Locking with cross-skill references                       | fixed   |                                                                                                                     |
+| 7. The agent loads more than bungo records                   | partial | a mode for work that must run inside the channel repo, next to that repo's own router                               |
+| 8. Lock lifecycle and ownership                              | fixed   | reusing the reference repo's third-party lock; a lock update flow through review                                    |
+| 9. Rules dir name                                            | fixed   |                                                                                                                     |
+| 10. Three axes vs five layers                                | partial | the mapping is a proposal in the inventory; it has not been applied to the reference skill set                      |
+| 11. Paragraph-level overrides                                | not yet | composition works on whole skills                                                                                   |
+| 12. Template vs direct argv                                  | partial | hc templates are not used; a first message that never lands is now caught by the first-output check                 |
+| 13. Agents that report no status                             | fixed   | the start check also accepts a changing screen or a first file                                                      |
+| 14. `--skills` semantics and hard skills                     | fixed   |                                                                                                                     |
+| 15. Skills in the settings schema; naming a style            | partial | the other per-stage settings of the design draft                                                                    |
+| 16. Independent review as a switch                           | fixed   | modules have switches; the review of a draft has none                                                               |
+| 17. Gates that live in issue labels and the editor's words   | not yet | bungo reads only its ledger                                                                                         |
+| 18. Small contradictions                                     | partial | production steps are not stages; work done by the caller itself cannot be recorded                                  |
+| 19. `--skills` vs "print the manual"                         | fixed   |                                                                                                                     |
+| D-1. The goal comes from the person; no fixed types          | fixed   | typed at a TTY, or relayed word for word by the person's agent (D-10); `draft` uses the project's default goal      |
+| D-2. The system recommends; the person confirms or tweaks    | fixed   | in the draft loop a tweak becomes the next round; on the staged path it is still recorded as words                  |
+| D-3. Agent-assisted setup flow                               | fixed   |                                                                                                                     |
+| D-3. Sample lines reviewed before the person sees them       | fixed   |                                                                                                                     |
+| D-3. Voice log: proposed, confirmed, host-written            | fixed   | skipped proposals come back; reactions to drafts are filed as they are                                              |
+| D-3. Voice update only after three same-direction entries    | fixed   | bungo says an update is due; the person writes the new text                                                         |
+| D-3. Contradiction check between voice and principles/route  | fixed   | explicit scope and stable identities since 0.3.0; it holds up the staged copy stage and only warns in `draft`       |
+| D-3. Voice as a locked style skill; axis lint; default goal  | fixed   | "keep the old result anyway" after a voice change; several brands in one repo                                       |
+| Model routing is per-project configuration                   | fixed   | `init` writes placeholders; a placeholder routes nothing                                                            |
+| D-4. The scoring standard is per-project; no default         | fixed   | one standard per project; optional for `draft`, required by the staged copy stage                                   |
+| D-4. Recommend flow: propose, review, person chooses         | fixed   | a person can keep, drop or reword bars, not add one; a second proposal is given the first one's findings            |
+| D-4. Data-backed bars need real evidence                     | partial | staged path only; in `draft` a bar gets a note and the reviewer says when it could not be judged                    |
+| D-4. Review loop with the notes going back                   | fixed   | staged path; in `draft` the person's words go back, with the notes                                                  |
+| D-4. Round cap is the project's; hand-off at the cap         | fixed   | in `draft` the person accepts with `bungo accept`; the staged hand-off is still a stop                              |
+| D-4. Passing the loop is not an approval                     | fixed   |                                                                                                                     |
+| D-5. One command drafts a round, end to end                  | fixed   | one real round so far (agy writer, claude reviewer, 8m18s); module steps and codex not run for real                 |
+| D-5. Optional modules, off by default, by project and genre  | fixed   | one genre per story                                                                                                 |
+| D-5. The review gives notes on two questions, not a verdict  | fixed   | whether the notes and directions are specific depends on the reviewer                                               |
+| D-5. Existing material, copied and hashed                    | fixed   | text and other files are copied as they are; nothing is converted                                                   |
+| D-5. `feel`: the person's words become the next round        | fixed   | typed at a TTY, or relayed word for word by the person's agent (D-10)                                               |
+| D-5. `accept`: the person's decision, at any round           | partial | the accepted copy does not feed the staged script and social stages                                                 |
+| D-5. Compounding: reactions, threshold, principle edits      | partial | the host applies an edit only to a skill kept in the project, on an exact single match                              |
+| D-5. Unattended agents, trust dialog, first-output check     | partial | claude's trust dialog answered in a real round; codex's flags are not exercised; the check is a heuristic           |
+| D-5. `init`, short terminal names, labels, local time, pipe  | fixed   |                                                                                                                     |
+| D-5. One way of asking and confirming at the terminal        | fixed   |                                                                                                                     |
+| D-6. `feel`: words first, then five fields, entry by entry   | partial | fake agents only; one extractor pass with no independent review, checked by the person and by the span lookup       |
+| D-6. The next round answers each entry; reviewer per entry   | partial | fake agents only; whether a variant "answered" an entry is the reviewer's note, not a check                         |
+| D-6. Rhetoric traced to real quotes; host looks them up      | partial | fake agents only; the lookup proves the quote exists, not that it supports the line                                 |
+| D-6. Rationale and rhetoric accumulate; a point that recurs  | partial | the host counts kinds across reactions; sameness is an agent's reviewed proposal, confirmed by a person             |
+| D-6. Seeds from confirmed readings of similar pieces         | fixed   | same genre and one shared topic term; a crude rule on purpose                                                       |
+| D-6. Replay of feedback already given, labelled              | partial | bungo cannot check that the file holds what the person said; one unconfirmed replay at a time                       |
+| D-7. Persona as a skill on its own axis; none shipped        | partial | not composed for setup tasks; the extractor takes the persona composed for every role                               |
+| D-8. A brief before writing: reader card and material check  | partial | fake agents only; the card is one agent's reading, shown and not reviewed; the claim list may be incomplete         |
+| D-8. Gaps are shown; the writer's rule                       | partial | filled only by the fill step when its module is on (D-9); the rule is an instruction, checked by the reviewer       |
+| D-8. Reader value in the review, rejected terms printed      | partial | fake agents only; the host checks the quotes of paragraphs and terms, not that every paragraph was gone through     |
+| D-8. The principles are a skill the genre composes           | fixed   | one example skill in the sample project; a project writes its own                                                   |
+| D-9. Fill step: an agent fetches the sources for the gaps    | partial | fake agents only; the host checks a passage against the copy the agent saved and does not open the source itself    |
+| D-9. Fetched passages attached as material, with provenance  | fixed   | one file per round; the saved copies stay in the run's evidence                                                     |
+| D-9. Re-check by another role; host looks the quote up       | partial | fake agents only; it answers only the gaps that got passages                                                        |
+| D-9. Fill caps are the project's; unattended, never a gate   | fixed   | one fetch per round; a gap left unfilled is not tried again in the same round                                       |
+| D-16. An earlier draft is material of the kind `prior-draft` | fixed   | released in 0.7.0; a draft named `about.md` is not warned; whether the writer copied is the reviewer's note         |
+| D-17. `bungo story remove-material`                          | fixed   | released in 0.7.0; the evidence copy is kept; a run in flight given the file is ended as stale                      |
+| D-20. Effect-tagged technique principles, picked by person   | fixed   | released in 0.7.0; a clash is found only when a declared phrase is in the person's words                            |
+| D-18. The host binds results; agents copy no ids             | fixed   | content files copied from another attempt with a fresh result are not caught                                        |
+| D-19. An earlier left-out list is history, not an order      | fixed   | "attached since" is by time; whether new material explains a gap is the next brief's to find                        |
+| D-10. Relayed words count as the person's own                | partial | every command that records a person's words (D-12, D-13); bungo cannot tell a quote from a paraphrase               |
+| D-10. A replay can be confirmed by a relayed answer          | fixed   | `feel --replay` stays as the legacy path for words the agent did not hear itself                                    |
+| D-11. Help as a command map; a skill bundled in the CLI      | fixed   | tests hold names to the code, not the truth of each sentence                                                        |
+| D-11. `bungo round` prints the latest round again            | fixed   | the latest round only                                                                                               |
+| D-12. Relayed approve and one-answer setup decisions         | fixed   | the rest of setup is relayed since D-13                                                                             |
+| D-12. A command refuses flags it does not take               | fixed   |                                                                                                                     |
+| D-13. Relayed project goal; a goal's answers in one file     | fixed   | a file must hold every answer                                                                                       |
+| D-13. Relayed choose, log, standard, principles              | fixed   | one reply for every item of a relay; numbers name the latest reviewed proposal                                      |
+| D-21. Reading comprehension before writing (accepted)        | not yet | accepted as a design on 2026-12-03; nothing of it is built (RM-62 to RM-66)                                         |
+| D-22. `feel --run` decides, `--drop` sets aside a held run   | fixed   | released in 0.8.0; a run must be collected before it can be decided                                                 |
+| D-23. Setup reviewer falls back to `copy.reviewer`           | fixed   | released in 0.8.0; the reviewer only; rule 9 unchanged                                                              |
+| D-24. A base draft to rewrite, kept where no change is asked | fixed   | released in 0.8.0; the host runs no diff; an approved passage no other material supports is still a gap             |
+| D-25. `setup decide --supersede`; removed flags              | fixed   | released in 0.8.0; lock does not read decisions; an undecided flag a later check dropped is gone                    |
+| D-26. hc 0.1.23 or later; an older core is warned            | fixed   | released in 0.9.0; a start hc reports as failed is looked up by label; an older core is warned, not refused         |
+| D-27. Named terms for how a piece should feel (reframe)      | fixed   | released in 0.10.0; terms are confirmed by the person; the bank is fixed in the CLI                                 |
+| Pitfalls listed by the review                                | partial | see the table in section 3; a draft step's terminal is ended once its result is collected                           |
 
 ## 5. Known limits
 

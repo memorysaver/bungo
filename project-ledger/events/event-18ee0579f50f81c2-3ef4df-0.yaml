@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee0579f50f81c2-3ef4df-0
+title: Records updated
+status: recorded
+description: 'Closeout: replace the waiting-for-acceptance sentence; this item shipped in the recorded release.'
+refs:
+- RM-74
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T10:15:22.728Z
+updated_at: 2026-12-04T10:15:22.728Z
+data:
+  recorded_at: 2026-12-04T10:15:22.728Z
+  revisions:
+    RM-74: b0ca328c57f77008e6482f94d6f76ee29f8876bc9af2e72bae07f7edcbbe7046
+  transitions:
+  - after_revision: b0ca328c57f77008e6482f94d6f76ee29f8876bc9af2e72bae07f7edcbbe7046
+    before_revision: 53da90af2adce6ef943f636d79641a0c600b9c1de78b49f959a602d5e1907231
+    from: pending
+    id: RM-74
+    kind: roadmap
+    to: pending

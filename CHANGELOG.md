@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: the design status table and decision headings mark shipped work as released in 0.7.0, 0.8.0, 0.9.0 or 0.10.0. Roadmap items RM-52 to RM-61 and RM-67 to RM-74 record that in `data.design_status` (their official status stays pending: aep 5.0.1 has no delivered or closed state for roadmap items). RM-62 to RM-66 stay open as an accepted design that is not built (D-21).
+
 ## 0.10.0 (2026-12-04)
 
 - Literary reframe (docs/design/bungo-design.md D-27). `bungo reframe --story <id> [--from feel|goal|direction] [--material <name>]` has a reframer read the person's words from the record (the reaction the next round answers, the goal's answers, or a note attached as material of kind `direction`; before the first round too; `no_open_reaction` once a later round is written or the piece is accepted; a replay once the person confirmed it, `replay_disowned` when they said it is not theirs) and propose 2 to 4 named terms for how the piece should feel, or say there is nothing to reframe with a reason (`already_specific`, `names_a_term`, `no_evaluative_span`). Each term is Traditional Chinese first with the English name in parentheses, a one-line plain meaning in the person's language, the exact span of their words it names, and its origin: `bank` with the bank id, or `new`.
