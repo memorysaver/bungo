@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee00cf64be99b0-3d1da5-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-04: "這個功能做好讓 fable 5.2 審一下在合併發布"'
+refs:
+- D-27
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T08:49:52.115Z
+updated_at: 2026-12-04T08:49:52.115Z
+data:
+  recorded_at: 2026-12-04T08:49:52.115Z
+  revisions:
+    D-27: f52f08c67dd5d09c5275def3491f5b44df7db9a4b09da7b6a7ecdb78c5e1c5b7
+  transitions:
+  - after_revision: f52f08c67dd5d09c5275def3491f5b44df7db9a4b09da7b6a7ecdb78c5e1c5b7
+    before_revision: ecd3d1787e24bbc7de9d46b3e58de057cb01e69cdf255cdaaee68741f0ad9341
+    from: pending
+    id: D-27
+    kind: decision
+    to: accepted
