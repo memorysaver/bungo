@@ -22,6 +22,7 @@ import { tooLong } from "./contracts.ts";
 import { digestJson, sha256 } from "./digest.ts";
 import { schemaProblems } from "./echo.ts";
 import { type ExtractionRef, findSpan, MAX_FEEDBACK_NOTE, tight } from "./feedback.ts";
+import type { StageId } from "./model.ts";
 import type { LedgerRecord, PersonSource } from "./next.ts";
 import { fromPerson } from "./next.ts";
 import { type ContentPick, normalizeItemText } from "./picks.ts";
@@ -54,7 +55,8 @@ export interface WordsPart {
 
 /** The record the words are read from. The words themselves stay where they are. */
 export type ReframeSource =
-  | { kind: "feel"; reaction: string; round: number }
+  /** Words about a round carry its number; words said before any round carry the stage instead (D-28). */
+  | { kind: "feel"; reaction: string; round?: number; stage?: StageId }
   | { kind: "goal"; goal: string; from: "story" | "project-default" }
   | { kind: "direction"; material: string; sha256: string };
 

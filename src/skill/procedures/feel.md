@@ -1,11 +1,14 @@
 ---
 name: bungo-feel
-description: Record how your person says a draft round reads, in their own words, and what those words come down to.
+description: Record how your person says a draft round reads, or what they say about the story before its first round, in their own words, and what those words come down to.
 ---
 
 # Feel
 
 Your person read the round and told you how it reads. Record it.
+
+`bungo feel` also works before the first round, at the outline stage say:
+see "Before the first round" below.
 
 ## 1. Their words
 
@@ -76,6 +79,32 @@ it names. Read those back too, and relay what your person decides with
 ```text
 bungo draft --story <id>
 ```
+
+## Before the first round
+
+When your person says something about the piece before any round is
+written (while the outline is being written, say), record it the same way:
+
+```text
+bungo feel --story <id> --relayed-from chat --verbatim "<their exact words>"
+```
+
+- The words are recorded about the story, not about a round: tied to the
+  stage it is at and to the outline run they were said next to. Nothing
+  claims a round that does not exist.
+- The entries are proposed, read back and decided exactly as in step 2,
+  with the same flags. Named terms work the same way too, and a term
+  proposal for these words can still be decided after round 1.
+- The words, every entry and every term your person keeps go to the
+  story's next outline and next draft round, and stay with every later
+  round. A run already at work or held keeps the packet it was given:
+  nothing is restarted for the words. Its reviewer is told the work was
+  started before them, and notes where it does not follow them without
+  failing it for that.
+- Kept rationale and rhetoric entries go to the project's voice log, for
+  later pieces, as after a round.
+- There are no directions yet: leave `--direction` out. `--replay` does not
+  work before a round; relay what your person tells you instead.
 
 ## A proposal that was never decided
 

@@ -107,6 +107,12 @@ import {
   parseVariant,
   principlesUpdate,
   type ReactionRecord,
+  type BeforeDraftAbout,
+  type BeforeDraftReactionRecord,
+  beforeDraftWords,
+  type FeelWords,
+  isBeforeDraft,
+  wordsAt,
   rewriteBrief,
   terminalName,
   validateDraftReview,
@@ -200,6 +206,7 @@ import {
   type Evaluator,
   type GoalRecord,
   IN_FLIGHT,
+  type RunState,
   type LedgerRecord,
   type MaterialRemovalRecord,
   type NextStep,
@@ -224,6 +231,7 @@ import {
   type PacketBrief,
   type PacketDraft,
   type PacketFeedback,
+  type PacketSaidBefore,
   type PacketFetched,
   type PacketFill,
   type PacketRecheck,
@@ -1028,6 +1036,16 @@ export async function cmdRun(
   const view = standard ? standardView(standard) : null;
   const standardSha = standard ? standardDigest(standard) : undefined;
   if (view) addText("standard", "packet/inputs/standard.json", view);
+  // What the person said before any round (D-28), in its own input. It is not
+  // one of the expected inputs, so a held or running outline is never made
+  // stale by it: only packets built from now on carry it.
+  const spoken = SAID_BEFORE_STAGED.some((s) => s.stage === stage && s.role === role)
+    ? saidBeforeOf(
+        ctx.story,
+        reviewTargets.map((t) => loadAnyRun(project, t.run_id)),
+      )
+    : null;
+  if (spoken) addText(SAID_BEFORE_INPUT, `packet/inputs/${SAID_BEFORE_INPUT}.json`, spoken.doc);
 
   // A rewrite carries the notes of the review that did not pass, and the attempt they are about.
   let revision: PacketRevision | undefined;
@@ -1086,6 +1104,7 @@ export async function cmdRun(
     ...(revision ? { revision } : {}),
     topic: ctx.topic,
     genre: packetGenre(ctx.genre),
+    ...(spoken ? { said_before: spoken.packet } : {}),
   });
   const identity = { run_id: runId, round: step.round, attempt: step.attempt };
   const prompt = renderPrompt(packet, scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract]);
@@ -2836,7 +2855,7 @@ function personTexts(story: Story): PersonText[] {
     if (!feedbackConfirmed(feedback)) continue;
     for (const entry of feedback?.entries ?? [])
       out.push({
-        where: `your feedback on round ${record.round} (${FIELD_TEXT[entry.field].label})`,
+        where: `your feedback on ${wordsAt(record)} (${FIELD_TEXT[entry.field].label})`,
         text: entry.text,
       });
   }
@@ -3746,6 +3765,7 @@ function pointView(entry: VoiceLogEntry): Record<string, unknown> {
     ...(entry.anchor ? { anchor: entry.anchor } : {}),
     story: entry.origin.story ?? null,
     round: entry.origin.round ?? null,
+    ...(entry.origin.stage !== undefined ? { stage: entry.origin.stage } : {}),
     reaction: entry.origin.reaction ?? null,
   };
 }
@@ -3976,13 +3996,14 @@ async function setupAssist(
       skills = ids.map((id) => lockedSkill(locked, id));
       addText("voice-log", "packet/inputs/voice-log.json", {
         schema: "bungo-voice-log-reactions/v1",
-        note: "Each entry is what the person typed after reading a round of drafts, unedited, and the direction they chose.",
+        note: "Each entry is what the person said after reading a round of drafts, unedited, and the direction they chose; an entry with a stage and no round is what they said about the piece before any round was written.",
         entries: reactions.map((e) => ({
           id: e.id,
           words: e.words,
           direction: e.direction,
           story: e.origin.story ?? null,
           round: e.origin.round ?? null,
+          ...(e.origin.stage !== undefined ? { stage: e.origin.stage } : {}),
           recorded_at: e.recorded_at,
         })),
         points: points.map(pointView),
@@ -7526,7 +7547,147 @@ interface StepPlan {
   reframe?: PacketReframe;
   /** The review step of a round with a base draft: what the writer listed, looked up. */
   baseChanges?: CheckedBaseChange[];
+  /** What the person said before any round, for the steps that write or judge the piece (D-28). */
+  saidBefore?: PacketSaidBefore;
   sha256: string;
+}
+
+/** The packet input that holds what the person said before any round (D-28). */
+const SAID_BEFORE_INPUT = "said-before";
+
+/** The steps of a round that write or judge the piece, and so are given what was said before it. */
+const SAID_BEFORE_STEPS: readonly DraftStepId[] = ["outline", "brief", "write", "review"];
+
+/** The roles of the staged path that are given it, in the stages that write the piece. */
+const SAID_BEFORE_STAGED: readonly { stage: StageId; role: RoleId }[] = [
+  { stage: "outline", role: "writer" },
+  { stage: "outline", role: "reviewer" },
+  { stage: "copy", role: "writer" },
+  { stage: "copy", role: "reviewer" },
+];
+
+/**
+ * What the person said about a story before it had any round, oldest first,
+ * each with the entries they kept, as a packet input and as the packet
+ * names it; null when they said nothing before a round (D-28). Entries
+ * nobody confirmed, and entries a person set aside, are not handed on: the
+ * words always are.
+ */
+function saidBeforeOf(
+  story: Story,
+  read: readonly { inputs: readonly PacketInput[] }[] = [],
+): { doc: unknown; packet: PacketSaidBefore } | null {
+  const words = beforeDraftWords(story);
+  if (words.length === 0) return null;
+  const said = words.map((record) => {
+    const filed = feedbackOf(story, record.id);
+    // The terms the person kept for these words travel with them, in this
+    // input, and not in a round's own reframe input: so they never make a
+    // held or running step look changed either.
+    const terms = reframeBrief(
+      reframesInForce(story.records, { reaction: record.id, goal: null, directions: [] }),
+    );
+    return {
+      reaction: record.id,
+      stage: record.stage,
+      words: record.words,
+      entries: filed && feedbackConfirmed(filed) ? feedbackBrief(filed).entries : [],
+      ...(terms.length > 0 ? { terms } : {}),
+    };
+  });
+  const doc = {
+    schema: "bungo-said-before/v1",
+    note: "What the person said about this piece before any draft round was written, in their own words, and the entries they kept of it. They outrank the reviewer's notes; words the person said about a round later come first.",
+    said: words.map((record, i) => ({
+      ...(said[i] as (typeof said)[number]),
+      recorded_at: record.recorded_at,
+      ...(record.source.kind === "relayed" ? { relayed_from: record.source.said_at } : {}),
+    })),
+  };
+  // A reviewer reads work that kept the packet it was given. When that packet
+  // had none of this, or less of it, the reviewer is told so (D-28).
+  const now = sha256(`${JSON.stringify(doc, null, 2)}\n`);
+  const had = read.map((run) => run.inputs.find((i) => i.name === SAID_BEFORE_INPUT)?.sha256);
+  const work: PacketSaidBefore["work"] = had.some((sha) => sha === undefined)
+    ? "without"
+    : had.some((sha) => sha !== now)
+      ? "earlier"
+      : undefined;
+  return {
+    doc: work ? { ...doc, work_read: SAID_BEFORE_WORK[work] } : doc,
+    packet: { input: SAID_BEFORE_INPUT, said, ...(work ? { work } : {}) },
+  };
+}
+
+/** What a reviewer is told when the work it reads was started before some of these words (D-28). */
+const SAID_BEFORE_WORK: Record<NonNullable<PacketSaidBefore["work"]>, string> = {
+  without: "The work being reviewed was started before these words were said.",
+  earlier:
+    "The work being reviewed was started before some of these words or kept entries were on record.",
+};
+
+/**
+ * Where a story is when the person says something before it has any round
+ * (D-28): the stage the staged path derives for it (the stage the draft loop
+ * writes in, copy, when nothing can be derived), and the latest outline run
+ * of the story that is held, adopted or still at work, staged or a step of
+ * an unfinished round, with its state at this moment.
+ */
+function beforeDraftAbout(project: Project, story: Story): BeforeDraftAbout {
+  // The stage is derived when it can be; when it cannot, the record says so
+  // and why, and names copy, the stage the draft loop writes in.
+  let derived: { stage: StageId } | { note: string };
+  try {
+    const stage = loadContext(project, story.id).evaluator.derive().stage;
+    derived = stage ? { stage } : { note: "every stage is done" };
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    derived = { note: `${error.code}: ${brief(error.message.split("\n")[0] ?? "", 160)}` };
+  }
+  const stage: StageId = "stage" in derived ? derived.stage : "copy";
+  const usable = (state: RunState): boolean =>
+    state === "held" || state === "adopted" || IN_FLIGHT.includes(state);
+  const latest = (
+    staged: StageId,
+    step: DraftStepId | null,
+  ): NonNullable<BeforeDraftAbout["outline"]> | undefined => {
+    const run = [
+      ...listRuns(project, story.id).filter((r) => r.stage === staged && r.role === "writer"),
+      ...(step ? listDraftRuns(project, story.id).filter((r) => r.step === step) : []),
+    ]
+      .filter((r) => usable(r.state))
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
+      .at(-1);
+    if (!run) return undefined;
+    return {
+      run_id: run.run_id,
+      role: run.role,
+      state: run.state,
+      ...(run.tree_sha256 !== undefined
+        ? { attempt_id: attemptId(run), tree_sha256: run.tree_sha256 }
+        : {}),
+    };
+  };
+  const outline = latest("outline", "outline");
+  // At the copy stage of the staged path a copy draft may be held or adopted
+  // without being a draft round: it is named too (D-28).
+  const copy = stage === "copy" ? latest("copy", null) : undefined;
+  return {
+    stage,
+    stage_from: "stage" in derived ? "derived" : "default",
+    ...("note" in derived ? { stage_note: derived.note } : {}),
+    ...(outline ? { outline } : {}),
+    ...(copy ? { copy } : {}),
+  };
+}
+
+/** The host's frozen copy of the outline words were said next to, while it still matches; else null. */
+function outlineToRead(project: Project, about: BeforeDraftAbout): string | null {
+  const run = about.outline;
+  if (run?.tree_sha256 === undefined) return null;
+  const frozen = frozenDir(project, run.run_id);
+  if (!exists(frozen)) return null;
+  return candidateDigest(scanDir(frozen)) === run.tree_sha256 ? frozen : null;
 }
 
 /** Whether a round is a rewrite of a base draft the person attached (D-24). */
@@ -7727,6 +7888,10 @@ function planStep(
     });
     reframe = asm.reframe.packet;
   }
+  // What the person said before any round: every later outline and draft
+  // packet of the story carries it (D-28). It is left out of the digest
+  // below, so a step already held or still at work is never redone or ended
+  // because of it; only a packet built from now on is given it.
   let seeds: PacketDraft["seeds"];
   if (asm.seeds.length > 0 && step.def.id === "write") {
     addText("seeds", "packet/inputs/seeds.json", {
@@ -7741,6 +7906,14 @@ function planStep(
   }
   const written = held.get("write");
   const reads = step.def.kind === "review" && written !== undefined;
+  let saidBefore: PacketSaidBefore | undefined;
+  const spoken = SAID_BEFORE_STEPS.includes(step.def.id)
+    ? saidBeforeOf(asm.story, reads ? [written.run] : [])
+    : null;
+  if (spoken) {
+    addText(SAID_BEFORE_INPUT, `packet/inputs/${SAID_BEFORE_INPUT}.json`, spoken.doc);
+    saidBefore = spoken.packet;
+  }
   const reviewTargets: DraftRunFile["review_targets"] = reads
     ? [
         {
@@ -7765,7 +7938,9 @@ function planStep(
   const digest = digestJson({
     step: step.def.id,
     round: asm.round,
-    inputs: inputs.map((i) => ({ name: i.name, sha256: i.sha256 })),
+    inputs: inputs
+      .filter((i) => i.name !== SAID_BEFORE_INPUT)
+      .map((i) => ({ name: i.name, sha256: i.sha256 })),
     composition: step.composition.sha256,
     route: step.route,
     topic: asm.topic,
@@ -7789,6 +7964,7 @@ function planStep(
     ...(techniques ? { techniques } : {}),
     ...(reframe ? { reframe } : {}),
     ...(baseChanges ? { baseChanges } : {}),
+    ...(saidBefore ? { saidBefore } : {}),
     sha256: digest,
   };
 }
@@ -7864,6 +8040,7 @@ function buildStep(
     ...(view && asm.standard
       ? { standard: { view, sha256: standardDigest(asm.standard), input: "standard" } }
       : {}),
+    ...(plan.saidBefore ? { said_before: plan.saidBefore } : {}),
   });
   const shape =
     step.def.id === "review"
@@ -9545,7 +9722,7 @@ function feelCollectSpec(
     optional: ["notes.md"],
     contract: (candidateDir) => {
       const reaction = loadStory(project, run.story).records.find(
-        (r): r is ReactionRecord => r.type === "reaction" && r.id === run.reaction,
+        (r): r is FeelWords => r.type === "reaction" && r.id === run.reaction,
       );
       return reaction
         ? validateExtraction(readCandidateJson(candidateDir, "feedback.json"), {
@@ -9577,7 +9754,7 @@ async function runExtraction(
   project: Project,
   story: Story,
   layers: readonly LayerRules[],
-  reaction: ReactionRecord,
+  reaction: FeelWords,
   extractor: FeelExtractor,
   /** The command that picks this up again; a replay is picked up by the same replay command. */
   again = `bungo feel --story ${story.id}`,
@@ -9589,9 +9766,14 @@ async function runExtraction(
     kept: "the words are on record and are not asked for again",
     rejected: "extraction_rejected",
   };
-  const draft = story.records.find(
-    (r): r is DraftRecord => r.type === "draft" && r.id === reaction.draft,
-  );
+  const early = isBeforeDraft(reaction) ? reaction : null;
+  const draft = early
+    ? undefined
+    : story.records.find(
+        (r): r is DraftRecord => r.type === "draft" && r.id === (reaction as ReactionRecord).draft,
+      );
+  // A run is numbered by a round; words said before any round number theirs 0, which is no round.
+  const round = early ? 0 : (reaction as ReactionRecord).round;
   const inputs: PacketInput[] = [];
   const texts: RunDirPlan["texts"] = [];
   const copies: RunDirPlan["copies"] = [];
@@ -9600,7 +9782,7 @@ async function runExtraction(
     {
       schema: "bungo-reaction-words/v1",
       reaction: reaction.id,
-      round: reaction.round,
+      ...(early ? { before_draft: true, stage: early.stage } : { round }),
       words: reaction.words,
       ...(replay ? { replayed_from: replay.said_at } : {}),
     },
@@ -9609,6 +9791,21 @@ async function runExtraction(
   )}\n`;
   texts.push({ to: "packet/inputs/reaction.json", text: words });
   inputs.push({ name: "reaction", path: "packet/inputs/reaction.json", sha256: sha256(words) });
+  // Before any round there is no round to read; the outline the words were
+  // said next to is, when the host holds a frozen copy of it (D-28).
+  const outline = early ? outlineToRead(project, early.about) : null;
+  if (outline) {
+    for (const entry of scanDir(outline)) {
+      if (entry.type !== "file" || entry.path === RESULT_FILE) continue;
+      const to = `packet/inputs/previous/outline/${entry.path}`;
+      copies.push({ from: path.join(outline, ...entry.path.split("/")), to });
+      inputs.push({
+        name: `previous/outline/${entry.path}`,
+        path: to,
+        sha256: entry.sha256 as string,
+      });
+    }
+  }
   for (const ref of draft?.runs ?? []) {
     if (ref.step !== "write" && ref.step !== "review") continue;
     const dir = path.join(project.root, ...ref.evidence.split("/"), "candidate");
@@ -9676,10 +9873,10 @@ async function runExtraction(
       const attempt = earlier.length + 1;
       const runId = `${now.slice(0, 10).replaceAll("-", "")}-${FEEL_SCOPE}-extract-${deps.randomHex(8)}`;
       const nonce = deps.randomHex(32);
-      const candidateDir = candidateRel(reaction.round, attempt);
+      const candidateDir = candidateRel(round, attempt);
       const { packet, package_sha256 } = buildFeelPacket({
         runId,
-        round: reaction.round,
+        round,
         attempt,
         nonce,
         story: story.id,
@@ -9690,7 +9887,9 @@ async function runExtraction(
         genre,
         feel: {
           reaction: reaction.id,
-          round: reaction.round,
+          ...(early
+            ? { before_draft: { stage: early.stage, outline: outline !== null } }
+            : { round }),
           input: "reaction",
           words: reaction.words,
           previous: "previous",
@@ -9699,7 +9898,7 @@ async function runExtraction(
         inputs,
         candidateDir,
       });
-      const identity = { run_id: runId, round: reaction.round, attempt };
+      const identity = { run_id: runId, round, attempt };
       const adapter = adapterFor(extractor.route.kind);
       const warnings: string[] = [];
       const { runDir, discoverable, candidateBind } = prepareRunDir(
@@ -9726,7 +9925,7 @@ async function runExtraction(
         stage: FEEL_SCOPE,
         role: FEEL_ROLE,
         reaction: reaction.id,
-        round: reaction.round,
+        round,
         attempt,
         nonce,
         package_sha256,
@@ -9746,7 +9945,7 @@ async function runExtraction(
           cwd: runDirOf(project, runId),
         }),
         terminal: {
-          name: terminalName(`${FEEL_SCOPE}-extract`, runId, reaction.round, attempt),
+          name: terminalName(`${FEEL_SCOPE}-extract`, runId, round, attempt),
           labels: {
             ...hcConfig(project).labels,
             bungo_run: runId,
@@ -9930,7 +10129,7 @@ function fileFeedback(
   deps: Deps,
   project: Project,
   storyId: string,
-  reaction: ReactionRecord,
+  reaction: FeelWords,
   proposal: Pick<Proposal, "run" | "filed">,
   recordOf: Pick<FeedbackRecord, "status" | "entries" | "questions" | "source"> & {
     confirms?: string;
@@ -9954,11 +10153,22 @@ function fileFeedback(
     : proposal.filed;
   const record: FeedbackRecord = {
     type: "feedback",
-    id: `feedback-r${reaction.round}-${deps.randomHex(8)}`,
-    stage: "copy",
-    reaction: reaction.id,
-    draft: reaction.draft,
-    round: reaction.round,
+    // Words said before any round claim none: they say where the story was instead (D-28).
+    ...(isBeforeDraft(reaction)
+      ? {
+          id: `feedback-${reaction.stage}-${deps.randomHex(8)}`,
+          stage: reaction.stage,
+          reaction: reaction.id,
+          before_draft: true as const,
+          about: reaction.about,
+        }
+      : {
+          id: `feedback-r${reaction.round}-${deps.randomHex(8)}`,
+          stage: "copy" as const,
+          reaction: reaction.id,
+          draft: reaction.draft,
+          round: reaction.round,
+        }),
     status: recordOf.status,
     entries: recordOf.entries,
     questions: recordOf.questions,
@@ -9989,13 +10199,14 @@ function fileFeedback(
     const origin = {
       run_id: extraction?.run_id ?? "",
       story: storyId,
-      round: reaction.round,
+      ...(isBeforeDraft(reaction) ? { stage: reaction.stage } : { round: reaction.round }),
       reaction: reaction.id,
       ...(replayed ? { replayed: true } : {}),
     };
     const confirmation = recordOf.confirmation ?? "";
     // The words of a replay enter the voice log only now, when a person said they are theirs.
-    if (replayed)
+    // Words said before any round are never a replay (D-28), so a replay here is about a round.
+    if (replayed && !isBeforeDraft(reaction))
       logged.push({
         id: `vl-${deps.randomHex(8)}`,
         kind: "reaction",
@@ -10067,13 +10278,13 @@ async function confirmReaction(
   project: Project,
   story: Story,
   layers: readonly LayerRules[],
-  reaction: ReactionRecord,
+  reaction: FeelWords,
   extractor: FeelExtractor | { missing: string },
 ): Promise<FeelStep | null> {
   const storyId = story.id;
   const replay = reaction.source.kind === "replay" ? reaction.source : null;
   const earlier = feedbackOf(story, reaction.id);
-  if (replay) {
+  if (replay && !isBeforeDraft(reaction)) {
     heading(deps.human, `Replayed feedback to confirm. Story ${storyId}, round ${reaction.round}`, [
       `These words were read from a file and recorded as said at: "${replay.said_at}". Nobody has confirmed them at a terminal.`,
       "",
@@ -10138,7 +10349,7 @@ async function confirmReaction(
       proposal = { entries: [], questions: [], run: null, filed: null };
     }
   }
-  heading(deps.human, `What your words come down to. Story ${storyId}, round ${reaction.round}`, [
+  heading(deps.human, `What your words come down to. Story ${storyId}, ${wordsAt(reaction)}`, [
     ...(unread !== null
       ? [
           `No agent could read the words for entries: ${unread}`,
@@ -10176,7 +10387,7 @@ async function confirmReaction(
     story: filed.story,
     lines: recorded(
       [
-        `${went.entries.length} entr${went.entries.length === 1 ? "y" : "ies"} you confirmed${went.entries.length > 0 ? ` (${entryCounts(went.entries)})` : ""}, for round ${reaction.round} of story ${storyId}`,
+        `${went.entries.length} entr${went.entries.length === 1 ? "y" : "ies"} you confirmed${went.entries.length > 0 ? ` (${entryCounts(went.entries)})` : ""}, for ${wordsOfStory(reaction, storyId)}`,
         ...(points.length > 0
           ? [
               `${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log`,
@@ -10186,6 +10397,13 @@ async function confirmReaction(
       [],
     ),
   };
+}
+
+/** "round 2 of story x", or "story x, said at the outline stage before any draft round". */
+function wordsOfStory(reaction: FeelWords, storyId: string): string {
+  return isBeforeDraft(reaction)
+    ? `story ${storyId}, said at the ${reaction.about.stage} stage before any draft round`
+    : `round ${reaction.round} of story ${storyId}`;
 }
 
 function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean): string {
@@ -10256,12 +10474,8 @@ export async function cmdFeel(
   const layers = loadLayers(project, story);
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
   const latest = draftState(story, cap).latest;
-  if (!latest) {
-    throw notReady(
-      "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
-    );
-  }
+  // Before any round the words are recorded all the same, tied to the stage (D-28).
+  if (!latest) return feelBeforeDraft(deps, project, storyId, options, null);
   const extractor = extractorOrWhy(project, layers);
   const text: string[] = [];
   const done = (
@@ -10636,12 +10850,8 @@ async function feelRelayed(
   const layers = loadLayers(project, story);
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
   const latest = draftState(story, cap).latest;
-  if (!latest) {
-    throw notReady(
-      "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
-    );
-  }
+  // Before any round the words are recorded all the same, tied to the stage (D-28).
+  if (!latest) return feelBeforeDraft(deps, project, storyId, options, relay);
   const source = relayedSource(relay.from, relay.words);
   const extractor = extractorOrWhy(project, layers);
   const deciding =
@@ -10922,6 +11132,351 @@ async function feelRelayed(
   }
 }
 
+/** Where the words were said, as a person reads it: the stage, and the outline run next to it. */
+function aboutText(about: BeforeDraftAbout): string {
+  const runs = [
+    ...(about.outline ? [`outline run ${about.outline.run_id} was ${about.outline.state}`] : []),
+    ...(about.copy ? [`copy run ${about.copy.run_id} was ${about.copy.state}`] : []),
+  ];
+  const stage =
+    about.stage_from === "default"
+      ? `at the ${about.stage} stage (the stage the draft loop writes in: the staged path derived none${about.stage_note ? `, ${about.stage_note}` : ""})`
+      : `at the ${about.stage} stage`;
+  return runs.length > 0 ? `${stage}, while ${runs.join(" and ")}` : stage;
+}
+
+/** What the person's words before any round are for, said wherever they are recorded. */
+function beforeDraftUse(storyId: string, about: BeforeDraftAbout): string {
+  // Once an outline is adopted no outline is written again unless a review sends it back.
+  const next =
+    about.outline?.state === "adopted" ? "next draft round" : "next outline and next draft round";
+  return `The words, and every entry the person keeps, go to story ${storyId}'s ${next}; kept rationale and rhetoric entries also go to the project's voice log, for later pieces. A run already at work or held keeps the packet it was given.`;
+}
+
+/** What to run once words before any round are on record. */
+function nextBeforeDraft(storyId: string, about: BeforeDraftAbout): string {
+  return about.stage === "copy" && about.outline === undefined
+    ? `bungo draft --story ${storyId}   (the first round is written with these words)`
+    : `bungo next --story ${storyId}   (what the story waits for now; its next outline and draft packets carry these words)`;
+}
+
+/**
+ * `bungo feel` while a story has no draft round yet, at the outline stage
+ * say (D-28): typed at a terminal, or relayed word for word. The words are
+ * recorded first and exactly, as a reaction record that claims no round: it
+ * is tied to the stage the story is at and to the outline run it was said
+ * next to. The extractor then proposes entries and the person keeps,
+ * rewords, adds or drops them as after a round (D-6, D-10, D-14), and a
+ * reframer of the project's own reads the words (D-27). Nothing of a run
+ * already at work or held changes; the story's later outline and draft
+ * packets carry the words and the kept entries, and kept rationale and
+ * rhetoric entries go to the voice log as they always do.
+ */
+async function feelBeforeDraft(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  options: FeelOptions,
+  relay: { from: string; words: string } | null,
+): Promise<CommandResult> {
+  if (options.direction !== undefined)
+    throw configError(
+      "no_directions",
+      `Story "${storyId}" has no draft round yet, so no reviewer has offered a direction, and --direction is not taken. What the person wants is in their words: pass them with --verbatim, and leave --direction out. Nothing was recorded.`,
+    );
+  if (options.replayedWords !== undefined)
+    throw configError(
+      "no_replay_to_confirm",
+      `Story "${storyId}" has no replayed words waiting to be confirmed. Nothing was recorded.`,
+    );
+  let story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const cap = reviewLoopCap(layers)?.max_rounds ?? null;
+  const extractor = extractorOrWhy(project, layers);
+  const source: PersonSource = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
+  const deciding =
+    (options.keepText ?? []).length > 0 ||
+    (options.editText ?? []).length > 0 ||
+    (options.add ?? []).length > 0 ||
+    options.noEntries === true;
+  const again = relay
+    ? `bungo feel --story ${storyId} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>"`
+    : `bungo feel --story ${storyId}`;
+  const text: string[] = [];
+  const done = (
+    exit: ExitCode,
+    data: Record<string, unknown>,
+    lines: readonly string[],
+  ): CommandResult => {
+    const after = draftState(story, cap);
+    return {
+      exit,
+      data: {
+        story: storyId,
+        ...(relay ? { relayed: true } : {}),
+        revision: story.revision,
+        before_draft: true,
+        draft: { rounds: after.rounds.length, next: after.next },
+        ...data,
+      },
+      text: [...text, ...lines, compoundingLine(project, layers), ...recurrenceLines(project)],
+    };
+  };
+  const filedLines = (filed: ReturnType<typeof fileFeedback>, said: FeelWords): string[] => {
+    const entries = filed.record.entries;
+    const points = filed.logged.filter((e) => isAccumulating(e.kind));
+    return recorded(
+      [
+        `${entries.length} entr${entries.length === 1 ? "y" : "ies"} ${relay ? "the person" : "you"} confirmed${entries.length > 0 ? ` (${entryCounts(entries)})` : ""}, for ${wordsOfStory(said, storyId)}, ${sourceText(source)} (${filed.record.id})`,
+        ...entries.map((entry) => `  ${entrySummary(entry)}`),
+        ...(points.length > 0
+          ? [
+              `${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log, for later pieces`,
+            ]
+          : []),
+      ],
+      [],
+    );
+  };
+  // Where the story is now: what the words are tied to, and which packets get them.
+  const about = beforeDraftAbout(project, story);
+  // The latest words of the person's before any round that nobody took apart yet.
+  const latestWords = beforeDraftWords(story).at(-1);
+  const open = latestWords && feedbackOf(story, latestWords.id) === null ? latestWords : null;
+
+  // 1. Relayed: what the person decided about the entries of words on record.
+  if (relay && deciding) {
+    if (!open) {
+      const held = heldUndecided(project, story);
+      const named = held.length === 1 ? (held[0] as FeelRunFile).run_id : "<run id>";
+      throw notReady(
+        "no_entries_to_decide",
+        [
+          `No words of the person about story "${storyId}" are waiting for their entries to be decided. Nothing was recorded.`,
+          ...(held.length > 0
+            ? [
+                "What an agent proposed for earlier words of the person is still held, and nobody decided it:",
+                ...heldRunLines(story, held),
+                `Name the run to decide its entries: bungo feel --story ${storyId} --run ${named} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>" with ${FEEL_ENTRY_FLAGS}`,
+              ]
+            : [`Record what the person says first: bungo feel --story ${storyId} ${RELAY_HINT}`]),
+        ].join("\n"),
+        { held_runs: held.map(heldRunItem) },
+      );
+    }
+    const proposal: Proposal =
+      "missing" in extractor
+        ? { entries: [], questions: [], run: null, filed: null }
+        : await runExtraction(deps, project, story, layers, open, extractor, again);
+    const went = relayedEntries(proposal, options, `${again}   with ${FEEL_ENTRY_FLAGS}`);
+    const filed = fileFeedback(deps, project, storyId, open, proposal, {
+      status: "confirmed",
+      entries: went.entries,
+      questions: went.questions,
+      source,
+      confirmation: relay.words,
+      picked: went.picked,
+    });
+    story = filed.story;
+    return done(0, { reaction: open, feedback: filed.record }, [
+      ...filedLines(filed, open),
+      beforeDraftUse(storyId, about),
+      `Next: ${nextBeforeDraft(storyId, about)}`,
+    ]);
+  }
+
+  // 2. At a terminal: words already on record whose entries were never gone through.
+  if (!relay && open && !("missing" in extractor)) {
+    deps.human.say(
+      `What you said about story ${storyId} before any draft round is on record: "${brief(open.words, 160)}". Its entries were never gone through.`,
+    );
+    const instead = (
+      await deps.human.ask(
+        "Press Enter to go through what it comes down to, or type new to say something else instead.",
+      )
+    )
+      .trim()
+      .toLowerCase();
+    if (instead !== "new") {
+      try {
+        const step = await confirmReaction(deps, project, story, layers, open, extractor);
+        if (step) {
+          story = step.story;
+          return done(0, { reaction: open, feedback: step.record }, [
+            ...step.lines,
+            beforeDraftUse(storyId, about),
+            `Next: ${nextBeforeDraft(storyId, about)}`,
+          ]);
+        }
+      } catch (error) {
+        if (!(error instanceof BungoError)) throw error;
+        return done(3, { reaction: open, feedback: null, entries_problem: error.code }, [
+          `No entries were recorded: ${error.message}`,
+          `Next: bungo feel --story ${storyId}   (your words are on record; type new there to say something else instead)`,
+        ]);
+      }
+    }
+  }
+
+  // 3. New words: first, exactly as typed or relayed.
+  let words: string;
+  let confirmation: string;
+  if (relay) {
+    words = relay.words;
+    confirmation = sourceText(source);
+  } else {
+    heading(deps.human, `What do you want to say about story ${storyId}?`, [
+      `No draft round of it is written yet; it is ${aboutText(about)}.`,
+      "Your words are recorded exactly as typed, before any draft round, and the story's next outline and draft are written with them.",
+      "",
+    ]);
+    words = await deps.human.ask("How should it read? Say it in your own words.");
+    if (words.trim() === "")
+      throw notReady("reaction_empty", "No answer was typed. Nothing was recorded.");
+    confirmation = await confirm(
+      deps.human,
+      [`what you said about story ${storyId}, before any draft round: "${brief(words, 200)}"`],
+      "reaction_declined",
+    );
+  }
+  const at = deps.now().toISOString();
+  const record: BeforeDraftReactionRecord = {
+    type: "reaction",
+    id: `reaction-${about.stage}-${deps.randomHex(8)}`,
+    stage: about.stage,
+    before_draft: true,
+    about,
+    words,
+    source,
+    recorded_at: at,
+  };
+  story = appendRecords(project, storyId, story.revision, [record]);
+  const entry: VoiceLogEntry = {
+    id: `vl-${deps.randomHex(8)}`,
+    kind: "reaction",
+    direction: directionLabel({ from: "none" }),
+    words,
+    origin: {
+      run_id: about.outline?.run_id ?? "",
+      ref: `story/${storyId}/${record.id}`,
+      story: storyId,
+      stage: about.stage,
+    },
+    confirmation,
+    source,
+    recorded_at: at,
+  };
+  const log: VoiceLogFile = {
+    schema: "bungo-voice-log/v1",
+    entries: [...loadSetup(project).voiceLog, entry],
+  };
+  writeJson(setupFiles(project).voiceLog, log);
+  const wordsRecorded = recorded(
+    [
+      `${relay ? "the person's" : "your"} words about story ${storyId}, said ${aboutText(about)}, before any draft round (${record.id}, revision ${story.revision}), ${sourceText(source)}: "${brief(words, 200)}"`,
+      `the same words in the project's voice log (${SETUP_REL}/voice-log.json)`,
+    ],
+    [],
+  );
+  const data = { reaction: record, about, voice_log_entry: entry.id };
+  const withTerms = async (
+    exit: ExitCode,
+    got: Record<string, unknown>,
+    lines: readonly string[],
+  ): Promise<CommandResult> => {
+    const terms = await reframeAfterFeel(
+      deps,
+      project,
+      story,
+      layers,
+      record,
+      relay ? { from: relay.from } : null,
+    );
+    story = terms.story;
+    return done(exit, { ...got, ...terms.data }, beforeNext(lines, terms.lines));
+  };
+  const next = `Next: ${nextBeforeDraft(storyId, about)}`;
+  if ("missing" in extractor) {
+    return await withTerms(0, { ...data, feedback: null, ...(relay ? { proposal: null } : {}) }, [
+      ...wordsRecorded,
+      `Hint: ${extractor.missing}`,
+      beforeDraftUse(storyId, about),
+      next,
+    ]);
+  }
+  if (relay) {
+    deps.progress(
+      "Reading the words for what they come down to. An agent proposes; the person decides. This takes a few minutes.",
+    );
+    try {
+      const proposal = await runExtraction(deps, project, story, layers, record, extractor, again);
+      return await withTerms(
+        0,
+        {
+          ...data,
+          feedback: null,
+          proposal: {
+            entries: proposal.entries,
+            questions: proposal.questions,
+            items: readBackItems(proposal),
+          },
+        },
+        [
+          ...wordsRecorded,
+          proposal.entries.length > 0
+            ? `An agent read the words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until the person keeps it. Read these back to them, each with their own words next to it. ${BY_TEXT}`
+            : "An agent read the words and proposes no entry.",
+          ...readBackLines(proposal),
+          beforeDraftUse(storyId, about),
+          `Next: relay what they decide, with the words in which they said so: ${again}   with ${FEEL_ENTRY_FLAGS}`,
+          '  An entry you do not name is dropped. A `?` line is a question for them: relay an answer with --add "<field>=<their words>".',
+          `  or go on with the words alone: ${nextBeforeDraft(storyId, about)}`,
+        ],
+      );
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+      return await withTerms(
+        3,
+        { ...data, feedback: null, proposal: null, entries_problem: error.code },
+        [
+          ...wordsRecorded,
+          `No entries were proposed: ${error.message}`,
+          beforeDraftUse(storyId, about),
+          `Next: have the words read again and relay what the person decides: ${again}   with ${FEEL_ENTRY_FLAGS}`,
+          `  or go on with the words alone: ${nextBeforeDraft(storyId, about)}`,
+        ],
+      );
+    }
+  }
+  // At a terminal: the words are on record whatever happens next.
+  for (const line of wordsRecorded) deps.human.say(line);
+  try {
+    const step = await confirmReaction(deps, project, story, layers, record, extractor);
+    if (step) {
+      story = step.story;
+      return await withTerms(0, { ...data, feedback: step.record }, [
+        ...wordsRecorded,
+        ...step.lines,
+        beforeDraftUse(storyId, about),
+        next,
+      ]);
+    }
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return await withTerms(3, { ...data, feedback: null, entries_problem: error.code }, [
+      ...wordsRecorded,
+      `No entries were recorded: ${error.message}`,
+      `Next: bungo feel --story ${storyId}   (it goes on from your words; they are not asked for again)`,
+      `  or go on with the words alone: ${nextBeforeDraft(storyId, about)}`,
+    ]);
+  }
+  return await withTerms(0, { ...data, feedback: null }, [
+    ...wordsRecorded,
+    beforeDraftUse(storyId, about),
+    next,
+  ]);
+}
+
 const FEEL_ENTRY_FLAGS =
   '--keep-text "<the entry\'s text>", --edit-text "<the entry\'s text>=<their words>", --add "<field>=<their words>" or --no-entries';
 
@@ -10940,10 +11495,8 @@ function heldUndecided(project: Project, story: Story): FeelRunFile[] {
   });
 }
 
-function reactionById(story: Story, id: string): ReactionRecord | null {
-  return (
-    story.records.find((r): r is ReactionRecord => r.type === "reaction" && r.id === id) ?? null
-  );
+function reactionById(story: Story, id: string): FeelWords | null {
+  return story.records.find((r): r is FeelWords => r.type === "reaction" && r.id === id) ?? null;
 }
 
 function heldRunItem(run: FeelRunFile): { run_id: string; round: number; reaction: string } {
@@ -10953,8 +11506,9 @@ function heldRunItem(run: FeelRunFile): { run_id: string; round: number; reactio
 /** One line per held run: its id, the round and the words it read. */
 function heldRunLines(story: Story, runs: readonly FeelRunFile[]): string[] {
   return runs.map((run) => {
-    const words = reactionById(story, run.reaction)?.words ?? "";
-    return `  run ${run.run_id}: round ${run.round}, the words "${brief(words, 120)}"`;
+    const said = reactionById(story, run.reaction);
+    const at = said ? wordsAt(said) : `round ${run.round}`;
+    return `  run ${run.run_id}: ${at}, the words "${brief(said?.words ?? "", 120)}"`;
   });
 }
 
@@ -10977,7 +11531,7 @@ function heldFeelRun(
   project: Project,
   story: Story,
   runId: string,
-): { run: FeelRunFile; frozen: string; reaction: ReactionRecord } {
+): { run: FeelRunFile; frozen: string; reaction: FeelWords } {
   const held = heldUndecided(project, story);
   const waiting =
     held.length > 0
@@ -11118,7 +11672,7 @@ async function feelHeldRun(
     filed: null,
   };
   const source: PersonSource = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
-  const what = `what run ${runId} proposed for the words about round ${reaction.round} ("${brief(reaction.words, 120)}")`;
+  const what = `what run ${runId} proposed for the words about ${wordsAt(reaction)} ("${brief(reaction.words, 120)}")`;
   let filed: ReturnType<typeof fileFeedback>;
   if (drop) {
     const words = relay
@@ -11146,16 +11700,12 @@ async function feelHeldRun(
       went = relayedEntries(proposal, options, `${template}   with ${FEEL_ENTRY_FLAGS}`);
       confirmation = relay.words;
     } else {
-      heading(
-        deps.human,
-        `What your words come down to. Story ${storyId}, round ${reaction.round}`,
-        [
-          `Your words: "${brief(reaction.words, 160)}"`,
-          proposal.entries.length > 0
-            ? `Run ${runId} proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it. This does not reopen the piece.`
-            : `Run ${runId} proposes no entry. You can add your own.`,
-        ],
-      );
+      heading(deps.human, `What your words come down to. Story ${storyId}, ${wordsAt(reaction)}`, [
+        `Your words: "${brief(reaction.words, 160)}"`,
+        proposal.entries.length > 0
+          ? `Run ${runId} proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it. This does not reopen the piece.`
+          : `Run ${runId} proposes no entry. You can add your own.`,
+      ]);
       went = await goThroughEntries(deps, proposal);
       confirmation = await confirm(
         deps.human,
@@ -11202,7 +11752,7 @@ async function feelHeldRun(
               `the person set aside ${what}, ${sourceText(source)}; no entry is kept (${filed.record.id})`,
             ]
           : [
-              `${entries.length} entr${entries.length === 1 ? "y" : "ies"} the person confirmed${entries.length > 0 ? ` (${entryCounts(entries)})` : ""} from run ${runId}, for round ${reaction.round} of story ${storyId}, ${sourceText(source)} (${filed.record.id})`,
+              `${entries.length} entr${entries.length === 1 ? "y" : "ies"} the person confirmed${entries.length > 0 ? ` (${entryCounts(entries)})` : ""} from run ${runId}, for ${wordsOfStory(reaction, storyId)}, ${sourceText(source)} (${filed.record.id})`,
               ...entries.map((entry) => `  ${entrySummary(entry)}`),
               ...(points.length > 0
                 ? [
@@ -11213,7 +11763,10 @@ async function feelHeldRun(
         [],
       ),
       ...stands,
-      `Next: ${nextAfterFeel(storyId, after, !drop && entries.length > 0)}`,
+      ...(isBeforeDraft(reaction) && !drop
+        ? [beforeDraftUse(storyId, beforeDraftAbout(project, story))]
+        : []),
+      `Next: ${isBeforeDraft(reaction) && after.rounds.length === 0 ? nextBeforeDraft(storyId, beforeDraftAbout(project, story)) : nextAfterFeel(storyId, after, !drop && entries.length > 0)}`,
       compoundingLine(project, layers),
       ...recurrenceLines(project),
     ],
@@ -11273,9 +11826,11 @@ async function feelReplay(
   const loop = draftState(story, cap);
   const latest = loop.latest;
   if (!latest) {
+    // A replay is the legacy path for words about a round. Before any round,
+    // what the person said is recorded from them (D-28).
     throw notReady(
       "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+      `Story "${storyId}" has no draft round yet, and --replay records words about a round. Words the person said before the first round are recorded from them: have them confirm the words and relay them exactly (bungo feel --story ${storyId} --relayed-from "<where they said it>" --verbatim "<their exact words>"), or let them type the words at a terminal (bungo feel --story ${storyId}). Nothing was recorded.`,
     );
   }
   const digest = sha256(words);
@@ -11538,16 +12093,35 @@ interface ReframeWords {
   round: number;
 }
 
-function feelWords(reaction: ReactionRecord): ReframeWords {
-  const from: ReframeSource = { kind: "feel", reaction: reaction.id, round: reaction.round };
+function feelWords(reaction: FeelWords): ReframeWords {
+  const early = isBeforeDraft(reaction) ? reaction : null;
+  const from: ReframeSource = early
+    ? { kind: "feel", reaction: reaction.id, stage: early.stage }
+    : { kind: "feel", reaction: reaction.id, round: (reaction as ReactionRecord).round };
   const parts = [{ part: "words", text: reaction.words }];
   return {
     from,
     parts,
     sha256: wordsSha256(from, parts),
-    label: `what the person said about round ${reaction.round} (${reaction.id})`,
-    round: reaction.round,
+    label: `what the person said about ${wordsAt(reaction)} (${reaction.id})`,
+    // A run is numbered by a round; before any round that is 0, which is no round.
+    round: early ? 0 : (reaction as ReactionRecord).round,
   };
+}
+
+/**
+ * Which words said before any round `bungo reframe --from feel` reads when no
+ * reaction waits for the next round (D-28): the latest of them with a term
+ * proposal still waiting for the person, else the latest of them; null when
+ * the person said nothing before a round.
+ */
+function wordsBeforeToReframe(project: Project, story: Story): BeforeDraftReactionRecord | null {
+  const words = beforeDraftWords(story);
+  return (
+    words.findLast((record) => heldReframe(project, story, feelWords(record)) !== null) ??
+    words.at(-1) ??
+    null
+  );
 }
 
 /**
@@ -11574,6 +12148,12 @@ function reframeWordsOf(
       // terms for any other reaction would reach no packet.
       const loop = draftState(story, reviewLoopCap(layers)?.max_rounds ?? null);
       const reaction = loop.reaction;
+      // No reaction waits for the next round: the words the person said
+      // before any round, which every round of the story is given (D-28).
+      // Those with a proposal still waiting for the person come first, so it
+      // can be decided after round 1 too; else the latest of them.
+      const early = reaction ? undefined : wordsBeforeToReframe(project, story);
+      if (early) return feelWords(early);
       if (!reaction) {
         const last = story.records.filter((r): r is ReactionRecord => r.type === "reaction").at(-1);
         if (last && loop.latest && last.draft === loop.latest.id && disowned(story, last.id))
@@ -11585,7 +12165,7 @@ function reframeWordsOf(
         throw notReady(
           any ? "no_open_reaction" : "no_words",
           any
-            ? `No reaction of the person's waits for the next round of story "${story.id}": ${loop.next === "accepted" ? "the piece is accepted" : `round ${loop.latest?.round ?? 0} was written after the last one`}, so terms for those words would reach no round. Reframe the goal (bungo reframe --story ${story.id} --from goal) or a direction note (--from direction), or record how the latest round reads first (bungo feel --story ${story.id}). Nothing was started.`
+            ? `No reaction of the person's waits for the next round of story "${story.id}": ${loop.next === "accepted" ? "the piece is accepted" : `round ${loop.latest?.round ?? 0} was written after the last one`}. A round is given the terms for the reaction to the round before it, so terms for older words would reach no packet. Reframe the goal (bungo reframe --story ${story.id} --from goal) or a direction note (--from direction), or record how the latest round reads first (bungo feel --story ${story.id}). Nothing was started.`
             : `Story "${story.id}" has no reaction of the person's yet. Record how a round reads first (bungo feel --story ${story.id}), or reframe the goal: bungo reframe --story ${story.id} --from goal. Nothing was started.`,
         );
       }
@@ -12369,7 +12949,7 @@ async function reframeAfterFeel(
   project: Project,
   story: Story,
   layers: readonly LayerRules[],
-  reaction: ReactionRecord,
+  reaction: FeelWords,
   relay: { from: string } | null,
 ): Promise<{ lines: string[]; data: Record<string, unknown>; story: Story }> {
   const storyId = story.id;
@@ -12512,9 +13092,14 @@ export async function cmdReframe(
   const project = openProject(projectDir ?? deps.cwd);
   let story = loadStory(project, storyId);
   const layers = loadLayers(project, story);
+  const loopNow = draftState(story, reviewLoopCap(layers)?.max_rounds ?? null);
   const from: ReframeFrom =
     (options.from as ReframeFrom | undefined) ??
-    (draftState(story, reviewLoopCap(layers)?.max_rounds ?? null).reaction ? "feel" : "goal");
+    (loopNow.reaction ||
+    (!loopNow.latest && beforeDraftWords(story).length > 0) ||
+    beforeDraftWords(story).some((r) => heldReframe(project, story, feelWords(r)) !== null)
+      ? "feel"
+      : "goal");
   const words = reframeWordsOf(project, story, layers, from, options.material);
   const again = `bungo reframe --story ${storyId} ${reframeFromFlags(words)}`;
   const template = `${again} ${RELAY_HINT}   with ${REFRAME_TERM_FLAGS}`;
@@ -12697,7 +13282,7 @@ export async function cmdAccept(
   if (!latest) {
     throw notReady(
       "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+      `Nothing has been drafted for story "${storyId}" yet, so there is no variant to accept. Write a round first: bungo draft --story ${storyId}. What the person says about the story before that is recorded with bungo feel --story ${storyId}.`,
     );
   }
   const content = readRound(project, latest, story);

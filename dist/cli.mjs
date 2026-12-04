@@ -1985,7 +1985,7 @@ function feedbackBrief(record) {
 		schema: "bungo-feedback/v1",
 		feedback: record.id,
 		reaction: record.reaction,
-		round: record.round,
+		...record.round !== void 0 ? { round: record.round } : {},
 		status: record.status,
 		...replay ? { replayed_from: replay.said_at } : {},
 		entries: record.entries.map((e) => ({
@@ -5737,6 +5737,17 @@ function leftOut(record) {
 		because: record.modules.fill && record.fill ? "not_filled" : "fill_off"
 	};
 }
+function isBeforeDraft(record) {
+	return record.before_draft === true;
+}
+/** Where the words were said, in a few words: "round 2", or "the outline stage, before any draft round". */
+function wordsAt(record) {
+	return isBeforeDraft(record) ? `the ${record.about.stage} stage, before any draft round` : `round ${record.round}`;
+}
+/** The words a person said before any round, oldest first: typed or relayed, never a replay. */
+function beforeDraftWords(story) {
+	return story.records.filter((r) => r.type === "reaction" && isBeforeDraft(r) && fromPerson(r.source));
+}
 /**
 * Where a story stands in the draft loop. `maxRounds` is the project's cap
 * on rounds; null when it sets none (then no round is written at all, see
@@ -5755,7 +5766,7 @@ function draftState(story, maxRounds) {
 	const after = story.records.slice(story.records.indexOf(latest) + 1);
 	const human = (r) => fromPerson(r.source);
 	const said = (r) => human(r) || r.source?.kind === "replay";
-	const reactions = after.filter((r) => r.type === "reaction" && r.draft === latest.id && said(r) && !disowned(story, r.id));
+	const reactions = after.filter((r) => r.type === "reaction" && !isBeforeDraft(r) && r.draft === latest.id && said(r) && !disowned(story, r.id));
 	const acceptances = after.filter((r) => r.type === "acceptance" && r.draft === latest.id && human(r));
 	const reaction = reactions[reactions.length - 1] ?? null;
 	const acceptance = acceptances[acceptances.length - 1] ?? null;
@@ -6365,6 +6376,7 @@ function buildPacket(input) {
 			input: input.standard.input
 		} } : {},
 		...input.revision ? { revision: input.revision } : {},
+		...input.said_before ? { said_before: input.said_before } : {},
 		permissions: {
 			write_root: input.candidateDir,
 			ledger_write: false,
@@ -6487,6 +6499,7 @@ function buildDraftPacket(input) {
 		topic: input.topic,
 		genre: input.genre,
 		draft: input.draft,
+		...input.said_before ? { said_before: input.said_before } : {},
 		inputs: input.inputs,
 		inputs_sha256: digestJson(input.inputs),
 		review_targets: input.reviewTargets,
@@ -6637,7 +6650,7 @@ function buildReframePacket(input) {
 function reframeFromText(from) {
 	const source = from.source;
 	switch (source.kind) {
-		case "feel": return `what the person said about draft round ${source.round}`;
+		case "feel": return source.round !== void 0 ? `what the person said about draft round ${source.round}` : `what the person said at the ${source.stage ?? "current"} stage, before any draft round`;
 		case "goal": return source.from === "story" ? "the person's goal for this piece" : "the project's default goal, in the person's words";
 		case "direction": return `a note of the person's about this piece, attached as material \`${source.material}\``;
 	}
@@ -6684,6 +6697,32 @@ function reframeSection(reframe, step) {
 /** A person's words as a quoted block, line for line, without the empty lines a file ends on. */
 function quoted(words) {
 	return words.replace(/\s+$/, "").split("\n").map((line) => `> ${line}`);
+}
+/**
+* What the person said before any draft round, as an outline or draft packet
+* shows it (D-28): their words, where the story was, the entries they kept,
+* and what the role does with them.
+*/
+function saidBeforeLines(said, use) {
+	const lines = ["## What the person said before any draft round", ""];
+	for (const item of said.said) {
+		lines.push(`At the ${item.stage} stage (\`${item.reaction}\`):`, "", ...quoted(item.words), "");
+		if (item.entries.length > 0) {
+			lines.push("What they confirmed it comes down to:");
+			for (const entry of item.entries) {
+				lines.push(`- [${FIELD_TEXT[entry.field].label}] ${entry.text}`);
+				if (entry.anchor && entry.anchor.description !== "") lines.push(`  tied to this condition: ${entry.anchor.description}`);
+			}
+			lines.push("");
+		}
+		if ((item.terms ?? []).length > 0) {
+			lines.push("Terms they confirmed for how it should feel, each with the words of theirs it names:");
+			for (const term of item.terms ?? []) lines.push(`- ${term.term_zh} (${term.term_en}) for "${term.quote}": ${term.meaning}${term.origin === "new" ? " [not in bungo's term bank]" : ""}${term.picture ? " (about a picture: apply it to what copy controls)" : ""}`);
+			lines.push("");
+		}
+	}
+	lines.push(`These are the person's own words about this piece (input \`${said.input}\`), said before any round was written, and the entries and terms they kept.`, use === "write" ? "Write from them: they outrank the reviewer's notes. Where the person has said something about a round since, those later words come first." : use === "brief" ? "Where their words say who the reader is, what the reader already knows or what the piece should give them, take that into the card and say so in `basis`." : said.work === void 0 ? "Say in your notes where the work does not follow them, as you would for any other note." : `${said.work === "without" ? "The work you read was started before these words were said" : "The work you read was started before some of these words or entries were on record"}: note where it does not follow them as information, not as a failure.`, "");
+	return lines;
 }
 /** The entries of the person's feedback, as a prompt lists them. */
 function feedbackLines(feedback) {
@@ -6907,7 +6946,7 @@ function renderPrompt(packet, shape) {
 	const draft = packet.draft;
 	const feel = packet.feel;
 	lines.push(`# bungo work packet ${id.attempt_id}`, "");
-	lines.push(setup ? `You are the **${packet.role}** for project setup, task \`${packet.setup_task}\`. The person leads this setup and you assist: what you write is a proposal, never their words or their choice.` : draft ? `You are the **${packet.role}** for draft round ${draft.round} of story \`${packet.story}\` (step \`${draft.step}\`). A person reads what this round produces and says how it reads; nothing here is final until they accept it.` : feel ? `You are the **${packet.role}** for what a person said about draft round ${feel.round} of story \`${packet.story}\`. What you write is a proposal the person goes through, entry by entry.` : packet.reframe ? `You are the **${packet.role}** for words of the person's about story \`${packet.story}\`. What you write is a proposal the person goes through, term by term.` : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`, "");
+	lines.push(setup ? `You are the **${packet.role}** for project setup, task \`${packet.setup_task}\`. The person leads this setup and you assist: what you write is a proposal, never their words or their choice.` : draft ? `You are the **${packet.role}** for draft round ${draft.round} of story \`${packet.story}\` (step \`${draft.step}\`). A person reads what this round produces and says how it reads; nothing here is final until they accept it.` : feel ? `You are the **${packet.role}** for what a person said about ${feel.before_draft ? `story \`${packet.story}\` at the ${feel.before_draft.stage} stage, before any draft round was written` : `draft round ${feel.round} of story \`${packet.story}\``}. What you write is a proposal the person goes through, entry by entry.` : packet.reframe ? `You are the **${packet.role}** for words of the person's about story \`${packet.story}\`. What you write is a proposal the person goes through, term by term.` : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`, "");
 	lines.push("## Task", "", packet.task, "");
 	if (nonBlank(packet.topic)) lines.push("## Topic", "", packet.topic, "");
 	if (packet.genre) {
@@ -6924,14 +6963,15 @@ function renderPrompt(packet, shape) {
 		if (!setup) lines.push("Decide every piece from this goal. There are no fixed copy or hook types.", "If something about how to write it is unclear, do not ask the person: record it as an open question.", "");
 	}
 	if (feel) {
-		lines.push(`## What the person said about round ${feel.round}`, "");
+		lines.push(feel.before_draft ? `## What the person said at the ${feel.before_draft.stage} stage, before any draft round` : `## What the person said about round ${feel.round}`, "");
 		lines.push(...quoted(feel.words), "");
-		lines.push(feel.replayed_from !== void 0 ? `These words were replayed from a record of what the person said elsewhere (${feel.replayed_from}). They are the same words in the input \`${feel.input}\`; quote from them exactly.` : `These are the person's own words (input \`${feel.input}\`); quote from them exactly.`, `The round they read, its variants and the reviewer's notes, is among your inputs under \`${feel.previous}/\`, so you can tell what "v1" or "the second one" refers to. Take nothing from there as the person's words.`, "");
+		lines.push(feel.replayed_from !== void 0 ? `These words were replayed from a record of what the person said elsewhere (${feel.replayed_from}). They are the same words in the input \`${feel.input}\`; quote from them exactly.` : `These are the person's own words (input \`${feel.input}\`); quote from them exactly.`, feel.before_draft ? feel.before_draft.outline ? `No draft round of this piece has been written. The latest outline of it is among your inputs under \`${feel.previous}/\`, so you can tell what their words point at; they may not have read it. Take nothing from there as the person's words.` : "No draft round of this piece has been written, and no outline of it is among your inputs: their words are about the piece as a whole, or about how they want things said." : `The round they read, its variants and the reviewer's notes, is among your inputs under \`${feel.previous}/\`, so you can tell what "v1" or "the second one" refers to. Take nothing from there as the person's words.`, "");
 		lines.push("## The five fields", "");
 		for (const field of FEEDBACK_FIELDS) lines.push(`- \`${field}\`: ${FIELD_TEXT[field].means}`);
 		lines.push("", "A field may hold several entries, or none. One span of their words may feed entries in two fields.", "`rhetoric`: give the preference in `text` and what it is tied to in `anchor.description`. Set `anchor.requires_source_quote` to true only when the person ties the rhetoric to what the sources or the people in the material actually say.", "`anchor` belongs to `rhetoric` entries and to no other. Leave the key out of every other entry: do not add an empty one.", "`own_version`: `text` is their line itself, copied character for character. A version they only describe is not one; ask for it instead.", "`blind_spots`: only what they say they have not seen or do not know. Do not fill it in.", "For every field you found nothing for, give one question in `questions`. Keep it to one short line.", "");
 	}
 	if (packet.reframe) lines.push(...reframerSection(packet.reframe));
+	if (packet.said_before) lines.push(...saidBeforeLines(packet.said_before, draft ? draft.step === "review" ? "review" : draft.step === "brief" ? "brief" : "write" : packet.review_targets.length > 0 ? "review" : "write"));
 	if (draft?.reaction) {
 		const reaction = draft.reaction;
 		lines.push("## What the person said about the previous round", "");
@@ -8085,7 +8125,7 @@ function loadRun(project, runId) {
 	const run = loadAnyRun(project, runId);
 	if (isSetupRun(run)) throw configError("setup_run", `Run "${runId}" assists project setup (${run.task}); it belongs to no story. See \`bungo setup status\`.`);
 	if (isDraftRun(run)) throw configError("draft_run", `Run "${runId}" is the ${run.step} step of draft round ${run.round} of story "${run.story}". \`bungo draft --story ${run.story}\` picks it up.`);
-	if (isFeelRun(run)) throw configError("feel_run", `Run "${runId}" reads what a person said about round ${run.round} of story "${run.story}". \`bungo feel --story ${run.story}\` picks it up.`);
+	if (isFeelRun(run)) throw configError("feel_run", `Run "${runId}" reads what a person said about ${run.round === 0 ? "story" : `round ${run.round} of story`} "${run.story}". \`bungo feel --story ${run.story}\` picks it up.`);
 	if (isReframeRun(run)) throw configError("reframe_run", `Run "${runId}" proposes named terms for a person's words about story "${run.story}". \`bungo reframe --story ${run.story}\` picks it up.`);
 	return run;
 }
@@ -9369,6 +9409,8 @@ async function cmdRun(deps, projectDir, stageArg, storyId, options) {
 	const view = standard ? standardView(standard) : null;
 	const standardSha = standard ? standardDigest(standard) : void 0;
 	if (view) addText("standard", "packet/inputs/standard.json", view);
+	const spoken = SAID_BEFORE_STAGED.some((s) => s.stage === stage && s.role === role) ? saidBeforeOf(ctx.story, reviewTargets.map((t) => loadAnyRun(project, t.run_id))) : null;
+	if (spoken) addText(SAID_BEFORE_INPUT, `packet/inputs/${SAID_BEFORE_INPUT}.json`, spoken.doc);
 	let revision;
 	const failedReview = roleD.kind === "review" ? null : ctx.evaluator.lastFailedReview(stage, role);
 	if (failedReview) {
@@ -9420,7 +9462,8 @@ async function cmdRun(deps, projectDir, stageArg, storyId, options) {
 		} } : {},
 		...revision ? { revision } : {},
 		topic: ctx.topic,
-		genre: packetGenre(ctx.genre)
+		genre: packetGenre(ctx.genre),
+		...spoken ? { said_before: spoken.packet } : {}
 	});
 	const identity = {
 		run_id: runId,
@@ -10623,7 +10666,7 @@ function personTexts(story) {
 		const feedback = feedbackOf(story, record.id);
 		if (!feedbackConfirmed(feedback)) continue;
 		for (const entry of feedback?.entries ?? []) out.push({
-			where: `your feedback on round ${record.round} (${FIELD_TEXT[entry.field].label})`,
+			where: `your feedback on ${wordsAt(record)} (${FIELD_TEXT[entry.field].label})`,
 			text: entry.text
 		});
 	}
@@ -11271,6 +11314,7 @@ function pointView(entry) {
 		...entry.anchor ? { anchor: entry.anchor } : {},
 		story: entry.origin.story ?? null,
 		round: entry.origin.round ?? null,
+		...entry.origin.stage !== void 0 ? { stage: entry.origin.stage } : {},
 		reaction: entry.origin.reaction ?? null
 	};
 }
@@ -11442,13 +11486,14 @@ async function setupAssist(deps, project, setup, options) {
 			skills = ids.map((id) => lockedSkill(locked, id));
 			addText("voice-log", "packet/inputs/voice-log.json", {
 				schema: "bungo-voice-log-reactions/v1",
-				note: "Each entry is what the person typed after reading a round of drafts, unedited, and the direction they chose.",
+				note: "Each entry is what the person said after reading a round of drafts, unedited, and the direction they chose; an entry with a stage and no round is what they said about the piece before any round was written.",
 				entries: reactions.map((e) => ({
 					id: e.id,
 					words: e.words,
 					direction: e.direction,
 					story: e.origin.story ?? null,
 					round: e.origin.round ?? null,
+					...e.origin.stage !== void 0 ? { stage: e.origin.stage } : {},
 					recorded_at: e.recorded_at
 				})),
 				points: points.map(pointView)
@@ -13782,6 +13827,137 @@ function checkedFill(done, asked) {
 		sha256: entry.sha256
 	})), asked);
 }
+/** The packet input that holds what the person said before any round (D-28). */
+const SAID_BEFORE_INPUT = "said-before";
+/** The steps of a round that write or judge the piece, and so are given what was said before it. */
+const SAID_BEFORE_STEPS = [
+	"outline",
+	"brief",
+	"write",
+	"review"
+];
+/** The roles of the staged path that are given it, in the stages that write the piece. */
+const SAID_BEFORE_STAGED = [
+	{
+		stage: "outline",
+		role: "writer"
+	},
+	{
+		stage: "outline",
+		role: "reviewer"
+	},
+	{
+		stage: "copy",
+		role: "writer"
+	},
+	{
+		stage: "copy",
+		role: "reviewer"
+	}
+];
+/**
+* What the person said about a story before it had any round, oldest first,
+* each with the entries they kept, as a packet input and as the packet
+* names it; null when they said nothing before a round (D-28). Entries
+* nobody confirmed, and entries a person set aside, are not handed on: the
+* words always are.
+*/
+function saidBeforeOf(story, read = []) {
+	const words = beforeDraftWords(story);
+	if (words.length === 0) return null;
+	const said = words.map((record) => {
+		const filed = feedbackOf(story, record.id);
+		const terms = reframeBrief(reframesInForce(story.records, {
+			reaction: record.id,
+			goal: null,
+			directions: []
+		}));
+		return {
+			reaction: record.id,
+			stage: record.stage,
+			words: record.words,
+			entries: filed && feedbackConfirmed(filed) ? feedbackBrief(filed).entries : [],
+			...terms.length > 0 ? { terms } : {}
+		};
+	});
+	const doc = {
+		schema: "bungo-said-before/v1",
+		note: "What the person said about this piece before any draft round was written, in their own words, and the entries they kept of it. They outrank the reviewer's notes; words the person said about a round later come first.",
+		said: words.map((record, i) => ({
+			...said[i],
+			recorded_at: record.recorded_at,
+			...record.source.kind === "relayed" ? { relayed_from: record.source.said_at } : {}
+		}))
+	};
+	const now = sha256(`${JSON.stringify(doc, null, 2)}\n`);
+	const had = read.map((run) => run.inputs.find((i) => i.name === SAID_BEFORE_INPUT)?.sha256);
+	const work = had.some((sha) => sha === void 0) ? "without" : had.some((sha) => sha !== now) ? "earlier" : void 0;
+	return {
+		doc: work ? {
+			...doc,
+			work_read: SAID_BEFORE_WORK[work]
+		} : doc,
+		packet: {
+			input: SAID_BEFORE_INPUT,
+			said,
+			...work ? { work } : {}
+		}
+	};
+}
+/** What a reviewer is told when the work it reads was started before some of these words (D-28). */
+const SAID_BEFORE_WORK = {
+	without: "The work being reviewed was started before these words were said.",
+	earlier: "The work being reviewed was started before some of these words or kept entries were on record."
+};
+/**
+* Where a story is when the person says something before it has any round
+* (D-28): the stage the staged path derives for it (the stage the draft loop
+* writes in, copy, when nothing can be derived), and the latest outline run
+* of the story that is held, adopted or still at work, staged or a step of
+* an unfinished round, with its state at this moment.
+*/
+function beforeDraftAbout(project, story) {
+	let derived;
+	try {
+		const stage = loadContext(project, story.id).evaluator.derive().stage;
+		derived = stage ? { stage } : { note: "every stage is done" };
+	} catch (error) {
+		if (!(error instanceof BungoError)) throw error;
+		derived = { note: `${error.code}: ${brief(error.message.split("\n")[0] ?? "", 160)}` };
+	}
+	const stage = "stage" in derived ? derived.stage : "copy";
+	const usable = (state) => state === "held" || state === "adopted" || IN_FLIGHT.includes(state);
+	const latest = (staged, step) => {
+		const run = [...listRuns(project, story.id).filter((r) => r.stage === staged && r.role === "writer"), ...step ? listDraftRuns(project, story.id).filter((r) => r.step === step) : []].filter((r) => usable(r.state)).sort((a, b) => a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0).at(-1);
+		if (!run) return void 0;
+		return {
+			run_id: run.run_id,
+			role: run.role,
+			state: run.state,
+			...run.tree_sha256 !== void 0 ? {
+				attempt_id: attemptId(run),
+				tree_sha256: run.tree_sha256
+			} : {}
+		};
+	};
+	const outline = latest("outline", "outline");
+	const copy = stage === "copy" ? latest("copy", null) : void 0;
+	return {
+		stage,
+		stage_from: "stage" in derived ? "derived" : "default",
+		..."note" in derived ? { stage_note: derived.note } : {},
+		...outline ? { outline } : {},
+		...copy ? { copy } : {}
+	};
+}
+/** The host's frozen copy of the outline words were said next to, while it still matches; else null. */
+function outlineToRead(project, about) {
+	const run = about.outline;
+	if (run?.tree_sha256 === void 0) return null;
+	const frozen = frozenDir(project, run.run_id);
+	if (!exists(frozen)) return null;
+	return candidateDigest(scanDir(frozen)) === run.tree_sha256 ? frozen : null;
+}
 /** Whether a round is a rewrite of a base draft the person attached (D-24). */
 function hasBaseDraft(asm) {
 	return asm.material.some((m) => m.kind === BASE_DRAFT_KIND);
@@ -13984,6 +14160,12 @@ function planStep(asm, step, held) {
 	}
 	const written = held.get("write");
 	const reads = step.def.kind === "review" && written !== void 0;
+	let saidBefore;
+	const spoken = SAID_BEFORE_STEPS.includes(step.def.id) ? saidBeforeOf(asm.story, reads ? [written.run] : []) : null;
+	if (spoken) {
+		addText(SAID_BEFORE_INPUT, `packet/inputs/${SAID_BEFORE_INPUT}.json`, spoken.doc);
+		saidBefore = spoken.packet;
+	}
 	const reviewTargets = reads ? [{
 		role: written.run.role,
 		attempt_id: attemptId(written.run),
@@ -13997,7 +14179,7 @@ function planStep(asm, step, held) {
 	const digest = digestJson({
 		step: step.def.id,
 		round: asm.round,
-		inputs: inputs.map((i) => ({
+		inputs: inputs.filter((i) => i.name !== SAID_BEFORE_INPUT).map((i) => ({
 			name: i.name,
 			sha256: i.sha256
 		})),
@@ -14024,6 +14206,7 @@ function planStep(asm, step, held) {
 		...techniques ? { techniques } : {},
 		...reframe ? { reframe } : {},
 		...baseChanges ? { baseChanges } : {},
+		...saidBefore ? { saidBefore } : {},
 		sha256: digest
 	};
 }
@@ -14088,7 +14271,8 @@ function buildStep(deps, asm, step, plan, attempt, rejectedBefore = []) {
 			view,
 			sha256: standardDigest(asm.standard),
 			input: "standard"
-		} } : {}
+		} } : {},
+		...plan.saidBefore ? { said_before: plan.saidBefore } : {}
 	});
 	return {
 		runId,
@@ -15226,7 +15410,9 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 		kept: "the words are on record and are not asked for again",
 		rejected: "extraction_rejected"
 	};
-	const draft = story.records.find((r) => r.type === "draft" && r.id === reaction.draft);
+	const early = isBeforeDraft(reaction) ? reaction : null;
+	const draft = early ? void 0 : story.records.find((r) => r.type === "draft" && r.id === reaction.draft);
+	const round = early ? 0 : reaction.round;
 	const inputs = [];
 	const texts = [];
 	const copies = [];
@@ -15234,7 +15420,10 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 	const words = `${JSON.stringify({
 		schema: "bungo-reaction-words/v1",
 		reaction: reaction.id,
-		round: reaction.round,
+		...early ? {
+			before_draft: true,
+			stage: early.stage
+		} : { round },
 		words: reaction.words,
 		...replay ? { replayed_from: replay.said_at } : {}
 	}, null, 2)}\n`;
@@ -15247,6 +15436,20 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 		path: "packet/inputs/reaction.json",
 		sha256: sha256(words)
 	});
+	const outline = early ? outlineToRead(project, early.about) : null;
+	if (outline) for (const entry of scanDir(outline)) {
+		if (entry.type !== "file" || entry.path === "result.json") continue;
+		const to = `packet/inputs/previous/outline/${entry.path}`;
+		copies.push({
+			from: path.join(outline, ...entry.path.split("/")),
+			to
+		});
+		inputs.push({
+			name: `previous/outline/${entry.path}`,
+			path: to,
+			sha256: entry.sha256
+		});
+	}
 	for (const ref of draft?.runs ?? []) {
 		if (ref.step !== "write" && ref.step !== "review") continue;
 		const dir = path.join(project.root, ...ref.evidence.split("/"), "candidate");
@@ -15312,10 +15515,10 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 			const attempt = earlier.length + 1;
 			const runId = `${now.slice(0, 10).replaceAll("-", "")}-${FEEL_SCOPE}-extract-${deps.randomHex(8)}`;
 			const nonce = deps.randomHex(32);
-			const candidateDir = candidateRel(reaction.round, attempt);
+			const candidateDir = candidateRel(round, attempt);
 			const { packet, package_sha256 } = buildFeelPacket({
 				runId,
-				round: reaction.round,
+				round,
 				attempt,
 				nonce,
 				story: story.id,
@@ -15326,7 +15529,10 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 				genre,
 				feel: {
 					reaction: reaction.id,
-					round: reaction.round,
+					...early ? { before_draft: {
+						stage: early.stage,
+						outline: outline !== null
+					} } : { round },
 					input: "reaction",
 					words: reaction.words,
 					previous: "previous",
@@ -15337,7 +15543,7 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 			});
 			const identity = {
 				run_id: runId,
-				round: reaction.round,
+				round,
 				attempt
 			};
 			const adapter = adapterFor(extractor.route.kind);
@@ -15360,7 +15566,7 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 				stage: FEEL_SCOPE,
 				role: FEEL_ROLE,
 				reaction: reaction.id,
-				round: reaction.round,
+				round,
 				attempt,
 				nonce,
 				package_sha256,
@@ -15382,7 +15588,7 @@ async function runExtraction(deps, project, story, layers, reaction, extractor, 
 					cwd: runDirOf(project, runId)
 				}),
 				terminal: {
-					name: terminalName(`${FEEL_SCOPE}-extract`, runId, reaction.round, attempt),
+					name: terminalName(`${FEEL_SCOPE}-extract`, runId, round, attempt),
 					labels: {
 						...hcConfig(project).labels,
 						bungo_run: runId,
@@ -15539,11 +15745,19 @@ function fileFeedback(deps, project, storyId, reaction, proposal, recordOf) {
 	} : proposal.filed;
 	const record = {
 		type: "feedback",
-		id: `feedback-r${reaction.round}-${deps.randomHex(8)}`,
-		stage: "copy",
-		reaction: reaction.id,
-		draft: reaction.draft,
-		round: reaction.round,
+		...isBeforeDraft(reaction) ? {
+			id: `feedback-${reaction.stage}-${deps.randomHex(8)}`,
+			stage: reaction.stage,
+			reaction: reaction.id,
+			before_draft: true,
+			about: reaction.about
+		} : {
+			id: `feedback-r${reaction.round}-${deps.randomHex(8)}`,
+			stage: "copy",
+			reaction: reaction.id,
+			draft: reaction.draft,
+			round: reaction.round
+		},
 		status: recordOf.status,
 		entries: recordOf.entries,
 		questions: recordOf.questions,
@@ -15566,12 +15780,12 @@ function fileFeedback(deps, project, storyId, reaction, proposal, recordOf) {
 		const origin = {
 			run_id: extraction?.run_id ?? "",
 			story: storyId,
-			round: reaction.round,
+			...isBeforeDraft(reaction) ? { stage: reaction.stage } : { round: reaction.round },
 			reaction: reaction.id,
 			...replayed ? { replayed: true } : {}
 		};
 		const confirmation = recordOf.confirmation ?? "";
-		if (replayed) logged.push({
+		if (replayed && !isBeforeDraft(reaction)) logged.push({
 			id: `vl-${deps.randomHex(8)}`,
 			kind: "reaction",
 			direction: directionLabel(reaction.direction),
@@ -15637,7 +15851,7 @@ async function confirmReaction(deps, project, story, layers, reaction, extractor
 	const storyId = story.id;
 	const replay = reaction.source.kind === "replay" ? reaction.source : null;
 	const earlier = feedbackOf(story, reaction.id);
-	if (replay) {
+	if (replay && !isBeforeDraft(reaction)) {
 		heading(deps.human, `Replayed feedback to confirm. Story ${storyId}, round ${reaction.round}`, [
 			`These words were read from a file and recorded as said at: "${replay.said_at}". Nobody has confirmed them at a terminal.`,
 			"",
@@ -15694,7 +15908,7 @@ async function confirmReaction(deps, project, story, layers, reaction, extractor
 			};
 		}
 	}
-	heading(deps.human, `What your words come down to. Story ${storyId}, round ${reaction.round}`, [...unread !== null ? [`No agent could read the words for entries: ${unread}`, "You can still confirm the words and add entries yourself, or cancel at the end and run this again later."] : [], proposal.entries.length > 0 ? `An agent read your words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it.` : "No entry is proposed. You can add your own."]);
+	heading(deps.human, `What your words come down to. Story ${storyId}, ${wordsAt(reaction)}`, [...unread !== null ? [`No agent could read the words for entries: ${unread}`, "You can still confirm the words and add entries yourself, or cancel at the end and run this again later."] : [], proposal.entries.length > 0 ? `An agent read your words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it.` : "No entry is proposed. You can add your own."]);
 	const went = await goThroughEntries(deps, proposal);
 	const confirmation = await confirm(deps.human, [...replay ? [`the words replayed from "${replay.said_at}" are yours: "${brief(reaction.words, 160)}"`] : [], ...went.entries.length > 0 ? went.entries.map(entrySummary) : ["no entry; your words stand as they are"]], "feedback_declined");
 	const filed = fileFeedback(deps, project, storyId, reaction, proposal, {
@@ -15709,8 +15923,12 @@ async function confirmReaction(deps, project, story, layers, reaction, extractor
 	return {
 		record: filed.record,
 		story: filed.story,
-		lines: recorded([`${went.entries.length} entr${went.entries.length === 1 ? "y" : "ies"} you confirmed${went.entries.length > 0 ? ` (${entryCounts(went.entries)})` : ""}, for round ${reaction.round} of story ${storyId}`, ...points.length > 0 ? [`${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log`] : []], [])
+		lines: recorded([`${went.entries.length} entr${went.entries.length === 1 ? "y" : "ies"} you confirmed${went.entries.length > 0 ? ` (${entryCounts(went.entries)})` : ""}, for ${wordsOfStory(reaction, storyId)}`, ...points.length > 0 ? [`${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log`] : []], [])
 	};
+}
+/** "round 2 of story x", or "story x, said at the outline stage before any draft round". */
+function wordsOfStory(reaction, storyId) {
+	return isBeforeDraft(reaction) ? `story ${storyId}, said at the ${reaction.about.stage} stage before any draft round` : `round ${reaction.round} of story ${storyId}`;
 }
 function nextAfterFeel(storyId, after, withEntries) {
 	if (after.next === "accepted") return `you accepted variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
@@ -15740,7 +15958,7 @@ async function cmdFeel(deps, projectDir, storyId, options = {}) {
 	const layers = loadLayers(project, story);
 	const cap = reviewLoopCap(layers)?.max_rounds ?? null;
 	const latest = draftState(story, cap).latest;
-	if (!latest) throw notReady("no_draft", `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`);
+	if (!latest) return feelBeforeDraft(deps, project, storyId, options, null);
 	const extractor = extractorOrWhy(project, layers);
 	const text = [];
 	const done = (exit, data, lines) => {
@@ -16030,7 +16248,7 @@ async function feelRelayed(deps, project, storyId, options, relay) {
 	const layers = loadLayers(project, story);
 	const cap = reviewLoopCap(layers)?.max_rounds ?? null;
 	const latest = draftState(story, cap).latest;
-	if (!latest) throw notReady("no_draft", `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`);
+	if (!latest) return feelBeforeDraft(deps, project, storyId, options, relay);
 	const source = relayedSource(relay.from, relay.words);
 	const extractor = extractorOrWhy(project, layers);
 	const deciding = (options.keepText ?? []).length > 0 || (options.editText ?? []).length > 0 || (options.add ?? []).length > 0 || options.noEntries === true;
@@ -16250,6 +16468,283 @@ async function feelRelayed(deps, project, storyId, options, relay) {
 		]);
 	}
 }
+/** Where the words were said, as a person reads it: the stage, and the outline run next to it. */
+function aboutText(about) {
+	const runs = [...about.outline ? [`outline run ${about.outline.run_id} was ${about.outline.state}`] : [], ...about.copy ? [`copy run ${about.copy.run_id} was ${about.copy.state}`] : []];
+	const stage = about.stage_from === "default" ? `at the ${about.stage} stage (the stage the draft loop writes in: the staged path derived none${about.stage_note ? `, ${about.stage_note}` : ""})` : `at the ${about.stage} stage`;
+	return runs.length > 0 ? `${stage}, while ${runs.join(" and ")}` : stage;
+}
+/** What the person's words before any round are for, said wherever they are recorded. */
+function beforeDraftUse(storyId, about) {
+	return `The words, and every entry the person keeps, go to story ${storyId}'s ${about.outline?.state === "adopted" ? "next draft round" : "next outline and next draft round"}; kept rationale and rhetoric entries also go to the project's voice log, for later pieces. A run already at work or held keeps the packet it was given.`;
+}
+/** What to run once words before any round are on record. */
+function nextBeforeDraft(storyId, about) {
+	return about.stage === "copy" && about.outline === void 0 ? `bungo draft --story ${storyId}   (the first round is written with these words)` : `bungo next --story ${storyId}   (what the story waits for now; its next outline and draft packets carry these words)`;
+}
+/**
+* `bungo feel` while a story has no draft round yet, at the outline stage
+* say (D-28): typed at a terminal, or relayed word for word. The words are
+* recorded first and exactly, as a reaction record that claims no round: it
+* is tied to the stage the story is at and to the outline run it was said
+* next to. The extractor then proposes entries and the person keeps,
+* rewords, adds or drops them as after a round (D-6, D-10, D-14), and a
+* reframer of the project's own reads the words (D-27). Nothing of a run
+* already at work or held changes; the story's later outline and draft
+* packets carry the words and the kept entries, and kept rationale and
+* rhetoric entries go to the voice log as they always do.
+*/
+async function feelBeforeDraft(deps, project, storyId, options, relay) {
+	if (options.direction !== void 0) throw configError("no_directions", `Story "${storyId}" has no draft round yet, so no reviewer has offered a direction, and --direction is not taken. What the person wants is in their words: pass them with --verbatim, and leave --direction out. Nothing was recorded.`);
+	if (options.replayedWords !== void 0) throw configError("no_replay_to_confirm", `Story "${storyId}" has no replayed words waiting to be confirmed. Nothing was recorded.`);
+	let story = loadStory(project, storyId);
+	const layers = loadLayers(project, story);
+	const cap = reviewLoopCap(layers)?.max_rounds ?? null;
+	const extractor = extractorOrWhy(project, layers);
+	const source = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
+	const deciding = (options.keepText ?? []).length > 0 || (options.editText ?? []).length > 0 || (options.add ?? []).length > 0 || options.noEntries === true;
+	const again = relay ? `bungo feel --story ${storyId} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>"` : `bungo feel --story ${storyId}`;
+	const text = [];
+	const done = (exit, data, lines) => {
+		const after = draftState(story, cap);
+		return {
+			exit,
+			data: {
+				story: storyId,
+				...relay ? { relayed: true } : {},
+				revision: story.revision,
+				before_draft: true,
+				draft: {
+					rounds: after.rounds.length,
+					next: after.next
+				},
+				...data
+			},
+			text: [
+				...text,
+				...lines,
+				compoundingLine(project, layers),
+				...recurrenceLines(project)
+			]
+		};
+	};
+	const filedLines = (filed, said) => {
+		const entries = filed.record.entries;
+		const points = filed.logged.filter((e) => isAccumulating(e.kind));
+		return recorded([
+			`${entries.length} entr${entries.length === 1 ? "y" : "ies"} ${relay ? "the person" : "you"} confirmed${entries.length > 0 ? ` (${entryCounts(entries)})` : ""}, for ${wordsOfStory(said, storyId)}, ${sourceText(source)} (${filed.record.id})`,
+			...entries.map((entry) => `  ${entrySummary(entry)}`),
+			...points.length > 0 ? [`${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log, for later pieces`] : []
+		], []);
+	};
+	const about = beforeDraftAbout(project, story);
+	const latestWords = beforeDraftWords(story).at(-1);
+	const open = latestWords && feedbackOf(story, latestWords.id) === null ? latestWords : null;
+	if (relay && deciding) {
+		if (!open) {
+			const held = heldUndecided(project, story);
+			const named = held.length === 1 ? held[0].run_id : "<run id>";
+			throw notReady("no_entries_to_decide", [`No words of the person about story "${storyId}" are waiting for their entries to be decided. Nothing was recorded.`, ...held.length > 0 ? [
+				"What an agent proposed for earlier words of the person is still held, and nobody decided it:",
+				...heldRunLines(story, held),
+				`Name the run to decide its entries: bungo feel --story ${storyId} --run ${named} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>" with ${FEEL_ENTRY_FLAGS}`
+			] : [`Record what the person says first: bungo feel --story ${storyId} ${RELAY_HINT}`]].join("\n"), { held_runs: held.map(heldRunItem) });
+		}
+		const proposal = "missing" in extractor ? {
+			entries: [],
+			questions: [],
+			run: null,
+			filed: null
+		} : await runExtraction(deps, project, story, layers, open, extractor, again);
+		const went = relayedEntries(proposal, options, `${again}   with ${FEEL_ENTRY_FLAGS}`);
+		const filed = fileFeedback(deps, project, storyId, open, proposal, {
+			status: "confirmed",
+			entries: went.entries,
+			questions: went.questions,
+			source,
+			confirmation: relay.words,
+			picked: went.picked
+		});
+		story = filed.story;
+		return done(0, {
+			reaction: open,
+			feedback: filed.record
+		}, [
+			...filedLines(filed, open),
+			beforeDraftUse(storyId, about),
+			`Next: ${nextBeforeDraft(storyId, about)}`
+		]);
+	}
+	if (!relay && open && !("missing" in extractor)) {
+		deps.human.say(`What you said about story ${storyId} before any draft round is on record: "${brief(open.words, 160)}". Its entries were never gone through.`);
+		if ((await deps.human.ask("Press Enter to go through what it comes down to, or type new to say something else instead.")).trim().toLowerCase() !== "new") try {
+			const step = await confirmReaction(deps, project, story, layers, open, extractor);
+			if (step) {
+				story = step.story;
+				return done(0, {
+					reaction: open,
+					feedback: step.record
+				}, [
+					...step.lines,
+					beforeDraftUse(storyId, about),
+					`Next: ${nextBeforeDraft(storyId, about)}`
+				]);
+			}
+		} catch (error) {
+			if (!(error instanceof BungoError)) throw error;
+			return done(3, {
+				reaction: open,
+				feedback: null,
+				entries_problem: error.code
+			}, [`No entries were recorded: ${error.message}`, `Next: bungo feel --story ${storyId}   (your words are on record; type new there to say something else instead)`]);
+		}
+	}
+	let words;
+	let confirmation;
+	if (relay) {
+		words = relay.words;
+		confirmation = sourceText(source);
+	} else {
+		heading(deps.human, `What do you want to say about story ${storyId}?`, [
+			`No draft round of it is written yet; it is ${aboutText(about)}.`,
+			"Your words are recorded exactly as typed, before any draft round, and the story's next outline and draft are written with them.",
+			""
+		]);
+		words = await deps.human.ask("How should it read? Say it in your own words.");
+		if (words.trim() === "") throw notReady("reaction_empty", "No answer was typed. Nothing was recorded.");
+		confirmation = await confirm(deps.human, [`what you said about story ${storyId}, before any draft round: "${brief(words, 200)}"`], "reaction_declined");
+	}
+	const at = deps.now().toISOString();
+	const record = {
+		type: "reaction",
+		id: `reaction-${about.stage}-${deps.randomHex(8)}`,
+		stage: about.stage,
+		before_draft: true,
+		about,
+		words,
+		source,
+		recorded_at: at
+	};
+	story = appendRecords(project, storyId, story.revision, [record]);
+	const entry = {
+		id: `vl-${deps.randomHex(8)}`,
+		kind: "reaction",
+		direction: directionLabel({ from: "none" }),
+		words,
+		origin: {
+			run_id: about.outline?.run_id ?? "",
+			ref: `story/${storyId}/${record.id}`,
+			story: storyId,
+			stage: about.stage
+		},
+		confirmation,
+		source,
+		recorded_at: at
+	};
+	const log = {
+		schema: "bungo-voice-log/v1",
+		entries: [...loadSetup(project).voiceLog, entry]
+	};
+	writeJson(setupFiles(project).voiceLog, log);
+	const wordsRecorded = recorded([`${relay ? "the person's" : "your"} words about story ${storyId}, said ${aboutText(about)}, before any draft round (${record.id}, revision ${story.revision}), ${sourceText(source)}: "${brief(words, 200)}"`, `the same words in the project's voice log (${SETUP_REL}/voice-log.json)`], []);
+	const data = {
+		reaction: record,
+		about,
+		voice_log_entry: entry.id
+	};
+	const withTerms = async (exit, got, lines) => {
+		const terms = await reframeAfterFeel(deps, project, story, layers, record, relay ? { from: relay.from } : null);
+		story = terms.story;
+		return done(exit, {
+			...got,
+			...terms.data
+		}, beforeNext(lines, terms.lines));
+	};
+	const next = `Next: ${nextBeforeDraft(storyId, about)}`;
+	if ("missing" in extractor) return await withTerms(0, {
+		...data,
+		feedback: null,
+		...relay ? { proposal: null } : {}
+	}, [
+		...wordsRecorded,
+		`Hint: ${extractor.missing}`,
+		beforeDraftUse(storyId, about),
+		next
+	]);
+	if (relay) {
+		deps.progress("Reading the words for what they come down to. An agent proposes; the person decides. This takes a few minutes.");
+		try {
+			const proposal = await runExtraction(deps, project, story, layers, record, extractor, again);
+			return await withTerms(0, {
+				...data,
+				feedback: null,
+				proposal: {
+					entries: proposal.entries,
+					questions: proposal.questions,
+					items: readBackItems(proposal)
+				}
+			}, [
+				...wordsRecorded,
+				proposal.entries.length > 0 ? `An agent read the words and proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until the person keeps it. Read these back to them, each with their own words next to it. ${BY_TEXT}` : "An agent read the words and proposes no entry.",
+				...readBackLines(proposal),
+				beforeDraftUse(storyId, about),
+				`Next: relay what they decide, with the words in which they said so: ${again}   with ${FEEL_ENTRY_FLAGS}`,
+				"  An entry you do not name is dropped. A `?` line is a question for them: relay an answer with --add \"<field>=<their words>\".",
+				`  or go on with the words alone: ${nextBeforeDraft(storyId, about)}`
+			]);
+		} catch (error) {
+			if (!(error instanceof BungoError)) throw error;
+			return await withTerms(3, {
+				...data,
+				feedback: null,
+				proposal: null,
+				entries_problem: error.code
+			}, [
+				...wordsRecorded,
+				`No entries were proposed: ${error.message}`,
+				beforeDraftUse(storyId, about),
+				`Next: have the words read again and relay what the person decides: ${again}   with ${FEEL_ENTRY_FLAGS}`,
+				`  or go on with the words alone: ${nextBeforeDraft(storyId, about)}`
+			]);
+		}
+	}
+	for (const line of wordsRecorded) deps.human.say(line);
+	try {
+		const step = await confirmReaction(deps, project, story, layers, record, extractor);
+		if (step) {
+			story = step.story;
+			return await withTerms(0, {
+				...data,
+				feedback: step.record
+			}, [
+				...wordsRecorded,
+				...step.lines,
+				beforeDraftUse(storyId, about),
+				next
+			]);
+		}
+	} catch (error) {
+		if (!(error instanceof BungoError)) throw error;
+		return await withTerms(3, {
+			...data,
+			feedback: null,
+			entries_problem: error.code
+		}, [
+			...wordsRecorded,
+			`No entries were recorded: ${error.message}`,
+			`Next: bungo feel --story ${storyId}   (it goes on from your words; they are not asked for again)`,
+			`  or go on with the words alone: ${nextBeforeDraft(storyId, about)}`
+		]);
+	}
+	return await withTerms(0, {
+		...data,
+		feedback: null
+	}, [
+		...wordsRecorded,
+		beforeDraftUse(storyId, about),
+		next
+	]);
+}
 const FEEL_ENTRY_FLAGS = "--keep-text \"<the entry's text>\", --edit-text \"<the entry's text>=<their words>\", --add \"<field>=<their words>\" or --no-entries";
 /**
 * Held runs of the extractor for this story whose proposal nobody decided:
@@ -16276,8 +16771,9 @@ function heldRunItem(run) {
 /** One line per held run: its id, the round and the words it read. */
 function heldRunLines(story, runs) {
 	return runs.map((run) => {
-		const words = reactionById(story, run.reaction)?.words ?? "";
-		return `  run ${run.run_id}: round ${run.round}, the words "${brief(words, 120)}"`;
+		const said = reactionById(story, run.reaction);
+		const at = said ? wordsAt(said) : `round ${run.round}`;
+		return `  run ${run.run_id}: ${at}, the words "${brief(said?.words ?? "", 120)}"`;
 	});
 }
 /** What a run is, for a refusal that says it is not a held run of `bungo feel`. */
@@ -16372,7 +16868,7 @@ async function feelHeldRun(deps, project, storyId, options) {
 		filed: null
 	};
 	const source = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
-	const what = `what run ${runId} proposed for the words about round ${reaction.round} ("${brief(reaction.words, 120)}")`;
+	const what = `what run ${runId} proposed for the words about ${wordsAt(reaction)} ("${brief(reaction.words, 120)}")`;
 	let filed;
 	if (drop) filed = fileFeedback(deps, project, storyId, reaction, proposal, {
 		status: "dropped",
@@ -16388,7 +16884,7 @@ async function feelHeldRun(deps, project, storyId, options) {
 			went = relayedEntries(proposal, options, `${template}   with ${FEEL_ENTRY_FLAGS}`);
 			confirmation = relay.words;
 		} else {
-			heading(deps.human, `What your words come down to. Story ${storyId}, round ${reaction.round}`, [`Your words: "${brief(reaction.words, 160)}"`, proposal.entries.length > 0 ? `Run ${runId} proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it. This does not reopen the piece.` : `Run ${runId} proposes no entry. You can add your own.`]);
+			heading(deps.human, `What your words come down to. Story ${storyId}, ${wordsAt(reaction)}`, [`Your words: "${brief(reaction.words, 160)}"`, proposal.entries.length > 0 ? `Run ${runId} proposes ${proposal.entries.length} entr${proposal.entries.length === 1 ? "y" : "ies"}. Nothing counts until you keep it. This does not reopen the piece.` : `Run ${runId} proposes no entry. You can add your own.`]);
 			went = await goThroughEntries(deps, proposal);
 			confirmation = await confirm(deps.human, went.entries.length > 0 ? went.entries.map(entrySummary) : ["no entry; your words stand as they are"], "feedback_declined");
 		}
@@ -16422,12 +16918,13 @@ async function feelHeldRun(deps, project, storyId, options) {
 		},
 		text: [
 			...recorded(drop ? [`the person set aside ${what}, ${sourceText(source)}; no entry is kept (${filed.record.id})`] : [
-				`${entries.length} entr${entries.length === 1 ? "y" : "ies"} the person confirmed${entries.length > 0 ? ` (${entryCounts(entries)})` : ""} from run ${runId}, for round ${reaction.round} of story ${storyId}, ${sourceText(source)} (${filed.record.id})`,
+				`${entries.length} entr${entries.length === 1 ? "y" : "ies"} the person confirmed${entries.length > 0 ? ` (${entryCounts(entries)})` : ""} from run ${runId}, for ${wordsOfStory(reaction, storyId)}, ${sourceText(source)} (${filed.record.id})`,
 				...entries.map((entry) => `  ${entrySummary(entry)}`),
 				...points.length > 0 ? [`${points.length} of them (${[...new Set(points.map((e) => e.kind))].join(", ")}) in the project's voice log`] : []
 			], []),
 			...stands,
-			`Next: ${nextAfterFeel(storyId, after, !drop && entries.length > 0)}`,
+			...isBeforeDraft(reaction) && !drop ? [beforeDraftUse(storyId, beforeDraftAbout(project, story))] : [],
+			`Next: ${isBeforeDraft(reaction) && after.rounds.length === 0 ? nextBeforeDraft(storyId, beforeDraftAbout(project, story)) : nextAfterFeel(storyId, after, !drop && entries.length > 0)}`,
 			compoundingLine(project, layers),
 			...recurrenceLines(project)
 		]
@@ -16468,7 +16965,7 @@ async function feelReplay(deps, project, storyId, options) {
 	const cap = reviewLoopCap(layers)?.max_rounds ?? null;
 	const loop = draftState(story, cap);
 	const latest = loop.latest;
-	if (!latest) throw notReady("no_draft", `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`);
+	if (!latest) throw notReady("no_draft", `Story "${storyId}" has no draft round yet, and --replay records words about a round. Words the person said before the first round are recorded from them: have them confirm the words and relay them exactly (bungo feel --story ${storyId} --relayed-from "<where they said it>" --verbatim "<their exact words>"), or let them type the words at a terminal (bungo feel --story ${storyId}). Nothing was recorded.`);
 	const digest = sha256(words);
 	const rejected = story.records.filter((r) => r.type === "reaction" && r.source.kind === "replay" && disowned(story, r.id));
 	if (rejected.some((r) => r.source.kind === "replay" && r.source.file_sha256 === digest)) throw notReady("replay_disowned", `The person said that these words are not theirs. They are not replayed again. What they think of round ${latest.round} is theirs to say: bungo feel --story ${storyId}`);
@@ -16615,7 +17112,12 @@ function reframerOrWhy(project, layers) {
 	}
 }
 function feelWords(reaction) {
-	const from = {
+	const early = isBeforeDraft(reaction) ? reaction : null;
+	const from = early ? {
+		kind: "feel",
+		reaction: reaction.id,
+		stage: early.stage
+	} : {
 		kind: "feel",
 		reaction: reaction.id,
 		round: reaction.round
@@ -16628,9 +17130,19 @@ function feelWords(reaction) {
 		from,
 		parts,
 		sha256: wordsSha256(from, parts),
-		label: `what the person said about round ${reaction.round} (${reaction.id})`,
-		round: reaction.round
+		label: `what the person said about ${wordsAt(reaction)} (${reaction.id})`,
+		round: early ? 0 : reaction.round
 	};
+}
+/**
+* Which words said before any round `bungo reframe --from feel` reads when no
+* reaction waits for the next round (D-28): the latest of them with a term
+* proposal still waiting for the person, else the latest of them; null when
+* the person said nothing before a round.
+*/
+function wordsBeforeToReframe(project, story) {
+	const words = beforeDraftWords(story);
+	return words.findLast((record) => heldReframe(project, story, feelWords(record)) !== null) ?? words.at(-1) ?? null;
 }
 /**
 * The words `bungo reframe` reads, from the record only: the latest reaction
@@ -16644,11 +17156,13 @@ function reframeWordsOf(project, story, layers, from, material) {
 		case "feel": {
 			const loop = draftState(story, reviewLoopCap(layers)?.max_rounds ?? null);
 			const reaction = loop.reaction;
+			const early = reaction ? void 0 : wordsBeforeToReframe(project, story);
+			if (early) return feelWords(early);
 			if (!reaction) {
 				const last = story.records.filter((r) => r.type === "reaction").at(-1);
 				if (last && loop.latest && last.draft === loop.latest.id && disowned(story, last.id)) throw notReady("replay_disowned", `The latest words about round ${last.round} of story "${story.id}" were replayed, and the person said they are not theirs; they are not reframed. Reframe the goal (--from goal) or a direction note (--from direction), or record what the person does say: bungo feel --story ${story.id}. Nothing was started.`);
 				const any = last !== void 0;
-				throw notReady(any ? "no_open_reaction" : "no_words", any ? `No reaction of the person's waits for the next round of story "${story.id}": ${loop.next === "accepted" ? "the piece is accepted" : `round ${loop.latest?.round ?? 0} was written after the last one`}, so terms for those words would reach no round. Reframe the goal (bungo reframe --story ${story.id} --from goal) or a direction note (--from direction), or record how the latest round reads first (bungo feel --story ${story.id}). Nothing was started.` : `Story "${story.id}" has no reaction of the person's yet. Record how a round reads first (bungo feel --story ${story.id}), or reframe the goal: bungo reframe --story ${story.id} --from goal. Nothing was started.`);
+				throw notReady(any ? "no_open_reaction" : "no_words", any ? `No reaction of the person's waits for the next round of story "${story.id}": ${loop.next === "accepted" ? "the piece is accepted" : `round ${loop.latest?.round ?? 0} was written after the last one`}. A round is given the terms for the reaction to the round before it, so terms for older words would reach no packet. Reframe the goal (bungo reframe --story ${story.id} --from goal) or a direction note (--from direction), or record how the latest round reads first (bungo feel --story ${story.id}). Nothing was started.` : `Story "${story.id}" has no reaction of the person's yet. Record how a round reads first (bungo feel --story ${story.id}), or reframe the goal: bungo reframe --story ${story.id} --from goal. Nothing was started.`);
 			}
 			if (!fromPerson(reaction.source)) {
 				if (!feedbackConfirmed(feedbackOf(story, reaction.id))) throw notReady("replay_unconfirmed", `The latest words about round ${reaction.round} of story "${story.id}" were replayed and nobody confirmed them; replayed words are not reframed. Have the person confirm them first: bungo feel --story ${story.id}. Nothing was started.`);
@@ -17351,7 +17865,8 @@ async function cmdReframe(deps, projectDir, action, options = {}) {
 	const project = openProject(projectDir ?? deps.cwd);
 	let story = loadStory(project, storyId);
 	const layers = loadLayers(project, story);
-	const from = options.from ?? (draftState(story, reviewLoopCap(layers)?.max_rounds ?? null).reaction ? "feel" : "goal");
+	const loopNow = draftState(story, reviewLoopCap(layers)?.max_rounds ?? null);
+	const from = options.from ?? (loopNow.reaction || !loopNow.latest && beforeDraftWords(story).length > 0 || beforeDraftWords(story).some((r) => heldReframe(project, story, feelWords(r)) !== null) ? "feel" : "goal");
 	const words = reframeWordsOf(project, story, layers, from, options.material);
 	const again = `bungo reframe --story ${storyId} ${reframeFromFlags(words)}`;
 	const template = `${again} ${RELAY_HINT}   with ${REFRAME_TERM_FLAGS}`;
@@ -17505,7 +18020,7 @@ async function cmdAccept(deps, projectDir, storyId, options) {
 	const story = loadStory(project, storyId);
 	const cap = reviewLoopCap(loadLayers(project, story))?.max_rounds ?? null;
 	const latest = draftState(story, cap).latest;
-	if (!latest) throw notReady("no_draft", `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`);
+	if (!latest) throw notReady("no_draft", `Nothing has been drafted for story "${storyId}" yet, so there is no variant to accept. Write a round first: bungo draft --story ${storyId}. What the person says about the story before that is recorded with bungo feel --story ${storyId}.`);
 	const content = readRound(project, latest, story);
 	const ids = content.variants.map((v) => v.id);
 	let chosen = options.variant !== void 0 ? parseVariant(options.variant, ids) : null;
@@ -17563,23 +18078,23 @@ async function cmdAccept(deps, projectDir, storyId, options) {
 	};
 }
 // src/skill/SKILL.md
-var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.\n---\n\n# bungo\n\nbungo is a CLI that writes copy with agents. You drive it. Your person talks\nto you and to nobody else: there is no editor in between and no other agent\nto hand the work to. bungo starts the agents that write and check, through\nhc, and keeps the record. You run the commands, read the results to your\nperson, and pass on what they say, word for word.\n\n## Start here\n\n1. Read the project's own `AGENTS.md` and `README.md` first. They say what\n   the project is and what your person expects.\n2. When you come back to a project, ask where things stand before you do\n   anything: `bungo next --story <id>` and `bungo status`. Neither starts\n   or changes anything.\n3. Do the one command `next` names. Then read what it printed.\n\n`bungo --help` is the command map. `bungo <command> --help` gives the exact\narguments of one command.\n\n## The loop\n\n```text\ngoal → draft → (read it to your person) → feel → draft → … → accept\n```\n\n| `next` says       | Run                                 | Then                                                       |\n| ----------------- | ----------------------------------- | ---------------------------------------------------------- |\n| no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |\n| `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |\n| `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |\n| `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |\n| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |\n\nWhen your person wants the piece to have an effect, such as getting the\nclick, they name it with their goal (`bungo goal --effect <name>`). bungo\nthen suggests technique principles for it. Nothing is used until your person\npicks: see the procedure `technique`.\n\nWhen your person says how it should feel only in open words (\"make it grab\npeople\"), bungo can propose named terms for those words, from literary\ncraft, rhetoric or visual design. Nothing counts until your person keeps a\nterm, and their words are never changed: see the procedure `reframe`.\n\n`bungo draft` runs a whole round without anybody watching: a brief (who\nreads the piece, and what the material explains or only names), a fetch of\nthe original sources for what is only named when the project has the fill\nstep on, two or three variants by a writer, and notes by a reviewer that did\nnot write them. It takes minutes. It is safe to run again: finished steps are\nkept.\n\n## Your person's words\n\nA goal, how a round reads, and an acceptance are your person's to say. You\npass them on; you never write them.\n\n- Pass on exactly what they said. Not a summary, not a tidied or translated\n  version, not what you think they meant, and never something they did not\n  say. If you are not sure what they meant, ask them; do not fill it in.\n- Always say where they said it: `--relayed-from \"<where>\"`, for example\n  `--relayed-from chat`.\n- Their words go in `--verbatim \"<their exact words>\"`, or in a file with\n  `--verbatim-file <path>` when they are long or have quotes in them.\n- The record says that the words were relayed, where from, and keeps a\n  digest of them. They count as your person's own.\n\n```text\nbungo goal   --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\nbungo feel   --story <id> --relayed-from chat --verbatim \"<their words>\" [--direction \"<a number above, or their words>\"]\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## When to stop and ask your person\n\n- A round was printed. Show it and ask how it reads. Do not answer for them\n  and do not start another round: `bungo draft` refuses until they have\n  reacted.\n- `next` says `cap`, or `draft` says the round cap is reached.\n- A command says a route is missing or still a placeholder, a cap is not\n  set, or the lock drifted. Those are project settings and they are your\n  person's: say what the message says, and change a setting only when they\n  tell you to.\n- A gap that is a decision about the piece (\"editorial\"), or one nobody\n  could fill. Tell them; do not fill it yourself.\n- Anything in `bungo setup` that is the person's part, and `approve` on the\n  staged path. Every one of them takes their words relayed like `feel`; no\n  step needs a terminal. Where several things are decided at once (`setup\n  choose`, `log`, `standard`, `principles`), run the command without a relay\n  first: it prints what to show them, numbered and in full, and the\n  relayed form. Then relay what they picked, each item named by its text\n  as shown, and their reply. See the procedure `setup`.\n\n## What you never do\n\n- Write copy yourself in place of a round, or edit a variant.\n- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under\n  `story-roadmap/`. bungo is the only writer of the record.\n- Pick a model. Routes are named in the project's rules layers.\n- Fill a gap from what you know, or relay it to another agent. The fill step\n  does that, from the sources, when the project has it on.\n- Accept for your person, or choose the variant for them.\n\n## Reading results\n\nEvery command prints plain lines. Add `--json` when you need what the lines\nleave out: ids, digests, every claim of the material check, the full text of\neach variant. Progress goes to stderr and the result to stdout. See the\nreference `json`.\n\nExit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3\nwaiting on a person, a run or evidence · 4 conflict. Exit 3 is not a\nfailure: read the message, it names what is waited for.\n\n## Procedures\n\nRead one with `bungo --skill <name>`.\n\n- `setup`: start a project or a story: layout, routes, caps, the goal.\n- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.\n- `technique`: suggest technique principles for an effect, and record your person's pick.\n- `draft`: run a round, read it to your person, and what each part means.\n- `feel`: record how a round reads, and what it comes down to.\n- `reframe`: name how your person wants it to feel, in terms they confirm.\n- `accept`: record that your person takes a variant as the piece.\n\n## References\n\nRead one with `bungo --skill --ref <name>`.\n\n- `settings`: the rules layers: routes, modules, the fill step, the caps.\n- `json`: what `--json` carries for each command.\n- `worker`: for an agent inside a run that bungo started, not for you.\n";
+var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.\n---\n\n# bungo\n\nbungo is a CLI that writes copy with agents. You drive it. Your person talks\nto you and to nobody else: there is no editor in between and no other agent\nto hand the work to. bungo starts the agents that write and check, through\nhc, and keeps the record. You run the commands, read the results to your\nperson, and pass on what they say, word for word.\n\n## Start here\n\n1. Read the project's own `AGENTS.md` and `README.md` first. They say what\n   the project is and what your person expects.\n2. When you come back to a project, ask where things stand before you do\n   anything: `bungo next --story <id>` and `bungo status`. Neither starts\n   or changes anything.\n3. Do the one command `next` names. Then read what it printed.\n\n`bungo --help` is the command map. `bungo <command> --help` gives the exact\narguments of one command.\n\n## The loop\n\n```text\ngoal → draft → (read it to your person) → feel → draft → … → accept\n```\n\n| `next` says       | Run                                 | Then                                                       |\n| ----------------- | ----------------------------------- | ---------------------------------------------------------- |\n| no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |\n| `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |\n| `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |\n| `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |\n| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |\n\nWhen your person wants the piece to have an effect, such as getting the\nclick, they name it with their goal (`bungo goal --effect <name>`). bungo\nthen suggests technique principles for it. Nothing is used until your person\npicks: see the procedure `technique`.\n\nWhen your person says something about the piece before its first round\n(while the outline is being written, say), record it with `bungo feel` all\nthe same: it is tied to the story's stage, and the next outline and the\nnext round are written with it. See the procedure `feel`.\n\nWhen your person says how it should feel only in open words (\"make it grab\npeople\"), bungo can propose named terms for those words, from literary\ncraft, rhetoric or visual design. Nothing counts until your person keeps a\nterm, and their words are never changed: see the procedure `reframe`.\n\n`bungo draft` runs a whole round without anybody watching: a brief (who\nreads the piece, and what the material explains or only names), a fetch of\nthe original sources for what is only named when the project has the fill\nstep on, two or three variants by a writer, and notes by a reviewer that did\nnot write them. It takes minutes. It is safe to run again: finished steps are\nkept.\n\n## Your person's words\n\nA goal, how a round reads, and an acceptance are your person's to say. You\npass them on; you never write them.\n\n- Pass on exactly what they said. Not a summary, not a tidied or translated\n  version, not what you think they meant, and never something they did not\n  say. If you are not sure what they meant, ask them; do not fill it in.\n- Always say where they said it: `--relayed-from \"<where>\"`, for example\n  `--relayed-from chat`.\n- Their words go in `--verbatim \"<their exact words>\"`, or in a file with\n  `--verbatim-file <path>` when they are long or have quotes in them.\n- The record says that the words were relayed, where from, and keeps a\n  digest of them. They count as your person's own.\n\n```text\nbungo goal   --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\nbungo feel   --story <id> --relayed-from chat --verbatim \"<their words>\" [--direction \"<a number above, or their words>\"]\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## When to stop and ask your person\n\n- A round was printed. Show it and ask how it reads. Do not answer for them\n  and do not start another round: `bungo draft` refuses until they have\n  reacted.\n- `next` says `cap`, or `draft` says the round cap is reached.\n- A command says a route is missing or still a placeholder, a cap is not\n  set, or the lock drifted. Those are project settings and they are your\n  person's: say what the message says, and change a setting only when they\n  tell you to.\n- A gap that is a decision about the piece (\"editorial\"), or one nobody\n  could fill. Tell them; do not fill it yourself.\n- Anything in `bungo setup` that is the person's part, and `approve` on the\n  staged path. Every one of them takes their words relayed like `feel`; no\n  step needs a terminal. Where several things are decided at once (`setup\n  choose`, `log`, `standard`, `principles`), run the command without a relay\n  first: it prints what to show them, numbered and in full, and the\n  relayed form. Then relay what they picked, each item named by its text\n  as shown, and their reply. See the procedure `setup`.\n\n## What you never do\n\n- Write copy yourself in place of a round, or edit a variant.\n- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under\n  `story-roadmap/`. bungo is the only writer of the record.\n- Pick a model. Routes are named in the project's rules layers.\n- Fill a gap from what you know, or relay it to another agent. The fill step\n  does that, from the sources, when the project has it on.\n- Accept for your person, or choose the variant for them.\n\n## Reading results\n\nEvery command prints plain lines. Add `--json` when you need what the lines\nleave out: ids, digests, every claim of the material check, the full text of\neach variant. Progress goes to stderr and the result to stdout. See the\nreference `json`.\n\nExit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3\nwaiting on a person, a run or evidence · 4 conflict. Exit 3 is not a\nfailure: read the message, it names what is waited for.\n\n## Procedures\n\nRead one with `bungo --skill <name>`.\n\n- `setup`: start a project or a story: layout, routes, caps, the goal.\n- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.\n- `technique`: suggest technique principles for an effect, and record your person's pick.\n- `draft`: run a round, read it to your person, and what each part means.\n- `feel`: record how a round reads, or what your person says before the\n  first round, and what it comes down to.\n- `reframe`: name how your person wants it to feel, in terms they confirm.\n- `accept`: record that your person takes a variant as the piece.\n\n## References\n\nRead one with `bungo --skill --ref <name>`.\n\n- `settings`: the rules layers: routes, modules, the fill step, the caps.\n- `json`: what `--json` carries for each command.\n- `worker`: for an agent inside a run that bungo started, not for you.\n";
 // src/skill/procedures/accept.md
 var accept_default = "---\nname: bungo-accept\ndescription: Record that your person takes one variant of a round as the piece.\n---\n\n# Accept\n\nAccepting is your person's decision. You record it only when they said which\nvariant they take.\n\n```text\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n- `--variant` is the variant they named: its id (`v2`) or its number. If\n  they did not say which, ask. Do not choose for them.\n- `--verbatim` is what they said when they accepted it.\n- bungo writes the accepted text to\n  `story-roadmap/stories/<id>/accepted/copy.md` and records the acceptance.\n  It publishes nothing: publishing is your person's to do.\n- If the round was written from words nobody confirmed, the output starts\n  with a note for your person. Read it to them.\n\nIt works at any round, and at the round cap it is one of the two things\nyour person can do (the other is to change the cap).\n\nTo reopen an accepted piece, your person says what should change, and you\nrelay it with `bungo feel`. See the procedure `feel`.\n";
 // src/skill/procedures/draft.md
 var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round with bungo, read it to your person, and know what each part of it means.\n---\n\n# Draft\n\n```text\nbungo draft --story <id> --dry-run\nbungo draft --story <id>\n```\n\nIt runs in the foreground until the round is written and reviewed. Progress\nis on stderr; the round is on stdout. Let it run: a round takes ten to\nforty minutes, and longer with the fill step. Nobody is asked anything.\n\n## What runs\n\n| Step      | What it does                                                                                   |\n| --------- | ---------------------------------------------------------------------------------------------- |\n| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |\n| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |\n| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |\n| `write`   | a writer writes two or three variants                                                          |\n| `review`  | a reviewer that did not write them gives notes and three or four directions                    |\n\nWith the modules `research`, `outline` and `fact_check` on, their steps run\nin the same round.\n\n## If it stops\n\nRun the same command again. Finished steps are kept, a step still at work\nis picked up, and nothing is started twice.\n\n- exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.\n- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the\n  reasons are listed, each with the limit and what was handed in. Run it\n  again for another attempt of that step only: the next attempt is told\n  these reasons, word for word. Every limit is already in each step's\n  prompt; `bungo draft --story <id> --dry-run --json` shows the first\n  step's prompt (`prompt`).\n- exit 1, `agent_not_started`: an agent never got to work. Its screen is\n  printed. Fix what it shows, then run it again.\n- exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission\n  dialog that bungo has no safe answer for, or that stayed open after bungo\n  answered it, so bungo ended it at once. bungo answers only the folder-trust\n  dialog it knows for claude and agy, in the run dir it made, and only once\n  the trust option is selected on screen. Tell your person which agent and\n  which screen. Do not change the agent's own settings to get past it.\n- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask\n  your person how it reads. See the procedure `feel`.\n- exit 3, `round_cap_reached`: tell your person. They accept one, or they\n  raise the cap.\n- exit 2: a setting is missing. The message says which. See the reference `settings`.\n\n## Read the round to your person\n\n`bungo round --story <id>` prints the latest round again at any time.\nShow your person these parts, in this order, and say what each is:\n\n1. **Reader card.** Who the piece is written for. An agent wrote it from\n   their goal and the material; it is not their words. Ask whether that is\n   the reader they mean.\n2. **Fetched for the gaps** (when the fill step ran). For each gap: the\n   source, its address, where in it, and the passage. bungo found each\n   passage in the copy of the source the fetching agent saved; it did not\n   open the source itself. Give your person the addresses.\n3. **Material check.** What is explained, and the gaps that are left, each\n   with why. Gaps are left out of the piece, and the round ends with a\n   `LEFT OUT` block that says so: how many, which, and why nothing filled\n   them. Say it to your person plainly: these are in no variant. They can\n   attach material that explains one, switch the fill step on, or say the\n   piece does not need it. Once they have reacted, that list is history:\n   `next` says so and names the material attached since. Do not tell\n   anyone to leave those gaps out of the next round; its own brief decides\n   what is still a gap.\n4. **The variants**, in full, each with its one line on what it tries. Do\n   not shorten or rewrite them.\n5. **The reviewer's notes**, and what it rejected: terms used and never\n   explained, rhetorical lines with no real quote behind them.\n6. **The directions** the next round could take, with their numbers.\n\nThen ask: how does it read? Do not suggest an answer.\n\n## What you do not do with a round\n\n- Do not pick the variant, fix a line or merge two variants.\n- Do not start the next round. `bungo draft` refuses until your person has\n  said how this one reads.\n- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;\n  your person decides by how it reads.\n";
 // src/skill/procedures/feel.md
-var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## Named terms for how it should feel\n\nWhen the project routes a reframer of its own (`feel.reframer` or\n`reframer`; the extractor's route does not start it), bungo then has it read\nthe same words. It prints either nothing to\nreframe, with the reason, or 2 to 4 numbered terms, each next to the words\nit names. Read those back too, and relay what your person decides with\n`bungo reframe`: see the procedure `reframe`. Decide the terms before\n`bungo draft`: once the next round is written they are refused\n(`no_open_reaction`), and the proposal is lost for that reaction.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\n## A proposal that was never decided\n\nThe entries an agent proposed are held in a run until the person decides\nthem. If the piece was accepted first, or the person moved on, plain\n`--keep-text` / `--no-entries` is refused with `no_entries_to_decide`, and\nthe refusal names each held run. Decide one by naming it:\n\n```text\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\"\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\nbungo feel --story <id> --run <run id> --drop --relayed-from chat --verbatim \"<the words in which they said to set it aside>\"\n```\n\n- `--run` takes the same entry flags as above. `--drop` takes none of them:\n  it sets the proposal aside, keeps no entry, and records the person's\n  words and where they said them.\n- Neither records a reaction. An accepted piece stays accepted, and no\n  round is written from it. What the person keeps goes into the voice log,\n  for later pieces.\n- Do not record a new reaction to get rid of a held proposal: a reaction\n  after an acceptance reopens the piece.\n- A run that is unknown (`unknown_run`), not a held run of feel for this\n  story (`run_not_held_feel`) or already decided (`run_already_decided`) is\n  refused, and nothing is recorded.\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
+var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, or what they say about the story before its first round, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\n`bungo feel` also works before the first round, at the outline stage say:\nsee \"Before the first round\" below.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## Named terms for how it should feel\n\nWhen the project routes a reframer of its own (`feel.reframer` or\n`reframer`; the extractor's route does not start it), bungo then has it read\nthe same words. It prints either nothing to\nreframe, with the reason, or 2 to 4 numbered terms, each next to the words\nit names. Read those back too, and relay what your person decides with\n`bungo reframe`: see the procedure `reframe`. Decide the terms before\n`bungo draft`: once the next round is written they are refused\n(`no_open_reaction`), and the proposal is lost for that reaction.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\n## Before the first round\n\nWhen your person says something about the piece before any round is\nwritten (while the outline is being written, say), record it the same way:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n- The words are recorded about the story, not about a round: tied to the\n  stage it is at and to the outline run they were said next to. Nothing\n  claims a round that does not exist.\n- The entries are proposed, read back and decided exactly as in step 2,\n  with the same flags. Named terms work the same way too, and a term\n  proposal for these words can still be decided after round 1.\n- The words, every entry and every term your person keeps go to the\n  story's next outline and next draft round, and stay with every later\n  round. A run already at work or held keeps the packet it was given:\n  nothing is restarted for the words. Its reviewer is told the work was\n  started before them, and notes where it does not follow them without\n  failing it for that.\n- Kept rationale and rhetoric entries go to the project's voice log, for\n  later pieces, as after a round.\n- There are no directions yet: leave `--direction` out. `--replay` does not\n  work before a round; relay what your person tells you instead.\n\n## A proposal that was never decided\n\nThe entries an agent proposed are held in a run until the person decides\nthem. If the piece was accepted first, or the person moved on, plain\n`--keep-text` / `--no-entries` is refused with `no_entries_to_decide`, and\nthe refusal names each held run. Decide one by naming it:\n\n```text\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\"\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\nbungo feel --story <id> --run <run id> --drop --relayed-from chat --verbatim \"<the words in which they said to set it aside>\"\n```\n\n- `--run` takes the same entry flags as above. `--drop` takes none of them:\n  it sets the proposal aside, keeps no entry, and records the person's\n  words and where they said them.\n- Neither records a reaction. An accepted piece stays accepted, and no\n  round is written from it. What the person keeps goes into the voice log,\n  for later pieces.\n- Do not record a new reaction to get rid of a held proposal: a reaction\n  after an acceptance reopens the piece.\n- A run that is unknown (`unknown_run`), not a held run of feel for this\n  story (`run_not_held_feel`) or already decided (`run_already_decided`) is\n  refused, and nothing is recorded.\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
 // src/skill/procedures/material.md
 var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\nbungo story remove-material --story <id> <name|sha256>...\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- A file that is already attached, byte for byte, is not attached twice.\n\n## An earlier draft of the piece\n\nAn earlier version of the same piece is not material about the subject.\nAttach it with its own kind, so the writer is told not to copy its wording\nor structure and to follow the goal and the direction instead, and so the\nbrief does not cite it as evidence:\n\n```text\nbungo story add-material --story <id> <path> --kind prior-draft\n```\n\n## The draft to rewrite\n\nWhen your person says to take a version of the piece as the base and rewrite\nit, attach that version as the base draft:\n\n```text\nbungo story add-material --story <id> <path> --kind base-draft\n```\n\nThe writer starts from it and revises it. Every passage your person did not\nask to change stays; what to change comes from their goal, their words in\n`bungo feel` and the direction they chose. Each variant lists what it removed\nor substantially rewrote of the base draft and why, and the reviewer says\nwhere a passage went without a reason. The base draft is the piece's own\ntext, not evidence: the brief does not cite it, and a claim it states still\nneeds a passage in the other material, or it is a gap.\n\nA story has one base draft. A second is refused (`base_draft_twice`), and so\nis a base draft next to a prior draft, either way round\n(`draft_kinds_mixed`): they mean opposite things, start from this and keep\nit, against do not copy it. Both exit 2 and attach nothing. Ask your person\nwhich they mean, take the other out with `bungo story remove-material`, then\nattach the file with the kind they chose.\n\n## A file that looks like a draft\n\nA file whose name or kind holds the word `draft` (any case: `drafts`,\n`About-Draft`; or `草稿`) attached under another kind is attached with a\nwarning. Ask your person which it is: an earlier version not to copy\n(`prior-draft`) or the version to rewrite (`base-draft`), and attach it\nagain as that. A file attached as either kind never warns. A version mark\nalone, like `v2`, does not warn: a review of a draft can carry one too.\n\n## Take material out\n\n```text\nbungo story remove-material --story <id> <name|sha256>...\n```\n\nName each file as `story show` lists it, or give its sha256 or enough of\nits start to name one file. bungo writes a new revision: the removed entry\nis kept in a record on the ledger, the host's copy stays in the story's\nevidence, and earlier rounds keep citing it as history; later rounds are not\ngiven it. Removing it again changes nothing. Never edit the ledger by hand\nto take material out. A file named by the story's rules layer is taken out\nthere, by your person.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each stance, claim or term the\npiece leans on is either explained (with the passage) or a gap (named, not\nexplained). With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
 // src/skill/procedures/reframe.md
-var reframe_default = "---\nname: bungo-reframe\ndescription: Name how your person wants a piece to feel, in terms of literary craft, rhetoric or visual design, from their own words; they confirm each term.\n---\n\n# Reframe\n\nYour person often says how a piece should feel in open words: \"make it grab\npeople\", \"warmer\", \"not so flat\". bungo can have an agent propose named terms\nfor those words, the words a writer, a rhetorician or a designer would use,\neach with a plain line of what it would mean here. Your person keeps, rewords\nor drops each. Their words are never changed: a term is filed next to them,\nas a name for a part of what they said.\n\n## 1. When it runs\n\n- After `bungo feel` records new words, bungo has the reframer read them,\n  when the project routes a reframer of its own (`feel.reframer` or\n  `reframer`). It runs after the words are on record and never holds them\n  up. Deciding a held run (`--run`, `--drop`) and a replay start none.\n- On demand, from words already on record:\n\n```text\nbungo reframe --story <id>                       (the reaction the next round answers, else the goal)\nbungo reframe --story <id> --from goal           (the goal's answers; works before the first round)\nbungo reframe --story <id> --from direction [--material <name>]\n```\n\n`--from direction` reads a note of your person's attached as material of\nkind `direction` (`bungo story add-material --story <id> <file> --kind\ndirection`). bungo reads the words from the record only. Do not pass words\nof your own; there is no flag for that.\n\n`--from feel` reads the reaction the next round answers. Once a later round\nis written, or the piece is accepted, there is none (`no_open_reaction`):\nreframe the goal or a direction note instead. A replayed reaction counts\nonce your person confirmed it is theirs.\n\nOn demand the route is `feel.reframer`, else `reframer`, else the\nextractor's. With none, `bungo reframe` stops with `no_route`. After `feel`\nonly the reframer's own route starts it, so a project that routes only the\nextractor sees `feel` as before. bungo picks no model: that is your\nperson's setting.\n\n## 2. What it prints\n\nEither nothing to reframe, with the reason (`already_specific`,\n`names_a_term`, `no_evaluative_span`): show nothing and go on; run it again\nwhen your person asks, and the reframer reads the words again. Or 2 to 4\nnumbered terms, each with:\n\n- the term: Traditional Chinese first, the English name in parentheses;\n- where it comes from: bungo's term bank, or `NEW`, an agent's term that is\n  not in the bank; say so when you read it;\n- your person's words it names, exactly as they said them;\n- what it would mean here, in one plain line;\n- for two or three candidates of one span, what tells them apart.\n\nRead the terms back to your person, each with their own words next to it,\nand ask which fit. Do not choose for them.\n\n## 3. What they decide\n\n```text\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<a term, as shown>\" --edit-text \"<another term, as shown>=<their words for what it means>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --add \"<a bank term>=<the words of theirs it names>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --no-terms\n```\n\n- `--verbatim` is their reply, exactly. Never a summary.\n- `--keep-text`: a term they keep, named by its text as shown (the line after\n  its number, for example `懸念 (suspense)`; with `--json`,\n  `proposal.items[].text`). Once per term.\n- `--edit-text \"<term>=<their words>\"`: a term they keep with the meaning in\n  their own words. The term and their words it names stay as they are.\n- `--add \"<bank term>=<their words>\"`: a term of the bank they named\n  themselves, and the span of their words it names. Only a bank term, as\n  `bungo reframe terms` lists it, only when their reply names it, and at\n  most 4. When no term proposal waits (none was made, or the reframer found\n  nothing to reframe), `--add` alone adds the terms they named to those\n  already kept for the same words; the earlier ones stay.\n- `--edit-text` words become one line of at most 200 characters. At a\n  terminal a longer meaning is refused with the limit and asked for again.\n- `--no-terms`: they keep none.\n- A term you do not name is dropped. Nothing is kept by default.\n- The text is matched exactly, apart from spacing. One that names no term\n  of the latest proposal, or two, is refused (`pick_mismatch`,\n  `pick_ambiguous`) and the terms are listed again.\n\n## 4. What it changes\n\n- The writer and the reviewer of later rounds are given each kept term,\n  next to the words of your person's it names. The reviewer notes, for each\n  term and variant, `answered`, `partly` or `not`. These are notes; nothing\n  is passed or failed.\n- A term about a picture (色調, 構圖, 景深 and the like) is applied to what\n  copy controls: cover or thumbnail text, on-screen text, its layout and\n  line breaks, and the image the copy asks for. The rest is a note for\n  whoever makes the picture.\n- A term is not an effect of the goal and not a technique pick. It changes\n  neither; for those see the procedure `technique`.\n- Terms for words that changed (a new reaction, a new goal, an edited note)\n  no longer count. Rounds already written do not change.\n\n## The bank\n\n```text\nbungo reframe terms\n```\n\nprints bungo's term bank: five categories (結構與節奏, 修辭手法, 視角與距離,\n文字上的畫面感, 畫面美學), each term with its id and plain meaning. It\nneeds no project and records nothing.\n";
+var reframe_default = "---\nname: bungo-reframe\ndescription: Name how your person wants a piece to feel, in terms of literary craft, rhetoric or visual design, from their own words; they confirm each term.\n---\n\n# Reframe\n\nYour person often says how a piece should feel in open words: \"make it grab\npeople\", \"warmer\", \"not so flat\". bungo can have an agent propose named terms\nfor those words, the words a writer, a rhetorician or a designer would use,\neach with a plain line of what it would mean here. Your person keeps, rewords\nor drops each. Their words are never changed: a term is filed next to them,\nas a name for a part of what they said.\n\n## 1. When it runs\n\n- After `bungo feel` records new words, bungo has the reframer read them,\n  when the project routes a reframer of its own (`feel.reframer` or\n  `reframer`). It runs after the words are on record and never holds them\n  up. Deciding a held run (`--run`, `--drop`) and a replay start none.\n- On demand, from words already on record:\n\n```text\nbungo reframe --story <id>                       (the reaction the next round answers, else words said before the first round, else the goal)\nbungo reframe --story <id> --from goal           (the goal's answers; works before the first round)\nbungo reframe --story <id> --from direction [--material <name>]\n```\n\n`--from direction` reads a note of your person's attached as material of\nkind `direction` (`bungo story add-material --story <id> <file> --kind\ndirection`). bungo reads the words from the record only. Do not pass words\nof your own; there is no flag for that.\n\n`--from feel` reads the reaction the next round answers. Once a later round\nis written, or the piece is accepted, there is none (`no_open_reaction`):\nreframe the goal or a direction note instead. A replayed reaction counts\nonce your person confirmed it is theirs.\n\nWords your person said before the first round (`bungo feel` works then\ntoo) are given to every round of the piece. So when no reaction waits,\n`--from feel` reads those: the ones whose term proposal still waits for\nyour person, else the latest. A proposal for them can still be decided\nafter round 1. Without `--from`, bungo reads them before the first round,\nand after it while such a proposal waits; otherwise the goal.\n\nOn demand the route is `feel.reframer`, else `reframer`, else the\nextractor's. With none, `bungo reframe` stops with `no_route`. After `feel`\nonly the reframer's own route starts it, so a project that routes only the\nextractor sees `feel` as before. bungo picks no model: that is your\nperson's setting.\n\n## 2. What it prints\n\nEither nothing to reframe, with the reason (`already_specific`,\n`names_a_term`, `no_evaluative_span`): show nothing and go on; run it again\nwhen your person asks, and the reframer reads the words again. Or 2 to 4\nnumbered terms, each with:\n\n- the term: Traditional Chinese first, the English name in parentheses;\n- where it comes from: bungo's term bank, or `NEW`, an agent's term that is\n  not in the bank; say so when you read it;\n- your person's words it names, exactly as they said them;\n- what it would mean here, in one plain line;\n- for two or three candidates of one span, what tells them apart.\n\nRead the terms back to your person, each with their own words next to it,\nand ask which fit. Do not choose for them.\n\n## 3. What they decide\n\n```text\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<a term, as shown>\" --edit-text \"<another term, as shown>=<their words for what it means>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --add \"<a bank term>=<the words of theirs it names>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --no-terms\n```\n\n- `--verbatim` is their reply, exactly. Never a summary.\n- `--keep-text`: a term they keep, named by its text as shown (the line after\n  its number, for example `懸念 (suspense)`; with `--json`,\n  `proposal.items[].text`). Once per term.\n- `--edit-text \"<term>=<their words>\"`: a term they keep with the meaning in\n  their own words. The term and their words it names stay as they are.\n- `--add \"<bank term>=<their words>\"`: a term of the bank they named\n  themselves, and the span of their words it names. Only a bank term, as\n  `bungo reframe terms` lists it, only when their reply names it, and at\n  most 4. When no term proposal waits (none was made, or the reframer found\n  nothing to reframe), `--add` alone adds the terms they named to those\n  already kept for the same words; the earlier ones stay.\n- `--edit-text` words become one line of at most 200 characters. At a\n  terminal a longer meaning is refused with the limit and asked for again.\n- `--no-terms`: they keep none.\n- A term you do not name is dropped. Nothing is kept by default.\n- The text is matched exactly, apart from spacing. One that names no term\n  of the latest proposal, or two, is refused (`pick_mismatch`,\n  `pick_ambiguous`) and the terms are listed again.\n\n## 4. What it changes\n\n- The writer and the reviewer of later rounds are given each kept term,\n  next to the words of your person's it names. The reviewer notes, for each\n  term and variant, `answered`, `partly` or `not`. These are notes; nothing\n  is passed or failed.\n- A term about a picture (色調, 構圖, 景深 and the like) is applied to what\n  copy controls: cover or thumbnail text, on-screen text, its layout and\n  line breaks, and the image the copy asks for. The rest is a note for\n  whoever makes the picture.\n- A term is not an effect of the goal and not a technique pick. It changes\n  neither; for those see the procedure `technique`.\n- Terms for words that changed (a new reaction, a new goal, an edited note)\n  no longer count. Rounds already written do not change.\n- Terms for words said before the first round travel with those words, to\n  the next outline and every later round, in the same input. A step already\n  held or at work keeps the packet it was given and is not redone for them.\n\n## The bank\n\n```text\nbungo reframe terms\n```\n\nprints bungo's term bank: five categories (結構與節奏, 修辭手法, 視角與距離,\n文字上的畫面感, 畫面美學), each term with its id and plain meaning. It\nneeds no project and records nothing.\n";
 // src/skill/procedures/setup.md
 var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the\n  shared layer; the setup reviewer falls back to `copy.reviewer`.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\nA contradiction the person already decided is refused (`flag_decided`,\nexit 2) with their earlier decision and its id. When they change their\nmind, relay their new words with `--supersede`: the new decision is\ncurrent and the earlier one stays on record as superseded. A second\nrevision supersedes the current one. A flag whose sentence was reworded or\nremoved can still be decided or revised by the id `bungo setup status`\nshowed for it.\n\n```text\nbungo setup decide --flag <id prefix> --supersede --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
 // src/skill/procedures/technique.md
 var technique_default = "---\nname: bungo-technique\ndescription: Suggest technique principles for the effect your person wants a piece to have, show them with their reasons and conflicts, and record the ones your person picks.\n---\n\n# Technique principles\n\nA technique principle is advice for one effect a piece should have, such as\na stranger clicking on it or a reader staying to the end. Your person names\nthe effect. bungo suggests the techniques that help it, says why each one\nfits and where it conflicts with what your person said, and records the ones\nyour person picks. Your person owns the piece and the choice. A technique is\nused in a round only after your person picks it.\n\n## What you do without asking, and what needs your person\n\nYou can run these at any time. They read the record and change nothing:\n\n- `bungo technique list [--story <id>] [--effect <name>]` lists the\n  techniques the project offers and the effects they help.\n- `bungo technique suggest --story <id> [--effect <name>]` ranks the\n  techniques for one piece. Without `--effect` it uses the effects of the\n  piece's goal.\n\nThese record your person's own words, so they need your person:\n\n- `bungo goal --story <id> --relayed-from chat --effect <name>` records the\n  effect they want. Use the effect name exactly as `list` shows it.\n- `bungo technique pick` records which techniques they want to use.\n\n## The flow\n\n1. Your person says what the piece should do to people. Show them the\n   effects that `bungo technique list` prints and ask which one they mean.\n   Relay the name they choose with `bungo goal --effect`. Their other goal\n   answers stay as they were.\n2. `bungo goal` prints the suggestion at once. `bungo technique suggest`\n   prints it again.\n3. Read the suggestion to your person in the order it is printed. It starts\n   with the recommendation. Then each technique has the effect it helps,\n   when it fits, when it does not fit, what it needs from the material, the\n   evidence and the source, its place in the order, and any conflict.\n4. Ask which ones they want to use. Then relay their answer:\n\n```text\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<the title, as shown>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<title>\" --skip-text \"<title>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-none --verbatim \"<their exact words>\"\n```\n\n- Name each technique by its title, word for word as it was shown. A title\n  that matches no technique, or two, is refused and nothing is recorded.\n- `--skip-text` records that your person set a technique aside. Use it only\n  when they said so. What they did not mention is neither picked nor set\n  aside.\n- `--verbatim` holds your person's reply. Pass on exactly what they said, not\n  a summary or your own wording.\n- `--pick-none` clears an earlier pick. Later rounds then use no technique.\n\nAfter a pick, run `bungo draft --story <id>`. The writer and the reviewer of\nthat round, and of later rounds, are given the picked techniques. Rounds that\nwere already written do not change.\n\n## How the order is made\n\nThe order comes from your person's own decisions in earlier pieces of the\nsame brand. A technique they picked again after a round used it, or one whose\nround they accepted, moves up. A technique they set aside moves down. When\nthere is no earlier decision, the order is the order the project's rules\nlayers list the techniques in, and the suggestion says so. Tell your person\nthat their picks and set-asides shape later suggestions.\n\nWhat your person said in `bungo feel` after a round that used a technique is\nprinted next to it. It is not scored. bungo does not guess from their words\nwhether a technique worked; their pick, their set-aside and their acceptance\nsay that.\n\n## Conflicts and withheld techniques\n\n- A conflict means a technique works against something your person said: a\n  phrase in their goal or in their confirmed feedback, or an earlier choice\n  to set it aside. Read the conflict to them with the technique. The\n  technique is still offered, and the other suggestions stay as they are.\n  Your person decides.\n- bungo finds a conflict only when the technique's own phrase is in your\n  person's words. Read each \"does not fit when\" line against their goal too,\n  and point out a conflict that bungo did not find.\n- A technique that needs something from the material is withheld while the\n  piece has no material. The suggestion says what it needs. Attaching the\n  material (procedure `material`) brings it back.\n- A technique that is not locked, or that changed since the lock, is\n  withheld with the reason. The lock is your person's setting: tell them\n  what the message says.\n\n## When things are missing\n\n- No effect on the goal: `suggest` exits 3 and lists the effects. Ask your\n  person which one they want, or show them a preview with `--effect`.\n- No technique offered: the project's rules layers offer none. Offering\n  techniques is a project setting. Tell your person; see the reference\n  `settings`.\n- An effect name that is not listed is refused with the list. Use a listed\n  name.\n";
 // src/skill/references/json.md
-var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                 | Keys worth reading                                                                                                                                                             |\n| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |\n| `next`                  | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`                         |\n| `status`                | the runs bungo knows about, with their state                                                                                                                                   |\n| `story show`            | `topic`, `genre`, `modules`, `material`, `removed_material`, `draft` (with `left_out`, `previous_left_out`)                                                                    |\n| `story remove-material` | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                      |\n| `draft`                 | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next`    |\n| `draft --dry-run`       | `assembly` (routes, modules, caps, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                           |\n| `round`                 | the same as `draft`, for a round that is already written                                                                                                                       |\n| `feel`                  | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`; with a reframer of its own, `reframe` (`proposal`, or the record) and `reframe_problem` |\n| `reframe`               | `from`, `words_sha256`, `route_key`, `proposal` (`kind` `terms` with `items`, or `none` with `reason`), `reframe` (the record, once decided)                                   |\n| `reframe terms`         | `categories`, `terms` (each `id`, `category`, `zh`, `en`, `meaning`, `meaning_en`, `hints`)                                                                                    |\n| `accept`                | `acceptance`, `output` (where the accepted text is)                                                                                                                            |\n| `goal`                  | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                            |\n| `technique list`        | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                              |\n| `technique suggest`     | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                             |\n| `technique pick`        | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                     |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).\n  `gaps` is the gaps alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`, and `bungo reframe` its terms, in `proposal.items`\n(each with `text`, `origin`, `quote`, `meaning`). A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n\nIn `technique suggest` (and `goal` with an effect), each item of\n`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects\nasked for that it helps), `fits`, `not_for`, `requires`, `evidence`,\n`source`, `score` and `why_here` (why it stands where it stands), `history`\n(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said\nin `feel` after a round that used it, never scored) and `conflicts` (each\nwith `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is\n`layers` when no earlier decision of the person's changed the order.\n`withheld` lists what is not offered, with `code` (`no_material`,\n`unavailable`) and `why`. `bungo technique pick` refused for want of a\nterminal (`needs_person`) carries the techniques in `error.details.items`,\neach with its `number` and its `text` (the title). A relayed pick names a\ntechnique by that `text`.\n";
+var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                 | Keys worth reading                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |\n| `next`                  | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`                                                                                                                                                                                                                                                                                                                                           |\n| `status`                | the runs bungo knows about, with their state                                                                                                                                                                                                                                                                                                                                                                                                                                                     |\n| `story show`            | `topic`, `genre`, `modules`, `material`, `removed_material`, `draft` (with `left_out`, `previous_left_out`)                                                                                                                                                                                                                                                                                                                                                                                      |\n| `story remove-material` | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                                                                                                                                                                                                                                                                                                                                        |\n| `draft`                 | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next`                                                                                                                                                                                                                                                                                                                      |\n| `draft --dry-run`       | `assembly` (routes, modules, caps, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                                                                                                                                                                                                                                                                                                                                             |\n| `round`                 | the same as `draft`, for a round that is already written                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `feel`                  | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`; before the first round also `before_draft: true` and `about` (`stage`; `stage_from`, `derived` or `default` with `stage_note` saying why; the `outline` run, and at the copy stage the staged `copy` run, the words were said next to); in `held_runs`, `round` 0 means words said before any round, not a round; with a reframer of its own, `reframe` (`proposal`, or the record) and `reframe_problem` |\n| `reframe`               | `from`, `words_sha256`, `route_key`, `proposal` (`kind` `terms` with `items`, or `none` with `reason`), `reframe` (the record, once decided)                                                                                                                                                                                                                                                                                                                                                     |\n| `reframe terms`         | `categories`, `terms` (each `id`, `category`, `zh`, `en`, `meaning`, `meaning_en`, `hints`)                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `accept`                | `acceptance`, `output` (where the accepted text is)                                                                                                                                                                                                                                                                                                                                                                                                                                              |\n| `goal`                  | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                                                                                                                                                                                                                                                                                                                                              |\n| `technique list`        | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                                                                                                                                                                                                                                                                                                                                                |\n| `technique suggest`     | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                                                                                                                                                                                                                                                                                                                                               |\n| `technique pick`        | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                       |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`) or `gap` (with `missing`, `get`).\n  `gaps` is the gaps alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`, and `bungo reframe` its terms, in `proposal.items`\n(each with `text`, `origin`, `quote`, `meaning`). A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n\nIn `technique suggest` (and `goal` with an effect), each item of\n`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects\nasked for that it helps), `fits`, `not_for`, `requires`, `evidence`,\n`source`, `score` and `why_here` (why it stands where it stands), `history`\n(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said\nin `feel` after a round that used it, never scored) and `conflicts` (each\nwith `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is\n`layers` when no earlier decision of the person's changed the order.\n`withheld` lists what is not offered, with `code` (`no_material`,\n`unavailable`) and `why`. `bungo technique pick` refused for want of a\nterminal (`needs_person`) carries the techniques in `error.details.items`,\neach with its `number` and its `text` (the title). A relayed pick names a\ntechnique by that `text`.\n";
 // src/skill/references/settings.md
 var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\nbungo starts every agent through hc, and supports hc 0.1.23 or later. Check\nwith `hc --version`; update with `hc update`, which keeps running terminals.\nOn an older hc a run still starts, and each step prints a warning that is\nalso kept in the run's `warnings`; tell your person, and leave the update to\nthem when other work shares the same hc.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.reframer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- `feel.reframer` proposes named terms for how the person wants a piece to\n  feel. For `bungo reframe` bungo looks up `feel.reframer`, then\n  `reframer`, then the extractor's route (`feel.extractor`, `extractor`),\n  and says which key it used; with none it stops with `no_route`. After\n  `bungo feel` only `feel.reframer` or `reframer` starts it: a project that\n  routes only the extractor sees `feel` as before.\n- Setup work (`bungo setup assist`) is routed from the shared layer,\n  `story-rules/layers/shared.json`: `setup.<role>` first, then the bare\n  `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the\n  output says so; an explicit `setup.reviewer` always wins. No other setup\n  role and no other stage falls back. With none of them set, `setup assist`\n  stops with `no_route` and names `setup.<role>` and the file to add it to.\n- bungo never picks a model. The one fallback is a key of the project's own\n  routing, never another agent or model of bungo's.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Technique principles\n\nA technique principle is a `principles` skill whose entry file has a\n`technique:` block in its front matter. A layer offers techniques by id:\n`\"techniques\": [\"house/stakes-title\", \"house/proof-first\"]`. Lists are\nunions over shared, brand, series and story, so a brand or a series can add\nits own. Offering a technique composes it nowhere: only a person's pick\n(`bungo technique pick`) gives it to the writer and the reviewer of a story's\nlater rounds. The block holds one `key: value` per indented line:\n\n```text\n---\nname: stakes-title\ndescription: Put what was at stake in the title, when the piece shows it.\nmetadata:\n  axis: principles\ntechnique:\n  title: Put what was at stake in the title\n  effects: click\n  fits: The piece is about a cost, a near miss or a mistake that the material shows.\n  not_for: The piece is a plain win, or the material does not show the problem.\n  requires: The material shows the problem, the cost or the mistake the title names.\n  evidence: verified (one study of headline tests); the examples are successes only\n  source: The author, \"The title of the article\", 2026-12-02, https://example.com/article\n  clashes: positive only | no negativity\n---\n```\n\n`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.\n`effects` is a comma-separated list of effect names (lowercase letters,\ndigits and hyphens); bungo has no list of its own, and `bungo technique\nlist` shows the names the offered techniques use. `requires` says what the\nmaterial has to hold so the technique does not mislead the reader; while a\nstory has no material, such a technique is withheld. `clashes` holds\nphrases, separated by `|`, that mark a stated preference the technique works\nagainst; a phrase found in the person's goal or confirmed feedback is shown\nas a conflict. Register and lock the skill like any other.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
 // src/skill/references/worker.md
@@ -17849,7 +18364,7 @@ const COMMAND_GROUPS = [
 			},
 			{
 				name: "feel",
-				summary: "how the round reads, in the person's words; then what the words come down to",
+				summary: "how the round reads, or the story before its first round, in the person's words; then what they come down to",
 				usage: [
 					`bungo feel --story <id> ${RELAY$1} --verbatim "<their words>" [--direction "<number, id or their words>"]`,
 					`bungo feel --story <id> ${RELAY$1} --verbatim-file <path> [--direction ...]`,
@@ -17864,10 +18379,11 @@ const COMMAND_GROUPS = [
 				notes: [
 					"Relayed words are the person's exact words, never a summary; they count the same as typed words.",
 					"The first form records the words. With an extractor routed it then prints numbered entries to read back.",
+					"It works before the first round too, at the outline stage say: the words are recorded about the story, tied to its stage and to the outline run they were said next to, never to a round. Entries are proposed and decided the same way. The words and the kept entries go to the story's next outline and next draft round; a run already at work or held keeps the packet it was given; kept rationale and rhetoric entries go to the voice log, for later pieces. Before a round --direction (no_directions) and --replay (no_draft) are refused: relay the person's words instead.",
 					"The --keep-text/--edit-text/--add form records what the person decided; an entry that is not named is dropped.",
 					"--keep-text and --edit-text name an entry by its text as it was read back, word for word (spacing may differ); a text that names no entry of the latest proposal, or two, is refused and the entries are listed again.",
 					"--run <run id> decides the proposal of one held run of feel (shown by `no_entries_to_decide` and `bungo status --story <id>`), also after the piece is accepted; --drop sets it aside with no entry. Neither records a reaction or reopens the piece; kept entries count for later pieces.",
-					"After new words are recorded, a project that routes a reframer of its own (feel.reframer or reframer; the extractor's route does not start it) has it propose 2 to 4 named terms for how the piece should feel, or say there is nothing to reframe. The words are on record first and are never changed. Terms are decided with bungo reframe before the next bungo draft; once the next round is written they are refused (no_open_reaction). --run, --drop and --replay start no reframer."
+					"After new words are recorded, a project that routes a reframer of its own (feel.reframer or reframer; the extractor's route does not start it) has it propose 2 to 4 named terms for how the piece should feel, or say there is nothing to reframe. The words are on record first and are never changed. Terms are decided with bungo reframe before the next bungo draft; once the next round is written they are refused (no_open_reaction), except for words said before the first round, which every round is given. --run, --drop and --replay start no reframer."
 				],
 				skill: "feel"
 			},
@@ -17881,7 +18397,8 @@ const COMMAND_GROUPS = [
 					"bungo reframe terms                      (the term bank; needs no project)"
 				],
 				notes: [
-					"Reads the person's words from the record only: the reaction the next round answers (--from feel, the default while there is one; no_open_reaction once a later round is written or the piece is accepted), the goal (--from goal), or a note attached as material of kind direction (--from direction; --material names it when there are several). It works before the first round. A replay counts once the person confirmed it.",
+					"Reads the person's words from the record only: the reaction the next round answers (--from feel, the default while there is one; no_open_reaction once a later round is written or the piece is accepted), the goal (--from goal), or a note attached as material of kind direction (--from direction; --material names it when there are several). A replay counts once the person confirmed it.",
+					"Words the person said before the first round (bungo feel) are given to every round, so when no reaction waits --from feel reads them: those whose term proposal still waits for the person, else the latest. It is the default before the first round when there are such words, and after it while such a proposal waits; else the goal. Their kept terms travel with the words, in the said-before input, so a run already at work or held keeps the packet it was given.",
 					"Without a relay it has the reframer propose and prints the numbered terms, each with the person's words it names; at a terminal the person goes through them. A term outside the bank is marked NEW everywhere. Nothing to reframe is not kept: asked again, the reframer reads the words again.",
 					"The relayed form records what the person decided: the person's exact words, never a summary. Each term is named by its text as shown, word for word (pick_mismatch, pick_ambiguous); a term not named is dropped, and nothing is kept by default. --add takes only a bank term the person named in their reply, with the span of their words it names, at most 4; with no term proposal waiting (none made, or nothing to reframe) --add alone adds the terms they named to those already kept for the same words.",
 					"It never changes the person's words, the goal's effects or a technique pick. Kept terms go to the writer and the reviewer of later rounds, each next to its words; the reviewer notes answered, partly or not per variant.",

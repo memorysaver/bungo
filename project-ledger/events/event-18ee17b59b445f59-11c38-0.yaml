@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee17b59b445f59-11c38-0
+title: Records updated
+status: recorded
+description: ''
+refs:
+- RM-75
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T15:49:30.128Z
+updated_at: 2026-12-04T15:49:30.128Z
+data:
+  recorded_at: 2026-12-04T15:49:30.128Z
+  revisions:
+    RM-75: 344973f4c30b18e924a3d02f382f999da240caf48b60e4ee924227065ebf29b6
+  transitions:
+  - after_revision: 344973f4c30b18e924a3d02f382f999da240caf48b60e4ee924227065ebf29b6
+    before_revision: 556ef490fc533179ca94bfe1c26ce9a057cc903091f45513c58e2834fd7a3b1e
+    from: pending
+    id: RM-75
+    kind: roadmap
+    to: pending

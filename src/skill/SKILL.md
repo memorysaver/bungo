@@ -42,6 +42,11 @@ click, they name it with their goal (`bungo goal --effect <name>`). bungo
 then suggests technique principles for it. Nothing is used until your person
 picks: see the procedure `technique`.
 
+When your person says something about the piece before its first round
+(while the outline is being written, say), record it with `bungo feel` all
+the same: it is tied to the story's stage, and the next outline and the
+next round are written with it. See the procedure `feel`.
+
 When your person says how it should feel only in open words ("make it grab
 people"), bungo can propose named terms for those words, from literary
 craft, rhetoric or visual design. Nothing counts until your person keeps a
@@ -124,7 +129,8 @@ Read one with `bungo --skill <name>`.
 - `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.
 - `technique`: suggest technique principles for an effect, and record your person's pick.
 - `draft`: run a round, read it to your person, and what each part means.
-- `feel`: record how a round reads, and what it comes down to.
+- `feel`: record how a round reads, or what your person says before the
+  first round, and what it comes down to.
 - `reframe`: name how your person wants it to feel, in terms they confirm.
 - `accept`: record that your person takes a variant as the piece.
 

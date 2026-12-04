@@ -245,7 +245,7 @@ export function loadRun(project: Project, runId: string): RunStateFile {
   if (isFeelRun(run)) {
     throw configError(
       "feel_run",
-      `Run "${runId}" reads what a person said about round ${run.round} of story "${run.story}". \`bungo feel --story ${run.story}\` picks it up.`,
+      `Run "${runId}" reads what a person said about ${run.round === 0 ? "story" : `round ${run.round} of story`} "${run.story}". \`bungo feel --story ${run.story}\` picks it up.`,
     );
   }
   if (isReframeRun(run)) {

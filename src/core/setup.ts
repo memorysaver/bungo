@@ -30,7 +30,7 @@ import { abolishedKeys, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
 import { echoProblems, schemaProblems } from "./echo.ts";
 import { type AccumulatingField, isAccumulating, type RhetoricAnchor } from "./feedback.ts";
-import type { Axis, RoleId, RoleKind } from "./model.ts";
+import type { Axis, RoleId, RoleKind, StageId } from "./model.ts";
 import { fromPerson, type PersonSource } from "./next.ts";
 import type { ContentPick } from "./picks.ts";
 
@@ -378,6 +378,8 @@ export interface VoiceLogEntry {
     /** For reactions: the story and the round the words are about. */
     story?: string;
     round?: number;
+    /** For words said before any round: the stage the story was at, in place of a round (D-28). */
+    stage?: StageId;
     /** For a point of a reaction: the reaction it was taken from. */
     reaction?: string;
     /** True when the words were first replayed from elsewhere and confirmed at a terminal later. */
