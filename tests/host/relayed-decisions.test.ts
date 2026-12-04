@@ -102,8 +102,9 @@ describe("bungo approve, relayed by the agent the person talks to", () => {
     });
     expect(relayed.source["words_sha256"]).toMatch(/^[0-9a-f]{64}$/);
     expect(all(relayedResult)).toContain(`relayed from "${CHAT}"`);
-    // It passes the gate, exactly as a typed approval does.
-    expect(nextStep(world)).toMatchObject({ kind: "dispatch", stage: "outline" });
+    // It passes the gate, exactly as a typed approval does. The outline is
+    // next, and it is not written before the goal (D-29): that comes first.
+    expect(nextStep(world)).toMatchObject({ kind: "human", stage: "copy", record: "goal" });
 
     // The same state approved at a terminal is bound to the same seal.
     fs.writeFileSync(ledgerFile(STORY), before);
@@ -153,10 +154,31 @@ describe("bungo approve, relayed by the agent the person talks to", () => {
       ),
     ).toBe("not_next/3");
     expect(fs.readFileSync(ledgerFile(STORY), "utf8")).toBe(before);
-    // `bungo next` shows both forms.
+    // Refused before the first draft round, the message offers no staged
+    // command and the details say the staged path is not offered (D-29).
+    const wrongGate = await failure(() =>
+      cmdApprove(world.deps, world.root, STORY, "publish-approved", {
+        relayedFrom: CHAT,
+        verbatim: "go",
+      }),
+    );
+    expect(wrongGate?.message).toContain(
+      `Staged path, once there is a draft round: a person answers ${gate}`,
+    );
+    expect(wrongGate?.message).not.toContain("Next:");
+    expect(wrongGate?.message).not.toContain("Run:");
+    expect(wrongGate?.details).toMatchObject({
+      staged_path: { offered: false, command: `bungo approve --story ${STORY} --gate ${gate}` },
+    });
+    const wrongDetails = (wrongGate?.details ?? {}) as Record<string, unknown>;
+    expect("command" in (wrongDetails["next_action"] as object)).toBe(false);
+    // Before the first draft round `bungo next` names the gate and offers no
+    // staged command (D-29); the refusal above names the relayed form.
     const next = await cli(["next", "--story", STORY]);
-    expect(next.out).toContain(`The person, at a terminal: bungo approve --story ${STORY}`);
-    expect(next.out).toContain(`Or relay their exact words: bungo approve --story ${STORY}`);
+    expect(next.out).toContain(
+      `Staged path, once there is a draft round: a person answers ${gate}`,
+    );
+    expect(next.out).not.toContain(`bungo approve --story ${STORY}`);
   });
 
   test("on the command line, with no terminal", async () => {

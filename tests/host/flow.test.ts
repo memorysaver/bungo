@@ -628,7 +628,8 @@ describe("human gates", () => {
       verbatim: "GO, this is the right topic.",
       source: { kind: "human", channel: "tty" },
     });
-    expect(nextStep(world)).toMatchObject({ kind: "dispatch", stage: "outline", role: "writer" });
+    // The outline comes next; it is not written before the goal (D-29).
+    expect(nextStep(world)).toMatchObject({ kind: "human", stage: "copy", record: "goal" });
   });
 
   test("an approval is refused when nobody is at the terminal", async () => {
@@ -695,6 +696,15 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
       },
       source: { kind: "human", channel: "tty", recorded_by: "bungo-host" },
     });
+    // The goal comes before the outline (D-29), so the outline is written
+    // once, for it: first, not again.
+    expect(nextStep(world)).toMatchObject({
+      kind: "dispatch",
+      stage: "outline",
+      role: "writer",
+      reason: "first",
+    });
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy");
     expect(nextStep(world)).toMatchObject({ kind: "dispatch", stage: "copy", role: "researcher" });
   });
 
@@ -783,7 +793,7 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
 
   test("changing the goal makes copy work built on the old goal stale", async () => {
     await atCopy();
-    await advance(world, (s) => s.kind === "dispatch" && s.role === "writer");
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy" && s.role === "writer");
     world.human.answers.push(
       "A different audience",
       "A different action",
@@ -791,12 +801,16 @@ describe("copy stage: goal first, then research, draft, review, recommendation, 
       "y",
     );
     await cmdGoal(world.deps, world.root, STORY, "copy");
+    // The outline is bound to the goal too (D-29): it is the first stage that
+    // goes back, and copy follows once the outline is current again.
     expect(nextStep(world)).toMatchObject({
       kind: "dispatch",
-      stage: "copy",
-      role: "researcher",
+      stage: "outline",
+      role: "writer",
       reason: "inputs_changed",
     });
+    await advance(world, (s) => "stage" in s && s.stage === "copy");
+    expect(nextStep(world)).toMatchObject({ kind: "dispatch", stage: "copy", role: "researcher" });
   });
 });
 

@@ -13,6 +13,7 @@ Every command takes `--json` and then prints one JSON document on stdout:
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `next`                  | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`                         |
 | `status`                | the runs bungo knows about, with their state                                                                                                                                   |
+| `run --dry-run`         | `packet` (`task`, `goal`, `goal_stage`, `topic`, `material`, `inputs`, `inputs_sha256`), `argv`, `warnings`                                                                    |
 | `story show`            | `topic`, `genre`, `modules`, `material`, `removed_material`, `draft` (with `left_out`, `previous_left_out`)                                                                    |
 | `story remove-material` | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                      |
 | `draft`                 | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next`    |
@@ -26,6 +27,18 @@ Every command takes `--json` and then prints one JSON document on stdout:
 | `technique list`        | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                              |
 | `technique suggest`     | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                             |
 | `technique pick`        | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                     |
+
+On the staged path (`next`, `collect`, `adopt`, and a `not_next` error in
+`details`): `next_action` is the staged step and `staged_path` says whether
+it is offered (`offered`, `why`). Before the first draft round `offered` is
+false and no staged step (dispatch, wait, adopt, approval) has a `command`,
+in `next_action` or in `stages[].step`; the next one is kept in
+`staged_path.command` for whoever wants it on purpose. The goal's step keeps
+its `bungo goal` command. `draft.command` is what to run.
+
+In `run --dry-run`, `packet.goal.id` says whose goal the outline is given:
+`setup-default-goal` is the project's default goal, any other id a goal
+recorded for the story (`goal_stage` is `copy` for both).
 
 In `draft` and `round`:
 

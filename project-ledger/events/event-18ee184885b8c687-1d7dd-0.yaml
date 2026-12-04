@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18ee184885b8c687-1d7dd-0
+title: Records updated
+status: recorded
+description: D-29 and RM-76 proposed, not accepted
+refs:
+- D-29
+- RM-76
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T16:00:01.127Z
+updated_at: 2026-12-04T16:00:01.127Z
+data:
+  recorded_at: 2026-12-04T16:00:01.127Z
+  revisions:
+    D-29: ffec742483cb0f27468daefec89ed2e98b440ca4952b80eeb0e3568c42360a66
+    RM-76: d52a1955452ba8a0c3445841543d7fefc15e8ca084191cafe35a93f072b6a20f
+  transitions:
+  - after_revision: ffec742483cb0f27468daefec89ed2e98b440ca4952b80eeb0e3568c42360a66
+    before_revision: null
+    from: null
+    id: D-29
+    kind: decision
+    to: pending
+  - after_revision: d52a1955452ba8a0c3445841543d7fefc15e8ca084191cafe35a93f072b6a20f
+    before_revision: null
+    from: null
+    id: RM-76
+    kind: roadmap
+    to: pending

@@ -12,6 +12,7 @@ import type { AcceptanceRecord, DraftRecord, ReactionRecord } from "./draft.ts";
 import type { FeedbackRecord } from "./feedback.ts";
 import {
   CORE_GATE_INDEPENDENT_REVIEW,
+  GOAL_STAGE,
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
   type GoalQuestion,
@@ -23,6 +24,7 @@ import {
   type StageId,
   STAGE_MODEL,
   STAGES,
+  stagedStoryInputs,
 } from "./model.ts";
 import type { BarResult } from "./standard.ts";
 import type { ReframeRecord } from "./reframe.ts";
@@ -317,7 +319,33 @@ export interface DeriveContext {
   maxRounds?: number | null;
   /** Digest of the project's scoring standard; null or absent when it has none. */
   standardDigest?: string | null;
+  /**
+   * Everything the story is written from, as the host resolved it (attached
+   * files and the story layer's own). Absent: the story's `material` list.
+   * The staged outline carries it, so it is bound into the outline's inputs (D-29).
+   */
+  material?: readonly MaterialDigest[];
+  /**
+   * The project's default goal, when a person gave one: the staged outline
+   * is given it when the story has no goal of its own (D-29).
+   */
+  defaultGoal?: Omit<StagedGoal, "from"> | null;
   model?: readonly StageDef[];
+}
+
+/** The goal a staged outline is given, and whose it is. */
+export interface StagedGoal {
+  id: string;
+  answers: GoalRecord["answers"];
+  recorded_at: string;
+  from: "story" | "project-default";
+}
+
+/** One file of a story's material, as far as the inputs of a staged run are bound to it. */
+export interface MaterialDigest {
+  name: string;
+  kind: string;
+  sha256: string;
 }
 
 export interface Candidate {
@@ -344,6 +372,8 @@ export type NextStep =
       round: number;
       attempt: number;
       reason: "first" | "revision_after_review" | "inputs_changed" | "retry_after_failure";
+      /** Why the inputs changed, when bungo can say: work made before D-29 bound the goal and material. */
+      note?: string;
       command: string;
     }
   | { kind: "wait"; stage: StageId; role: RoleId; run_id: string; state: RunState; command: string }
@@ -387,6 +417,10 @@ export interface Derivation {
 
 const MISSING = "missing";
 
+/** Said of outline work made before bungo bound the goal and the material into its inputs (D-29). */
+export const BOUND_LATER =
+  "The work on record was made before bungo gave the outline the story's goal and material and bound it to them (D-29), so it was written without them and is stale for that reason.";
+
 export function createEvaluator(ctx: DeriveContext) {
   const model = ctx.model ?? STAGE_MODEL;
   const maxRounds = ctx.maxRounds ?? null;
@@ -394,6 +428,9 @@ export function createEvaluator(ctx: DeriveContext) {
   const def = (stage: StageId): StageDef => model.find((s) => s.id === stage) as StageDef;
   const inputsMemo = new Map<string, { items: Record<string, string>; sha256: string }>();
   const sealMemo = new Map<StageId, string>();
+  const material: readonly MaterialDigest[] =
+    ctx.material ??
+    (story.material ?? []).map((m) => ({ name: m.name, kind: m.kind, sha256: m.sha256 }));
 
   const runsOf = (stage: StageId, role: RoleId): RunSummary[] =>
     ctx.runs.filter((r) => r.story === story.id && r.stage === stage && r.role === role);
@@ -421,6 +458,7 @@ export function createEvaluator(ctx: DeriveContext) {
       const goal = goalOf(stage);
       items["goal"] = goal ? digestJson({ id: goal.id, answers: goal.answers }) : MISSING;
     }
+    Object.assign(items, storyInputItems(stage));
     if (stageD.scored === true) items["standard"] = ctx.standardDigest ?? MISSING;
     for (const need of roleD.needs)
       items[`need:${need}`] = candidateOf(stage, need)?.tree_sha256 ?? MISSING;
@@ -431,13 +469,70 @@ export function createEvaluator(ctx: DeriveContext) {
     return out;
   }
 
+  /**
+   * The piece's goal as the staged outline is given it (D-29): the story's
+   * own goal for the copy stage, else the project's default goal, as for
+   * `bungo draft`. Null when there is neither.
+   */
+  function outlineGoal(): StagedGoal | null {
+    const own = goalOf(GOAL_STAGE);
+    if (own)
+      return { id: own.id, answers: own.answers, recorded_at: own.recorded_at, from: "story" };
+    const fallback = ctx.defaultGoal ?? null;
+    return fallback ? { ...fallback, from: "project-default" } : null;
+  }
+
+  /**
+   * The inputs D-29 binds a stage to besides the 0.10.0 ones: for the stages
+   * that are given the story itself (the outline), its material when it has
+   * any, and the goal it is given when there is one. Absent when there is
+   * nothing, so such a story keeps the digests it had. The goal is bound by
+   * its answers, not by the record that holds them: the same words recorded
+   * again, or for the story instead of the project, change nothing.
+   */
+  function storyInputItems(stage: StageId): Record<string, string> {
+    const carries = stagedStoryInputs(stage);
+    const items: Record<string, string> = {};
+    if (carries.goal) {
+      const goal = outlineGoal();
+      if (goal) items["goal"] = digestJson({ answers: goal.answers });
+    }
+    if (carries.material && material.length > 0)
+      items["material"] = digestJson(
+        material.map((m) => ({ name: m.name, kind: m.kind, sha256: m.sha256 })),
+      );
+    return items;
+  }
+
+  /**
+   * True when a run was built by a bungo that did not bind the goal and the
+   * material yet (0.10.0 and earlier): its digest is the one the current
+   * inputs give without the D-29 items, and those items are there now.
+   */
+  function madeBeforeBinding(run: Pick<RunSummary, "stage" | "role" | "inputs_sha256">): boolean {
+    const added = Object.keys(storyInputItems(run.stage));
+    if (added.length === 0) return false;
+    const items = { ...expectedInputs(run.stage, run.role).items };
+    for (const key of added) delete items[key];
+    return digestJson(items) === run.inputs_sha256;
+  }
+
+  /**
+   * The latest adoption of a role, while it still holds. An adoption that a
+   * bungo made before the outline was bound to the goal and the material
+   * (0.10.0) is kept as it was, so work adopted then and every later stage
+   * bound to it stay valid (D-29); such an outline is not bound to a later
+   * change of the goal or the material until it is written again. A held run
+   * gets no such allowance (`heldRun`): it goes stale and is written again.
+   */
   function validAdoption(stage: StageId, role: RoleId): AdoptionRecord | null {
     const expected = expectedInputs(stage, role).sha256;
     const adoptions = story.records.filter(
       (r): r is AdoptionRecord => r.type === "adoption" && r.stage === stage && r.role === role,
     );
     const last = adoptions[adoptions.length - 1];
-    return last && last.inputs_sha256 === expected ? last : null;
+    if (!last) return null;
+    return last.inputs_sha256 === expected || madeBeforeBinding(last) ? last : null;
   }
 
   function heldRun(stage: StageId, role: RoleId): RunSummary | null {
@@ -609,6 +704,7 @@ export function createEvaluator(ctx: DeriveContext) {
         reason: `${failedHere} attempts of round ${round} failed (cap ${MAX_ATTEMPTS}). A person has to look before another attempt.`,
       };
     }
+    const last = runs.filter((r) => r.state === "held" || r.state === "adopted").at(-1);
     return {
       kind: "dispatch",
       stage,
@@ -616,6 +712,9 @@ export function createEvaluator(ctx: DeriveContext) {
       round,
       attempt: failedHere + 1,
       reason: failedHere > 0 ? "retry_after_failure" : reason,
+      ...(reason === "inputs_changed" && last !== undefined && madeBeforeBinding(last)
+        ? { note: BOUND_LATER }
+        : {}),
       command: `bungo run ${stage} --story ${story.id} --role ${role}`,
     };
   }
@@ -671,6 +770,17 @@ export function createEvaluator(ctx: DeriveContext) {
         gate.kind === "goal" ? goalOf(stage) !== null : approvalOf(stage, gate.id) !== null;
       gates.push({ id: gate.id, source: "core", satisfied: ok });
       if (!ok) setStep(humanStep(stage, gate));
+    }
+    // A stage that is given the goal is not written before there is one
+    // (D-29): the goal's own question comes first, still recorded for the copy
+    // stage. Work already adopted without a goal is left as it is.
+    if (
+      stagedStoryInputs(stage).goal &&
+      outlineGoal() === null &&
+      stageD.roles.some((r) => r.kind === "content" && validAdoption(stage, r.id) === null)
+    ) {
+      const goalGate = def(GOAL_STAGE).before.find((g) => g.kind === "goal");
+      if (goalGate) setStep(humanStep(GOAL_STAGE, goalGate));
     }
 
     let reviewsHold = true;
@@ -896,7 +1006,11 @@ export function createEvaluator(ctx: DeriveContext) {
       problems.push(`run is "${run.state}", not held`);
     const expected = expectedInputs(run.stage, run.role);
     if (expected.sha256 !== run.inputs_sha256)
-      problems.push("stale: the inputs this run was built from have changed");
+      problems.push(
+        madeBeforeBinding(run)
+          ? "stale: this run was made before bungo gave the outline the story's goal and material and bound it to them (D-29); it was written without them"
+          : "stale: the inputs this run was built from have changed",
+      );
     for (const [name, value] of Object.entries(expected.items)) {
       if (value === MISSING) problems.push(`input "${name}" is missing`);
     }
@@ -935,6 +1049,8 @@ export function createEvaluator(ctx: DeriveContext) {
     derive,
     evaluateStage,
     expectedInputs,
+    outlineGoal,
+    madeBeforeBinding,
     candidateOf,
     validAdoption,
     reviewTargets,

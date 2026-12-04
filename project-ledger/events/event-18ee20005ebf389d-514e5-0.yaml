@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee20005ebf389d-514e5-0
+title: Records updated
+status: recorded
+description: keep outlines 0.10.0 adopted; no staged command before a round
+refs:
+- RM-76
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T18:21:27.329Z
+updated_at: 2026-12-04T18:21:27.329Z
+data:
+  recorded_at: 2026-12-04T18:21:27.329Z
+  revisions:
+    RM-76: 033437f042e469b8a251d3da507027d5a99fb1b52451d3438bd581ffa7f4d5b5
+  transitions:
+  - after_revision: 033437f042e469b8a251d3da507027d5a99fb1b52451d3438bd581ffa7f4d5b5
+    before_revision: be626e117ff0814de9481f889f20f096e6499745cbef8bdc473319c8387695c0
+    from: pending
+    id: RM-76
+    kind: roadmap
+    to: pending
