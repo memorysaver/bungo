@@ -1164,7 +1164,7 @@ function materialList(items: readonly { input: string; kind: string }[]): string
     .filter((item) => !isDraftKind(item.kind))
     .map((item) =>
       item.kind === DIRECTION_KIND
-        ? `- ${item.kind}: input \`${item.input}\`: the person's own words about this piece, written down by the agent they talk to. Follow them; they outrank everything else in the material.`
+        ? `- ${item.kind}: input \`${item.input}\`: the person's own words about this piece, written down by the agent they talk to.`
         : `- ${item.kind}: input \`${item.input}\``,
     );
 }

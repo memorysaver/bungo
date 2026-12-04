@@ -6900,7 +6900,7 @@ function baseDraftSection(items, step, changes) {
 * the piece itself have sections of their own.
 */
 function materialList(items) {
-	return items.filter((item) => !isDraftKind(item.kind)).map((item) => item.kind === "direction" ? `- ${item.kind}: input \`${item.input}\`: the person's own words about this piece, written down by the agent they talk to. Follow them; they outrank everything else in the material.` : `- ${item.kind}: input \`${item.input}\``);
+	return items.filter((item) => !isDraftKind(item.kind)).map((item) => item.kind === "direction" ? `- ${item.kind}: input \`${item.input}\`: the person's own words about this piece, written down by the agent they talk to.` : `- ${item.kind}: input \`${item.input}\``);
 }
 /**
 * The material of a staged packet: every file of the story, each with its
