@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: the README's Install section leads with the GitHub tag install (`npm i -g github:memorysaver/bungo#v0.8.0`), checks it with `bungo --version`, shows the one-off `npx` form, says the package is not on the npm registry and how to upgrade (install again with a newer tag). `AGENTS.md` carries the same pin.
+
 ## 0.8.0 (2026-12-04)
 
 - `bungo setup decide --flag <id prefix> --supersede` revises the person's decision about a contradiction, typed at a terminal or relayed with `--relayed-from` and `--verbatim`: a new decision with `supersedes` (the id of the one it replaces) is appended, the earlier one stays in `voice-check-decisions.json` as written, and the latest is current; a second revision supersedes the current one. Without the option a decided flag is refused with `flag_decided` (exit 2), naming the decision on record and the command to revise it; `--supersede` on an undecided flag is `flag_not_decided`. A flag whose sentence was reworded or removed can still be decided or revised: it is looked up in the check and the decisions on record. `setup status` lists each decision as `current` or `superseded` and prints a line per revision. A first decision is recorded and printed as before (docs/design/bungo-design.md D-25).

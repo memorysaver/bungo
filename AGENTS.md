@@ -6,14 +6,15 @@ bungo is a Node CLI that helps AI agents write copy. One command (`bungo draft`)
 
 ## Install
 
-Node 24.11 or later. Install from GitHub (not from the npm registry):
+Node 24.11 or later. bungo is not on the npm registry; install it from a GitHub tag:
 
 ```bash
-npx github:memorysaver/bungo#v0.8.0 --help
 npm i -g github:memorysaver/bungo#v0.8.0
+bungo --version      # prints 0.8.0
+npx github:memorysaver/bungo#v0.8.0 --help
 ```
 
-`npx` runs it once. The global install puts `bungo` on your PATH (`bungo --help`, `bungo --skill`).
+The global install puts `bungo` on your PATH (`bungo --help`, `bungo --skill`); `npx` runs it once. To upgrade, install again with the newer tag. `README.md` has the full section.
 
 The commands below are for work on this repository itself.
 
