@@ -1554,9 +1554,9 @@ Recommended and built: refuse the combination rather than define a silent intera
 
 Limits of D-24: a claim the base draft states and no other material explains is a gap like any other, and the writer's rule for gaps still holds, so an approved passage that rests on such a claim is left out (and listed with the gap as its reason); to keep it, attach material that explains it. Whether a variant kept a passage the person did not ask to change is the reviewer's note and the person's reading, not a check of the host. From the second round on, `changes_from_base` is still measured against the base draft, not against the previous round. The review's rhetoric check is not told about the kind, as for `prior-draft`.
 
-### D-25: `setup decide --supersede` revises a decision; a flag whose sentence is gone can still be decided (proposed)
+### D-25: `setup decide --supersede` revises a decision; a flag whose sentence is gone can still be decided (accepted, unreleased)
 
-Proposed 2026-12-04 (decision record D-25, RM-72). In a real project a contradiction flag still showed the person's earlier decision ("no winner"). Later the person answered differently (put the subscribe sentence first, then the hashtag), and the skill file was edited to match. `bungo setup decide` could record neither: it looked a flag up only among live, undecided flags, so a decided flag and a flag whose sentence had been removed were both `flag_not_found`.
+Proposed 2026-12-04 and accepted by the owner the same day (decision record D-25, RM-72). In a real project a contradiction flag still showed the person's earlier decision ("no winner"). Later the person answered differently (put the subscribe sentence first, then the hashtag), and the skill file was edited to match. `bungo setup decide` could record neither: it looked a flag up only among live, undecided flags, so a decided flag and a flag whose sentence had been removed were both `flag_not_found`.
 
 - A flag is looked up in the voice check on record and in the person's decisions, not only in the files as they are now. A live, undecided flag is matched first, as before, so a prefix that named one still names it.
 - An undecided flag whose sentence was reworded or removed can be decided. It no longer blocks anything; the decision records what the person said about it.
@@ -1566,7 +1566,7 @@ Proposed 2026-12-04 (decision record D-25, RM-72). In a real project a contradic
 - `bungo setup status` lists every decision with its state (`decisions`: `current` or `superseded`, with `supersedes` and `superseded_by`) and prints one line for each revised decision: which id is current and what it supersedes. A superseded decision does not count as open; a flag stays decided. Only the current decision's words can go to the voice log, a revision under its own ref.
 - A first decision is recorded and printed exactly as before: same record fields (no `supersedes`), same output, same exit code.
 
-Recommended and built: an explicit `--supersede`, so a relay cannot change a decision by mistake. Open for the owner: whether to accept the decision as it stands.
+Recommended and built: an explicit `--supersede`, so a relay cannot change a decision by mistake.
 
 Limits of D-25: `bungo lock` and `lock --check` do not read decisions; they are unchanged and stay `ok` across a revision. A flag that a later check dropped and that was never decided is not on record any more, so it cannot be decided by its old id; it is raised again only if a check reports the pair again. Whether the new words really change the earlier decision is the person's; bungo records what is relayed, as for every decision.
 
@@ -1736,7 +1736,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | D-21. Reading comprehension before writing (accepted)       | not yet | accepted as a design on 2026-12-03; nothing of it is built (RM-62 to RM-66)                                         |
 | D-22. `feel --run` decides, `--drop` sets aside a held run  | fixed   | accepted, unreleased; a run must be collected before it can be decided                                              |
 | D-23. Setup reviewer falls back to `copy.reviewer`          | fixed   | accepted, unreleased; the reviewer only; rule 9 unchanged                                                           |
-| D-25. `setup decide --supersede`; removed flags             | fixed   | proposed, unreleased; lock does not read decisions; an undecided flag a later check dropped is gone                 |
+| D-25. `setup decide --supersede`; removed flags             | fixed   | accepted, unreleased; lock does not read decisions; an undecided flag a later check dropped is gone                 |
 | Pitfalls listed by the review                               | partial | see the table in section 3; a draft step's terminal is ended once its result is collected                           |
 
 ## 5. Known limits
