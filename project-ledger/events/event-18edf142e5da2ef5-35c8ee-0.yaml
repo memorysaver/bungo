@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edf142e5da2ef5-35c8ee-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-04: "接受 D-25，合併 #26，發 0.8.0"'
+refs:
+- D-25
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T04:04:56.017Z
+updated_at: 2026-12-04T04:04:56.017Z
+data:
+  recorded_at: 2026-12-04T04:04:56.017Z
+  revisions:
+    D-25: fdf6aadb46f7bd66f02b7dc6bd4d0181698db4f3f18ff8593674fedf8a5ea4dc
+  transitions:
+  - after_revision: fdf6aadb46f7bd66f02b7dc6bd4d0181698db4f3f18ff8593674fedf8a5ea4dc
+    before_revision: 4a50421d1fbd00e335ccc7c3fd20290c4fdb4b08e21a942b7ee00476f3a30c17
+    from: pending
+    id: D-25
+    kind: decision
+    to: accepted
