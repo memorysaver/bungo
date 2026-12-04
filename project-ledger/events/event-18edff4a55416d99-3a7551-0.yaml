@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18edff4a55416d99-3a7551-0
+title: Records updated
+status: recorded
+description: link RM-74
+refs:
+- D-27
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T08:22:01.113Z
+updated_at: 2026-12-04T08:22:01.113Z
+data:
+  recorded_at: 2026-12-04T08:22:01.113Z
+  revisions:
+    D-27: b294582e0cc136775df99483cc079406aa220ca37987519dc8b7685e4e256ce0
+  transitions:
+  - after_revision: b294582e0cc136775df99483cc079406aa220ca37987519dc8b7685e4e256ce0
+    before_revision: 7b38468657665c47b1d4cf1a962baea364e15f931b72058af17f3bd5accb7b77
+    from: pending
+    id: D-27
+    kind: decision
+    to: pending
