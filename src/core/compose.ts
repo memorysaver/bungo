@@ -844,14 +844,17 @@ function routeKeyOf(layers: readonly LayerRules[], role: RoleId): string | undef
 /**
  * Composition for the reframer of `bungo reframe` and `bungo feel`. Like the
  * extractor it belongs to no stage, writes no copy and is given only the
- * persona skills. Its route is its own ("feel.reframer" or "reframer"); a
- * project that routes neither has it read by the extractor's route
- * ("feel.extractor" or "extractor"), and `route_key` says which key it was.
+ * persona skills. Its route is its own ("feel.reframer" or "reframer"); on
+ * demand (`bungo reframe`), a project that routes neither has it read by the
+ * extractor's route ("feel.extractor" or "extractor"), and `route_key` says
+ * which key it was. With `fallback: false` (the run after `bungo feel`) only
+ * its own route counts.
  * With none of them set it has no route and is not dispatched (rule 9).
  */
 export function composeReframer(
   layers: readonly LayerRules[],
   locked: Readonly<Record<string, LockedSkillInfo>> = {},
+  options: { fallback?: boolean } = {},
 ): FeelComposition & { route_key?: string } {
   const { added_gates: _unused, ...own } = composeScoped(layers, locked, {
     stage: null,
@@ -859,6 +862,9 @@ export function composeReframer(
     keep: (axis) => axis === "persona",
   });
   if (own.route) return { role: REFRAME_ROLE, ...own, route_key: routeKeyOf(layers, REFRAME_ROLE) };
+  // The run after `bungo feel` is the project's opt-in: only its own route
+  // starts it. The extractor's route serves `bungo reframe`, asked for on demand.
+  if (options.fallback === false) return { role: REFRAME_ROLE, ...own };
   const extractor = composeFeel(layers, locked);
   if (extractor.route) {
     const { route_placeholder: _none, ...rest } = own;

@@ -143,7 +143,7 @@ describe("feel: the words first, then what they come down to, entry by entry", (
     typeTheFeedback(GO_THROUGH);
     const result = await cmdFeel(world.deps, world.root, QUICK);
     expect(result.exit).toBe(0);
-    expect(script.played).toEqual(["brief", "write", "review", "extract", "reframe"]);
+    expect(script.played).toEqual(["brief", "write", "review", "extract"]);
 
     // 1. The words are on the ledger exactly as typed, with a human source.
     const [, reaction, feedback] = story().records as Record<string, unknown>[];
@@ -156,14 +156,10 @@ describe("feel: the words first, then what they come down to, entry by entry", (
     // 2. The extractor ran in its own terminal, on the route the project gave it.
     const [run] = feelRuns();
     expect(run).toMatchObject({ role: "extractor", stage: "feel", state: "adopted", attempt: 1 });
-    // The reframer reads the same words afterwards (D-27); the extractor's terminal comes first.
-    const extracting = world.hc.terminals.find(
-      (t) => (t.params.labels as Record<string, string>)["bungo_role"] === "extractor",
-    );
-    expect(extracting?.params.argv).toEqual(
+    expect(world.hc.terminals.at(-1)?.params.argv).toEqual(
       expect.arrayContaining(["claude", "--dangerously-skip-permissions"]),
     );
-    expect(extracting?.params.labels).toMatchObject({
+    expect(world.hc.terminals.at(-1)?.params.labels).toMatchObject({
       bungo_stage: "feel",
       bungo_role: "extractor",
       bungo_story: QUICK,

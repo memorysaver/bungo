@@ -21,11 +21,12 @@ import {
   type ReframeOptions,
 } from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
-import { listDraftRuns, listReframeRuns } from "../../src/host/runs.ts";
+import { listDraftRuns, listFeelRuns, listReframeRuns } from "../../src/host/runs.ts";
 import {
   draftAgent,
   type DraftScript,
   editShared,
+  FEEDBACK_FIXTURES,
   makeWorld,
   packetOf,
   promptOf,
@@ -514,15 +515,61 @@ describe("after bungo feel: the words first, never held up", () => {
     await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
   });
 
-  test("with no reframer route the words are recorded and the hint says what is missing", async () => {
+  test("with no reframer route of its own, feel is as it was: no reframer runs and nothing is said of terms", async () => {
+    const plain = await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: CHAT,
+      verbatim: REACTION,
+    });
+    expect(plain.exit).toBe(0);
+    expect(records("reaction").at(-1)?.["words"]).toBe(REACTION);
+    expect(all(plain)).not.toMatch(/reframe|term/i);
+    expect(plain.data["reframe"]).toBeUndefined();
+    expect(listReframeRuns(openProject(world.root), QUICK)).toEqual([]);
+  });
+
+  test("a project that routes only the extractor: feel's output is unchanged and no reframer runs", async () => {
+    routeExtractor(world);
+    const script = draftAgent(world, { played: [], reframe: proposing });
     const result = await cmdFeel(world.deps, world.root, QUICK, {
       relayedFrom: CHAT,
       verbatim: REACTION,
     });
     expect(result.exit).toBe(0);
-    expect(records("reaction").at(-1)?.["words"]).toBe(REACTION);
-    expect(all(result)).toContain("No route is configured for the reframer");
-    expect(all(result)).toContain('"feel.reframer"');
+    expect(script.played).toEqual(["extract"]);
+    expect(all(result)).not.toMatch(/reframe|term/i);
+    expect(Object.keys(result.data).sort()).toEqual(
+      [
+        "draft",
+        "feedback",
+        "proposal",
+        "reaction",
+        "relayed",
+        "revision",
+        "story",
+        "voice_log_entry",
+      ].sort(),
+    );
+    expect(listReframeRuns(openProject(world.root), QUICK)).toEqual([]);
+    // On demand, the extractor's route still serves bungo reframe.
+    const asked = await reframe();
+    expect(asked.data["route_key"]).toBe("feel.extractor");
+  });
+
+  test("a placeholder reframer route is named after the words are recorded", async () => {
+    editShared(world, (layer) => {
+      (layer["routing"] as Record<string, unknown>)["feel.reframer"] = {
+        kind: "",
+        model: "",
+        effort: "",
+      };
+    });
+    routeExtractor(world);
+    const result = await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: CHAT,
+      verbatim: REACTION,
+    });
+    expect(result.exit).toBe(0);
+    expect(all(result)).toContain("The reframer's route is still a placeholder");
     expect(listReframeRuns(openProject(world.root), QUICK)).toEqual([]);
   });
 
@@ -721,5 +768,278 @@ describe("bungo reframe on the command line", () => {
     expect(result.out).toContain("bungo reframe --story <id> [--from feel|goal|direction]");
     expect(result.out).toContain("--no-terms");
     expect(result.out).toContain("bungo reframe terms");
+  });
+});
+
+const reframeRuns = () => listReframeRuns(openProject(world.root), QUICK);
+
+describe("--from feel reads the reaction the next round answers", () => {
+  beforeEach(async () => {
+    routeReframer();
+    draftAgent(world, { reframe: proposing });
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+  });
+
+  test("once the next round is written, the reaction it answered is not reframed: no_open_reaction, pointing to the goal", async () => {
+    await cmdFeel(world.deps, world.root, QUICK, { relayedFrom: CHAT, verbatim: REACTION });
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    const before = reframeRuns().length;
+    const error = await failure(() => reframe({ from: "feel" }));
+    expect(`${error.code}/${error.exit}`).toBe("no_open_reaction/3");
+    expect(error.message).toContain("--from goal");
+    expect(error.message).toContain("round 2 was written after the last one");
+    // A decision relayed for the old words is refused too: terms would reach no round.
+    expect(
+      await code(() => decide({ from: "feel", verbatim: "好", keepText: ["懸念 (suspense)"] })),
+    ).toBe("no_open_reaction/3");
+    expect(reframeRuns()).toHaveLength(before);
+    expect(records("reframe")).toEqual([]);
+    // Without --from, bungo reframe reads the goal then.
+    await setGoal();
+    const plain = await reframe();
+    expect(plain.data["from"]).toMatchObject({ kind: "goal" });
+  });
+
+  test("an accepted piece has no reaction a round answers", async () => {
+    await cmdFeel(world.deps, world.root, QUICK, { relayedFrom: CHAT, verbatim: REACTION });
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    const { cmdAccept } = await import("../../src/host/commands.ts");
+    await cmdAccept(world.deps, world.root, QUICK, {
+      variant: "v1",
+      relayedFrom: CHAT,
+      verbatim: "就用第一個",
+    });
+    const error = await failure(() => reframe({ from: "feel" }));
+    expect(error.code).toBe("no_open_reaction");
+    expect(error.message).toContain("the piece is accepted");
+  });
+});
+
+describe("nothing to reframe is not kept for next time", () => {
+  test("bungo reframe on the same words after a none answer starts a new attempt", async () => {
+    await setGoal();
+    routeReframer();
+    let calls = 0;
+    draftAgent(world, {
+      reframe: (r) => {
+        calls += 1;
+        return calls === 1
+          ? { reframe: "none", reason: "no_evaluative_span", note: "nothing about feel" }
+          : proposing(r);
+      },
+    });
+    const first = await reframe({ from: "goal" });
+    expect(all(first)).toContain("found nothing to reframe");
+    const second = await reframe({ from: "goal" });
+    expect(all(second)).not.toContain("using the result already collected");
+    expect(all(second)).toContain("proposes 2 terms");
+    expect(reframeRuns().map((r) => r.attempt)).toEqual([1, 2]);
+  });
+});
+
+describe("a replayed reaction is reframed once the person confirmed it", () => {
+  const REPLAY_FILE = path.join(FEEDBACK_FIXTURES, "round1-reaction.txt");
+  beforeEach(async () => {
+    routeExtractor(world);
+    routeReframer();
+    draftAgent(world, {
+      reframe: () => NOTHING,
+      extraction: (said) => ({
+        schema: "bungo-feedback-extract/v1",
+        reaction: said.reaction,
+        entries: [],
+        questions: [],
+      }),
+    });
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    await cmdFeel(world.deps, world.root, QUICK, {
+      replay: REPLAY_FILE,
+      replaySource: "an old chat log",
+    });
+  });
+  const NOTHING = { reframe: "none", reason: "already_specific", note: "n" };
+
+  test("a replay starts no reframer; unconfirmed it is refused, confirmed it is read", async () => {
+    expect(reframeRuns()).toEqual([]);
+    expect(await code(() => reframe({ from: "feel" }))).toBe("replay_unconfirmed/3");
+    await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: CHAT,
+      verbatim: "對，是我說的",
+      replayedWords: "mine",
+      noEntries: true,
+    });
+    // Confirming is not new words: no reframer starts by itself.
+    expect(reframeRuns()).toEqual([]);
+    const result = await reframe({ from: "feel" });
+    expect(result.data["from"]).toMatchObject({ kind: "feel" });
+    expect(reframeRuns()).toHaveLength(1);
+  });
+
+  test("a replay the person disowned has its own refusal", async () => {
+    await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: CHAT,
+      verbatim: "我沒這樣說",
+      replayedWords: "not-mine",
+    });
+    const error = await failure(() => reframe({ from: "feel" }));
+    expect(error.code).toBe("replay_disowned");
+    expect(error.message).toContain("not theirs");
+  });
+});
+
+describe("feel --run and --drop start no reframer", () => {
+  test("deciding or setting aside a held run of the extractor records no reaction and starts no reframer", async () => {
+    routeExtractor(world);
+    routeReframer();
+    draftAgent(world, { reframe: proposing });
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    await cmdFeel(world.deps, world.root, QUICK, { relayedFrom: CHAT, verbatim: REACTION });
+    const after = reframeRuns().length;
+    expect(after).toBe(1);
+    const [held] = listFeelRuns(openProject(world.root), QUICK);
+    await cmdFeel(world.deps, world.root, QUICK, {
+      run: held?.run_id as string,
+      drop: true,
+      relayedFrom: CHAT,
+      verbatim: "先放著",
+    });
+    expect(reframeRuns()).toHaveLength(after);
+    // A second held run, decided with --run.
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: CHAT,
+      verbatim: "第二輪還是有點平",
+    });
+    const second = reframeRuns().length;
+    const decided = listFeelRuns(openProject(world.root), QUICK).at(-1);
+    await cmdFeel(world.deps, world.root, QUICK, {
+      run: decided?.run_id as string,
+      relayedFrom: CHAT,
+      verbatim: "都不要",
+      noEntries: true,
+    });
+    expect(reframeRuns()).toHaveLength(second);
+  });
+});
+
+describe("--add alone: a bank term the person names themselves, with no term proposal waiting", () => {
+  beforeEach(async () => {
+    await setGoal();
+    routeReframer();
+  });
+
+  test("after nothing to reframe, an add-only relay records the term with no proposal", async () => {
+    draftAgent(world, { reframe: () => ({ reframe: "none", reason: "already_specific" }) });
+    await reframe({ from: "goal" });
+    expect(
+      await code(() => decide({ from: "goal", verbatim: "好", keepText: ["懸念 (suspense)"] })),
+    ).toBe("nothing_to_confirm/2");
+    await decide({ from: "goal", verbatim: "我想要的是懸念", add: ["懸念 (suspense)=想點進來"] });
+    const [record] = records("reframe") as {
+      proposal: unknown;
+      terms: { worded: string; quote: string; bank_id: string }[];
+    }[];
+    expect(record?.proposal).toBeNull();
+    expect(record?.terms).toEqual([
+      expect.objectContaining({
+        worded: "added",
+        quote: "想點進來",
+        bank_id: "structure/suspense",
+      }),
+    ]);
+  });
+
+  test("with no reframer run at all, add-only still needs the person's words naming the term and a span", async () => {
+    expect(
+      await code(() => decide({ from: "goal", verbatim: "好", add: ["懸念 (suspense)=想點進來"] })),
+    ).toBe("add_not_in_words/2");
+    expect(
+      await code(() =>
+        decide({ from: "goal", verbatim: "懸念", add: ["懸念 (suspense)=沒有這句"] }),
+      ),
+    ).toBe("span_not_found/2");
+    expect(await code(() => decide({ from: "goal", verbatim: "懸念" }))).toBe("no_proposal/3");
+    await decide({ from: "goal", verbatim: "加懸念", add: ["懸念 (suspense)=想點進來"] });
+    expect(records("reframe")).toHaveLength(1);
+  });
+
+  test("the guard prefers the longest bank name: naming 版面留白 does not add 留白", async () => {
+    expect(
+      await code(() =>
+        decide({
+          from: "goal",
+          verbatim: "要版面留白",
+          add: ["留白 (leaving things unsaid)=不要太平"],
+        }),
+      ),
+    ).toBe("add_not_in_words/2");
+    expect(
+      await code(() =>
+        decide({
+          from: "goal",
+          verbatim: "more color contrast",
+          add: ["反差 (contrast)=不要太平"],
+        }),
+      ),
+    ).toBe("add_not_in_words/2");
+  });
+
+  test("more adds than a proposal holds, empty words and an over-long meaning are refused", async () => {
+    const five = [
+      "懸念 (suspense)",
+      "反差 (contrast)",
+      "伏筆 (foreshadowing)",
+      "呼應 (callback)",
+      "節奏 (pacing)",
+    ];
+    expect(
+      await code(() =>
+        decide({
+          from: "goal",
+          verbatim: "懸念 反差 伏筆 呼應 節奏",
+          add: five.map((t) => `${t}=想點進來`),
+        }),
+      ),
+    ).toBe("too_many_adds/2");
+    expect(
+      await code(() => decide({ from: "goal", verbatim: "懸念", add: ["懸念 (suspense)="] })),
+    ).toBe("add_empty_words/2");
+    expect(records("reframe")).toEqual([]);
+  });
+});
+
+describe("an edited meaning goes into a packet as one bounded line", () => {
+  test("line breaks are folded; a meaning longer than the limit is refused", async () => {
+    await setGoal();
+    routeReframer();
+    draftAgent(world, { reframe: proposing });
+    await reframe({ from: "goal" });
+    expect(
+      await code(() =>
+        decide({
+          from: "goal",
+          verbatim: "好",
+          editText: [`色調 (color tone)=${"暖".repeat(201)}`],
+        }),
+      ),
+    ).toBe("meaning_too_long/2");
+    await decide({
+      from: "goal",
+      verbatim: "好",
+      editText: ["色調 (color tone)=不要\n\n冷冰冰的"],
+    });
+    const terms = records("reframe")[0]?.["terms"] as { meaning: string }[];
+    expect(terms[0]?.meaning).toBe("不要 冷冰冰的");
+  });
+});
+
+describe("the reframer's result is held to the host's ids like every other run", () => {
+  test("a result that repeats the host's digests cut short is a slip, not a failure", async () => {
+    await setGoal();
+    routeReframer();
+    draftAgent(world, { reframe: proposing, echo: "slip" });
+    const result = await reframe({ from: "goal" });
+    expect(all(result)).toContain("proposes 2 terms");
+    expect(reframeRuns()[0]?.state).toBe("held");
   });
 });

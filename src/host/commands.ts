@@ -291,6 +291,7 @@ import { closestIds } from "../core/suggest.ts";
 import {
   findInParts,
   isReframeFrom,
+  MAX_MEANING,
   type NothingReason,
   NOTHING_TEXT,
   type ProposedTerm,
@@ -11464,11 +11465,13 @@ const REFRAME_KEYS_TEXT = REFRAME_ROUTE_KEYS.map((key) => `"${key}"`).join(", ")
 function reframerSetup(
   project: Project,
   layers: readonly LayerRules[],
-): Reframer | { missing: string } {
+  options: { fallback?: boolean } = {},
+): Reframer | { missing: string; placeholder: boolean } {
   const lock = loadLock(project);
-  const composition = composeReframer(layers, lockedInfo(lock));
+  const composition = composeReframer(layers, lockedInfo(lock), options);
   if (!composition.route) {
     return {
+      placeholder: composition.route_placeholder !== undefined,
       missing:
         composition.route_placeholder !== undefined
           ? `The reframer's route is still a placeholder (${composition.route_placeholder} in ${RULES_DIR}/layers/), so no terms were proposed. Fill in kind, model and effort; bungo does not pick a model.`
@@ -11496,15 +11499,21 @@ function reframerSetup(
 }
 
 /** The same, for `feel`: the person's words are recorded first and never held up by how the reframer is set up. */
+/**
+ * The same, for the run after `feel`: only the reframer's own route starts
+ * it (an opt-in of the project's; the extractor's route does not), and the
+ * person's words are recorded first and never held up by how it is set up.
+ */
 function reframerOrWhy(
   project: Project,
   layers: readonly LayerRules[],
-): Reframer | { missing: string } {
+): Reframer | { missing: string; placeholder: boolean } {
   try {
-    return reframerSetup(project, layers);
+    return reframerSetup(project, layers, { fallback: false });
   } catch (error) {
     if (!(error instanceof BungoError)) throw error;
     return {
+      placeholder: true,
       missing: `The reframer could not be set up, so no terms were proposed: ${error.message}`,
     };
   }
@@ -11553,18 +11562,33 @@ function reframeWordsOf(
   const rounds = draftState(story, null).rounds.length;
   switch (from) {
     case "feel": {
-      const reactions = story.records.filter((r): r is ReactionRecord => r.type === "reaction");
-      const reaction = reactions[reactions.length - 1];
-      if (!reaction)
+      // The reaction the next round answers, as the round itself reads it:
+      // terms for any other reaction would reach no packet.
+      const loop = draftState(story, reviewLoopCap(layers)?.max_rounds ?? null);
+      const reaction = loop.reaction;
+      if (!reaction) {
+        const last = story.records.filter((r): r is ReactionRecord => r.type === "reaction").at(-1);
+        if (last && loop.latest && last.draft === loop.latest.id && disowned(story, last.id))
+          throw notReady(
+            "replay_disowned",
+            `The latest words about round ${last.round} of story "${story.id}" were replayed, and the person said they are not theirs; they are not reframed. Reframe the goal (--from goal) or a direction note (--from direction), or record what the person does say: bungo feel --story ${story.id}. Nothing was started.`,
+          );
+        const any = last !== undefined;
         throw notReady(
-          "no_words",
-          `Story "${story.id}" has no reaction of the person's yet. Record how a round reads first (bungo feel --story ${story.id}), or reframe the goal: bungo reframe --story ${story.id} --from goal. Nothing was started.`,
+          any ? "no_open_reaction" : "no_words",
+          any
+            ? `No reaction of the person's waits for the next round of story "${story.id}": ${loop.next === "accepted" ? "the piece is accepted" : `round ${loop.latest?.round ?? 0} was written after the last one`}, so terms for those words would reach no round. Reframe the goal (bungo reframe --story ${story.id} --from goal) or a direction note (--from direction), or record how the latest round reads first (bungo feel --story ${story.id}). Nothing was started.`
+            : `Story "${story.id}" has no reaction of the person's yet. Record how a round reads first (bungo feel --story ${story.id}), or reframe the goal: bungo reframe --story ${story.id} --from goal. Nothing was started.`,
         );
-      if (!fromPerson(reaction.source))
-        throw notReady(
-          "replay_unconfirmed",
-          `The latest words about round ${reaction.round} of story "${story.id}" were replayed and nobody confirmed them; replayed words are not reframed. Have the person confirm them first: bungo feel --story ${story.id}. Nothing was started.`,
-        );
+      }
+      // A replay counts once the person confirmed it is theirs.
+      if (!fromPerson(reaction.source)) {
+        if (!feedbackConfirmed(feedbackOf(story, reaction.id)))
+          throw notReady(
+            "replay_unconfirmed",
+            `The latest words about round ${reaction.round} of story "${story.id}" were replayed and nobody confirmed them; replayed words are not reframed. Have the person confirm them first: bungo feel --story ${story.id}. Nothing was started.`,
+          );
+      }
       return feelWords(reaction);
     }
     case "goal": {
@@ -11726,8 +11750,13 @@ async function runReframe(
   if (reusable) {
     const frozen = frozenDir(project, reusable.run_id);
     if (candidateDigest(scanDir(frozen)) === reusable.tree_sha256) {
-      say(deps, `reframe: using the result already collected (run ${reusable.run_id})`);
-      return readHeldReframe({ run: reusable, frozen });
+      const got = readHeldReframe({ run: reusable, frozen });
+      // "Nothing to reframe" is not kept for next time: asked again, the
+      // reframer reads the words again.
+      if (got.proposal.kind === "terms") {
+        say(deps, `reframe: using the result already collected (run ${reusable.run_id})`);
+        return got;
+      }
     }
   }
   let hc: HcClient;
@@ -11960,6 +11989,11 @@ function addedTerm(
 ): { term: BankTerm; span: NonNullable<ReturnType<typeof findInParts>>; quote: string } {
   const texts = TERM_BANK.map((t) => termText(t));
   const match = matchEditText(texts, supplied);
+  if (match.kind === "no_words" && supplied.includes("="))
+    throw configError(
+      "add_empty_words",
+      `--add "${brief(supplied, 120)}" names no words of the person's after "=". A term names a span of their words: --add "<a bank term>=<the words of theirs it names>". Nothing was recorded.`,
+    );
   if (match.kind !== "match")
     throw configError(
       "add_not_in_bank",
@@ -11974,6 +12008,20 @@ function addedTerm(
     );
   const text = words.parts.find((p) => p.part === span.part)?.text ?? "";
   return { term, span, quote: text.slice(span.start, span.end) };
+}
+
+/**
+ * A meaning in the person's own words, as a packet carries it: one line,
+ * refused when longer than a proposed meaning may be.
+ */
+function ownMeaning(said: string): string {
+  const line = said.replace(/\s+/g, " ").trim();
+  if (line.length > MAX_MEANING)
+    throw configError(
+      "meaning_too_long",
+      `A term's meaning is one plain line of at most ${MAX_MEANING} characters; the words given are ${line.length}. Nothing was recorded.`,
+    );
+  return line;
 }
 
 const REFRAME_TERM_FLAGS =
@@ -12033,14 +12081,33 @@ function relayedTerms(
         ? keptTerm(term, id)
         : {
             ...keptTerm(term, id),
-            meaning: said.trim(),
+            meaning: ownMeaning(said),
             worded: "edited",
             proposed_meaning: term.meaning,
           },
     );
     picked.push({ ...contentPick(proposedText(term)), term: id });
   }
-  for (const item of options.add ?? []) {
+  return { terms: relayedAdds(kept, words, options.add ?? [], reply), picked };
+}
+
+/**
+ * The bank terms the person named themselves in a relay, after the terms
+ * they kept: each one their reply names, with a span of their words, at
+ * most as many as a proposal holds.
+ */
+function relayedAdds(
+  kept: ReframeTerm[],
+  words: ReframeWords,
+  adds: readonly string[],
+  reply: string,
+): ReframeTerm[] {
+  if (adds.length > REFRAME_TERMS.max)
+    throw configError(
+      "too_many_adds",
+      `--add is given ${adds.length} times; a person adds at most ${REFRAME_TERMS.max} bank terms at once, as at a terminal. Nothing was recorded.`,
+    );
+  for (const item of adds) {
     const added = addedTerm(item, words);
     if (!wordsName(reply, added.term))
       throw configError(
@@ -12065,7 +12132,7 @@ function relayedTerms(
       worded: "added",
     });
   }
-  return { terms: kept, picked };
+  return kept;
 }
 
 const ADD_TERM_QUESTION =
@@ -12099,11 +12166,11 @@ async function goThroughTerms(
       "Say in a line what it means to you here. Press Enter to keep the meaning as it is.",
     );
     kept.push(
-      said.trim() === "" || said.trim() === term.meaning
+      said.trim() === "" || ownMeaning(said) === term.meaning
         ? keptTerm(term, id)
         : {
             ...keptTerm(term, id),
-            meaning: said.trim(),
+            meaning: ownMeaning(said),
             worded: "edited",
             proposed_meaning: term.meaning,
           },
@@ -12288,8 +12355,12 @@ async function reframeAfterFeel(
 ): Promise<{ lines: string[]; data: Record<string, unknown>; story: Story }> {
   const storyId = story.id;
   const reframer = reframerOrWhy(project, layers);
+  // A project that routes no reframer of its own has not asked for this run:
+  // `feel` stays as it was, and `bungo reframe` is there on demand.
   if ("missing" in reframer)
-    return { lines: [`Hint: ${reframer.missing}`], data: { reframe: null }, story };
+    return reframer.placeholder
+      ? { lines: [`Hint: ${reframer.missing}`], data: { reframe: null }, story }
+      : { lines: [], data: {}, story };
   const words = feelWords(reaction);
   const again = `bungo reframe --story ${storyId} --from feel`;
   deps.progress(
@@ -12424,7 +12495,7 @@ export async function cmdReframe(
   const layers = loadLayers(project, story);
   const from: ReframeFrom =
     (options.from as ReframeFrom | undefined) ??
-    (story.records.some((r) => r.type === "reaction") ? "feel" : "goal");
+    (draftState(story, reviewLoopCap(layers)?.max_rounds ?? null).reaction ? "feel" : "goal");
   const words = reframeWordsOf(project, story, layers, from, options.material);
   const again = `bungo reframe --story ${storyId} ${reframeFromFlags(words)}`;
   const template = `${again} ${RELAY_HINT}   with ${REFRAME_TERM_FLAGS}`;
@@ -12434,15 +12505,37 @@ export async function cmdReframe(
   const base = { story: storyId, from: words.from, words_sha256: words.sha256 };
   if (relay) {
     const held = heldReframe(project, story, words);
+    const addOnly =
+      adds.length > 0 && keep.length === 0 && edits.length === 0 && options.noTerms !== true;
+    // No term proposal waits (none was made, or the reframer found nothing to
+    // reframe): the person may still name bank terms themselves, each one
+    // their reply names, with the span of their words it names.
+    if ((!held || held.proposal.kind === "none") && addOnly) {
+      const source = relayedSource(relay.from, relay.words);
+      const filed = fileReframe(deps, project, storyId, words, null, {
+        terms: relayedAdds([], words, adds, relay.words),
+        words: relay.words,
+        source,
+      });
+      story = filed.story;
+      return {
+        exit: 0,
+        data: { ...base, relayed: true, revision: story.revision, reframe: filed.record },
+        text: [
+          ...reframeRecordedLines(filed.record, words),
+          `Next: bungo draft --story ${storyId}`,
+        ],
+      };
+    }
     if (!held)
       throw notReady(
         "no_proposal",
-        `No proposal of the reframer for ${words.label} waits for the person's decision. Have one made and read it to them first: ${again}. Nothing was recorded.`,
+        `No proposal of the reframer for ${words.label} waits for the person's decision. Have one made and read it to them first: ${again}. A bank term the person names themselves can be added without one: --add "<a bank term>=<the words of theirs it names>". Nothing was recorded.`,
       );
     if (held.proposal.kind === "none")
       throw configError(
         "nothing_to_confirm",
-        `The reframer found nothing to reframe in ${words.label} (${held.proposal.reason}); there is no term to keep. Nothing was recorded.`,
+        `The reframer found nothing to reframe in ${words.label} (${held.proposal.reason}); there is no term to keep. A bank term the person names themselves can still be added with --add alone. Nothing was recorded.`,
       );
     if (!deciding) throw decisionRequired(action_, template, reframeReadBack(held.proposal.terms));
     const source = relayedSource(relay.from, relay.words);
