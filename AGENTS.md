@@ -9,9 +9,9 @@ bungo is a Node CLI that helps AI agents write copy. One command (`bungo draft`)
 Node 24.11 or later. bungo is not on the npm registry; install it from a GitHub tag:
 
 ```bash
-npm i -g github:memorysaver/bungo#v0.9.0
-bungo --version      # prints 0.9.0
-npx github:memorysaver/bungo#v0.9.0 --help
+npm i -g github:memorysaver/bungo#v0.10.0
+bungo --version      # prints 0.10.0
+npx github:memorysaver/bungo#v0.10.0 --help
 ```
 
 bungo starts its agents through hc (herdr-core) 0.1.23 or later; check with `hc --version` and update with `hc update` (an older hc is warned about, not refused).
