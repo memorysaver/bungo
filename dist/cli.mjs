@@ -14168,7 +14168,7 @@ function planStep(asm, step, held) {
 	const written = held.get("write");
 	const reads = step.def.kind === "review" && written !== void 0;
 	let saidBefore;
-	const spoken = SAID_BEFORE_STEPS.includes(step.def.id) ? saidBeforeOf(asm.story, reads ? [written.run] : []) : null;
+	const spoken = SAID_BEFORE_STEPS.includes(step.def.id) ? saidBeforeOf(loadStory(asm.project, asm.story.id), reads ? [written.run] : []) : null;
 	if (spoken) {
 		addText(SAID_BEFORE_INPUT, `packet/inputs/${SAID_BEFORE_INPUT}.json`, spoken.doc);
 		saidBefore = spoken.packet;
@@ -16481,15 +16481,19 @@ function aboutText(about) {
 	const stage = about.stage_from === "default" ? `at the ${about.stage} stage (the stage the draft loop writes in: the staged path derived none${about.stage_note ? `, ${about.stage_note}` : ""})` : `at the ${about.stage} stage`;
 	return runs.length > 0 ? `${stage}, while ${runs.join(" and ")}` : stage;
 }
-/** What the person's words before any round are for, said wherever they are recorded. */
-function beforeDraftUse(storyId, about, layers) {
+/** Which of the story's packets words said before any round go to next. */
+function beforeDraftGoesTo(about, layers) {
 	let outline = about.outline?.state !== "adopted";
 	if (outline) try {
 		outline = resolveModules(layers).switches.outline;
 	} catch (error) {
 		if (!(error instanceof BungoError)) throw error;
 	}
-	return `The words, and every entry the person keeps, go to story ${storyId}'s ${outline ? "next outline and next draft round" : "next draft round"}; kept rationale and rhetoric entries also go to the project's voice log, for later pieces. A run already at work or held keeps the packet it was given.`;
+	return outline ? "next outline and next draft round" : "next draft round";
+}
+/** What the person's words before any round are for, said wherever they are recorded. */
+function beforeDraftUse(storyId, about, layers) {
+	return `The words, and every entry the person keeps, go to story ${storyId}'s ${beforeDraftGoesTo(about, layers)}; kept rationale and rhetoric entries also go to the project's voice log, for later pieces. A run already at work or held keeps the packet it was given.`;
 }
 /** What to run once words before any round are on record. */
 function nextBeforeDraft(storyId, about) {
@@ -16620,7 +16624,7 @@ async function feelBeforeDraft(deps, project, storyId, options, relay) {
 	} else {
 		heading(deps.human, `What do you want to say about story ${storyId}?`, [
 			`No draft round of it is written yet; it is ${aboutText(about)}.`,
-			"Your words are recorded exactly as typed, before any draft round, and the story's next outline and draft are written with them.",
+			`Your words are recorded exactly as typed, before any draft round, and go to the story's ${beforeDraftGoesTo(about, layers)}.`,
 			""
 		]);
 		words = await deps.human.ask("How should it read? Say it in your own words.");
@@ -17915,7 +17919,7 @@ async function cmdReframe(deps, projectDir, action, options = {}) {
 					revision: story.revision,
 					reframe: filed.record
 				},
-				text: [...reframeRecordedLines(filed.record, words), `Next: bungo draft --story ${storyId}`]
+				text: [...reframeRecordedLines(filed.record, words), ...reframeNextLines(project, story, layers, words, filed.record.terms.length > 0)]
 			};
 		}
 		if (!held) throw notReady("no_proposal", `No proposal of the reframer for ${words.label} waits for the person's decision. Have one made and read it to them first: ${again}. A bank term the person names themselves can be added without one: --add "<a bank term>=<the words of theirs it names>". Nothing was recorded.`);
@@ -17938,7 +17942,7 @@ async function cmdReframe(deps, projectDir, action, options = {}) {
 				revision: story.revision,
 				reframe: filed.record
 			},
-			text: [...reframeRecordedLines(filed.record, words), `Next: ${filed.record.terms.length > 0 ? `the writer and the reviewer of the next round are given each term with the person's words: bungo draft --story ${storyId}` : `bungo draft --story ${storyId}`}`]
+			text: [...reframeRecordedLines(filed.record, words), ...reframeNextLines(project, story, layers, words, filed.record.terms.length > 0)]
 		};
 	}
 	requireHost(deps.env, "Proposing terms for the person's words");
@@ -17973,8 +17977,21 @@ async function cmdReframe(deps, projectDir, action, options = {}) {
 			revision: story.revision,
 			reframe: filed.record
 		},
-		text: [...reframeRecordedLines(filed.record, words), `Next: bungo draft --story ${storyId}`]
+		text: [...reframeRecordedLines(filed.record, words), ...reframeNextLines(project, story, layers, words, filed.record.terms.length > 0)]
 	};
+}
+/**
+* What `bungo reframe` says comes next once terms are kept. For words said
+* before any round the terms travel with those words (D-28): a run already at
+* work or held keeps its packet, and the story may wait for something other
+* than `bungo draft`, so the same next step `bungo feel` names is given.
+*/
+function reframeNextLines(project, story, layers, words, kept) {
+	if (words.from.kind === "feel" && words.from.stage !== void 0) {
+		const about = beforeDraftAbout(project, story);
+		return [...kept ? [`Each term goes with the person's words to story ${story.id}'s ${beforeDraftGoesTo(about, layers)}. A run already at work or held keeps the packet it was given.`] : [], `Next: ${nextBeforeDraft(story.id, about)}`];
+	}
+	return [`Next: ${kept ? `the writer and the reviewer of the next round are given each term with the person's words: bungo draft --story ${story.id}` : `bungo draft --story ${story.id}`}`];
 }
 /**
 * The terms in force for a round: what the person confirmed for the reaction
