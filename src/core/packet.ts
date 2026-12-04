@@ -45,7 +45,7 @@ import {
   type RoleId,
   type StageId,
 } from "./model.ts";
-import type { GoalRecord } from "./next.ts";
+import type { GoalRecord, PersonSource } from "./next.ts";
 import {
   NOTHING_REASONS,
   NOTHING_TEXT,
@@ -127,6 +127,16 @@ export interface PacketDraft {
   modules: ModuleSwitches;
   /** The files the piece is written from: packet inputs, by name. */
   material: { input: string; kind: string }[];
+  /** The outline step: the person's changes to an earlier outline. */
+  outline_revision?: {
+    input: string;
+    words: string;
+    /** Input prefix of the host-checked outline, or null if it is unavailable. */
+    previous: string | null;
+    source: PersonSource;
+  };
+  /** The write and review steps: input naming the person's outline approval. */
+  outline_approval?: string;
   /** From the second round on: what the person said about the previous one. */
   reaction?: {
     /** Name of the packet input that holds it. */
@@ -1286,6 +1296,29 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     );
   }
   if (packet.reframe) lines.push(...reframerSection(packet.reframe));
+  if (draft?.outline_revision) {
+    const revision = draft.outline_revision;
+    lines.push(
+      "## What the person said about the previous outline",
+      "",
+      ...quoted(revision.words),
+      "",
+      `These are the person's exact words (input \`${revision.input}\`), ${revision.source.kind === "relayed" ? `relayed from ${revision.source.said_at}` : "typed at a terminal"}. They requested changes, not approval.`,
+      revision.previous !== null
+        ? `Revise the previous outline, checked by the host and supplied under \`${revision.previous}/\`, from these words.`
+        : "The previous outline is unavailable: its saved bytes or run state are missing or no longer match the checked copy. Make a new outline from the current inputs and the person's requested changes; do not invent the missing outline.",
+      "Return a new outline for the person's approval; write no draft copy.",
+      "",
+    );
+  }
+  if (draft?.outline_approval) {
+    lines.push(
+      "## The person's outline decision",
+      "",
+      `The person approved this outline for writing (input \`${draft.outline_approval}\` records their words, source and checked outline digest). Work from the approved outline in the \`outline/\` inputs. This approval is not acceptance of the copy; the independent review still gives its own notes.`,
+      "",
+    );
+  }
   if (draft?.reaction) {
     const reaction = draft.reaction;
     lines.push("## What the person said about the previous round", "");

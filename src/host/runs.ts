@@ -129,6 +129,8 @@ export interface SetupRunFile extends RunCore {
 /** A run of one step of a draft round. It is not part of the staged path. */
 export interface DraftRunFile extends RunCore {
   schema: "bungo-draft-run/v1";
+  /** Context in which this outline was offered for the person's decision. */
+  outline_context_sha256?: string;
   story: string;
   step: DraftStepId;
   stage: StageId;

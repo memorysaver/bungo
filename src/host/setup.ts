@@ -225,7 +225,8 @@ export function personWords(project: Project, setup: Setup): PersonWords[] {
           });
         continue;
       }
-      if (record.type !== "approval" || !fromPerson(record.source)) continue;
+      if (record.type !== "approval" || record.draft_outline || !fromPerson(record.source))
+        continue;
       const approval: ApprovalRecord = record;
       out.push({
         ref: `story/${id}/${approval.id}`,

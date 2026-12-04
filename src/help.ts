@@ -35,7 +35,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary: "where a piece stands and which command comes next; starts nothing",
         usage: ["bungo next --story <id>"],
         notes: [
-          "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted.",
+          "Reads local state only. draft.next is draft, feel, cap or accepted; it also reports waiting_for_outline, outline_changes_requested or outline_approved for a held outline.",
           "Also reports the staged path and the skills its next step applies.",
         ],
       },
@@ -185,11 +185,12 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       },
       {
         name: "draft",
-        summary: "write one round, unattended: brief, fill, write, review; prints it",
+        summary: "write a round; with outline on, stop for the person before writing",
         usage: ["bungo draft --story <id> [--dry-run]"],
         notes: [
           "Foreground; progress on stderr, the round on stdout. Safe to run again: finished steps are kept.",
           "fill and recheck run only with the fill module on and a gap in the brief.",
+          "With outline on, exit 3 holds after outline; approve its run before write and review. --dry-run --json shows outline_stop.",
           "Refuses (exit 3) while the last round has no reaction, and at the round cap.",
           "--dry-run shows what would be assembled and how the fill agent would be started; starts nothing.",
           "Starts agents through hc 0.1.23 or later (`hc --version`; `hc update`). An older hc is not refused: each step warns and records it on the run.",
@@ -298,14 +299,18 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       },
       {
         name: "approve",
-        summary: "the person's decision for a gate of the staged path",
+        summary: "the person's decision for a held draft outline or a staged gate",
         usage: [
           `bungo approve --story <id> --gate <gate> ${RELAY} --verbatim "<their words>"`,
           `bungo approve --story <id> --gate <gate> ${RELAY} --verbatim-file <path>`,
           "bungo approve --story <id> --gate <gate>   (the person, at a terminal)",
+          `bungo approve --story <id> --gate draft-outline-approved --run <id> [--revise] ${RELAY} --verbatim "<their words>"`,
+          `bungo approve --story <id> --gate draft-outline-approved --run <id> [--revise] ${RELAY} --verbatim-file <path>`,
+          "bungo approve --story <id> --gate draft-outline-approved --run <id> [--revise]   (the person, at a terminal)",
         ],
         notes: [
           "Relayed words are the person's exact words, never a summary. The approval is bound to the stage as it stands now.",
+          "For a draft outline, --run names the checked outline shown to the person; --revise records their changes instead of approval. Then run draft again. A new outline needs a new approval.",
         ],
       },
     ],

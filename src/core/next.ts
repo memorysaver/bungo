@@ -145,6 +145,13 @@ export interface ApprovalRecord {
   bound_sha256: string;
   /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
   source: PersonSource;
+  /** Draft-loop decisions never satisfy a staged gate. They name immutable outline bytes. */
+  draft_outline?: {
+    round: number;
+    run_id: string;
+    tree_sha256: string;
+    decision: "approve" | "revise";
+  };
   recorded_at: string;
 }
 
@@ -582,6 +589,7 @@ export function createEvaluator(ctx: DeriveContext) {
     const approvals = story.records.filter(
       (r): r is ApprovalRecord =>
         r.type === "approval" &&
+        r.draft_outline === undefined &&
         r.stage === stage &&
         r.gate === gate &&
         fromPerson(r.source) &&

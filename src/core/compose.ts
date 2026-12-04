@@ -354,6 +354,11 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
           `${where}.required_gates.${stage}: expected a list of gate ids.`,
         );
       }
+      if (list.includes("draft-outline-approved"))
+        throw configError(
+          "reserved_gate",
+          `${where}.required_gates.${stage}: "draft-outline-approved" is reserved for the draft outline decision, not a staged gate.`,
+        );
     }
   }
   const routing = layer["routing"];

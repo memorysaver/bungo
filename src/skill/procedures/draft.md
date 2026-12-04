@@ -10,9 +10,10 @@ bungo draft --story <id> --dry-run
 bungo draft --story <id>
 ```
 
-It runs in the foreground until the round is written and reviewed. Progress
+It runs in the foreground, stopping after an enabled outline for the person's
+approval before writing and review. Progress
 is on stderr; the round is on stdout. Let it run: a round takes ten to
-forty minutes, and longer with the fill step. Nobody is asked anything.
+forty minutes, and longer with the fill step. The brief never waits for an answer.
 
 ## What runs
 
@@ -25,13 +26,50 @@ forty minutes, and longer with the fill step. Nobody is asked anything.
 | `review`  | a reviewer that did not write them gives notes and three or four directions                    |
 
 With the modules `research`, `outline` and `fact_check` on, their steps run
-in the same round.
+in the same round. The outline always holds the round before writing.
+
+## Decide the outline
+
+Show the complete held outline from `draft`, `next` or `status` to your person.
+Use the exact run ID printed beside it. Ask whether to write from it or what
+they want changed; never approve it yourself. Relay the person's exact words,
+never a summary, a tidied version or your own wording:
+
+```text
+bungo approve --story <id> --gate draft-outline-approved --run <run-id> --relayed-from "<where>" --verbatim "<their exact approval>"
+bungo approve --story <id> --gate draft-outline-approved --run <run-id> --revise --relayed-from "<where>" --verbatim "<their exact changes>"
+bungo draft --story <id>
+```
+
+`--verbatim-file <path>` can replace `--verbatim`. A person at a terminal
+can omit the relay flags and type their words and confirmation. Approval is
+bound to this run and its checked bytes. Changed inputs or another outline
+need another decision. This binding covers the whole round setup: the goal,
+topic, material, modules and fill limits, standard, all step routes and skills,
+reactions and feedback, technique picks, reframe terms and readings from
+similar stories. Even a technique pick or reviewer route the outline does
+not read requires a new outline and approval. Approval resumes writing and independent review;
+`--revise` makes a new outline from their words and stops again. Neither is
+acceptance of the final copy. Revision words are given explicitly to the
+outline writer, with the previous checked outline when available; if its
+bytes or state are gone, the prompt says so and still carries the words.
+A decision on a newer outline ends the old revision request.
+No project setting bypasses this stop.
+
+While waiting, rerunning `draft` starts nothing. `next` and `status` print the
+outline and both exact decision commands. `draft --dry-run --json` includes
+`outline_stop`, including the held state when one exists.
 
 ## If it stops
 
 Run the same command again. Finished steps are kept, a step still at work
 is picked up, and nothing is started twice.
 
+- exit 3, `waiting_for_outline` (the `state` in JSON): show the outline and
+  record the person's decision as above. This is an intentional hold.
+- exit 2, `outline_needs_run`: supply the current outline's `--run` ID.
+- exit 4, `outline_changed`: the named outline is stale or wrong. Read the
+  current outline; if inputs changed, run `draft` to make a new one.
 - exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.
 - exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the
   reasons are listed, each with the limit and what was handed in. Run it

@@ -688,6 +688,7 @@ export function cmdNext(
   const derivation = ctx.evaluator.derive();
   const step = derivation.step;
   const loop = draftState(ctx.story, ctx.maxRounds);
+  const outline = draftOutlineStatus(project, ctx.story.id);
   const data: Record<string, unknown> = {
     story: ctx.story.id,
     revision: ctx.story.revision,
@@ -702,6 +703,7 @@ export function cmdNext(
       next: loop.next,
       command: draftNextCommand(ctx.story.id, loop),
       ...leftOutNow(ctx.story, loop),
+      ...(outline ? { next: outline.state, command: outline.commands[0], outline } : {}),
     },
   };
   // A first round needs a goal. Without one, say how the person's words are recorded.
@@ -725,6 +727,7 @@ export function cmdNext(
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
     ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
+    ...(outline?.lines ?? []),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
     ...describeStep(step).map((line) => `  ${line}`),
@@ -1679,16 +1682,21 @@ export function cmdStatus(
     problems: r.problems ?? [],
     last_note: r.history[r.history.length - 1]?.note ?? "",
   }));
+  const outlines = [...new Set(runs.filter(isDraftRun).map((r) => r.story))]
+    .map((id) => draftOutlineStatus(project, id))
+    .filter((o) => o !== null);
   return {
     exit: 0,
-    data: { runs: rows },
-    text:
-      rows.length === 0
+    data: { runs: rows, outlines },
+    text: [
+      ...outlines.flatMap((o) => o.lines),
+      ...(rows.length === 0
         ? ["No runs."]
         : rows.map(
             (r) =>
               `${r.run_id}  ${r.draft_step !== undefined ? `draft round ${r.draft_round}/${r.draft_step} (${r.role})` : `${r.stage}/${r.setup_task !== undefined ? `${r.setup_task} (${r.role})` : r.role}`}  ${r.state}  ${stamp(r.updated_at, deps.timeZone)}  ${r.last_note}`,
-          ),
+          )),
+    ],
   };
 }
 
@@ -3296,26 +3304,28 @@ async function recordSetupGoal(
  * the agent the person talks to. Either way the approval is bound to the seal
  * of the stage as it stands now, and a later change to the stage undoes it.
  */
+export interface ApproveOptions extends RelayOptions {
+  run?: string;
+  revise?: boolean;
+}
+
 export async function cmdApprove(
   deps: Deps,
   projectDir: string | undefined,
   storyId: string,
   gate: string,
-  options: RelayOptions = {},
+  options: ApproveOptions = {},
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
-  const relay = relayed(
-    deps,
-    options,
-    "Recording an approval",
-    `bungo approve --story ${storyId} --gate ${gate} ${RELAY_HINT}`,
-  );
-  if (!relay)
-    requirePerson(
-      deps.human,
-      deps.env,
-      "Recording an approval",
-      `bungo approve --story ${storyId} --gate ${gate} ${RELAY_HINT}`,
+  const template = `bungo approve --story ${storyId} --gate ${gate}${gate === DRAFT_OUTLINE_GATE ? ` --run ${options.run ?? "<run-id>"}${options.revise ? " --revise" : ""}` : ""} ${RELAY_HINT}`;
+  const relay = relayed(deps, options, "Recording an approval", template);
+  if (!relay) requirePerson(deps.human, deps.env, "Recording an approval", template);
+  if (gate === DRAFT_OUTLINE_GATE)
+    return decideDraftOutline(deps, project, storyId, options, relay);
+  if (options.run !== undefined || options.revise)
+    throw configError(
+      "outline_flags",
+      "--run and --revise belong only to --gate draft-outline-approved.",
     );
   const ctx = loadContext(project, storyId);
   const step = ctx.evaluator.derive().step;
@@ -7504,6 +7514,8 @@ function checkedFill(done: HeldStep, asked: readonly FillGap[]): FillOutcome[] {
 }
 
 interface StepPlan {
+  outlineRevision?: PacketDraft["outline_revision"];
+  outlineApproval?: string;
   brief?: PacketBrief;
   inputs: PacketInput[];
   texts: RunDirPlan["texts"];
@@ -7557,6 +7569,39 @@ function planStep(
     }
   };
   addText("goal", "packet/inputs/goal.json", asm.goal);
+  let outlineRevisionInput: PacketDraft["outline_revision"];
+  if (step.def.id === "outline") {
+    const revision = outlineRevision(asm.story, asm.round);
+    if (revision?.draft_outline) {
+      const prior = listDraftRuns(asm.project, asm.story.id).find(
+        (r) =>
+          r.run_id === revision.draft_outline?.run_id &&
+          r.round === asm.round &&
+          r.step === "outline",
+      );
+      let previous: string | null = null;
+      if (prior?.state === "held" && prior.tree_sha256 === revision.draft_outline.tree_sha256) {
+        try {
+          checkedOutline(asm.project, prior);
+          addDir("previous-outline", frozenDir(asm.project, prior.run_id));
+          previous = "previous-outline";
+        } catch (error) {
+          if (!(error instanceof BungoError)) throw error;
+          // The person's words survive the loss of the host's old evidence.
+        }
+      }
+      outlineRevisionInput = {
+        input: "outline-changes",
+        words: revision.verbatim,
+        previous,
+        source: revision.source,
+      };
+      addText("outline-changes", "packet/inputs/outline-changes.json", {
+        decision: revision.id,
+        ...outlineRevisionInput,
+      });
+    }
+  }
   const material: PacketDraft["material"] = [];
   // The brief and the fill step read what the round started from; every step
   // after them also reads what this round fetched.
@@ -7631,6 +7676,15 @@ function planStep(
   for (const earlier of STEP_READS[step.def.id]) {
     const done = held.get(earlier);
     if (done) addDir(earlier, done.frozen);
+  }
+  let outlineApproval: string | undefined;
+  const approvedOutline = held.get("outline");
+  if (approvedOutline && (step.def.id === "write" || step.def.id === "review")) {
+    const decision = outlineDecision(asm.story, approvedOutline.run);
+    if (decision?.draft_outline?.decision !== "approve")
+      throw notReady("waiting_for_outline", "The person must approve this outline before writing.");
+    outlineApproval = "outline-approval";
+    addText(outlineApproval, "packet/inputs/outline-approval.json", decision);
   }
   const standard = asm.standard ? standardView(asm.standard) : null;
   if (standard && (step.def.id === "write" || step.def.id === "review"))
@@ -7767,12 +7821,15 @@ function planStep(
     round: asm.round,
     inputs: inputs.map((i) => ({ name: i.name, sha256: i.sha256 })),
     composition: step.composition.sha256,
+    ...(step.def.id === "outline" ? { outline_context: outlineContext(asm) } : {}),
     route: step.route,
     topic: asm.topic,
     genre: packetGenre(asm.genre),
     review_targets: reviewTargets.map(stripRun),
   });
   return {
+    ...(outlineRevisionInput ? { outlineRevision: outlineRevisionInput } : {}),
+    ...(outlineApproval ? { outlineApproval } : {}),
     ...(given ? { brief: given } : {}),
     inputs,
     texts,
@@ -7827,6 +7884,8 @@ function buildStep(
     ...draftBounds(),
     modules: asm.modules.switches,
     material: plan.material,
+    ...(plan.outlineRevision ? { outline_revision: plan.outlineRevision } : {}),
+    ...(plan.outlineApproval ? { outline_approval: plan.outlineApproval } : {}),
     ...(plan.reaction ? { reaction: plan.reaction } : {}),
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
@@ -8125,10 +8184,29 @@ async function runStep(
     rejected: "draft_step_rejected",
   };
   const plan = planStep(asm, step, held);
+  if (name === "outline") {
+    // Approval supersedes the revision that produced this outline. Its bound
+    // context and all other inputs must still match, including earlier steps
+    // that may have been rerun. The old revision's evidence is no longer needed.
+    const approved = currentOutline(asm);
+    const inputs = approved?.inputs.filter(
+      (input) => input.name !== "outline-changes" && !input.name.startsWith("previous-outline/"),
+    );
+    if (
+      approved &&
+      outlineDecision(asm.story, approved)?.draft_outline?.decision === "approve" &&
+      digestJson(inputs) === digestJson(plan.inputs)
+    ) {
+      say(deps, `${name}: using the approved outline (run ${approved.run_id})`);
+      return { run: approved, frozen: frozenDir(project, approved.run_id) };
+    }
+  }
   const earlier = listDraftRuns(project, asm.story.id).filter(
     (r) => r.round === asm.round && r.step === name,
   );
-  const reusable = earlier.findLast(
+  // An older outline must never come back with an old approval after a newer
+  // outline has been shown, even if the inputs were changed back.
+  const reusable = (name === "outline" ? earlier.slice(-1) : earlier).findLast(
     (r) => r.state === "held" && r.tree_sha256 !== undefined && r.inputs_sha256 === plan.sha256,
   );
   if (reusable) {
@@ -8182,6 +8260,7 @@ async function runStep(
     const identity = { run_id: built.runId, round: asm.round, attempt };
     const prepared: DraftRunFile = {
       schema: "bungo-draft-run/v1",
+      ...(name === "outline" ? { outline_context_sha256: outlineContext(asm) } : {}),
       run_id: built.runId,
       story: asm.story.id,
       step: name,
@@ -9026,16 +9105,232 @@ export function cmdRound(
   };
 }
 
+const DRAFT_OUTLINE_GATE = "draft-outline-approved";
+const OUTLINE_BINDING_NOTE =
+  "Approval binds the whole round setup, including the standard, all step routes and skills, technique picks, reframe terms and readings from similar stories. A changed technique pick or reviewer route requires a new outline and approval, even though the outline step does not read it.";
+
+/** Changes to any input or route require a new outline decision. Fetched material
+ * from this round is restored by the fill step, so it is excluded here. */
+function outlineContext(asm: Assembly): string {
+  return digestJson({
+    round: asm.round,
+    goal: asm.goal,
+    topic: asm.topic,
+    genre: packetGenre(asm.genre),
+    material: beforeFill(asm).map(({ file: _file, ...item }) => item),
+    modules: asm.modules.switches,
+    fill: asm.fill,
+    standard: asm.standard,
+    steps: asm.steps.map((s) => ({
+      id: s.def.id,
+      composition: s.composition.sha256,
+      route: s.route,
+      skills: s.skills,
+    })),
+    reaction: asm.loop.reaction,
+    feedback: asm.feedback,
+    reframe: asm.reframe,
+    techniques: asm.techniques,
+    seeds: asm.seeds,
+  });
+}
+
+function outlineDecision(story: Story, run: DraftRunFile): ApprovalRecord | undefined {
+  return story.records.findLast(
+    (r): r is ApprovalRecord =>
+      r.type === "approval" &&
+      r.gate === DRAFT_OUTLINE_GATE &&
+      fromPerson(r.source) &&
+      r.draft_outline?.run_id === run.run_id &&
+      r.draft_outline.round === run.round &&
+      r.draft_outline.tree_sha256 === run.tree_sha256 &&
+      r.bound_sha256 === run.tree_sha256,
+  );
+}
+
+/** A newer decision ends the previous request, including after inputs change. */
+function outlineRevision(story: Story, round: number): ApprovalRecord | undefined {
+  const decision = story.records.findLast(
+    (r): r is ApprovalRecord =>
+      r.type === "approval" &&
+      r.gate === DRAFT_OUTLINE_GATE &&
+      fromPerson(r.source) &&
+      r.draft_outline?.round === round,
+  );
+  return decision?.draft_outline?.decision === "revise" ? decision : undefined;
+}
+
+function currentOutline(asm: Assembly): DraftRunFile | null {
+  if (!asm.modules.switches.outline || asm.loop.next !== "draft") return null;
+  const run = listDraftRuns(asm.project, asm.story.id)
+    .filter((r) => r.round === asm.round && r.step === "outline")
+    .at(-1);
+  if (
+    run?.state !== "held" ||
+    !run.tree_sha256 ||
+    run.outline_context_sha256 !== outlineContext(asm)
+  )
+    return null;
+  const dir = frozenDir(asm.project, run.run_id);
+  return exists(dir) && candidateDigest(scanDir(dir)) === run.tree_sha256 ? run : null;
+}
+
+function checkedOutline(project: Project, run: DraftRunFile): unknown {
+  const dir = frozenDir(project, run.run_id);
+  if (!exists(dir) || candidateDigest(scanDir(dir)) !== run.tree_sha256)
+    throw conflict(
+      "evidence_changed",
+      "The held outline bytes changed. Run draft again to make a new outline before deciding.",
+    );
+  return readCandidateJson(dir, "outline.json");
+}
+
+function outlineView(asm: Assembly, run: DraftRunFile) {
+  const outline = checkedOutline(asm.project, run);
+  const decision = outlineDecision(asm.story, run)?.draft_outline?.decision;
+  const state =
+    decision === "approve"
+      ? "outline_approved"
+      : decision === "revise"
+        ? "outline_changes_requested"
+        : "waiting_for_outline";
+  const base = `bungo approve --story ${asm.story.id} --gate ${DRAFT_OUTLINE_GATE} --run ${run.run_id}`;
+  const commands = decision
+    ? [`bungo draft --story ${asm.story.id}`]
+    : [`${base} ${RELAY_HINT}`, `${base} --revise ${RELAY_HINT}`];
+  return {
+    story: asm.story.id,
+    round: asm.round,
+    run_id: run.run_id,
+    tree_sha256: run.tree_sha256,
+    state,
+    outline,
+    commands,
+    lines: [
+      `Draft round ${asm.round}: ${state}. Outline run ${run.run_id}.`,
+      OUTLINE_BINDING_NOTE,
+      JSON.stringify(outline, null, 2),
+      ...(decision
+        ? []
+        : [
+            "Show this outline to the person. Write and review wait for their approval. Relay their exact words, never a summary, a tidied version or your own wording.",
+          ]),
+      ...commands.map((command) => `Next: ${command}`),
+    ],
+  };
+}
+
+/** Read-only guidance remains available even when another setting needs repair. */
+function draftOutlineStatus(project: Project, story: string) {
+  try {
+    const asm = assembleDraft(project, story, false);
+    const run = currentOutline(asm);
+    return run ? outlineView(asm, run) : null;
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return null;
+  }
+}
+
+async function decideDraftOutline(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  options: ApproveOptions,
+  relay: { from: string; words: string } | null,
+): Promise<CommandResult> {
+  if (!options.run)
+    throw configError(
+      "outline_needs_run",
+      `Name the current held outline with --run. Read it with bungo next --story ${storyId}.`,
+    );
+  const asm = assembleDraft(project, storyId, false);
+  const run = currentOutline(asm);
+  if (!run || options.run !== run.run_id)
+    throw conflict(
+      "outline_changed",
+      `That run is no longer the current held outline. Read it with bungo next --story ${storyId}; run bungo draft --story ${storyId} if its inputs changed. ${OUTLINE_BINDING_NOTE}`,
+    );
+  const view = outlineView(asm, run);
+  if (outlineDecision(asm.story, run)?.draft_outline?.decision === "revise")
+    throw notReady(
+      "outline_changes_requested",
+      `Changes are already requested. Make a new outline: bungo draft --story ${storyId}`,
+    );
+  if (
+    listDraftRuns(project, storyId).some(
+      (r) => r.round === asm.round && r.step === "write" && r.created_at >= run.created_at,
+    )
+  )
+    throw notReady(
+      "outline_in_use",
+      `Writing has started from this outline. Finish the round with bungo draft --story ${storyId}, then use bungo feel.`,
+    );
+  let words = relay?.words;
+  if (!relay) {
+    heading(deps.human, `Outline for story ${storyId}`, view.lines);
+    words = await deps.human.ask(
+      options.revise
+        ? "In your words, what should change in this outline?"
+        : "In your words, approve this outline for writing:",
+    );
+    if (!words.trim())
+      throw notReady("approval_empty", "No answer was typed. Nothing was recorded.");
+    await confirm(
+      deps.human,
+      [`${options.revise ? "request a new outline" : "approve this outline"}: ${words}`],
+      "approval_declined",
+    );
+  }
+  // Recheck after terminal input; a changed outline or context cannot inherit the answer.
+  const fresh = assembleDraft(project, storyId, false);
+  if (currentOutline(fresh)?.run_id !== run.run_id)
+    throw conflict(
+      "outline_changed",
+      "The outline changed while the decision was being recorded. Read it again.",
+    );
+  checkedOutline(project, run);
+  const verbatim = words as string;
+  const record: ApprovalRecord = {
+    type: "approval",
+    id: `approval-draft-outline-${deps.randomHex(8)}`,
+    stage: "outline",
+    gate: DRAFT_OUTLINE_GATE,
+    verbatim,
+    source: relay ? relayedSource(relay.from, verbatim) : HUMAN_SOURCE,
+    bound_sha256: run.tree_sha256 as string,
+    draft_outline: {
+      round: asm.round,
+      run_id: run.run_id,
+      tree_sha256: run.tree_sha256 as string,
+      decision: options.revise ? "revise" : "approve",
+    },
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = appendRecords(project, storyId, asm.story.revision, [record]);
+  return {
+    exit: 0,
+    data: { story: storyId, approval: record, revision: next.revision },
+    text: recorded(
+      [
+        `${options.revise ? "outline changes requested" : "outline approved"}, ${sourceText(record.source)}: ${verbatim}`,
+      ],
+      [`bungo draft --story ${storyId}`],
+    ),
+  };
+}
+
 export interface DraftOptions {
   dryRun: boolean;
 }
 
 /**
- * `bungo draft`: write one round, end to end, in the foreground. It puts
+ * `bungo draft`: write one round in the foreground, holding after an enabled
+ * outline until the person approves its checked bytes. It puts
  * the genre's principles and the goal together from the project's settings
  * and shows them without asking; a writer writes two or three variants in
  * one packet; one independent review pass reads them; and the variants are
- * printed with the reviewer's notes. Nothing here is a gate in front of the
+ * printed with the reviewer's notes. The brief and review never gate the
  * person: they read the drafts and answer with `bungo feel` or `bungo accept`.
  */
 export async function cmdDraft(
@@ -9103,6 +9398,15 @@ export async function cmdDraft(
     );
   }
 
+  const pending = currentOutline(asm);
+  const pendingView = pending ? outlineView(asm, pending) : null;
+  if (!options.dryRun && pendingView?.state === "waiting_for_outline")
+    return {
+      exit: 3,
+      data: { state: pendingView.state, outline: pendingView },
+      text: pendingView.lines,
+    };
+
   if (options.dryRun) {
     const held = new Map<DraftStepId, HeldStep>();
     const first = asm.steps[0] as StepSetup;
@@ -9136,6 +9440,14 @@ export async function cmdDraft(
       exit: 0,
       data: {
         dry_run: true,
+        outline_stop: asm.modules.switches.outline
+          ? {
+              after: "outline",
+              gate: DRAFT_OUTLINE_GATE,
+              state: pendingView?.state ?? "planned",
+              outline: pendingView,
+            }
+          : null,
         assembly,
         packet: built.packet,
         package_sha256: built.package_sha256,
@@ -9157,6 +9469,13 @@ export async function cmdDraft(
       text: [
         "Dry run: nothing was written and hc was not contacted.",
         ...assembled,
+        ...(pendingView
+          ? pendingView.lines
+          : asm.modules.switches.outline
+            ? [
+                "Will stop after outline for the person’s approval; write and review wait. Gate: draft-outline-approved.",
+              ]
+            : []),
         `Would start with the ${first.def.id} step. argv: ${JSON.stringify(built.argv)}`,
         `  Its packet and the prompt its agent would read are in --json (packet, prompt).`,
         ...(fetcher && fillArgv
@@ -9196,6 +9515,21 @@ export async function cmdDraft(
         continue;
       }
       held.set(step.def.id, await runStep(deps, hc, asm, step, held));
+      if (step.def.id === "outline") {
+        const done = held.get("outline") as HeldStep;
+        const fresh = assembleDraft(project, storyId, false);
+        if (
+          outlineContext(fresh) !== outlineContext(asm) ||
+          currentOutline(fresh)?.run_id !== done.run.run_id
+        )
+          throw conflict(
+            "outline_changed",
+            "Inputs changed while making the outline. Run draft again.",
+          );
+        const view = outlineView(fresh, done.run);
+        if (view.state !== "outline_approved")
+          return { exit: 3, data: { state: view.state, outline: view }, text: view.lines };
+      }
       // The reader card and the gaps are shown as soon as they exist, so they
       // can be read while the next step is at work. Nothing waits for an answer.
       const made = step.def.id === "brief" ? firstBrief(asm, held) : null;
@@ -9237,6 +9571,19 @@ export async function cmdDraft(
 
   // File the round: evidence for each step, then one record on the ledger.
   const current = loadStory(project, storyId);
+  const approvedOutline = held.get("outline");
+  if (approvedOutline) {
+    const fresh = assembleDraft(project, storyId, false);
+    if (
+      outlineContext(fresh) !== outlineContext(asm) ||
+      outlineDecision(current, approvedOutline.run)?.draft_outline?.decision !== "approve"
+    )
+      throw conflict(
+        "outline_changed",
+        "The outline decision or its inputs changed while writing. Run draft again; collected steps are kept.",
+      );
+    checkedOutline(project, approvedOutline.run);
+  }
   const now = draftState(current, asm.cap.max_rounds);
   if (now.rounds.length !== loop.rounds.length || now.reaction?.id !== loop.reaction?.id) {
     throw conflict(
