@@ -1038,13 +1038,21 @@ export async function cmdRun(
   if (view) addText("standard", "packet/inputs/standard.json", view);
   // What the person said before any round (D-28), in its own input. It is not
   // one of the expected inputs, so a held or running outline is never made
-  // stale by it: only packets built from now on carry it.
-  const spoken = SAID_BEFORE_STAGED.some((s) => s.stage === stage && s.role === role)
-    ? saidBeforeOf(
-        ctx.story,
-        reviewTargets.map((t) => loadAnyRun(project, t.run_id)),
-      )
-    : null;
+  // stale by it: only packets built from now on carry it. A reviewer is told
+  // whether the work it reads had it, from the targets that are given it (the
+  // writer); a target of the same stage that never is, such as the copy
+  // researcher, says nothing about it.
+  const givenSaidBefore = (s: StageId, r: RoleId): boolean =>
+    SAID_BEFORE_STAGED.some((x) => x.stage === s && x.role === r);
+  const spoken =
+    givenSaidBefore(stage, role) && beforeDraftWords(ctx.story).length > 0
+      ? saidBeforeOf(
+          ctx.story,
+          targets
+            .filter((t) => givenSaidBefore(stage, t.role))
+            .map((t) => loadAnyRun(project, t.run_id)),
+        )
+      : null;
   if (spoken) addText(SAID_BEFORE_INPUT, `packet/inputs/${SAID_BEFORE_INPUT}.json`, spoken.doc);
 
   // A rewrite carries the notes of the review that did not pass, and the attempt they are about.

@@ -492,6 +492,22 @@ describe("feel at the copy stage of the staged path", () => {
       "The work you read was started before these words were said",
     );
   });
+
+  test("a copy writer dispatched after the words carries them; its reviewer holds it to them", async () => {
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "copy" && s.role === "writer");
+    world.human.interactive = false;
+    expect((await feel(STORY, { relayedFrom: CHAT, verbatim: WORDS })).exit).toBe(0);
+    const copy = await dispatchAndCollect(world);
+    expect(loadAnyRun(openProject(world.root), copy).role).toBe("writer");
+    expect(inputNames(copy)).toContain("said-before");
+    // The copy researcher's run is a target of the reviewer too, and is never
+    // given these words: it does not make the reviewer think the writer lacked them.
+    const reviewer = await dispatchAndCollect(world);
+    expect(loadAnyRun(openProject(world.root), reviewer).role).toBe("reviewer");
+    const prompt = promptOf(world, reviewer);
+    expect(prompt).toContain("Say in your notes where the work does not follow them");
+    expect(prompt).not.toContain("started before");
+  });
 });
 
 describe("feel before the first round of a draft loop with an outline step", () => {
