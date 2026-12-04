@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee056ddf35b4c4-3ef0a9-0
+title: Records updated
+status: recorded
+description: 'Closeout: D-21 is an accepted design and is not built; this item stays pending.'
+refs:
+- RM-62
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T10:14:30.821Z
+updated_at: 2026-12-04T10:14:30.821Z
+data:
+  recorded_at: 2026-12-04T10:14:30.821Z
+  revisions:
+    RM-62: 23565f276c7056893ff5f10f64117facd839c32f68c3a7a2996848e5fcc4b423
+  transitions:
+  - after_revision: 23565f276c7056893ff5f10f64117facd839c32f68c3a7a2996848e5fcc4b423
+    before_revision: 878be866e1f1d3f556ca0e19bd088b104116de0eada637c24e0bcb7a08386de7
+    from: pending
+    id: RM-62
+    kind: roadmap
+    to: pending

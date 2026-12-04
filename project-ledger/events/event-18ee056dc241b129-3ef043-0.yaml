@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee056dc241b129-3ef043-0
+title: Records updated
+status: recorded
+description: 'Closeout: work shipped in GitHub release v0.7.0. Official status stays pending; aep 5.0.1 has no delivered or closed state for roadmap items.'
+refs:
+- RM-56
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T10:14:30.336Z
+updated_at: 2026-12-04T10:14:30.336Z
+data:
+  recorded_at: 2026-12-04T10:14:30.336Z
+  revisions:
+    RM-56: bef4e867720291e0eae98643980c5ba0a3e5a06b8eb73cd53a585b41fed53aea
+  transitions:
+  - after_revision: bef4e867720291e0eae98643980c5ba0a3e5a06b8eb73cd53a585b41fed53aea
+    before_revision: b62f15bf2dd2c1fa5fd1cc8178042069dff90db7a97fcda2bbc2adb2c9a23d8d
+    from: pending
+    id: RM-56
+    kind: roadmap
+    to: pending
