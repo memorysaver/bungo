@@ -37,7 +37,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: [
           "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted.",
           "Also reports the staged path and the skills its next step applies.",
-          "Before the first draft round it starts with `bungo draft` and offers no staged command: the staged step is named, not given to run (--json: `staged_path.offered` false, `next_action` without `command`, kept in `staged_path.command`). Run `bungo draft` once to work stage by stage.",
+          "Before the first draft round it starts with `bungo draft` and offers no staged command: the staged step is named, not given to run (--json: `staged_path.offered` false; no staged step has a `command`, in `next_action` or `stages[].step`; the next one is kept in `staged_path.command`; the goal's step keeps `bungo goal`). Run `bungo draft` once to work stage by stage.",
         ],
       },
       {
@@ -277,7 +277,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: [
           "Stages: topic, outline, copy, script, social, ready, published, learned.",
           "The outline's packets (writer and reviewer) carry the story's material, each file with its kind, and the goal `bungo draft` writes for (the story's, recorded for copy, else the project's default), read-only. The other stages carry neither; `bungo draft` does.",
-          "Warns, in text and --json `warnings`, when there is no draft round yet, when the story has no goal or no material, and when a stage does not carry the goal or material the story has. An outline packet that would carry neither is refused, exit 1 (a fault in bungo). --dry-run says the same.",
+          "With no goal at all, `bungo run outline` is refused (`not_next`): the goal comes first (`bungo goal`). Warns, in text and --json `warnings`, when there is no draft round yet, when the story has no material, when the project's default goal stands in for the story's, and when a stage does not carry the goal or material the story has. An outline packet that would carry neither is refused, exit 1 (a fault in bungo). --dry-run says the same.",
           "Returns once the agent is seen at work; exit 3 means in progress.",
         ],
       },

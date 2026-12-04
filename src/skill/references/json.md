@@ -31,9 +31,14 @@ Every command takes `--json` and then prints one JSON document on stdout:
 On the staged path (`next`, `collect`, `adopt`, and a `not_next` error in
 `details`): `next_action` is the staged step and `staged_path` says whether
 it is offered (`offered`, `why`). Before the first draft round `offered` is
-false and a dispatch step has no `command` in `next_action`; it is kept in
-`staged_path.command` for whoever wants it on purpose. `draft.command` is
-what to run.
+false and no staged step (dispatch, wait, adopt, approval) has a `command`,
+in `next_action` or in `stages[].step`; the next one is kept in
+`staged_path.command` for whoever wants it on purpose. The goal's step keeps
+its `bungo goal` command. `draft.command` is what to run.
+
+In `run --dry-run`, `packet.goal.id` says whose goal the outline is given:
+`setup-default-goal` is the project's default goal, any other id a goal
+recorded for the story (`goal_stage` is `copy` for both).
 
 In `draft` and `round`:
 
