@@ -31,6 +31,7 @@ export const ROLES = [
   "reviewer",
   "recommender",
   "extractor",
+  "reframer",
 ] as const;
 export type RoleId = (typeof ROLES)[number];
 
@@ -41,6 +42,21 @@ export type RoleId = (typeof ROLES)[number];
  */
 export const FEEL_SCOPE = "feel";
 export const FEEL_ROLE: RoleId = "extractor";
+
+/**
+ * The other role of the feel scope: the reframer reads a person's words (a
+ * reaction, the goal, or a direction note) and proposes named terms for how
+ * they want the piece to feel (`bungo reframe`, D-27). Routing key:
+ * "feel.reframer" or "reframer", else the extractor's route.
+ */
+export const REFRAME_ROLE: RoleId = "reframer";
+
+/**
+ * The kind of material that is a note of the person's about the piece, which
+ * the agent they talk to wrote down and attached (`--kind direction`).
+ * `bungo reframe --from direction` reads it.
+ */
+export const DIRECTION_KIND = "direction";
 
 /**
  * The axes a skill can sit on.

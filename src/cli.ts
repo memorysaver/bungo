@@ -17,6 +17,7 @@ import {
   cmdCollect,
   cmdDraft,
   cmdFeel,
+  cmdReframe,
   cmdGoal,
   cmdInit,
   cmdLock,
@@ -87,6 +88,7 @@ export const VALUE_FLAGS = new Set([
   "skip-text",
   "effect",
   "ref",
+  "from",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -101,6 +103,7 @@ export const BOOLEAN_FLAGS = new Set([
   "supersede",
   "needs-source-quote",
   "drop",
+  "no-terms",
 ]);
 
 /**
@@ -170,6 +173,8 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "technique list": ["story", "effect"],
   "technique suggest": ["story", "effect"],
   "technique pick": ["story", "effect", "pick-text", "skip-text", "pick-none", ...RELAY],
+  reframe: ["story", "from", "material", "keep-text", "edit-text", "add", "no-terms", ...RELAY],
+  "reframe terms": [],
 };
 
 /** Flags every command takes. */
@@ -182,7 +187,9 @@ function onlyOwnFlags(parsed: Parsed, command: string): void {
       ? `setup ${parsed.positional[1] ?? "status"}`
       : command === "technique"
         ? `technique ${parsed.positional[1] ?? "list"}`
-        : command;
+        : command === "reframe" && parsed.positional[1] === "terms"
+          ? "reframe terms"
+          : command;
   const own = COMMAND_FLAGS[key];
   // An unknown command or setup action is refused by the command itself, with its own message.
   if (own === undefined) return;
@@ -540,6 +547,25 @@ export async function main(
           ...list("pick-text", "pickText"),
           ...list("skip-text", "skipText"),
           ...(parsed.flags.has("pick-none") ? { pickNone: true } : {}),
+          ...relayFlags(parsed),
+        });
+        break;
+      }
+      case "reframe": {
+        noExtraWords(parsed, 2, "reframe takes --story <id>, or the action terms");
+        const story = one(parsed, "story");
+        const from = one(parsed, "from");
+        const material = one(parsed, "material");
+        const list = (name: string, key: string): Record<string, string[]> =>
+          parsed.flags.has(name) ? { [key]: parsed.flags.get(name) ?? [] } : {};
+        result = await cmdReframe(deps, project, parsed.positional[1], {
+          ...(story !== undefined ? { story } : {}),
+          ...(from !== undefined ? { from } : {}),
+          ...(material !== undefined ? { material } : {}),
+          ...list("keep-text", "keepText"),
+          ...list("edit-text", "editText"),
+          ...list("add", "add"),
+          ...(parsed.flags.has("no-terms") ? { noTerms: true } : {}),
           ...relayFlags(parsed),
         });
         break;

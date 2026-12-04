@@ -44,7 +44,8 @@ a stub. To set or change an existing story's brand without a terminal:
   "copy.writer":     { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
   "copy.reviewer":   { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
   "copy.researcher": { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
-  "feel.extractor":  { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" }
+  "feel.extractor":  { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
+  "feel.reframer":   { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" }
 }
 ```
 
@@ -57,6 +58,12 @@ a stub. To set or change an existing story's brand without a terminal:
   re-check and the review. `copy.researcher` runs the fill step (and the
   `research` module). `feel.extractor` reads a reaction for entries; without
   it the words are recorded and nothing is taken from them.
+- `feel.reframer` proposes named terms for how the person wants a piece to
+  feel. For `bungo reframe` bungo looks up `feel.reframer`, then
+  `reframer`, then the extractor's route (`feel.extractor`, `extractor`),
+  and says which key it used; with none it stops with `no_route`. After
+  `bungo feel` only `feel.reframer` or `reframer` starts it: a project that
+  routes only the extractor sees `feel` as before.
 - Setup work (`bungo setup assist`) is routed from the shared layer,
   `story-rules/layers/shared.json`: `setup.<role>` first, then the bare
   `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the

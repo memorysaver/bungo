@@ -20,6 +20,7 @@ import type { FillGap } from "../core/fill.ts";
 import { configError } from "../core/errors.ts";
 import type { FEEL_SCOPE, GoalQuestion, RoleId, StageId } from "../core/model.ts";
 import type { RunState, RunSummary } from "../core/next.ts";
+import type { ReframeBriefTerm, ReframeSource, WordsPart } from "../core/reframe.ts";
 import type { PacketInput, PacketSkill } from "../core/packet.ts";
 import type { SetupTaskId } from "../core/setup.ts";
 import type { Discoverable } from "./discover.ts";
@@ -152,6 +153,8 @@ export interface DraftRunFile extends RunCore {
   fill_gaps?: FillGap[];
   /** For the re-check step: the gaps that got passages, which it has to speak to. */
   recheck_ids?: string[];
+  /** For the review of a round given terms the person confirmed: the terms it has to speak to (D-27). */
+  reframe_terms?: ReframeBriefTerm[];
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */
@@ -167,7 +170,28 @@ export interface FeelRunFile extends RunCore {
   feedback_record?: string;
 }
 
-export type AnyRun = RunStateFile | SetupRunFile | DraftRunFile | FeelRunFile;
+/**
+ * The run of the reframer, which reads a person's words (a reaction, the
+ * goal, a direction note) and proposes named terms for how the piece should
+ * feel (`bungo reframe`, D-27). Its candidate is a proposal for the person.
+ */
+export interface ReframeRunFile extends RunCore {
+  schema: "bungo-reframe-run/v1";
+  story: string;
+  stage: typeof FEEL_SCOPE;
+  /** Where the words are: the record they were read from. */
+  from: ReframeSource;
+  /** Digest of the words as they were read. */
+  words_sha256: string;
+  /** The words, by part, as they were handed out: what the candidate's quotes are checked against. */
+  parts: WordsPart[];
+  /** Digest of everything the run was given. A held run is reused only for the same inputs. */
+  inputs_sha256: string;
+  /** Set once what the person decided about its proposal is on the ledger. */
+  reframe_record?: string;
+}
+
+export type AnyRun = RunStateFile | SetupRunFile | DraftRunFile | FeelRunFile | ReframeRunFile;
 
 export function runsDir(project: Project): string {
   return path.join(project.state, "runs");
@@ -191,6 +215,10 @@ export function isDraftRun(run: AnyRun): run is DraftRunFile {
 
 export function isFeelRun(run: AnyRun): run is FeelRunFile {
   return run.schema === "bungo-feel-run/v1";
+}
+
+export function isReframeRun(run: AnyRun): run is ReframeRunFile {
+  return run.schema === "bungo-reframe-run/v1";
 }
 
 export function loadAnyRun(project: Project, runId: string): AnyRun {
@@ -218,6 +246,12 @@ export function loadRun(project: Project, runId: string): RunStateFile {
     throw configError(
       "feel_run",
       `Run "${runId}" reads what a person said about round ${run.round} of story "${run.story}". \`bungo feel --story ${run.story}\` picks it up.`,
+    );
+  }
+  if (isReframeRun(run)) {
+    throw configError(
+      "reframe_run",
+      `Run "${runId}" proposes named terms for a person's words about story "${run.story}". \`bungo reframe --story ${run.story}\` picks it up.`,
     );
   }
   return run;
@@ -266,6 +300,7 @@ export function listRuns(project: Project, story?: string): RunStateFile[] {
       !isSetupRun(run) &&
       !isDraftRun(run) &&
       !isFeelRun(run) &&
+      !isReframeRun(run) &&
       (story === undefined || run.story === story),
   );
 }
@@ -274,6 +309,14 @@ export function listRuns(project: Project, story?: string): RunStateFile[] {
 export function listFeelRuns(project: Project, story?: string): FeelRunFile[] {
   return allRuns(project).filter(
     (run): run is FeelRunFile => isFeelRun(run) && (story === undefined || run.story === story),
+  );
+}
+
+/** Runs of the reframer, oldest first. */
+export function listReframeRuns(project: Project, story?: string): ReframeRunFile[] {
+  return allRuns(project).filter(
+    (run): run is ReframeRunFile =>
+      isReframeRun(run) && (story === undefined || run.story === story),
   );
 }
 

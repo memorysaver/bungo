@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee0015518d1e6e-3c7cff-0
+title: Records updated
+status: recorded
+description: 'revised after review: opt-in after feel, open reaction, non-sticky none, add-only, bank names'
+refs:
+- D-27
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T08:36:32.929Z
+updated_at: 2026-12-04T08:36:32.929Z
+data:
+  recorded_at: 2026-12-04T08:36:32.929Z
+  revisions:
+    D-27: 4c8f3dcc719a6273739bd32a071b631f46b935f46e44c9f5f13deb98a951c07d
+  transitions:
+  - after_revision: 4c8f3dcc719a6273739bd32a071b631f46b935f46e44c9f5f13deb98a951c07d
+    before_revision: b294582e0cc136775df99483cc079406aa220ca37987519dc8b7685e4e256ce0
+    from: pending
+    id: D-27
+    kind: decision
+    to: pending

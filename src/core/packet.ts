@@ -36,6 +36,7 @@ import {
   FEEL_ROLE,
   FEEL_SCOPE,
   FETCHED_KIND,
+  REFRAME_ROLE,
   isDraftKind,
   type ModuleSwitches,
   PRIOR_DRAFT_KIND,
@@ -45,6 +46,16 @@ import {
   type StageId,
 } from "./model.ts";
 import type { GoalRecord } from "./next.ts";
+import {
+  NOTHING_REASONS,
+  NOTHING_TEXT,
+  proposedText,
+  type ReframeBriefTerm,
+  type ReframeFrom,
+  type ReframeSource,
+  type WordsPart,
+} from "./reframe.ts";
+import { TERM_BANK, TERM_CATEGORIES, termCategory, termText } from "./terms.ts";
 import { type LimitPart, limitLines } from "./limits.ts";
 import { SETUP_SCOPE, type SetupTaskDef, type SetupTaskId } from "./setup.ts";
 import type { Bar, StandardView } from "./standard.ts";
@@ -146,6 +157,11 @@ export interface PacketDraft {
   /** The write and review steps: the technique principles the person picked, when they picked any. */
   techniques?: PacketTechniques;
   /**
+   * The write and review steps: the terms the person confirmed for how the
+   * piece should feel, each with the span of their words it names (D-27).
+   */
+  reframe?: PacketReframe;
+  /**
    * The review step of a round with a base draft: every passage the writer
    * said a variant removed or rewrote, with whether the host found it in its
    * own copy of the base draft.
@@ -221,6 +237,25 @@ export interface PacketFeedback {
   entries: BriefEntry[];
 }
 
+/** The terms a person confirmed, as the write and review steps are given them. */
+export interface PacketReframe {
+  /** Name of the packet input that holds them. */
+  input: string;
+  terms: ReframeBriefTerm[];
+}
+
+/** Set on the packet of the reframer: the person's words it reads, and the bank it names them from. */
+export interface PacketReframer {
+  from: ReframeFrom;
+  source: ReframeSource;
+  /** Name of the packet input that holds the words. */
+  input: string;
+  /** The person's own words, unedited, by part. */
+  parts: WordsPart[];
+  /** Name of the packet input that holds the term bank. */
+  bank: string;
+}
+
 /** Set on the packet of the extractor that reads a person's reaction. */
 export interface PacketFeel {
   /** The reaction record the words belong to. */
@@ -263,6 +298,8 @@ export interface WorkPacket {
   draft?: PacketDraft;
   /** Present on the packet of the extractor that reads a person's reaction. */
   feel?: PacketFeel;
+  /** Present on the packet of the reframer. */
+  reframe?: PacketReframer;
   /** voice-check: the grid that is compared, as the host laid it out. */
   scope?: { input: string; sentences: number; skills: number; known: number };
   /** Proposals of the same kind that did not pass review, for the next one to improve on. */
@@ -615,6 +652,179 @@ export function buildFeelPacket(input: BuildFeelPacketInput): {
   return { packet, package_sha256: digestJson(packet) };
 }
 
+/**
+ * What the reframer is asked to do. Process only: which term fits is its
+ * judgement and the person's call; the bank is data in its prompt.
+ */
+export const REFRAMER_TASK =
+  'Read the person\'s words below and decide whether a part of them says how the piece should feel or read in open, vague words that name no technique ("make it grab people", "warmer", "not so flat"). That judgement is yours; bungo has no list of what counts as vague. ' +
+  `If nothing in them is vague, say so: "reframe": "none" with one of the reasons (${NOTHING_REASONS.join(", ")}), and propose nothing. ` +
+  "Otherwise propose 2 to 4 named terms from literary craft, rhetoric or visual design that say what those words could mean. Try the term bank below first. Offer a term outside the bank only when no bank term fits, and flag it `new`. " +
+  "Every term quotes the exact span of the person's words it names; a term without a span in their words is rejected. " +
+  "Name the term in Traditional Chinese first, with the English name its field uses alongside, and give one plain line of what it would mean here, in the language the person wrote in. " +
+  "When one span could be two or three different devices, give those as the candidates, each with a short sign that tells it apart from the others. " +
+  "Do not complete a thought the person left open, do not decide what effect the piece should have, do not pick a technique principle, and do not write or judge copy. You propose; the person keeps, rewords or drops each term, and nothing is kept unless they do.";
+
+export interface BuildReframePacketInput {
+  runId: string;
+  round: number;
+  attempt: number;
+  nonce: string;
+  story: string;
+  expectedRevision: number;
+  route: RouteSpec;
+  skills: PacketSkill[];
+  topic: string | null;
+  genre: PacketGenre | null;
+  reframe: PacketReframer;
+  inputs: PacketInput[];
+  candidateDir: string;
+}
+
+/** The packet of the reframer. Same shape and same limits as any other packet. */
+export function buildReframePacket(input: BuildReframePacketInput): {
+  packet: WorkPacket;
+  package_sha256: string;
+} {
+  const identity = {
+    run_id: input.runId,
+    round: input.round,
+    attempt: input.attempt,
+    nonce: input.nonce,
+  };
+  const packet: WorkPacket = {
+    schema: "bungo-work-packet/v1",
+    identity: { ...identity, attempt_id: attemptId(identity) },
+    story: input.story,
+    stage: FEEL_SCOPE,
+    role: REFRAME_ROLE,
+    task: REFRAMER_TASK,
+    expected_revision: input.expectedRevision,
+    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    skills: input.skills,
+    hard_rules: [],
+    goal: null,
+    topic: input.topic,
+    genre: input.genre,
+    reframe: input.reframe,
+    inputs: input.inputs,
+    inputs_sha256: digestJson(input.inputs),
+    review_targets: [],
+    permissions: {
+      write_root: input.candidateDir,
+      ledger_write: false,
+      approval_write: false,
+      publish: false,
+      subagents: false,
+    },
+    output: {
+      dir: input.candidateDir,
+      result: RESULT_FILE,
+      required: ["reframe.json"],
+      optional: ["notes.md"],
+    },
+    // What the reframer hands in is a proposal; its gate is the person.
+    gates: [],
+  };
+  return { packet, package_sha256: digestJson(packet) };
+}
+
+/** Where the words a reframer reads come from, in a few words. */
+function reframeFromText(from: PacketReframer): string {
+  const source = from.source;
+  switch (source.kind) {
+    case "feel":
+      return `what the person said about draft round ${source.round}`;
+    case "goal":
+      return source.from === "story"
+        ? "the person's goal for this piece"
+        : "the project's default goal, in the person's words";
+    case "direction":
+      return `a note of the person's about this piece, attached as material \`${source.material}\``;
+  }
+}
+
+/** The bank, as the reframer's prompt lists it: by category, each term with its id, meaning and hints. */
+function bankLines(): string[] {
+  const lines: string[] = [];
+  for (const category of TERM_CATEGORIES) {
+    lines.push(`### ${category.zh} (${category.en}) — category \`${category.id}\``, "");
+    for (const term of TERM_BANK.filter((t) => t.category === category.id))
+      lines.push(
+        `- \`${term.id}\` ${termText(term)}: ${term.meaning} / ${term.meaning_en} — hints: ${term.hints.map((h) => `「${h}」`).join("")}`,
+      );
+    lines.push("");
+  }
+  return lines;
+}
+
+/** What the reframer is told about the words, the bank and how it is checked. */
+function reframerSection(reframe: PacketReframer): string[] {
+  const lines = [`## The person's words: ${reframeFromText(reframe)}`, ""];
+  for (const part of reframe.parts) {
+    if (reframe.parts.length > 1) lines.push(`\`${part.part}\`:`);
+    lines.push(...quoted(part.text), "");
+  }
+  lines.push(
+    `These are the person's own words (input \`${reframe.input}\`); quote from them exactly. Nothing else is their words.`,
+    "",
+    "## The term bank",
+    "",
+    `The bank is also the input \`${reframe.bank}\`. The hints are phrases a person might use for a term: they are hints for you, not rules, and nobody matches them against anything.`,
+    "",
+    ...bankLines(),
+    "## How a proposal is checked",
+    "",
+    '- `origin: "bank"`: give the term\'s `bank_id`, and copy its `term_zh` and `term_en` exactly as the bank has them. A bank term under other names is rejected; it is not read as a new one.',
+    '- `origin: "new"`: only when no bank term fits. Give its `category` (one of the ids above), the Traditional Chinese term and the English name its field uses. A term the bank already has under either name is rejected as `new`. It is shown and stored as new everywhere, so the person knows it is your term and not the bank\'s.',
+    "- `quote`: the exact span of the person's words the term names, copied character for character. The host looks it up and rejects a term whose span is not there.",
+    "- `meaning`: one plain line, in the language the person wrote in: what the term would mean for this piece. Say what they might have meant; do not add a feeling they did not have.",
+    "- `sign`: only when you give two or three candidates for one span: what tells this one apart.",
+    `- Nothing to reframe: \`"reframe": "none"\` with \`reason\` ${NOTHING_REASONS.map((r) => `\`${r}\` (${NOTHING_TEXT[r]})`).join(", ")}, and a short \`note\`.`,
+    "- A term about a picture names how the person wants it to look. bungo writes copy; what is not copy becomes a note for whoever makes the picture. Propose it all the same when it is what their words mean.",
+    "",
+  );
+  return lines;
+}
+
+/** The confirmed terms, as the write and review steps are told about them. */
+function reframeSection(reframe: PacketReframe, step: DraftStepId): string[] {
+  const lines = [
+    "## How the person wants it to feel, in named terms",
+    "",
+    `The person confirmed these terms for their own words (input \`${reframe.input}\`). Each names a span of what they said; the span is their words, the term is a name for it they agreed to. Their words come first: the term is how to read them, not a replacement.`,
+    "",
+  ];
+  for (const term of reframe.terms) {
+    const category = termCategory(term.category);
+    lines.push(
+      `- \`${term.id}\` ${proposedText(term)}${category ? ` [${category.zh} (${category.en})]` : ""}${term.origin === "new" ? " — NEW: not in bungo's term bank; an agent proposed it and the person confirmed it" : ""}`,
+      `  their words: > ${term.quote.replace(/\s+/g, " ")}`,
+      `  what it means here, as the person confirmed it: ${term.meaning}`,
+      `  from: ${term.from === "feel" ? "their reaction to the previous round" : term.from === "goal" ? "their goal" : "a note of theirs attached as direction"}`,
+    );
+  }
+  lines.push("");
+  const pictures = reframe.terms.filter((t) => t.picture);
+  if (pictures.length > 0)
+    lines.push(
+      `${pictures.map((t) => `\`${t.id}\``).join(", ")} ${pictures.length === 1 ? "is a term" : "are terms"} about a picture. Apply ${pictures.length === 1 ? "it" : "them"} to what copy controls: cover or thumbnail text, on-screen text, its layout and line breaks, and the image the copy asks for. For anything else keep ${pictures.length === 1 ? "it" : "them"} as a note for whoever makes the picture, and do not claim the copy achieves it.`,
+      "",
+    );
+  if (step === "write")
+    lines.push(
+      "Use each device only as far as its confirmed meaning allows, where it serves the goal and the material holds what it needs. A term is not an instruction to fill the piece with the device: the person's words say how strong the feeling is. A term is not a technique principle either, and it changes nothing about the effects of the goal.",
+      "An independent reviewer says for every term and every variant whether the variant answers it.",
+      "",
+    );
+  if (step === "review")
+    lines.push(
+      "In `reframe`, say for every term and for every variant whether the variant answers it: `answered`, `partly` or `not`, with a short note. Say where a variant overdoes a device beyond what the person's words and the confirmed meaning ask for, as well as where it is missing. These are notes like your others: nothing is passed or failed.",
+      "",
+    );
+  return lines;
+}
+
 /** A person's words as a quoted block, line for line, without the empty lines a file ends on. */
 function quoted(words: string): string[] {
   return words
@@ -836,6 +1046,7 @@ function reviewParts(draft: PacketDraft): LimitPart[] {
   const entries = draft.feedback?.entries ?? [];
   if (entries.length > 0) parts.push("feedback");
   if (anchoredEntries(entries).length > 0) parts.push("rhetoric");
+  if ((draft.reframe?.terms ?? []).length > 0) parts.push("reframe");
   return parts;
 }
 
@@ -1008,7 +1219,10 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
         : feel
           ? `You are the **${packet.role}** for what a person said about draft round ${feel.round} of story \`${packet.story}\`. ` +
             "What you write is a proposal the person goes through, entry by entry."
-          : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
+          : packet.reframe
+            ? `You are the **${packet.role}** for words of the person's about story \`${packet.story}\`. ` +
+              "What you write is a proposal the person goes through, term by term."
+            : `You are the **${packet.role}** for the **${packet.stage}** stage of story \`${packet.story}\`.`,
     "",
   );
   lines.push("## Task", "", packet.task, "");
@@ -1071,6 +1285,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "",
     );
   }
+  if (packet.reframe) lines.push(...reframerSection(packet.reframe));
   if (draft?.reaction) {
     const reaction = draft.reaction;
     lines.push("## What the person said about the previous round", "");
@@ -1154,6 +1369,12 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "",
     );
   }
+  if (
+    draft?.reframe &&
+    draft.reframe.terms.length > 0 &&
+    (draft.step === "write" || draft.step === "review")
+  )
+    lines.push(...reframeSection(draft.reframe, draft.step));
   if (draft?.seeds && draft.step === "write") {
     lines.push("## How the person read the material of similar pieces", "");
     for (const seed of draft.seeds.from)
@@ -1302,6 +1523,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
   }
   if (draft) lines.push(...limitLines(draft.step, reviewParts(draft)));
   else if (feel) lines.push(...limitLines("feel"));
+  else if (packet.reframe) lines.push(...limitLines("reframe"));
   if (draft) lines.push(...rejectedBefore(draft.rejected_before));
   lines.push("## Output", "");
   lines.push(

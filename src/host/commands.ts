@@ -14,12 +14,14 @@ import {
   addedGatesFor,
   type Composition,
   composeFeel,
+  composeReframer,
   composeRules,
   compoundingThreshold,
   fillCaps,
   invocationLayer,
   type LayerRules,
   offeredTechniques,
+  REFRAME_ROUTE_KEYS,
   techniqueLayer,
   type ResolvedGenre,
   type ResolvedModules,
@@ -165,10 +167,12 @@ import {
 import {
   applyModules,
   assertModel,
+  DIRECTION_KIND,
   FEEL_ROLE,
   FEEL_SCOPE,
   FETCHED_KIND,
   looksLikeDraft,
+  REFRAME_ROLE,
   PRIOR_DRAFT_KIND,
   BASE_DRAFT_KIND,
   draftKindProblem,
@@ -226,6 +230,8 @@ import {
   type PacketGenre,
   type PacketTechniques,
   type PacketInput,
+  type PacketReframe,
+  buildReframePacket,
   type PacketRevision,
   type PacketSkill,
   renderPrompt,
@@ -282,6 +288,41 @@ import {
   voiceUpdateProposals,
 } from "../core/setup.ts";
 import { closestIds } from "../core/suggest.ts";
+import {
+  findInParts,
+  isReframeFrom,
+  latestReframe,
+  MAX_MEANING,
+  type NothingReason,
+  NOTHING_TEXT,
+  type ProposedTerm,
+  proposalOf,
+  proposedText,
+  REFRAME_FROM,
+  REFRAME_SHAPE,
+  REFRAME_TERMS,
+  type ReframeBriefTerm,
+  type ReframeFrom,
+  type ReframeProposal,
+  type ReframeRecord,
+  type ReframeSource,
+  type ReframeTerm,
+  reframeBrief,
+  reframesInForce,
+  reviewReframeOf,
+  sourceKey,
+  validateReframeProposal,
+  type WordsPart,
+  wordsName,
+  wordsSha256,
+} from "../core/reframe.ts";
+import {
+  type BankTerm,
+  TERM_BANK,
+  TERM_CATEGORIES,
+  termCategory,
+  termText,
+} from "../core/terms.ts";
 import {
   type Bar,
   buildRevisionNotes,
@@ -376,11 +417,14 @@ import {
   type DraftRunFile,
   type FeelRunFile,
   frozenDir,
+  type ReframeRunFile,
   isDraftRun,
   isFeelRun,
+  isReframeRun,
   isSetupRun,
   listDraftRuns,
   listFeelRuns,
+  listReframeRuns,
   listRuns,
   listSetupRuns,
   loadAnyRun,
@@ -1618,6 +1662,7 @@ export function cmdStatus(
           ...listRuns(project, filter.story),
           ...listDraftRuns(project, filter.story),
           ...listFeelRuns(project, filter.story),
+          ...listReframeRuns(project, filter.story),
           ...(filter.story === undefined ? listSetupRuns(project) : []),
         ].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
   const rows = runs.map((r) => ({
@@ -1709,6 +1754,19 @@ export async function cmdCollect(
         data: {},
       }),
       alreadyHeld: `To go on: bungo feel --story ${loaded.story}`,
+    });
+  }
+  if (isReframeRun(loaded)) {
+    return collectRun(deps, project, loaded, options, {
+      ...reframeCollectSpec(loaded),
+      held: (run) => ({
+        run,
+        lines: [
+          `What it proposes is not recorded yet. To go on: bungo reframe --story ${run.story} --from ${run.from.kind}`,
+        ],
+        data: {},
+      }),
+      alreadyHeld: `To go on: bungo reframe --story ${loaded.story} --from ${loaded.from.kind}`,
     });
   }
   const role = roleDef(loaded.stage, loaded.role);
@@ -2044,7 +2102,7 @@ function evidenceRel(story: string, runId: string): string {
  */
 function fileEvidence(
   project: Project,
-  run: RunStateFile | DraftRunFile | FeelRunFile,
+  run: RunStateFile | DraftRunFile | FeelRunFile | ReframeRunFile,
   frozen: string,
 ): string {
   const evidence = evidenceRel(run.story, run.run_id);
@@ -2065,13 +2123,15 @@ function fileEvidence(
     role: run.role,
     ...(isDraftRun(run) ? { draft: { round: run.round, step: run.step } } : {}),
     ...(isFeelRun(run) ? { feel: { round: run.round, reaction: run.reaction } } : {}),
+    ...(isReframeRun(run) ? { reframe: { from: run.from, words_sha256: run.words_sha256 } } : {}),
     route: run.route,
     argv: run.argv.map((arg) => arg.split(run.run_dir).join("<run-dir>")),
     package_sha256: run.package_sha256,
     inputs_sha256: run.inputs_sha256,
     tree_sha256: run.tree_sha256,
     hc: run.hc ?? null,
-    standard_sha256: isDraftRun(run) || isFeelRun(run) ? null : (run.standard_sha256 ?? null),
+    standard_sha256:
+      isDraftRun(run) || isFeelRun(run) || isReframeRun(run) ? null : (run.standard_sha256 ?? null),
     skills_selected_by_bungo: run.skills,
     visible_in_environment: run.discoverable,
     inputs: run.inputs,
@@ -6858,6 +6918,12 @@ interface Assembly {
    * this round's write and review steps; null when no pick is in force.
    */
   techniques: PacketTechniques | null;
+  /**
+   * The terms the person confirmed for how the piece should feel, in force
+   * for this round's write and review steps, and the records they come from;
+   * null when none is in force (D-27).
+   */
+  reframe: { records: string[]; packet: PacketReframe } | null;
   round: number;
   warnings: string[];
   hints: string[];
@@ -7097,6 +7163,7 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
           picked: picked.picked.map((p) => ({ skill: p.skill, title: p.title })),
         }
       : null,
+    reframe: reframeInForce(story, loop, goal, material),
     round: loop.rounds.length + 1,
     warnings,
     hints,
@@ -7224,6 +7291,17 @@ function assemblyLines(deps: Deps, asm: Assembly): string[] {
         "  rhetoric:    every rhetorical line needs a real quote in the material; lines without one are rejected",
       );
   }
+  if (asm.reframe)
+    lines.push(
+      `  terms:       ${asm.reframe.packet.terms
+        .map(
+          (t) =>
+            `${proposedText(t)}${t.origin === "new" ? " [NEW]" : ""} for "${brief(t.quote, 40)}"`,
+        )
+        .join(
+          "; ",
+        )}; confirmed by you, the writer uses each as its meaning allows, the reviewer checks each`,
+    );
   for (const seed of asm.seeds)
     lines.push(
       `  seed:        how you read the material of story ${seed.story} is offered to the writer (same genre ${seed.because.genre}; both topics mention ${seed.because.terms
@@ -7327,6 +7405,7 @@ function draftCollectSpec(
             ...(run.reader_value === true && writer ? { reader: { variants } } : {}),
             ...(run.base_draft === true ? { baseDraft: true } : {}),
             ...(entries.length > 0 && writer ? { feedback: { entries, variants } } : {}),
+            ...((run.reframe_terms ?? []).length > 0 ? { reframe: run.reframe_terms } : {}),
           });
         }
       }
@@ -7443,6 +7522,8 @@ interface StepPlan {
   fetched?: PacketFetched;
   /** The write and review steps, when the person picked technique principles. */
   techniques?: PacketTechniques;
+  /** The write and review steps, when the person confirmed terms for how the piece should feel. */
+  reframe?: PacketReframe;
   /** The review step of a round with a base draft: what the writer listed, looked up. */
   baseChanges?: CheckedBaseChange[];
   sha256: string;
@@ -7634,6 +7715,18 @@ function planStep(
     });
     techniques = asm.techniques;
   }
+  // The terms the person confirmed for how the piece should feel, each with
+  // the span of their words it names. Proposals nobody confirmed never get here.
+  let reframe: PacketReframe | undefined;
+  if (asm.reframe && (step.def.id === "write" || step.def.id === "review")) {
+    addText("reframe", "packet/inputs/reframe.json", {
+      schema: "bungo-reframe-terms/v1",
+      note: "Terms the person confirmed for how the piece should feel, each next to the span of their own words it names. Their words come first; a term is a name for them they agreed to. origin new: not in bungo's term bank.",
+      records: asm.reframe.records,
+      terms: asm.reframe.packet.terms,
+    });
+    reframe = asm.reframe.packet;
+  }
   let seeds: PacketDraft["seeds"];
   if (asm.seeds.length > 0 && step.def.id === "write") {
     addText("seeds", "packet/inputs/seeds.json", {
@@ -7694,6 +7787,7 @@ function planStep(
     ...(recheck ? { recheck } : {}),
     ...(fetched ? { fetched } : {}),
     ...(techniques ? { techniques } : {}),
+    ...(reframe ? { reframe } : {}),
     ...(baseChanges ? { baseChanges } : {}),
     sha256: digest,
   };
@@ -7741,6 +7835,7 @@ function buildStep(
     ...(plan.recheck ? { recheck: plan.recheck } : {}),
     ...(plan.fetched ? { fetched: plan.fetched } : {}),
     ...(plan.techniques ? { techniques: plan.techniques } : {}),
+    ...(plan.reframe ? { reframe: plan.reframe } : {}),
     ...(plan.baseChanges ? { base_changes: plan.baseChanges } : {}),
     ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
   };
@@ -7777,6 +7872,7 @@ function buildStep(
           feedback: plan.feedback?.entries ?? [],
           reader: plan.brief !== undefined,
           baseDraft: hasBaseDraft(asm),
+          reframe: plan.reframe?.terms ?? [],
         })
       : step.def.id === "write" && hasBaseDraft(asm)
         ? WRITE_SHAPE_WITH_BASE
@@ -8123,6 +8219,7 @@ async function runStep(
       bar_ids: asm.standard && name === "review" ? asm.standard.bars.map((b) => b.id) : [],
       variant_ids: plan.variantIds,
       ...(name === "review" && plan.feedback ? { feedback_entries: plan.feedback.entries } : {}),
+      ...(name === "review" && plan.reframe ? { reframe_terms: plan.reframe.terms } : {}),
       ...(name === "review" && plan.brief ? { reader_value: true } : {}),
       ...((name === "write" || name === "review") && hasBaseDraft(asm) ? { base_draft: true } : {}),
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
@@ -8403,6 +8500,8 @@ interface RoundContent {
   brief: RoundBrief | null;
   /** What the fill step came to; null when nothing was to fetch or the module was off. */
   fill: RoundFill | null;
+  /** The terms the person confirmed that the round's writer and reviewer were given (D-27). */
+  reframe: ReframeBriefTerm[];
 }
 
 /** Read a recorded round from the evidence the host filed, refusing bytes that changed since. */
@@ -8435,6 +8534,7 @@ function readRound(project: Project, record: DraftRecord, story: Story): RoundCo
     rhetoric: record.rhetoric_check ?? [],
     brief: record.reader ? { reader: record.reader, claims: record.material_check ?? [] } : null,
     fill: record.fill ?? null,
+    reframe: record.reframe?.terms ?? [],
   };
 }
 
@@ -8819,6 +8919,7 @@ function roundLines(content: RoundContent, standardTitle: string | null): string
     ...readerValueLines(content),
     ...feedbackAnswerLines(content),
     ...rhetoricLines(content),
+    ...reframeAnswerLines(content),
   );
   lines.push("Directions the next round could take:", ...directionLines(review.directions));
   return lines;
@@ -8905,6 +9006,7 @@ export function cmdRound(
       gaps: (content.brief?.claims ?? []).filter((claim) => claim.status === "gap"),
       left_out: leftOutView(latest),
       techniques: latest.techniques ?? null,
+      reframe: latest.reframe ?? null,
       fill: content.fill,
       reader_value: readerValue,
       rejected_terms: readerValue.flatMap((item) =>
@@ -9219,6 +9321,9 @@ export async function cmdDraft(
           },
         }
       : {}),
+    ...(asm.reframe
+      ? { reframe: { records: asm.reframe.records, terms: asm.reframe.packet.terms } }
+      : {}),
     ...(gapIds.length > 0
       ? {
           left_out: {
@@ -9270,6 +9375,7 @@ export async function cmdDraft(
       gaps,
       left_out: dropped,
       techniques: record.techniques ?? null,
+      reframe: record.reframe ?? null,
       fill: content.fill,
       reader_value: readerValue,
       rejected_terms: rejectedTerms,
@@ -9355,31 +9461,11 @@ function feelExtractor(
     };
   }
   adapterFor(composition.route.kind);
-  const ids = composition.skills.map((skill) => skill.id);
-  let sources: SkillSources | null = null;
-  let skills: PacketSkill[] = [];
-  if (ids.length > 0) {
-    if (!lock)
-      throw conflict(
-        "no_lock",
-        `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`,
-      );
-    sources = loadSources(project);
-    const closure = skillClosure(lock, ids);
-    const needed = [...closure.selected, ...closure.referenced];
-    const drift = verifyLock(lock, observeSkills(project, sources, needed), needed);
-    if (drift.length > 0) {
-      throw conflict(
-        "lock_drift",
-        `Skills differ from the lock. Review and run \`bungo lock\` first.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
-        drift,
-      );
-    }
-    skills = needed.map((id) => ({
-      ...lockedSkill(lock, id),
-      why: closure.selected.includes(id) ? ("selected" as const) : ("referenced" as const),
-    }));
-  }
+  const { skills, sources } = lockedPersonaSkills(
+    project,
+    lock,
+    composition.skills.map((skill) => skill.id),
+  );
   return {
     route: {
       kind: composition.route.kind,
@@ -9389,6 +9475,42 @@ function feelExtractor(
     skills,
     composition: composition.sha256,
     lock,
+    sources,
+  };
+}
+
+/**
+ * The skills composed for a role of the feel scope, as the lock holds them,
+ * with the skills they reference. Refused when there is no lock or a skill
+ * differs from it.
+ */
+function lockedPersonaSkills(
+  project: Project,
+  lock: SkillsLock | null,
+  ids: readonly string[],
+): { skills: PacketSkill[]; sources: SkillSources | null } {
+  if (ids.length === 0) return { skills: [], sources: null };
+  if (!lock)
+    throw conflict(
+      "no_lock",
+      `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`,
+    );
+  const sources = loadSources(project);
+  const closure = skillClosure(lock, ids);
+  const needed = [...closure.selected, ...closure.referenced];
+  const drift = verifyLock(lock, observeSkills(project, sources, needed), needed);
+  if (drift.length > 0) {
+    throw conflict(
+      "lock_drift",
+      `Skills differ from the lock. Review and run \`bungo lock\` first.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
+      drift,
+    );
+  }
+  return {
+    skills: needed.map((id) => ({
+      ...lockedSkill(lock, id),
+      why: closure.selected.includes(id) ? ("selected" as const) : ("referenced" as const),
+    })),
     sources,
   };
 }
@@ -10312,8 +10434,19 @@ export async function cmdFeel(
     [],
   );
   const data = { reaction: record, voice_log_entry: entry.id };
+  // How the person wants the piece to feel, in named terms: after the words
+  // and what they come down to, never in their way (D-27).
+  const withTerms = async (
+    exit: ExitCode,
+    got: Record<string, unknown>,
+    lines: readonly string[],
+  ): Promise<CommandResult> => {
+    const terms = await reframeAfterFeel(deps, project, story, layers, record, null);
+    story = terms.story;
+    return done(exit, { ...got, ...terms.data }, beforeNext(lines, terms.lines));
+  };
   if ("missing" in extractor) {
-    return done(0, { ...data, feedback: null }, [
+    return await withTerms(0, { ...data, feedback: null }, [
       ...wordsRecorded,
       `Hint: ${extractor.missing}`,
       `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
@@ -10326,7 +10459,7 @@ export async function cmdFeel(
     const step = await confirmReaction(deps, project, story, layers, record, extractor);
     if (step) {
       story = step.story;
-      return done(0, { ...data, feedback: step.record }, [
+      return await withTerms(0, { ...data, feedback: step.record }, [
         ...wordsRecorded,
         ...step.lines,
         `Next: ${nextAfterFeel(storyId, draftState(story, cap), step.record.entries.length > 0)}`,
@@ -10334,14 +10467,14 @@ export async function cmdFeel(
     }
   } catch (error) {
     if (!(error instanceof BungoError)) throw error;
-    return done(3, { ...data, feedback: null, entries_problem: error.code }, [
+    return await withTerms(3, { ...data, feedback: null, entries_problem: error.code }, [
       ...wordsRecorded,
       `No entries were recorded: ${error.message}`,
       `Next: bungo feel --story ${storyId}   (it goes on from your words; they are not asked for again)`,
       `  or write the next round from the words alone: bungo draft --story ${storyId}`,
     ]);
   }
-  return done(0, { ...data, feedback: null }, [
+  return await withTerms(0, { ...data, feedback: null }, [
     ...wordsRecorded,
     `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
   ]);
@@ -10727,8 +10860,21 @@ async function feelRelayed(
     [],
   );
   const data = { reaction: record, voice_log_entry: entry.id };
+  // How the person wants the piece to feel, in named terms: after the words
+  // and what they come down to, never in their way (D-27).
+  const withTerms = async (
+    exit: ExitCode,
+    got: Record<string, unknown>,
+    lines: readonly string[],
+  ): Promise<CommandResult> => {
+    const terms = await reframeAfterFeel(deps, project, story, layers, record, {
+      from: relay.from,
+    });
+    story = terms.story;
+    return done(exit, { ...got, ...terms.data }, beforeNext(lines, terms.lines));
+  };
   if ("missing" in extractor) {
-    return done(0, { ...data, feedback: null, proposal: null }, [
+    return await withTerms(0, { ...data, feedback: null, proposal: null }, [
       ...wordsRecorded,
       `Hint: ${extractor.missing}`,
       `Next: ${nextAfterFeel(storyId, draftState(story, cap), false)}`,
@@ -10739,7 +10885,7 @@ async function feelRelayed(
   );
   try {
     const proposal = await runExtraction(deps, project, story, layers, record, extractor, again);
-    return done(
+    return await withTerms(
       0,
       {
         ...data,
@@ -10763,12 +10909,16 @@ async function feelRelayed(
     );
   } catch (error) {
     if (!(error instanceof BungoError)) throw error;
-    return done(3, { ...data, feedback: null, proposal: null, entries_problem: error.code }, [
-      ...wordsRecorded,
-      `No entries were proposed: ${error.message}`,
-      `Next: write the next round from the words alone: bungo draft --story ${storyId}`,
-      `  or have the words read again and relay what the person decides: ${again}   with ${entryFlags}`,
-    ]);
+    return await withTerms(
+      3,
+      { ...data, feedback: null, proposal: null, entries_problem: error.code },
+      [
+        ...wordsRecorded,
+        `No entries were proposed: ${error.message}`,
+        `Next: write the next round from the words alone: bungo draft --story ${storyId}`,
+        `  or have the words read again and relay what the person decides: ${again}   with ${entryFlags}`,
+      ],
+    );
   }
 }
 
@@ -10814,6 +10964,7 @@ function runKind(run: AnyRun): string {
   if (isDraftRun(run))
     return `the ${run.step} step of draft round ${run.round} of story "${run.story}"`;
   if (isFeelRun(run)) return `a run of bungo feel for story "${run.story}"`;
+  if (isReframeRun(run)) return `a run of bungo reframe for story "${run.story}"`;
   return `the ${run.role} of stage ${run.stage} of story "${run.story}"`;
 }
 
@@ -11288,6 +11439,1225 @@ async function feelReplay(
       "The same replay command picks the earlier replay up and records nothing twice.",
     ]);
   }
+}
+
+// ---------------------------------------------------------------------------
+// reframe: naming how the piece should feel, in the words of a field
+// ---------------------------------------------------------------------------
+
+/** The reframer, as the project's layers route and compose it. */
+interface Reframer {
+  route: RouteSpec;
+  /** The routing key its route came from: its own, or the extractor's. */
+  route_key: string;
+  skills: PacketSkill[];
+  composition: string;
+  lock: SkillsLock | null;
+  sources: SkillSources | null;
+}
+
+const REFRAME_KEYS_TEXT = REFRAME_ROUTE_KEYS.map((key) => `"${key}"`).join(", ");
+
+/**
+ * The reframer the project set up, or why there is none. Its route is its
+ * own, else the extractor's (D-27); bungo picks no model, so with none of
+ * those keys set it is not dispatched.
+ */
+function reframerSetup(
+  project: Project,
+  layers: readonly LayerRules[],
+  options: { fallback?: boolean } = {},
+): Reframer | { missing: string; placeholder: boolean } {
+  const lock = loadLock(project);
+  const composition = composeReframer(layers, lockedInfo(lock), options);
+  if (!composition.route) {
+    return {
+      placeholder: composition.route_placeholder !== undefined,
+      missing:
+        composition.route_placeholder !== undefined
+          ? `The reframer's route is still a placeholder (${composition.route_placeholder} in ${RULES_DIR}/layers/), so no terms were proposed. Fill in kind, model and effort; bungo does not pick a model.`
+          : `No route is configured for the reframer, so no terms were proposed. bungo looks up ${REFRAME_KEYS_TEXT} under "routing" in the rules layers, in that order: add "${FEEL_SCOPE}.${REFRAME_ROLE}", or route the extractor. bungo does not pick a model.`,
+    };
+  }
+  adapterFor(composition.route.kind);
+  const { skills, sources } = lockedPersonaSkills(
+    project,
+    lock,
+    composition.skills.map((skill) => skill.id),
+  );
+  return {
+    route: {
+      kind: composition.route.kind,
+      model: composition.route.model,
+      effort: composition.route.effort,
+    },
+    route_key: composition.route_key ?? `${FEEL_SCOPE}.${REFRAME_ROLE}`,
+    skills,
+    composition: composition.sha256,
+    lock,
+    sources,
+  };
+}
+
+/** The same, for `feel`: the person's words are recorded first and never held up by how the reframer is set up. */
+/**
+ * The same, for the run after `feel`: only the reframer's own route starts
+ * it (an opt-in of the project's; the extractor's route does not), and the
+ * person's words are recorded first and never held up by how it is set up.
+ */
+function reframerOrWhy(
+  project: Project,
+  layers: readonly LayerRules[],
+): Reframer | { missing: string; placeholder: boolean } {
+  try {
+    return reframerSetup(project, layers, { fallback: false });
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    // Said only to a project that asked for the run: one that names no
+    // reframer of its own sees `feel` as it was, whatever else is amiss.
+    const own = layers.some((layer) =>
+      [`${FEEL_SCOPE}.${REFRAME_ROLE}`, REFRAME_ROLE].some(
+        (key) => layer.routing?.[key] !== undefined,
+      ),
+    );
+    return {
+      placeholder: own,
+      missing: `The reframer could not be set up, so no terms were proposed: ${error.message}`,
+    };
+  }
+}
+
+/** The words a reframe reads, by part, where they are, and their digest. */
+interface ReframeWords {
+  from: ReframeSource;
+  parts: WordsPart[];
+  sha256: string;
+  /** What the words are, in a few words. */
+  label: string;
+  /** The round the run is numbered by. */
+  round: number;
+}
+
+function feelWords(reaction: ReactionRecord): ReframeWords {
+  const from: ReframeSource = { kind: "feel", reaction: reaction.id, round: reaction.round };
+  const parts = [{ part: "words", text: reaction.words }];
+  return {
+    from,
+    parts,
+    sha256: wordsSha256(from, parts),
+    label: `what the person said about round ${reaction.round} (${reaction.id})`,
+    round: reaction.round,
+  };
+}
+
+/**
+ * The words `bungo reframe` reads, from the record only: the latest reaction
+ * of the person's, the goal's answers, or a direction note attached as
+ * material. Nothing the agent that runs the command passes in is read.
+ */
+function reframeWordsOf(
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+  from: ReframeFrom,
+  material: string | undefined,
+): ReframeWords {
+  if (material !== undefined && from !== "direction")
+    throw configError(
+      "material_needs_direction",
+      "--material names a direction note attached to the story; it goes with --from direction. Nothing was read.",
+    );
+  const rounds = draftState(story, null).rounds.length;
+  switch (from) {
+    case "feel": {
+      // The reaction the next round answers, as the round itself reads it:
+      // terms for any other reaction would reach no packet.
+      const loop = draftState(story, reviewLoopCap(layers)?.max_rounds ?? null);
+      const reaction = loop.reaction;
+      if (!reaction) {
+        const last = story.records.filter((r): r is ReactionRecord => r.type === "reaction").at(-1);
+        if (last && loop.latest && last.draft === loop.latest.id && disowned(story, last.id))
+          throw notReady(
+            "replay_disowned",
+            `The latest words about round ${last.round} of story "${story.id}" were replayed, and the person said they are not theirs; they are not reframed. Reframe the goal (--from goal) or a direction note (--from direction), or record what the person does say: bungo feel --story ${story.id}. Nothing was started.`,
+          );
+        const any = last !== undefined;
+        throw notReady(
+          any ? "no_open_reaction" : "no_words",
+          any
+            ? `No reaction of the person's waits for the next round of story "${story.id}": ${loop.next === "accepted" ? "the piece is accepted" : `round ${loop.latest?.round ?? 0} was written after the last one`}, so terms for those words would reach no round. Reframe the goal (bungo reframe --story ${story.id} --from goal) or a direction note (--from direction), or record how the latest round reads first (bungo feel --story ${story.id}). Nothing was started.`
+            : `Story "${story.id}" has no reaction of the person's yet. Record how a round reads first (bungo feel --story ${story.id}), or reframe the goal: bungo reframe --story ${story.id} --from goal. Nothing was started.`,
+        );
+      }
+      // A replay counts once the person confirmed it is theirs.
+      if (!fromPerson(reaction.source)) {
+        if (!feedbackConfirmed(feedbackOf(story, reaction.id)))
+          throw notReady(
+            "replay_unconfirmed",
+            `The latest words about round ${reaction.round} of story "${story.id}" were replayed and nobody confirmed them; replayed words are not reframed. Have the person confirm them first: bungo feel --story ${story.id}. Nothing was started.`,
+          );
+      }
+      return feelWords(reaction);
+    }
+    case "goal": {
+      const goal = draftGoal(story, loadSetup(project));
+      const source: ReframeSource = { kind: "goal", goal: goal.id, from: goal.from };
+      const parts = GOAL_QUESTIONS.map((q) => ({ part: q, text: goal.answers[q] }));
+      return {
+        from: source,
+        parts,
+        sha256: wordsSha256(source, parts),
+        label:
+          goal.from === "story"
+            ? `the goal of story ${story.id} (${goal.id})`
+            : "the project's default goal, which this story is written for",
+        round: rounds,
+      };
+    }
+    case "direction": {
+      const notes = resolveMaterial(project, story, layers, false).filter(
+        (m) => m.kind === DIRECTION_KIND,
+      );
+      const listed = notes.map((m) => `  ${m.name} (${m.sha256.slice(0, 12)})`);
+      if (notes.length === 0)
+        throw notReady(
+          "no_direction",
+          `Story "${story.id}" has no material of the kind "${DIRECTION_KIND}". A note of the person's about the piece is attached with: bungo story add-material --story ${story.id} <file> --kind ${DIRECTION_KIND}. Nothing was started.`,
+        );
+      const named =
+        material !== undefined
+          ? notes.find((m) => m.name === material)
+          : notes.length === 1
+            ? notes[0]
+            : undefined;
+      if (!named)
+        throw configError(
+          material !== undefined ? "unknown_direction" : "direction_ambiguous",
+          [
+            material !== undefined
+              ? `Story "${story.id}" has no direction note named "${material}".`
+              : `Story "${story.id}" has ${notes.length} direction notes; name one with --material <name>.`,
+            "Its direction notes:",
+            ...listed,
+            "Nothing was started.",
+          ].join("\n"),
+          { directions: notes.map((m) => m.name) },
+        );
+      const source: ReframeSource = {
+        kind: "direction",
+        material: named.name,
+        sha256: named.sha256,
+      };
+      const parts = [{ part: named.name, text: fs.readFileSync(named.file, "utf8") }];
+      return {
+        from: source,
+        parts,
+        sha256: wordsSha256(source, parts),
+        label: `the direction note "${named.name}"`,
+        round: rounds,
+      };
+    }
+  }
+}
+
+/** How a reframe of these words is asked for again, with the flags that name them. */
+function reframeFromFlags(words: ReframeWords): string {
+  return words.from.kind === "direction"
+    ? `--from direction --material ${words.from.material}`
+    : `--from ${words.from.kind}`;
+}
+
+/** The contract of a reframer run: every quote is looked up in the words the host handed out. */
+function reframeCollectSpec(
+  run: ReframeRunFile,
+): Pick<CollectSpec<ReframeRunFile>, "required" | "optional" | "contract" | "environment"> {
+  return {
+    required: ["reframe.json"],
+    optional: ["notes.md"],
+    contract: (candidateDir) =>
+      validateReframeProposal(readCandidateJson(candidateDir, "reframe.json"), {
+        parts: run.parts,
+      }),
+    environment: () => [],
+  };
+}
+
+interface HeldReframe {
+  run: ReframeRunFile;
+  frozen: string;
+  proposal: ReframeProposal;
+}
+
+function readHeldReframe(held: { run: ReframeRunFile; frozen: string }): HeldReframe {
+  return {
+    ...held,
+    proposal: proposalOf(readCandidateJson(held.frozen, "reframe.json"), held.run.parts),
+  };
+}
+
+/**
+ * Have the reframer read one set of the person's words, in the foreground,
+ * with the same launch, first-output check and wait as any other run. A
+ * result already held for the same inputs, and not yet decided, is reused;
+ * a run still at work is picked up.
+ */
+async function runReframe(
+  deps: Deps,
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+  words: ReframeWords,
+  reframer: Reframer,
+  again: string,
+): Promise<HeldReframe> {
+  const talk: RunTalk = {
+    tag: "reframe",
+    what: "reframer",
+    again,
+    kept: "the person's words are on record and are not asked for again",
+    rejected: "reframe_rejected",
+  };
+  const wordsDoc = `${JSON.stringify(
+    { schema: "bungo-reframe-words/v1", from: words.from, parts: words.parts },
+    null,
+    2,
+  )}\n`;
+  const bankDoc = `${JSON.stringify(
+    { schema: "bungo-term-bank/v1", categories: TERM_CATEGORIES, terms: TERM_BANK },
+    null,
+    2,
+  )}\n`;
+  const texts: RunDirPlan["texts"] = [
+    { to: "packet/inputs/words.json", text: wordsDoc },
+    { to: "packet/inputs/terms.json", text: bankDoc },
+  ];
+  const inputs: PacketInput[] = [
+    { name: "words", path: "packet/inputs/words.json", sha256: sha256(wordsDoc) },
+    { name: "terms", path: "packet/inputs/terms.json", sha256: sha256(bankDoc) },
+  ];
+  const topic = storyBrief(layers).topic ?? story.topic ?? null;
+  const genre = packetGenre(resolveGenre(layers));
+  const digest = digestJson({
+    from: words.from,
+    words: words.sha256,
+    inputs: inputs.map((i) => ({ name: i.name, sha256: i.sha256 })),
+    composition: reframer.composition,
+    route: reframer.route,
+    topic,
+    genre,
+  });
+  const key = sourceKey(words.from);
+  const earlier = listReframeRuns(project, story.id).filter((r) => sourceKey(r.from) === key);
+  const reusable = earlier.findLast(
+    (r) =>
+      r.state === "held" &&
+      r.tree_sha256 !== undefined &&
+      r.inputs_sha256 === digest &&
+      r.reframe_record === undefined,
+  );
+  if (reusable) {
+    const frozen = frozenDir(project, reusable.run_id);
+    if (candidateDigest(scanDir(frozen)) === reusable.tree_sha256) {
+      const got = readHeldReframe({ run: reusable, frozen });
+      // "Nothing to reframe" is not kept for next time: asked again, the
+      // reframer reads the words again.
+      if (got.proposal.kind === "terms") {
+        say(deps, `reframe: using the result already collected (run ${reusable.run_id})`);
+        return got;
+      }
+    }
+  }
+  let hc: HcClient;
+  try {
+    hc = await deps.connectHc(hcConfig(project));
+  } catch (error) {
+    throw notReady(
+      "hc_unreachable",
+      `Could not reach hc (${error instanceof Error ? error.message : String(error)}), so no terms were proposed. Nothing was started.`,
+    );
+  }
+  try {
+    let run = await reconcileInFlight(
+      deps,
+      project,
+      hc,
+      earlier.findLast((r) => IN_FLIGHT.includes(r.state)) ?? null,
+    );
+    if (run && run.inputs_sha256 !== digest) {
+      await endStaleRun(deps, project, hc, run, talk);
+      run = null;
+    }
+    if (run) {
+      say(deps, `reframe: picking up run ${run.run_id} (terminal ${run.terminal.address})`);
+    } else {
+      const now = deps.now().toISOString();
+      const attempt = earlier.length + 1;
+      const runId = `${now.slice(0, 10).replaceAll("-", "")}-${FEEL_SCOPE}-reframe-${deps.randomHex(8)}`;
+      const nonce = deps.randomHex(32);
+      const candidateDir = candidateRel(words.round, attempt);
+      const { packet, package_sha256 } = buildReframePacket({
+        runId,
+        round: words.round,
+        attempt,
+        nonce,
+        story: story.id,
+        expectedRevision: story.revision,
+        route: reframer.route,
+        skills: reframer.skills,
+        topic,
+        genre,
+        reframe: {
+          from: words.from.kind,
+          source: words.from,
+          input: "words",
+          parts: words.parts,
+          bank: "terms",
+        },
+        inputs,
+        candidateDir,
+      });
+      const identity = { run_id: runId, round: words.round, attempt };
+      const adapter = adapterFor(reframer.route.kind);
+      const warnings: string[] = [];
+      const { runDir, discoverable, candidateBind } = prepareRunDir(
+        deps,
+        project,
+        adapter,
+        {
+          runId,
+          candidateDir,
+          packet,
+          prompt: renderPrompt(packet, REFRAME_SHAPE),
+          texts,
+          copies: [],
+          skills: reframer.skills,
+          lock: reframer.lock,
+          sources: reframer.sources,
+        },
+        warnings,
+      );
+      const prepared: ReframeRunFile = {
+        schema: "bungo-reframe-run/v1",
+        run_id: runId,
+        story: story.id,
+        stage: FEEL_SCOPE,
+        role: REFRAME_ROLE,
+        from: words.from,
+        words_sha256: words.sha256,
+        parts: words.parts,
+        round: words.round,
+        attempt,
+        nonce,
+        package_sha256,
+        inputs_sha256: digest,
+        state: "prepared",
+        created_at: now,
+        updated_at: now,
+        run_dir: runDir,
+        candidate_dir: candidateDir,
+        route: packet.route,
+        argv: adapter.buildArgv({
+          model: reframer.route.model,
+          effort: reframer.route.effort,
+          // The reframer works from the words and the bank in its packet and looks nothing up.
+          permissions: { sandbox: "agent-default", network: false },
+          firstMessage: firstMessageFor(identity),
+          cwd: runDirOf(project, runId),
+        }),
+        terminal: {
+          name: terminalName(`${FEEL_SCOPE}-reframe`, runId, words.round, attempt),
+          labels: {
+            ...hcConfig(project).labels,
+            bungo_run: runId,
+            bungo_attempt: attemptId(identity),
+            bungo_story: story.id,
+            bungo_stage: FEEL_SCOPE,
+            bungo_role: REFRAME_ROLE,
+          },
+        },
+        skills: reframer.skills,
+        inputs: packet.inputs,
+        review_targets: [],
+        discoverable,
+        candidate_bind: candidateBind,
+        warnings,
+        history: [{ at: now, state: "prepared", note: "intent saved before contacting hc" }],
+      };
+      writeJson(stateFile(project, runId), prepared);
+      run = await launchChecked(deps, project, hc, prepared, talk);
+    }
+    return readHeldReframe(await awaitHeld(deps, project, hc, run, talk, reframeCollectSpec(run)));
+  } catch (error) {
+    if (error instanceof HcTransportError || error instanceof HcRpcError) {
+      throw notReady(
+        "hc_lost",
+        `The connection to hc was lost while the reframer was at work (${error.message}). Run \`${talk.again}\` again and it picks up where it stopped; ${talk.kept}.`,
+      );
+    }
+    throw error;
+  } finally {
+    await hc.close().catch(() => undefined);
+  }
+}
+
+/**
+ * The latest proposal of the reframer for these words that nobody decided:
+ * the one a relayed decision is matched against. Its frozen copy must still
+ * be the one the host verified.
+ */
+function heldReframe(project: Project, story: Story, words: ReframeWords): HeldReframe | null {
+  const key = sourceKey(words.from);
+  const run = listReframeRuns(project, story.id).findLast(
+    (r) =>
+      sourceKey(r.from) === key &&
+      r.words_sha256 === words.sha256 &&
+      r.state === "held" &&
+      r.tree_sha256 !== undefined &&
+      r.reframe_record === undefined,
+  );
+  if (!run) return null;
+  const frozen = frozenDir(project, run.run_id);
+  if (candidateDigest(scanDir(frozen)) !== run.tree_sha256)
+    throw conflict(
+      "evidence_changed",
+      `The host's frozen copy of what run "${run.run_id}" proposed no longer matches its recorded digest. It will not be used. Nothing was recorded.`,
+    );
+  return readHeldReframe({ run, frozen });
+}
+
+/** What goes with a term wherever it is listed for the person. `new` is said every time. */
+function termContext(term: ProposedTerm | ReframeTerm): string[] {
+  const category = termCategory(term.category);
+  const where = category ? `${category.zh} (${category.en})` : term.category;
+  return [
+    term.origin === "bank"
+      ? `from bungo's term bank (${term.bank_id ?? ""}), ${where}`
+      : `NEW: not in bungo's term bank; an agent proposed it (${where})`,
+    `your words: "${brief(term.quote, 240)}"`,
+    `what it would mean here: ${term.meaning}`,
+    ...("sign" in term && term.sign !== undefined ? [`how to tell it apart: ${term.sign}`] : []),
+    ...(category?.picture === true
+      ? [
+          "about a picture: the copy applies it to what copy controls; the rest is a note for whoever makes the picture",
+        ]
+      : []),
+  ];
+}
+
+/** Lines put in before the first `Next:` line, or at the end when there is none. */
+function beforeNext(lines: readonly string[], extra: readonly string[]): string[] {
+  const at = lines.findIndex((line) => line.startsWith("Next:"));
+  return at === -1 ? [...lines, ...extra] : [...lines.slice(0, at), ...extra, ...lines.slice(at)];
+}
+
+/** The proposed terms as the agent reads them back to its person: numbered, each with its full text. */
+function reframeReadBack(terms: readonly ProposedTerm[]): string[] {
+  return terms.map((term, i) =>
+    listItem(String(i + 1), proposedText(term), termContext(term), "  "),
+  );
+}
+
+/** The proposed terms for --json: each with the text a relayed pick names it by. */
+function reframeItems(terms: readonly ProposedTerm[]): Record<string, unknown>[] {
+  return terms.map((term, i) => ({
+    number: String(i + 1),
+    text: proposedText(term),
+    origin: term.origin,
+    ...(term.bank_id !== undefined ? { bank_id: term.bank_id } : {}),
+    category: term.category,
+    quote: term.quote,
+    meaning: term.meaning,
+    ...(term.sign !== undefined ? { sign: term.sign } : {}),
+  }));
+}
+
+function keptTerm(term: ProposedTerm, id: string): ReframeTerm {
+  return {
+    id,
+    term_zh: term.term_zh,
+    term_en: term.term_en,
+    category: term.category,
+    meaning: term.meaning,
+    quote: term.quote,
+    span: term.span,
+    origin: term.origin,
+    ...(term.bank_id !== undefined ? { bank_id: term.bank_id } : {}),
+    worded: "proposed",
+  };
+}
+
+/**
+ * A bank term the person names themselves: "<the term as `bungo reframe
+ * terms` lists it>=<the words of theirs it names>". Only a bank term can be
+ * added; the span has to be in their words.
+ */
+function addedTerm(
+  supplied: string,
+  words: ReframeWords,
+): { term: BankTerm; span: NonNullable<ReturnType<typeof findInParts>>; quote: string } {
+  const texts = TERM_BANK.map((t) => termText(t));
+  const match = matchEditText(texts, supplied);
+  if (match.kind === "no_words" && supplied.includes("="))
+    throw configError(
+      "add_empty_words",
+      `--add "${brief(supplied, 120)}" names no words of the person's after "=". A term names a span of their words: --add "<a bank term>=<the words of theirs it names>". Nothing was recorded.`,
+    );
+  if (match.kind !== "match")
+    throw configError(
+      "add_not_in_bank",
+      `--add takes "<a bank term, as bungo reframe terms lists it>=<the words of theirs it names>"; "${brief(supplied, 120)}" does not start with a term of the bank followed by "=". A term outside the bank comes only from the reframer's proposal. Nothing was recorded.`,
+    );
+  const term = TERM_BANK[match.index] as BankTerm;
+  const span = findInParts(words.parts, match.words);
+  if (!span)
+    throw configError(
+      "span_not_found",
+      `--add names ${termText(term)} for "${brief(match.words, 120)}", which is not in ${words.label}, character for character. A term names a span of the person's words. Nothing was recorded.`,
+    );
+  const text = words.parts.find((p) => p.part === span.part)?.text ?? "";
+  return { term, span, quote: text.slice(span.start, span.end) };
+}
+
+/**
+ * A meaning in the person's own words, as a packet carries it: one line,
+ * refused when longer than a proposed meaning may be.
+ */
+function ownMeaning(said: string): string {
+  const line = said.replace(/\s+/g, " ").trim();
+  if (line.length > MAX_MEANING)
+    throw configError(
+      "meaning_too_long",
+      `A term's meaning is one plain line of at most ${MAX_MEANING} characters; the words given are ${line.length}. Nothing was recorded.`,
+    );
+  return line;
+}
+
+const REFRAME_TERM_FLAGS =
+  '--keep-text "<the term as shown>", --edit-text "<the term as shown>=<their words for what it means>", --add "<a bank term>=<the words of theirs it names>" or --no-terms';
+
+export interface ReframeOptions extends RelayOptions {
+  story?: string;
+  /** Which words: the latest reaction (feel), the goal, or a direction note. */
+  from?: string;
+  /** With --from direction: the direction note by its name. */
+  material?: string;
+  /** Relayed: each proposed term the person keeps, named by its text as shown. */
+  keepText?: string[];
+  /** Relayed: "<term text>=<their words>" for a term whose meaning the person put in their own words. */
+  editText?: string[];
+  /** Relayed: "<bank term>=<the span of their words>" for a bank term the person named themselves. */
+  add?: string[];
+  /** Relayed: the person keeps none of the proposed terms. */
+  noTerms?: boolean;
+}
+
+/**
+ * What the person decided about the proposed terms, as it was relayed: which
+ * they keep and which they reworded, each named by its text as it was shown
+ * (D-14), and any bank term they named themselves. Nothing is kept by
+ * default: a term that is not named is dropped.
+ */
+function relayedTerms(
+  terms: readonly ProposedTerm[],
+  words: ReframeWords,
+  options: ReframeOptions,
+  template: string,
+  reply: string,
+): { terms: ReframeTerm[]; picked: (ContentPick & { term: string })[] } {
+  const items = reframeItems(terms);
+  const chosen = relayedSelection(
+    {
+      action: "Recording which terms the person keeps",
+      template,
+      noun: "term",
+      of: "the latest proposal for these words",
+      texts: terms.map((t) => proposedText(t)),
+      numbers: items.map((item) => String(item["number"])),
+      listing: reframeReadBack(terms),
+      items,
+    },
+    { keepText: options.keepText ?? [], editText: options.editText ?? [] },
+    "<the term as shown>=<their words for what it means>",
+  );
+  const kept: ReframeTerm[] = [];
+  const picked: (ContentPick & { term: string })[] = [];
+  for (const [at, said] of [...chosen.entries()].sort((x, y) => x[0] - y[0])) {
+    const term = terms[at] as ProposedTerm;
+    const id = `k${kept.length + 1}`;
+    kept.push(
+      said === null
+        ? keptTerm(term, id)
+        : {
+            ...keptTerm(term, id),
+            meaning: ownMeaning(said),
+            worded: "edited",
+            proposed_meaning: term.meaning,
+          },
+    );
+    picked.push({ ...contentPick(proposedText(term)), term: id });
+  }
+  return { terms: relayedAdds(kept, words, options.add ?? [], reply), picked };
+}
+
+/**
+ * The bank terms the person named themselves in a relay, after the terms
+ * they kept: each one their reply names, with a span of their words, at
+ * most as many as a proposal holds.
+ */
+function relayedAdds(
+  kept: ReframeTerm[],
+  words: ReframeWords,
+  adds: readonly string[],
+  reply: string,
+): ReframeTerm[] {
+  if (adds.length > REFRAME_TERMS.max)
+    throw configError(
+      "too_many_adds",
+      `--add is given ${adds.length} times; a person adds at most ${REFRAME_TERMS.max} bank terms at once, as at a terminal. Nothing was recorded.`,
+    );
+  for (const item of adds) {
+    const added = addedTerm(item, words);
+    if (!wordsName(reply, added.term))
+      throw configError(
+        "add_not_in_words",
+        `--add names ${termText(added.term)}, and the person's reply does not name it. A term is added only when the person names it in their own words: relay their reply as they said it. Nothing was recorded.`,
+      );
+    if (kept.some((t) => t.bank_id === added.term.id))
+      throw configError(
+        "term_twice",
+        `${termText(added.term)} is named twice. Keep a proposed term with --keep-text, or add a bank term with --add, once. Nothing was recorded.`,
+      );
+    kept.push({
+      id: `k${kept.length + 1}`,
+      term_zh: added.term.zh,
+      term_en: added.term.en,
+      category: added.term.category,
+      meaning: added.term.meaning,
+      quote: added.quote,
+      span: added.span,
+      origin: "bank",
+      bank_id: added.term.id,
+      worded: "added",
+    });
+  }
+  return kept;
+}
+
+const ADD_TERM_QUESTION =
+  "Add a term of the bank yourself? Type it as `bungo reframe terms` lists it, then = and the words of yours it names, like `懸念 (suspense)=<your words>`. Press Enter to finish.";
+
+/**
+ * The person goes through the proposed terms at a terminal: keeps a term,
+ * puts its meaning in their own words, or drops it; then may name bank terms
+ * themselves. Only what comes out of here is theirs.
+ */
+async function goThroughTerms(
+  deps: Deps,
+  terms: readonly ProposedTerm[],
+  words: ReframeWords,
+): Promise<ReframeTerm[]> {
+  const human = deps.human;
+  const kept: ReframeTerm[] = [];
+  for (const [i, term] of terms.entries()) {
+    const choice = await keepEditDelete(human, [
+      "",
+      `${i + 1} of ${terms.length} · ${proposedText(term)}`,
+      ...termContext(term).map((line) => `  ${line}`),
+    ]);
+    if (choice === "delete") continue;
+    const id = `k${kept.length + 1}`;
+    if (choice === "keep") {
+      kept.push(keptTerm(term, id));
+      continue;
+    }
+    // A meaning that does not fit is asked for again, like a bad add line.
+    let meaning: string | null = null;
+    let refused = false;
+    for (let tries = 0; tries < 3 && meaning === null; tries++) {
+      const said = await human.ask(
+        "Say in a line what it means to you here. Press Enter to keep the meaning as it is.",
+      );
+      if (said.trim() === "") break;
+      try {
+        meaning = ownMeaning(said);
+      } catch (error) {
+        if (!(error instanceof BungoError)) throw error;
+        refused = true;
+        human.say(
+          `  A meaning is one line of at most ${MAX_MEANING} characters; that was ${said.replace(/\s+/g, " ").trim().length}. Say it shorter.`,
+        );
+      }
+    }
+    if (meaning === null && refused) human.say("  The meaning stays as it was proposed.");
+    kept.push(
+      meaning === null || meaning === term.meaning
+        ? keptTerm(term, id)
+        : { ...keptTerm(term, id), meaning, worded: "edited", proposed_meaning: term.meaning },
+    );
+  }
+  human.say("");
+  for (let asked = 0; asked < REFRAME_TERMS.max; asked++) {
+    const answer = await human.ask(ADD_TERM_QUESTION);
+    if (answer.trim() === "") break;
+    try {
+      const added = addedTerm(answer, words);
+      if (kept.some((t) => t.bank_id === added.term.id)) {
+        human.say(`  ${termText(added.term)} is already kept.`);
+        continue;
+      }
+      kept.push({
+        id: `k${kept.length + 1}`,
+        term_zh: added.term.zh,
+        term_en: added.term.en,
+        category: added.term.category,
+        meaning: added.term.meaning,
+        quote: added.quote,
+        span: added.span,
+        origin: "bank",
+        bank_id: added.term.id,
+        worded: "added",
+      });
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+      human.say(`  ${error.message.replace(/ Nothing was recorded\.$/, "")}`);
+    }
+  }
+  return kept;
+}
+
+/** One confirmed term on one line, with the words it names; `new` is always said. */
+function termSummary(term: ReframeTerm): string {
+  return `${proposedText(term)}${term.origin === "new" ? " [NEW: not in bungo's term bank]" : ""} for "${brief(term.quote, 80)}": ${brief(term.meaning, 160)}`;
+}
+
+/**
+ * Write what the person decided: a reframe record next to their words, and
+ * the reframer's run as evidence. The words themselves are not touched.
+ */
+function fileReframe(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  words: ReframeWords,
+  held: HeldReframe | null,
+  decided: {
+    terms: ReframeTerm[];
+    picked?: (ContentPick & { term: string })[];
+    words: string;
+    source: PersonSource;
+  },
+): { record: ReframeRecord; story: Story } {
+  const at = deps.now().toISOString();
+  const record: ReframeRecord = {
+    type: "reframe",
+    id: `reframe-${deps.randomHex(8)}`,
+    from: words.from,
+    words_sha256: words.sha256,
+    terms: decided.terms,
+    proposal: held
+      ? {
+          run_id: held.run.run_id,
+          attempt_id: attemptId(held.run),
+          tree_sha256: held.run.tree_sha256 as string,
+          evidence: fileEvidence(project, held.run, held.frozen),
+        }
+      : null,
+    ...(decided.picked !== undefined && decided.picked.length > 0
+      ? { picked: decided.picked }
+      : {}),
+    words: decided.words,
+    source: decided.source,
+    recorded_at: at,
+  };
+  const story = appendRecords(project, storyId, loadStory(project, storyId).revision, [record]);
+  if (held)
+    saveRun(
+      project,
+      { ...held.run, reframe_record: record.id },
+      "adopted",
+      `decided by the person: ${record.id} at revision ${story.revision}`,
+      at,
+    );
+  return { record, story };
+}
+
+function reframeRecordedLines(record: ReframeRecord, words: ReframeWords): string[] {
+  return recorded(
+    [
+      record.terms.length > 0
+        ? `${record.terms.length} term${record.terms.length === 1 ? "" : "s"} the person confirmed for ${words.label}, ${sourceText(record.source)} (${record.id})`
+        : `the person kept none of the proposed terms for ${words.label}, ${sourceText(record.source)} (${record.id}); earlier terms for the same words no longer count`,
+      ...record.terms.map((term) => `  ${termSummary(term)}`),
+      "the person's words themselves are unchanged; the terms are filed next to them",
+    ],
+    [],
+  );
+}
+
+function nothingLine(
+  proposal: { reason: NothingReason; note: string },
+  words: ReframeWords,
+): string {
+  return `The reframer found nothing to reframe in ${words.label}: ${NOTHING_TEXT[proposal.reason]} (${proposal.reason})${proposal.note !== "" ? `. ${proposal.note}` : ""}. No terms are shown and nothing is recorded.`;
+}
+
+function proposalData(held: HeldReframe): Record<string, unknown> {
+  const proposal = held.proposal;
+  return proposal.kind === "none"
+    ? { run: held.run.run_id, kind: "none", reason: proposal.reason, note: proposal.note }
+    : {
+        run: held.run.run_id,
+        kind: "terms",
+        terms: proposal.terms,
+        items: reframeItems(proposal.terms),
+      };
+}
+
+/** The proposal as the agent is told to read it back, and how to relay what the person decides. */
+function reframeProposalLines(
+  terms: readonly ProposedTerm[],
+  words: ReframeWords,
+  template: string,
+  lead = "Next:",
+): string[] {
+  const fresh = terms.filter((t) => t.origin === "new").length;
+  return [
+    `An agent read ${words.label} and proposes ${terms.length} term${terms.length === 1 ? "" : "s"} that could name how the person wants the piece to feel${fresh > 0 ? `; ${fresh} of them NEW, not in bungo's term bank` : ""}. Nothing is kept until the person keeps it. Read these back to them, each with their own words next to it. ${BY_TEXT}`,
+    ...reframeReadBack(terms),
+    `${lead} relay what they decide about the terms, with the words in which they said so: ${template}`,
+    "  A term you do not name is dropped; nothing is kept by default. --edit-text puts the meaning in their words; the term and their words stay as they are.",
+  ];
+}
+
+/** Go through a proposal at a terminal and file what the person keeps. */
+async function confirmTermsAtTerminal(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  words: ReframeWords,
+  held: HeldReframe & { proposal: { kind: "terms" } },
+): Promise<{ record: ReframeRecord; story: Story }> {
+  const terms = held.proposal.terms;
+  heading(deps.human, `How you want it to feel, in named terms. Story ${storyId}`, [
+    `Your words: ${words.label}. They stay as you said them; a term only names a part of them.`,
+    `An agent proposes ${terms.length} term${terms.length === 1 ? "" : "s"}. Nothing counts until you keep it.`,
+  ]);
+  const kept = await goThroughTerms(deps, terms, words);
+  const typed = await confirm(
+    deps.human,
+    kept.length > 0
+      ? kept.map(termSummary)
+      : ["no term; your words stand as they are, and earlier terms for them no longer count"],
+    "reframe_declined",
+  );
+  return fileReframe(deps, project, storyId, words, held, {
+    terms: kept,
+    words: typed,
+    source: HUMAN_SOURCE,
+  });
+}
+
+/**
+ * After `feel` recorded a reaction: have the reframer read the same words.
+ * It never holds the words up and never changes them: whatever happens here
+ * is said after they are on record. At a terminal the person goes through
+ * the terms; relayed, the terms are printed for the agent to read back, and
+ * what the person decides is relayed with `bungo reframe`.
+ */
+async function reframeAfterFeel(
+  deps: Deps,
+  project: Project,
+  story: Story,
+  layers: readonly LayerRules[],
+  reaction: ReactionRecord,
+  relay: { from: string } | null,
+): Promise<{ lines: string[]; data: Record<string, unknown>; story: Story }> {
+  const storyId = story.id;
+  const reframer = reframerOrWhy(project, layers);
+  // A project that routes no reframer of its own has not asked for this run:
+  // `feel` stays as it was, and `bungo reframe` is there on demand.
+  if ("missing" in reframer)
+    return reframer.placeholder
+      ? { lines: [`Hint: ${reframer.missing}`], data: { reframe: null }, story }
+      : { lines: [], data: {}, story };
+  const words = feelWords(reaction);
+  const again = `bungo reframe --story ${storyId} --from feel`;
+  deps.progress(
+    "Reading the words for terms that could name how the piece should feel. An agent proposes; the person decides.",
+  );
+  let held: HeldReframe;
+  try {
+    held = await runReframe(deps, project, story, layers, words, reframer, again);
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return {
+      lines: [
+        `No terms were proposed: ${error.message}`,
+        `  To have the words read for terms again: ${again}`,
+      ],
+      data: { reframe: null, reframe_problem: error.code },
+      story,
+    };
+  }
+  if (held.proposal.kind === "none")
+    return {
+      lines: [nothingLine(held.proposal, words)],
+      data: { reframe: { proposal: proposalData(held) } },
+      story,
+    };
+  if (relay) {
+    const template = `${again} --relayed-from "${relay.from}" --verbatim "<the words in which they answered>"   with ${REFRAME_TERM_FLAGS}`;
+    return {
+      lines: reframeProposalLines(held.proposal.terms, words, template, "Also:"),
+      data: { reframe: { proposal: proposalData(held) } },
+      story,
+    };
+  }
+  try {
+    const filed = await confirmTermsAtTerminal(
+      deps,
+      project,
+      storyId,
+      words,
+      held as HeldReframe & { proposal: { kind: "terms" } },
+    );
+    return {
+      lines: reframeRecordedLines(filed.record, words),
+      data: { reframe: filed.record },
+      story: filed.story,
+    };
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return {
+      lines: [
+        `No terms were recorded: ${error.message} Your words are on record as they are.`,
+        `  To go through the terms again: ${again}`,
+      ],
+      data: { reframe: null, reframe_problem: error.code },
+      story,
+    };
+  }
+}
+
+/** `bungo reframe terms`: the bank, as the reframer is given it. Needs no project. */
+function reframeTermsResult(): CommandResult {
+  const lines = [
+    "bungo's term bank: names from literary craft, rhetoric and visual design for how a piece should feel.",
+    "A reframer proposes from it and the person confirms; the hints are for the reframer only, and bungo matches nothing against them.",
+    "",
+  ];
+  for (const category of TERM_CATEGORIES) {
+    lines.push(
+      `${category.zh} (${category.en}) — ${category.id}${category.picture ? "   about a picture: applied to what copy controls; the rest is a note for whoever makes the picture" : ""}`,
+    );
+    for (const term of TERM_BANK.filter((t) => t.category === category.id))
+      lines.push(`  ${termText(term)}   [${term.id}]`, `      ${term.meaning}  ${term.meaning_en}`);
+    lines.push("");
+  }
+  lines.push(
+    'To add a bank term the person names themselves, in a relay: --add "<the term as listed here>=<the words of theirs it names>".',
+  );
+  return {
+    exit: 0,
+    data: { categories: TERM_CATEGORIES, terms: TERM_BANK },
+    text: lines,
+  };
+}
+
+/**
+ * `bungo reframe`: named terms for how a person wants the piece to feel,
+ * read from their own words on record: the latest reaction (`--from feel`),
+ * the goal (`--from goal`) or a direction note (`--from direction`).
+ *
+ *   propose   without a relay, the reframer reads the words and proposes 2
+ *             to 4 terms, or says there is nothing to reframe. At a terminal
+ *             the person goes through them; otherwise they are printed for
+ *             the agent to read back, and nothing is recorded.
+ *   decide    `--relayed-from`, `--verbatim` and `--keep-text`, `--edit-text`,
+ *             `--add` or `--no-terms`: what the person decided, each term
+ *             named by its text as shown. A term not named is dropped.
+ *
+ * It never writes the person's words, the goal's effects or a technique pick.
+ */
+export async function cmdReframe(
+  deps: Deps,
+  projectDir: string | undefined,
+  action: string | undefined,
+  options: ReframeOptions = {},
+): Promise<CommandResult> {
+  if (action === "terms") return reframeTermsResult();
+  if (action !== undefined)
+    throw configError(
+      "unknown_action",
+      `bungo reframe takes one action, "terms", or none. Got "${action}". See bungo reframe --help.`,
+    );
+  if (options.story === undefined)
+    throw configError("missing_option", "--story is required. See bungo reframe --help.");
+  const storyId = options.story;
+  if (options.from !== undefined && !isReframeFrom(options.from))
+    throw configError(
+      "invalid_from",
+      `--from takes ${REFRAME_FROM.join(", ")}; got "${options.from}". Nothing was read.`,
+    );
+  const keep = options.keepText ?? [];
+  const edits = options.editText ?? [];
+  const adds = options.add ?? [];
+  const deciding =
+    keep.length > 0 || edits.length > 0 || adds.length > 0 || options.noTerms === true;
+  if (options.noTerms === true && (keep.length > 0 || edits.length > 0 || adds.length > 0))
+    throw configError(
+      "invalid_selection",
+      "--no-terms keeps none, so it cannot be given with --keep-text, --edit-text or --add. Nothing was recorded.",
+    );
+  const project = openProject(projectDir ?? deps.cwd);
+  let story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const from: ReframeFrom =
+    (options.from as ReframeFrom | undefined) ??
+    (draftState(story, reviewLoopCap(layers)?.max_rounds ?? null).reaction ? "feel" : "goal");
+  const words = reframeWordsOf(project, story, layers, from, options.material);
+  const again = `bungo reframe --story ${storyId} ${reframeFromFlags(words)}`;
+  const template = `${again} ${RELAY_HINT}   with ${REFRAME_TERM_FLAGS}`;
+  const action_ = "Recording which terms the person keeps";
+  const relay = relayed(deps, options, action_, template);
+  if (!relay && deciding) requireRelay(deps.env, action_, undefined, template);
+  const base = { story: storyId, from: words.from, words_sha256: words.sha256 };
+  if (relay) {
+    const held = heldReframe(project, story, words);
+    const addOnly =
+      adds.length > 0 && keep.length === 0 && edits.length === 0 && options.noTerms !== true;
+    // No term proposal waits (none was made, or the reframer found nothing to
+    // reframe): the person may still name bank terms themselves, each one
+    // their reply names, with the span of their words it names.
+    if ((!held || held.proposal.kind === "none") && addOnly) {
+      const source = relayedSource(relay.from, relay.words);
+      // Adding is additive: the terms the person already confirmed for these
+      // same words stay, and the latest record carries them with the new ones.
+      const earlier = latestReframe(story.records, sourceKey(words.from));
+      const carried =
+        earlier && earlier.words_sha256 === words.sha256
+          ? earlier.terms.map((term, i) => ({ ...term, id: `k${i + 1}` }))
+          : [];
+      const filed = fileReframe(deps, project, storyId, words, null, {
+        terms: relayedAdds(carried, words, adds, relay.words),
+        words: relay.words,
+        source,
+      });
+      story = filed.story;
+      return {
+        exit: 0,
+        data: { ...base, relayed: true, revision: story.revision, reframe: filed.record },
+        text: [
+          ...reframeRecordedLines(filed.record, words),
+          `Next: bungo draft --story ${storyId}`,
+        ],
+      };
+    }
+    if (!held)
+      throw notReady(
+        "no_proposal",
+        `No proposal of the reframer for ${words.label} waits for the person's decision. Have one made and read it to them first: ${again}. A bank term the person names themselves can be added without one: --add "<a bank term>=<the words of theirs it names>". Nothing was recorded.`,
+      );
+    if (held.proposal.kind === "none")
+      throw configError(
+        "nothing_to_confirm",
+        `The reframer found nothing to reframe in ${words.label} (${held.proposal.reason}); there is no term to keep. A bank term the person names themselves can still be added with --add alone. Nothing was recorded.`,
+      );
+    if (!deciding) throw decisionRequired(action_, template, reframeReadBack(held.proposal.terms));
+    const source = relayedSource(relay.from, relay.words);
+    const went = relayedTerms(held.proposal.terms, words, options, template, relay.words);
+    const filed = fileReframe(deps, project, storyId, words, held, {
+      terms: went.terms,
+      picked: went.picked,
+      words: relay.words,
+      source,
+    });
+    story = filed.story;
+    return {
+      exit: 0,
+      data: { ...base, relayed: true, revision: story.revision, reframe: filed.record },
+      text: [
+        ...reframeRecordedLines(filed.record, words),
+        `Next: ${filed.record.terms.length > 0 ? `the writer and the reviewer of the next round are given each term with the person's words: bungo draft --story ${storyId}` : `bungo draft --story ${storyId}`}`,
+      ],
+    };
+  }
+  requireHost(deps.env, "Proposing terms for the person's words");
+  const reframer = reframerSetup(project, layers);
+  if ("missing" in reframer)
+    throw configError("no_route", reframer.missing, {
+      looked_up: [...REFRAME_ROUTE_KEYS],
+      file: `${RULES_DIR}/layers/`,
+    });
+  deps.progress(
+    `Reading ${words.label} for terms that could name how the piece should feel (route ${reframer.route_key}). An agent proposes; the person decides.`,
+  );
+  const held = await runReframe(deps, project, story, layers, words, reframer, again);
+  const data = { ...base, route_key: reframer.route_key, proposal: proposalData(held) };
+  if (held.proposal.kind === "none")
+    return { exit: 0, data, text: [nothingLine(held.proposal, words)] };
+  if (!deps.human.interactive)
+    return { exit: 0, data, text: reframeProposalLines(held.proposal.terms, words, template) };
+  const filed = await confirmTermsAtTerminal(
+    deps,
+    project,
+    storyId,
+    words,
+    held as HeldReframe & { proposal: { kind: "terms" } },
+  );
+  story = filed.story;
+  return {
+    exit: 0,
+    data: { ...data, revision: story.revision, reframe: filed.record },
+    text: [...reframeRecordedLines(filed.record, words), `Next: bungo draft --story ${storyId}`],
+  };
+}
+
+/**
+ * The terms in force for a round: what the person confirmed for the reaction
+ * the round answers, for the goal it is written for and for the direction
+ * notes it is given, each while those words are unchanged.
+ */
+function reframeInForce(
+  story: Story,
+  loop: DraftState,
+  goal: DraftGoal,
+  material: readonly ResolvedMaterial[],
+): Assembly["reframe"] {
+  const records = reframesInForce(story.records, {
+    reaction: loop.reaction?.id ?? null,
+    goal: {
+      id: goal.id,
+      sha256: wordsSha256(
+        { kind: "goal", goal: goal.id, from: goal.from },
+        GOAL_QUESTIONS.map((q) => ({ part: q, text: goal.answers[q] })),
+      ),
+    },
+    directions: material
+      .filter((m) => m.kind === DIRECTION_KIND)
+      .map((m) => ({ name: m.name, sha256: m.sha256 })),
+  });
+  const terms = reframeBrief(records);
+  if (terms.length === 0) return null;
+  return {
+    records: records.filter((r) => r.terms.length > 0).map((r) => r.id),
+    packet: { input: "reframe", terms },
+  };
+}
+
+/** What the reviewer says about each confirmed term, variant by variant. */
+function reframeAnswerLines(content: RoundContent): string[] {
+  if (content.reframe.length === 0) return [];
+  const said = reviewReframeOf(content.review);
+  const lines = ["── How you want it to feel, term by term: did each variant answer it? ──"];
+  for (const term of content.reframe) {
+    lines.push(
+      `${proposedText(term)}${term.origin === "new" ? " [NEW: not in bungo's term bank]" : ""} for "${brief(term.quote, 60)}": ${brief(term.meaning, 120)}`,
+    );
+    for (const variant of said.find((item) => item.term === term.id)?.variants ?? [])
+      lines.push(`  ${variant.id} ${variant.answered}: ${variant.note}`);
+  }
+  return lines;
 }
 
 export interface AcceptOptions extends RelayOptions {

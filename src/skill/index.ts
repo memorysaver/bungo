@@ -10,6 +10,7 @@ import accept from "./procedures/accept.md";
 import draft from "./procedures/draft.md";
 import feel from "./procedures/feel.md";
 import material from "./procedures/material.md";
+import reframe from "./procedures/reframe.md";
 import setup from "./procedures/setup.md";
 import technique from "./procedures/technique.md";
 import json from "./references/json.md";
@@ -63,6 +64,12 @@ export const PROCEDURES: readonly SkillDoc[] = [
     path: "procedures/feel.md",
     summary: "record how a round reads, and what it comes down to",
     text: feel,
+  },
+  {
+    name: "reframe",
+    path: "procedures/reframe.md",
+    summary: "name how your person wants it to feel, in terms they confirm",
+    text: reframe,
   },
   {
     name: "accept",

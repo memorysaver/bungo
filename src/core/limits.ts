@@ -31,12 +31,13 @@ import {
   MIN_SOURCE_QUOTE,
 } from "./feedback.ts";
 import { FILL_BOUNDS, MAX_FILL_NOTE, MAX_SOURCE_TITLE } from "./fill.ts";
+import { MAX_MEANING, MAX_SIGN, MAX_TERM_NAME, REFRAME_TERMS } from "./reframe.ts";
 
-/** The steps of a round, and the extractor of `bungo feel`. */
-export type LimitStep = DraftStepId | "feel";
+/** The steps of a round, the extractor of `bungo feel`, and the reframer of `bungo reframe`. */
+export type LimitStep = DraftStepId | "feel" | "reframe";
 
 /** Parts of a review that are only asked for in some rounds. */
-export type LimitPart = "reader" | "feedback" | "rhetoric";
+export type LimitPart = "reader" | "feedback" | "rhetoric" | "reframe";
 
 export interface StepLimit {
   /** The exported constant the validator checks against, by name. */
@@ -54,7 +55,7 @@ export const LIMITS: readonly StepLimit[] = [
   {
     name: "DEFAULT_CANDIDATE_LIMITS",
     values: [DEFAULT_CANDIDATE_LIMITS.maxFileBytes, DEFAULT_CANDIDATE_LIMITS.maxFiles],
-    steps: [...DRAFT_STEP_IDS, "feel"],
+    steps: [...DRAFT_STEP_IDS, "feel", "reframe"],
     text: `Each file you hand in: at most ${DEFAULT_CANDIDATE_LIMITS.maxFileBytes} bytes; at most ${DEFAULT_CANDIDATE_LIMITS.maxFiles} files in all.`,
   },
   {
@@ -157,6 +158,13 @@ export const LIMITS: readonly StepLimit[] = [
     text: `In \`feedback\`, every \`note\`: at most ${MAX_FEEDBACK_NOTE} characters.`,
   },
   {
+    name: "MAX_FEEDBACK_NOTE",
+    values: [MAX_FEEDBACK_NOTE],
+    steps: ["review"],
+    part: "reframe",
+    text: `In \`reframe\`, every \`note\`: at most ${MAX_FEEDBACK_NOTE} characters.`,
+  },
+  {
     name: "MIN_RHETORIC_LINE",
     values: [MIN_RHETORIC_LINE],
     steps: ["review"],
@@ -180,6 +188,36 @@ export const LIMITS: readonly StepLimit[] = [
     values: [MAX_QUESTION_LENGTH],
     steps: ["feel"],
     text: `Every \`question\`: at most ${MAX_QUESTION_LENGTH} characters.`,
+  },
+  {
+    name: "REFRAME_TERMS",
+    values: [REFRAME_TERMS.min, REFRAME_TERMS.max],
+    steps: ["reframe"],
+    text: `\`terms\`: ${REFRAME_TERMS.min} to ${REFRAME_TERMS.max} when you propose any, none twice; or \`"reframe": "none"\` with a reason.`,
+  },
+  {
+    name: "MAX_TERM_NAME",
+    values: [MAX_TERM_NAME],
+    steps: ["reframe"],
+    text: `\`term_zh\` and \`term_en\`: at most ${MAX_TERM_NAME} characters each.`,
+  },
+  {
+    name: "MAX_MEANING",
+    values: [MAX_MEANING],
+    steps: ["reframe"],
+    text: `Every \`meaning\`: at most ${MAX_MEANING} characters, one plain line.`,
+  },
+  {
+    name: "MAX_SIGN",
+    values: [MAX_SIGN],
+    steps: ["reframe"],
+    text: `Every \`sign\`: at most ${MAX_SIGN} characters.`,
+  },
+  {
+    name: "MAX_FEEDBACK_NOTE",
+    values: [MAX_FEEDBACK_NOTE],
+    steps: ["reframe"],
+    text: `\`note\`: at most ${MAX_FEEDBACK_NOTE} characters.`,
   },
 ];
 

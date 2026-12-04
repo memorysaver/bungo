@@ -619,7 +619,9 @@ describe("the extractor is a role like any other: routed by the project, never b
     ]);
     expect(placeholder.route).toBeUndefined();
     expect(placeholder.route_placeholder).toBe('"feel.extractor" in shared:shared');
-    expect(() => layer({ routing: { "feel.writer": route } })).toThrow(/has one role, "extractor"/);
+    expect(() => layer({ routing: { "feel.writer": route } })).toThrow(
+      /has two roles, "extractor" and "reframer"/,
+    );
     // A writer's route is not the extractor's.
     expect(composeFeel([layer({ routing: { writer: route } })]).route).toBeUndefined();
   });
