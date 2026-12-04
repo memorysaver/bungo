@@ -873,6 +873,81 @@ export interface ReactionRecord {
   recorded_at: string;
 }
 
+/**
+ * What the story was at when the person said something before it had any
+ * draft round: the stage the staged path derives for it, and the latest
+ * outline run of the story with its state at that moment, when there is one.
+ * The words are said next to that run; nothing here says the person read it
+ * (a run still at work has nothing to read). D-28.
+ */
+export interface BeforeDraftAbout {
+  stage: StageId;
+  /**
+   * How the stage was obtained: `derived` by the staged path, or `default`,
+   * copy, the stage the draft loop writes in, when nothing could be derived
+   * (`stage_note` says why).
+   */
+  stage_from: "derived" | "default";
+  stage_note?: string;
+  /** The latest outline writer run that was held, adopted or at work, staged or a draft-loop step. */
+  outline?: BeforeDraftRun;
+  /** At the copy stage: the latest staged copy writer run that was held, adopted or at work. */
+  copy?: BeforeDraftRun;
+}
+
+/** A run the person's words were said next to, as it was when they were recorded. */
+export interface BeforeDraftRun {
+  run_id: string;
+  role: RoleId;
+  /** The run's state when the words were recorded: held, adopted, or still at work. */
+  state: string;
+  /** Set once the run handed in something the host froze. */
+  attempt_id?: string;
+  tree_sha256?: string;
+}
+
+/**
+ * What the person said about a story before it had any draft round (D-28).
+ * It is the same kind of record as a reaction, taken apart and confirmed the
+ * same way, but it claims no round and no draft: it is tied to the stage the
+ * story was at, and to the outline run it was said next to. It does not move
+ * the draft loop; the story's later outline and draft packets carry it.
+ */
+export interface BeforeDraftReactionRecord {
+  type: "reaction";
+  id: string;
+  stage: StageId;
+  before_draft: true;
+  about: BeforeDraftAbout;
+  /** The person's own words, unedited. */
+  words: string;
+  /** Typed or relayed by the person. A replay is never recorded before a round. */
+  source: WordsSource;
+  recorded_at: string;
+}
+
+/** Words of the person's that `bungo feel` takes apart: about a round, or said before any round. */
+export type FeelWords = ReactionRecord | BeforeDraftReactionRecord;
+
+export function isBeforeDraft(record: FeelWords): record is BeforeDraftReactionRecord {
+  return (record as Partial<BeforeDraftReactionRecord>).before_draft === true;
+}
+
+/** Where the words were said, in a few words: "round 2", or "the outline stage, before any draft round". */
+export function wordsAt(record: FeelWords): string {
+  return isBeforeDraft(record)
+    ? `the ${record.about.stage} stage, before any draft round`
+    : `round ${record.round}`;
+}
+
+/** The words a person said before any round, oldest first: typed or relayed, never a replay. */
+export function beforeDraftWords(story: Pick<Story, "records">): BeforeDraftReactionRecord[] {
+  return story.records.filter(
+    (r): r is BeforeDraftReactionRecord =>
+      r.type === "reaction" && isBeforeDraft(r) && fromPerson(r.source),
+  );
+}
+
 export type ChosenDirection =
   | { from: "reviewer"; id: string; label: string; change: string }
   /** The person typed a direction of their own. */
@@ -930,7 +1005,11 @@ export function draftState(story: Pick<Story, "records">, maxRounds: number | nu
   const said = (r: { source?: WordsSource }): boolean => human(r) || r.source?.kind === "replay";
   const reactions = after.filter(
     (r): r is ReactionRecord =>
-      r.type === "reaction" && r.draft === latest.id && said(r) && !disowned(story, r.id),
+      r.type === "reaction" &&
+      !isBeforeDraft(r) &&
+      r.draft === latest.id &&
+      said(r) &&
+      !disowned(story, r.id),
   );
   const acceptances = after.filter(
     (r): r is AcceptanceRecord => r.type === "acceptance" && r.draft === latest.id && human(r),

@@ -206,7 +206,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       },
       {
         name: "feel",
-        summary: "how the round reads, in the person's words; then what the words come down to",
+        summary:
+          "how the round reads, or the story before its first round, in the person's words; then what they come down to",
         usage: [
           `bungo feel --story <id> ${RELAY} --verbatim "<their words>" [--direction "<number, id or their words>"]`,
           `bungo feel --story <id> ${RELAY} --verbatim-file <path> [--direction ...]`,
@@ -221,10 +222,11 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         notes: [
           "Relayed words are the person's exact words, never a summary; they count the same as typed words.",
           "The first form records the words. With an extractor routed it then prints numbered entries to read back.",
+          "It works before the first round too, at the outline stage say: the words are recorded about the story, tied to its stage and to the outline run they were said next to, never to a round. Entries are proposed and decided the same way. The words and the kept entries go to the story's next outline (with the outline module on) and next draft round; a run already at work or held keeps the packet it was given; kept rationale and rhetoric entries go to the voice log, for later pieces. Before a round --direction (no_directions) and --replay (no_draft) are refused: relay the person's words instead.",
           "The --keep-text/--edit-text/--add form records what the person decided; an entry that is not named is dropped.",
           "--keep-text and --edit-text name an entry by its text as it was read back, word for word (spacing may differ); a text that names no entry of the latest proposal, or two, is refused and the entries are listed again.",
           "--run <run id> decides the proposal of one held run of feel (shown by `no_entries_to_decide` and `bungo status --story <id>`), also after the piece is accepted; --drop sets it aside with no entry. Neither records a reaction or reopens the piece; kept entries count for later pieces.",
-          "After new words are recorded, a project that routes a reframer of its own (feel.reframer or reframer; the extractor's route does not start it) has it propose 2 to 4 named terms for how the piece should feel, or say there is nothing to reframe. The words are on record first and are never changed. Terms are decided with bungo reframe before the next bungo draft; once the next round is written they are refused (no_open_reaction). --run, --drop and --replay start no reframer.",
+          "After new words are recorded, a project that routes a reframer of its own (feel.reframer or reframer; the extractor's route does not start it) has it propose 2 to 4 named terms for how the piece should feel, or say there is nothing to reframe. The words are on record first and are never changed. Terms are decided with bungo reframe before the next bungo draft; once the next round is written they are refused (no_open_reaction), except for words said before the first round, which every round is given. --run, --drop and --replay start no reframer.",
         ],
         skill: "feel",
       },
@@ -239,7 +241,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "bungo reframe terms                      (the term bank; needs no project)",
         ],
         notes: [
-          "Reads the person's words from the record only: the reaction the next round answers (--from feel, the default while there is one; no_open_reaction once a later round is written or the piece is accepted), the goal (--from goal), or a note attached as material of kind direction (--from direction; --material names it when there are several). It works before the first round. A replay counts once the person confirmed it.",
+          "Reads the person's words from the record only: the reaction the next round answers (--from feel, the default while there is one; no_open_reaction once a later round is written or the piece is accepted), the goal (--from goal), or a note attached as material of kind direction (--from direction; --material names it when there are several). A replay counts once the person confirmed it.",
+          "Words the person said before the first round (bungo feel) are given to every round, so when no reaction waits --from feel reads them: those whose term proposal still waits for the person, else the latest. It is the default before the first round when there are such words, and after it while such a proposal waits; else the goal. Once the piece is accepted it reads none of them (no_open_reaction). Their kept terms travel with the words, in the said-before input, so a run already at work or held keeps the packet it was given; they are shown to the writer and the reviewer with the words, and are not checked term by term.",
           "Without a relay it has the reframer propose and prints the numbered terms, each with the person's words it names; at a terminal the person goes through them. A term outside the bank is marked NEW everywhere. Nothing to reframe is not kept: asked again, the reframer reads the words again.",
           "The relayed form records what the person decided: the person's exact words, never a summary. Each term is named by its text as shown, word for word (pick_mismatch, pick_ambiguous); a term not named is dropped, and nothing is kept by default. --add takes only a bank term the person named in their reply, with the span of their words it names, at most 4; with no term proposal waiting (none made, or nothing to reframe) --add alone adds the terms they named to those already kept for the same words.",
           "It never changes the person's words, the goal's effects or a technique pick. Kept terms go to the writer and the reviewer of later rounds, each next to its words; the reviewer notes answered, partly or not per variant.",

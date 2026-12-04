@@ -18,7 +18,8 @@
  */
 import { abolishedKeys, tooLong } from "./contracts.ts";
 import { echoProblems, schemaProblems } from "./echo.ts";
-import type { ReactionRecord, Variant } from "./draft.ts";
+import type { BeforeDraftAbout, ReactionRecord, Variant } from "./draft.ts";
+import type { StageId } from "./model.ts";
 import { fromPerson, type LedgerRecord, type WordsSource } from "./next.ts";
 import type { ContentPick } from "./picks.ts";
 
@@ -206,11 +207,16 @@ export interface ExtractionRef {
 export interface FeedbackRecord {
   type: "feedback";
   id: string;
-  stage: "copy";
+  /** "copy" for words about a round; for words said before any round, the stage they were said at. */
+  stage: StageId;
   /** The reaction record the entries are taken from. */
   reaction: string;
-  draft: string;
-  round: number;
+  /** The draft and the round the words are about. Absent for words said before any round (D-28). */
+  draft?: string;
+  round?: number;
+  /** Set for words said before any round: they claim none, and say where the story was instead (D-28). */
+  before_draft?: true;
+  about?: BeforeDraftAbout;
   status: "confirmed" | "unconfirmed-replay" | "disowned" | "dropped";
   entries: FeedbackEntry[];
   /** The extractor's question for each field it could not fill, with the person's answer when they gave one. */
@@ -488,7 +494,8 @@ export interface FeedbackBrief {
   schema: "bungo-feedback/v1";
   feedback: string;
   reaction: string;
-  round: number;
+  /** The round the words are about; absent for words said before any round. */
+  round?: number;
   /** "confirmed" by a person at a terminal, or an "unconfirmed-replay". */
   status: FeedbackRecord["status"];
   /** For a replay: where the person said it, as stated by whoever ran the replay. */
@@ -503,7 +510,7 @@ export function feedbackBrief(record: FeedbackRecord): FeedbackBrief {
     schema: "bungo-feedback/v1",
     feedback: record.id,
     reaction: record.reaction,
-    round: record.round,
+    ...(record.round !== undefined ? { round: record.round } : {}),
     status: record.status,
     ...(replay ? { replayed_from: replay.said_at } : {}),
     entries: record.entries.map((e) => ({

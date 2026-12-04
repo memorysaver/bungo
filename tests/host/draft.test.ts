@@ -670,8 +670,10 @@ describe("feel: the person says how it reads, and the next round is written from
     draftAgent(world);
   });
 
-  test("it needs a person at a terminal and a round to read", async () => {
-    expect(await code(() => cmdFeel(world.deps, world.root, QUICK))).toBe("no_draft/3");
+  test("it needs a person at a terminal; before any round it asks about the story instead (D-28)", async () => {
+    world.human.answers.push("");
+    expect(await code(() => cmdFeel(world.deps, world.root, QUICK))).toBe("reaction_empty/3");
+    expect(readStoryOf(world, QUICK).records).toEqual([]);
     await draft();
     world.human.interactive = false;
     expect(await code(() => cmdFeel(world.deps, world.root, QUICK))).toBe("needs_person/3");
@@ -1146,9 +1148,18 @@ describe("a round can be picked up again", () => {
       "write:held",
       "review:invalid",
     ]);
-    // No reaction and no acceptance without a reviewed round.
-    expect(await code(() => cmdFeel(world.deps, world.root, QUICK))).toBe("no_draft/3");
+    // No reaction to a round and no acceptance without a reviewed round. What
+    // the person says now is about the story, before any round (D-28).
+    world.human.answers.push("");
+    expect(await code(() => cmdFeel(world.deps, world.root, QUICK))).toBe("reaction_empty/3");
     expect(await code(() => cmdAccept(world.deps, world.root, QUICK, {}))).toBe("no_draft/3");
+    // No words, so nothing was recorded, and no run was touched.
+    expect(readStoryOf(world, QUICK).records).toEqual([]);
+    expect(runsOf().map((r) => `${r.step}:${r.state}`)).toEqual([
+      "brief:held",
+      "write:held",
+      "review:invalid",
+    ]);
 
     script.badReview = false;
     script.played = [];

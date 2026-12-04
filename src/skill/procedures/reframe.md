@@ -21,7 +21,7 @@ as a name for a part of what they said.
 - On demand, from words already on record:
 
 ```text
-bungo reframe --story <id>                       (the reaction the next round answers, else the goal)
+bungo reframe --story <id>                       (the reaction the next round answers, else words said before the first round while there is no round or their proposal waits, else the goal)
 bungo reframe --story <id> --from goal           (the goal's answers; works before the first round)
 bungo reframe --story <id> --from direction [--material <name>]
 ```
@@ -35,6 +35,15 @@ of your own; there is no flag for that.
 is written, or the piece is accepted, there is none (`no_open_reaction`):
 reframe the goal or a direction note instead. A replayed reaction counts
 once your person confirmed it is theirs.
+
+Words your person said before the first round (`bungo feel` works then
+too) are given to every round of the piece. So when no reaction waits,
+`--from feel` reads those: the ones whose term proposal still waits for
+your person, else the latest. A proposal for them can still be decided
+after round 1. Without `--from`, bungo reads them before the first round,
+and after it while such a proposal waits; otherwise the goal. Once the
+piece is accepted it reads none of them (`no_open_reaction`): no round
+follows that could be given the terms.
 
 On demand the route is `feel.reframer`, else `reframer`, else the
 extractor's. With none, `bungo reframe` stops with `no_route`. After `feel`
@@ -101,6 +110,12 @@ bungo reframe --story <id> [--from ...] --relayed-from chat --verbatim "<the wor
   neither; for those see the procedure `technique`.
 - Terms for words that changed (a new reaction, a new goal, an edited note)
   no longer count. Rounds already written do not change.
+- Terms for words said before the first round travel with those words, to
+  the next outline and every later round, in the same input. A step already
+  held or at work keeps the packet it was given and is not redone for them.
+  They are shown to the writer and the reviewer with the words, and are not
+  checked term by term: the reviewer gives no `answered`, `partly` or `not`
+  for them.
 
 ## The bank
 

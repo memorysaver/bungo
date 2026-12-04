@@ -260,8 +260,13 @@ export interface PacketReframer {
 export interface PacketFeel {
   /** The reaction record the words belong to. */
   reaction: string;
-  /** The round the person read. */
-  round: number;
+  /** The round the person read. Absent for words said before any round. */
+  round?: number;
+  /**
+   * For words said before any round (D-28): the stage the story was at, and
+   * whether an outline of the story is among the inputs under `previous`.
+   */
+  before_draft?: { stage: StageId; outline: boolean };
   /** Name of the packet input that holds the words. */
   input: string;
   /** The person's own words, unedited. */
@@ -269,6 +274,30 @@ export interface PacketFeel {
   /** Prefix of the packet inputs that hold the round they read. */
   previous: string;
   replayed_from?: string;
+}
+
+/**
+ * What the person said about the piece before any draft round was written,
+ * in their own words, with the entries they kept (D-28). The story's later
+ * outline and draft packets carry it; a packet built before the words were
+ * said never does.
+ */
+export interface PacketSaidBefore {
+  /** Name of the packet input that holds the words and the entries. */
+  input: string;
+  said: {
+    reaction: string;
+    stage: StageId;
+    words: string;
+    entries: BriefEntry[];
+    /** Terms the person confirmed for how the piece should feel, for these words (D-27). */
+    terms?: ReframeBriefTerm[];
+  }[];
+  /**
+   * For a reviewer: the work it reads was started without these words
+   * (`without`), or with fewer of them or of their entries or terms (`earlier`).
+   */
+  work?: "without" | "earlier";
 }
 
 export interface WorkPacket {
@@ -300,6 +329,8 @@ export interface WorkPacket {
   feel?: PacketFeel;
   /** Present on the packet of the reframer. */
   reframe?: PacketReframer;
+  /** Outline and draft work of a story the person spoke about before its first round (D-28). */
+  said_before?: PacketSaidBefore;
   /** voice-check: the grid that is compared, as the host laid it out. */
   scope?: { input: string; sentences: number; skills: number; known: number };
   /** Proposals of the same kind that did not pass review, for the next one to improve on. */
@@ -347,6 +378,7 @@ export interface BuildPacketInput {
   revision?: PacketRevision;
   topic?: string | null;
   genre?: PacketGenre | null;
+  said_before?: PacketSaidBefore;
 }
 
 function standardUse(role: RoleDef, scores: boolean): PacketStandard["use"] {
@@ -397,6 +429,7 @@ export function buildPacket(input: BuildPacketInput): {
         }
       : {}),
     ...(input.revision ? { revision: input.revision } : {}),
+    ...(input.said_before ? { said_before: input.said_before } : {}),
     permissions: {
       write_root: input.candidateDir,
       ledger_write: false,
@@ -510,6 +543,7 @@ export interface BuildDraftPacketInput {
   candidateDir: string;
   /** The project's scoring standard, when it has one. A draft round does not need one. */
   standard?: { view: StandardView; sha256: string; input: string };
+  said_before?: PacketSaidBefore;
 }
 
 /**
@@ -541,6 +575,7 @@ export function buildDraftPacket(input: BuildDraftPacketInput): {
     topic: input.topic,
     genre: input.genre,
     draft: input.draft,
+    ...(input.said_before ? { said_before: input.said_before } : {}),
     inputs: input.inputs,
     inputs_sha256: digestJson(input.inputs),
     review_targets: input.reviewTargets,
@@ -734,7 +769,10 @@ function reframeFromText(from: PacketReframer): string {
   const source = from.source;
   switch (source.kind) {
     case "feel":
-      return `what the person said about draft round ${source.round}`;
+      // Words said before any round name the stage, never a round (D-28).
+      return source.round !== undefined
+        ? `what the person said about draft round ${source.round}`
+        : `what the person said at the ${source.stage ?? "current"} stage, before any draft round`;
     case "goal":
       return source.from === "story"
         ? "the person's goal for this piece"
@@ -831,6 +869,49 @@ function quoted(words: string): string[] {
     .replace(/\s+$/, "")
     .split("\n")
     .map((line) => `> ${line}`);
+}
+
+/**
+ * What the person said before any draft round, as an outline or draft packet
+ * shows it (D-28): their words, where the story was, the entries they kept,
+ * and what the role does with them.
+ */
+function saidBeforeLines(said: PacketSaidBefore, use: "write" | "review" | "brief"): string[] {
+  const lines = ["## What the person said before any draft round", ""];
+  for (const item of said.said) {
+    lines.push(`At the ${item.stage} stage (\`${item.reaction}\`):`, "", ...quoted(item.words), "");
+    if (item.entries.length > 0) {
+      lines.push("What they confirmed it comes down to:");
+      for (const entry of item.entries) {
+        lines.push(`- [${FIELD_TEXT[entry.field].label}] ${entry.text}`);
+        if (entry.anchor && entry.anchor.description !== "")
+          lines.push(`  tied to this condition: ${entry.anchor.description}`);
+      }
+      lines.push("");
+    }
+    if ((item.terms ?? []).length > 0) {
+      lines.push(
+        "Terms they confirmed for how it should feel, each with the words of theirs it names:",
+      );
+      for (const term of item.terms ?? [])
+        lines.push(
+          `- ${term.term_zh} (${term.term_en}) for "${term.quote}": ${term.meaning}${term.origin === "new" ? " [not in bungo's term bank]" : ""}${term.picture ? " (about a picture: apply it to what copy controls)" : ""}`,
+        );
+      lines.push("");
+    }
+  }
+  lines.push(
+    `These are the person's own words about this piece (input \`${said.input}\`), said before any round was written, and the entries and terms they kept.`,
+    use === "write"
+      ? "Write from them: they outrank the reviewer's notes. Where the person has said something about a round since, those later words come first."
+      : use === "brief"
+        ? "Where their words say who the reader is, what the reader already knows or what the piece should give them, take that into the card and say so in `basis`."
+        : said.work === undefined
+          ? "Say in your notes where the work does not follow them, as you would for any other note."
+          : `${said.work === "without" ? "The work you read was started before these words were said" : "The work you read was started before some of these words, or of the entries or terms kept for them, were on record"}: note where it does not follow them as information, not as a failure.`,
+    "",
+  );
+  return lines;
 }
 
 /** The entries of the person's feedback, as a prompt lists them. */
@@ -1217,7 +1298,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
         ? `You are the **${packet.role}** for draft round ${draft.round} of story \`${packet.story}\` (step \`${draft.step}\`). ` +
           "A person reads what this round produces and says how it reads; nothing here is final until they accept it."
         : feel
-          ? `You are the **${packet.role}** for what a person said about draft round ${feel.round} of story \`${packet.story}\`. ` +
+          ? `You are the **${packet.role}** for what a person said about ${feel.before_draft ? `story \`${packet.story}\` at the ${feel.before_draft.stage} stage, before any draft round was written` : `draft round ${feel.round} of story \`${packet.story}\``}. ` +
             "What you write is a proposal the person goes through, entry by entry."
           : packet.reframe
             ? `You are the **${packet.role}** for words of the person's about story \`${packet.story}\`. ` +
@@ -1263,13 +1344,22 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     }
   }
   if (feel) {
-    lines.push(`## What the person said about round ${feel.round}`, "");
+    lines.push(
+      feel.before_draft
+        ? `## What the person said at the ${feel.before_draft.stage} stage, before any draft round`
+        : `## What the person said about round ${feel.round}`,
+      "",
+    );
     lines.push(...quoted(feel.words), "");
     lines.push(
       feel.replayed_from !== undefined
         ? `These words were replayed from a record of what the person said elsewhere (${feel.replayed_from}). They are the same words in the input \`${feel.input}\`; quote from them exactly.`
         : `These are the person's own words (input \`${feel.input}\`); quote from them exactly.`,
-      `The round they read, its variants and the reviewer's notes, is among your inputs under \`${feel.previous}/\`, so you can tell what "v1" or "the second one" refers to. Take nothing from there as the person's words.`,
+      feel.before_draft
+        ? feel.before_draft.outline
+          ? `No draft round of this piece has been written. The latest outline of it is among your inputs under \`${feel.previous}/\`, so you can tell what their words point at; they may not have read it. Take nothing from there as the person's words.`
+          : "No draft round of this piece has been written, and no outline of it is among your inputs: their words are about the piece as a whole, or about how they want things said."
+        : `The round they read, its variants and the reviewer's notes, is among your inputs under \`${feel.previous}/\`, so you can tell what "v1" or "the second one" refers to. Take nothing from there as the person's words.`,
       "",
     );
     lines.push("## The five fields", "");
@@ -1286,6 +1376,21 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     );
   }
   if (packet.reframe) lines.push(...reframerSection(packet.reframe));
+  if (packet.said_before)
+    lines.push(
+      ...saidBeforeLines(
+        packet.said_before,
+        draft
+          ? draft.step === "review"
+            ? "review"
+            : draft.step === "brief"
+              ? "brief"
+              : "write"
+          : packet.review_targets.length > 0
+            ? "review"
+            : "write",
+      ),
+    );
   if (draft?.reaction) {
     const reaction = draft.reaction;
     lines.push("## What the person said about the previous round", "");

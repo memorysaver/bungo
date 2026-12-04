@@ -8,7 +8,12 @@
  */
 import { attemptId, type ReviewTarget } from "./contracts.ts";
 import { digestJson } from "./digest.ts";
-import type { AcceptanceRecord, DraftRecord, ReactionRecord } from "./draft.ts";
+import type {
+  AcceptanceRecord,
+  BeforeDraftReactionRecord,
+  DraftRecord,
+  ReactionRecord,
+} from "./draft.ts";
 import type { FeedbackRecord } from "./feedback.ts";
 import {
   CORE_GATE_INDEPENDENT_REVIEW,
@@ -187,6 +192,7 @@ export type LedgerRecord =
   | AdoptionRecord
   | DraftRecord
   | ReactionRecord
+  | BeforeDraftReactionRecord
   | FeedbackRecord
   | AcceptanceRecord
   | MaterialRemovalRecord

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18ee1a30ec23cc25-2c786-0
+title: Records updated
+status: recorded
+description: 'Review fixes: terms in said-before, reviewer note, stage_from, copy run, reframe after round 1; no real quotes'
+refs:
+- D-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-04T16:34:58.789Z
+updated_at: 2026-12-04T16:34:58.789Z
+data:
+  recorded_at: 2026-12-04T16:34:58.789Z
+  revisions:
+    D-28: 603178e99687d15af7e936a3b3755bfdb9303fec7bbe0ab5e4c61e7829c4e4cc
+  transitions:
+  - after_revision: 603178e99687d15af7e936a3b3755bfdb9303fec7bbe0ab5e4c61e7829c4e4cc
+    before_revision: 9ac1719670d4abc550762e604c33250208f9ace14998d8696bd5b80b01643999
+    from: pending
+    id: D-28
+    kind: decision
+    to: pending
