@@ -547,7 +547,7 @@ describe("a base draft is the version of the piece to rewrite (D-24)", () => {
       kind: "base-draft",
     });
     draftAgent(world);
-    expect((await cmdDraft(world.deps, world.root, "base-story", { dryRun: false })).exit).toBe(0);
+    expect((await cmdDraft(world.deps, world.root, "base-story", { dryRun: false })).exit).toBe(3);
     const brief = promptOf(
       world,
       listDraftRuns(openProject(world.root), "base-story").find((r) => r.step === "brief")

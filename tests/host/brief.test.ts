@@ -3,7 +3,13 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
-import { cmdDraft, cmdFeel, cmdStory, type CommandResult } from "../../src/host/commands.ts";
+import {
+  cmdApprove,
+  cmdDraft,
+  cmdFeel,
+  cmdStory,
+  type CommandResult,
+} from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
 import { listDraftRuns } from "../../src/host/runs.ts";
 import {
@@ -268,6 +274,12 @@ describe("before anything is written: who reads it, and what the material holds"
           looked_in: [],
         },
       ],
+    });
+    expect((await draft("topic-only")).exit).toBe(3);
+    await cmdApprove(world.deps, world.root, "topic-only", "draft-outline-approved", {
+      run: runOf("outline", 1, "topic-only")?.run_id,
+      relayedFrom: "test conversation",
+      verbatim: "Use this outline.",
     });
     const result = await draft("topic-only");
     expect(result.exit).toBe(0);

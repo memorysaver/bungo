@@ -5,6 +5,7 @@ import { sha256 } from "../../src/core/digest.ts";
 import { BungoError } from "../../src/core/errors.ts";
 import {
   cmdAccept,
+  cmdApprove,
   cmdDraft,
   cmdFeel,
   cmdNext,
@@ -1274,6 +1275,12 @@ describe("seeds: how the person read one piece's material is offered to a simila
       'seed:        how you read the material of story quick-story is offered to the writer (same genre explainer; both topics mention "habit", "solo", "product")',
     );
     world.progress.length = 0;
+    expect((await second(false)).exit).toBe(3);
+    await cmdApprove(world.deps, world.root, SECOND, "draft-outline-approved", {
+      run: listDraftRuns(openProject(world.root), SECOND).find((r) => r.step === "outline")?.run_id,
+      relayedFrom: "test conversation",
+      verbatim: "Use this outline.",
+    });
     await second(false);
     expect(shown()).toContain("seed:        how you read the material of story quick-story");
     // The sample project switches its modules on for this story, so a round has more steps.

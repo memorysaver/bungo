@@ -47,12 +47,14 @@ people"), bungo can propose named terms for those words, from literary
 craft, rhetoric or visual design. Nothing counts until your person keeps a
 term, and their words are never changed: see the procedure `reframe`.
 
-`bungo draft` runs a whole round without anybody watching: a brief (who
+`bungo draft` runs a round: a brief (who
 reads the piece, and what the material explains or only names), a fetch of
 the original sources for what is only named when the project has the fill
 step on, two or three variants by a writer, and notes by a reviewer that did
 not write them. It takes minutes. It is safe to run again: finished steps are
-kept.
+kept. With the outline module on, it stops after the outline: show it to your
+person and relay their approval or changes with `bungo approve`. Only their
+approval lets writing start. See the procedure `draft`.
 
 ## Your person's words
 

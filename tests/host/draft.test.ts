@@ -6,6 +6,7 @@ import { BungoError } from "../../src/core/errors.ts";
 import { HcRpcError, HcTransportError } from "../../src/hc/client.ts";
 import {
   cmdAccept,
+  cmdApprove,
   cmdCollect,
   cmdDraft,
   cmdFeel,
@@ -481,8 +482,14 @@ describe("optional modules are off by default and switched by the project's laye
     expect(await code(() => draft(STORY, true))).toBe("gate_cannot_be_weakened/2");
   });
 
-  test("with every module on, one command still runs the whole round; each step is given what came before", async () => {
+  test("with every module on, approval resumes the round; each step is given what came before", async () => {
     const script = draftAgent(world, { played: [] });
+    expect((await draft(STORY)).exit).toBe(3);
+    await cmdApprove(world.deps, world.root, STORY, "draft-outline-approved", {
+      run: runOf("outline", STORY)?.run_id,
+      relayedFrom: "test conversation",
+      verbatim: "Write from this outline.",
+    });
     const result = await draft(STORY);
     expect(script.played).toEqual([
       "brief",
@@ -517,7 +524,9 @@ describe("optional modules are off by default and switched by the project's laye
     expect(names("fact-check")).not.toContain("brief");
     expect(all(result)).toContain("Fact check: 1 claim(s) checked, 1 without a supporting source.");
     expect(all(result)).toContain("v1 (unsupported): Starting is the expensive part.");
-    const record = readStoryOf(world, STORY).records[0] as { runs: { step: string }[] };
+    const record = readStoryOf(world, STORY).records.find((r) => r.type === "draft") as {
+      runs: { step: string }[];
+    };
     expect(record.runs.map((r) => r.step)).toEqual([
       "brief",
       "research",

@@ -104,6 +104,7 @@ export const BOOLEAN_FLAGS = new Set([
   "needs-source-quote",
   "drop",
   "no-terms",
+  "revise",
 ]);
 
 /**
@@ -158,7 +159,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   // --verbatim is taken only to say how a goal is relayed instead (goal_takes_answers);
   // --verbatim-file holds the answers as a JSON object.
   goal: ["story", "stage", "audience", "desired-action", "takeaway", "effect", ...RELAY],
-  approve: ["story", "gate", ...RELAY],
+  approve: ["story", "gate", "run", "revise", ...RELAY],
   "setup status": ["skill-id"],
   "setup lint": ["skill-id"],
   "setup assist": ["skill-id", "story", "dry-run"],
@@ -572,13 +573,11 @@ export async function main(
       }
       case "approve":
         noExtraWords(parsed, 1, "approve takes --story <id> and --gate <gate>");
-        result = await cmdApprove(
-          deps,
-          project,
-          need(parsed, "story"),
-          need(parsed, "gate"),
-          relayFlags(parsed),
-        );
+        result = await cmdApprove(deps, project, need(parsed, "story"), need(parsed, "gate"), {
+          ...relayFlags(parsed),
+          ...(one(parsed, "run") ? { run: one(parsed, "run") } : {}),
+          ...(parsed.flags.has("revise") ? { revise: true } : {}),
+        });
         break;
       case "setup": {
         const skill = one(parsed, "skill-id");

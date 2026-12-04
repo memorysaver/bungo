@@ -87,3 +87,13 @@ with `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is
 terminal (`needs_person`) carries the techniques in `error.details.items`,
 each with its `number` and its `text` (the title). A relayed pick names a
 technique by that `text`.
+
+For a held draft outline, `draft` exits 3 with `state: waiting_for_outline`
+and `outline` (story, round, run_id, tree_sha256, the complete outline, and
+commands). `next` reports that view in `draft.outline` and uses its state for
+`draft.next`; `status` carries `outlines`. After a decision the state is
+`outline_approved` or `outline_changes_requested`, and the command is `draft`.
+`draft --dry-run` includes `outline_stop` (after, gate, state, outline), or null
+with the module off. `approve` carries an `approval` with `draft_outline`
+(round, run_id, tree_sha256, decision: approve or revise), the person's
+verbatim words, and their source. It never satisfies a staged gate.

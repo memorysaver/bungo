@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
 import { RESULT_DONE } from "../../src/core/packet.ts";
-import { cmdDraft, cmdFeel, type CommandResult } from "../../src/host/commands.ts";
+import { cmdApprove, cmdDraft, cmdFeel, type CommandResult } from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
 import { type AnyRun, listDraftRuns, listFeelRuns } from "../../src/host/runs.ts";
 import {
@@ -112,6 +112,12 @@ const EVERY_STEP = [
 async function roundAndReaction(echo: DraftScript["echo"]): Promise<string[]> {
   everyStep();
   const script = draftAgent(world, { played: [], claims: CLAIMS, fetch: fetchAll, echo });
+  expect((await draft()).exit).toBe(3);
+  await cmdApprove(world.deps, world.root, QUICK, "draft-outline-approved", {
+    run: runOf("outline")?.run_id,
+    relayedFrom: "test conversation",
+    verbatim: "Write this outline.",
+  });
   const written = await draft();
   expect(written.exit).toBe(0);
   const said = await cmdFeel(world.deps, world.root, QUICK, {
