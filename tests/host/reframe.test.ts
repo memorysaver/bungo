@@ -1043,3 +1043,86 @@ describe("the reframer's result is held to the host's ids like every other run",
     expect(reframeRuns()[0]?.state).toBe("held");
   });
 });
+
+describe("second review: adding is additive, setup errors stay quiet, a long meaning is asked again", () => {
+  test("add-only after a kept term keeps both; the next round's packets carry both", async () => {
+    await setGoal();
+    routeReframer();
+    draftAgent(world, { reframe: proposing });
+    await reframe({ from: "goal" });
+    await decide({ from: "goal", verbatim: "留懸念", keepText: ["懸念 (suspense)"] });
+    const result = await decide({
+      from: "goal",
+      verbatim: "也加反差",
+      add: ["反差 (contrast)=不要太平"],
+    });
+    expect(all(result)).toContain("2 terms the person confirmed");
+    const latest = records("reframe").at(-1) as {
+      proposal: unknown;
+      terms: { id: string; term_zh: string; worded: string }[];
+    };
+    expect(latest.proposal).toBeNull();
+    expect(latest.terms.map((t) => [t.id, t.term_zh, t.worded])).toEqual([
+      ["k1", "懸念", "proposed"],
+      ["k2", "反差", "added"],
+    ]);
+    // A repeat is still caught.
+    expect(
+      await code(() =>
+        decide({ from: "goal", verbatim: "懸念", add: ["懸念 (suspense)=想點進來"] }),
+      ),
+    ).toBe("term_twice/2");
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    const write = listDraftRuns(openProject(world.root), QUICK).find((r) => r.step === "write");
+    const prompt = promptOf(world, write?.run_id as string);
+    expect(prompt).toContain("`r1` 懸念 (suspense)");
+    expect(prompt).toContain("`r2` 反差 (contrast)");
+  });
+
+  test("--no-terms still sets earlier terms for the same words aside", async () => {
+    await setGoal();
+    routeReframer();
+    draftAgent(world, { reframe: proposing });
+    await reframe({ from: "goal" });
+    await decide({ from: "goal", verbatim: "留懸念", keepText: ["懸念 (suspense)"] });
+    await reframe({ from: "goal" });
+    await decide({ from: "goal", verbatim: "都不要了", noTerms: true });
+    await decide({ from: "goal", verbatim: "只要反差", add: ["反差 (contrast)=不要太平"] });
+    const latest = records("reframe").at(-1) as { terms: { term_zh: string }[] };
+    expect(latest.terms.map((t) => t.term_zh)).toEqual(["反差"]);
+  });
+
+  test("a project with no reframer of its own sees no reframer line after feel, even when the lock is broken", async () => {
+    draftAgent(world, { reframe: proposing });
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    fs.writeFileSync(path.join(world.root, "story-rules", "skills-lock.json"), "{ not json");
+    let text = "";
+    try {
+      text = all(
+        await cmdFeel(world.deps, world.root, QUICK, { relayedFrom: CHAT, verbatim: REACTION }),
+      );
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+      text = error.message;
+    }
+    expect(text).not.toMatch(/reframer/i);
+    expect(reframeRuns()).toEqual([]);
+  });
+
+  test("at a terminal, an over-long meaning is refused with the limit and asked again", async () => {
+    await setGoal();
+    routeReframer();
+    draftAgent(world, { reframe: proposing });
+    world.human.interactive = true;
+    world.human.answers.push("e", "暖".repeat(201), "不要冷冰冰", "d", "", "y");
+    const result = await reframe({ from: "goal" });
+    expect(result.exit).toBe(0);
+    expect(world.human.said.join("\n")).toContain("at most 200 characters; that was 201");
+    const [record] = records("reframe") as {
+      terms: { term_zh: string; meaning: string; worded: string }[];
+    }[];
+    expect(record?.terms).toEqual([
+      expect.objectContaining({ term_zh: "懸念", meaning: "不要冷冰冰", worded: "edited" }),
+    ]);
+  });
+});

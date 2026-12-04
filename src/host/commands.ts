@@ -291,6 +291,7 @@ import { closestIds } from "../core/suggest.ts";
 import {
   findInParts,
   isReframeFrom,
+  latestReframe,
   MAX_MEANING,
   type NothingReason,
   NOTHING_TEXT,
@@ -11512,8 +11513,15 @@ function reframerOrWhy(
     return reframerSetup(project, layers, { fallback: false });
   } catch (error) {
     if (!(error instanceof BungoError)) throw error;
+    // Said only to a project that asked for the run: one that names no
+    // reframer of its own sees `feel` as it was, whatever else is amiss.
+    const own = layers.some((layer) =>
+      [`${FEEL_SCOPE}.${REFRAME_ROLE}`, REFRAME_ROLE].some(
+        (key) => layer.routing?.[key] !== undefined,
+      ),
+    );
     return {
-      placeholder: true,
+      placeholder: own,
       missing: `The reframer could not be set up, so no terms were proposed: ${error.message}`,
     };
   }
@@ -12162,18 +12170,29 @@ async function goThroughTerms(
       kept.push(keptTerm(term, id));
       continue;
     }
-    const said = await human.ask(
-      "Say in a line what it means to you here. Press Enter to keep the meaning as it is.",
-    );
+    // A meaning that does not fit is asked for again, like a bad add line.
+    let meaning: string | null = null;
+    let refused = false;
+    for (let tries = 0; tries < 3 && meaning === null; tries++) {
+      const said = await human.ask(
+        "Say in a line what it means to you here. Press Enter to keep the meaning as it is.",
+      );
+      if (said.trim() === "") break;
+      try {
+        meaning = ownMeaning(said);
+      } catch (error) {
+        if (!(error instanceof BungoError)) throw error;
+        refused = true;
+        human.say(
+          `  A meaning is one line of at most ${MAX_MEANING} characters; that was ${said.replace(/\s+/g, " ").trim().length}. Say it shorter.`,
+        );
+      }
+    }
+    if (meaning === null && refused) human.say("  The meaning stays as it was proposed.");
     kept.push(
-      said.trim() === "" || ownMeaning(said) === term.meaning
+      meaning === null || meaning === term.meaning
         ? keptTerm(term, id)
-        : {
-            ...keptTerm(term, id),
-            meaning: ownMeaning(said),
-            worded: "edited",
-            proposed_meaning: term.meaning,
-          },
+        : { ...keptTerm(term, id), meaning, worded: "edited", proposed_meaning: term.meaning },
     );
   }
   human.say("");
@@ -12512,8 +12531,15 @@ export async function cmdReframe(
     // their reply names, with the span of their words it names.
     if ((!held || held.proposal.kind === "none") && addOnly) {
       const source = relayedSource(relay.from, relay.words);
+      // Adding is additive: the terms the person already confirmed for these
+      // same words stay, and the latest record carries them with the new ones.
+      const earlier = latestReframe(story.records, sourceKey(words.from));
+      const carried =
+        earlier && earlier.words_sha256 === words.sha256
+          ? earlier.terms.map((term, i) => ({ ...term, id: `k${i + 1}` }))
+          : [];
       const filed = fileReframe(deps, project, storyId, words, null, {
-        terms: relayedAdds([], words, adds, relay.words),
+        terms: relayedAdds(carried, words, adds, relay.words),
         words: relay.words,
         source,
       });
