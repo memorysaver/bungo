@@ -437,6 +437,58 @@ describe("next does not offer the staged path before the first draft round", () 
     expect(refused?.details).toMatchObject({ staged_path: { offered: false } });
   });
 
+  test("before a round no staged step carries its command in JSON, a wait, an adoption or an approval neither; the goal's step keeps its own", async () => {
+    // The goal's step: bungo draft needs the goal too, so its command stays.
+    researchOff();
+    const goalFirst = cmdNext(world.deps, world.root, STORY);
+    expect(goalFirst.data["next_action"]).toMatchObject({
+      kind: "human",
+      record: "goal",
+      command: "bungo goal --story demo-story --stage copy",
+    });
+    expect("command" in (goalFirst.data["staged_path"] as object)).toBe(false);
+    expect(goalFirst.text.join("\n")).toContain(
+      "The person gives it with bungo goal --story demo-story, at a terminal or relayed word for word",
+    );
+    await relayGoal(STORY);
+    // A wait: the writer's run is in flight.
+    const started = await cmdRun(world.deps, world.root, "outline", STORY, {
+      with: [],
+      dryRun: false,
+    });
+    const runId = started.data["run_id"] as string;
+    const waiting = cmdNext(world.deps, world.root, STORY);
+    expect(waiting.data["next_action"]).toMatchObject({ kind: "wait", run_id: runId });
+    expect("command" in (waiting.data["next_action"] as object)).toBe(false);
+    expect(waiting.data["staged_path"]).toMatchObject({
+      offered: false,
+      command: `bungo collect --run ${runId}`,
+    });
+    playAgent(world, runId);
+    world.hc.finishAll();
+    await cmdCollect(world.deps, world.root, runId, { offline: false });
+    // An adoption.
+    const adopt = await advance(world, (s) => s.kind === "adopt");
+    expect("command" in (adopt as object)).toBe(false);
+    expect(cmdNext(world.deps, world.root, STORY).data["staged_path"]).toMatchObject({
+      command: expect.stringMatching(/^bungo adopt --run /),
+    });
+    // An approval, and the stages' own steps: no staged command anywhere but staged_path.
+    await advance(world, (s) => s.kind === "human" && s.record === "approval");
+    const approval = cmdNext(world.deps, world.root, STORY);
+    expect(approval.data["next_action"]).toMatchObject({
+      kind: "human",
+      record: "approval",
+      gate: "outline-approved",
+    });
+    expect("command" in (approval.data["next_action"] as object)).toBe(false);
+    expect(approval.data["staged_path"]).toMatchObject({
+      command: "bungo approve --story demo-story --gate outline-approved",
+    });
+    for (const stage of approval.data["stages"] as { step?: Record<string, unknown> }[])
+      if (stage.step) expect("command" in stage.step).toBe(false);
+  });
+
   test("a staged run started before a round says so in its warnings, also as a dry run", async () => {
     researchOff();
     await relayGoal(STORY);

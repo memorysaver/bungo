@@ -687,32 +687,51 @@ function stagedView(ctx: Context): StagedView {
   };
 }
 
+/** The goal's step is not a staged command: `bungo draft` needs the goal too. */
+const isGoalStep = (step: NextStep): boolean => step.kind === "human" && step.record === "goal";
+
+/** A step without its staged command, and the command it had (null when it keeps it or has none). */
+function withoutCommand(step: NextStep): { step: NextStep; command: string | null } {
+  if (!("command" in step) || isGoalStep(step)) return { step, command: null };
+  const { command, ...rest } = step;
+  return { step: rest as NextStep, command };
+}
+
 /**
- * The staged path's next step as JSON carries it: while the path is not
- * offered, a dispatch has no `command`; `staged_path.command` keeps it for
- * whoever wants it on purpose (D-29).
+ * The staged path as JSON carries it: while the path is not offered, no
+ * staged step has a `command` (dispatch, wait, adopt, approval), neither in
+ * `next_action` nor in `stages[].step`; `staged_path.command` keeps the
+ * next one for whoever wants it on purpose. The goal's step keeps its
+ * command (D-29).
  */
 function stagedJson(
   step: NextStep,
   view: StagedView,
 ): { next_action: unknown; staged_path: Record<string, unknown> } {
-  if (view.offered || step.kind !== "dispatch")
-    return { next_action: step, staged_path: { offered: view.offered, why: view.why } };
-  const { command, ...rest } = step;
+  if (view.offered) return { next_action: step, staged_path: { offered: true, why: view.why } };
+  const { step: rest, command } = withoutCommand(step);
   return {
     next_action: rest,
-    staged_path: { offered: false, why: view.why, command },
+    staged_path: { offered: false, why: view.why, ...(command !== null ? { command } : {}) },
   };
 }
 
-/** One line for a staged step while the path is not offered: no command, nothing called "Next". */
+/** The stages of a derivation, their steps without a staged command while the path is not offered. */
+function stagedStages<T extends { step?: NextStep }>(stages: readonly T[], view: StagedView): T[] {
+  if (view.offered) return [...stages];
+  return stages.map((s) => (s.step ? { ...s, step: withoutCommand(s.step).step } : s));
+}
+
+/** One line for a staged step while the path is not offered: no staged command, nothing called "Next". */
 function notOfferedLine(step: NextStep, story: string): string {
   const what = ((): string => {
     switch (step.kind) {
       case "human":
-        return `a person answers ${step.gate} (stage ${step.stage}): ${step.questions.join(" ")}`;
+        return step.record === "goal"
+          ? `the goal comes first (${step.gate}, stage ${step.stage}): ${step.questions.join(" ")} The person gives it with bungo goal --story ${story}, at a terminal or relayed word for word: bungo goal --story ${story} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}. bungo draft needs it too.`
+          : `a person answers ${step.gate} (stage ${step.stage}): ${step.questions.join(" ")}`;
       case "dispatch":
-        return `the ${step.role} for stage ${step.stage}`;
+        return `the ${step.role} for stage ${step.stage}.${step.note !== undefined ? ` ${step.note}` : ""}`;
       case "wait":
         return `run ${step.run_id} (${step.role}, ${step.stage}) is ${step.state}`;
       case "adopt":
@@ -830,6 +849,7 @@ export function cmdNext(
   }
   const staged = stagedView(ctx);
   Object.assign(data, stagedJson(step, staged));
+  data["stages"] = stagedStages(derivation.stages, staged);
   const text = [
     // Before the first round the first line is the draft loop's command.
     ...(staged.offered
@@ -1093,7 +1113,8 @@ export async function cmdRun(
       `Story ${storyId} has no draft round yet. The staged path is optional and \`bungo next\` does not offer it before the first round; the piece is written with bungo draft --story ${storyId}.`,
     );
 
-  // Plan the files that go into the packet. Nothing is written yet.
+  // Plan the files that go into the packet. Nothing more is written yet (a
+  // real run has already copied the story layer's files into evidence).
   const copies: { from: string; to: string }[] = [];
   const inputs: PacketInput[] = [];
   const addCandidate = (label: string, dir: string): void => {
@@ -3514,7 +3535,7 @@ export async function cmdApprove(
   const ctx = loadContext(project, storyId);
   const step = ctx.evaluator.derive().step;
   if (step.kind !== "human" || step.record !== "approval" || step.gate !== gate)
-    throw notNext(step, `Gate "${gate}"`);
+    throw notNext(step, `Gate "${gate}"`, stagedView(ctx));
   let verbatim: string;
   let source: PersonSource = HUMAN_SOURCE;
   if (relay) {

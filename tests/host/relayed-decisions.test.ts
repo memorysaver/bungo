@@ -154,6 +154,25 @@ describe("bungo approve, relayed by the agent the person talks to", () => {
       ),
     ).toBe("not_next/3");
     expect(fs.readFileSync(ledgerFile(STORY), "utf8")).toBe(before);
+    // Refused before the first draft round, the message offers no staged
+    // command and the details say the staged path is not offered (D-29).
+    const wrongGate = await failure(() =>
+      cmdApprove(world.deps, world.root, STORY, "publish-approved", {
+        relayedFrom: CHAT,
+        verbatim: "go",
+      }),
+    );
+    expect(wrongGate?.message).toContain(
+      `Staged path, once there is a draft round: a person answers ${gate}`,
+    );
+    expect(wrongGate?.message).not.toContain("Next:");
+    expect(wrongGate?.message).not.toContain("Run:");
+    expect(wrongGate?.details).toMatchObject({
+      staged_path: { offered: false, command: `bungo approve --story ${STORY} --gate ${gate}` },
+    });
+    expect(
+      "command" in ((wrongGate?.details as Record<string, unknown>)["next_action"] as object),
+    ).toBe(false);
     // Before the first draft round `bungo next` names the gate and offers no
     // staged command (D-29); the refusal above names the relayed form.
     const next = await cli(["next", "--story", STORY]);
