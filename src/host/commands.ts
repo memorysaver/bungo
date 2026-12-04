@@ -7924,10 +7924,13 @@ function planStep(
   // What the person said before any round: every later outline and draft
   // packet of the story carries it (D-28). It is left out of the digest
   // below, so a step already held or still at work is never redone or ended
-  // because of it; only a packet built from now on is given it.
+  // because of it; only a packet built from now on is given it. The story is
+  // read afresh here, not from the assembly: a person may record words with
+  // `bungo feel` while an earlier step of this same `draft` is at work, and
+  // the packets built after that step carry them (D-28).
   let saidBefore: PacketSaidBefore | undefined;
   const spoken = SAID_BEFORE_STEPS.includes(step.def.id)
-    ? saidBeforeOf(asm.story, reads ? [written.run] : [])
+    ? saidBeforeOf(loadStory(asm.project, asm.story.id), reads ? [written.run] : [])
     : null;
   if (spoken) {
     addText(SAID_BEFORE_INPUT, `packet/inputs/${SAID_BEFORE_INPUT}.json`, spoken.doc);

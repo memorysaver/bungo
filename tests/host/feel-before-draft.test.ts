@@ -1038,3 +1038,40 @@ describe("where the output says the words go", () => {
     expect(on).toContain(`go to story ${QUICK}'s next outline and next draft round;`);
   });
 });
+
+describe("words recorded while a draft is still at work", () => {
+  test("the person speaks while the brief is at work: the write and review of that same draft carry the words", async () => {
+    await recordSetupGoal(world);
+    world.human.interactive = false;
+    const script = draftAgent(world, { played: [] });
+    const play = world.hc.onRun;
+    let said: Promise<CommandResult> | undefined;
+    world.hc.onRun = (params, terminal) => {
+      const packet = JSON.parse(
+        fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
+      ) as { draft?: { step: string } };
+      if (packet.draft?.step !== "brief" || said !== undefined) {
+        play?.(params, terminal);
+        return;
+      }
+      // From another shell, while the brief is at work: the brief finishes
+      // only once the words are on record.
+      said = feel(QUICK, { relayedFrom: CHAT, verbatim: WORDS });
+      void said.then(() => play?.(params, terminal));
+    };
+    expect((await draft()).exit).toBe(0);
+    expect((await (said as Promise<CommandResult>)).exit).toBe(0);
+    expect(script.played).toEqual(["brief", "write", "review"]);
+    const runs = listDraftRuns(openProject(world.root), QUICK);
+    const brief = runs.find((r) => r.step === "brief");
+    expect(inputNames(brief?.run_id as string)).not.toContain("said-before");
+    const writer = runs.find((r) => r.step === "write");
+    expect(inputNames(writer?.run_id as string)).toContain("said-before");
+    expect(promptOf(world, writer?.run_id as string)).toContain(WORDS);
+    const review = runs.findLast((r) => r.step === "review");
+    expect(inputNames(review?.run_id as string)).toContain("said-before");
+    const prompt = promptOf(world, review?.run_id as string);
+    expect(prompt).toContain(WORDS);
+    expect(prompt).not.toContain("started before");
+  });
+});
