@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18efde2a39e8038d-5c21-6
+title: Records updated
+status: recorded
+description: 'PR for S-1: configurable agent permission mode per route, default auto (D-28, C-1 accepted by memorysaver)'
+refs:
+- delivery-18efde28e78f6cf1-5c21-0
+- S-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:37:29.285Z
+updated_at: 2026-12-10T10:37:29.285Z
+data:
+  recorded_at: 2026-12-10T10:37:29.285Z
+  revisions:
+    S-1: f550a00083ebc266c5569c62424b7ebb012c022afed36c7227cad1e3510e0892
+    delivery-18efde28e78f6cf1-5c21-0: 1b1081593c89dedefd21e1cfe78e3ac0df20428ef7a433ae93b0dfbe2db2f232
+  transitions:
+  - after_revision: 1b1081593c89dedefd21e1cfe78e3ac0df20428ef7a433ae93b0dfbe2db2f232
+    before_revision: 04a218d24b2909c5c992d438e0acb214ae04a5d5bc7ace1cade84f9f034db2cf
+    from: prepared
+    id: delivery-18efde28e78f6cf1-5c21-0
+    kind: delivery
+    to: pr
+  - after_revision: f550a00083ebc266c5569c62424b7ebb012c022afed36c7227cad1e3510e0892
+    before_revision: a5d3066a3d559291e89ef0c696ba76b9d5a42b364e4cd9fccf86746eb1af6058
+    from: in_progress
+    id: S-1
+    kind: story
+    to: in_progress

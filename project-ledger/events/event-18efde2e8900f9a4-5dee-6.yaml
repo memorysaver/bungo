@@ -1,0 +1,48 @@
+schema_version: 1
+kind: event
+id: event-18efde2e8900f9a4-5dee-6
+title: Records updated
+status: recorded
+description: Merge PR 37 authorised by owner Ho
+refs:
+- delivery-18efde2cd678e462-5dee-0
+- S-1
+- attempt-18efddf126b56a3f-4446-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:37:47.792Z
+updated_at: 2026-12-10T10:37:47.792Z
+data:
+  recorded_at: 2026-12-10T10:37:47.792Z
+  revisions:
+    S-1: 3aad70192c96d002e05d1c2eb298445b51ff2cf87a1fa5cb65c85e57751fba4d
+    attempt-18efddf126b56a3f-4446-0: ae6a8230382ad59f84abc8f8f8c26dcba734cbb6251fa9843ecee31a43f9ef42
+    delivery-18efde2cd678e462-5dee-0: 17a772238834e30e1a27d66d34d8880b7d38d89591096d141369973a78ac21e5
+  transitions:
+  - after_revision: 17a772238834e30e1a27d66d34d8880b7d38d89591096d141369973a78ac21e5
+    before_revision: f878d638b94a2328ca3850017d7634ad80d1c826728e805968e7e8189cb86f0b
+    from: prepared
+    id: delivery-18efde2cd678e462-5dee-0
+    kind: delivery
+    to: integrated
+  - after_revision: 3aad70192c96d002e05d1c2eb298445b51ff2cf87a1fa5cb65c85e57751fba4d
+    before_revision: f550a00083ebc266c5569c62424b7ebb012c022afed36c7227cad1e3510e0892
+    from: in_progress
+    id: S-1
+    kind: story
+    to: integrated
+  - after_revision: ae6a8230382ad59f84abc8f8f8c26dcba734cbb6251fa9843ecee31a43f9ef42
+    before_revision: 82c1ba7ec272fac01d7e932cf03a1eab633c47df8febc1a169837976e3611d5a
+    from: review
+    id: attempt-18efddf126b56a3f-4446-0
+    kind: attempt
+    to: done
