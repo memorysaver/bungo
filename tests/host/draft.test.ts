@@ -218,7 +218,7 @@ describe("draft: one command writes a round, end to end", () => {
       round: 1,
       goal: { id: "setup-default-goal", from: "project-default" },
       genre: "explainer",
-      modules: { research: false, outline: false, fact_check: false, fill: false },
+      modules: { research: false, outline: false, fact_check: false, fill: false, rewrite: false },
       variants: ["v1", "v2"],
     });
     expect(record.runs.map((r) => `${r.step}:${r.role}`)).toEqual([
@@ -420,6 +420,7 @@ describe("optional modules are off by default and switched by the project's laye
       outline: false,
       fact_check: false,
       fill: false,
+      rewrite: false,
     });
     expect(all(next)).toContain("Modules: research off · outline off · fact_check off");
     // Nothing forces a topic or an outline stage in front of the copy.

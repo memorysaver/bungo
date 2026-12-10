@@ -162,6 +162,15 @@ export interface PacketDraft {
    */
   reframe?: PacketReframe;
   /**
+   * The rewrite and align steps: the style word, the person to align to,
+   * and the base copy it starts from. Absent for a draft round.
+   */
+  rewrite?: {
+    style: string;
+    align_to: string | null;
+    base: { input: string; draft: string; variant: string };
+  };
+  /**
    * The review step of a round with a base draft: every passage the writer
    * said a variant removed or rewrote, with whether the host found it in its
    * own copy of the base draft.
@@ -1419,6 +1428,20 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     lines.push(
       "",
       `The input \`${draft.seeds.input}\` holds what the person confirmed about how they read the material of those pieces. It is about another piece: use it as a start where it fits this material, and leave it where it does not. What the person says about this piece outranks it.`,
+      "",
+    );
+  }
+  if (draft?.rewrite) {
+    const r = draft.rewrite;
+    lines.push(
+      "## Rewrite",
+      "",
+      `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.draft} variant ${r.base.variant}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
+      r.align_to !== null
+        ? `Align the rewrite to ${r.align_to}'s writing voice: their diction, rhythm, sentence shape and devices, as the composed voice skill describes them.`
+        : "No person to align to is named for this rewrite: judge it by the genre, the goal, the facts and its visuals.",
+      "",
+      "The base is the piece's own starting text. Keep its words where nothing asks to change them.",
       "",
     );
   }

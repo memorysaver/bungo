@@ -11,6 +11,7 @@ import draft from "./procedures/draft.md";
 import feel from "./procedures/feel.md";
 import material from "./procedures/material.md";
 import reframe from "./procedures/reframe.md";
+import rewrite from "./procedures/rewrite.md";
 import setup from "./procedures/setup.md";
 import technique from "./procedures/technique.md";
 import json from "./references/json.md";
@@ -70,6 +71,13 @@ export const PROCEDURES: readonly SkillDoc[] = [
     path: "procedures/reframe.md",
     summary: "name how your person wants it to feel, in terms they confirm",
     text: reframe,
+  },
+  {
+    name: "rewrite",
+    path: "procedures/rewrite.md",
+    summary:
+      "rewrite the accepted copy into a full script in another style, aligned to a named voice",
+    text: rewrite,
   },
   {
     name: "accept",

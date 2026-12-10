@@ -3,6 +3,7 @@ import * as brief from "../../src/core/brief.ts";
 import * as contracts from "../../src/core/contracts.ts";
 import * as draft from "../../src/core/draft.ts";
 import { type DraftStepId, draftStep } from "../../src/core/draft.ts";
+import { rewriteStep } from "../../src/core/rewrite.ts";
 import * as feedback from "../../src/core/feedback.ts";
 import type { BriefEntry } from "../../src/core/feedback.ts";
 import * as fill from "../../src/core/fill.ts";
@@ -124,6 +125,8 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
     return renderPrompt(packet, reframe.REFRAME_SHAPE);
   }
   const id: DraftStepId = step;
+  const def = draftStep(id) ?? rewriteStep(id);
+  if (!def) throw new Error(`no step def for ${id}`);
   const shaped: PacketDraft = {
     round: 1,
     step: id,
@@ -174,7 +177,7 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
     attempt: 1,
     nonce: "n",
     story: "s",
-    step: draftStep(id),
+    step: def,
     expectedRevision: 1,
     route: { kind: "claude", model: "m", effort: "e" },
     hardRules: [],
@@ -187,7 +190,7 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
     reviewTargets: [],
     candidateDir: "c",
   });
-  return renderPrompt(packet, draftStep(id).shape);
+  return renderPrompt(packet, def.shape);
 }
 
 describe("every hard limit the host checks is stated in the prompt, with its number", () => {

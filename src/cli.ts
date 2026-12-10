@@ -18,6 +18,7 @@ import {
   cmdDraft,
   cmdFeel,
   cmdReframe,
+  cmdRewrite,
   cmdGoal,
   cmdInit,
   cmdLock,
@@ -89,6 +90,8 @@ export const VALUE_FLAGS = new Set([
   "effect",
   "ref",
   "from",
+  "style",
+  "align-to",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -131,6 +134,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   init: ["story", "topic", "material", "kind", "brand", "genre", "genre-kind", "max-rounds"],
   story: ["story", "topic", "material", "kind", "brand", "series"],
   draft: ["story", "dry-run"],
+  rewrite: ["story", "style", "align-to", "from", "dry-run"],
   round: ["story"],
   feel: [
     "story",
@@ -433,6 +437,17 @@ export async function main(
           dryRun: parsed.flags.has("dry-run"),
         });
         break;
+      case "rewrite": {
+        noExtraWords(parsed, 1, "rewrite takes --story <id> --style <word>");
+        const from = one(parsed, "from");
+        const alignTo = one(parsed, "align-to");
+        result = await cmdRewrite(deps, project, need(parsed, "story"), need(parsed, "style"), {
+          dryRun: parsed.flags.has("dry-run"),
+          ...(from !== undefined ? { from } : {}),
+          ...(alignTo !== undefined ? { alignTo } : {}),
+        });
+        break;
+      }
       case "feel": {
         noExtraWords(
           parsed,

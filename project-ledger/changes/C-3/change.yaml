@@ -1,0 +1,31 @@
+schema_version: 1
+kind: change
+id: C-3
+title: Rewrite base copy into another genre, aligned to a named voice
+status: draft
+description: |
+  Add `bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]`: from the accepted copy (or --from variant), a writer step on the script stage rewrites it into the named style, and a separate reviewer run performs the alignment step — voice alignment to the named person first (concrete markers with spans the host looks up), then goal, fact gate, and visual consistency second. Routes compose for the script stage, falling back to the story's copy routes. One rewrite record per invocation on the ledger. Release as 0.12.0 (minor: new command).
+refs:
+- D-33
+- D-34
+- D-35
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T13:29:30.929Z
+updated_at: 2026-12-10T13:29:30.929Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  specs:
+  - baseline: null
+    capability: rewrite
+    path: project-ledger/changes/C-3/specs/rewrite/spec.md

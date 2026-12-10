@@ -155,6 +155,8 @@ export interface DraftRunFile extends RunCore {
   recheck_ids?: string[];
   /** For the review of a round given terms the person confirmed: the terms it has to speak to (D-27). */
   reframe_terms?: ReframeBriefTerm[];
+  /** For the steps of a rewrite: the rewrite record they belong to. */
+  rewrite_id?: string;
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */

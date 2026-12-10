@@ -54,6 +54,14 @@ step on, two or three variants by a writer, and notes by a reviewer that did
 not write them. It takes minutes. It is safe to run again: finished steps are
 kept.
 
+When your person wants the accepted copy written again as a complete
+script in another style — a screenplay, a storyboard script, a narration
+script — run `bungo rewrite --story <id> --style <word>`. The style is a
+word they name, never a fixed list. With `--align-to <person>` the rewrite
+aligns to that person's writing voice, and the alignment step checks it
+reads in that voice first, then the goal, the facts, and the visuals
+second. See the procedure `rewrite`.
+
 ## Your person's words
 
 A goal, how a round reads, and an acceptance are your person's to say. You
@@ -124,6 +132,7 @@ Read one with `bungo --skill <name>`.
 - `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.
 - `technique`: suggest technique principles for an effect, and record your person's pick.
 - `draft`: run a round, read it to your person, and what each part means.
+- `rewrite`: rewrite the accepted copy into a full script in another style, aligned to a named voice.
 - `feel`: record how a round reads, and what it comes down to.
 - `reframe`: name how your person wants it to feel, in terms they confirm.
 - `accept`: record that your person takes a variant as the piece.

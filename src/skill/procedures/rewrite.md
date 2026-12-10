@@ -1,0 +1,98 @@
+---
+name: bungo-rewrite
+description: Rewrite the accepted copy into a full script in another style, aligned to a named person's voice.
+---
+
+# Rewrite
+
+Rewrite the accepted copy (or a draft variant) into a full script in
+another style, aligned to a named person's voice.
+
+```text
+bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]
+```
+
+## What it is
+
+A draft round writes copy variants. A rewrite starts from one of them and
+writes it again as a complete script — scenes with a picture, a voiceover,
+timing and on-screen text — in the style the person asked for. The style is
+a word, a parameter: `screenplay`, `storyboard-script`, `narration-script`,
+whatever the person names. There is no fixed list, and bungo never branches
+on it: it is a word told to the agents, the way a genre's kind is a word.
+
+The rewrite is a loop of its own, built on the draft machinery: a brief
+first (the reader card and the material check, never a gate), then a writer
+step on the script stage, then an alignment step by the reviewer's role, in
+a run of its own. The writer never reviews its own rewrite. One rewrite
+record per invocation goes on the ledger; the script is final only when a
+person says so.
+
+## The base
+
+The base is the variant the person accepted. `--from <variant>` names
+another variant of any round instead, and with no acceptance the latest
+round's `v1`. The base text is read from the round's own evidence, as the
+host holds it — never from a file handed in now. A story with no draft
+round has nothing to rewrite: write one first.
+
+## Alignment: a person's voice, not the visuals
+
+`--align-to` names the person whose writing voice the rewrite aligns to —
+a writer, a director, a performer. Alignment means the rewrite reads in
+that person's voice. It does not mean the script agrees with its visuals;
+that check is secondary, one line inside alignment.
+
+The alignment step checks, in this order:
+
+1. **Voice.** Does the script read in the named person's voice? The
+   reviewer names concrete markers — diction, rhythm, sentence shape,
+   devices — and quotes the exact span in the script each marker rests on.
+   The host looks every span up in its own copy of the script; a span it
+   cannot find is rejected. The voice is composed as a skill, the way a
+   persona is a skill: when the project's layers declare a style skill for
+   that person, it is composed for the rewrite and align steps. When none
+   is declared, the person is named as a word and the markers stay
+   unconfirmed, never passed.
+2. **Goal.** Is the content right for the goal the person set?
+3. **Facts.** Every fact-locked number the material explains must be kept,
+   as written; a claim the material says is wrong must not reappear; a
+   claim the material does not source is invented. Gaps are listed by claim
+   id and never filled — by the writer, the reviewer or the host.
+4. **Visuals, secondary.** Each scene's visual direction must agree with
+   its words, and an on-screen text is either spoken or flagged
+   screen-only. A mismatch is a note, not a refusal.
+
+With no `--align-to`, the alignment step checks genre and style fit, the
+goal, the fact gate and visual consistency, and says so.
+
+## Routes
+
+The rewrite and align steps compose for the script stage
+(`script.writer`, `script.reviewer`) when a layer declares them; otherwise
+they use the story's copy routes. That is not a model pick and not a
+default route: the routes still come from the project's layers, and bungo
+still picks no model. A role with no route at all is not dispatched.
+
+## Reading the result
+
+The command prints the script scene by scene, then the alignment: the
+voice fit and its notes, the goal fit, the facts the host found kept,
+dropped or invented, any voice markers whose span the host could not find
+(rejected), any markers that stay unconfirmed for want of a voice skill,
+visual mismatches, and gaps left out. `--json` carries the same, plus the
+rewrite record, the script and the alignment in full.
+
+A rewrite whose alignment did not finish is not on record: the script is
+printed as not yet aligned, and running the same command again finishes
+it. Finished steps are kept.
+
+## What you never do
+
+- Rewrite from a file the person hands you in chat. The base is a variant
+  on the ledger; a new base is a new draft round, or an acceptance.
+- Present the alignment's voice judgement as checked when it says
+  unconfirmed. Unconfirmed means no voice skill was composed for that
+  person; tell your person, and offer to declare one in a rules layer.
+- Accept a script for your person, or choose the style or the person to
+  align to for them. Those are theirs to name.

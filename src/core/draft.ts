@@ -77,6 +77,8 @@ export const DRAFT_STEP_IDS = [
   "write",
   "fact-check",
   "review",
+  "rewrite",
+  "align",
 ] as const;
 export type DraftStepId = (typeof DRAFT_STEP_IDS)[number];
 

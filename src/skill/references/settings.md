@@ -109,7 +109,7 @@ a stub. To set or change an existing story's brand without a terminal:
 ## Modules
 
 ```json
-"modules": { "fill": true, "research": false, "outline": false, "fact_check": false }
+"modules": { "fill": true, "research": false, "outline": false, "fact_check": false, "rewrite": false }
 ```
 
 Every module is off unless a layer switches it on, for the project, for a
@@ -122,6 +122,10 @@ genre (`"genres": {"<id>": {"modules": {...}}}`) or for one story.
   `outline` is written by the `outline.writer` route, not `copy.writer`; with
   no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and
   names the key to add.
+- `rewrite`: the steps of `bungo rewrite` (the rewrite writer and the
+  align reviewer on the script stage). The command itself is the opt-in:
+  it runs when a person asks for a rewrite, and the module switch does not
+  gate it. It is listed here so a project can name it in its layers.
 
 ## Genres and skills
 

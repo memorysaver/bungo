@@ -197,6 +197,24 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         skill: "draft",
       },
       {
+        name: "rewrite",
+        summary:
+          "rewrite the accepted copy (or a variant) into a full script in another style, aligned to a named voice",
+        usage: [
+          "bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]",
+        ],
+        notes: [
+          "Foreground; progress on stderr, the script and its alignment on stdout. Safe to run again: finished steps are kept.",
+          "The style is a word for the target genre (screenplay, storyboard-script, narration-script): it is a parameter, never a fixed list.",
+          "--align-to names the person whose writing voice the rewrite aligns to (a writer, a director, a performer). The alignment step checks the script reads in that voice first — concrete markers, with the exact span each rests on — then the goal, the facts, and the visuals second. With no voice skill for that person composed, the markers stay unconfirmed, never passed.",
+          "The base is the accepted variant; --from names another variant of any round, and with no acceptance the latest round's v1. The base text is read from the round's own evidence, never from a file handed in now.",
+          "The writer never reviews its own rewrite: the alignment step is the reviewer's role, in a run of its own. A rewrite is final only when a person says so; bungo records it on the ledger.",
+          "--dry-run shows what would be assembled and how the first agent would be started; starts nothing.",
+          "Starts agents through hc 0.1.23 or later (`hc --version`; `hc update`). An older hc is not refused: each step warns and records it on the run.",
+        ],
+        skill: "rewrite",
+      },
+      {
         name: "round",
         summary:
           "print the latest round again: reader card, what was fetched, gaps, variants, notes",
