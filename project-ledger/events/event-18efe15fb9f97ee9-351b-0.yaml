@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efe15fb9f97ee9-351b-0
+title: Records updated
+status: recorded
+description: 'Candidate verified: npm test 804/804, npm run check clean, bundle builds; live draft round 2 completed end-to-end with this code'
+refs:
+- attempt-18efe14289fe4db7-2ac3-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T11:36:17.602Z
+updated_at: 2026-12-10T11:36:17.602Z
+data:
+  recorded_at: 2026-12-10T11:36:17.602Z
+  revisions:
+    attempt-18efe14289fe4db7-2ac3-0: 246913554285508650818f2dc37f14854e34e7f2421765d7d5fd36d0a1dcaf9d
+  transitions:
+  - after_revision: 246913554285508650818f2dc37f14854e34e7f2421765d7d5fd36d0a1dcaf9d
+    before_revision: 412db7d854bb68cc07663e74ff4530dc9f7dfb6a08d04ee8736cde67a7e9dc0c
+    from: running
+    id: attempt-18efe14289fe4db7-2ac3-0
+    kind: attempt
+    to: review

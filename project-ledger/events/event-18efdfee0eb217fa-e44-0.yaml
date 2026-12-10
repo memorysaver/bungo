@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efdfee0eb217fa-e44-0
+title: Records updated
+status: recorded
+description: 'Owner accepted: per-session command(*) allow-rule for agy --print runs'
+refs:
+- D-31
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T11:09:49.885Z
+updated_at: 2026-12-10T11:09:49.885Z
+data:
+  recorded_at: 2026-12-10T11:09:49.885Z
+  revisions:
+    D-31: d5dd006aa11193ed8875ec0f022d7f025d0fe9211061fa2f90149821abb6cac7
+  transitions:
+  - after_revision: d5dd006aa11193ed8875ec0f022d7f025d0fe9211061fa2f90149821abb6cac7
+    before_revision: fa00677ceefffcc52a66cb47e5623696fe3e5abb34e71e17c5a7863bb3efe485
+    from: pending
+    id: D-31
+    kind: decision
+    to: accepted

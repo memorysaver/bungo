@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efe13d2825b126-289c-0
+title: Records updated
+status: recorded
+description: Dispatched scope omitted src/skill/references/settings.md and tests/host/draft.test.ts, which the adapter change necessarily touches; replaced by S-3 with the full scope
+refs:
+- S-2
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T11:33:49.126Z
+updated_at: 2026-12-10T11:33:49.126Z
+data:
+  recorded_at: 2026-12-10T11:33:49.126Z
+  revisions:
+    S-2: ab10c33e5961f4cd74bd1815d4f5cbf9c88ac6335a0132b5a2ea31c5603d992e
+  transitions:
+  - after_revision: ab10c33e5961f4cd74bd1815d4f5cbf9c88ac6335a0132b5a2ea31c5603d992e
+    before_revision: 4073da99f921e75ad9a568dd231fbe0862b468ec91f8922770f1205c7f6a6954
+    from: pending
+    id: S-2
+    kind: story
+    to: cancelled

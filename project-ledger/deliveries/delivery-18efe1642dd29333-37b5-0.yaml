@@ -1,0 +1,43 @@
+schema_version: 1
+kind: delivery
+id: delivery-18efe1642dd29333-37b5-0
+title: Deliver S-3
+status: integrated
+description: ''
+refs:
+- S-3
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T11:36:36.725Z
+updated_at: 2026-12-10T11:36:44.026Z
+data:
+  attempt: attempt-18efe14289fe4db7-2ac3-0
+  evidence:
+  - check-18efe153d161e482-3094-0
+  - check-18efe1546ed3320f-3094-1
+  fingerprint: b7393163d2af2252b24e574fec1605715d200b24f98213ff52497c8edf306745
+  head: 4d3222ed9b519cb481b9ca05924b43b556f6fec7
+  integration_head: 26d35b06ba9500b9b46ee9eb625d904056188a8d
+  integration_producer:
+    binary_sha256: 05ed5e974626a23625e266092740bd133f004478bde430a15901718d9bcc059a
+    cli_version: 5.0.4
+  operation: github_merge
+  pr_url: https://github.com/memorysaver/bungo/pull/39
+  producer:
+    binary_sha256: 05ed5e974626a23625e266092740bd133f004478bde430a15901718d9bcc059a
+    cli_version: 5.0.4
+  provider:
+    mergeCommit:
+      oid: 26d35b06ba9500b9b46ee9eb625d904056188a8d
+    state: MERGED
+    url: https://github.com/memorysaver/bungo/pull/39
+  tree_verified: true
