@@ -13,7 +13,7 @@ import {
   type World,
 } from "../helpers.ts";
 import { openProject } from "../../src/host/project.ts";
-import { loadAnyRun, type DraftRunFile } from "../../src/host/runs.ts";
+import { listDraftRuns, loadAnyRun, type DraftRunFile } from "../../src/host/runs.ts";
 
 let world: World;
 beforeEach(() => {
@@ -168,6 +168,13 @@ describe("rewrite: one command rewrites the accepted copy into a script", () => 
       script: { scenes: 2, timing_seconds: "14" },
       alignment: expect.objectContaining({ voice_fit: "yes" }),
     });
+    // The rewrite's runs are its own: the brief step is attempt 1 of this
+    // rewrite, not a continuation of the draft round's brief step.
+    const briefRun = listDraftRuns(openProject(world.root), QUICK).findLast(
+      (r) => r.step === "brief" && r.rewrite_id !== undefined,
+    );
+    expect(briefRun?.attempt).toBe(1);
+    expect(briefRun?.rewrite_id).toBe((story.records.at(-1) as { id: string }).id);
   });
 
   test("the packet names the style and the base, and the prompt says what to rewrite", async () => {

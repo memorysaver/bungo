@@ -8430,8 +8430,13 @@ async function runStep(
     rejected: "draft_step_rejected",
   };
   const plan = planStep(asm, step, held);
+  // Runs of a rewrite are its own, even when a draft round has the same
+  // number: a rewrite run carries its rewrite id, a draft run carries none.
   const earlier = listDraftRuns(project, asm.story.id).filter(
-    (r) => r.round === asm.round && r.step === name,
+    (r) =>
+      r.round === asm.round &&
+      r.step === name &&
+      (asm.rewrite ? r.rewrite_id === asm.rewrite.id : r.rewrite_id === undefined),
   );
   const reusable = earlier.findLast(
     (r) => r.state === "held" && r.tree_sha256 !== undefined && r.inputs_sha256 === plan.sha256,
@@ -10625,7 +10630,7 @@ export async function cmdRewrite(
     const first = asm.steps[0] as StepSetup;
     const plan = planStep(asm, first, held);
     const earlier = listDraftRuns(project, storyId).filter(
-      (r) => r.round === asm.round && r.step === first.def.id,
+      (r) => r.round === asm.round && r.step === first.def.id && r.rewrite_id === rewrite.id,
     );
     const built = buildStep(
       deps,
