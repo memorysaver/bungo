@@ -90,6 +90,8 @@ export const VALUE_FLAGS = new Set([
   "effect",
   "ref",
   "from",
+  "from-rewrite",
+  "rewrite",
   "style",
   "align-to",
 ]);
@@ -134,10 +136,11 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   init: ["story", "topic", "material", "kind", "brand", "genre", "genre-kind", "max-rounds"],
   story: ["story", "topic", "material", "kind", "brand", "series"],
   draft: ["story", "dry-run"],
-  rewrite: ["story", "style", "align-to", "from", "dry-run"],
+  rewrite: ["story", "style", "align-to", "from", "from-rewrite", "dry-run"],
   round: ["story"],
   feel: [
     "story",
+    "rewrite",
     "replay",
     "replay-source",
     ...RELAY,
@@ -440,10 +443,12 @@ export async function main(
       case "rewrite": {
         noExtraWords(parsed, 1, "rewrite takes --story <id> --style <word>");
         const from = one(parsed, "from");
+        const fromRewrite = one(parsed, "from-rewrite");
         const alignTo = one(parsed, "align-to");
         result = await cmdRewrite(deps, project, need(parsed, "story"), need(parsed, "style"), {
           dryRun: parsed.flags.has("dry-run"),
           ...(from !== undefined ? { from } : {}),
+          ...(fromRewrite !== undefined ? { fromRewrite } : {}),
           ...(alignTo !== undefined ? { alignTo } : {}),
         });
         break;
@@ -456,10 +461,12 @@ export async function main(
         );
         const replay = one(parsed, "replay");
         const replaySource = one(parsed, "replay-source");
+        const rewrite = one(parsed, "rewrite");
         const direction = one(parsed, "direction");
         const replayedWords = one(parsed, "replayed-words");
         const heldRun = one(parsed, "run");
         result = await cmdFeel(deps, project, need(parsed, "story"), {
+          ...(rewrite !== undefined ? { rewrite } : {}),
           ...(replay !== undefined ? { replay } : {}),
           ...(replaySource !== undefined ? { replaySource } : {}),
           ...relayFlags(parsed),

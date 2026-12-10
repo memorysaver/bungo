@@ -169,6 +169,13 @@ export interface PacketDraft {
     style: string;
     align_to: string | null;
     base: { input: string; draft: string; variant: string };
+    /**
+     * The previous rewrite this one starts from (D-37); absent for the
+     * first rewrite of a base variant.
+     */
+    from_rewrite?: string;
+    /** Name of the packet input that holds the previous script in full. */
+    previous_script?: string;
   };
   /**
    * The review step of a round with a base draft: every passage the writer
@@ -1341,7 +1348,9 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       );
     if (draft.step === "brief")
       lines.push(
-        `These are the person's own words (input \`${reaction.input}\`). The variants they read are among your inputs under \`${reaction.previous}/\`${reaction.brief !== undefined ? `, and the reader card and material check of that round are the input \`${reaction.brief}\`` : ""}.`,
+        draft.rewrite?.from_rewrite !== undefined
+          ? `These are the person's own words (input \`${reaction.input}\`). The script they read is among your inputs under \`${reaction.previous}/\`.`
+          : `These are the person's own words (input \`${reaction.input}\`). The variants they read are among your inputs under \`${reaction.previous}/\`${reaction.brief !== undefined ? `, and the reader card and material check of that round are the input \`${reaction.brief}\`` : ""}.`,
         "Where their words say who the reader is, what the reader already knows or what the piece should give them, change the card to match and say so in `basis`. Where they say nothing about it, keep the card as it was.",
         "Where they say something was not explained, that is a claim to check again. Check the material as it is now: it may have been added to since.",
         ...(reaction.brief !== undefined
@@ -1357,7 +1366,9 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
         reaction.direction !== null
           ? `The direction they chose for this round: ${reaction.direction}`
           : "They chose no direction; their words above are the direction.",
-        `These are the person's own words (input \`${reaction.input}\`). The previous round's variants and the reviewer's notes on them are among your inputs under \`${reaction.previous}/\`.`,
+        draft.rewrite?.from_rewrite !== undefined
+          ? `These are the person's own words (input \`${reaction.input}\`). The previous script is among your inputs under \`${reaction.previous}/\`.`
+          : `These are the person's own words (input \`${reaction.input}\`). The previous round's variants and the reviewer's notes on them are among your inputs under \`${reaction.previous}/\`.`,
         packet.review_targets.length > 0
           ? "This round was written in answer to those words. Say in your notes whether it answers them."
           : "Write this round from those words: keep what they liked and change what they did not. Their words outrank the reviewer's notes, and the material too: what their words take out of the piece stays out, also when the material still holds it.",
@@ -1436,7 +1447,9 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     lines.push(
       "## Rewrite",
       "",
-      `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.draft} variant ${r.base.variant}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
+      r.from_rewrite !== undefined
+        ? `Rewrite the previous script (input \`${r.previous_script ?? r.base.input}\`, ${r.from_rewrite}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for. Start from that script: change only what the person asked to change, and keep everything else, including the voiceover where they asked for no change.`
+        : `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.draft} variant ${r.base.variant}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
       r.align_to !== null
         ? `Align the rewrite to ${r.align_to}'s writing voice: their diction, rhythm, sentence shape and devices, as the composed voice skill describes them.`
         : "No person to align to is named for this rewrite: judge it by the genre, the goal, the facts and its visuals.",

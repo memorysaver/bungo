@@ -188,3 +188,121 @@ pearls as fixed, Starship as part of NASA's plan). No `--align-to` is
 given for this test: the channel has no named person voice yet, so the
 alignment step checks genre/style fit, the goal, the fact gate and
 visual consistency, and says so.
+
+## Rewrite iteration: a reaction to a rewrite, and the next rewrite from it (D-36, D-37)
+
+Ho's words, 2026-12-10: "好 應該要加上類似 feel 對 在提升一版 bungo
+讓我們可以打磨"
+
+### The gap
+
+0.12.0's rewrite is one-shot: each invocation rewrites from the accepted
+draft variant (or `--from` variant) and records one rewrite record on the
+ledger. There is no round cap, so a person can ask again — but every run
+starts over from the base copy, NOT from the previous rewrite. There is no
+way for the person to say how a rewrite reads and have the next rewrite
+carry those corrections forward. Draft has `bungo feel` for exactly this;
+rewrite does not.
+
+### D-36 — a reaction to a rewrite is a `feel` on it
+
+```
+bungo feel --story <id> --rewrite <rewrite-id> [--relayed-from <where> --verbatim "<their words>"]
+```
+
+- The record is the same shape as a draft reaction (`reaction`), with one
+  new optional field: `rewrite: <id>` names the rewrite the words are
+  about. `draft` and `round` keep naming that rewrite's base draft round,
+  so the voice log and the ordering keep working.
+- The words are the person's own, typed at a terminal or relayed verbatim
+  (`--relayed-from` with `--verbatim` / `--verbatim-file`), exactly as
+  `bungo feel` records a draft reaction. The alignment step offers no
+  directions, so the direction is the person's own words when `--direction`
+  is given, else none — their words are the direction.
+- No extractor and no reframer run for a rewrite reaction in this version:
+  the words are the direction, carried verbatim into the next rewrite.
+  Draft feel's extractor and reframer are draft-loop devices; a rewrite
+  reaction's entries would need a different field set, and nothing in this
+  change needs them. The words are recorded first, as always, and a
+  voice-log entry is appended the way draft feel appends one.
+- `--replay` is refused with `--rewrite`, and so are the entry-deciding
+  flags (`--keep-text`, `--edit-text`, `--add`, `--no-entries`,
+  `--needs-source-quote`, `--replayed-words`, `--run`, `--drop`): there
+  are no entries to decide for a rewrite reaction.
+- A reaction with `rewrite` set never moves the draft loop: `draftState`
+  ignores it. The draft loop and the rewrite loop are separate loops over
+  the same story; a reaction to a rewrite answers the rewrite, not a
+  draft round.
+
+### D-37 — the next rewrite starts from the previous script
+
+```
+bungo rewrite --story <id> --style <word> --from-rewrite <rewrite-id> [--align-to <person>] [--dry-run]
+```
+
+- `--from-rewrite` and `--from` conflict: a rewrite starts from one base,
+  either a draft variant or a previous script, never both.
+- The base is the previous script, read from the host's own evidence (the
+  rewrite step's candidate dir, checked against its recorded digest, with
+  the host's frozen copy as fallback) — never from a file the person or an
+  agent hands in now. The new record's `base` gains an optional
+  `rewrite: <id>` naming the previous rewrite; `draft` and `variant`
+  still name the accepted base draft variant, so the record stays anchored
+  to the draft the voiceover comes from.
+- It refuses when no open reaction to that rewrite is on record — a
+  reaction recorded after the rewrite, from the person. That is the same
+  rule as draft, which refuses a round while the last one has no reaction:
+  a rewrite without the person's words to answer would only rewrite the
+  same script again. The refusal names the command that records the
+  reaction (`bungo feel --story <id> --rewrite <rewrite-id>`).
+- The packet carries the reaction and the previous script the way a draft
+  round carries its reaction and its previous round: the reaction words as
+  the `reaction` input for the brief, rewrite and align steps, the
+  previous script as the `previous-script` input (the full script.json)
+  for the rewrite and align steps, and its candidate dir under
+  `previous/rewrite/`. The `rewrite-base` input's text is the previous
+  script's text (picture, voiceover and on-screen text, scene by scene),
+  so the fact check reads the same base the writer started from.
+- The writer's task gains one line for this case: start from the previous
+  script and change only what the person asked to change; keep everything
+  else, including the voiceover where they asked for no change. The
+  prompt's Rewrite section and its reaction section say "previous script"
+  when the assembly is a rewrite from a rewrite, so the agent is never
+  told it is reading draft variants.
+- The fact gate does not change: locked numbers are the number tokens in
+  the base (the previous script) and the material; gaps are never filled;
+  a claim the material says is wrong must not reappear. The alignment
+  step checks the new script the same way it checked the first one, and
+  says in its notes whether it answers the person's reaction.
+- No cap is added: one rewrite per invocation; the person asks again to
+  rewrite again. A rewrite is final only when a person says so.
+
+### BDD scenarios
+
+- `bungo feel --rewrite <id>` on a story with that rewrite records a
+  reaction with the `rewrite` field, relayed verbatim, and the draft
+  loop's `next` does not change.
+- `bungo rewrite --from-rewrite <id>` with no open reaction to that
+  rewrite refuses, naming `bungo feel --rewrite <id>`.
+- `bungo rewrite --from-rewrite <id> --dry-run` after a reaction shows
+  the packet carrying the reaction words and the previous script, and the
+  prompt names the previous script.
+- A second rewrite from the first keeps the voiceover where the person
+  asked for no change, and changes what they asked to change.
+- `--from` and `--from-rewrite` together are refused before anything is
+  read.
+
+### Acceptance test (GlitchonautTV story 01, rewrite-r2)
+
+Story `01-solar-gravitational-lens`, base accepted round-5 v1, existing
+rewrite record `rewrite-r1-c9a7f02d` (11 scenes, 57s):
+
+1. Record Ho's reaction to rewrite-r1 verbatim: "Scene 4 relay 方向反了，
+   要改回來；Scene 6 夜側的光要補 what-if 標籤；Scene 1 跟 Scene 2 併成
+   一場，省下來的時間留給珍珠串。"
+2. Run the new iteration to produce rewrite-r2 from rewrite-r1 + that
+   reaction.
+3. r2 must fix all three: relay direction corrected, scene-6 labelled
+   what-if, scenes 1-2 merged (10 scenes or fewer), voiceover still
+   verbatim from accepted v1, fact lock intact (550 AU, 10 km, $2M,
+   pearls, Starship what-if only; no $40B, no five pearls).

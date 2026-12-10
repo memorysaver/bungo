@@ -3,6 +3,8 @@ import {
   ALIGNMENT_FILE,
   checkScriptFacts,
   checkVoiceMarkers,
+  latestReactionToRewrite,
+  newRewriteRecord,
   numberTokens,
   REWRITE_STEPS,
   rewriteStep,
@@ -11,6 +13,7 @@ import {
   validateAlignment,
   validateScript,
 } from "../../src/core/rewrite.ts";
+import type { HumanSource } from "../../src/core/next.ts";
 
 const GOAL = "goal-1";
 
@@ -150,5 +153,66 @@ describe("rewrite: the script and the alignment", () => {
     const checked = checkVoiceMarkers({ script, markers });
     expect(checked.found.map((m) => m.marker)).toEqual(["short declarative sentences"]);
     expect(checked.missing.map((m) => m.marker)).toEqual(["a question"]);
+  });
+});
+
+describe("rewrite iteration: the open reaction to a rewrite", () => {
+  const HUMAN: HumanSource = { kind: "human", channel: "tty", recorded_by: "bungo-host" };
+  const rewrite = (id: string) =>
+    newRewriteRecord({
+      id,
+      style: "screenplay",
+      alignTo: null,
+      base: { draft: "draft-r1", variant: "v1" },
+    });
+  const reaction = (id: string, rewriteId?: string) => ({
+    type: "reaction" as const,
+    id,
+    stage: "copy" as const,
+    draft: "draft-r1",
+    round: 1,
+    ...(rewriteId !== undefined ? { rewrite: rewriteId } : {}),
+    words: "merge the first two scenes",
+    direction: { from: "none" as const },
+    source: HUMAN,
+    recorded_at: "2026-01-01T00:00:00.000Z",
+  });
+
+  test("the latest reaction after a rewrite is the one the next rewrite answers", () => {
+    const records = [rewrite("rewrite-r1-a"), reaction("reaction-1", "rewrite-r1-a")];
+    expect(latestReactionToRewrite({ records }, "rewrite-r1-a")?.id).toBe("reaction-1");
+    const later = [...records, reaction("reaction-2", "rewrite-r1-a")];
+    expect(latestReactionToRewrite({ records: later }, "rewrite-r1-a")?.id).toBe("reaction-2");
+  });
+
+  test("no reaction, a reaction before the rewrite, or one to another rewrite does not count", () => {
+    expect(
+      latestReactionToRewrite({ records: [rewrite("rewrite-r1-a")] }, "rewrite-r1-a"),
+    ).toBeNull();
+    expect(
+      latestReactionToRewrite(
+        { records: [reaction("reaction-0", "rewrite-r1-a"), rewrite("rewrite-r1-a")] },
+        "rewrite-r1-a",
+      ),
+    ).toBeNull();
+    expect(
+      latestReactionToRewrite(
+        { records: [rewrite("rewrite-r1-a"), reaction("reaction-1", "rewrite-r1-b")] },
+        "rewrite-r1-a",
+      ),
+    ).toBeNull();
+    expect(
+      latestReactionToRewrite({ records: [rewrite("rewrite-r1-a")] }, "rewrite-r9-z"),
+    ).toBeNull();
+  });
+
+  test("a rewrite record can name the previous rewrite it starts from", () => {
+    const second = newRewriteRecord({
+      id: "rewrite-r2-b",
+      style: "screenplay",
+      alignTo: null,
+      base: { draft: "draft-r1", variant: "v1", rewrite: "rewrite-r1-a" },
+    });
+    expect(second.base).toEqual({ draft: "draft-r1", variant: "v1", rewrite: "rewrite-r1-a" });
   });
 });
