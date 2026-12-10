@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efde111c108044-521c-0
+title: Records updated
+status: recorded
+description: Owner accepts the S-1 scope correction
+refs:
+- D-29
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:35:41.410Z
+updated_at: 2026-12-10T10:35:41.410Z
+data:
+  recorded_at: 2026-12-10T10:35:41.410Z
+  revisions:
+    D-29: 9f1bd5b2a00bb4ff0ee17c8c479db11c9ce0ff874b4bf1a20bf8ca31e16c2055
+  transitions:
+  - after_revision: 9f1bd5b2a00bb4ff0ee17c8c479db11c9ce0ff874b4bf1a20bf8ca31e16c2055
+    before_revision: f35fd4a3d917a94e9a7f3eb0a0eb35a1f41cffef3db560c56459da2a6a934ced
+    from: pending
+    id: D-29
+    kind: decision
+    to: accepted
