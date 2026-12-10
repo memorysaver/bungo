@@ -6146,7 +6146,7 @@ const SCRIPT_FILE = "script.json";
 /** The file the align step hands in. */
 const ALIGNMENT_FILE = "alignment.json";
 /** The shape of a script, as the agents are told it. */
-const REWRITE_SCRIPT_SHAPE = "{\n  \"schema\": \"bungo-script/v1\",\n  \"goal_ref\": \"<the id of the goal the script is for>\",\n  \"scenes\": [\n    {\n      \"id\": \"scene-1\",\n      \"picture\": \"<what the viewer sees>\",\n      \"voiceover\": \"<the words spoken over it>\",\n      \"timing_seconds\": \"<how long it lasts>\",\n      \"on_screen\": \"<text shown on screen, or null>\"\n    }\n  ]\n}";
+const REWRITE_SCRIPT_SHAPE = "{\n  \"schema\": \"bungo-script/v1\",\n  \"goal_ref\": \"<the id of the goal the script is for>\",\n  \"scenes\": [\n    {\n      \"id\": \"scene-1\",\n      \"picture\": \"<what the viewer sees>\",\n      \"voiceover\": \"<the words spoken over it>\",\n      \"timing_seconds\": \"<how long it lasts, in seconds, as a number>\",\n      \"on_screen\": \"<text shown on screen, or null>\"\n    }\n  ]\n}";
 /** The shape of an alignment, as the agents are told it. */
 const ALIGNMENT_SHAPE = "{\n  \"schema\": \"bungo-alignment/v1\",\n  \"goal_ref\": \"<the id of the goal the rewrite is for>\",\n  \"voice\": {\n    \"fit\": \"<yes|partly|no>\",\n    \"notes\": \"<short>\",\n    \"markers\": [\n      {\n        \"marker\": \"<diction, rhythm, sentence shape or device>\",\n        \"found\": \"<the exact span in the script it rests on, or null>\",\n        \"note\": \"<short>\"\n      }\n    ]\n  },\n  \"goal\": { \"fit\": \"<yes|partly|no>\", \"notes\": \"<short>\" },\n  \"facts\": {\n    \"kept\": [\"<a fact-locked number or claim, as written in the script>\"],\n    \"missing\": [\"<a fact-locked number or claim the script dropped>\"],\n    \"invented\": [\"<a claim the script states that the material does not source>\"]\n  },\n  \"visuals\": { \"mismatches\": [\"<a visual direction the words contradict, or an on-screen text nobody says or shows>\"] },\n  \"left_out\": [\"<a gap the script left out, by claim id>\"]\n}";
 function isRecord$1(value) {
@@ -6180,7 +6180,10 @@ function validateScript(raw, goalId) {
 		if (!nonEmpty$1(scene["id"])) problems.push(`scenes[${i}] needs an id`);
 		if (!nonEmpty$1(scene["picture"])) problems.push(`scenes[${i}] needs a picture`);
 		if (!nonEmpty$1(scene["voiceover"])) problems.push(`scenes[${i}] needs a voiceover`);
-		if (!nonEmpty$1(scene["timing_seconds"])) problems.push(`scenes[${i}] needs timing_seconds`);
+		const timing = scene["timing_seconds"];
+		if (typeof timing !== "string" && typeof timing !== "number") problems.push(`scenes[${i}] needs timing_seconds`);
+		else if (typeof timing === "number" && !Number.isFinite(timing)) problems.push(`scenes[${i}] needs timing_seconds`);
+		else if (typeof timing === "string" && timing.trim().length === 0) problems.push(`scenes[${i}] needs timing_seconds`);
 		if (scene["on_screen"] !== null && scene["on_screen"] !== void 0 && typeof scene["on_screen"] !== "string") problems.push(`scenes[${i}] on_screen must be text or null`);
 	}
 	return problems;
@@ -6222,7 +6225,10 @@ function validateAlignment(raw, goalId) {
 /** The scenes of a script, as the host holds them. */
 function scenesOf(raw) {
 	if (!isRecord$1(raw) || !Array.isArray(raw["scenes"])) return [];
-	return raw["scenes"].filter((scene) => isRecord$1(scene) && typeof scene["id"] === "string" && typeof scene["picture"] === "string" && typeof scene["voiceover"] === "string" && typeof scene["timing_seconds"] === "string");
+	return raw["scenes"].filter((scene) => isRecord$1(scene) && typeof scene["id"] === "string" && typeof scene["picture"] === "string" && typeof scene["voiceover"] === "string" && (typeof scene["timing_seconds"] === "string" || typeof scene["timing_seconds"] === "number")).map((scene) => ({
+		...scene,
+		timing_seconds: String(scene["timing_seconds"])
+	}));
 }
 /** The voiceover of a script, one scene after another, for looking quotes up in. */
 function scriptText(script) {
