@@ -257,6 +257,11 @@ const agy: AgentAdapter = {
     // the session also allows `command(*)`: the same grant `--mode auto`
     // gives interactively, for this one run only, never saved. Narrower
     // per-command rules were not verified to lift the deny.
+    // Text output stays silent until the whole turn ends, so the host
+    // cannot tell a working agent from a stuck one and ends it after its
+    // start timeout. `stream-json` streams one event per step, so the
+    // screen keeps changing while the agent works; the result file is
+    // still what the host reads.
     return [
       "agy",
       ...modeArg,
@@ -267,6 +272,8 @@ const agy: AgentAdapter = {
       }),
       "--model",
       launch.model,
+      "--output-format",
+      "stream-json",
       "--print",
       launch.firstMessage,
     ];

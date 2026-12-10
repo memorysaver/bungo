@@ -52,3 +52,5 @@ The host only answers a folder-trust dialog, never an onboarding picker.
   as the `muse` user and writes its result file.
 - An agy route drafts with `--settings` carrying
   `permissions.allow: ["command(*)"]` alongside `trustedWorkspaces`.
+- An agy route drafts with `--output-format stream-json`, so the host
+  sees the agent working instead of silence until the turn ends.

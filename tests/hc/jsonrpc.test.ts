@@ -289,6 +289,8 @@ describe("agent adapters", () => {
       '{"trustedWorkspaces":["run-dir-of-this-run"],"permissions":{"allow":["command(*)"]}}',
       "--model",
       "some-model",
+      "--output-format",
+      "stream-json",
       "--print",
       "Read packet/prompt.md",
     ]);
@@ -337,6 +339,8 @@ describe("agent adapters", () => {
       '{"trustedWorkspaces":["run-dir-of-this-run"],"permissions":{"allow":["command(*)"]}}',
       "--model",
       "some-model",
+      "--output-format",
+      "stream-json",
       "--print",
       "Read packet/prompt.md",
     ]);
