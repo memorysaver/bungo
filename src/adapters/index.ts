@@ -245,14 +245,36 @@ const agy: AgentAdapter = {
       mode === "bypassPermissions"
         ? ["--dangerously-skip-permissions"]
         : ["--mode", mode === "acceptEdits" ? "accept-edits" : "auto"];
+    // `--print` runs a single prompt non-interactively and prints the
+    // response, then exits. `--prompt-interactive` showed a first-run
+    // onboarding picker (color scheme, Terms of Service / data-collection
+    // consent) in a terminal nobody can press, so it is never used.
+    // `--print` takes the prompt as its value, so `--model` comes before
+    // it and the prompt is last.
+    // `--print` cannot prompt, so a tool that needs a permission is
+    // auto-denied and the run produces nothing ("jetski: no output
+    // produced"). The agent orients itself with a shell command first, so
+    // the session also allows `command(*)`: the same grant `--mode auto`
+    // gives interactively, for this one run only, never saved. Narrower
+    // per-command rules were not verified to lift the deny.
+    // Text output stays silent until the whole turn ends, so the host
+    // cannot tell a working agent from a stuck one and ends it after its
+    // start timeout. `stream-json` streams one event per step, so the
+    // screen keeps changing while the agent works; the result file is
+    // still what the host reads.
     return [
       "agy",
       ...modeArg,
       "--settings",
-      JSON.stringify({ trustedWorkspaces: [launch.cwd] }),
+      JSON.stringify({
+        trustedWorkspaces: [launch.cwd],
+        permissions: { allow: ["command(*)"] },
+      }),
       "--model",
       launch.model,
-      "--prompt-interactive",
+      "--output-format",
+      "stream-json",
+      "--print",
       launch.firstMessage,
     ];
   },
@@ -287,5 +309,10 @@ export function adapterFor(kind: string): AgentAdapter {
   return adapter;
 }
 
-/** Flags that would turn an interactive agent into a one-shot print run. Never emitted. */
+/**
+ * Flags that would turn an interactive agent into a one-shot print run.
+ * Claude and codex never emit them. Agy runs with `--print` by design
+ * (D-30): `--prompt-interactive` showed a first-run onboarding picker
+ * nobody can press, so agy is started non-interactively.
+ */
 export const HEADLESS_FLAGS = ["-p", "--print", "--prompt", "exec"];

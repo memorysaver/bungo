@@ -61,7 +61,13 @@ a stub. To set or change an existing story's brand without a terminal:
   sandboxed to the workspace and never ask, `bypassPermissions` is
   dangerously-bypass-approvals-and-sandbox; agy `auto` is mode auto,
   `acceptEdits` is mode accept-edits, `bypassPermissions` is
-  dangerously-skip-permissions.
+  dangerously-skip-permissions. Agy's mode is an execution mode, not
+  claude's permission mode: the name is shared, the mechanism is not.
+  Agy's auto needs the terminal sandbox, so on a machine where the sandbox
+  is unavailable it warns and falls back to default mode, which asks before
+  every command; in a headless run those asks are auto-denied, so the agy
+  adapter also passes a per-session allow rule for commands in the run
+  dir, for that run only and never saved.
 
 - `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written
   without the stage (`"writer"`): a bare key applies to that role in every

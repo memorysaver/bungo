@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efde775aa11b48-6efb-0
+title: Records updated
+status: recorded
+description: 'Owner accepted: agy adapter uses --print, no consent pre-accepted'
+refs:
+- D-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:43:00.547Z
+updated_at: 2026-12-10T10:43:00.547Z
+data:
+  recorded_at: 2026-12-10T10:43:00.547Z
+  revisions:
+    D-30: f12dbb9f5d1d01a67bab85c59a8d9f27f69ba3964deb544462cd19e68c32e2b1
+  transitions:
+  - after_revision: f12dbb9f5d1d01a67bab85c59a8d9f27f69ba3964deb544462cd19e68c32e2b1
+    before_revision: ab7a1bde70c83ad24879ffc3dd99128522f2c3db564e395cd1140f91f3dcf561
+    from: pending
+    id: D-30
+    kind: decision
+    to: accepted

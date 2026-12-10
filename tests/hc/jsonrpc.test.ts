@@ -286,10 +286,12 @@ describe("agent adapters", () => {
       "--mode",
       "accept-edits",
       "--settings",
-      '{"trustedWorkspaces":["run-dir-of-this-run"]}',
+      '{"trustedWorkspaces":["run-dir-of-this-run"],"permissions":{"allow":["command(*)"]}}',
       "--model",
       "some-model",
-      "--prompt-interactive",
+      "--output-format",
+      "stream-json",
+      "--print",
       "Read packet/prompt.md",
     ]);
   });
@@ -328,16 +330,18 @@ describe("agent adapters", () => {
     ]);
   });
 
-  test("agy: no permission prompts, the run dir trusted for this session only, effort carried by the model id", () => {
+  test("agy: one prompt, non-interactive, the run dir trusted for this session only, effort carried by the model id", () => {
     expect(adapterFor("agy").buildArgv({ ...launch, effort: MODEL_ENCODED })).toEqual([
       "agy",
       "--mode",
       "auto",
       "--settings",
-      '{"trustedWorkspaces":["run-dir-of-this-run"]}',
+      '{"trustedWorkspaces":["run-dir-of-this-run"],"permissions":{"allow":["command(*)"]}}',
       "--model",
       "some-model",
-      "--prompt-interactive",
+      "--output-format",
+      "stream-json",
+      "--print",
       "Read packet/prompt.md",
     ]);
     expect(() => adapterFor("agy").buildArgv(launch)).toThrow(BungoError);
@@ -396,15 +400,20 @@ describe("agent adapters", () => {
   });
 
   test("no sandbox flag is emitted by default, and no adapter ever emits a one-shot mode", () => {
-    for (const kind of ["claude", "agy"]) {
-      const argv = adapterFor(kind).buildArgv({
-        ...launch,
-        effort: kind === "agy" ? MODEL_ENCODED : "high",
-      });
+    for (const kind of ["claude"]) {
+      const argv = adapterFor(kind).buildArgv({ ...launch, effort: "high" });
       expect(argv).not.toContain("-s");
       expect(argv).not.toContain("--sandbox");
       for (const flag of HEADLESS_FLAGS) expect(argv.slice(0, -1)).not.toContain(flag);
     }
+    // Agy runs with --print by design (D-30): --prompt-interactive showed
+    // a first-run onboarding picker nobody can press. It emits --print and
+    // no other one-shot flag.
+    const agyArgv = adapterFor("agy").buildArgv({ ...launch, effort: MODEL_ENCODED });
+    expect(agyArgv).not.toContain("-s");
+    expect(agyArgv).not.toContain("--sandbox");
+    expect(agyArgv).toContain("--print");
+    for (const flag of ["-p", "--prompt", "exec"]) expect(agyArgv).not.toContain(flag);
     // Codex auto runs sandboxed to the workspace: that is its -s flag.
     expect(adapterFor("codex").buildArgv(launch)).toContain("workspace-write");
   });
