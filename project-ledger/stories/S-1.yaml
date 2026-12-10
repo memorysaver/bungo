@@ -2,7 +2,7 @@ schema_version: 1
 kind: story
 id: S-1
 title: Configurable agent permission mode per route, default auto
-status: pending
+status: in_progress
 description: 'Make the agent permission mode configurable per route instead of hard-coded bypass/dangerously-skip-permissions, which gets stuck: as root the flag is refused by Claude Code, and as non-root user muse the first run shows a Bypass Permissions warning bungo cannot answer, so bungo draft times out at the brief step. Routes in rules layers may name an optional permission_mode (auto, acceptEdits, bypassPermissions); omitted means auto, never silently bypass. Invalid values are refused as a config error. Applies to claude, codex and agy adapters; help and skill text updated with the mapping.'
 refs:
 - D-28
@@ -38,5 +38,5 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-10T10:32:15.551Z
-updated_at: 2026-12-10T10:33:14.604Z
+updated_at: 2026-12-10T10:33:24.215Z
 data: {}

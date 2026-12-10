@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efddf26ab535be-459f-0
+title: Records updated
+status: recorded
+description: Implementation candidate already in worktree (base 078abd5); running verification
+refs:
+- attempt-18efddf126b56a3f-4446-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:33:29.586Z
+updated_at: 2026-12-10T10:33:29.586Z
+data:
+  recorded_at: 2026-12-10T10:33:29.586Z
+  revisions:
+    attempt-18efddf126b56a3f-4446-0: 6803816cbf59d66d0316a417800fb54431297567e12f27ef429b9f22734777cf
+  transitions:
+  - after_revision: 6803816cbf59d66d0316a417800fb54431297567e12f27ef429b9f22734777cf
+    before_revision: 045e5305f919dd62d4156f46b52fb699f88acfff0c8cf3d6fb7768fd4fcb5821
+    from: prepared
+    id: attempt-18efddf126b56a3f-4446-0
+    kind: attempt
+    to: running

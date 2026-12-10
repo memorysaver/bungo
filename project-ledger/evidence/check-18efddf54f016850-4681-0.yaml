@@ -1,0 +1,49 @@
+schema_version: 1
+kind: evidence
+id: check-18efddf54f016850-4681-0
+title: Check check
+status: pass
+description: ''
+refs:
+- S-1
+- attempt-18efddf126b56a3f-4446-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:33:42.006Z
+updated_at: 2026-12-10T10:33:42.006Z
+data:
+  check_id: check
+  command:
+  - npm
+  - run
+  - check
+  environment: local
+  fingerprint: 731ea64dd339ee1ffcdce853f3a5621e4756f22a8d7a6a04d5d5d3c5472ff307
+  finished_at: 2026-12-10T10:33:45.703Z
+  head: 078abd5198c506a066aac91c314b09752c470e77
+  producer:
+    binary_sha256: 05ed5e974626a23625e266092740bd133f004478bde430a15901718d9bcc059a
+    cli_version: 5.0.4
+  result:
+    cancelled: false
+    code: 0
+    stderr: ''
+    stdout: |2
+
+      > @memorysaver/bungo@0.10.0 check
+      > vp check
+
+      pass: All 110 files are correctly formatted (541ms, 4 threads)
+      pass: Found no warnings, lint errors, or type errors in 90 files (1.6s, 4 threads)
+    timed_out: false
+    truncated: false
+  started_at: 2026-12-10T10:33:42.006Z
