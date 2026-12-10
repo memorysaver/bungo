@@ -113,7 +113,7 @@ function round(id: string, num: number, skills: string[] | null): LedgerRecord {
     runs: [],
     goal: { id: "g", sha256: "0", from: "story" },
     genre: null,
-    modules: { research: false, outline: false, fact_check: false, fill: false },
+    modules: { research: false, outline: false, fact_check: false, fill: false, rewrite: false },
     variants: ["v1"],
     ...(skills ? { techniques: { choice: "c", skills } } : {}),
     recorded_at: "2026-12-01T00:00:00.000Z",

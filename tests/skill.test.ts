@@ -192,7 +192,7 @@ describe("bungo --skill: the guidance an agent reads straight from the executabl
     const none = await run(["--skill", "frobnicate"]);
     expect(none.code).toBe(2);
     expect(none.err).toContain(
-      "Procedures: setup, material, technique, draft, feel, reframe, accept",
+      "Procedures: setup, material, technique, draft, feel, reframe, rewrite, accept",
     );
     const noRef = await run(["--skill", "--ref", "nope"]);
     expect(noRef.code).toBe(2);

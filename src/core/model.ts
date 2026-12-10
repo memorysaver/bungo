@@ -80,7 +80,7 @@ export type Axis = (typeof AXES)[number];
  *   fill        an agent fetches the original sources for what the brief found
  *               named and not explained, and the material check is made again
  */
-export const MODULES = ["research", "outline", "fact_check", "fill"] as const;
+export const MODULES = ["research", "outline", "fact_check", "fill", "rewrite"] as const;
 export type ModuleId = (typeof MODULES)[number];
 export type ModuleSwitches = Record<ModuleId, boolean>;
 
@@ -152,7 +152,7 @@ export function looksLikeDraft(text: string): boolean {
 
 /** Every module off: what a project gets when its layers say nothing. */
 export function modulesOff(): ModuleSwitches {
-  return { research: false, outline: false, fact_check: false, fill: false };
+  return { research: false, outline: false, fact_check: false, fill: false, rewrite: false };
 }
 
 /**

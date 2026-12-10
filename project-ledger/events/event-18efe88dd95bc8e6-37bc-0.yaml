@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efe88dd95bc8e6-37bc-0
+title: Records updated
+status: recorded
+description: Owner authorized the rewrite work on 2026-12-10, including the correction that alignment is voice alignment to a named person.
+refs:
+- D-35
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T13:47:52.278Z
+updated_at: 2026-12-10T13:47:52.278Z
+data:
+  recorded_at: 2026-12-10T13:47:52.278Z
+  revisions:
+    D-35: 7fe9e6f26cd3de34caffb15f3e7997df86069ad513f533aad36ad9e6c6e471ee
+  transitions:
+  - after_revision: 7fe9e6f26cd3de34caffb15f3e7997df86069ad513f533aad36ad9e6c6e471ee
+    before_revision: 5d1ac5656183123ce410b780f8e078e848a3b1f181296f58577bf27d47030168
+    from: draft
+    id: D-35
+    kind: decision
+    to: accepted

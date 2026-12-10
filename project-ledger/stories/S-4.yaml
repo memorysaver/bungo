@@ -1,0 +1,48 @@
+schema_version: 1
+kind: story
+id: S-4
+title: Rewrite base copy into another genre, aligned to a named voice
+status: draft
+description: 'Implement the rewrite command per docs/design/rewrite.md and change C-3: core rewrite module (script + alignment shapes, pure alignment checks), new rewrite/align steps on the script stage reusing the draft run machinery, host cmdRewrite with dry-run, ledger rewrite record, CLI + help + bundled skill updates, tests for the new command and the alignment step, and the GlitchonautTV acceptance test (story 01, --style screenplay, Night Atlas). Verify with npm test, npm run check, npm run bundle, and a live bungo rewrite on the real GlitchonautTV story. Do not pre-accept any consent or onboarding flags. Release as 0.12.0.'
+refs:
+- D-33
+- D-34
+- D-35
+- C-3
+paths:
+- src/core/rewrite.ts
+- src/core/draft.ts
+- src/core/model.ts
+- src/core/next.ts
+- src/host/commands.ts
+- src/cli.ts
+- src/help.ts
+- src/skill/SKILL.md
+- src/skill/procedures/rewrite.md
+- src/skill/references/settings.md
+- tests/core/rewrite.test.ts
+- tests/host/rewrite.test.ts
+- docs/design/rewrite.md
+- dist/cli.mjs
+- project-ledger/stories/S-4.yaml
+- project-ledger/changes/C-3/change.yaml
+- project-ledger/changes/C-3/specs/rewrite/spec.md
+- project-roadmap/decisions/D-33.md
+- project-roadmap/decisions/D-34.md
+- project-roadmap/decisions/D-35.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-3
+changes:
+- C-3
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-10T13:29:39.883Z
+updated_at: 2026-12-10T13:29:39.883Z
+data: {}

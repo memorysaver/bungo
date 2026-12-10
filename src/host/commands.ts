@@ -220,6 +220,22 @@ import {
   type StoryMaterial,
 } from "../core/next.ts";
 import {
+  ALIGNMENT_FILE,
+  type Alignment,
+  checkScriptFacts,
+  checkVoiceMarkers,
+  markersOf,
+  newRewriteRecord,
+  REWRITE_STEPS,
+  rewriteStep,
+  type RewriteRecord,
+  scenesOf,
+  SCRIPT_FILE,
+  scriptText,
+  validateAlignment,
+  validateScript,
+} from "../core/rewrite.ts";
+import {
   buildDraftPacket,
   buildFeelPacket,
   buildPacket,
@@ -6934,6 +6950,20 @@ interface Assembly {
   round: number;
   warnings: string[];
   hints: string[];
+  /**
+   * When this assembly is a rewrite, not a draft round: the rewrite's id,
+   * the style word, the person to align to (null when none), and the base
+   * copy it starts from, with its text as the host holds it. Null for a
+   * draft round.
+   */
+  rewrite: {
+    id: string;
+    style: string;
+    align_to: string | null;
+    base: { draft: string; variant: string; text: string };
+    /** Whether a voice skill for the person to align to is composed. */
+    voice_skill: boolean;
+  } | null;
 }
 
 /**
@@ -7174,6 +7204,230 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
     round: loop.rounds.length + 1,
     warnings,
     hints,
+    rewrite: null,
+  };
+}
+
+/**
+ * The base copy a rewrite starts from: the variant the person accepted, or
+ * the variant named with --from, or the latest round's v1. The text is read
+ * from the round's own evidence, as the host holds it — never from a file
+ * the person or an agent hands in now.
+ */
+function rewriteBase(
+  project: Project,
+  story: Story,
+  fromVariant: string | undefined,
+): { draft: string; variant: string; text: string } {
+  const rounds = story.records.filter((r): r is DraftRecord => r.type === "draft");
+  const textOf = (record: DraftRecord, variant: string): string | null => {
+    try {
+      const content = readRound(project, record, story);
+      return content.variants.find((v) => v.id === variant)?.text ?? null;
+    } catch {
+      return null;
+    }
+  };
+  if (fromVariant !== undefined) {
+    for (const record of [...rounds].reverse()) {
+      const text = textOf(record, fromVariant);
+      if (text !== null) return { draft: record.id, variant: fromVariant, text };
+    }
+    throw notReady(
+      "base_variant_missing",
+      `No draft round of story "${story.id}" has a variant "${fromVariant}". Nothing was written.`,
+    );
+  }
+  const acceptance = [...story.records]
+    .reverse()
+    .find((r): r is AcceptanceRecord => r.type === "acceptance" && r.stage === "copy");
+  if (acceptance) {
+    const record = rounds.find((r) => r.id === acceptance.draft);
+    const text = record ? textOf(record, acceptance.variant) : null;
+    if (text !== null) return { draft: acceptance.draft, variant: acceptance.variant, text };
+  }
+  const latest = rounds[rounds.length - 1];
+  if (!latest)
+    throw notReady(
+      "nothing_to_rewrite",
+      `Story "${story.id}" has no draft round yet, so there is no base copy to rewrite. Write one first: bungo draft --story ${story.id}`,
+    );
+  const text = textOf(latest, "v1");
+  if (text === null)
+    throw notReady(
+      "nothing_to_rewrite",
+      `The latest round of story "${story.id}" has no v1 variant to rewrite. Nothing was written.`,
+    );
+  return { draft: latest.id, variant: "v1", text };
+}
+
+/**
+ * Put together everything a rewrite is written from, out of the project's
+ * own settings: the same genre, goal, standard, topic and material as a
+ * draft round, the base copy, the style word and the person to align to.
+ * The steps are brief, rewrite, align. The rewrite and align steps compose
+ * for the script stage; when no script route is declared for a role, the
+ * story's copy route for that role is used — the routes still come from the
+ * project's layers, and bungo still picks no model (D-35).
+ */
+function assembleRewrite(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  style: string,
+  alignTo: string | null,
+  fromVariant: string | undefined,
+): Assembly {
+  assertModel();
+  const story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const lock = loadLock(project);
+  const locked = lockedInfo(lock);
+  const genre = resolveGenre(layers);
+  const modules = resolveModules(layers, genre);
+  const base = rewriteBase(project, story, fromVariant);
+  const rewrites = story.records.filter((r): r is RewriteRecord => r.type === "rewrite");
+  const number = rewrites.length + 1;
+  const id = `rewrite-r${number}-${deps.randomHex(8)}`;
+  const defs: DraftStepDef[] = [draftStep("brief"), ...REWRITE_STEPS];
+  const choice = latestTechniqueChoice(story.records);
+  const picked = choice && choice.picked.length > 0 ? choice : null;
+  const pickLayer = picked
+    ? techniqueLayer(
+        picked.id,
+        picked.picked.map((p) => p.skill),
+      )
+    : null;
+  const composed = defs.map((def) => {
+    const stepLayers =
+      pickLayer && TECHNIQUE_STEPS.includes(def.id) ? [...layers, pickLayer] : layers;
+    const composition = composeRules(stepLayers, def.stage, def.role, locked);
+    let route = composition.route;
+    if (!route && (def.id === "rewrite" || def.id === "align")) {
+      // No script route declared for this role: the story's copy route.
+      route = composeRules(stepLayers, "copy", def.role, locked).route;
+    }
+    if (!route) throw noRoute(composition, `the ${def.id} step`);
+    adapterFor(route.kind);
+    return { def, composition, route };
+  });
+  const setup = loadSetup(project);
+  const goal = draftGoal(story, setup);
+  const topic = storyBrief(layers).topic ?? story.topic ?? null;
+  const material = resolveMaterial(project, story, layers, true);
+  const kindProblem = draftKindProblem(material);
+  if (kindProblem) throw draftKindError(storyId, kindProblem);
+  const standard = loadStandard(project);
+  const warnings: string[] = [];
+  const everySkill = [...new Set(composed.flatMap((c) => c.composition.skills.map((s) => s.id)))];
+  let sources: SkillSources | null = null;
+  const closures = new Map<DraftStepId, { selected: string[]; needed: string[] }>();
+  if (everySkill.length > 0) {
+    if (!lock)
+      throw conflict(
+        "no_lock",
+        `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`,
+      );
+    sources = loadSources(project);
+    const all = new Set<string>();
+    for (const item of composed) {
+      const closure = skillClosure(
+        lock,
+        item.composition.skills.map((s) => s.id),
+      );
+      const needed = [...closure.selected, ...closure.referenced];
+      closures.set(item.def.id, { selected: closure.selected, needed });
+      for (const id of needed) all.add(id);
+      for (const warning of closure.warnings)
+        if (!warnings.includes(warning)) warnings.push(warning);
+    }
+    const ids = [...all];
+    const drift = verifyLock(lock, observeSkills(project, sources, ids), ids);
+    if (drift.length > 0) {
+      throw conflict(
+        "lock_drift",
+        `Skills differ from the lock. \`rewrite\` never rewrites the lock; review and run \`bungo lock\`.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
+        drift,
+      );
+    }
+  }
+  const steps: StepSetup[] = composed.map((item) => {
+    const closure = closures.get(item.def.id) ?? { selected: [], needed: [] };
+    return {
+      ...item,
+      skills: closure.needed.map((id) => {
+        const entry = (lock as SkillsLock).skills[id];
+        if (!entry) throw conflict("skill_not_locked", `Skill "${id}" has no lock entry.`);
+        return {
+          id,
+          axis: entry.axis,
+          why: closure.selected.includes(id) ? ("selected" as const) : ("referenced" as const),
+          entry: entry.entry,
+          path: `packet/skills/${entry.source.root}/${entry.source.path}`,
+          skill_sha256: entry.skill_sha256,
+          tree_sha256: entry.tree_sha256,
+        };
+      }),
+    };
+  });
+  warnings.push(...standardWarnings(standard));
+  const hints: string[] = [];
+  if (!standard) hints.push(STANDARD_HINT);
+  if (!genre)
+    hints.push(
+      'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
+    );
+  // Whether a voice skill for the person to align to is composed: a skill
+  // whose id names them. When none is, the alignment step says so and its
+  // voice markers stay unconfirmed, never passed.
+  const voiceSkill =
+    alignTo === null
+      ? false
+      : steps
+          .filter((s) => s.def.id === "rewrite" || s.def.id === "align")
+          .flatMap((s) => s.skills)
+          .some((s) =>
+            s.id.toLowerCase().includes(alignTo.toLowerCase().replace(/[^a-z0-9]+/g, "-")),
+          );
+  if (alignTo !== null && !voiceSkill)
+    hints.push(
+      `No voice skill for "${alignTo}" is composed, so the alignment step cannot check its voice markers against one; they stay unconfirmed. To compose one, declare a style skill for that person in a rules layer.`,
+    );
+  const capInfo = reviewLoopCap(layers);
+  const loop = draftState(story, capInfo?.max_rounds ?? number);
+  const seeds = findSeeds(project, story, genre?.id ?? null, topic, null);
+  return {
+    project,
+    story,
+    layers,
+    genre,
+    modules,
+    topic,
+    material,
+    goal,
+    standard,
+    cap: { max_rounds: number, from: "rewrite: one rewrite per invocation" },
+    fill: null,
+    fetched: null,
+    steps,
+    lock,
+    sources,
+    loop,
+    feedback: null,
+    seeds,
+    techniques: picked
+      ? {
+          input: "techniques",
+          choice: picked.id,
+          effects: picked.effects,
+          picked: picked.picked.map((p) => ({ skill: p.skill, title: p.title })),
+        }
+      : null,
+    reframe: reframeInForce(story, loop, goal, material),
+    round: number,
+    warnings,
+    hints,
+    rewrite: { id, style, align_to: alignTo, base, voice_skill: voiceSkill },
   };
 }
 
@@ -7338,6 +7592,8 @@ const STEP_READS: Record<DraftStepId, DraftStepId[]> = {
   write: ["research", "outline"],
   "fact-check": ["write", "research"],
   review: ["write", "research", "outline", "fact-check"],
+  rewrite: [],
+  align: ["rewrite"],
 };
 
 function stripRun<T extends { run_id: string }>(target: T): Omit<T, "run_id"> {
@@ -7350,7 +7606,7 @@ function draftCollectSpec(
   project: Project,
   run: DraftRunFile,
 ): Pick<CollectSpec<DraftRunFile>, "required" | "optional" | "contract" | "environment"> {
-  const def = draftStep(run.step);
+  const def = draftStep(run.step) ?? (rewriteStep(run.step) as DraftStepDef);
   return {
     required: def.required,
     optional: def.optional,
@@ -7415,6 +7671,10 @@ function draftCollectSpec(
             ...((run.reframe_terms ?? []).length > 0 ? { reframe: run.reframe_terms } : {}),
           });
         }
+        case "rewrite":
+          return validateScript(doc, run.goal_id);
+        case "align":
+          return validateAlignment(doc, run.goal_id);
       }
     },
     environment: () => [],
@@ -7492,9 +7752,9 @@ function heldBrief(asm: Assembly, held: ReadonlyMap<DraftStepId, HeldStep>): Rou
 }
 
 /** The steps that are handed the brief: the ones that plan, write or judge the copy. */
-const BRIEF_READERS: readonly DraftStepId[] = ["outline", "write", "review"];
+const BRIEF_READERS: readonly DraftStepId[] = ["outline", "write", "review", "rewrite", "align"];
 /** The steps a person's pick of technique principles reaches: the writer and the reviewer of the copy. */
-const TECHNIQUE_STEPS: readonly DraftStepId[] = ["write", "review"];
+const TECHNIQUE_STEPS: readonly DraftStepId[] = ["write", "review", "rewrite", "align"];
 
 /** What the fill step of a round handed in, checked by the host against the copies of the sources it saved. */
 function checkedFill(done: HeldStep, asked: readonly FillGap[]): FillOutcome[] {
@@ -7533,6 +7793,12 @@ interface StepPlan {
   reframe?: PacketReframe;
   /** The review step of a round with a base draft: what the writer listed, looked up. */
   baseChanges?: CheckedBaseChange[];
+  /** The rewrite and align steps: the style word, the person to align to, and the base copy. */
+  rewrite?: {
+    style: string;
+    align_to: string | null;
+    base: { input: string; draft: string; variant: string };
+  };
   sha256: string;
 }
 
@@ -7573,6 +7839,29 @@ function planStep(
     copies.push({ from: item.file, to });
     inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
     material.push({ input: `${MATERIAL_INPUT}${item.name}`, kind: item.kind });
+  }
+  // The base copy a rewrite starts from, as the host holds it: the rewrite
+  // and align steps read it from this input, never from a file handed in now.
+  // Every step's packet names the rewrite, so the brief knows what it is for.
+  let rewrite: StepPlan["rewrite"];
+  if (asm.rewrite) {
+    if (step.def.id === "rewrite" || step.def.id === "align") {
+      addText("rewrite-base", "packet/inputs/rewrite-base.json", {
+        schema: "bungo-rewrite-base/v1",
+        draft: asm.rewrite.base.draft,
+        variant: asm.rewrite.base.variant,
+        text: asm.rewrite.base.text,
+      });
+    }
+    rewrite = {
+      style: asm.rewrite.style,
+      align_to: asm.rewrite.align_to,
+      base: {
+        input: "rewrite-base",
+        draft: asm.rewrite.base.draft,
+        variant: asm.rewrite.base.variant,
+      },
+    };
   }
   // The host's checked copy of the brief, never the agent's own file: a claim
   // whose cited passage is not in the material travels as the gap it is.
@@ -7746,7 +8035,7 @@ function planStep(
       from: asm.seeds.map((seed) => ({ story: seed.story, because: seed.because })),
     };
   }
-  const written = held.get("write");
+  const written = held.get("write") ?? held.get("rewrite");
   const reads = step.def.kind === "review" && written !== undefined;
   const reviewTargets: DraftRunFile["review_targets"] = reads
     ? [
@@ -7758,9 +8047,13 @@ function planStep(
         },
       ]
     : [];
-  const variants = reads
-    ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? ""))
-    : [];
+  // The review of a draft round and its fact check read the variants; the
+  // align step reads the rewritten script, which the collect check reads
+  // from its own file.
+  const variants =
+    reads && (step.def.id === "review" || step.def.id === "fact-check")
+      ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? ""))
+      : [];
   const variantIds = variants.map((v) => v.id);
   // The reviewer is told which passages the writer listed are not in the
   // host's own copy of the base draft; nothing is refused for them.
@@ -7796,6 +8089,7 @@ function planStep(
     ...(techniques ? { techniques } : {}),
     ...(reframe ? { reframe } : {}),
     ...(baseChanges ? { baseChanges } : {}),
+    ...(rewrite ? { rewrite } : {}),
     sha256: digest,
   };
 }
@@ -7844,6 +8138,7 @@ function buildStep(
     ...(plan.techniques ? { techniques: plan.techniques } : {}),
     ...(plan.reframe ? { reframe: plan.reframe } : {}),
     ...(plan.baseChanges ? { base_changes: plan.baseChanges } : {}),
+    ...(plan.rewrite ? { rewrite: plan.rewrite } : {}),
     ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
   };
   const { packet, package_sha256 } = buildDraftPacket({
@@ -8128,13 +8423,20 @@ async function runStep(
   const talk: RunTalk = {
     tag: name,
     what: `${name} step`,
-    again: `bungo draft --story ${asm.story.id}`,
+    again: asm.rewrite
+      ? `bungo rewrite --story ${asm.story.id} --style ${asm.rewrite.style}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}`
+      : `bungo draft --story ${asm.story.id}`,
     kept: "steps that are already done are kept",
     rejected: "draft_step_rejected",
   };
   const plan = planStep(asm, step, held);
+  // Runs of a rewrite are its own, even when a draft round has the same
+  // number: a rewrite run carries its rewrite id, a draft run carries none.
   const earlier = listDraftRuns(project, asm.story.id).filter(
-    (r) => r.round === asm.round && r.step === name,
+    (r) =>
+      r.round === asm.round &&
+      r.step === name &&
+      (asm.rewrite ? r.rewrite_id === asm.rewrite.id : r.rewrite_id === undefined),
   );
   const reusable = earlier.findLast(
     (r) => r.state === "held" && r.tree_sha256 !== undefined && r.inputs_sha256 === plan.sha256,
@@ -8214,7 +8516,7 @@ async function runStep(
           bungo_run: built.runId,
           bungo_attempt: attemptId(identity),
           bungo_story: asm.story.id,
-          bungo_stage: "draft",
+          bungo_stage: asm.rewrite ? "rewrite" : "draft",
           bungo_step: name,
           bungo_role: step.def.role,
         },
@@ -8230,6 +8532,7 @@ async function runStep(
       ...(name === "review" && plan.reframe ? { reframe_terms: plan.reframe.terms } : {}),
       ...(name === "review" && plan.brief ? { reader_value: true } : {}),
       ...((name === "write" || name === "review") && hasBaseDraft(asm) ? { base_draft: true } : {}),
+      ...(asm.rewrite ? { rewrite_id: asm.rewrite.id } : {}),
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
       ...(plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {}),
       discoverable,
@@ -10208,6 +10511,349 @@ function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean)
       : withEntries
         ? `bungo draft --story ${storyId}   (the writer answers each entry; the reviewer checks each)`
         : `bungo draft --story ${storyId}   (the next round is written from your words)`;
+}
+
+/** What was assembled for a rewrite, for the person to read. Not a question. */
+function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
+  const rewrite = asm.rewrite as NonNullable<Assembly["rewrite"]>;
+  const writer = asm.steps.find((s) => s.def.id === "rewrite") as StepSetup;
+  const reviewer = asm.steps.find((s) => s.def.id === "align") as StepSetup;
+  const selected = (step: StepSetup, axis: string): string[] =>
+    step.skills.filter((s) => s.why === "selected" && s.axis === axis).map((s) => s.id);
+  const list = (ids: string[]): string => (ids.length > 0 ? ids.join(", ") : "none");
+  const persona = [
+    ...new Set(
+      asm.steps.flatMap((step) =>
+        step.skills.filter((s) => s.why === "selected" && s.axis === "persona").map((s) => s.id),
+      ),
+    ),
+  ];
+  const genre = asm.genre;
+  return [
+    `Rewrite ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
+    `  style:       ${rewrite.style}`,
+    `  align to:    ${rewrite.align_to ?? "no person named — judged by genre, goal, facts and visuals"}`,
+    `  base:        ${rewrite.base.draft} variant ${rewrite.base.variant}`,
+    `  genre:       ${
+      genre
+        ? `${genre.id}${genre.kind !== undefined ? ` (kind: ${genre.kind})` : ""}, declared in ${genre.from.layer}:${genre.from.layer_id}, chosen by ${genre.chosen_by.layer}:${genre.chosen_by.layer_id}`
+        : "none named"
+    }`,
+    `  topic:       ${asm.topic ?? "none; the material says what it is about"}`,
+    `  material:    ${
+      asm.material.length > 0
+        ? asm.material.map((m) => `${m.name} (${m.kind}, ${sizeText(m.bytes)})`).join(", ")
+        : "none"
+    }`,
+    `  goal:        ${asm.goal.from === "story" ? "this piece's own" : "the project's default"}, recorded ${stamp(asm.goal.recorded_at, deps.timeZone)}`,
+    `                 for: ${asm.goal.answers.audience}`,
+    `                 to do: ${asm.goal.answers.desired_action}`,
+    `                 takes away: ${asm.goal.answers.takeaway}`,
+    `  principles:  ${list(selected(writer, "principles"))}`,
+    `  style:       ${list(selected(writer, "style"))}`,
+    `  route:       ${list(selected(writer, "route"))}`,
+    ...(persona.length > 0 ? [`  persona:     ${persona.join(", ")}`] : []),
+    `  reviewer:    ${routeText(reviewer.route)} as ${reviewer.def.role}`,
+    `  modules:     ${moduleLine(asm.modules)}`,
+    `  standard:    ${
+      asm.standard
+        ? `"${asm.standard.title}" (${asm.standard.bars.map((b) => b.id).join(", ")}); the reviewer notes each bar`
+        : "none; the reviewer judges from the principles and the goal"
+    }`,
+  ];
+}
+
+export interface RewriteOptions {
+  dryRun?: boolean;
+  /** The variant to rewrite from, when it is not the accepted one. */
+  from?: string;
+  /** The person whose writing voice the rewrite aligns to. */
+  alignTo?: string;
+}
+
+/**
+ * `bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]`:
+ * from the base copy already accepted (or the variant named with --from, or
+ * the latest round's v1), a writer step on the script stage rewrites it into
+ * a full script in the named style, and a separate reviewer run performs the
+ * alignment step — voice first, then goal, facts, and visuals second. The
+ * ledger holds one rewrite record per invocation; the script is final only
+ * when a person says so.
+ */
+export async function cmdRewrite(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  style: string,
+  options: RewriteOptions = {},
+): Promise<CommandResult> {
+  if (!options.dryRun) requireHost(deps.env, "Rewriting a draft");
+  const project = openProject(projectDir ?? deps.cwd);
+  const asm = assembleRewrite(deps, project, storyId, style, options.alignTo ?? null, options.from);
+  const rewrite = asm.rewrite as NonNullable<Assembly["rewrite"]>;
+  const assembled = rewriteAssemblyLines(deps, asm);
+  const assembly = {
+    story: storyId,
+    rewrite: asm.round,
+    style: rewrite.style,
+    align_to: rewrite.align_to,
+    base: { draft: rewrite.base.draft, variant: rewrite.base.variant },
+    genre: packetGenre(asm.genre),
+    topic: asm.topic,
+    material: asm.material.map(({ file: _file, ...rest }) => rest),
+    goal: asm.goal,
+    modules: asm.modules.switches,
+    standard: asm.standard
+      ? {
+          title: asm.standard.title,
+          sha256: standardDigest(asm.standard),
+          bars: asm.standard.bars.map((b) => b.id),
+        }
+      : null,
+    steps: asm.steps.map((s) => ({
+      step: s.def.id,
+      role: s.def.role,
+      route: s.route,
+      network: s.def.network,
+      skills: s.skills.filter((k) => k.why === "selected").map((k) => ({ id: k.id, axis: k.axis })),
+    })),
+    warnings: asm.warnings,
+    hints: asm.hints,
+  };
+  const notes = [
+    ...asm.warnings.map((w) => `Warning: ${w}`),
+    ...asm.hints.map((h) => `Hint: ${h}`),
+  ];
+
+  if (options.dryRun) {
+    const held = new Map<DraftStepId, HeldStep>();
+    const first = asm.steps[0] as StepSetup;
+    const plan = planStep(asm, first, held);
+    const earlier = listDraftRuns(project, storyId).filter(
+      (r) => r.round === asm.round && r.step === first.def.id && r.rewrite_id === rewrite.id,
+    );
+    const built = buildStep(
+      deps,
+      asm,
+      first,
+      plan,
+      earlier.length + 1,
+      rejectedEarlier(earlier, plan.sha256),
+    );
+    return {
+      exit: 0,
+      data: {
+        dry_run: true,
+        assembly,
+        packet: built.packet,
+        package_sha256: built.package_sha256,
+        prompt: built.prompt,
+        argv: built.argv,
+      },
+      text: [
+        "Dry run: nothing was written and hc was not contacted.",
+        ...assembled,
+        `Would start with the ${first.def.id} step. argv: ${JSON.stringify(built.argv)}`,
+        `  Its packet and the prompt its agent would read are in --json (packet, prompt).`,
+        ...notes,
+      ],
+    };
+  }
+
+  const began = deps.now();
+  for (const line of assembled) deps.progress(line);
+  for (const line of notes) deps.progress(line);
+  let hc: HcClient;
+  try {
+    hc = await deps.connectHc(hcConfig(project));
+  } catch (error) {
+    throw notReady(
+      "hc_unreachable",
+      `Could not reach hc (${error instanceof Error ? error.message : String(error)}). Nothing was started.`,
+    );
+  }
+  const held = new Map<DraftStepId, HeldStep>();
+  try {
+    for (const step of asm.steps) {
+      held.set(step.def.id, await runStep(deps, hc, asm, step, held));
+      const made = step.def.id === "brief" ? firstBrief(asm, held) : null;
+      if (made)
+        for (const line of briefLines(
+          made,
+          asm.fill ? { fill: "next", caps: asm.fill } : { fill: "off" },
+        ))
+          deps.progress(line);
+    }
+  } catch (error) {
+    // A rewrite whose alignment did not finish is not on record. The person
+    // still sees the script, marked as not yet aligned.
+    const written = held.get("rewrite");
+    if (error instanceof BungoError && written && !held.has("align")) {
+      const scenes = scenesOf(
+        readCandidateJson(written.frozen, rewriteStep("rewrite")?.required[0] ?? ""),
+      );
+      for (const scene of scenes) {
+        deps.progress(`── Scene ${scene.id} (${scene.timing_seconds}s, not yet aligned) ──`);
+        deps.progress(`Picture: ${scene.picture}`);
+        deps.progress(`Voiceover: ${scene.voiceover}`);
+        if (scene.on_screen !== null) deps.progress(`On screen: ${scene.on_screen}`);
+        deps.progress("");
+      }
+      deps.progress(
+        "This script is written but not yet aligned, so the rewrite is not on record. Run the same command again to finish it.",
+      );
+    }
+    if (error instanceof HcTransportError || error instanceof HcRpcError) {
+      throw notReady(
+        "hc_lost",
+        `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`bungo rewrite --story ${storyId} --style ${style}\` again and it picks up where it stopped.`,
+      );
+    }
+    throw error;
+  } finally {
+    await hc.close().catch(() => undefined);
+  }
+
+  // File the rewrite: evidence for each step, then one record on the ledger.
+  const current = loadStory(project, storyId);
+  if (current.revision !== asm.story.revision) {
+    throw conflict(
+      "story_moved",
+      `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`bungo rewrite --story ${storyId} --style ${style}\` again.`,
+    );
+  }
+  const writerRun = (held.get("rewrite") as HeldStep).run;
+  for (const done of held.values()) {
+    for (const target of done.run.review_targets) {
+      if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) {
+        throw conflict(
+          "review_of_other_bytes",
+          `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`bungo rewrite --story ${storyId} --style ${style}\` again.`,
+        );
+      }
+    }
+  }
+  const at = deps.now().toISOString();
+  const ran = asm.steps.filter((step) => held.has(step.def.id));
+  const runs: DraftRunRef[] = ran.map((step) => {
+    const done = held.get(step.def.id) as HeldStep;
+    return {
+      step: step.def.id,
+      role: step.def.role,
+      run_id: done.run.run_id,
+      attempt_id: attemptId(done.run),
+      tree_sha256: done.run.tree_sha256 as string,
+      evidence: fileEvidence(project, done.run, done.frozen),
+    };
+  });
+  const scriptDoc = readCandidateJson((held.get("rewrite") as HeldStep).frozen, SCRIPT_FILE);
+  const alignmentDoc = readCandidateJson(
+    (held.get("align") as HeldStep).frozen,
+    ALIGNMENT_FILE,
+  ) as Alignment;
+  const scenes = scenesOf(scriptDoc);
+  const text = scriptText({ schema: "bungo-script/v1", goal_ref: asm.goal.id, scenes });
+  const materialText = materialTexts(asm)
+    .map((m) => m.text)
+    .join("\n");
+  // The host's own check of the facts: which locked numbers the script kept,
+  // which it dropped, and which numbers it states that neither the base nor
+  // the material states. The alignment's own lists are its claims, not the check.
+  const facts = checkScriptFacts({ script: text, base: rewrite.base.text, material: materialText });
+  // A voice marker is only as good as its span in the script: the host looks
+  // every quoted span up in its own copy of it.
+  const markers = markersOf(alignmentDoc);
+  const markerCheck = checkVoiceMarkers({ script: text, markers });
+  const unconfirmed = rewrite.voice_skill ? [] : markers.map((m) => m.marker);
+  const totalSeconds = scenes.reduce(
+    (sum, scene) => sum + (Number.parseFloat(scene.timing_seconds) || 0),
+    0,
+  );
+  const record: RewriteRecord = {
+    ...newRewriteRecord({
+      id: rewrite.id,
+      style: rewrite.style,
+      alignTo: rewrite.align_to,
+      base: { draft: rewrite.base.draft, variant: rewrite.base.variant },
+    }),
+    script: { scenes: scenes.length, timing_seconds: String(totalSeconds) },
+    alignment: {
+      voice_fit: alignmentDoc.voice.fit,
+      facts_kept: facts.kept,
+      facts_missing: facts.missing,
+      facts_invented: facts.invented,
+      visual_mismatches: alignmentDoc.visuals.mismatches,
+      voice_markers_unconfirmed: unconfirmed,
+    },
+    runs: runs.map((r) => r.run_id),
+    evidence: `story-roadmap/runs/${rewrite.id}`,
+  };
+  const story = appendRecords(project, storyId, current.revision, [record]);
+  for (const done of held.values()) {
+    saveRun(
+      project,
+      { ...done.run, draft_record: record.id },
+      "adopted",
+      `filed as part of ${record.id} at revision ${story.revision}`,
+      at,
+    );
+  }
+  const sceneLines = scenes.flatMap((scene) => [
+    `── Scene ${scene.id} (${scene.timing_seconds}s) ──`,
+    `Picture: ${scene.picture}`,
+    `Voiceover: ${scene.voiceover}`,
+    ...(scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : []),
+    "",
+  ]);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      rewrite: record,
+      script: { scenes, timing_seconds: totalSeconds },
+      alignment: alignmentDoc,
+      facts,
+      voice_markers_found: markerCheck.found.map((m) => m.marker),
+      voice_markers_missing: markerCheck.missing.map((m) => m.marker),
+      voice_markers_unconfirmed: unconfirmed,
+      assembly,
+    },
+    text: [
+      `Rewrite ${asm.round} for story ${storyId}, style ${style}${rewrite.align_to ? `, aligned to ${rewrite.align_to}` : ""}. Written ${clock(began, deps.timeZone)} to ${clock(deps.now(), deps.timeZone)} (${elapsed(began, deps.now())}).`,
+      "",
+      ...sceneLines,
+      `Voice: ${alignmentDoc.voice.fit} — ${alignmentDoc.voice.notes}`,
+      `Goal: ${alignmentDoc.goal.fit} — ${alignmentDoc.goal.notes}`,
+      `Facts kept: ${facts.kept.length > 0 ? facts.kept.join(", ") : "none"}`,
+      ...(facts.missing.length > 0
+        ? [`Facts dropped by the script: ${facts.missing.join(", ")}`]
+        : []),
+      ...(facts.invented.length > 0
+        ? [
+            `${facts.invented.length} number(s) in the script are in neither the base nor the material: ${facts.invented.join(", ")}`,
+          ]
+        : []),
+      ...(markerCheck.missing.length > 0
+        ? [
+            `${markerCheck.missing.length} voice marker(s) rest on a span the host cannot find in the script and are rejected: ${markerCheck.missing.map((m) => m.marker).join(", ")}`,
+          ]
+        : []),
+      ...(unconfirmed.length > 0
+        ? [
+            `${unconfirmed.length} voice marker(s) rest on no composed voice skill and stay unconfirmed: ${unconfirmed.join(", ")}`,
+          ]
+        : []),
+      ...(alignmentDoc.visuals.mismatches.length > 0
+        ? [`Visual mismatches: ${alignmentDoc.visuals.mismatches.join("; ")}`]
+        : []),
+      ...(alignmentDoc.left_out.length > 0
+        ? [`Left out, by claim id: ${alignmentDoc.left_out.join(", ")}`]
+        : []),
+      "",
+      ...asm.hints.map((h) => `Hint: ${h}`),
+      `Next: read the script above. To rewrite it again in another style: bungo rewrite --story ${storyId} --style <word>${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
+    ],
+  };
 }
 
 export interface FeelOptions extends RelayOptions {
