@@ -7,7 +7,23 @@ description: 'Make the agent permission mode configurable per route instead of h
 refs:
 - D-28
 - C-1
-paths: []
+paths:
+- src/adapters/index.ts
+- src/core/compose.ts
+- src/core/packet.ts
+- src/host/commands.ts
+- src/skill/references/settings.md
+- tests/core/compose.test.ts
+- tests/hc/jsonrpc.test.ts
+- tests/host/draft.test.ts
+- tests/host/feedback.test.ts
+- tests/host/fill.test.ts
+- tests/host/init.test.ts
+- tests/host/standard.test.ts
+- tests/routing.test.ts
+- docs/design/configurable-permission-mode.md
+- dist/cli.mjs
+- project-ledger/changes/C-1/specs/permission-mode/spec.md
 depends_on: []
 layer: null
 wave: null
@@ -16,9 +32,11 @@ change: C-1
 changes:
 - C-1
 owner: null
-required_checks: []
+required_checks:
+- test
+- check
 required_gates: []
 risk: standard
 created_at: 2026-12-10T10:32:15.551Z
-updated_at: 2026-12-10T10:32:36.551Z
+updated_at: 2026-12-10T10:33:14.604Z
 data: {}
