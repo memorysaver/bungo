@@ -191,7 +191,7 @@ describe("init: a project to start from", () => {
     expect(all(dry)).toContain("Draft round 1 of 2 for story first-story");
     expect(all(dry)).toContain("genre:       essay (kind: non-fiction)");
     expect(all(dry)).toContain(
-      "write: claude the-persons-choice (high)  →  review: codex another-choice (medium)",
+      "write: claude the-persons-choice (high, auto)  →  review: codex another-choice (medium, auto)",
     );
     expect(all(dry)).toContain("principles:  none");
   });

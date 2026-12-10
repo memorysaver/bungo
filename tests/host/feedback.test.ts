@@ -157,7 +157,7 @@ describe("feel: the words first, then what they come down to, entry by entry", (
     const [run] = feelRuns();
     expect(run).toMatchObject({ role: "extractor", stage: "feel", state: "adopted", attempt: 1 });
     expect(world.hc.terminals.at(-1)?.params.argv).toEqual(
-      expect.arrayContaining(["claude", "--dangerously-skip-permissions"]),
+      expect.arrayContaining(["claude", "--permission-mode", "auto"]),
     );
     expect(world.hc.terminals.at(-1)?.params.labels).toMatchObject({
       bungo_stage: "feel",
@@ -189,7 +189,9 @@ describe("feel: the words first, then what they come down to, entry by entry", (
     for (const field of ["material_reading", "rationale", "rhetoric", "own_version", "blind_spots"])
       expect(prompt).toContain(`- \`${field}\`: `);
     expect(prompt).toContain("You propose and the person decides");
-    expect(shown()).toContain("extract: starting claude example-reading-model (medium), attempt 1");
+    expect(shown()).toContain(
+      "extract: starting claude example-reading-model (medium, auto), attempt 1",
+    );
     expect(shown()).toContain("extract: done, verified and held");
 
     // 3. The person was shown every entry with their own words, and asked the same way each time.

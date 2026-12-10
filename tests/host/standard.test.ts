@@ -379,9 +379,10 @@ describe("recommending a standard: an agent proposes, another reviews, the perso
       task: "standard",
       dryRun: true,
     });
-    expect((dry.data["argv"] as string[]).slice(0, 4)).toEqual([
+    expect((dry.data["argv"] as string[]).slice(0, 5)).toEqual([
       "claude",
-      "--dangerously-skip-permissions",
+      "--permission-mode",
+      "auto",
       "--model",
       "a-project-choice",
     ]);

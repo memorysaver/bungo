@@ -116,7 +116,7 @@ describe("draft: one command writes a round, end to end", () => {
     expect(assembled).toContain('standard:    "Demo standard: craft and reach" (craft, reach)');
     expect(assembled).toContain("round cap:   3 (review_loop.max_rounds, shared:shared)");
     expect(assembled).toContain(
-      "steps:       brief: claude example-writing-model (high)  →  write: agy example-draft-model-high (model-encoded)  →  review: claude example-writing-model (high)",
+      "steps:       brief: claude example-writing-model (high, auto)  →  write: agy example-draft-model-high (model-encoded, auto)  →  review: claude example-writing-model (high, auto)",
     );
   });
 
@@ -309,8 +309,10 @@ describe("draft: one command writes a round, end to end", () => {
       "review",
     ]);
     // Agents run unattended, and each terminal is ended once its result is collected.
-    for (const terminal of world.hc.terminals)
-      expect(terminal.params.argv).toContain("--dangerously-skip-permissions");
+    for (const terminal of world.hc.terminals) {
+      expect(terminal.params.argv).toContain("auto");
+      expect(terminal.params.argv).not.toContain("--dangerously-skip-permissions");
+    }
     expect(world.hc.killed).toEqual(["t1", "t2", "t3"]);
     setConfig((config) => {
       config["hc"] = { executable: "hc", labels: { bungo_story: "mine" } };
@@ -1157,7 +1159,9 @@ describe("a round can be picked up again", () => {
     expect(script.played).toEqual(["review"]);
     expect(shown()).toContain("brief: using the result already collected");
     expect(shown()).toContain("write: using the result already collected");
-    expect(shown()).toContain("review: starting claude example-writing-model (high), attempt 2");
+    expect(shown()).toContain(
+      "review: starting claude example-writing-model (high, auto), attempt 2",
+    );
     expect(result.exit).toBe(0);
     expect(runsOf().map((r) => `${r.step}:${r.state}`)).toEqual([
       "brief:adopted",

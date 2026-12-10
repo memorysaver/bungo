@@ -11,6 +11,32 @@
  */
 import { configError } from "../core/errors.ts";
 
+export type PermissionMode = "auto" | "acceptEdits" | "bypassPermissions";
+
+/** The permission modes a route may name. */
+export const PERMISSION_MODES: readonly PermissionMode[] = [
+  "auto",
+  "acceptEdits",
+  "bypassPermissions",
+];
+
+/**
+ * The mode used when a route names none. Auto approves edits and safe
+ * commands in the run dir; it never silently turns on bypass mode.
+ */
+export const DEFAULT_PERMISSION_MODE: PermissionMode = "auto";
+
+/** Resolve a route's permission mode, or the safe default when it names none. */
+export function resolvePermissionMode(value: unknown): PermissionMode {
+  if (value === undefined) return DEFAULT_PERMISSION_MODE;
+  if (typeof value === "string" && (PERMISSION_MODES as readonly string[]).includes(value))
+    return value as PermissionMode;
+  throw configError(
+    "invalid_route",
+    `permission_mode must be one of ${PERMISSION_MODES.map((m) => `"${m}"`).join(", ")}; bungo does not substitute another mode.`,
+  );
+}
+
 export interface AgentPermissions {
   /**
    * "agent-default" passes no sandbox flag at all, so a project's own launcher
@@ -25,6 +51,8 @@ export interface AgentPermissions {
 export interface AgentLaunch {
   model: string;
   effort: string;
+  /** How the agent may act without asking; resolved by the host, default auto. */
+  permissionMode?: PermissionMode;
   permissions: AgentPermissions;
   /** First message, delivered as the agent's initial interactive prompt. */
   firstMessage: string;
@@ -122,7 +150,11 @@ const claude: AgentAdapter = {
         'claude: no filesystem sandbox flag is used by this adapter. Use sandbox "agent-default"; the host checks the candidate dir.',
       );
     }
-    const argv = ["claude", "--dangerously-skip-permissions", "--model", launch.model];
+    const mode = resolvePermissionMode(launch.permissionMode);
+    const argv =
+      mode === "bypassPermissions"
+        ? ["claude", "--dangerously-skip-permissions", "--model", launch.model]
+        : ["claude", "--permission-mode", mode, "--model", launch.model];
     if (launch.effort !== MODEL_ENCODED) argv.push("--effort", launch.effort);
     // `--` ends the options, so the first message is never read as the value
     // of a variadic flag (Claude Code's --allowedTools takes several). Proven
@@ -131,9 +163,9 @@ const claude: AgentAdapter = {
     argv.push("--", launch.firstMessage);
     return argv;
   },
-  unattendedFlag: "--dangerously-skip-permissions",
+  unattendedFlag: "--permission-mode",
   // Claude Code opens its folder-trust dialog in a new folder even with
-  // --dangerously-skip-permissions, and its --help names no flag or setting
+  // --permission-mode auto, and its --help names no flag or setting
   // that skips it in an interactive session (only -p does, which bungo never
   // uses). The cursor starts on "No, exit" and the list wraps, so the host
   // moves it down until it is on the trust option, then presses enter.
@@ -158,18 +190,27 @@ const codex: AgentAdapter = {
   buildArgv(launch) {
     requireValue("codex", "model", launch.model);
     requireValue("codex", "effort", launch.effort);
+    const mode = resolvePermissionMode(launch.permissionMode);
     const argv = ["codex", "--no-daemon", "-m", launch.model];
     if (launch.effort !== MODEL_ENCODED) argv.push("-c", `model_reasoning_effort=${launch.effort}`);
-    // With a sandbox asked for, codex keeps it and only stops asking; without
-    // one, its own flag for unattended runs applies.
-    if (launch.permissions.sandbox !== "agent-default")
-      argv.push("-s", launch.permissions.sandbox, "-a", "never");
-    else argv.push("--dangerously-bypass-approvals-and-sandbox");
+    // Auto and acceptEdits run sandboxed to the workspace and never ask;
+    // bypass is explicit only, and only when no sandbox is asked for.
+    if (mode === "bypassPermissions" && launch.permissions.sandbox === "agent-default")
+      argv.push("--dangerously-bypass-approvals-and-sandbox");
+    else
+      argv.push(
+        "-s",
+        launch.permissions.sandbox === "agent-default"
+          ? "workspace-write"
+          : launch.permissions.sandbox,
+        "-a",
+        "never",
+      );
     if (launch.permissions.network) argv.push("--search");
     argv.push(launch.firstMessage);
     return argv;
   },
-  unattendedFlag: "--dangerously-bypass-approvals-and-sandbox",
+  unattendedFlag: "-a",
   // codex-cli 0.167.0 opened no trust dialog in a new folder, with either set
   // of flags above. Should one appear, the host fails the run at once.
   discovery: {
@@ -197,9 +238,16 @@ const agy: AgentAdapter = {
     }
     // `--settings` holds for this session only and is never saved. The one
     // key set here trusts the run dir the host created, and no other folder.
+    // Agy's `--mode` is its execution mode (auto / accept-edits); only an
+    // explicit bypassPermissions uses --dangerously-skip-permissions.
+    const mode = resolvePermissionMode(launch.permissionMode);
+    const modeArg =
+      mode === "bypassPermissions"
+        ? ["--dangerously-skip-permissions"]
+        : ["--mode", mode === "acceptEdits" ? "accept-edits" : "auto"];
     return [
       "agy",
-      "--dangerously-skip-permissions",
+      ...modeArg,
       "--settings",
       JSON.stringify({ trustedWorkspaces: [launch.cwd] }),
       "--model",
@@ -208,7 +256,7 @@ const agy: AgentAdapter = {
       launch.firstMessage,
     ];
   },
-  unattendedFlag: "--dangerously-skip-permissions",
+  unattendedFlag: "--mode",
   // Should the dialog still open for a new folder, the host confirms it: only
   // this dialog, and only in the terminal of the run dir it created. Its
   // cursor starts on the trust option (agy 1.5.22).

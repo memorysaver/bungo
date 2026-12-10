@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efdde9cb95f6b3-4134-0
+title: Records updated
+status: recorded
+description: Owner accepted the configurable permission mode contract; Ho directed PR, merge and release of this change
+refs:
+- C-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:32:52.556Z
+updated_at: 2026-12-10T10:32:52.556Z
+data:
+  recorded_at: 2026-12-10T10:32:52.556Z
+  revisions:
+    C-1: 20b44aba25b514413cabae918ebcb8c67fec2be10e062895a5aced21ca83d08b
+  transitions:
+  - after_revision: 20b44aba25b514413cabae918ebcb8c67fec2be10e062895a5aced21ca83d08b
+    before_revision: 33998574db78fcb5e41a670c9560ceb37196f01af54da31f64573af38c82a230
+    from: pending
+    id: C-1
+    kind: change
+    to: accepted

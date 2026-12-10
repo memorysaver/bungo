@@ -142,7 +142,7 @@ describe("the fill step: bungo sends an agent to the original sources for what t
     expect(fill?.role).toBe("researcher");
     expect(fill?.argv.slice(0, 2)).toEqual(["codex", "--no-daemon"]);
     expect(fill?.argv).toContain("example-research-model");
-    expect(fill?.argv).toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(fill?.argv).toEqual(expect.arrayContaining(["-s", "workspace-write", "-a", "never"]));
     expect(fill?.argv).toContain("--search");
     // It is given the gaps as the host holds them, and the material the round started from.
     const fillPacket = packetOf(world, fill?.run_id as string) as {
@@ -628,11 +628,11 @@ describe("the fill step is a module, and what it may spend is the project's", ()
     expect(text).toContain(
       "  fill:        on: when the brief finds gaps, an agent fetches the original sources for up to 3 of them, in at most 2 attempt(s) (fill, shared:shared); then the material check is made again",
     );
-    expect(text).toContain("fill: codex example-research-model (medium)*");
-    expect(text).toContain("recheck: claude example-writing-model (high)*");
+    expect(text).toContain("fill: codex example-research-model (medium, auto)*");
+    expect(text).toContain("recheck: claude example-writing-model (high, auto)*");
     expect(text).toContain("* only when the brief finds a gap");
     expect(text).toContain(
-      "Then, when the brief finds a gap, the fill step: codex example-research-model (medium) as researcher, with network access, started without permission prompts.",
+      "Then, when the brief finds a gap, the fill step: codex example-research-model (medium, auto) as researcher, with network access, started without permission prompts.",
     );
     const data = result.data as {
       fill: { argv: string[]; network: boolean; max_attempts: number; max_gaps: number };
@@ -640,7 +640,7 @@ describe("the fill step is a module, and what it may spend is the project's", ()
     };
     expect(data.fill).toMatchObject({ network: true, max_attempts: 2, max_gaps: 3 });
     expect(data.fill.argv).toEqual(
-      expect.arrayContaining(["codex", "--dangerously-bypass-approvals-and-sandbox", "--search"]),
+      expect.arrayContaining(["codex", "-s", "workspace-write", "-a", "never", "--search"]),
     );
     expect(data.assembly.steps.map((s) => s.step)).toEqual([
       "brief",
