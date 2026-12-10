@@ -15,6 +15,16 @@ value, with `--model <model>` before it.
 - **WHEN** bungo starts an agent for that route
 - **THEN** `--model` and the model id appear before `--print` in the argv, so the prompt is the prompt and not the model flag
 
+#### Scenario: print-run-allows-command
+- **GIVEN** a route names kind `agy`
+- **WHEN** bungo starts an agent for that route
+- **THEN** the `--settings` it passes carry `permissions.allow` with `command(*)`, alongside `trustedWorkspaces` for the run dir, for that session only
+
+#### Scenario: print-run-streams-events
+- **GIVEN** a route names kind `agy`
+- **WHEN** bungo starts an agent for that route
+- **THEN** the agent runs with `--output-format stream-json`, so its steps stream while it works and the host can tell a working agent from a stuck one
+
 #### Scenario: live-write-step-completes
 - **GIVEN** a draft round whose write step uses agy, run as the `muse` user
 - **WHEN** the write step runs
