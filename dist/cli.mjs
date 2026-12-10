@@ -14707,7 +14707,7 @@ async function runStep(deps, hc, asm, step, held) {
 		rejected: "draft_step_rejected"
 	};
 	const plan = planStep(asm, step, held);
-	const earlier = listDraftRuns(project, asm.story.id).filter((r) => r.round === asm.round && r.step === name);
+	const earlier = listDraftRuns(project, asm.story.id).filter((r) => r.round === asm.round && r.step === name && (asm.rewrite ? r.rewrite_id === asm.rewrite.id : r.rewrite_id === void 0));
 	const reusable = earlier.findLast((r) => r.state === "held" && r.tree_sha256 !== void 0 && r.inputs_sha256 === plan.sha256);
 	if (reusable) {
 		const frozen = frozenDir(project, reusable.run_id);
@@ -16274,7 +16274,7 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 		const held = /* @__PURE__ */ new Map();
 		const first = asm.steps[0];
 		const plan = planStep(asm, first, held);
-		const earlier = listDraftRuns(project, storyId).filter((r) => r.round === asm.round && r.step === first.def.id);
+		const earlier = listDraftRuns(project, storyId).filter((r) => r.round === asm.round && r.step === first.def.id && r.rewrite_id === rewrite.id);
 		const built = buildStep(deps, asm, first, plan, earlier.length + 1, rejectedEarlier(earlier, plan.sha256));
 		return {
 			exit: 0,

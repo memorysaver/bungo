@@ -6,6 +6,7 @@ import {
   numberTokens,
   REWRITE_STEPS,
   rewriteStep,
+  scenesOf,
   SCRIPT_FILE,
   validateAlignment,
   validateScript,
@@ -75,6 +76,17 @@ describe("rewrite: the script and the alignment", () => {
     const noTiming = scriptDoc();
     noTiming.scenes[1] = { ...noTiming.scenes[1], timing_seconds: "" };
     expect(validateScript(noTiming, GOAL)).toContain("scenes[1] needs timing_seconds");
+  });
+
+  test("a scene's timing is seconds as a number, read back as text", () => {
+    // A real writer hands in 4, not "4": the host accepts either and holds text.
+    const numeric = scriptDoc();
+    numeric.scenes[0] = {
+      ...numeric.scenes[0],
+      timing_seconds: 4,
+    } as unknown as (typeof numeric.scenes)[number];
+    expect(validateScript(numeric, GOAL)).toEqual([]);
+    expect(scenesOf(numeric)[0]?.timing_seconds).toBe("4");
   });
 
   test("an alignment needs a voice verdict with markers, a goal fit and facts lists", () => {

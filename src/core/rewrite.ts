@@ -28,7 +28,7 @@ export const REWRITE_SCRIPT_SHAPE =
   '      "id": "scene-1",\n' +
   '      "picture": "<what the viewer sees>",\n' +
   '      "voiceover": "<the words spoken over it>",\n' +
-  '      "timing_seconds": "<how long it lasts>",\n' +
+  '      "timing_seconds": "<how long it lasts, in seconds, as a number>",\n' +
   '      "on_screen": "<text shown on screen, or null>"\n' +
   "    }\n" +
   "  ]\n" +
@@ -128,7 +128,13 @@ export function validateScript(raw: unknown, goalId: string | null): string[] {
     if (!nonEmpty(scene["id"])) problems.push(`scenes[${i}] needs an id`);
     if (!nonEmpty(scene["picture"])) problems.push(`scenes[${i}] needs a picture`);
     if (!nonEmpty(scene["voiceover"])) problems.push(`scenes[${i}] needs a voiceover`);
-    if (!nonEmpty(scene["timing_seconds"])) problems.push(`scenes[${i}] needs timing_seconds`);
+    const timing = scene["timing_seconds"];
+    if (typeof timing !== "string" && typeof timing !== "number")
+      problems.push(`scenes[${i}] needs timing_seconds`);
+    else if (typeof timing === "number" && !Number.isFinite(timing))
+      problems.push(`scenes[${i}] needs timing_seconds`);
+    else if (typeof timing === "string" && timing.trim().length === 0)
+      problems.push(`scenes[${i}] needs timing_seconds`);
     if (
       scene["on_screen"] !== null &&
       scene["on_screen"] !== undefined &&
@@ -191,14 +197,20 @@ export function validateAlignment(raw: unknown, goalId: string | null): string[]
 /** The scenes of a script, as the host holds them. */
 export function scenesOf(raw: unknown): ScriptScene[] {
   if (!isRecord(raw) || !Array.isArray(raw["scenes"])) return [];
-  return raw["scenes"].filter(
-    (scene): scene is ScriptScene =>
-      isRecord(scene) &&
-      typeof scene["id"] === "string" &&
-      typeof scene["picture"] === "string" &&
-      typeof scene["voiceover"] === "string" &&
-      typeof scene["timing_seconds"] === "string",
-  );
+  return raw["scenes"]
+    .filter(
+      (scene): scene is ScriptScene =>
+        isRecord(scene) &&
+        typeof scene["id"] === "string" &&
+        typeof scene["picture"] === "string" &&
+        typeof scene["voiceover"] === "string" &&
+        (typeof scene["timing_seconds"] === "string" ||
+          typeof scene["timing_seconds"] === "number"),
+    )
+    .map((scene) => ({
+      ...scene,
+      timing_seconds: String(scene["timing_seconds"]),
+    }));
 }
 
 /** The voiceover of a script, one scene after another, for looking quotes up in. */
