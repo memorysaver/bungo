@@ -12,7 +12,7 @@ bungo is a system that helps AI agents write copy, implemented as a single-file 
 
 The AI agent writes the drafts. bungo decides what step comes next, which rules apply to that step, and whether the result can be adopted. Running terminals and agents is handled by hc (herdr-core).
 
-> Status: version 0.10.0. `docs/design/bungo-design.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
+> Status: version 0.11.0. `docs/design/bungo-design.md` records the decisions behind it, the status of each item and the known limits; `CHANGELOG.md` lists what each version added.
 
 > For agents: this page is a short overview for people. The agent that drives bungo reads `bungo --help` (a command map) and `bungo --skill` (the bundled skill, with a procedure for each part of the work).
 
@@ -24,8 +24,8 @@ bungo is not on the npm registry. It installs only from a GitHub tag, and each t
 It starts agents through hc (herdr-core) 0.1.23 or later: check with `hc --version`, update with `hc update`.
 
 ```bash
-npm i -g github:memorysaver/bungo#v0.10.0
-bungo --version      # prints 0.10.0
+npm i -g github:memorysaver/bungo#v0.11.0
+bungo --version      # prints 0.11.0
 ```
 
 The global install puts `bungo` on your PATH. Then run `bungo --help` and `bungo --skill`.
@@ -33,7 +33,7 @@ The global install puts `bungo` on your PATH. Then run `bungo --help` and `bungo
 To run it once without installing, use `npx` with the same tag:
 
 ```bash
-npx github:memorysaver/bungo#v0.10.0 --help
+npx github:memorysaver/bungo#v0.11.0 --help
 ```
 
 To upgrade, install again with a newer tag from the [tags page](https://github.com/memorysaver/bungo/tags), for example `npm i -g github:memorysaver/bungo#vX.Y.Z`, then check that `bungo --version` prints the new version.

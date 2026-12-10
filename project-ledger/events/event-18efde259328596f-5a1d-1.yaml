@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efde259328596f-5a1d-1
+title: Records updated
+status: recorded
+description: 'PR for S-1: configurable agent permission mode per route, default auto (D-28, C-1 accepted by memorysaver)'
+refs:
+- delivery-18efde254d1be37e-5a1d-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:37:09.308Z
+updated_at: 2026-12-10T10:37:09.308Z
+data:
+  recorded_at: 2026-12-10T10:37:09.308Z
+  revisions:
+    delivery-18efde254d1be37e-5a1d-0: 305f145205352ac6744b51faa099b04c1d41cdd912c159ee27aece9983b0ec1b
+  transitions:
+  - after_revision: 305f145205352ac6744b51faa099b04c1d41cdd912c159ee27aece9983b0ec1b
+    before_revision: null
+    from: null
+    id: delivery-18efde254d1be37e-5a1d-0
+    kind: delivery
+    to: prepared

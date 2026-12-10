@@ -1,0 +1,33 @@
+schema_version: 1
+kind: delivery
+id: delivery-18efde28e78f6cf1-5c21-0
+title: Deliver S-1
+status: pr
+description: ''
+refs:
+- S-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:37:23.609Z
+updated_at: 2026-12-10T10:37:29.284Z
+data:
+  attempt: attempt-18efddf126b56a3f-4446-0
+  evidence:
+  - check-18efde1616463261-549c-0
+  - check-18efde173c7d4232-549c-1
+  fingerprint: 6d5d34028b2166e57a4dde311e3153211e512ac56d9a0d82587cbb0e3e8a7312
+  head: 078abd5198c506a066aac91c314b09752c470e77
+  operation: pr
+  producer:
+    binary_sha256: 05ed5e974626a23625e266092740bd133f004478bde430a15901718d9bcc059a
+    cli_version: 5.0.4
+  url: https://github.com/memorysaver/bungo/pull/37

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efde045bbab9e3-4b7e-0
+title: Records updated
+status: recorded
+description: 'Candidate verified: npm test 804 passed, npm run check clean, dry-run argv shows --permission-mode auto (default) and --dangerously-skip-permissions only with explicit bypassPermissions'
+refs:
+- attempt-18efddf126b56a3f-4446-0
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:34:46.644Z
+updated_at: 2026-12-10T10:34:46.644Z
+data:
+  recorded_at: 2026-12-10T10:34:46.644Z
+  revisions:
+    attempt-18efddf126b56a3f-4446-0: 82c1ba7ec272fac01d7e932cf03a1eab633c47df8febc1a169837976e3611d5a
+  transitions:
+  - after_revision: 82c1ba7ec272fac01d7e932cf03a1eab633c47df8febc1a169837976e3611d5a
+    before_revision: 6803816cbf59d66d0316a417800fb54431297567e12f27ef429b9f22734777cf
+    from: running
+    id: attempt-18efddf126b56a3f-4446-0
+    kind: attempt
+    to: review

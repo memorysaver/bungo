@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18efde23d4dcabba-549c-2
+title: Records updated
+status: recorded
+description: 'Verification of candidate 078abd5 in attempt worktree: npm test + npm run check'
+refs:
+- check-18efde1616463261-549c-0
+- check-18efde173c7d4232-549c-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:37:01.820Z
+updated_at: 2026-12-10T10:37:01.820Z
+data:
+  recorded_at: 2026-12-10T10:37:01.820Z
+  revisions:
+    check-18efde1616463261-549c-0: 06ce3a1d9a4973d0d5912edb914dddce0cfd38b00dc0f5e28464ef038794d803
+    check-18efde173c7d4232-549c-1: 2e9febb3289072729eedff21d6ecd7d790515ba6ec244e734c7f567b06c306fa
+  transitions:
+  - after_revision: 06ce3a1d9a4973d0d5912edb914dddce0cfd38b00dc0f5e28464ef038794d803
+    before_revision: null
+    from: null
+    id: check-18efde1616463261-549c-0
+    kind: evidence
+    to: pass
+  - after_revision: 2e9febb3289072729eedff21d6ecd7d790515ba6ec244e734c7f567b06c306fa
+    before_revision: null
+    from: null
+    id: check-18efde173c7d4232-549c-1
+    kind: evidence
+    to: pass
