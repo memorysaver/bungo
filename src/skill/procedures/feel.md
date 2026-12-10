@@ -77,6 +77,36 @@ it names. Read those back too, and relay what your person decides with
 bungo draft --story <id>
 ```
 
+## How a rewrite reads
+
+When your person read a rewrite — a full script, not a draft round — their
+reaction goes on that rewrite, not on the round:
+
+```text
+bungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim "<their exact words>" [--direction "<their words>"]
+```
+
+- The words are recorded exactly as they said them, and go into the
+  project's voice log, the same as a reaction to a round. They do not move
+  the draft loop: the draft loop's next step does not change.
+- The alignment step offers no directions, so `--direction` is only their
+  own words when they gave a direction; leave it out when they chose none,
+  and their words are the direction.
+- No extractor runs for a rewrite reaction, and there are no entries to
+  decide: `--keep-text`, `--edit-text`, `--add`, `--no-entries`,
+  `--needs-source-quote`, `--run`, `--drop` and `--replay` are refused with
+  `--rewrite`. The words are the direction, carried verbatim into the next
+  rewrite.
+- The next rewrite from that rewrite:
+
+```text
+bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>
+```
+
+It starts from the previous script and changes only what the person asked
+to change. Without a reaction to that rewrite on record it refuses; record
+one first.
+
 ## A proposal that was never decided
 
 The entries an agent proposed are held in a run until the person decides

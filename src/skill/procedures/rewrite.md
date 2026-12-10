@@ -10,6 +10,7 @@ another style, aligned to a named person's voice.
 
 ```text
 bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]
+bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]
 ```
 
 ## What it is
@@ -35,6 +36,35 @@ another variant of any round instead, and with no acceptance the latest
 round's `v1`. The base text is read from the round's own evidence, as the
 host holds it — never from a file handed in now. A story with no draft
 round has nothing to rewrite: write one first.
+
+## Iterating a rewrite
+
+A rewrite is polished the way a round is: the person says how it reads,
+and the next rewrite answers them.
+
+```text
+bungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim "<their exact words>"
+bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>
+```
+
+- `bungo feel --rewrite <id>` records their reaction to that rewrite, in
+  their own words, relayed verbatim. The alignment step offers no
+  directions, so a direction is their own words when they gave one, else
+  none; their words are the direction. No extractor runs for a rewrite
+  reaction, and there are no entries to decide. The reaction does not move
+  the draft loop.
+- `bungo rewrite --from-rewrite <id>` starts the next rewrite from the
+  previous script — read from the host's own evidence, never from a file
+  handed in now — and answers the person's open reaction to it. It refuses
+  when no reaction to that rewrite is on record. `--from` and
+  `--from-rewrite` together are refused: a rewrite starts from one base.
+- The writer changes only what the person asked to change, and keeps
+  everything else, including the voiceover where they asked for no change.
+  The fact gate holds as before: locked numbers are kept, gaps are never
+  filled, a claim the material says is wrong must not reappear.
+- There is no cap on rewrites: one rewrite per invocation, and the person
+  asks again to rewrite again. See the procedure `feel` for how a rewrite
+  reads.
 
 ## Alignment: a person's voice, not the visuals
 

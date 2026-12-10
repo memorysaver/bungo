@@ -485,6 +485,18 @@ describe("where a story stands in the draft loop", () => {
     expect(next([round(1), round(2), reaction(1)])).toBe("feel");
   });
 
+  test("a reaction to a rewrite never moves the draft loop", () => {
+    const rewriteReaction = {
+      ...reaction(1),
+      id: "reaction-rw-1",
+      rewrite: "rewrite-r1-abc",
+    } as LedgerRecord;
+    expect(next([round(1), rewriteReaction])).toBe("feel");
+    expect(draftState({ records: [round(1), rewriteReaction] }, 3).reaction).toBeNull();
+    // A draft reaction after it still answers the round.
+    expect(next([round(1), rewriteReaction, reaction(1)])).toBe("draft");
+  });
+
   test("at the project's cap the loop stops and the person decides; there is no cap of bungo's own", () => {
     const records = [round(1), reaction(1), round(2), reaction(2)];
     expect(next(records, 2)).toBe("cap");

@@ -10,8 +10,9 @@
  * goal, the fact gate, and, second, visual consistency. A marker with no
  * composed voice skill behind it stays unconfirmed, never a pass.
  */
-import { type DraftStepDef, type DraftStepId } from "./draft.ts";
+import { type DraftStepDef, type DraftStepId, type ReactionRecord } from "./draft.ts";
 import { quotedInMaterial } from "./feedback.ts";
+import { fromPerson, type Story } from "./next.ts";
 
 /** The file the rewrite step hands in. */
 export const SCRIPT_FILE = "script.json";
@@ -316,6 +317,7 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
     task:
       "Rewrite the base copy into a full script in the style the person asked for (see the Rewrite section of this packet). " +
       "Write scenes with a picture, a voiceover, timing and on-screen text. " +
+      "When the packet hands you a previous script instead of a draft variant, start from that script: change only what the person asked to change, and keep everything else, including the voiceover where they asked for no change. " +
       "Keep every fact the material explains, as written; leave out anything the material does not source, " +
       "and never restate a claim the material says is wrong. " +
       "Keep the base's words where the person did not ask to change them: " +
@@ -361,7 +363,16 @@ export interface RewriteRecord {
   id: string;
   style: string;
   align_to: string | null;
-  base: { draft: string; variant: string };
+  base: {
+    draft: string;
+    variant: string;
+    /**
+     * The previous rewrite this one starts from, when it does not start
+     * from the draft variant (D-37). The draft and variant still name the
+     * accepted base draft the voiceover comes from.
+     */
+    rewrite?: string;
+  };
   script: { scenes: number; timing_seconds: string } | null;
   alignment: {
     voice_fit: "yes" | "partly" | "no";
@@ -380,7 +391,7 @@ export function newRewriteRecord(input: {
   id: string;
   style: string;
   alignTo: string | null;
-  base: { draft: string; variant: string };
+  base: { draft: string; variant: string; rewrite?: string };
 }): RewriteRecord {
   return {
     type: "rewrite",
@@ -398,4 +409,26 @@ export function newRewriteRecord(input: {
 /** Every rewrite record of a story, oldest first. */
 export function rewritesOf(records: readonly RewriteRecord[]): RewriteRecord[] {
   return records.filter((record) => record.type === "rewrite");
+}
+
+/**
+ * The person's latest reaction to a rewrite, when it was said after the
+ * rewrite and is still unanswered: the words the next rewrite from that
+ * rewrite answers (D-36, D-37). A reaction recorded before the rewrite, or
+ * one that is not the person's own, does not count.
+ */
+export function latestReactionToRewrite(
+  story: Pick<Story, "records">,
+  rewriteId: string,
+): ReactionRecord | null {
+  const index = story.records.findIndex((r) => r.type === "rewrite" && r.id === rewriteId);
+  if (index === -1) return null;
+  const after = story.records.slice(index + 1);
+  const reactions = after.filter(
+    (r): r is ReactionRecord =>
+      r.type === "reaction" &&
+      (r as ReactionRecord).rewrite === rewriteId &&
+      fromPerson((r as ReactionRecord).source),
+  );
+  return reactions[reactions.length - 1] ?? null;
 }

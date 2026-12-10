@@ -121,6 +121,7 @@ import {
   WRITE_SHAPE_WITH_BASE,
   checkBaseChanges,
   type CheckedBaseChange,
+  type ChosenDirection,
   type Variant,
   variantsOf,
 } from "../core/draft.ts";
@@ -224,6 +225,7 @@ import {
   type Alignment,
   checkScriptFacts,
   checkVoiceMarkers,
+  latestReactionToRewrite,
   markersOf,
   newRewriteRecord,
   REWRITE_STEPS,
@@ -231,6 +233,7 @@ import {
   type RewriteRecord,
   scenesOf,
   SCRIPT_FILE,
+  type Script,
   scriptText,
   validateAlignment,
   validateScript,
@@ -6960,9 +6963,20 @@ interface Assembly {
     id: string;
     style: string;
     align_to: string | null;
-    base: { draft: string; variant: string; text: string };
+    base: { draft: string; variant: string; text: string; rewrite?: string };
     /** Whether a voice skill for the person to align to is composed. */
     voice_skill: boolean;
+    /**
+     * The previous rewrite this one starts from (D-37), with its script as
+     * the host holds it and the candidate dir that holds it. Null for the
+     * first rewrite of a base variant.
+     */
+    previous: { id: string; script: Script; evidence: string } | null;
+    /**
+     * The person's open reaction to the previous rewrite; null when this
+     * rewrite does not answer one.
+     */
+    reaction: ReactionRecord | null;
   } | null;
 }
 
@@ -7262,6 +7276,90 @@ function rewriteBase(
 }
 
 /**
+ * The script of a rewrite record, as the host holds it: read from the
+ * rewrite step's candidate dir, checked against its recorded digest, with
+ * the host's frozen copy as fallback — the same rule as readRound. Never
+ * from a file the person or an agent hands in now.
+ */
+function readRewriteScript(
+  project: Project,
+  storyId: string,
+  record: RewriteRecord,
+): { script: Script; evidence: string } {
+  const run = listDraftRuns(project, storyId).find(
+    (r) => r.step === "rewrite" && r.rewrite_id === record.id,
+  );
+  if (!run)
+    throw conflict(
+      "evidence_missing",
+      `The rewrite step of ${record.id} has no run on record, so its script cannot be read. Nothing was written.`,
+    );
+  const evidence = evidenceRel(storyId, run.run_id);
+  const dir = [
+    path.join(project.root, ...evidence.split("/"), "candidate"),
+    frozenDir(project, run.run_id),
+  ].find((candidate) => candidateDigest(scanDir(candidate)) === run.tree_sha256);
+  if (dir === undefined)
+    throw conflict(
+      "evidence_changed",
+      `The evidence of the rewrite step of ${record.id} (${evidence}) no longer matches its recorded digest, and the host has no other copy of those bytes. It will not be used.`,
+    );
+  const doc = readCandidateJson(dir, SCRIPT_FILE);
+  const goalRef = (doc as { goal_ref?: unknown }).goal_ref;
+  const problems = validateScript(doc, typeof goalRef === "string" ? goalRef : null);
+  const scenes = scenesOf(doc);
+  if (problems.length > 0 || scenes.length === 0)
+    throw conflict(
+      "evidence_changed",
+      `The script of ${record.id} does not read as a script (${problems.join("; ") || "no scenes"}). It will not be used.`,
+    );
+  return {
+    script: {
+      schema: "bungo-script/v1",
+      goal_ref: typeof goalRef === "string" ? goalRef : null,
+      scenes,
+    },
+    evidence: path.join(project.root, ...evidence.split("/"), "candidate"),
+  };
+}
+
+/**
+ * The base of a rewrite from a previous rewrite (D-37): the previous
+ * script, with its text as the host holds it. The draft and variant still
+ * name the accepted base draft the voiceover comes from.
+ */
+function rewriteBaseFromRewrite(
+  project: Project,
+  story: Story,
+  rewriteId: string,
+): {
+  draft: string;
+  variant: string;
+  text: string;
+  rewrite: string;
+  script: Script;
+  evidence: string;
+} {
+  const record = story.records.find(
+    (r): r is RewriteRecord => r.type === "rewrite" && r.id === rewriteId,
+  );
+  if (!record)
+    throw notReady(
+      "rewrite_missing",
+      `Story "${story.id}" has no rewrite "${rewriteId}". Nothing was written.`,
+    );
+  const { script, evidence } = readRewriteScript(project, story.id, record);
+  return {
+    draft: record.base.draft,
+    variant: record.base.variant,
+    text: scriptText(script),
+    rewrite: record.id,
+    script,
+    evidence,
+  };
+}
+
+/**
  * Put together everything a rewrite is written from, out of the project's
  * own settings: the same genre, goal, standard, topic and material as a
  * draft round, the base copy, the style word and the person to align to.
@@ -7277,6 +7375,7 @@ function assembleRewrite(
   style: string,
   alignTo: string | null,
   fromVariant: string | undefined,
+  fromRewrite: string | undefined,
 ): Assembly {
   assertModel();
   const story = loadStory(project, storyId);
@@ -7285,7 +7384,33 @@ function assembleRewrite(
   const locked = lockedInfo(lock);
   const genre = resolveGenre(layers);
   const modules = resolveModules(layers, genre);
-  const base = rewriteBase(project, story, fromVariant);
+  if (fromVariant !== undefined && fromRewrite !== undefined)
+    throw configError(
+      "conflicting_base",
+      `A rewrite starts from one base: --from names a draft variant, --from-rewrite names a previous rewrite. Both were given. Nothing was written.`,
+    );
+  // A rewrite from a previous rewrite answers the person's open reaction
+  // to it (D-37): without their words to answer it would only rewrite the
+  // same script again — the same rule as draft, which refuses a round while
+  // the last one has no reaction.
+  const fromPrevious =
+    fromRewrite === undefined ? null : rewriteBaseFromRewrite(project, story, fromRewrite);
+  const reaction =
+    fromPrevious === null ? null : latestReactionToRewrite(story, fromRewrite as string);
+  if (fromPrevious !== null && reaction === null)
+    throw notReady(
+      "no_rewrite_reaction",
+      `No reaction to rewrite ${fromRewrite} is on record yet. Say how it reads first: bungo feel --story ${storyId} --rewrite ${fromRewrite}. Nothing was written.`,
+    );
+  const base =
+    fromPrevious === null
+      ? rewriteBase(project, story, fromVariant)
+      : {
+          draft: fromPrevious.draft,
+          variant: fromPrevious.variant,
+          text: fromPrevious.text,
+          rewrite: fromPrevious.rewrite,
+        };
   const rewrites = story.records.filter((r): r is RewriteRecord => r.type === "rewrite");
   const number = rewrites.length + 1;
   const id = `rewrite-r${number}-${deps.randomHex(8)}`;
@@ -7427,7 +7552,22 @@ function assembleRewrite(
     round: number,
     warnings,
     hints,
-    rewrite: { id, style, align_to: alignTo, base, voice_skill: voiceSkill },
+    rewrite: {
+      id,
+      style,
+      align_to: alignTo,
+      base,
+      voice_skill: voiceSkill,
+      previous:
+        fromPrevious === null
+          ? null
+          : {
+              id: fromPrevious.rewrite,
+              script: fromPrevious.script,
+              evidence: fromPrevious.evidence,
+            },
+      reaction,
+    },
   };
 }
 
@@ -7798,6 +7938,10 @@ interface StepPlan {
     style: string;
     align_to: string | null;
     base: { input: string; draft: string; variant: string };
+    /** The previous rewrite this one starts from (D-37). */
+    from_rewrite?: string;
+    /** Name of the packet input that holds the previous script in full. */
+    previous_script?: string;
   };
   sha256: string;
 }
@@ -7851,6 +7995,20 @@ function planStep(
         draft: asm.rewrite.base.draft,
         variant: asm.rewrite.base.variant,
         text: asm.rewrite.base.text,
+        ...(asm.rewrite.previous ? { rewrite: asm.rewrite.previous.id } : {}),
+      });
+    }
+    // The previous script in full, so the writer sees its scenes, timing
+    // and on-screen text exactly as the host holds them — and the brief
+    // reads what the person read, to correct the reader card.
+    if (
+      asm.rewrite.previous &&
+      (step.def.id === "brief" || step.def.id === "rewrite" || step.def.id === "align")
+    ) {
+      addText("previous-script", "packet/inputs/previous-script.json", {
+        schema: "bungo-script/v1",
+        goal_ref: asm.rewrite.previous.script.goal_ref,
+        scenes: asm.rewrite.previous.script.scenes,
       });
     }
     rewrite = {
@@ -7861,6 +8019,12 @@ function planStep(
         draft: asm.rewrite.base.draft,
         variant: asm.rewrite.base.variant,
       },
+      ...(asm.rewrite.previous
+        ? {
+            from_rewrite: asm.rewrite.previous.id,
+            previous_script: "previous-script",
+          }
+        : {}),
     };
   }
   // The host's checked copy of the brief, never the agent's own file: a claim
@@ -7934,7 +8098,10 @@ function planStep(
   let reaction: PacketDraft["reaction"];
   const said = asm.loop.reaction;
   const previous = asm.loop.latest;
-  if (said && previous && step.def.id === "brief") {
+  // A rewrite from a previous rewrite answers the person's reaction to
+  // that rewrite, not the draft loop's reaction (D-37).
+  const rwReaction = asm.rewrite?.reaction ?? null;
+  if (said && previous && step.def.id === "brief" && !rwReaction) {
     // The brief of the next round is made from what the person said about
     // the last one: that is how they correct the reader card.
     addText("reaction", "packet/inputs/reaction.json", rewriteBrief(said));
@@ -7978,6 +8145,24 @@ function planStep(
       direction: said.direction.from === "none" ? null : directionLabel(said.direction),
       previous: "previous",
       ...(said.source.kind === "replay" ? { replayed_from: said.source.said_at } : {}),
+    };
+  }
+  // A rewrite from a previous rewrite answers the person's reaction to
+  // that rewrite: the brief, the rewrite and the align steps are given the
+  // words and the previous script, the way a draft round is given its
+  // reaction and its previous round.
+  if (
+    rwReaction &&
+    asm.rewrite?.previous &&
+    (step.def.id === "brief" || step.def.id === "rewrite" || step.def.id === "align")
+  ) {
+    addText("reaction", "packet/inputs/reaction.json", rewriteBrief(rwReaction));
+    addDir("previous/rewrite", asm.rewrite.previous.evidence);
+    reaction = {
+      input: "reaction",
+      words: rwReaction.words,
+      direction: rwReaction.direction.from === "none" ? null : directionLabel(rwReaction.direction),
+      previous: "previous",
     };
   }
   // What the reaction comes down to, entry by entry: the writer answers each,
@@ -10533,7 +10718,17 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
     `Rewrite ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
     `  style:       ${rewrite.style}`,
     `  align to:    ${rewrite.align_to ?? "no person named — judged by genre, goal, facts and visuals"}`,
-    `  base:        ${rewrite.base.draft} variant ${rewrite.base.variant}`,
+    `  base:        ${
+      rewrite.previous
+        ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${rewrite.base.draft} variant ${rewrite.base.variant}`
+        : `${rewrite.base.draft} variant ${rewrite.base.variant}`
+    }`,
+    ...(rewrite.reaction
+      ? [
+          `  you said:    "${brief(rewrite.reaction.words, 160)}"`,
+          `  direction:   ${rewrite.reaction.direction.from === "none" ? "none chosen; your words are the direction" : directionLabel(rewrite.reaction.direction)}`,
+        ]
+      : []),
     `  genre:       ${
       genre
         ? `${genre.id}${genre.kind !== undefined ? ` (kind: ${genre.kind})` : ""}, declared in ${genre.from.layer}:${genre.from.layer_id}, chosen by ${genre.chosen_by.layer}:${genre.chosen_by.layer_id}`
@@ -10567,6 +10762,8 @@ export interface RewriteOptions {
   dryRun?: boolean;
   /** The variant to rewrite from, when it is not the accepted one. */
   from?: string;
+  /** The previous rewrite to rewrite from, with the person's reaction to it (D-37). */
+  fromRewrite?: string;
   /** The person whose writing voice the rewrite aligns to. */
   alignTo?: string;
 }
@@ -10589,7 +10786,15 @@ export async function cmdRewrite(
 ): Promise<CommandResult> {
   if (!options.dryRun) requireHost(deps.env, "Rewriting a draft");
   const project = openProject(projectDir ?? deps.cwd);
-  const asm = assembleRewrite(deps, project, storyId, style, options.alignTo ?? null, options.from);
+  const asm = assembleRewrite(
+    deps,
+    project,
+    storyId,
+    style,
+    options.alignTo ?? null,
+    options.from,
+    options.fromRewrite,
+  );
   const rewrite = asm.rewrite as NonNullable<Assembly["rewrite"]>;
   const assembled = rewriteAssemblyLines(deps, asm);
   const assembly = {
@@ -10597,7 +10802,12 @@ export async function cmdRewrite(
     rewrite: asm.round,
     style: rewrite.style,
     align_to: rewrite.align_to,
-    base: { draft: rewrite.base.draft, variant: rewrite.base.variant },
+    base: {
+      draft: rewrite.base.draft,
+      variant: rewrite.base.variant,
+      ...(rewrite.base.rewrite ? { rewrite: rewrite.base.rewrite } : {}),
+    },
+    ...(rewrite.reaction ? { reaction: rewrite.reaction.id } : {}),
     genre: packetGenre(asm.genre),
     topic: asm.topic,
     material: asm.material.map(({ file: _file, ...rest }) => rest),
@@ -10774,7 +10984,11 @@ export async function cmdRewrite(
       id: rewrite.id,
       style: rewrite.style,
       alignTo: rewrite.align_to,
-      base: { draft: rewrite.base.draft, variant: rewrite.base.variant },
+      base: {
+        draft: rewrite.base.draft,
+        variant: rewrite.base.variant,
+        ...(rewrite.base.rewrite ? { rewrite: rewrite.base.rewrite } : {}),
+      },
     }),
     script: { scenes: scenes.length, timing_seconds: String(totalSeconds) },
     alignment: {
@@ -10851,7 +11065,160 @@ export async function cmdRewrite(
         : []),
       "",
       ...asm.hints.map((h) => `Hint: ${h}`),
-      `Next: read the script above. To rewrite it again in another style: bungo rewrite --story ${storyId} --style <word>${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
+      `Next: read the script above. To say how it reads: bungo feel --story ${storyId} --rewrite ${record.id}`,
+      `  To rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
+    ],
+  };
+}
+
+/**
+ * `bungo feel --rewrite <id>`: the person says how a rewrite reads (D-36).
+ * The words are recorded exactly as typed or relayed, first, with the
+ * rewrite named on the record. There are no entries to decide for a rewrite
+ * reaction — no extractor, no reframer, no replay — so the entry-deciding
+ * flags and --replay are refused here; the words are the direction, carried
+ * verbatim into the next rewrite from this rewrite.
+ */
+async function feelRewrite(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  rewriteId: string,
+  options: FeelOptions,
+): Promise<CommandResult> {
+  const story = loadStory(project, storyId);
+  const record = story.records.find(
+    (r): r is RewriteRecord => r.type === "rewrite" && r.id === rewriteId,
+  );
+  if (!record)
+    throw notReady(
+      "rewrite_missing",
+      `Story "${storyId}" has no rewrite "${rewriteId}". Nothing was recorded.`,
+    );
+  if (
+    options.replay !== undefined ||
+    options.replaySource !== undefined ||
+    options.replayedWords !== undefined ||
+    (options.keepText ?? []).length > 0 ||
+    (options.editText ?? []).length > 0 ||
+    (options.add ?? []).length > 0 ||
+    options.noEntries === true ||
+    options.needsSourceQuote === true ||
+    options.run !== undefined ||
+    options.drop === true
+  )
+    throw configError(
+      "rewrite_feel_takes_words",
+      `A reaction to a rewrite takes only the person's words: bungo feel --story ${storyId} --rewrite ${rewriteId} --relayed-from <where> --verbatim "<their words>" [--direction "<their words>"]. There are no entries to decide for a rewrite reaction. Nothing was recorded.`,
+    );
+  const { script } = readRewriteScript(project, storyId, record);
+  const base = story.records.find(
+    (r): r is DraftRecord => r.type === "draft" && r.id === record.base.draft,
+  );
+  const round = base?.round ?? 0;
+  const template = `bungo feel --story ${storyId} --rewrite ${rewriteId} ${RELAY_HINT}`;
+  const relay = relayed(deps, options, "Recording how a rewrite reads", template);
+  let words: string;
+  let direction: ChosenDirection;
+  let source: PersonSource;
+  let confirmation: string;
+  if (relay) {
+    words = relay.words;
+    // The alignment step offers no directions, so a direction here is the
+    // person's own words, or none.
+    direction = parseDirection(options.direction ?? "", []);
+    source = relayedSource(relay.from, relay.words);
+    confirmation = sourceText(source);
+  } else {
+    requirePerson(deps.human, deps.env, "Recording how a rewrite reads", template);
+    heading(deps.human, `How does it read? Story ${storyId}, rewrite ${rewriteId}`, [
+      "Your words are recorded exactly as typed, and the next rewrite is written from them.",
+      "",
+    ]);
+    for (const scene of script.scenes) {
+      deps.human.say(`── Scene ${scene.id} (${scene.timing_seconds}s) ──`);
+      deps.human.say(`Picture: ${scene.picture}`);
+      deps.human.say(`Voiceover: ${scene.voiceover}`);
+      if (scene.on_screen !== null) deps.human.say(`On screen: ${scene.on_screen}`);
+      deps.human.say("");
+    }
+    const typed = await deps.human.ask("How does it read? Say it in your own words.");
+    if (typed.trim() === "")
+      throw notReady("reaction_empty", "No answer was typed. Nothing was recorded.");
+    const answer = await deps.human.ask(
+      "Where should the next rewrite go? Type a direction of your own, or press Enter for none.",
+    );
+    direction = parseDirection(answer, []);
+    const directionText =
+      direction.from === "person"
+        ? `"${brief(direction.words)}" (your own)`
+        : "none; your words are the direction";
+    confirmation = await confirm(
+      deps.human,
+      [`how it reads: "${brief(typed, 200)}"`, `direction for the next rewrite: ${directionText}`],
+      "reaction_declined",
+    );
+    words = typed;
+    source = HUMAN_SOURCE;
+  }
+  const at = deps.now().toISOString();
+  const reaction: ReactionRecord = {
+    type: "reaction",
+    id: `reaction-rw-${deps.randomHex(8)}`,
+    stage: "copy",
+    draft: record.base.draft,
+    round,
+    rewrite: record.id,
+    words,
+    direction,
+    source,
+    recorded_at: at,
+  };
+  const next = appendRecords(project, storyId, story.revision, [reaction]);
+  const writeRun = listDraftRuns(project, storyId).find(
+    (r) => r.step === "rewrite" && r.rewrite_id === record.id,
+  );
+  const entry: VoiceLogEntry = {
+    id: `vl-${deps.randomHex(8)}`,
+    kind: "reaction",
+    direction: directionLabel(direction),
+    words,
+    origin: {
+      run_id: writeRun?.run_id ?? "",
+      ref: `story/${storyId}/${reaction.id}`,
+      story: storyId,
+      round,
+    },
+    confirmation,
+    source,
+    recorded_at: at,
+  };
+  const log: VoiceLogFile = {
+    schema: "bungo-voice-log/v1",
+    entries: [...loadSetup(project).voiceLog, entry],
+  };
+  writeJson(setupFiles(project).voiceLog, log);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      rewrite: record.id,
+      reaction,
+      voice_log_entry: entry.id,
+      revision: next.revision,
+    },
+    text: [
+      ...recorded(
+        [
+          `the person's reaction to rewrite ${record.id} of story ${storyId} (${reaction.id}, revision ${next.revision}), ${sourceText(source)}: "${brief(words, 200)}"`,
+          `direction for the next rewrite: ${direction.from === "person" ? `"${brief(direction.words)}" (their own)` : "none; your words are the direction"}`,
+          `the same words in the project's voice log (${SETUP_REL}/voice-log.json)`,
+        ],
+        [],
+      ),
+      compoundingLine(project, loadLayers(project, next)),
+      ...recurrenceLines(project),
+      `Next: rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}`,
     ],
   };
 }
@@ -10861,6 +11228,8 @@ export interface FeelOptions extends RelayOptions {
   replay?: string;
   /** Where they said it. Required with `replay`. */
   replaySource?: string;
+  /** The rewrite the person's words are about (D-36); absent for a draft round. */
+  rewrite?: string;
   /** Relayed: the direction the person chose, as a number or id of an offered one, or in their own words. */
   direction?: string;
   /** Relayed: each proposed entry the person keeps, named by its text as shown. */
@@ -10900,6 +11269,8 @@ export async function cmdFeel(
   options: FeelOptions = {},
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
+  if (options.rewrite !== undefined)
+    return feelRewrite(deps, project, storyId, options.rewrite, options);
   if (options.run !== undefined || options.drop === true)
     return feelHeldRun(deps, project, storyId, options);
   if (options.replay !== undefined || options.replaySource !== undefined)

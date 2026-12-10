@@ -863,6 +863,12 @@ export interface ReactionRecord {
   /** The draft record the words are about. */
   draft: string;
   round: number;
+  /**
+   * The rewrite record the words are about, when they are about a rewrite
+   * rather than a draft round (D-36). The draft loop ignores a reaction
+   * with this set: it answers the rewrite, not a round.
+   */
+  rewrite?: string;
   /** The person's own words, unedited. */
   words: string;
   direction: ChosenDirection;
@@ -932,7 +938,11 @@ export function draftState(story: Pick<Story, "records">, maxRounds: number | nu
   const said = (r: { source?: WordsSource }): boolean => human(r) || r.source?.kind === "replay";
   const reactions = after.filter(
     (r): r is ReactionRecord =>
-      r.type === "reaction" && r.draft === latest.id && said(r) && !disowned(story, r.id),
+      r.type === "reaction" &&
+      r.rewrite === undefined &&
+      r.draft === latest.id &&
+      said(r) &&
+      !disowned(story, r.id),
   );
   const acceptances = after.filter(
     (r): r is AcceptanceRecord => r.type === "acceptance" && r.draft === latest.id && human(r),

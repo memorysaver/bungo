@@ -60,7 +60,11 @@ script — run `bungo rewrite --story <id> --style <word>`. The style is a
 word they name, never a fixed list. With `--align-to <person>` the rewrite
 aligns to that person's writing voice, and the alignment step checks it
 reads in that voice first, then the goal, the facts, and the visuals
-second. See the procedure `rewrite`.
+second. When they say how a rewrite reads, record it with `bungo feel
+--story <id> --rewrite <rewrite id>`, and rewrite it again from that
+script with `bungo rewrite --story <id> --style <word> --from-rewrite
+<rewrite id>`; without their reaction to it, that refuses. See the
+procedure `rewrite`.
 
 ## Your person's words
 
@@ -132,8 +136,8 @@ Read one with `bungo --skill <name>`.
 - `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.
 - `technique`: suggest technique principles for an effect, and record your person's pick.
 - `draft`: run a round, read it to your person, and what each part means.
-- `rewrite`: rewrite the accepted copy into a full script in another style, aligned to a named voice.
-- `feel`: record how a round reads, and what it comes down to.
+- `rewrite`: rewrite the accepted copy into a full script in another style, aligned to a named voice; iterate it from a previous rewrite and the person's reaction to it.
+- `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.
 - `reframe`: name how your person wants it to feel, in terms they confirm.
 - `accept`: record that your person takes a variant as the piece.
 

@@ -1,0 +1,30 @@
+schema_version: 1
+kind: change
+id: C-4
+title: Rewrite iteration — a reaction to a rewrite, and the next rewrite from it
+status: draft
+description: |
+  Add `bungo feel --story <id> --rewrite <rewrite-id>` to record the person's reaction to a rewrite verbatim, and `bungo rewrite --story <id> --style <word> --from-rewrite <rewrite-id>` to start the next rewrite from the previous script plus that reaction, instead of always restarting from the accepted draft variant. One rewrite record per invocation on the ledger; the draft loop is untouched (a rewrite reaction never moves it). Release as 0.13.0 (minor: new flags and a new iteration loop).
+refs:
+- D-36
+- D-37
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T14:47:30.000Z
+updated_at: 2026-12-10T14:47:30.000Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  specs:
+  - baseline: null
+    capability: rewrite-iteration
+    path: docs/design/rewrite.md
