@@ -61,6 +61,12 @@ export interface RouteSpec {
   model: string;
   /** Reasoning effort, or "model-encoded" when the model id already carries it. */
   effort: string;
+  /**
+   * How the agent may act without asking: "auto", "acceptEdits" or
+   * "bypassPermissions". Optional; when a route names none, the mode is
+   * "auto". "bypassPermissions" is explicit only and is never invented.
+   */
+  permission_mode?: string;
 }
 
 export const LAYER_KINDS = ["shared", "brand", "series", "story", "invocation"] as const;
@@ -373,6 +379,16 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
           `${where}.routing.${key}: needs kind, model and effort. bungo does not fill any of them in.`,
         );
       }
+      if (
+        spec["permission_mode"] !== undefined &&
+        (typeof spec["permission_mode"] !== "string" ||
+          !["auto", "acceptEdits", "bypassPermissions"].includes(spec["permission_mode"]))
+      ) {
+        throw configError(
+          "invalid_layer",
+          `${where}.routing.${key}: permission_mode must be "auto", "acceptEdits" or "bypassPermissions". bungo does not substitute another mode.`,
+        );
+      }
     }
   }
   const techniques = layer["techniques"];
@@ -619,7 +635,15 @@ export function setupRouteChoice(
   for (const key of keys) {
     const spec = shared.routing?.[key];
     if (spec === undefined || isPlaceholderRoute(spec)) continue;
-    return { route: { kind: spec.kind, model: spec.model, effort: spec.effort }, key };
+    return {
+      route: {
+        kind: spec.kind,
+        model: spec.model,
+        effort: spec.effort,
+        ...(spec.permission_mode !== undefined ? { permission_mode: spec.permission_mode } : {}),
+      },
+      key,
+    };
   }
   return undefined;
 }
@@ -998,6 +1022,7 @@ function composeScoped(
         kind: spec.kind,
         model: spec.model,
         effort: spec.effort,
+        ...(spec.permission_mode !== undefined ? { permission_mode: spec.permission_mode } : {}),
         from: { ...base, scope: "routing" },
       };
     }

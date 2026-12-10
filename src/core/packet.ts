@@ -374,7 +374,14 @@ export function buildPacket(input: BuildPacketInput): {
     role: input.role.id,
     task: input.role.task,
     expected_revision: input.expectedRevision,
-    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    route: {
+      kind: input.route.kind,
+      model: input.route.model,
+      effort: input.route.effort,
+      ...(input.route.permission_mode !== undefined
+        ? { permission_mode: input.route.permission_mode }
+        : {}),
+    },
     skills: input.skills,
     hard_rules: input.composition.hard_rules.map((r) => ({ id: r.id, text: r.text })),
     goal: input.goal
@@ -459,7 +466,14 @@ export function buildSetupPacket(input: BuildSetupPacketInput): {
     role: input.task.role,
     task: input.task.task,
     expected_revision: 0,
-    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    route: {
+      kind: input.route.kind,
+      model: input.route.model,
+      effort: input.route.effort,
+      ...(input.route.permission_mode !== undefined
+        ? { permission_mode: input.route.permission_mode }
+        : {}),
+    },
     skills: input.skills,
     hard_rules: input.hardRules.map((r) => ({ id: r.id, text: r.text })),
     goal: input.goal,
@@ -534,7 +548,14 @@ export function buildDraftPacket(input: BuildDraftPacketInput): {
     role: input.step.role,
     task: input.step.task,
     expected_revision: input.expectedRevision,
-    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    route: {
+      kind: input.route.kind,
+      model: input.route.model,
+      effort: input.route.effort,
+      ...(input.route.permission_mode !== undefined
+        ? { permission_mode: input.route.permission_mode }
+        : {}),
+    },
     skills: input.skills,
     hard_rules: input.hardRules.map((r) => ({ id: r.id, text: r.text })),
     goal: input.goal,
@@ -622,7 +643,14 @@ export function buildFeelPacket(input: BuildFeelPacketInput): {
     role: FEEL_ROLE,
     task: EXTRACTOR_TASK,
     expected_revision: input.expectedRevision,
-    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    route: {
+      kind: input.route.kind,
+      model: input.route.model,
+      effort: input.route.effort,
+      ...(input.route.permission_mode !== undefined
+        ? { permission_mode: input.route.permission_mode }
+        : {}),
+    },
     skills: input.skills,
     hard_rules: [],
     goal: null,
@@ -700,7 +728,14 @@ export function buildReframePacket(input: BuildReframePacketInput): {
     role: REFRAME_ROLE,
     task: REFRAMER_TASK,
     expected_revision: input.expectedRevision,
-    route: { kind: input.route.kind, model: input.route.model, effort: input.route.effort },
+    route: {
+      kind: input.route.kind,
+      model: input.route.model,
+      effort: input.route.effort,
+      ...(input.route.permission_mode !== undefined
+        ? { permission_mode: input.route.permission_mode }
+        : {}),
+    },
     skills: input.skills,
     hard_rules: [],
     goal: null,

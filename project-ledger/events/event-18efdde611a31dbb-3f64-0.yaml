@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efdde611a31dbb-3f64-0
+title: Records updated
+status: recorded
+description: Link S-1 to change contract C-1
+refs:
+- S-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:32:36.552Z
+updated_at: 2026-12-10T10:32:36.552Z
+data:
+  recorded_at: 2026-12-10T10:32:36.552Z
+  revisions:
+    S-1: 3fb770b24b9d8bead5a7af260ebf6f3065c916747e515a901ac6aad9f746639e
+  transitions:
+  - after_revision: 3fb770b24b9d8bead5a7af260ebf6f3065c916747e515a901ac6aad9f746639e
+    before_revision: 3a2af7acd9f92d19227cb879da3baea31c7d2851a430648293280833a1661984
+    from: pending
+    id: S-1
+    kind: story
+    to: pending

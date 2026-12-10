@@ -269,6 +269,51 @@ describe("three-axis composition", () => {
     expect(composeRules(layers, "copy", "reviewer").route).toBeUndefined();
   });
 
+  test("permission_mode is carried by a route when named, and an unknown value is refused", () => {
+    const base = { schema: "bungo-layer/v1", layer: "shared", id: "x" };
+    expect(
+      code(() =>
+        parseLayer(
+          {
+            ...base,
+            routing: {
+              "copy.writer": {
+                kind: "claude",
+                model: "m",
+                effort: "high",
+                permission_mode: "bogus",
+              },
+            },
+          },
+          "x",
+        ),
+      ),
+    ).toBe("invalid_layer");
+    const layers = [
+      layer("shared", {
+        routing: {
+          "copy.writer": {
+            kind: "claude",
+            model: "a",
+            effort: "high",
+            permission_mode: "bypassPermissions",
+          },
+        },
+      }),
+    ];
+    expect(composeRules(layers, "copy", "writer").route).toMatchObject({
+      kind: "claude",
+      permission_mode: "bypassPermissions",
+    });
+    // A route that names none carries no permission_mode; the host resolves auto.
+    const plain = [
+      layer("shared", {
+        routing: { "copy.writer": { kind: "claude", model: "a", effort: "high" } },
+      }),
+    ];
+    expect(composeRules(plain, "copy", "writer").route?.permission_mode).toBeUndefined();
+  });
+
   test("layers must come once each, outside in", () => {
     expect(code(() => composeRules([layer("brand"), layer("shared")], "copy", "writer"))).toBe(
       "layer_order",

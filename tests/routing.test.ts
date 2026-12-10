@@ -75,9 +75,10 @@ describe("model choice belongs to each project's routing; bungo has no default",
     });
     const changed = await dry();
     expect(changed.route).toEqual({ kind: "claude", model: "a-project-choice", effort: "low" });
-    expect(changed.argv.slice(0, 6)).toEqual([
+    expect(changed.argv.slice(0, 7)).toEqual([
       "claude",
-      "--dangerously-skip-permissions",
+      "--permission-mode",
+      "auto",
       "--model",
       "a-project-choice",
       "--effort",

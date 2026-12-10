@@ -1,0 +1,29 @@
+schema_version: 1
+kind: change
+id: C-1
+title: Configurable agent permission mode per route, default auto
+status: accepted
+description: 'Routes in rules layers may name an optional permission_mode (auto, acceptEdits, bypassPermissions); omitted means auto, never silently bypass. Invalid values are refused as a config error. Adapters map the mode: claude --permission-mode auto/acceptEdits or --dangerously-skip-permissions for bypass; codex sandboxed workspace-write -a never for auto/acceptEdits or --dangerously-bypass-approvals-and-sandbox for bypass; agy --mode auto/accept-edits or --dangerously-skip-permissions for bypass. Help and skill text updated; tests cover default, explicit modes per adapter, and invalid value. Release as 0.11.0 (minor: new configurable behaviour, default argv changes from bypass to auto).'
+refs:
+- D-28
+- S-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:32:29.103Z
+updated_at: 2026-12-10T10:32:52.556Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  specs:
+  - baseline: null
+    capability: permission-mode
+    path: project-ledger/changes/C-1/specs/permission-mode/spec.md

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efdde1308e88d5-3d4c-0
+title: Records updated
+status: recorded
+description: Story for the configurable permission mode change (D-28), implemented on feat/configurable-permission-mode
+refs:
+- S-1
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:32:15.596Z
+updated_at: 2026-12-10T10:32:15.596Z
+data:
+  recorded_at: 2026-12-10T10:32:15.596Z
+  revisions:
+    S-1: 3a2af7acd9f92d19227cb879da3baea31c7d2851a430648293280833a1661984
+  transitions:
+  - after_revision: 3a2af7acd9f92d19227cb879da3baea31c7d2851a430648293280833a1661984
+    before_revision: null
+    from: null
+    id: S-1
+    kind: story
+    to: pending

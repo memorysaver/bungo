@@ -9,7 +9,12 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { adapterFor, type AgentAdapter, SCRUBBED_ENV } from "../adapters/index.ts";
+import {
+  adapterFor,
+  type AgentAdapter,
+  resolvePermissionMode,
+  SCRUBBED_ENV,
+} from "../adapters/index.ts";
 import {
   addedGatesFor,
   type Composition,
@@ -1093,6 +1098,7 @@ export async function cmdRun(
   const argv = adapter.buildArgv({
     model: composition.route.model,
     effort: composition.route.effort,
+    permissionMode: resolvePermissionMode(composition.route.permission_mode),
     permissions: {
       sandbox: "agent-default",
       network: role === "researcher" || role === "trend-checker",
@@ -4213,6 +4219,7 @@ async function setupAssist(
   const argv = adapter.buildArgv({
     model: route.model,
     effort: route.effort,
+    permissionMode: resolvePermissionMode(route.permission_mode),
     // Only research looks things up; every other setup task works from its packet.
     permissions: { sandbox: "agent-default", network: task.role === "researcher" },
     firstMessage: firstMessageFor(identity),
@@ -7208,7 +7215,7 @@ function replayMark(source: ReplaySource): string {
 }
 
 function routeText(route: RouteSpec): string {
-  return `${route.kind} ${route.model} (${route.effort})`;
+  return `${route.kind} ${route.model} (${route.effort}, ${resolvePermissionMode(route.permission_mode)})`;
 }
 
 /** What was assembled for a round, for the person to read. Not a question. */
@@ -7881,6 +7888,7 @@ function buildStep(
   const argv = adapterFor(step.route.kind).buildArgv({
     model: step.route.model,
     effort: step.route.effort,
+    permissionMode: resolvePermissionMode(step.route.permission_mode),
     permissions: { sandbox: "agent-default", network: step.def.network },
     firstMessage: firstMessageFor({ run_id: runId, round: asm.round, attempt }),
     cwd: runDirOf(asm.project, runId),
@@ -9127,6 +9135,7 @@ export async function cmdDraft(
       ? adapterFor(fetcher.route.kind).buildArgv({
           model: fetcher.route.model,
           effort: fetcher.route.effort,
+          permissionMode: resolvePermissionMode(fetcher.route.permission_mode),
           permissions: { sandbox: "agent-default", network: fetcher.def.network },
           firstMessage: "<first message>",
           cwd: "<run-dir>",
@@ -9740,6 +9749,7 @@ async function runExtraction(
         argv: adapter.buildArgv({
           model: extractor.route.model,
           effort: extractor.route.effort,
+          permissionMode: resolvePermissionMode(extractor.route.permission_mode),
           // The extractor works from the words in its packet and looks nothing up.
           permissions: { sandbox: "agent-default", network: false },
           firstMessage: firstMessageFor(identity),
@@ -11859,6 +11869,7 @@ async function runReframe(
         argv: adapter.buildArgv({
           model: reframer.route.model,
           effort: reframer.route.effort,
+          permissionMode: resolvePermissionMode(reframer.route.permission_mode),
           // The reframer works from the words and the bank in its packet and looks nothing up.
           permissions: { sandbox: "agent-default", network: false },
           firstMessage: firstMessageFor(identity),

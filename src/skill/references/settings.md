@@ -41,13 +41,27 @@ a stub. To set or change an existing story's brand without a terminal:
 
 ```json
 "routing": {
-  "copy.writer":     { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
+  "copy.writer":     { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>", "permission_mode": "auto" },
   "copy.reviewer":   { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
   "copy.researcher": { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
   "feel.extractor":  { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
   "feel.reframer":   { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" }
 }
 ```
+
+- `permission_mode` is optional on a route: `"auto"`, `"acceptEdits"` or
+  `"bypassPermissions"`. When a route names none, the mode is `"auto"`.
+  `auto` approves edits and safe commands in the run dir the host made;
+  it never silently turns on bypass mode. `bypassPermissions` is explicit
+  only: a project that names it has said so in its own rules layer, and
+  bungo never invents it. An unknown value is refused as a config error
+  before any agent starts. Mapping: claude `auto` is permission-mode auto,
+  `acceptEdits` is permission-mode acceptEdits, `bypassPermissions` is
+  dangerously-skip-permissions; codex `auto` and `acceptEdits` run
+  sandboxed to the workspace and never ask, `bypassPermissions` is
+  dangerously-bypass-approvals-and-sandbox; agy `auto` is mode auto,
+  `acceptEdits` is mode accept-edits, `bypassPermissions` is
+  dangerously-skip-permissions.
 
 - `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written
   without the stage (`"writer"`): a bare key applies to that role in every

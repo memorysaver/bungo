@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efdde829bd6e60-4027-0
+title: Records updated
+status: recorded
+description: 'Owner accepted: permission mode configurable per route, default auto, never silently bypass (Ho directed this change and its PR/merge/release)'
+refs:
+- D-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:32:45.546Z
+updated_at: 2026-12-10T10:32:45.546Z
+data:
+  recorded_at: 2026-12-10T10:32:45.546Z
+  revisions:
+    D-28: 1f9034ed82e2581c4bc89af726a8c26ab1f6f8cbbd06e780489f324b8c94e18d
+  transitions:
+  - after_revision: 1f9034ed82e2581c4bc89af726a8c26ab1f6f8cbbd06e780489f324b8c94e18d
+    before_revision: e00304c6a90870ed4b421327c09fc2209ba9db7bc7e11088ac727353832554c8
+    from: pending
+    id: D-28
+    kind: decision
+    to: accepted

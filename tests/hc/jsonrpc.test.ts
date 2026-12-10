@@ -3,6 +3,7 @@ import {
   adapterFor,
   HEADLESS_FLAGS,
   MODEL_ENCODED,
+  resolvePermissionMode,
   TRUST_PROMPT_TEXTS,
 } from "../../src/adapters/index.ts";
 import { BungoError } from "../../src/core/errors.ts";
@@ -230,14 +231,65 @@ describe("agent adapters", () => {
   };
 
   test("claude: no permission prompts, model and effort explicit, interactive, prompt as the first message after --", () => {
+    // Default permission mode is auto, never silently bypass.
     expect(adapterFor("claude").buildArgv(launch)).toEqual([
       "claude",
-      "--dangerously-skip-permissions",
+      "--permission-mode",
+      "auto",
       "--model",
       "some-model",
       "--effort",
       "high",
       "--",
+      "Read packet/prompt.md",
+    ]);
+  });
+
+  test("permission_mode is configurable per route, default auto, invalid refused", () => {
+    expect(resolvePermissionMode(undefined)).toBe("auto");
+    expect(resolvePermissionMode("acceptEdits")).toBe("acceptEdits");
+    expect(resolvePermissionMode("bypassPermissions")).toBe("bypassPermissions");
+    expect(() => resolvePermissionMode("bogus")).toThrow(/permission_mode/);
+    expect(adapterFor("claude").buildArgv({ ...launch, permissionMode: "acceptEdits" })).toEqual([
+      "claude",
+      "--permission-mode",
+      "acceptEdits",
+      "--model",
+      "some-model",
+      "--effort",
+      "high",
+      "--",
+      "Read packet/prompt.md",
+    ]);
+    // Bypass is explicit only: a route that names it gets the old argv.
+    expect(
+      adapterFor("claude").buildArgv({ ...launch, permissionMode: "bypassPermissions" }),
+    ).toContain("--dangerously-skip-permissions");
+    expect(
+      adapterFor("codex").buildArgv({ ...launch, permissionMode: "bypassPermissions" }),
+    ).toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(
+      adapterFor("agy").buildArgv({
+        ...launch,
+        effort: MODEL_ENCODED,
+        permissionMode: "bypassPermissions",
+      }),
+    ).toContain("--dangerously-skip-permissions");
+    expect(
+      adapterFor("agy").buildArgv({
+        ...launch,
+        effort: MODEL_ENCODED,
+        permissionMode: "acceptEdits",
+      }),
+    ).toEqual([
+      "agy",
+      "--mode",
+      "accept-edits",
+      "--settings",
+      '{"trustedWorkspaces":["run-dir-of-this-run"]}',
+      "--model",
+      "some-model",
+      "--prompt-interactive",
       "Read packet/prompt.md",
     ]);
   });
@@ -250,7 +302,10 @@ describe("agent adapters", () => {
       "some-model",
       "-c",
       "model_reasoning_effort=high",
-      "--dangerously-bypass-approvals-and-sandbox",
+      "-s",
+      "workspace-write",
+      "-a",
+      "never",
       "Read packet/prompt.md",
     ]);
     const argv = adapterFor("codex").buildArgv({
@@ -276,7 +331,8 @@ describe("agent adapters", () => {
   test("agy: no permission prompts, the run dir trusted for this session only, effort carried by the model id", () => {
     expect(adapterFor("agy").buildArgv({ ...launch, effort: MODEL_ENCODED })).toEqual([
       "agy",
-      "--dangerously-skip-permissions",
+      "--mode",
+      "auto",
       "--settings",
       '{"trustedWorkspaces":["run-dir-of-this-run"]}',
       "--model",
@@ -295,7 +351,9 @@ describe("agent adapters", () => {
         effort: kind === "agy" ? MODEL_ENCODED : "high",
       });
       expect(argv, kind).toContain(adapter.unattendedFlag);
-      expect(adapter.unattendedFlag.startsWith("--dangerously-")).toBe(true);
+      // The default is auto, never silently bypass: no dangerously flag.
+      expect(argv, kind).not.toContain("--dangerously-skip-permissions");
+      expect(argv, kind).not.toContain("--dangerously-bypass-approvals-and-sandbox");
     }
     // Claude Code puts its cursor on "No, exit": plain enter would end the agent.
     expect(adapterFor("claude").trustDialog).toEqual({
@@ -319,7 +377,8 @@ describe("agent adapters", () => {
     const argv = adapterFor("claude").buildArgv({ ...launch, effort: "high" });
     expect(argv).toEqual([
       "claude",
-      "--dangerously-skip-permissions",
+      "--permission-mode",
+      "auto",
       "--model",
       launch.model,
       "--effort",
@@ -337,7 +396,7 @@ describe("agent adapters", () => {
   });
 
   test("no sandbox flag is emitted by default, and no adapter ever emits a one-shot mode", () => {
-    for (const kind of ["claude", "codex", "agy"]) {
+    for (const kind of ["claude", "agy"]) {
       const argv = adapterFor(kind).buildArgv({
         ...launch,
         effort: kind === "agy" ? MODEL_ENCODED : "high",
@@ -346,6 +405,8 @@ describe("agent adapters", () => {
       expect(argv).not.toContain("--sandbox");
       for (const flag of HEADLESS_FLAGS) expect(argv.slice(0, -1)).not.toContain(flag);
     }
+    // Codex auto runs sandboxed to the workspace: that is its -s flag.
+    expect(adapterFor("codex").buildArgv(launch)).toContain("workspace-write");
   });
 
   test("an adapter never claims a sandbox it does not have, picks a model, or stands in for another agent", () => {
