@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18efe13d0c296fe1-2853-0
+title: Records updated
+status: recorded
+description: S-2 scope omitted the skill doc and host test the adapter change necessarily touches; replaced by S-3 with the full scope
+refs:
+- attempt-18efde792fd0b8d6-705d-0
+- S-2
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T11:33:48.657Z
+updated_at: 2026-12-10T11:33:48.657Z
+data:
+  recorded_at: 2026-12-10T11:33:48.657Z
+  revisions:
+    S-2: 4073da99f921e75ad9a568dd231fbe0862b468ec91f8922770f1205c7f6a6954
+    attempt-18efde792fd0b8d6-705d-0: 72a5c9b94d2816d33684e00d2272ec21a1588726da57a2c890600036e0fa8e3b
+  transitions:
+  - after_revision: 72a5c9b94d2816d33684e00d2272ec21a1588726da57a2c890600036e0fa8e3b
+    before_revision: d9646fd460f2212b38350663280bae6e3a9d6d1c9220fb2147432415d1b759a0
+    from: running
+    id: attempt-18efde792fd0b8d6-705d-0
+    kind: attempt
+    to: cancelled
+  - after_revision: 4073da99f921e75ad9a568dd231fbe0862b468ec91f8922770f1205c7f6a6954
+    before_revision: 800a1c3ad067fef536038e296d1bdbd181097d23377ceb903890d91a5a37af10
+    from: in_progress
+    id: S-2
+    kind: story
+    to: pending

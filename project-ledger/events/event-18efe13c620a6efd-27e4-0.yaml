@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efe13c620a6efd-27e4-0
+title: Records updated
+status: recorded
+description: S-3 replaces S-2 with the full implementation scope, including the skill doc and host test
+refs:
+- S-3
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T11:33:45.803Z
+updated_at: 2026-12-10T11:33:45.803Z
+data:
+  recorded_at: 2026-12-10T11:33:45.803Z
+  revisions:
+    S-3: 5a6d4a63257dd2119f1dbd657a901ed8c0efe139f80a1bea4b6e6cd14e3e97d3
+  transitions:
+  - after_revision: 5a6d4a63257dd2119f1dbd657a901ed8c0efe139f80a1bea4b6e6cd14e3e97d3
+    before_revision: null
+    from: null
+    id: S-3
+    kind: story
+    to: pending

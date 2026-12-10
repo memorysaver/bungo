@@ -1,0 +1,28 @@
+schema_version: 1
+kind: attempt
+id: attempt-18efde792fd0b8d6-705d-0
+title: Implement S-2
+status: cancelled
+description: ''
+refs:
+- S-2
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: memorysaver
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:43:08.418Z
+updated_at: 2026-12-10T11:33:48.656Z
+data:
+  base: 616c3bcd0f3265e697ce8ebde138fe7988e5a2f8
+  branch: aep/S-2-attempt-18efde792fd0b8d6-705d-0
+  cli_version: 5.0.4
+  guidance_digest: c5513c4eaded04be0d9990e78c9fa8ec57380d2d7365d899863e5dee4ee49e3b
+  store: /home/hatch/workspace/bungo
+  worktree: /home/hatch/workspace/bungo/.aep/worktrees/attempt-18efde792fd0b8d6-705d-0

@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18efde793249a85d-705d-1
+title: Records updated
+status: recorded
+description: Attempt for S-2; base carries accepted contract C-2, decision D-30 and story S-2
+refs:
+- attempt-18efde792fd0b8d6-705d-0
+- S-2
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:43:08.460Z
+updated_at: 2026-12-10T10:43:08.460Z
+data:
+  recorded_at: 2026-12-10T10:43:08.460Z
+  revisions:
+    S-2: 800a1c3ad067fef536038e296d1bdbd181097d23377ceb903890d91a5a37af10
+    attempt-18efde792fd0b8d6-705d-0: 80dfda33b9d43df9c279306963bcb8bef2bb16184298cf7c21e4e2773e326fe8
+  transitions:
+  - after_revision: 80dfda33b9d43df9c279306963bcb8bef2bb16184298cf7c21e4e2773e326fe8
+    before_revision: null
+    from: null
+    id: attempt-18efde792fd0b8d6-705d-0
+    kind: attempt
+    to: prepared
+  - after_revision: 800a1c3ad067fef536038e296d1bdbd181097d23377ceb903890d91a5a37af10
+    before_revision: 0bcf05c940106fffd73b1e63657817718bef4a1b603ec78b637122ae465fcd3a
+    from: pending
+    id: S-2
+    kind: story
+    to: in_progress
