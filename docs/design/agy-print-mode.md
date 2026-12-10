@@ -23,6 +23,16 @@ The host only answers a folder-trust dialog, never an onboarding picker.
   name changes: `--print` followed by the first message.
 - No consent is pre-accepted and no onboarding flag is set in agy's
   cache. `--print` is the fix, not bypassing consent.
+- `--print` alone is not enough. It cannot prompt, so a tool that needs
+  a permission is auto-denied and the run produces nothing ("jetski: no
+  output produced"). Verified 2026-12-10 as the `muse` user on the real
+  write packet: `--print` without an allow-rule failed at once, and with
+  `permissions.allow: ["command(*)"]` in the per-session `--settings`
+  the agent wrote `variants.json` and `result.json` and exited 0. The
+  agent orients itself with a shell command first. The rule is the same
+  grant `--mode auto` gives interactively, for this one run only, never
+  saved; narrower per-command rules were not verified to lift the deny.
+  Reads and writes in the run dir needed no further rule in that run.
 - The host still collects the result the same way: the worker writes its
   result file in the candidate dir and the host checks that dir. `--print`
   changes how the agent runs, not what it is asked to write.
@@ -40,3 +50,5 @@ The host only answers a folder-trust dialog, never an onboarding picker.
   prompt is the prompt and not the model flag.
 - A live `bungo draft` write step with agy completes non-interactively
   as the `muse` user and writes its result file.
+- An agy route drafts with `--settings` carrying
+  `permissions.allow: ["command(*)"]` alongside `trustedWorkspaces`.

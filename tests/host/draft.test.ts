@@ -973,7 +973,10 @@ describe("hc: an agent that does not start is not waited for", () => {
     expect(writer?.argv).toEqual(
       expect.arrayContaining([
         "--settings",
-        JSON.stringify({ trustedWorkspaces: [writer?.run_dir] }),
+        JSON.stringify({
+          trustedWorkspaces: [writer?.run_dir],
+          permissions: { allow: ["command(*)"] },
+        }),
       ]),
     );
     expect(shown()).toContain(

@@ -415,7 +415,10 @@ const ADAPTERS = {
 				"agy",
 				...mode === "bypassPermissions" ? ["--dangerously-skip-permissions"] : ["--mode", mode === "acceptEdits" ? "accept-edits" : "auto"],
 				"--settings",
-				JSON.stringify({ trustedWorkspaces: [launch.cwd] }),
+				JSON.stringify({
+					trustedWorkspaces: [launch.cwd],
+					permissions: { allow: ["command(*)"] }
+				}),
 				"--model",
 				launch.model,
 				"--print",

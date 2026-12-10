@@ -251,11 +251,20 @@ const agy: AgentAdapter = {
     // consent) in a terminal nobody can press, so it is never used.
     // `--print` takes the prompt as its value, so `--model` comes before
     // it and the prompt is last.
+    // `--print` cannot prompt, so a tool that needs a permission is
+    // auto-denied and the run produces nothing ("jetski: no output
+    // produced"). The agent orients itself with a shell command first, so
+    // the session also allows `command(*)`: the same grant `--mode auto`
+    // gives interactively, for this one run only, never saved. Narrower
+    // per-command rules were not verified to lift the deny.
     return [
       "agy",
       ...modeArg,
       "--settings",
-      JSON.stringify({ trustedWorkspaces: [launch.cwd] }),
+      JSON.stringify({
+        trustedWorkspaces: [launch.cwd],
+        permissions: { allow: ["command(*)"] },
+      }),
       "--model",
       launch.model,
       "--print",
