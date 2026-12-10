@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efde7780ecabe5-6f69-0
+title: Records updated
+status: recorded
+description: Owner accepted the agy --print contract; Ho directed PR, merge and release
+refs:
+- C-2
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:43:01.189Z
+updated_at: 2026-12-10T10:43:01.189Z
+data:
+  recorded_at: 2026-12-10T10:43:01.189Z
+  revisions:
+    C-2: 79b1c76db2930027b87602926746418631085e9851267feafce8ec4a726991ea
+  transitions:
+  - after_revision: 79b1c76db2930027b87602926746418631085e9851267feafce8ec4a726991ea
+    before_revision: f06718599867eb689eb507dc03e64fcdb2bf459464d103a6cafa57b60ad5a2e1
+    from: pending
+    id: C-2
+    kind: change
+    to: accepted

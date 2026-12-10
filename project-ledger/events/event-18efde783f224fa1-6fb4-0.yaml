@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efde783f224fa1-6fb4-0
+title: Records updated
+status: recorded
+description: Story for agy --print change (D-30, C-2)
+refs:
+- S-2
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T10:43:04.380Z
+updated_at: 2026-12-10T10:43:04.380Z
+data:
+  recorded_at: 2026-12-10T10:43:04.380Z
+  revisions:
+    S-2: 0bcf05c940106fffd73b1e63657817718bef4a1b603ec78b637122ae465fcd3a
+  transitions:
+  - after_revision: 0bcf05c940106fffd73b1e63657817718bef4a1b603ec78b637122ae465fcd3a
+    before_revision: null
+    from: null
+    id: S-2
+    kind: story
+    to: pending
