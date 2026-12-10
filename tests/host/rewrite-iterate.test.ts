@@ -10,7 +10,7 @@ import {
   cmdRewrite,
   type CommandResult,
 } from "../../src/host/commands.ts";
-import { openProject } from "../../src/host/project.ts";
+import { loadStory, openProject } from "../../src/host/project.ts";
 import { listDraftRuns, loadAnyRun, type DraftRunFile } from "../../src/host/runs.ts";
 import {
   draftAgent,
@@ -184,7 +184,7 @@ describe("rewrite iteration: a reaction to a rewrite, and the next rewrite from 
     });
     expect(readVoiceLog(world).map((e) => e["words"])).toContain("merge the first two scenes");
     // The draft loop does not move: the piece is still accepted.
-    expect(draftState(story, 3).next).toBe("accepted");
+    expect(draftState(loadStory(openProject(world.root), QUICK), 3).next).toBe("accepted");
   });
 
   test("feel --rewrite refuses an unknown rewrite, and entry flags with it", async () => {
