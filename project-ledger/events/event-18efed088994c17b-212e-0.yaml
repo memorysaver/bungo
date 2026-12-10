@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efed088994c17b-212e-0
+title: Records updated
+status: recorded
+description: 'Accepted as part of the 0.13.0 delivery: the next rewrite starts from the previous script.'
+refs:
+- D-37
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T15:09:57.267Z
+updated_at: 2026-12-10T15:09:57.267Z
+data:
+  recorded_at: 2026-12-10T15:09:57.267Z
+  revisions:
+    D-37: 64aea851adb979f63d6f0b4e1a47b7b1893f3c9387ac890a8814e198c1020b95
+  transitions:
+  - after_revision: 64aea851adb979f63d6f0b4e1a47b7b1893f3c9387ac890a8814e198c1020b95
+    before_revision: dfbf08e860d1a02a87813732f6f3afdb42713565dd3b833d1c23aba2d28dfbc7
+    from: draft
+    id: D-37
+    kind: decision
+    to: accepted

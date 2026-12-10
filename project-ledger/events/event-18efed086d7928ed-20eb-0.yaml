@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18efed086d7928ed-20eb-0
+title: Records updated
+status: recorded
+description: 'Accepted as part of the 0.13.0 delivery: Ho asked for a feel-like step for rewrite so a script can be polished through iterations.'
+refs:
+- D-36
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-10T15:09:56.796Z
+updated_at: 2026-12-10T15:09:56.796Z
+data:
+  recorded_at: 2026-12-10T15:09:56.796Z
+  revisions:
+    D-36: af8c61c472a2b587d1e830b81bb09542e72d33e4eedda6eb503b793012ecd679
+  transitions:
+  - after_revision: af8c61c472a2b587d1e830b81bb09542e72d33e4eedda6eb503b793012ecd679
+    before_revision: de4ba8d5f505dac964ff5172e6993c1eaea8482289c677f4ae8a006274e100a4
+    from: draft
+    id: D-36
+    kind: decision
+    to: accepted
