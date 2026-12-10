@@ -245,6 +245,12 @@ const agy: AgentAdapter = {
       mode === "bypassPermissions"
         ? ["--dangerously-skip-permissions"]
         : ["--mode", mode === "acceptEdits" ? "accept-edits" : "auto"];
+    // `--print` runs a single prompt non-interactively and prints the
+    // response, then exits. `--prompt-interactive` showed a first-run
+    // onboarding picker (color scheme, Terms of Service / data-collection
+    // consent) in a terminal nobody can press, so it is never used.
+    // `--print` takes the prompt as its value, so `--model` comes before
+    // it and the prompt is last.
     return [
       "agy",
       ...modeArg,
@@ -252,7 +258,7 @@ const agy: AgentAdapter = {
       JSON.stringify({ trustedWorkspaces: [launch.cwd] }),
       "--model",
       launch.model,
-      "--prompt-interactive",
+      "--print",
       launch.firstMessage,
     ];
   },
@@ -287,5 +293,10 @@ export function adapterFor(kind: string): AgentAdapter {
   return adapter;
 }
 
-/** Flags that would turn an interactive agent into a one-shot print run. Never emitted. */
+/**
+ * Flags that would turn an interactive agent into a one-shot print run.
+ * Claude and codex never emit them. Agy runs with `--print` by design
+ * (D-30): `--prompt-interactive` showed a first-run onboarding picker
+ * nobody can press, so agy is started non-interactively.
+ */
 export const HEADLESS_FLAGS = ["-p", "--print", "--prompt", "exec"];

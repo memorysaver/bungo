@@ -418,7 +418,7 @@ const ADAPTERS = {
 				JSON.stringify({ trustedWorkspaces: [launch.cwd] }),
 				"--model",
 				launch.model,
-				"--prompt-interactive",
+				"--print",
 				launch.firstMessage
 			];
 		},
