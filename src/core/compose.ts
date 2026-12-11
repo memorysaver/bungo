@@ -166,6 +166,8 @@ export interface ScriptTypeDef {
   reviewer?: RouteSpec;
   vfx_techniques?: string[];
   reference_images?: string[];
+  /** The shot book (D-50): lock cards and handover kinds; opt-in. */
+  shot_book?: { lock_cards: string; transition_kinds?: string[] };
 }
 
 /** The roles a script type can route. */
@@ -180,6 +182,8 @@ export interface ResolvedScriptType {
   reviewer?: RouteSpec & { from: Provenance };
   vfx_techniques: string[];
   reference_images: string[];
+  /** The resolved shot book (D-50), when a layer configured one. */
+  shot_book?: { lock_cards: string; transition_kinds: string[] };
   /** One digest over the resolved pairing: changing a model changes it. */
   digest: string;
 }
@@ -443,7 +447,9 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       if (style.trim() === "" || !isRecord(def))
         throw configError("invalid_layer", `${at}: expected an object for a style word.`);
       for (const key of Object.keys(def)) {
-        if (![...SCRIPT_TYPE_ROLES, "vfx_techniques", "reference_images"].includes(key))
+        if (
+          ![...SCRIPT_TYPE_ROLES, "vfx_techniques", "reference_images", "shot_book"].includes(key)
+        )
           throw configError("invalid_layer", `${at}: unknown key "${key}".`);
       }
       for (const role of SCRIPT_TYPE_ROLES)
@@ -457,6 +463,30 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
             new Set(list).size !== list.length)
         )
           throw configError("invalid_layer", `${at}.${key}: expected a list of words, each once.`);
+      }
+      const shotBook = def["shot_book"];
+      if (shotBook !== undefined) {
+        if (
+          !isRecord(shotBook) ||
+          Object.keys(shotBook).some((key) => key !== "lock_cards" && key !== "transition_kinds") ||
+          typeof shotBook["lock_cards"] !== "string" ||
+          shotBook["lock_cards"].trim() === ""
+        )
+          throw configError(
+            "invalid_layer",
+            `${at}.shot_book: needs lock_cards, a path inside the project, and optionally transition_kinds.`,
+          );
+        const kinds = shotBook["transition_kinds"];
+        if (
+          kinds !== undefined &&
+          (!Array.isArray(kinds) ||
+            kinds.some((v) => typeof v !== "string" || v.trim() === "") ||
+            new Set(kinds).size !== kinds.length)
+        )
+          throw configError(
+            "invalid_layer",
+            `${at}.shot_book.transition_kinds: expected a list of words, each once.`,
+          );
       }
     }
   }
@@ -897,6 +927,7 @@ export function resolveScriptType(
   const routes: Partial<Record<ScriptTypeRole, RouteSpec & { from: Provenance }>> = {};
   const techniques: string[] = [];
   const images: string[] = [];
+  let shotBook: { lock_cards: string; transition_kinds: string[] } | undefined;
   for (const layer of layers) {
     const def = layer.script_types?.[style];
     if (def === undefined) continue;
@@ -915,6 +946,14 @@ export function resolveScriptType(
     for (const technique of def.vfx_techniques ?? [])
       if (!techniques.includes(technique)) techniques.push(technique);
     for (const image of def.reference_images ?? []) if (!images.includes(image)) images.push(image);
+    if (def.shot_book !== undefined) {
+      // A later layer's lock-cards path replaces an earlier one; the
+      // transition kinds are a union in layer order (D-50).
+      const kinds = shotBook?.transition_kinds ?? [];
+      for (const kind of def.shot_book.transition_kinds ?? [])
+        if (!kinds.includes(kind)) kinds.push(kind);
+      shotBook = { lock_cards: def.shot_book.lock_cards, transition_kinds: kinds };
+    }
   }
   if (!found) return null;
   const plain = (route: (RouteSpec & { from: Provenance }) | undefined) =>
@@ -931,6 +970,7 @@ export function resolveScriptType(
     ...routes,
     vfx_techniques: techniques,
     reference_images: images,
+    ...(shotBook ? { shot_book: shotBook } : {}),
     digest: digestJson({
       style,
       writer: plain(routes.writer),
@@ -938,6 +978,9 @@ export function resolveScriptType(
       reviewer: plain(routes.reviewer),
       vfx_techniques: techniques,
       reference_images: images,
+      // Only when configured, so a pairing without a shot book digests
+      // exactly as it did before D-50 (D-55).
+      ...(shotBook ? { shot_book: shotBook } : {}),
     }),
   };
 }
