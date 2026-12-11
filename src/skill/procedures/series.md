@@ -95,6 +95,12 @@ bungo rewrite --story <id> --style <word> --series <series id> --episode <n>
 - Each episode records the bible digest it was written against. When the
   bible is re-drafted and re-accepted, the digest changes, and `bungo
   series show` marks the episodes written against the old digest as stale.
+- Owning a detail means explaining it in that episode. Another episode
+  may mention it so its piece stands alone, accurately and minimally —
+  never in a form the material contradicts, and never expanded into the
+  owning episode's explanation. The align step treats an accurate
+  minimal mention as no break, and a misstated one as a continuity
+  break, quoted exactly.
 
 ## The continuous space
 
