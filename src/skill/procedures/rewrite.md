@@ -88,6 +88,12 @@ bungo rewrite --story <id> --style <word> --series <series id> --episode <n>
   previous episode's script when one exists; a continuity break is
   reported like a fact failure. The episode records the bible digest it
   was written against.
+- A detail the bible gives to another episode is explained there, not
+  here. When this episode must mention it so the piece stands alone,
+  the mention is accurate and minimal: never restated in a form the
+  material contradicts, and never expanded into the other episode's
+  explanation. An accurate minimal mention is not a continuity break; a
+  misstated one is, quoted exactly.
 
 ## Alignment: a person's voice, not the visuals
 
@@ -113,11 +119,26 @@ The alignment step checks, in this order:
    claim the material does not source is invented. Gaps are listed by claim
    id and never filled — by the writer, the reviewer or the host.
 4. **Visuals, secondary.** Each scene's visual direction must agree with
-   its words, and an on-screen text is either spoken or flagged
-   screen-only. A mismatch is a note, not a refusal.
+   its words. Every on-screen text that is not spoken in its scene and
+   not flagged screen-only (the writer flags it by ending the text with
+   ` (screen-only)`) is named as a mismatch, every time, scene by
+   scene; none is passed over. A mismatch is a note, not a refusal.
 
 With no `--align-to`, the alignment step checks genre and style fit, the
 goal, the fact gate and visual consistency, and says so.
+
+The alignment file's lists are lists of plain strings, never lists of
+objects: `facts.kept`, `facts.missing`, `facts.invented`,
+`visuals.mismatches`, `left_out`, `continuity.breaks` and
+`camera.breaks` all take the same shape:
+
+```json
+"breaks": ["scene 2 leaves the continuous space"]
+```
+
+not `"breaks": [{ "text": "scene 2 leaves the continuous space" }]`. The
+host reads the object form for its text rather than discarding the
+review, but the plain-string form is the contract; write that.
 
 ## Shot language: the cinematographer
 
@@ -143,6 +164,24 @@ cinematography, align:
   visuals: no teleporting out of the continuous space, no effect
   contradicting the physics, every effect serving its detail, every
   shot serving the hook. Breaks are listed under `camera.breaks`.
+- Three shot-design principles the cinematographer designs to and the
+  reviewer checks:
+  - **Scale honesty.** A shot must not visually contradict the distance
+    or scale the episode is built on. If a move cannot cover the scale,
+    the shot ends before the event and a later shot owns it; the event
+    never arrives while its scale cue still reads near.
+  - **Continuous-space staging.** Pages, graphics and diagrams are
+    staged inside the bible's continuous space, on the sightline it
+    names, unless the bible explicitly allows leaving it. An interior
+    or cutaway is a break even when its match-cut is motivated.
+  - **Camera geometry.** The design states the camera position relative
+    to the subject's facing, and every surface it calls visible must
+    actually face that position. Light behaviour is written only on
+    surfaces the camera can see.
+- On-screen text is checked at every layer: the writer flags unspoken
+  text screen-only, the cinematographer names any unflagged unspoken
+  text in its notes (it may not change the copy), and the reviewer
+  names each one as a mismatch.
 - Writer, cinematographer and reviewer must be three different models;
   the assembly refuses otherwise. Nobody reviews their own layer.
 - The record carries the pairing digest, the three routes that ran, the

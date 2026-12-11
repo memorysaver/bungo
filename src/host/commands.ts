@@ -243,6 +243,7 @@ import {
   SCRIPT_FILE,
   type Script,
   scriptText,
+  textListOf,
   validateAlignment,
   validateScript,
 } from "../core/rewrite.ts";
@@ -11748,7 +11749,7 @@ export async function cmdRewrite(
       facts_kept: facts.kept,
       facts_missing: facts.missing,
       facts_invented: facts.invented,
-      visual_mismatches: alignmentDoc.visuals.mismatches,
+      visual_mismatches: textListOf(alignmentDoc.visuals.mismatches) ?? [],
       voice_markers_unconfirmed: unconfirmed,
       ...(continuity ? { continuity } : {}),
       ...(rewrite.cinematography

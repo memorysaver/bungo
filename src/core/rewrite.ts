@@ -184,6 +184,32 @@ function fitOf(value: unknown): "yes" | "partly" | "no" | null {
   return value === "yes" || value === "partly" || value === "no" ? value : null;
 }
 
+/**
+ * A list of text as an agent handed it in, normalised (D-48). The shape
+ * asked for is a list of plain strings. The common wrong shape — a list
+ * of objects carrying the text in a field — is read for its text instead
+ * of discarding a whole review over a formatting slip. Anything else
+ * (a bare string, numbers, objects with no text field) is not a list of
+ * text and stays a shape problem.
+ */
+const TEXT_FIELDS = ["text", "note", "detail", "description", "message", "break", "finding"];
+
+export function textListOf(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: string[] = [];
+  for (const entry of value) {
+    if (typeof entry === "string") {
+      out.push(entry);
+      continue;
+    }
+    if (!isRecord(entry)) return null;
+    const field = TEXT_FIELDS.find((name) => nonEmpty(entry[name]));
+    if (field === undefined) return null;
+    out.push(entry[field] as string);
+  }
+  return out;
+}
+
 const CAMERA_FIELDS = [
   "shot_size",
   "camera_move",
@@ -294,14 +320,12 @@ export function validateAlignment(raw: unknown, goalId: string | null): string[]
   if (!isRecord(facts)) problems.push("alignment needs facts");
   else
     for (const key of ["kept", "missing", "invented"] as const) {
-      if (!Array.isArray(facts[key]) || !facts[key].every((v) => typeof v === "string"))
-        problems.push(`facts.${key} must be a list of text`);
+      if (textListOf(facts[key]) === null) problems.push(`facts.${key} must be a list of text`);
     }
   const visuals = raw["visuals"];
-  if (!isRecord(visuals) || !Array.isArray(visuals["mismatches"]))
+  if (!isRecord(visuals) || textListOf(visuals["mismatches"]) === null)
     problems.push("visuals needs mismatches, even when there are none");
-  if (!Array.isArray(raw["left_out"]) || !raw["left_out"].every((v) => typeof v === "string"))
-    problems.push("left_out must be a list of claim ids");
+  if (textListOf(raw["left_out"]) === null) problems.push("left_out must be a list of claim ids");
   // Continuity, when the rewrite is an episode bound to a series bible:
   // checked after the facts and before the visuals, and a break is a
   // review failure the way a fact failure is. Absent for a plain rewrite.
@@ -312,7 +336,7 @@ export function validateAlignment(raw: unknown, goalId: string | null): string[]
     else {
       if (fitOf(value["fit"]) === null) problems.push(`${section} fit must be yes, partly or no`);
       if (!nonEmpty(value["notes"])) problems.push(`${section} needs notes`);
-      if (!Array.isArray(value["breaks"]) || !value["breaks"].every((v) => typeof v === "string"))
+      if (textListOf(value["breaks"]) === null)
         problems.push(`${section} breaks must be a list of text`);
     }
   }
@@ -326,11 +350,12 @@ export function continuityOf(
   if (!isRecord(raw) || !isRecord(raw["continuity"])) return null;
   const continuity = raw["continuity"];
   const fit = fitOf(continuity["fit"]);
-  if (fit === null || !Array.isArray(continuity["breaks"])) return null;
+  const breaks = textListOf(continuity["breaks"]);
+  if (fit === null || breaks === null) return null;
   return {
     fit,
     notes: typeof continuity["notes"] === "string" ? continuity["notes"] : "",
-    breaks: continuity["breaks"].filter((v): v is string => typeof v === "string"),
+    breaks,
   };
 }
 
@@ -341,11 +366,12 @@ export function cameraCheckOf(
   if (!isRecord(raw) || !isRecord(raw["camera"])) return null;
   const camera = raw["camera"];
   const fit = fitOf(camera["fit"]);
-  if (fit === null || !Array.isArray(camera["breaks"])) return null;
+  const breaks = textListOf(camera["breaks"]);
+  if (fit === null || breaks === null) return null;
   return {
     fit,
     notes: typeof camera["notes"] === "string" ? camera["notes"] : "",
-    breaks: camera["breaks"].filter((v): v is string => typeof v === "string"),
+    breaks,
   };
 }
 
@@ -478,6 +504,10 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "When the packet hands you a previous script instead of a draft variant, start from that script: change only what the person asked to change, and keep everything else, including the voiceover where they asked for no change. " +
       "Keep every fact the material explains, as written; leave out anything the material does not source, " +
       "and never restate a claim the material says is wrong. " +
+      'On-screen text is either spoken in that scene\'s voiceover or flagged screen-only by ending it with " (screen-only)"; ' +
+      "check every scene for this before you hand in, because unflagged unspoken text is a mismatch. " +
+      "When this episode must mention a detail the series bible gives to another episode so the piece stands alone, " +
+      "mention it accurately and minimally: never restate it in a form the material contradicts, and do not explain it here. " +
       "Keep the base's words where the person did not ask to change them: " +
       "the base is the piece's own starting text. " +
       "When a person to align to is named, write in their voice — their diction, rhythm, sentence shape and devices, as the composed voice skill describes them — " +
@@ -503,12 +533,24 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "When the packet binds this episode to a series bible, check continuity after the facts and before the visuals: " +
       "does its opening follow the previous episode's ending and its hook, does its ending hand off to the next, " +
       "and does it explain only the details the bible gives this episode? Quote the exact spans, and say so when there is no previous episode. " +
+      "A mention of another episode's detail, kept so the piece stands alone, is not a break when it is accurate and minimal; " +
+      "worded in a form the material contradicts, it is a break, quoted exactly. " +
       "List every gap the script left out, by claim id. " +
       "When the script carries a camera section on its scenes, check the camera after continuity and before the visuals: " +
       "does it stay inside the continuous space with no teleporting between shots, does no effect contradict the physics being explained, " +
       "does every effect serve the technical detail it claims, and does each shot serve the hook? A move with no motivation is a break. " +
-      "Last, visuals, secondary: each scene's visual direction must agree with its words, and an on-screen text is either spoken or flagged screen-only. " +
-      "A mismatch is a note, not a refusal.",
+      "Check scale honesty: no shot may visually contradict the distance or scale the episode is built on; " +
+      "a shot that shows an event arriving while its scale cue still reads near is a break. " +
+      "Check staging: pages, graphics and diagrams belong inside the continuous space unless the bible allows leaving it; " +
+      "an interior or cutaway is a break even when its match-cut is motivated. " +
+      "Check camera geometry: every surface the design calls visible must face the stated camera position; " +
+      "light behaviour written on a surface the camera cannot see is a break. " +
+      "Last, visuals, secondary: each scene's visual direction must agree with its words. " +
+      "Every on-screen text that is not spoken in its scene and not flagged screen-only is named as a mismatch, every time, scene by scene; none is passed over. " +
+      "A mismatch is a note, not a refusal. " +
+      "Write alignment.json in exactly the shape given: every list in it — facts.kept, facts.missing, facts.invented, " +
+      "visuals.mismatches, left_out, continuity.breaks, camera.breaks — is a list of plain strings, never a list of objects. " +
+      'For example "breaks": ["scene 2 leaves the continuous space"], not "breaks": [{ "text": "scene 2 leaves the continuous space" }].',
     required: [ALIGNMENT_FILE],
     optional: ["notes.md"],
     shape: ALIGNMENT_SHAPE,
@@ -537,6 +579,14 @@ export const CINEMATOGRAPHY_STEP: DraftStepDef = {
     "Every move needs a motivation — what it follows or reveals. An effect may only be one of the configured techniques, and it must serve the technical detail " +
     "being explained in that scene, never decoration; when a shot needs no effect, say so with null. " +
     "Keep the camera inside the one continuous space the script and any series bible name: transitions carry the viewer through it, never teleport. " +
+    "Scale honesty: a shot must not visually contradict the distance or scale the episode is built on. " +
+    "If a move cannot cover the scale, end the shot before the event and let a later shot own it; never show the event arriving while its scale cue still reads near. " +
+    "Continuous-space staging: pages, graphics and diagrams are staged inside that space, on the sightline the bible names, " +
+    "unless the bible explicitly allows leaving it; an interior or cutaway is a break even when its match-cut is motivated. " +
+    "Camera geometry: state the camera position relative to the subject's facing, and check that every surface you call visible actually faces it " +
+    "before writing light behaviour on that surface. " +
+    "Check the writer's on-screen text as you design: each one is spoken in its scene or flagged screen-only; " +
+    "you may not change the copy, so name any unflagged unspoken text in notes.md for the reviewer. " +
     "Design for the hook first: the opening shot earns the next second, and every shot after it earns its place.",
   required: [SCRIPT_FILE],
   optional: ["notes.md"],

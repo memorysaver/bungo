@@ -14,6 +14,7 @@ import {
   rewriteStep,
   scenesOf,
   SCRIPT_FILE,
+  textListOf,
   validateAlignment,
   validateScript,
 } from "../../src/core/rewrite.ts";
@@ -188,6 +189,50 @@ describe("rewrite: the script and the alignment", () => {
     expect(validateAlignment(badBreaks, GOAL)).toContain(
       "continuity breaks must be a list of text",
     );
+  });
+
+  test("a list of objects carrying the text is normalised, not discarded (D-48)", () => {
+    // The shape that cost a full align re-run: breaks as objects.
+    const objectBreaks = {
+      ...alignmentDoc(),
+      visuals: { mismatches: [{ text: "scene 1 on-screen text is not spoken" }] },
+      continuity: {
+        fit: "partly",
+        notes: "One break.",
+        breaks: [{ text: "the opening does not follow the previous episode's ending" }],
+      },
+      camera: {
+        fit: "partly",
+        notes: "One break.",
+        breaks: [{ note: "scene 2 leaves the continuous space" }, "scene 5 mirror faces away"],
+      },
+    };
+    expect(validateAlignment(objectBreaks, GOAL)).toEqual([]);
+    expect(continuityOf(objectBreaks)?.breaks).toEqual([
+      "the opening does not follow the previous episode's ending",
+    ]);
+    expect(cameraCheckOf(objectBreaks)?.breaks).toEqual([
+      "scene 2 leaves the continuous space",
+      "scene 5 mirror faces away",
+    ]);
+    expect(textListOf(objectBreaks.visuals.mismatches)).toEqual([
+      "scene 1 on-screen text is not spoken",
+    ]);
+    expect(textListOf(["a", { detail: "b" }, { description: "c" }])).toEqual(["a", "b", "c"]);
+  });
+
+  test("shapes with no text to read stay rejected (D-48)", () => {
+    expect(textListOf("none")).toBeNull();
+    expect(textListOf([42])).toBeNull();
+    expect(textListOf([{ scene: "scene-2" }])).toBeNull();
+    expect(textListOf([{ text: "  " }])).toBeNull();
+    expect(textListOf(null)).toBeNull();
+    const badCamera = {
+      ...alignmentDoc(),
+      camera: { fit: "yes", notes: "x", breaks: [{ scene: "scene-2" }] },
+    };
+    expect(validateAlignment(badCamera, GOAL)).toContain("camera breaks must be a list of text");
+    expect(cameraCheckOf(badCamera)).toBeNull();
   });
 });
 
