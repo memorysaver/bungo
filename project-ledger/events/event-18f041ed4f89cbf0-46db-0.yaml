@@ -1,0 +1,88 @@
+schema_version: 1
+kind: event
+id: event-18f041ed4f89cbf0-46db-0
+title: Records updated
+status: recorded
+description: 'Backfill: 0.16.0 shot-book work (PR #51, #52) shipped without AEP records; recorded after the fact from the design doc and Git history'
+refs:
+- D-50
+- D-51
+- D-52
+- D-53
+- D-54
+- D-55
+- C-7
+- S-5
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-11T17:05:38.818Z
+updated_at: 2026-12-11T17:05:38.818Z
+data:
+  recorded_at: 2026-12-11T17:05:38.818Z
+  revisions:
+    C-7: 9f768caa18a5b26c82ea4cd7348bfe0d2dfb5a75cae9bea68e5d1283e6568114
+    D-50: 6e958208d1a8e5183ceeb0ef88b5d134c7ca3c1602f3aaf95b1547a7fe2eaac0
+    D-51: 06f3ddfa068734499bcb70504f963a043d04b21cd14ae9c58ccec68df4aab6ee
+    D-52: ba8688db7d70ca18b9a2129aa31ab3e887dc8ef3668b53a1db22d06a0cf95225
+    D-53: ca7271145cde612708ffc2bb115f6aae07a61833d29f60e6cc1143a4422ce5ef
+    D-54: 6ccb708292643b25bd95aa59db4c18db5e891026d28280a706f52f7c67fceba7
+    D-55: 01a326d44b4823ee9592a7f9738530db1af2694392c3d16f3c5e3a89e2c66b90
+    S-5: 48f378f697e3097758b2981b02b88e8b9b2ffbe782d370522c88156ab5180796
+  transitions:
+  - after_revision: 6e958208d1a8e5183ceeb0ef88b5d134c7ca3c1602f3aaf95b1547a7fe2eaac0
+    before_revision: null
+    from: null
+    id: D-50
+    kind: decision
+    to: pending
+  - after_revision: 06f3ddfa068734499bcb70504f963a043d04b21cd14ae9c58ccec68df4aab6ee
+    before_revision: null
+    from: null
+    id: D-51
+    kind: decision
+    to: pending
+  - after_revision: ba8688db7d70ca18b9a2129aa31ab3e887dc8ef3668b53a1db22d06a0cf95225
+    before_revision: null
+    from: null
+    id: D-52
+    kind: decision
+    to: pending
+  - after_revision: ca7271145cde612708ffc2bb115f6aae07a61833d29f60e6cc1143a4422ce5ef
+    before_revision: null
+    from: null
+    id: D-53
+    kind: decision
+    to: pending
+  - after_revision: 6ccb708292643b25bd95aa59db4c18db5e891026d28280a706f52f7c67fceba7
+    before_revision: null
+    from: null
+    id: D-54
+    kind: decision
+    to: pending
+  - after_revision: 01a326d44b4823ee9592a7f9738530db1af2694392c3d16f3c5e3a89e2c66b90
+    before_revision: null
+    from: null
+    id: D-55
+    kind: decision
+    to: pending
+  - after_revision: 9f768caa18a5b26c82ea4cd7348bfe0d2dfb5a75cae9bea68e5d1283e6568114
+    before_revision: null
+    from: null
+    id: C-7
+    kind: change
+    to: pending
+  - after_revision: 48f378f697e3097758b2981b02b88e8b9b2ffbe782d370522c88156ab5180796
+    before_revision: null
+    from: null
+    id: S-5
+    kind: story
+    to: pending

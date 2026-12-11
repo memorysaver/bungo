@@ -1,0 +1,83 @@
+schema_version: 1
+kind: story
+id: S-5
+title: Shot book for rewrite cinematography (0.16.0)
+status: pending
+description: 'Implement docs/design/cinematography-v2.md (D-50 to D-55) in bungo rewrite and release it as 0.16.0. Shipped as commit d5a7e54 (PR #51, merged as 71aef28) and the release commit 21c607a (PR #52, merged as b1c8938, tag v0.16.0) before any AEP record existed; this story records that work after the fact and is reconciled against the merged commit for current verification.'
+refs:
+- C-7
+- D-50
+- D-51
+- D-52
+- D-53
+- D-54
+- D-55
+paths:
+- docs/design/cinematography-v2.md
+- src/core/compose.ts
+- src/core/packet.ts
+- src/core/rewrite.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/skill/procedures/rewrite.md
+- src/skill/references/json.md
+- src/skill/references/settings.md
+- tests/core/compose.test.ts
+- tests/core/shotbook.test.ts
+- tests/host/cinematography.test.ts
+- CHANGELOG.md
+- dist/cli.mjs
+- package.json
+- src/cli.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-7
+changes:
+- C-7
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-11T17:05:38.744Z
+updated_at: 2026-12-11T17:08:15.672Z
+data:
+  backfilled: true
+  feature_commit: d5a7e54b0fc998acaa2e12e810755fee1fc1cbfe
+  feature_merge_commit: 71aef286050c9d2adc1840787a345c73acdc72b3
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/51
+  release_commit: 21c607a6a4cd06e925126b755d394750b1d85bb0
+  release_merge_commit: b1c893845fab1831c6090b87f80db25212585b8b
+  release_pr_url: https://github.com/memorysaver/bungo/pull/52
+  release_tag: v0.16.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt; dispatch is blocked until the owner accepts C-7. Run aep dispatch + aep verify run on S-5 after acceptance.
+    bdd_coverage:
+      covered:
+      - 'shot book runs the steps, files v2 script, frame sheet, record digests: tests/host/cinematography.test.ts "a shot book files a v2 script, seams, sound and a frame sheet"'
+      - 'frame citing unknown card, frame holding a figure, cue quoting words not in the voiceover: tests/core/shotbook.test.ts'
+      - 'missing seam and seam kind outside the configured set: tests/core/shotbook.test.ts'
+      - 'alignment skipping a seam refused, naming the pair: tests/core/shotbook.test.ts'
+      - 'anchor and card words byte-identical in every frame: tests/core/shotbook.test.ts (buildFrameSheet)'
+      - 'cinematographer changing a voiceover rejected: tests/core/rewrite.test.ts'
+      not_found:
+      - seam out of order rejected
+      - editing one card marks the episode as shot against other lock cards in series show (code present in src/host/commands.ts; no test found)
+      - rewrite from a rewrite keeps frame digests of unchanged scenes
+      partial:
+      - 'without a shot book, exactly 0.15.1 output: v1 stays v1 (core) and 0.15 host tests still pass; no byte comparison of filed files or recorded pairing digests against 0.15.1 found'
+      - 'lock-cards refusals: missing file (host test) and missing anchor colour field (core) covered; file outside the project and misshapen file not found in tests; "nothing is written" not asserted beyond the exit code'
+    historical_claims_not_retained:
+    - 'PR #51 body: "Tests 859 -> 869, all passing" (no CI on the PR; no run output retained).'
+    - 'PR #51 body: live rewrite on a throwaway copy of a real project (Ep 1, 8 scenes, 9 seams, 20 frames; reviewer found real breaks). The design acceptance test (docs/design/cinematography-v2.md, "Acceptance test") has no retained run dir, packets, frame sheet or alignment; unverified.'
+    manual_run_2026-12-11:
+      environment: local, linux, node v24.22.1
+      head: b1c893845fab1831c6090b87f80db25212585b8b
+      note: Run by the agent backfilling these records, in the main checkout at the shipped code; not produced by aep verify run, so not revision-bound by AEP.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 29cd01881cc9706aa1912d4a6f2c649bab195792405a30431ccf5c1492ae5e0a, byte-identical to the committed file; node dist/cli.mjs --version prints 0.16.0
+      npm_run_check: exit 0; 128 files formatted; no warnings, lint or type errors in 99 files
+      npm_test: exit 0; 53 files, 869/869 tests passed
