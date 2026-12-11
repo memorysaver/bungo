@@ -165,6 +165,17 @@ export interface DraftRunFile extends RunCore {
    * the rewrite as cinematographed.
    */
   vfx_techniques?: string[];
+  /**
+   * For the cinematography and align steps under a shot book (D-50): where
+   * the lock cards are, their digest, the handover kinds, and the reference
+   * image input names frames may cite.
+   */
+  shot_book?: {
+    lock_cards: string;
+    lock_cards_sha256: string;
+    transition_kinds: string[];
+    reference_image_inputs: string[];
+  };
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */

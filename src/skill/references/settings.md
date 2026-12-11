@@ -102,7 +102,11 @@ a stub. To set or change an existing story's brand without a terminal:
     "cinematographer": { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
     "reviewer":        { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
     "vfx_techniques": ["<a technique the production pipeline can actually do>"],
-    "reference_images": ["<image path relative to the project root>"]
+    "reference_images": ["<image path relative to the project root>"],
+    "shot_book": {
+      "lock_cards": "<lock-cards file inside the project>",
+      "transition_kinds": ["<a way one shot may hand over to the next>"]
+    }
   }
 }
 ```
@@ -121,6 +125,19 @@ An entry naming only a cinematographer keeps the writer and reviewer
 routes the story already had; a style with no entry, or no
 cinematographer in it, rewrites as before. The pairing is digested onto
 the rewrite record with the routes that ran.
+
+`shot_book` is optional and turns on the v2 shot design. `lock_cards`
+names a person's file inside the project, in the shape
+`bungo-lock-cards/v1`: an `anchor` (format, light, colour with dominant,
+accents, saturation, contrast, blacks and highlights, texture, sound
+text or null, negatives) and `cards` (id, names, text, reference_images
+chosen from the entry's configured images). A later layer's path
+replaces an earlier one; `transition_kinds` unions. A missing or
+misshapen file refuses the rewrite before any agent starts. With a shot
+book the cinematographer hands back a v2 script (per-scene colour,
+sound, seams) and `frames.json`; the host files `frame-sheet.json` in
+the evidence. A shot_book with no cinematographer runs nothing, and
+`--dry-run` says so.
 
 ## Caps
 

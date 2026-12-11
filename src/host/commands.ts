@@ -226,14 +226,20 @@ import {
   ALIGNMENT_FILE,
   type Alignment,
   alignmentShape,
+  buildFrameSheet,
   cameraCheckOf,
   cameraLine,
   checkCinematography,
+  CINEMATOGRAPHY_SHOT_BOOK_STEP,
   CINEMATOGRAPHY_STEP,
   checkScriptFacts,
   checkVoiceMarkers,
   continuityOf,
+  FRAME_SHEET_FILE,
+  FRAMES_FILE,
+  framesCheckOf,
   latestReactionToRewrite,
+  type LockCards,
   markersOf,
   newRewriteRecord,
   REWRITE_STEPS,
@@ -242,9 +248,13 @@ import {
   scenesOf,
   SCRIPT_FILE,
   type Script,
+  scriptOf,
   scriptText,
+  soundCheckOf,
   textListOf,
   validateAlignment,
+  validateFrames,
+  validateLockCards,
   validateScript,
 } from "../core/rewrite.ts";
 import {
@@ -7025,6 +7035,11 @@ interface Assembly {
     cinematography: {
       pairing: ResolvedScriptType;
       reference_images: { path: string; file: string; sha256: string }[];
+      /** The resolved shot book (D-50), when the pairing configures one. */
+      shot_book: {
+        lock_cards: { path: string; file: string; sha256: string; cards: LockCards };
+        transition_kinds: string[];
+      } | null;
     } | null;
   } | null;
   /**
@@ -7367,7 +7382,9 @@ function readRewriteScript(
     );
   const doc = readCandidateJson(dir, SCRIPT_FILE);
   const goalRef = (doc as { goal_ref?: unknown }).goal_ref;
-  const problems = validateScript(doc, typeof goalRef === "string" ? goalRef : null);
+  const problems = validateScript(doc, typeof goalRef === "string" ? goalRef : null, {
+    readBack: true,
+  });
   const scenes = scenesOf(doc);
   if (problems.length > 0 || scenes.length === 0)
     throw conflict(
@@ -7375,11 +7392,7 @@ function readRewriteScript(
       `The script of ${record.id} does not read as a script (${problems.join("; ") || "no scenes"}). It will not be used.`,
     );
   return {
-    script: {
-      schema: "bungo-script/v1",
-      goal_ref: typeof goalRef === "string" ? goalRef : null,
-      scenes,
-    },
+    script: scriptOf(doc),
     evidence: path.join(project.root, ...evidence.split("/"), "candidate"),
   };
 }
@@ -7609,11 +7622,17 @@ function assembleRewrite(
   const cinematography =
     pairing?.cinematographer === undefined
       ? null
-      : { pairing, reference_images: resolveReferenceImages(project, pairing) };
+      : {
+          pairing,
+          reference_images: resolveReferenceImages(project, pairing),
+          shot_book: pairing.shot_book ? resolveShotBook(project, pairing) : null,
+        };
   const defs: DraftStepDef[] = [
     draftStep("brief"),
     REWRITE_STEPS[0] as DraftStepDef,
-    ...(cinematography ? [CINEMATOGRAPHY_STEP] : []),
+    ...(cinematography
+      ? [cinematography.shot_book ? CINEMATOGRAPHY_SHOT_BOOK_STEP : CINEMATOGRAPHY_STEP]
+      : []),
     REWRITE_STEPS[1] as DraftStepDef,
   ];
   const choice = latestTechniqueChoice(story.records);
@@ -7726,6 +7745,10 @@ function assembleRewrite(
   });
   warnings.push(...standardWarnings(standard));
   const hints: string[] = [];
+  if (pairing?.shot_book && !cinematography)
+    hints.push(
+      `Style "${style}" configures a shot_book but no cinematographer, so the shot book runs nothing and the rewrite is the old three steps.`,
+    );
   if (!standard) hints.push(STANDARD_HINT);
   if (!genre)
     hints.push(
@@ -7839,6 +7862,55 @@ function resolveReferenceImages(
     if (!fs.statSync(real).isFile()) refuse("is not a regular file");
     return { path: rel, file: real, sha256: hashFile(real) };
   });
+}
+
+/**
+ * The shot book a script type configures (D-50): the lock-cards file resolved
+ * inside the project, parsed, validated and hashed before any agent starts.
+ * A card naming an image the script type does not configure refuses too.
+ */
+function resolveShotBook(
+  project: Project,
+  pairing: ResolvedScriptType,
+): NonNullable<NonNullable<Assembly["rewrite"]>["cinematography"]>["shot_book"] {
+  const book = pairing.shot_book as { lock_cards: string; transition_kinds: string[] };
+  const rel = book.lock_cards;
+  const refuse = (why: string): never => {
+    throw configError(
+      "lock_cards_unusable",
+      `The lock cards "${rel}" of script type "${pairing.style}" ${why}. ` +
+        `Name a bungo-lock-cards/v1 file inside the project in script_types.${pairing.style}.shot_book.lock_cards. Nothing was written.`,
+    );
+  };
+  if (path.isAbsolute(rel)) refuse("is an absolute path");
+  const file = path.resolve(project.root, rel);
+  const root = fs.realpathSync(project.root);
+  let real: string;
+  try {
+    real = fs.realpathSync(file);
+  } catch {
+    return refuse("does not exist");
+  }
+  if (real !== root && !real.startsWith(`${root}${path.sep}`))
+    refuse("resolves outside the project");
+  if (!fs.statSync(real).isFile()) refuse("is not a regular file");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(real, "utf8"));
+  } catch {
+    return refuse("is not JSON");
+  }
+  const problems = validateLockCards(raw, pairing.reference_images);
+  if (problems.length > 0) refuse(`does not read as lock cards (${problems.join("; ")})`);
+  return {
+    lock_cards: {
+      path: rel,
+      file: real,
+      sha256: hashFile(real),
+      cards: raw as LockCards,
+    },
+    transition_kinds: book.transition_kinds,
+  };
 }
 
 /**
@@ -8162,7 +8234,8 @@ function draftCollectSpec(
   const def =
     draftStep(run.step) ?? rewriteStep(run.step) ?? (seriesStep(run.step) as DraftStepDef);
   return {
-    required: def.required,
+    required:
+      run.step === "cinematography" && run.shot_book ? [SCRIPT_FILE, FRAMES_FILE] : def.required,
     optional: def.optional,
     contract: (candidateDir) => {
       const doc = readCandidateJson(candidateDir, def.required[0] ?? "");
@@ -8228,7 +8301,10 @@ function draftCollectSpec(
         case "rewrite":
           return validateScript(doc, run.goal_id);
         case "cinematography": {
-          const problems = validateScript(doc, run.goal_id, { camera: true });
+          const problems = validateScript(doc, run.goal_id, {
+            camera: true,
+            shotBook: run.shot_book !== undefined,
+          });
           // The copy is the writer's (D-43): checked against the host's own
           // copy of the writer's script, and every effect against the
           // configured techniques (D-46).
@@ -8240,21 +8316,69 @@ function draftCollectSpec(
                 (r.state === "held" || r.state === "adopted"),
             )
             .at(-1);
-          if (!writerRun) problems.push("the writer's script is not on record to check against");
+          const writerScenes = writerRun
+            ? scenesOf(readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE))
+            : null;
+          if (!writerRun || writerScenes === null)
+            problems.push("the writer's script is not on record to check against");
           else
             problems.push(
               ...checkCinematography({
-                writer: scenesOf(
-                  readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE),
-                ),
+                writer: writerScenes,
                 scenes: scenesOf(doc),
                 techniques: run.vfx_techniques ?? [],
+                ...(run.shot_book
+                  ? {
+                      shotBook: {
+                        seams: scriptOf(doc).seams ?? [],
+                        transitionKinds: run.shot_book.transition_kinds,
+                      },
+                    }
+                  : {}),
               }),
             );
+          if (run.shot_book) {
+            // The frames file, checked against the script, the lock cards
+            // as the host holds them, and the image inputs (D-54).
+            const lockFile = path.join(project.root, ...run.shot_book.lock_cards.split("/"));
+            let cards: LockCards | null = null;
+            try {
+              if (hashFile(lockFile) !== run.shot_book.lock_cards_sha256)
+                problems.push("the lock cards changed since this rewrite was assembled");
+              else cards = JSON.parse(fs.readFileSync(lockFile, "utf8")) as LockCards;
+            } catch {
+              problems.push("the lock cards are not on record to check frames against");
+            }
+            if (cards)
+              problems.push(
+                ...validateFrames(
+                  readCandidateJson(candidateDir, FRAMES_FILE),
+                  run.goal_id,
+                  scenesOf(doc),
+                  cards.cards,
+                  run.shot_book.reference_image_inputs,
+                ),
+              );
+          }
           return problems;
         }
         case "align": {
-          const problems = validateAlignment(doc, run.goal_id);
+          let seams: { from: string | null; to: string | null }[] | undefined;
+          if (run.shot_book) {
+            const shotRun = listDraftRuns(project, run.story)
+              .filter(
+                (r) =>
+                  r.step === "cinematography" &&
+                  r.rewrite_id === run.rewrite_id &&
+                  (r.state === "held" || r.state === "adopted"),
+              )
+              .at(-1);
+            seams = shotRun
+              ? (scriptOf(readCandidateJson(frozenDir(project, shotRun.run_id), SCRIPT_FILE))
+                  .seams ?? [])
+              : [];
+          }
+          const problems = validateAlignment(doc, run.goal_id, { seams });
           if (run.vfx_techniques !== undefined && cameraCheckOf(doc) === null)
             problems.push("alignment needs a camera section: this rewrite was cinematographed");
           return problems;
@@ -8414,7 +8538,16 @@ interface StepPlan {
       previous_episode?: string;
     };
     /** The cinematography pairing (D-45), when the style configures one. */
-    cinematography?: { vfx_techniques: string[]; reference_images: string[] };
+    cinematography?: {
+      vfx_techniques: string[];
+      reference_images: string[];
+      shot_book?: {
+        input: string;
+        anchor: unknown;
+        cards: { id: string; names: string }[];
+        transition_kinds: string[];
+      };
+    };
   };
   /** The series and series-review steps: the base copy the bible is drafted from. */
   series?: {
@@ -8490,10 +8623,19 @@ function planStep(
         step.def.id === "align")
     ) {
       addText("previous-script", "packet/inputs/previous-script.json", {
-        schema: "bungo-script/v1",
-        goal_ref: asm.rewrite.previous.script.goal_ref,
-        scenes: asm.rewrite.previous.script.scenes,
+        ...asm.rewrite.previous.script,
       });
+      // The previous frames under a shot book, so unchanged scenes keep
+      // their design (D-54 flow). Absent on a v1 previous script.
+      const previousFrames = path.join(asm.rewrite.previous.evidence, FRAMES_FILE);
+      if (step.def.id === "cinematography" && fs.existsSync(previousFrames)) {
+        copies.push({ from: previousFrames, to: "packet/inputs/previous-frames.json" });
+        inputs.push({
+          name: "previous-frames",
+          path: "packet/inputs/previous-frames.json",
+          sha256: hashFile(previousFrames),
+        });
+      }
     }
     rewrite = {
       style: asm.rewrite.style,
@@ -8537,9 +8679,7 @@ function planStep(
     });
     if (binding.previousEpisode) {
       addText("previous-episode", "packet/inputs/previous-episode.json", {
-        schema: "bungo-script/v1",
-        goal_ref: binding.previousEpisode.script.goal_ref,
-        scenes: binding.previousEpisode.script.scenes,
+        ...binding.previousEpisode.script,
       });
     }
     if (rewrite)
@@ -8566,11 +8706,36 @@ function planStep(
         names.push(name);
       }
     }
+    const book = asm.rewrite.cinematography.shot_book;
+    if (
+      book &&
+      (step.def.id === "rewrite" || step.def.id === "cinematography" || step.def.id === "align")
+    ) {
+      copies.push({ from: book.lock_cards.file, to: "packet/inputs/lock-cards.json" });
+      inputs.push({
+        name: "lock-cards",
+        path: "packet/inputs/lock-cards.json",
+        sha256: book.lock_cards.sha256,
+      });
+    }
     rewrite = {
       ...rewrite,
       cinematography: {
         vfx_techniques: asm.rewrite.cinematography.pairing.vfx_techniques,
         reference_images: names,
+        ...(book
+          ? {
+              shot_book: {
+                input: "lock-cards",
+                anchor: book.lock_cards.cards.anchor,
+                cards: book.lock_cards.cards.cards.map((card) => ({
+                  id: card.id,
+                  names: card.names,
+                })),
+                transition_kinds: book.transition_kinds,
+              },
+            }
+          : {}),
       },
     };
   }
@@ -8968,6 +9133,7 @@ function buildStep(
           ? alignmentShape({
               continuity: asm.rewrite.series !== null,
               camera: asm.rewrite.cinematography !== null,
+              shotBook: asm.rewrite.cinematography?.shot_book != null,
             })
           : step.def.shape;
   const prompt = renderPrompt(packet, shape);
@@ -9335,6 +9501,18 @@ async function runStep(
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
       ...((name === "cinematography" || name === "align") && plan.rewrite?.cinematography
         ? { vfx_techniques: plan.rewrite.cinematography.vfx_techniques }
+        : {}),
+      ...((name === "cinematography" || name === "align") && asm.rewrite?.cinematography?.shot_book
+        ? {
+            shot_book: {
+              lock_cards: asm.rewrite.cinematography.shot_book.lock_cards.path,
+              lock_cards_sha256: asm.rewrite.cinematography.shot_book.lock_cards.sha256,
+              transition_kinds: asm.rewrite.cinematography.shot_book.transition_kinds,
+              reference_image_inputs: asm.rewrite.cinematography.reference_images.map(
+                (image, i) => `reference-images/${i + 1}-${path.basename(image.path)}`,
+              ),
+            },
+          }
         : {}),
       ...(plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {}),
       discoverable,
@@ -11381,6 +11559,11 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
           `  cinematographer: ${routeText((asm.steps.find((x) => x.def.id === "cinematography") as StepSetup).route)} as cinematographer (script type "${rewrite.style}", pairing ${rewrite.cinematography.pairing.digest.slice(0, 12)})`,
           `  effects:     ${rewrite.cinematography.pairing.vfx_techniques.length > 0 ? rewrite.cinematography.pairing.vfx_techniques.join(", ") : "no technique list configured"}`,
           `  reference images: ${rewrite.cinematography.reference_images.length > 0 ? rewrite.cinematography.reference_images.map((i) => i.path).join(", ") : "none configured"}`,
+          ...(rewrite.cinematography.shot_book
+            ? [
+                `  shot book:   lock cards ${rewrite.cinematography.shot_book.lock_cards.path} (${rewrite.cinematography.shot_book.lock_cards.cards.cards.map((c) => c.id).join(", ") || "no cards"}), transition kinds ${rewrite.cinematography.shot_book.transition_kinds.join(", ") || "none configured"}`,
+              ]
+            : []),
         ]
       : []),
     `  reviewer:    ${routeText(reviewer.route)} as ${reviewer.def.role}`,
@@ -11532,6 +11715,17 @@ export async function cmdRewrite(
               path: i.path,
               sha256: i.sha256,
             })),
+            ...(rewrite.cinematography.shot_book
+              ? {
+                  shot_book: {
+                    lock_cards: {
+                      path: rewrite.cinematography.shot_book.lock_cards.path,
+                      sha256: rewrite.cinematography.shot_book.lock_cards.sha256,
+                    },
+                    transition_kinds: rewrite.cinematography.shot_book.transition_kinds,
+                  },
+                }
+              : {}),
           },
         }
       : {}),
@@ -11690,6 +11884,41 @@ export async function cmdRewrite(
     ALIGNMENT_FILE,
   ) as Alignment;
   const scenes = scenesOf(scriptDoc);
+  // The frame sheet (D-54): built and filed by the host, never the agent.
+  const shotBook = rewrite.cinematography?.shot_book ?? null;
+  const frameSheet = shotBook
+    ? buildFrameSheet({
+        story: storyId,
+        rewrite: rewrite.id,
+        series: rewrite.series
+          ? {
+              id: rewrite.series.id,
+              episode: rewrite.series.episode,
+              bible_digest: rewrite.series.bible_digest,
+            }
+          : null,
+        script: scriptDoc,
+        frames: readCandidateJson(finalStep.frozen, FRAMES_FILE),
+        lockCards: shotBook.lock_cards.cards,
+        lockCardsPath: shotBook.lock_cards.path,
+        lockCardsSha256: shotBook.lock_cards.sha256,
+        referenceImages: (rewrite.cinematography?.reference_images ?? []).map((image, i) => ({
+          path: image.path,
+          sha256: image.sha256,
+          input: `reference-images/${i + 1}-${path.basename(image.path)}`,
+        })),
+        pairingDigest: rewrite.cinematography?.pairing.digest ?? "",
+      })
+    : null;
+  const frameSheetText = frameSheet ? `${JSON.stringify(frameSheet, null, 2)}\n` : null;
+  if (frameSheetText) {
+    const evidenceDir = path.join(
+      project.root,
+      ...evidenceRel(storyId, finalStep.run.run_id).split("/"),
+    );
+    fs.mkdirSync(evidenceDir, { recursive: true });
+    fs.writeFileSync(path.join(evidenceDir, FRAME_SHEET_FILE), frameSheetText);
+  }
   const text = scriptText({ schema: "bungo-script/v1", goal_ref: asm.goal.id, scenes });
   const materialText = materialTexts(asm)
     .map((m) => m.text)
@@ -11761,6 +11990,20 @@ export async function cmdRewrite(
             },
           }
         : {}),
+      ...(shotBook
+        ? {
+            sound: soundCheckOf(alignmentDoc) ?? {
+              fit: "no" as const,
+              notes: "the align step handed in no sound section",
+              breaks: [],
+            },
+            frames: framesCheckOf(alignmentDoc) ?? {
+              fit: "no" as const,
+              notes: "the align step handed in no frames section",
+              breaks: [],
+            },
+          }
+        : {}),
     },
     ...(rewrite.cinematography
       ? {
@@ -11776,6 +12019,19 @@ export async function cmdRewrite(
               path: i.path,
               sha256: i.sha256,
             })),
+            ...(shotBook && frameSheet && frameSheetText
+              ? {
+                  shot_book: {
+                    lock_cards: {
+                      path: shotBook.lock_cards.path,
+                      sha256: shotBook.lock_cards.sha256,
+                    },
+                    transition_kinds: shotBook.transition_kinds,
+                    frames: frameSheet.frames.length,
+                    frame_sheet_sha256: sha256(frameSheetText),
+                  },
+                }
+              : {}),
           },
         }
       : {}),
@@ -11807,17 +12063,39 @@ export async function cmdRewrite(
       `── Scene ${scene.id} (${scene.timing_seconds}s) ──`,
       `Picture: ${scene.picture}`,
       ...(camera !== null ? [`Camera: ${camera}`] : []),
+      ...(scene.sound
+        ? [
+            `Sound: bed ${scene.sound.bed}; cues ${scene.sound.cues.map((cue) => `${cue.at !== undefined ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${scene.sound.music ?? "none"}`,
+          ]
+        : []),
       `Voiceover: ${scene.voiceover}`,
       ...(scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : []),
       "",
     ];
   });
+  const heldScript = scriptOf(scriptDoc);
+  const seamLines = (heldScript.seams ?? []).map((seam) => {
+    const pair = record.alignment?.camera?.pairs?.find(
+      (entry) => entry.from === seam.from && entry.to === seam.to,
+    );
+    return `Seam ${seam.from ?? "opening"} -> ${seam.to ?? "ending"} (${seam.kind}): ${seam.state} Carries: ${seam.carries}.${seam.sound ? ` Sound: ${seam.sound}.` : ""}${pair ? ` Holds: ${pair.holds} — ${pair.note}` : ""}`;
+  });
+  const frameLines = (frameSheet?.frames ?? []).map(
+    (frame) =>
+      `Frame ${frame.id} (${frame.sha256.slice(0, 12)}): ${frame.parts.map((part) => part.text).join(" ")}${frame.negatives.length > 0 ? ` Negatives: ${frame.negatives.map((part) => part.text).join("; ")}` : ""}`,
+  );
   return {
     exit: 0,
     data: {
       story: storyId,
       rewrite: record,
-      script: { scenes, timing_seconds: totalSeconds },
+      script: {
+        scenes,
+        timing_seconds: totalSeconds,
+        ...(heldScript.sound ? { sound: heldScript.sound } : {}),
+        ...(heldScript.seams ? { seams: heldScript.seams } : {}),
+      },
+      ...(frameSheet ? { frame_sheet: frameSheet } : {}),
       alignment: alignmentDoc,
       facts,
       voice_markers_found: markerCheck.found.map((m) => m.marker),
@@ -11849,6 +12127,24 @@ export async function cmdRewrite(
               : []),
           ]
         : []),
+      ...seamLines,
+      ...(record.alignment?.sound
+        ? [
+            `Sound: ${record.alignment.sound.fit} — ${record.alignment.sound.notes}`,
+            ...(record.alignment.sound.breaks.length > 0
+              ? [`Sound breaks: ${record.alignment.sound.breaks.join("; ")}`]
+              : []),
+          ]
+        : []),
+      ...(record.alignment?.frames
+        ? [
+            `Frames: ${record.alignment.frames.fit} — ${record.alignment.frames.notes}`,
+            ...(record.alignment.frames.breaks.length > 0
+              ? [`Frames breaks: ${record.alignment.frames.breaks.join("; ")}`]
+              : []),
+          ]
+        : []),
+      ...frameLines,
       `Facts kept: ${facts.kept.length > 0 ? facts.kept.join(", ") : "none"}`,
       ...(facts.missing.length > 0
         ? [`Facts dropped by the script: ${facts.missing.join(", ")}`]
@@ -12428,7 +12724,19 @@ function seriesShow(
           current !== null &&
           current.digest !== null &&
           (r.series as NonNullable<RewriteRecord["series"]>).bible_digest !== current.digest;
-        return `  Episode ${(r.series as NonNullable<RewriteRecord["series"]>).episode}: rewrite ${r.id}, style ${r.style}, bible digest ${(r.series as NonNullable<RewriteRecord["series"]>).bible_digest.slice(0, 12)}${stale ? " — stale" : ""}`;
+        // Lock-cards drift is reported, never re-shot and never blocking (D-55).
+        const book = r.cinematography?.shot_book;
+        let cardsDrift = false;
+        if (book) {
+          try {
+            cardsDrift =
+              hashFile(path.join(project.root, ...book.lock_cards.path.split("/"))) !==
+              book.lock_cards.sha256;
+          } catch {
+            cardsDrift = true;
+          }
+        }
+        return `  Episode ${(r.series as NonNullable<RewriteRecord["series"]>).episode}: rewrite ${r.id}, style ${r.style}, bible digest ${(r.series as NonNullable<RewriteRecord["series"]>).bible_digest.slice(0, 12)}${stale ? " — stale" : ""}${cardsDrift ? " — shot against other lock cards" : ""}`;
       });
   const lines = shown.flatMap((record) => [
     `Series ${record.id}${record.accepted ? ` — accepted, digest ${(record.digest ?? "").slice(0, 12)}` : " — draft, not accepted"}`,

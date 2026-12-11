@@ -197,6 +197,16 @@ export interface PacketDraft {
     cinematography?: {
       vfx_techniques: string[];
       reference_images: string[];
+      /**
+       * The shot book (D-50), when configured: the lock-cards input, the
+       * anchor word for word, the cards by id, and the handover kinds.
+       */
+      shot_book?: {
+        input: string;
+        anchor: unknown;
+        cards: { id: string; names: string }[];
+        transition_kinds: string[];
+      };
     };
   };
   /**
@@ -1525,14 +1535,41 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "## Cinematography",
       "",
       draft.step === "cinematography"
-        ? "The writer's script is among your inputs under `rewrite/`. Hand it back with a camera section on every scene and change no copy: scene ids, picture, voiceover, timing and on-screen text exactly as written. Every camera move needs its motivation, and every effect must serve the technical detail its scene explains."
+        ? c.shot_book
+          ? "The writer's script is among your inputs under `rewrite/`. Hand it back as a v2 script with a camera and sound section on every scene, the seams, and a frames file, and change no copy: scene ids, picture, voiceover, timing and on-screen text exactly as written. Design the seams first, never write the look again, and write the frames last."
+          : "The writer's script is among your inputs under `rewrite/`. Hand it back with a camera section on every scene and change no copy: scene ids, picture, voiceover, timing and on-screen text exactly as written. Every camera move needs its motivation, and every effect must serve the technical detail its scene explains."
         : draft.step === "align"
-          ? "The cinematographed script is among your inputs under `cinematography/`, and the writer's script under `rewrite/`. Check the camera after continuity and before the visuals: no teleporting out of the continuous space, no effect contradicting the physics, every effect serving the detail it claims, every shot serving the hook. List each failure under `camera.breaks`."
+          ? c.shot_book
+            ? "The cinematographed v2 script and its frames file are among your inputs under `cinematography/`, and the writer's script under `rewrite/`. Check the camera after continuity and before the visuals, one verdict per seam in camera.pairs, colour scene by scene into camera.breaks, then sound, then frames. List each failure as a plain string under its section's breaks."
+            : "The cinematographed script is among your inputs under `cinematography/`, and the writer's script under `rewrite/`. Check the camera after continuity and before the visuals: no teleporting out of the continuous space, no effect contradicting the physics, every effect serving the detail it claims, every shot serving the hook. List each failure under `camera.breaks`."
           : "A cinematographer designs the shots after you: write the copy and the picture intent, and leave shot size, camera move, lens, focus, transitions, effects and light to that step.",
       images,
       techniques,
       "",
     );
+    if (c.shot_book) {
+      const book = c.shot_book;
+      lines.push(
+        "## Shot book: the locked look",
+        "",
+        `The lock cards are the input \`${book.input}\`, written by a person. The anchor below is word for word and does not change from scene to scene or episode to episode: cite it, never restate it in other words.`,
+        "",
+        "```json",
+        JSON.stringify(book.anchor, null, 2),
+        "```",
+        "",
+        book.cards.length > 0
+          ? `Lock cards, cited by id in frames: ${book.cards.map((card) => `\`${card.id}\` (${card.names})`).join(", ")}. Their text is in the lock-cards input; the host resolves it word for word, so never retype a card.`
+          : "No lock cards are named; the anchor alone locks the look.",
+        book.transition_kinds.length > 0
+          ? `A seam's kind may only be one of these configured transition kinds: ${book.transition_kinds.map((kind) => `\`${kind}\``).join(", ")}.`
+          : "No transition kinds are configured: name each seam's kind in the production's own words.",
+        draft.step === "rewrite"
+          ? "Name a subject the way its card does, and leave the look, colour, sound, seams and frames to the cinematographer."
+          : "",
+        "",
+      );
+    }
   }
   if (draft?.series) {
     const s = draft.series;

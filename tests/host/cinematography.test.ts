@@ -192,6 +192,224 @@ describe("cinematography: shot language inside rewrite", () => {
     );
   });
 
+  test("a shot book files a v2 script, seams, sound and a frame sheet (D-50 to D-55)", async () => {
+    pairScreenplay();
+    fs.writeFileSync(
+      path.join(world.root, "lock-cards.json"),
+      JSON.stringify({
+        schema: "bungo-lock-cards/v1",
+        anchor: {
+          format: "vertical frame",
+          light: "one warm window source",
+          colour: {
+            dominant: "cream owns the frame",
+            accents: "ink only punctuates",
+            saturation: "low",
+            contrast: "soft",
+            blacks: "warm dark, never pure",
+            highlights: "the window blooms gently",
+          },
+          texture: "paper and pencil line",
+          sound: "room tone, never a second voice",
+          negatives: ["no printed text on the card"],
+        },
+        cards: [
+          {
+            id: "card",
+            names: "the habit card",
+            text: "a cream paper card with one handwritten line",
+            reference_images: ["refs/opening.png"],
+          },
+        ],
+      }),
+    );
+    editShared(world, (layer) => {
+      const types = layer["script_types"] as Record<string, Record<string, unknown>>;
+      (types["screenplay"] as Record<string, unknown>)["shot_book"] = {
+        lock_cards: "lock-cards.json",
+        transition_kinds: ["continuous-move"],
+      };
+    });
+    world.hc.onRun = (params, terminal) => {
+      const packet = JSON.parse(
+        fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
+      ) as {
+        draft?: { step: string };
+        output: { dir: string };
+        goal: { id: string } | null;
+        inputs: { name: string; path: string }[];
+      };
+      const step = packet.draft?.step;
+      if (step !== "rewrite" && step !== "cinematography" && step !== "align") {
+        if (playDraftStep(params.cwd)) terminal.status = "done";
+        return;
+      }
+      const dir = path.join(params.cwd, ...packet.output.dir.split("/"));
+      const input = (name: string): string => {
+        const found = packet.inputs.find((i) => i.name === name);
+        return found
+          ? fs.readFileSync(path.join(params.cwd, ...found.path.split("/")), "utf8")
+          : "";
+      };
+      if (step === "rewrite") {
+        // The writer reads the lock cards too, read-only.
+        expect(packet.inputs.some((i) => i.name === "lock-cards")).toBe(true);
+        const firstLine = (JSON.parse(input("rewrite-base")) as { text: string }).text.split(
+          "\n",
+        )[0];
+        fs.writeFileSync(
+          path.join(dir, "script.json"),
+          JSON.stringify({
+            schema: "bungo-script/v1",
+            goal_ref: packet.goal?.id ?? null,
+            scenes: [
+              {
+                id: "scene-1",
+                picture: "A paper card with one habit written on it",
+                voiceover: firstLine,
+                timing_seconds: "8",
+                on_screen: "One habit (screen-only)",
+              },
+            ],
+          }),
+        );
+      } else if (step === "cinematography") {
+        const script = JSON.parse(input("rewrite/script.json")) as {
+          goal_ref: string;
+          scenes: Record<string, unknown>[];
+        };
+        const { transition_in: _in, transition_out: _out, ...camera } = CAMERA;
+        fs.writeFileSync(
+          path.join(dir, "script.json"),
+          JSON.stringify({
+            schema: "bungo-script/v2",
+            goal_ref: script.goal_ref,
+            sound: { bed: "room tone under the whole piece", music: null },
+            seams: [
+              {
+                from: null,
+                to: "scene-1",
+                kind: "continuous-move",
+                carries: "the push in",
+                state: "the card small on the desk, cream owning the frame",
+                sound: null,
+              },
+              {
+                from: "scene-1",
+                to: null,
+                kind: "continuous-move",
+                carries: "the push settling",
+                state: "the card filling the frame, held",
+                sound: null,
+              },
+            ],
+            scenes: script.scenes.map((scene) => ({
+              ...scene,
+              sound: { bed: "holds", cues: [], music: null },
+              camera: {
+                ...camera,
+                colour: {
+                  dominant: "cream",
+                  accent: "ink at the line",
+                  rest: "the desk stays grey",
+                  departures: [],
+                },
+              },
+            })),
+          }),
+        );
+        const frame = (moment: string, at: number) => ({
+          id: `scene-1.${moment}`,
+          scene: "scene-1",
+          moment,
+          at_seconds: at,
+          same_as: null,
+          cards: ["card"],
+          reference_images: ["reference-images/1-opening.png"],
+          composition: "the card centred, the top of frame empty",
+          content: "the card on the desk, lit face toward camera",
+          depth: "card in front, soft room behind",
+          light: "warm window light from frame left",
+          colour: { dominant: "cream", accent: "ink", rest: "grey" },
+          keep_clear: "the top of frame",
+          negatives: ["no handwriting beyond one line"],
+        });
+        fs.writeFileSync(
+          path.join(dir, "frames.json"),
+          JSON.stringify({
+            schema: "bungo-frames/v1",
+            goal_ref: script.goal_ref,
+            frames: [frame("start", 0), frame("end", 8)],
+          }),
+        );
+      } else {
+        fs.writeFileSync(
+          path.join(dir, "alignment.json"),
+          JSON.stringify({
+            schema: "bungo-alignment/v1",
+            goal_ref: packet.goal?.id ?? null,
+            voice: { fit: "yes", notes: "Plain words.", markers: [] },
+            goal: { fit: "yes", notes: "One topic." },
+            facts: { kept: [], missing: [], invented: [] },
+            camera: {
+              fit: "yes",
+              notes: "The push in is motivated.",
+              breaks: [],
+              pairs: [
+                { from: null, to: "scene-1", holds: "yes", note: "Opens held." },
+                { from: "scene-1", to: null, holds: "yes", note: "Rests held." },
+              ],
+            },
+            sound: { fit: "yes", notes: "One bed.", breaks: [] },
+            frames: { fit: "yes", notes: "Stills agree.", breaks: [] },
+            visuals: { mismatches: [] },
+            left_out: [],
+          }),
+        );
+      }
+      fs.writeFileSync(
+        path.join(dir, "result.json"),
+        JSON.stringify({ outcome: "done", blockers: [] }),
+      );
+      terminal.status = "done";
+    };
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "screenplay", {});
+    expect(result.exit).toBe(0);
+    expect(all(result)).toContain("Seam opening -> scene-1 (continuous-move)");
+    expect(all(result)).toContain("Sound: yes — One bed.");
+    expect(all(result)).toContain("Frame scene-1.start");
+    expect(all(result)).toContain("a cream paper card with one handwritten line");
+    const record = readStoryOf(world, QUICK).records.at(-1) as unknown as Record<string, unknown>;
+    const cinematography = record["cinematography"] as Record<string, unknown>;
+    expect(cinematography["shot_book"]).toMatchObject({
+      lock_cards: { path: "lock-cards.json", sha256: expect.any(String) },
+      transition_kinds: ["continuous-move"],
+      frames: 2,
+      frame_sheet_sha256: expect.any(String),
+    });
+    expect(record["alignment"]).toMatchObject({
+      sound: { fit: "yes" },
+      frames: { fit: "yes" },
+      camera: { pairs: [{ holds: "yes" }, { holds: "yes" }] },
+    });
+    const data = result.data as { frame_sheet?: { frames: { parts: { from: string }[] }[] } };
+    expect(data.frame_sheet?.frames[0]?.parts.map((part) => part.from)).toContain("card:card");
+  });
+
+  test("a missing lock-cards file refuses the rewrite before any agent starts", async () => {
+    pairScreenplay();
+    editShared(world, (layer) => {
+      const types = layer["script_types"] as Record<string, Record<string, unknown>>;
+      (types["screenplay"] as Record<string, unknown>)["shot_book"] = {
+        lock_cards: "no-such-cards.json",
+      };
+    });
+    shotAgent(world);
+    expect(await code(() => cmdRewrite(world.deps, world.root, QUICK, "screenplay", {}))).toBe(
+      "lock_cards_unusable",
+    );
+  });
+
   test("a missing reference image refuses the rewrite", async () => {
     pairScreenplay();
     fs.rmSync(path.join(world.root, "refs", "opening.png"));

@@ -407,6 +407,46 @@ describe("script type pairings (D-45)", () => {
     expect(changed?.digest).not.toBe(pairing?.digest);
   });
 
+  test("a shot book resolves latest path wins, kinds union, digest follows it (D-50)", () => {
+    const layers = [
+      layer("shared", {
+        script_types: {
+          screenplay: {
+            cinematographer: { kind: "claude", model: "camera-model", effort: "high" },
+            shot_book: { lock_cards: "rules/cards.json", transition_kinds: ["continuous-move"] },
+          },
+        },
+      }),
+      layer("brand", {
+        script_types: {
+          screenplay: {
+            shot_book: { lock_cards: "rules/cards-v2.json", transition_kinds: ["match-cut"] },
+          },
+        },
+      }),
+    ];
+    const pairing = resolveScriptType(layers, "screenplay");
+    expect(pairing?.shot_book).toEqual({
+      lock_cards: "rules/cards-v2.json",
+      transition_kinds: ["continuous-move", "match-cut"],
+    });
+    const without = resolveScriptType([layers[0] as never], "screenplay");
+    expect(without?.digest).not.toBe(pairing?.digest);
+    expect(
+      code(() =>
+        parseLayer(
+          {
+            schema: "bungo-layer/v1",
+            layer: "shared",
+            id: "shared",
+            script_types: { screenplay: { shot_book: { transition_kinds: ["cut"] } } },
+          },
+          "shared.json",
+        ),
+      ),
+    ).toBe("invalid_layer");
+  });
+
   test("a pairing with an unknown key or a route missing its model is refused", () => {
     expect(
       code(() =>

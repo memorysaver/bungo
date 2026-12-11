@@ -192,6 +192,39 @@ A style with no `script_types` entry, or an entry with no
 cinematographer, rewrites exactly as before: no camera section is
 required. See the reference `settings` for the pairing shape.
 
+### The shot book
+
+When the entry also names a `shot_book`, the look is locked in a
+person's lock-cards file: an anchor (format, light, the six colour
+fields, texture, the sound of the world, standing negatives) and cards
+for recurring subjects. The cinematographer never retypes the anchor or
+a card; frames cite cards by id and the host resolves their words.
+
+- The script comes back as v2: camera with per-scene colour (dominant,
+  accent, rest, departures naming an anchor knob with a reason), sound
+  on the script and every scene (one bed; cues at a second inside the
+  scene or on an exact quoted voiceover span, each serving something),
+  and n + 1 seams — one statement per adjacent pair, kind from the
+  configured transition kinds, the one state both sides share. There
+  are no `transition_in`/`transition_out` fields; the seam owns the
+  handover.
+- A second file, `frames.json`: a start and end frame per scene, key
+  frames, `same_as` the previous end when the move is continuous.
+  Content and composition only, never the look again, never a figure or
+  legible text; on-screen text is composited into `keep_clear`.
+- The host files `frame-sheet.json` in the rewrite's evidence: each
+  frame as ordered parts with provenance and a digest. Joining the
+  parts, with negatives after them and images attached, is the image
+  prompt; the locked words arrive byte-identical.
+- The reviewer gives one verdict per seam in `camera.pairs` (the host
+  refuses an alignment that skips a pair), colour findings in
+  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs` is
+  the alignment's only list of objects; every breaks list stays plain
+  strings.
+- The record carries the lock-cards digest and the frame sheet's;
+  drift is reported (`bungo series show` marks episodes shot against
+  other lock cards), never re-shot and never blocking.
+
 ## Routes
 
 The rewrite and align steps compose for the script stage
@@ -208,7 +241,9 @@ The command prints the script scene by scene, then the alignment: the
 voice fit and its notes, the goal fit, the facts the host found kept,
 dropped or invented, any voice markers whose span the host could not find
 (rejected), any markers that stay unconfirmed for want of a voice skill,
-camera breaks when the rewrite was cinematographed, visual mismatches,
+camera breaks when the rewrite was cinematographed, seam verdicts,
+sound and frames findings under a shot book, the frames with their
+joined parts, visual mismatches,
 and gaps left out. Each scene prints its camera line when it has one. `--json` carries the same, plus the
 rewrite record, the script and the alignment in full.
 
