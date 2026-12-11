@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
   ALIGNMENT_FILE,
+  cameraCheckOf,
+  checkCinematography,
+  CINEMATOGRAPHY_STEP,
   checkScriptFacts,
   checkVoiceMarkers,
   continuityOf,
@@ -246,5 +249,73 @@ describe("rewrite iteration: the open reaction to a rewrite", () => {
       base: { draft: "draft-r1", variant: "v1", rewrite: "rewrite-r1-a" },
     });
     expect(second.base).toEqual({ draft: "draft-r1", variant: "v1", rewrite: "rewrite-r1-a" });
+  });
+});
+
+describe("cinematography: the camera section (D-43, D-46, D-47)", () => {
+  const camera = {
+    shot_size: "extreme wide",
+    camera_move: "slow dolly in",
+    motivation: "the focal line pulls the viewer out with the light",
+    lens: "24mm, the gulf stays vast",
+    focus: "rack focus from the Sun's limb to the focal point",
+    transition_in: "match cut on the gold ring",
+    transition_out: "push through the ring",
+    vfx: { technique: "layered-parallax", serves: "the 550 AU distance" },
+    light: "one gold source at the limb, black elsewhere",
+  };
+
+  test("a cinematographed script needs a complete camera section on every scene", () => {
+    expect(validateScript(scriptDoc(), GOAL, { camera: true })).toContain(
+      "scenes[0] needs a camera section",
+    );
+    const shot = scriptDoc();
+    shot.scenes = shot.scenes.map((scene) => ({ ...scene, camera }));
+    expect(validateScript(shot, GOAL, { camera: true })).toEqual([]);
+    expect(scenesOf(shot)[0]?.camera?.shot_size).toBe("extreme wide");
+    const noMotivation = scriptDoc();
+    noMotivation.scenes = noMotivation.scenes.map((scene) => ({
+      ...scene,
+      camera: { ...camera, motivation: "" },
+    }));
+    expect(validateScript(noMotivation, GOAL, { camera: true })).toContain(
+      "scenes[0].camera needs motivation",
+    );
+  });
+
+  test("the cinematographer changes no copy, and effects stay in the configured set", () => {
+    const writer = scenesOf(scriptDoc());
+    const shot = writer.map((scene) => ({ ...scene, camera }));
+    expect(checkCinematography({ writer, scenes: shot, techniques: ["layered-parallax"] })).toEqual(
+      [],
+    );
+    const edited = shot.map((scene, i) =>
+      i === 0 ? { ...scene, voiceover: "Rewritten by the camera." } : scene,
+    );
+    expect(
+      checkCinematography({ writer, scenes: edited, techniques: ["layered-parallax"] }),
+    ).toContain("scenes[0].voiceover was changed by the cinematographer; the copy is the writer's");
+    expect(checkCinematography({ writer, scenes: shot, techniques: ["rack-focus"] })).toContain(
+      'scenes[0].camera.vfx.technique "layered-parallax" is not one of the configured techniques (rack-focus)',
+    );
+    const noEffect = writer.map((scene) => ({ ...scene, camera: { ...camera, vfx: null } }));
+    expect(checkCinematography({ writer, scenes: noEffect, techniques: [] })).toEqual([]);
+  });
+
+  test("the cinematography step is its own role, and the alignment carries the camera check", () => {
+    expect(CINEMATOGRAPHY_STEP.role).toBe("cinematographer");
+    expect(CINEMATOGRAPHY_STEP.kind).toBe("content");
+    expect(rewriteStep("cinematography")).toBe(CINEMATOGRAPHY_STEP);
+    const alignment = {
+      ...alignmentDoc(),
+      camera: { fit: "partly", notes: "One teleport.", breaks: ["scene-2 teleports"] },
+    };
+    expect(validateAlignment(alignment, GOAL)).toEqual([]);
+    expect(cameraCheckOf(alignment)).toEqual({
+      fit: "partly",
+      notes: "One teleport.",
+      breaks: ["scene-2 teleports"],
+    });
+    expect(cameraCheckOf(alignmentDoc())).toBeNull();
   });
 });

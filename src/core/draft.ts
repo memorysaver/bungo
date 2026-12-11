@@ -78,6 +78,7 @@ export const DRAFT_STEP_IDS = [
   "fact-check",
   "review",
   "rewrite",
+  "cinematography",
   "align",
   "series",
   "series-review",

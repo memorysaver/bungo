@@ -119,13 +119,49 @@ The alignment step checks, in this order:
 With no `--align-to`, the alignment step checks genre and style fit, the
 goal, the fact gate and visual consistency, and says so.
 
+## Shot language: the cinematographer
+
+How a scene is shot is part of the rewrite, not a later invention. When
+a rules layer's `script_types` entry for this style names a
+`cinematographer` route, the rewrite runs brief, writer,
+cinematography, align:
+
+- The writer writes copy and picture intent, as before.
+- The cinematographer — a separate role on its own model, because shot
+  design is visual work — reads the entry's `reference_images` (the host
+  copies the image files into its packet and names them in the prompt)
+  and hands back the same script with a `camera` section on every scene:
+  shot size, camera move and its motivation, lens, focus and depth
+  behaviour, transition in and out, the effect if the shot needs one,
+  and the light. It changes no copy: scene ids, picture, voiceover,
+  timing and on-screen text must come back exactly as written, and the
+  host rejects a candidate that changes them.
+- An effect may only be one of the entry's `vfx_techniques` — the
+  techniques the production pipeline can actually do — and must name the
+  technical detail it serves. A shot that needs no effect says so.
+- The reviewer checks the camera after continuity and before the
+  visuals: no teleporting out of the continuous space, no effect
+  contradicting the physics, every effect serving its detail, every
+  shot serving the hook. Breaks are listed under `camera.breaks`.
+- Writer, cinematographer and reviewer must be three different models;
+  the assembly refuses otherwise. Nobody reviews their own layer.
+- The record carries the pairing digest, the three routes that ran, the
+  technique list and each reference image's digest, so changing a model
+  in a layer is a recorded change.
+
+A style with no `script_types` entry, or an entry with no
+cinematographer, rewrites exactly as before: no camera section is
+required. See the reference `settings` for the pairing shape.
+
 ## Routes
 
 The rewrite and align steps compose for the script stage
 (`script.writer`, `script.reviewer`) when a layer declares them; otherwise
-they use the story's copy routes. That is not a model pick and not a
-default route: the routes still come from the project's layers, and bungo
-still picks no model. A role with no route at all is not dispatched.
+they use the story's copy routes. A `script_types` entry for the style
+overrides the writer, cinematographer and reviewer routes for that
+style only. That is not a model pick and not a default route: the routes
+still come from the project's layers, and bungo still picks no model. A
+role with no route at all is not dispatched.
 
 ## Reading the result
 
@@ -133,7 +169,8 @@ The command prints the script scene by scene, then the alignment: the
 voice fit and its notes, the goal fit, the facts the host found kept,
 dropped or invented, any voice markers whose span the host could not find
 (rejected), any markers that stay unconfirmed for want of a voice skill,
-visual mismatches, and gaps left out. `--json` carries the same, plus the
+camera breaks when the rewrite was cinematographed, visual mismatches,
+and gaps left out. Each scene prints its camera line when it has one. `--json` carries the same, plus the
 rewrite record, the script and the alignment in full.
 
 A rewrite whose alignment did not finish is not on record: the script is

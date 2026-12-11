@@ -1,0 +1,64 @@
+schema_version: 1
+kind: event
+id: event-18f028a6a8d0ac2c-2944-0
+title: Records updated
+status: recorded
+description: ''
+refs:
+- D-43
+- D-44
+- D-45
+- D-46
+- D-47
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-11T09:22:27.582Z
+updated_at: 2026-12-11T09:22:27.582Z
+data:
+  recorded_at: 2026-12-11T09:22:27.582Z
+  revisions:
+    D-43: 6ad00b96c2eaf6eeab4b7440f9bff1d95cda9dadef6561874226a9dbe8469e5e
+    D-44: c2cab7daccb0886c9affca351fe1665082e414118d6fbda80f2453b08d81cf9c
+    D-45: 49fdbf9060b313355e927e7fddcc4f7e68b7fee55ac45f664890ed82801ffd83
+    D-46: 21690563cff3d820f41b8fa8531cbdc18939e49f8e2977847f43f41ce19f6f5b
+    D-47: 3f40c3134f7d57b92f549b8ec42f6493a6c5c8ca6bfcc8e0017615356a627139
+  transitions:
+  - after_revision: 6ad00b96c2eaf6eeab4b7440f9bff1d95cda9dadef6561874226a9dbe8469e5e
+    before_revision: null
+    from: null
+    id: D-43
+    kind: decision
+    to: pending
+  - after_revision: c2cab7daccb0886c9affca351fe1665082e414118d6fbda80f2453b08d81cf9c
+    before_revision: null
+    from: null
+    id: D-44
+    kind: decision
+    to: pending
+  - after_revision: 49fdbf9060b313355e927e7fddcc4f7e68b7fee55ac45f664890ed82801ffd83
+    before_revision: null
+    from: null
+    id: D-45
+    kind: decision
+    to: pending
+  - after_revision: 21690563cff3d820f41b8fa8531cbdc18939e49f8e2977847f43f41ce19f6f5b
+    before_revision: null
+    from: null
+    id: D-46
+    kind: decision
+    to: pending
+  - after_revision: 3f40c3134f7d57b92f549b8ec42f6493a6c5c8ca6bfcc8e0017615356a627139
+    before_revision: null
+    from: null
+    id: D-47
+    kind: decision
+    to: pending

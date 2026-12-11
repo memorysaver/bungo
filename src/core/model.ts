@@ -27,6 +27,7 @@ export const ROLES = [
   "researcher",
   "trend-checker",
   "writer",
+  "cinematographer",
   "fact-checker",
   "reviewer",
   "recommender",
@@ -367,13 +368,19 @@ export const STAGE_MODEL: readonly StageDef[] = [
       content("writer", "Write the script from the adopted copy and outline.", "draft.json", {
         contract: "draft",
       }),
+      content(
+        "cinematographer",
+        "Design how each scene is shot: shot size, camera move and its motivation, lens, focus, transitions, effects and light. Read the reference images. Change no copy.",
+        "script.json",
+        { needs: ["writer"] },
+      ),
       review(
         "fact-checker",
         "Check every factual sentence against the adopted research. " +
           "You run in your own context and you are never the author. Report findings; do not edit.",
         ["writer"],
       ),
-      review("reviewer", REVIEW_TASK, ["writer"]),
+      review("reviewer", REVIEW_TASK, ["writer", "cinematographer"]),
     ],
     after: [],
     supported: true,
@@ -420,8 +427,24 @@ export function applyModules(
   return model.map((stage) => {
     if (stage.id === "topic" && !modules.research) return { ...stage, off: true };
     if (stage.id === "outline" && !modules.outline) return { ...stage, off: true };
-    if (!modules.fact_check && stage.roles.some((r) => r.id === "fact-checker")) {
-      return { ...stage, roles: stage.roles.filter((r) => r.id !== "fact-checker") };
+    if (stage.id === "script") {
+      // The cinematographer belongs to the rewrite module (D-44): with it
+      // off, the staged script stage is writer, fact-checker, reviewer.
+      const kept = stage.roles.filter(
+        (r) =>
+          (modules.fact_check || r.id !== "fact-checker") &&
+          (modules.rewrite || r.id !== "cinematographer"),
+      );
+      if (kept.length !== stage.roles.length) {
+        const ids = new Set(kept.map((r) => r.id));
+        const roles = kept.map((r) => ({
+          ...r,
+          needs: r.needs.filter((n) => ids.has(n)),
+          needsAdopted: r.needsAdopted.filter((n) => ids.has(n)),
+          reviews: r.reviews.filter((n) => ids.has(n)),
+        }));
+        return { ...stage, roles };
+      }
     }
     return stage;
   });

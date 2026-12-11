@@ -5,6 +5,7 @@ import {
   invocationLayer,
   type LayerRules,
   parseLayer,
+  resolveScriptType,
 } from "../../src/core/compose.ts";
 import { BungoError } from "../../src/core/errors.ts";
 
@@ -357,5 +358,83 @@ describe("three-axis composition", () => {
       "p/a": { axis: "principles", removable: true, tree_sha256: "2" },
     }).sha256;
     expect(a).not.toBe(b);
+  });
+});
+
+describe("script type pairings (D-45)", () => {
+  test("routes resolve latest-layer-wins, lists union, and the digest follows the models", () => {
+    const layers = [
+      layer("shared", {
+        script_types: {
+          screenplay: {
+            writer: { kind: "agy", model: "writer-model", effort: "high" },
+            cinematographer: { kind: "claude", model: "camera-model", effort: "high" },
+            vfx_techniques: ["layered-parallax"],
+            reference_images: ["refs/opening.png"],
+          },
+        },
+      }),
+      layer("brand", {
+        script_types: {
+          screenplay: {
+            reviewer: { kind: "claude", model: "review-model", effort: "high" },
+            vfx_techniques: ["rack-focus", "layered-parallax"],
+          },
+        },
+      }),
+    ];
+    const pairing = resolveScriptType(layers, "screenplay");
+    expect(pairing?.writer?.model).toBe("writer-model");
+    expect(pairing?.cinematographer?.model).toBe("camera-model");
+    expect(pairing?.reviewer?.model).toBe("review-model");
+    expect(pairing?.vfx_techniques).toEqual(["layered-parallax", "rack-focus"]);
+    expect(pairing?.reference_images).toEqual(["refs/opening.png"]);
+    expect(resolveScriptType(layers, "narration-script")).toBeNull();
+    const changed = resolveScriptType(
+      [
+        ...layers,
+        layer("story", {
+          script_types: {
+            screenplay: {
+              cinematographer: { kind: "claude", model: "other-camera", effort: "high" },
+            },
+          },
+        }),
+      ],
+      "screenplay",
+    );
+    expect(changed?.cinematographer?.model).toBe("other-camera");
+    expect(changed?.digest).not.toBe(pairing?.digest);
+  });
+
+  test("a pairing with an unknown key or a route missing its model is refused", () => {
+    expect(
+      code(() =>
+        parseLayer(
+          {
+            schema: "bungo-layer/v1",
+            layer: "shared",
+            id: "shared",
+            script_types: {
+              screenplay: { director: { kind: "claude", model: "m", effort: "high" } },
+            },
+          },
+          "shared.json",
+        ),
+      ),
+    ).toBe("invalid_layer");
+    expect(
+      code(() =>
+        parseLayer(
+          {
+            schema: "bungo-layer/v1",
+            layer: "shared",
+            id: "shared",
+            script_types: { screenplay: { cinematographer: { kind: "claude", effort: "high" } } },
+          },
+          "shared.json",
+        ),
+      ),
+    ).toBe("invalid_layer");
   });
 });
