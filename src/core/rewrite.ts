@@ -61,6 +61,19 @@ export const ALIGNMENT_SHAPE =
   '  "left_out": ["<a gap the script left out, by claim id>"]\n' +
   "}";
 
+/** The continuity section an alignment gains when the rewrite is bound to a series bible (D-39, D-42). */
+export const ALIGNMENT_CONTINUITY_SHAPE =
+  '  "continuity": {\n' +
+  '    "fit": "<yes|partly|no>",\n' +
+  '    "notes": "<short>",\n' +
+  '    "breaks": [\n' +
+  '      "<an opening that does not follow the previous episode\'s ending, an ending that does not hand off to the next, or a detail this episode explains that the bible gives to another>"\n' +
+  "    ]\n" +
+  "  }";
+
+/** The alignment shape with its continuity section, for an episode rewrite. */
+export const ALIGNMENT_SHAPE_WITH_CONTINUITY = `${ALIGNMENT_SHAPE.slice(0, -1)},\n${ALIGNMENT_CONTINUITY_SHAPE}\n}`;
+
 /** One scene of a rewritten script. */
 export interface ScriptScene {
   id: string;
@@ -93,6 +106,11 @@ export interface Alignment {
   facts: { kept: string[]; missing: string[]; invented: string[] };
   visuals: { mismatches: string[] };
   left_out: string[];
+  /**
+   * Continuity with the series bible, when the rewrite is an episode bound
+   * to one (D-39, D-42). Absent for a plain rewrite.
+   */
+  continuity?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -192,7 +210,39 @@ export function validateAlignment(raw: unknown, goalId: string | null): string[]
     problems.push("visuals needs mismatches, even when there are none");
   if (!Array.isArray(raw["left_out"]) || !raw["left_out"].every((v) => typeof v === "string"))
     problems.push("left_out must be a list of claim ids");
+  // Continuity, when the rewrite is an episode bound to a series bible:
+  // checked after the facts and before the visuals, and a break is a
+  // review failure the way a fact failure is. Absent for a plain rewrite.
+  const continuity = raw["continuity"];
+  if (continuity !== undefined) {
+    if (!isRecord(continuity)) problems.push("continuity must be an object");
+    else {
+      if (fitOf(continuity["fit"]) === null)
+        problems.push("continuity fit must be yes, partly or no");
+      if (!nonEmpty(continuity["notes"])) problems.push("continuity needs notes");
+      if (
+        !Array.isArray(continuity["breaks"]) ||
+        !continuity["breaks"].every((v) => typeof v === "string")
+      )
+        problems.push("continuity breaks must be a list of text");
+    }
+  }
   return problems;
+}
+
+/** The continuity of an alignment, as the host holds it; null for a plain rewrite. */
+export function continuityOf(
+  raw: unknown,
+): { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] } | null {
+  if (!isRecord(raw) || !isRecord(raw["continuity"])) return null;
+  const continuity = raw["continuity"];
+  const fit = fitOf(continuity["fit"]);
+  if (fit === null || !Array.isArray(continuity["breaks"])) return null;
+  return {
+    fit,
+    notes: typeof continuity["notes"] === "string" ? continuity["notes"] : "",
+    breaks: continuity["breaks"].filter((v): v is string => typeof v === "string"),
+  };
 }
 
 /** The scenes of a script, as the host holds them. */
@@ -342,6 +392,9 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "Say plainly when a marker rests on no composed voice skill, so it stays unconfirmed. " +
       "Then the goal, then the facts: every fact-locked number the material explains must be kept, as written; " +
       "a claim the material says is wrong must not reappear; a claim the material does not source is invented. " +
+      "When the packet binds this episode to a series bible, check continuity after the facts and before the visuals: " +
+      "does its opening follow the previous episode's ending and its hook, does its ending hand off to the next, " +
+      "and does it explain only the details the bible gives this episode? Quote the exact spans, and say so when there is no previous episode. " +
       "List every gap the script left out, by claim id. " +
       "Last, visuals, secondary: each scene's visual direction must agree with its words, and an on-screen text is either spoken or flagged screen-only. " +
       "A mismatch is a note, not a refusal.",
@@ -381,7 +434,18 @@ export interface RewriteRecord {
     facts_invented: string[];
     visual_mismatches: string[];
     voice_markers_unconfirmed: string[];
+    /**
+     * Continuity with the series bible, when the rewrite is an episode
+     * bound to one (D-39). Absent for a plain rewrite.
+     */
+    continuity?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
   } | null;
+  /**
+   * The series bible this rewrite is an episode of, when it is bound to
+   * one (D-39, D-40): the bible's id, the episode number, and the digest
+   * of the bible it was written against. Absent for a plain rewrite.
+   */
+  series?: { id: string; episode: number; bible_digest: string };
   runs: string[];
   evidence: string;
 }

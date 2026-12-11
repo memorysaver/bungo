@@ -138,7 +138,14 @@ describe("init: a project to start from", () => {
         "copy.writer": { kind: "", model: "", effort: "" },
         "copy.reviewer": { kind: "", model: "", effort: "" },
       },
-      modules: { research: false, outline: false, fact_check: false, fill: false, rewrite: false },
+      modules: {
+        research: false,
+        outline: false,
+        fact_check: false,
+        fill: false,
+        rewrite: false,
+        series: false,
+      },
     });
     expect(fs.readdirSync(path.join(fresh, "story-rules", "setup"))).toEqual([]);
     expect(fs.existsSync(path.join(fresh, "story-ledger", "stories", "first-story.json"))).toBe(
@@ -441,7 +448,14 @@ describe("the new commands on the command line", () => {
     expect(JSON.parse(show.out)).toMatchObject({
       ok: true,
       topic: "A better topic",
-      modules: { research: false, outline: false, fact_check: false, fill: false, rewrite: false },
+      modules: {
+        research: false,
+        outline: false,
+        fact_check: false,
+        fill: false,
+        rewrite: false,
+        series: false,
+      },
       material: [
         { name: "a.md", kind: "notes" },
         { name: "b.md", kind: "notes" },

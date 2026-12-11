@@ -109,7 +109,7 @@ a stub. To set or change an existing story's brand without a terminal:
 ## Modules
 
 ```json
-"modules": { "fill": true, "research": false, "outline": false, "fact_check": false, "rewrite": false }
+"modules": { "fill": true, "research": false, "outline": false, "fact_check": false, "rewrite": false, "series": false }
 ```
 
 Every module is off unless a layer switches it on, for the project, for a
@@ -125,6 +125,10 @@ genre (`"genres": {"<id>": {"modules": {...}}}`) or for one story.
 - `rewrite`: the steps of `bungo rewrite` (the rewrite writer and the
   align reviewer on the script stage). The command itself is the opt-in:
   it runs when a person asks for a rewrite, and the module switch does not
+  gate it. It is listed here so a project can name it in its layers.
+- `series`: the steps of `bungo series draft` (the bible writer and the
+  bible reviewer on the script stage). The command itself is the opt-in:
+  it runs when a person asks for a bible, and the module switch does not
   gate it. It is listed here so a project can name it in its layers.
 
 ## Genres and skills

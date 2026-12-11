@@ -68,7 +68,7 @@ describe("optional modules: off unless the project's layers switch them", () => 
   test("with no layer saying anything, every module is off and a round is a writer and a reviewer", () => {
     const modules = resolveModules([layer("shared")]);
     expect(modules.switches).toEqual(modulesOff());
-    expect(Object.values(modules.from)).toEqual(Array(5).fill("off by default"));
+    expect(Object.values(modules.from)).toEqual(Array(6).fill("off by default"));
     expect(draftPlan(modules.switches).map((s) => s.id)).toEqual(["brief", "write", "review"]);
   });
 
@@ -89,6 +89,7 @@ describe("optional modules: off unless the project's layers switch them", () => 
       fact_check: false,
       fill: false,
       rewrite: false,
+      series: false,
     });
     expect(modules.from).toEqual({
       research: "shared:shared",
@@ -96,6 +97,7 @@ describe("optional modules: off unless the project's layers switch them", () => 
       fact_check: "genre fiction",
       fill: "off by default",
       rewrite: "off by default",
+      series: "off by default",
     });
     const story = layer("story", { modules: { fact_check: true, outline: true } });
     expect(resolveModules([shared, story]).switches).toEqual({
@@ -104,6 +106,7 @@ describe("optional modules: off unless the project's layers switch them", () => 
       fact_check: true,
       fill: false,
       rewrite: false,
+      series: false,
     });
     // Another genre of the same project leaves the project's switches as they are.
     const brand = layer("brand", { genre: "report" });
@@ -115,7 +118,14 @@ describe("optional modules: off unless the project's layers switch them", () => 
       for (const outline of [false, true])
         for (const fact_check of [false, true])
           for (const fill of [false, true]) {
-            const plan = draftPlan({ research, outline, fact_check, fill, rewrite: false });
+            const plan = draftPlan({
+              research,
+              outline,
+              fact_check,
+              fill,
+              rewrite: false,
+              series: false,
+            });
             expect(draftPlanProblems(plan)).toEqual([]);
             expect(plan.at(-1)?.id).toBe("review");
           }
@@ -126,6 +136,7 @@ describe("optional modules: off unless the project's layers switch them", () => 
         fact_check: true,
         fill: false,
         rewrite: false,
+        series: false,
       }).map((s) => s.id),
     ).toEqual(["brief", "research", "outline", "write", "fact-check", "review"]);
     // The brief is made before the writer starts, by a role that is not the writer's. It has no switch either.
@@ -156,6 +167,7 @@ describe("optional modules: off unless the project's layers switch them", () => 
       fact_check: true,
       fill: false,
       rewrite: false,
+      series: false,
     });
     expect(on.some((s) => s.off === true)).toBe(false);
     expect(on.find((s) => s.id === "script")?.roles.map((r) => r.id)).toEqual([
