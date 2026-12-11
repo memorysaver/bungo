@@ -129,6 +129,8 @@ export interface LayerRules extends ScopeRules {
    * bungo has no default route, and a role without one is not dispatched.
    */
   routing?: Record<string, RouteSpec>;
+  /** Script type pairings by style word (D-45): roles to models, achievable effects, reference images. */
+  script_types?: Record<string, ScriptTypeDef>;
   /**
    * How many failed review rounds send work back before it goes to a person.
    * Like routing, this is the project's to set: bungo has no number of its
@@ -149,6 +151,37 @@ export interface LayerRules extends ScopeRules {
    * person's pick puts it into a round (docs/design/bungo-design.md D-20).
    */
   techniques?: string[];
+}
+
+/**
+ * One script type's pairing (D-45): which model writes, which designs the
+ * shots, which reviews, the effects the production pipeline can actually
+ * do, and the reference images the cinematographer reads. Keyed in a layer
+ * by the exact style word a rewrite is asked for; bungo has no list of its
+ * own and never branches on the word's meaning.
+ */
+export interface ScriptTypeDef {
+  writer?: RouteSpec;
+  cinematographer?: RouteSpec;
+  reviewer?: RouteSpec;
+  vfx_techniques?: string[];
+  reference_images?: string[];
+}
+
+/** The roles a script type can route. */
+export const SCRIPT_TYPE_ROLES = ["writer", "cinematographer", "reviewer"] as const;
+export type ScriptTypeRole = (typeof SCRIPT_TYPE_ROLES)[number];
+
+/** A script type resolved over the layers, with where each part came from. */
+export interface ResolvedScriptType {
+  style: string;
+  writer?: RouteSpec & { from: Provenance };
+  cinematographer?: RouteSpec & { from: Provenance };
+  reviewer?: RouteSpec & { from: Provenance };
+  vfx_techniques: string[];
+  reference_images: string[];
+  /** One digest over the resolved pairing: changing a model changes it. */
+  digest: string;
 }
 
 export interface ReviewLoopRules {
@@ -212,6 +245,7 @@ const LAYER_KEYS = new Set([
   "hard_rules",
   "required_gates",
   "routing",
+  "script_types",
   "review_loop",
   "fill",
   "stages",
@@ -318,6 +352,35 @@ function checkScope(raw: unknown, where: string, allowed: Set<string>): void {
   }
 }
 
+/** One route as a layer writes it: kind, model and effort, or a placeholder. */
+function checkRouteSpec(spec: unknown, at: string): void {
+  const blank = (value: unknown): boolean => typeof value !== "string" || value.trim() === "";
+  // A route with all three left empty is a placeholder, as `bungo init`
+  // writes it. It names nothing, so it routes nothing: the role is not
+  // dispatched until a person fills it in.
+  if (isPlaceholderRoute(spec)) return;
+  if (!isRecord(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) {
+    throw configError(
+      "invalid_layer",
+      `${at}: needs kind, model and effort. bungo does not fill any of them in.`,
+    );
+  }
+  for (const key of Object.keys(spec)) {
+    if (!["kind", "model", "effort", "permission_mode"].includes(key))
+      throw configError("invalid_layer", `${at}: unknown key "${key}".`);
+  }
+  if (
+    spec["permission_mode"] !== undefined &&
+    (typeof spec["permission_mode"] !== "string" ||
+      !["auto", "acceptEdits", "bypassPermissions"].includes(spec["permission_mode"]))
+  ) {
+    throw configError(
+      "invalid_layer",
+      `${at}: permission_mode must be "auto", "acceptEdits" or "bypassPermissions". bungo does not substitute another mode.`,
+    );
+  }
+}
+
 /** Parse and validate one layer file. Throws a config error on anything odd. */
 export function parseLayer(raw: unknown, where: string): LayerRules {
   checkScope(raw, where, LAYER_KEYS);
@@ -368,26 +431,32 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       throw configError("invalid_layer", `${where}.routing: expected an object.`);
     for (const [key, spec] of Object.entries(routing)) {
       checkRouteKey(key, `${where}.routing`);
-      const blank = (value: unknown): boolean => typeof value !== "string" || value.trim() === "";
-      // A route with all three left empty is a placeholder, as `bungo init`
-      // writes it. It names nothing, so it routes nothing: the role is not
-      // dispatched until a person fills it in.
-      if (isPlaceholderRoute(spec)) continue;
-      if (!isRecord(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) {
-        throw configError(
-          "invalid_layer",
-          `${where}.routing.${key}: needs kind, model and effort. bungo does not fill any of them in.`,
-        );
+      checkRouteSpec(spec, `${where}.routing.${key}`);
+    }
+  }
+  const scriptTypes = layer["script_types"];
+  if (scriptTypes !== undefined) {
+    if (!isRecord(scriptTypes))
+      throw configError("invalid_layer", `${where}.script_types: expected an object.`);
+    for (const [style, def] of Object.entries(scriptTypes)) {
+      const at = `${where}.script_types.${style}`;
+      if (style.trim() === "" || !isRecord(def))
+        throw configError("invalid_layer", `${at}: expected an object for a style word.`);
+      for (const key of Object.keys(def)) {
+        if (![...SCRIPT_TYPE_ROLES, "vfx_techniques", "reference_images"].includes(key))
+          throw configError("invalid_layer", `${at}: unknown key "${key}".`);
       }
-      if (
-        spec["permission_mode"] !== undefined &&
-        (typeof spec["permission_mode"] !== "string" ||
-          !["auto", "acceptEdits", "bypassPermissions"].includes(spec["permission_mode"]))
-      ) {
-        throw configError(
-          "invalid_layer",
-          `${where}.routing.${key}: permission_mode must be "auto", "acceptEdits" or "bypassPermissions". bungo does not substitute another mode.`,
-        );
+      for (const role of SCRIPT_TYPE_ROLES)
+        if (def[role] !== undefined) checkRouteSpec(def[role], `${at}.${role}`);
+      for (const key of ["vfx_techniques", "reference_images"] as const) {
+        const list = def[key];
+        if (
+          list !== undefined &&
+          (!Array.isArray(list) ||
+            list.some((v) => typeof v !== "string" || v.trim() === "") ||
+            new Set(list).size !== list.length)
+        )
+          throw configError("invalid_layer", `${at}.${key}: expected a list of words, each once.`);
       }
     }
   }
@@ -812,6 +881,65 @@ function checkOrder(layers: readonly LayerRules[]): void {
     }
     last = at;
   }
+}
+
+/**
+ * The pairing for one style word, resolved over the layers (D-45): a later
+ * layer's route for a role replaces an earlier one, the technique and
+ * reference-image lists are unions in layer order, and a placeholder route
+ * routes nothing. Null when no layer names the style.
+ */
+export function resolveScriptType(
+  layers: readonly LayerRules[],
+  style: string,
+): ResolvedScriptType | null {
+  let found = false;
+  const routes: Partial<Record<ScriptTypeRole, RouteSpec & { from: Provenance }>> = {};
+  const techniques: string[] = [];
+  const images: string[] = [];
+  for (const layer of layers) {
+    const def = layer.script_types?.[style];
+    if (def === undefined) continue;
+    found = true;
+    for (const role of SCRIPT_TYPE_ROLES) {
+      const spec = def[role];
+      if (spec === undefined || isPlaceholderRoute(spec)) continue;
+      routes[role] = {
+        kind: spec.kind,
+        model: spec.model,
+        effort: spec.effort,
+        ...(spec.permission_mode !== undefined ? { permission_mode: spec.permission_mode } : {}),
+        from: { layer: layer.layer, layer_id: layer.id, scope: `script_types.${style}.${role}` },
+      };
+    }
+    for (const technique of def.vfx_techniques ?? [])
+      if (!techniques.includes(technique)) techniques.push(technique);
+    for (const image of def.reference_images ?? []) if (!images.includes(image)) images.push(image);
+  }
+  if (!found) return null;
+  const plain = (route: (RouteSpec & { from: Provenance }) | undefined) =>
+    route === undefined
+      ? null
+      : {
+          kind: route.kind,
+          model: route.model,
+          effort: route.effort,
+          permission_mode: route.permission_mode ?? null,
+        };
+  return {
+    style,
+    ...routes,
+    vfx_techniques: techniques,
+    reference_images: images,
+    digest: digestJson({
+      style,
+      writer: plain(routes.writer),
+      cinematographer: plain(routes.cinematographer),
+      reviewer: plain(routes.reviewer),
+      vfx_techniques: techniques,
+      reference_images: images,
+    }),
+  };
 }
 
 export function composeRules(

@@ -35,6 +35,26 @@ export const REWRITE_SCRIPT_SHAPE =
   "  ]\n" +
   "}";
 
+/** The camera section of one scene, as the cinematographer is told it (D-46). */
+export const CAMERA_SHAPE =
+  '      "camera": {\n' +
+  '        "shot_size": "<extreme close-up, close-up, medium, wide, extreme wide, ...>",\n' +
+  '        "camera_move": "<dolly in, truck left, crane up, orbit, locked off, ...>",\n' +
+  '        "motivation": "<what the move follows or reveals>",\n' +
+  '        "lens": "<focal length or field of view, and what it does to the space>",\n' +
+  '        "focus": "<where focus sits and how it moves; depth behaviour>",\n' +
+  '        "transition_in": "<how this shot is entered from the previous one>",\n' +
+  '        "transition_out": "<how it hands over to the next>",\n' +
+  '        "vfx": { "technique": "<one of the configured techniques>", "serves": "<the technical detail it explains>" },\n' +
+  '        "light": "<light source, direction and colour behaviour>"\n' +
+  "      }";
+
+/** The script shape with a camera section on every scene (D-43, D-46). */
+export const REWRITE_SCRIPT_SHAPE_WITH_CAMERA = REWRITE_SCRIPT_SHAPE.replace(
+  '      "on_screen": "<text shown on screen, or null>"\n',
+  '      "on_screen": "<text shown on screen, or null>",\n' + CAMERA_SHAPE + "\n",
+);
+
 /** The shape of an alignment, as the agents are told it. */
 export const ALIGNMENT_SHAPE =
   "{\n" +
@@ -74,6 +94,38 @@ export const ALIGNMENT_CONTINUITY_SHAPE =
 /** The alignment shape with its continuity section, for an episode rewrite. */
 export const ALIGNMENT_SHAPE_WITH_CONTINUITY = `${ALIGNMENT_SHAPE.slice(0, -1)},\n${ALIGNMENT_CONTINUITY_SHAPE}\n}`;
 
+/** The camera section an alignment gains when the rewrite was cinematographed (D-47). */
+export const ALIGNMENT_CAMERA_SHAPE =
+  '  "camera": {\n' +
+  '    "fit": "<yes|partly|no>",\n' +
+  '    "notes": "<short>",\n' +
+  '    "breaks": [\n' +
+  '      "<a shot that teleports out of the continuous space, an effect that contradicts the physics, or a shot that does not serve the hook>"\n' +
+  "    ]\n" +
+  "  }";
+
+/** The alignment shape for a cinematographed rewrite, with continuity when it is also an episode. */
+export function alignmentShape(has: { continuity: boolean; camera: boolean }): string {
+  const parts = [ALIGNMENT_SHAPE.slice(0, -1)];
+  if (has.continuity) parts.push(ALIGNMENT_CONTINUITY_SHAPE);
+  if (has.camera) parts.push(ALIGNMENT_CAMERA_SHAPE);
+  return `${parts.join(",\n")}\n}`;
+}
+
+/** How one scene is shot, as the cinematographer designs it (D-46). */
+export interface SceneCamera {
+  shot_size: string;
+  camera_move: string;
+  motivation: string;
+  lens: string;
+  focus: string;
+  transition_in: string;
+  transition_out: string;
+  /** The effect and the technical detail it explains; null when the shot needs none. */
+  vfx: { technique: string; serves: string } | null;
+  light: string;
+}
+
 /** One scene of a rewritten script. */
 export interface ScriptScene {
   id: string;
@@ -81,6 +133,8 @@ export interface ScriptScene {
   voiceover: string;
   timing_seconds: string;
   on_screen: string | null;
+  /** How the scene is shot; present when a cinematographer designed it (D-43). */
+  camera?: SceneCamera;
 }
 
 /** A rewritten script: scenes, picture, voiceover, timing, on-screen text. */
@@ -111,6 +165,11 @@ export interface Alignment {
    * to one (D-39, D-42). Absent for a plain rewrite.
    */
   continuity?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
+  /**
+   * The camera check, when the rewrite was cinematographed (D-47).
+   * Absent for a rewrite with no cinematographer configured.
+   */
+  camera?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -125,11 +184,42 @@ function fitOf(value: unknown): "yes" | "partly" | "no" | null {
   return value === "yes" || value === "partly" || value === "no" ? value : null;
 }
 
+const CAMERA_FIELDS = [
+  "shot_size",
+  "camera_move",
+  "motivation",
+  "lens",
+  "focus",
+  "transition_in",
+  "transition_out",
+  "light",
+] as const;
+
+/** The shape problems of one scene's camera section (D-46). */
+export function cameraProblems(raw: unknown, index: number): string[] {
+  if (!isRecord(raw)) return [`scenes[${index}] needs a camera section`];
+  const problems: string[] = [];
+  for (const field of CAMERA_FIELDS)
+    if (!nonEmpty(raw[field])) problems.push(`scenes[${index}].camera needs ${field}`);
+  const vfx = raw["vfx"];
+  if (vfx !== null && vfx !== undefined) {
+    if (!isRecord(vfx) || !nonEmpty(vfx["technique"]) || !nonEmpty(vfx["serves"]))
+      problems.push(
+        `scenes[${index}].camera.vfx needs a technique and the detail it serves, or null`,
+      );
+  }
+  return problems;
+}
+
 /**
  * The shape problems of a script, before any check against the base or the
  * material. A script with no scenes is not a script.
  */
-export function validateScript(raw: unknown, goalId: string | null): string[] {
+export function validateScript(
+  raw: unknown,
+  goalId: string | null,
+  options: { camera?: boolean } = {},
+): string[] {
   const problems: string[] = [];
   if (!isRecord(raw)) return ["script.json is not a JSON object"];
   if (raw["schema"] !== "bungo-script/v1") problems.push("script schema must be bungo-script/v1");
@@ -160,6 +250,8 @@ export function validateScript(raw: unknown, goalId: string | null): string[] {
       typeof scene["on_screen"] !== "string"
     )
       problems.push(`scenes[${i}] on_screen must be text or null`);
+    if (options.camera === true || scene["camera"] !== undefined)
+      problems.push(...cameraProblems(scene["camera"], i));
   }
   return problems;
 }
@@ -213,18 +305,15 @@ export function validateAlignment(raw: unknown, goalId: string | null): string[]
   // Continuity, when the rewrite is an episode bound to a series bible:
   // checked after the facts and before the visuals, and a break is a
   // review failure the way a fact failure is. Absent for a plain rewrite.
-  const continuity = raw["continuity"];
-  if (continuity !== undefined) {
-    if (!isRecord(continuity)) problems.push("continuity must be an object");
+  for (const section of ["continuity", "camera"] as const) {
+    const value = raw[section];
+    if (value === undefined) continue;
+    if (!isRecord(value)) problems.push(`${section} must be an object`);
     else {
-      if (fitOf(continuity["fit"]) === null)
-        problems.push("continuity fit must be yes, partly or no");
-      if (!nonEmpty(continuity["notes"])) problems.push("continuity needs notes");
-      if (
-        !Array.isArray(continuity["breaks"]) ||
-        !continuity["breaks"].every((v) => typeof v === "string")
-      )
-        problems.push("continuity breaks must be a list of text");
+      if (fitOf(value["fit"]) === null) problems.push(`${section} fit must be yes, partly or no`);
+      if (!nonEmpty(value["notes"])) problems.push(`${section} needs notes`);
+      if (!Array.isArray(value["breaks"]) || !value["breaks"].every((v) => typeof v === "string"))
+        problems.push(`${section} breaks must be a list of text`);
     }
   }
   return problems;
@@ -245,6 +334,21 @@ export function continuityOf(
   };
 }
 
+/** The camera check of an alignment, as the host holds it; null when not cinematographed. */
+export function cameraCheckOf(
+  raw: unknown,
+): { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] } | null {
+  if (!isRecord(raw) || !isRecord(raw["camera"])) return null;
+  const camera = raw["camera"];
+  const fit = fitOf(camera["fit"]);
+  if (fit === null || !Array.isArray(camera["breaks"])) return null;
+  return {
+    fit,
+    notes: typeof camera["notes"] === "string" ? camera["notes"] : "",
+    breaks: camera["breaks"].filter((v): v is string => typeof v === "string"),
+  };
+}
+
 /** The scenes of a script, as the host holds them. */
 export function scenesOf(raw: unknown): ScriptScene[] {
   if (!isRecord(raw) || !Array.isArray(raw["scenes"])) return [];
@@ -258,10 +362,14 @@ export function scenesOf(raw: unknown): ScriptScene[] {
         (typeof scene["timing_seconds"] === "string" ||
           typeof scene["timing_seconds"] === "number"),
     )
-    .map((scene) => ({
-      ...scene,
-      timing_seconds: String(scene["timing_seconds"]),
-    }));
+    .map((scene) => {
+      const { camera, ...rest } = scene as ScriptScene;
+      return {
+        ...rest,
+        timing_seconds: String(scene["timing_seconds"]),
+        ...(camera !== undefined && cameraProblems(camera, 0).length === 0 ? { camera } : {}),
+      };
+    });
 }
 
 /** The voiceover of a script, one scene after another, for looking quotes up in. */
@@ -396,6 +504,9 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "does its opening follow the previous episode's ending and its hook, does its ending hand off to the next, " +
       "and does it explain only the details the bible gives this episode? Quote the exact spans, and say so when there is no previous episode. " +
       "List every gap the script left out, by claim id. " +
+      "When the script carries a camera section on its scenes, check the camera after continuity and before the visuals: " +
+      "does it stay inside the continuous space with no teleporting between shots, does no effect contradict the physics being explained, " +
+      "does every effect serve the technical detail it claims, and does each shot serve the hook? A move with no motivation is a break. " +
       "Last, visuals, secondary: each scene's visual direction must agree with its words, and an on-screen text is either spoken or flagged screen-only. " +
       "A mismatch is a note, not a refusal.",
     required: [ALIGNMENT_FILE],
@@ -405,9 +516,93 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
   },
 ];
 
+/**
+ * The cinematographer step (D-43, D-44): between the writer and the
+ * reviewer, only when the script type configures a cinematographer. It
+ * hands back the writer's script with a camera section on every scene and
+ * changes no copy; the host checks that mechanically.
+ */
+export const CINEMATOGRAPHY_STEP: DraftStepDef = {
+  id: "cinematography",
+  module: "rewrite",
+  stage: "script",
+  role: "cinematographer",
+  kind: "content",
+  task:
+    "Design how this script is shot. You are the cinematographer: the writer wrote the copy and the picture intent, and you decide the shot language. " +
+    "Read every reference image among your inputs before you design: judge composition, depth, light and colour from the images themselves, not from their names. " +
+    "Hand back the writer's script with a camera section on every scene: shot size, camera move and its motivation, lens, focus and depth behaviour, " +
+    "the transition in and out, the effect if the shot needs one, and the light. " +
+    "Change nothing else: scene ids, picture, voiceover, timing and on-screen text come back exactly as the writer wrote them; the host checks. " +
+    "Every move needs a motivation — what it follows or reveals. An effect may only be one of the configured techniques, and it must serve the technical detail " +
+    "being explained in that scene, never decoration; when a shot needs no effect, say so with null. " +
+    "Keep the camera inside the one continuous space the script and any series bible name: transitions carry the viewer through it, never teleport. " +
+    "Design for the hook first: the opening shot earns the next second, and every shot after it earns its place.",
+  required: [SCRIPT_FILE],
+  optional: ["notes.md"],
+  shape: REWRITE_SCRIPT_SHAPE_WITH_CAMERA,
+  network: false,
+};
+
 /** The step def of a rewrite step, or undefined for a draft step. */
 export function rewriteStep(id: DraftStepId): DraftStepDef | undefined {
+  if (id === CINEMATOGRAPHY_STEP.id) return CINEMATOGRAPHY_STEP;
   return REWRITE_STEPS.find((step) => step.id === id);
+}
+
+/**
+ * What the host can check mechanically about a cinematographed script
+ * against the writer's own script (D-43, D-46): the copy came back
+ * unchanged, every scene has a complete camera section, and every named
+ * effect is one of the configured techniques. Empty means it holds.
+ */
+export function checkCinematography(input: {
+  writer: readonly ScriptScene[];
+  scenes: readonly ScriptScene[];
+  techniques: readonly string[];
+}): string[] {
+  const problems: string[] = [];
+  if (input.scenes.length !== input.writer.length)
+    problems.push(
+      `the cinematographer handed back ${input.scenes.length} scenes; the writer wrote ${input.writer.length}`,
+    );
+  for (const [i, scene] of input.scenes.entries()) {
+    const before = input.writer[i];
+    if (before !== undefined) {
+      for (const field of ["id", "picture", "voiceover", "timing_seconds"] as const)
+        if (String(scene[field]) !== String(before[field]))
+          problems.push(
+            `scenes[${i}].${field} was changed by the cinematographer; the copy is the writer's`,
+          );
+      if ((scene.on_screen ?? null) !== (before.on_screen ?? null))
+        problems.push(
+          `scenes[${i}].on_screen was changed by the cinematographer; the copy is the writer's`,
+        );
+    }
+    problems.push(...cameraProblems(scene.camera, i));
+    const technique = scene.camera?.vfx?.technique;
+    if (
+      technique !== undefined &&
+      input.techniques.length > 0 &&
+      !input.techniques.includes(technique)
+    )
+      problems.push(
+        `scenes[${i}].camera.vfx.technique "${technique}" is not one of the configured techniques (${input.techniques.join(", ")})`,
+      );
+  }
+  return problems;
+}
+
+/** One scene's camera section as a line a person can read. */
+export function cameraLine(scene: ScriptScene): string | null {
+  const camera = scene.camera;
+  if (camera === undefined) return null;
+  const vfx = camera.vfx ? `${camera.vfx.technique} (serves ${camera.vfx.serves})` : "none";
+  return (
+    `${camera.shot_size}; ${camera.camera_move} — ${camera.motivation}; lens ${camera.lens}; ` +
+    `focus ${camera.focus}; in: ${camera.transition_in}; out: ${camera.transition_out}; ` +
+    `vfx ${vfx}; light ${camera.light}`
+  );
 }
 
 /** A rewrite record: one invocation, one base, one style, one alignment. */
@@ -439,7 +634,25 @@ export interface RewriteRecord {
      * bound to one (D-39). Absent for a plain rewrite.
      */
     continuity?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
+    /** The camera check, when the rewrite was cinematographed (D-47). */
+    camera?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
   } | null;
+  /**
+   * The script-type pairing this rewrite ran under, when its style
+   * configured a cinematographer (D-45): the pairing digest, the three
+   * routes that actually ran, the achievable techniques and the reference
+   * images with their digests. Absent for a plain rewrite.
+   */
+  cinematography?: {
+    pairing_digest: string;
+    routes: {
+      writer: { kind: string; model: string; effort: string };
+      cinematographer: { kind: string; model: string; effort: string };
+      reviewer: { kind: string; model: string; effort: string };
+    };
+    vfx_techniques: string[];
+    reference_images: { path: string; sha256: string }[];
+  };
   /**
    * The series bible this rewrite is an episode of, when it is bound to
    * one (D-39, D-40): the bible's id, the episode number, and the digest

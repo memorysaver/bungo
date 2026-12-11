@@ -93,6 +93,35 @@ a stub. To set or change an existing story's brand without a terminal:
 - bungo never picks a model. The one fallback is a key of the project's own
   routing, never another agent or model of bungo's.
 
+## Script types: which model writes, shoots and reviews a style
+
+```json
+"script_types": {
+  "screenplay": {
+    "writer":          { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
+    "cinematographer": { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
+    "reviewer":        { "kind": "<agent cli>", "model": "<model>", "effort": "<effort>" },
+    "vfx_techniques": ["<a technique the production pipeline can actually do>"],
+    "reference_images": ["<image path relative to the project root>"]
+  }
+}
+```
+
+Keyed by the exact style word a rewrite is asked for (`--style
+screenplay` reads the `screenplay` entry). Layers merge outside-in: a
+later layer's route for a role wins; the two lists are unions. When the
+entry names a `cinematographer`, `bungo rewrite` designs the shot
+language too — shot size, camera move and motivation, lens, focus,
+transitions, effect, light — by that model, reading the
+`reference_images` (png, jpg, jpeg, webp, gif or avif files inside the
+project; a missing or unusable one refuses the rewrite before any agent
+starts). Effects may only be the listed `vfx_techniques`. Writer,
+cinematographer and reviewer must resolve to three different models.
+An entry naming only a cinematographer keeps the writer and reviewer
+routes the story already had; a style with no entry, or no
+cinematographer in it, rewrites as before. The pairing is digested onto
+the rewrite record with the routes that ran.
+
 ## Caps
 
 ```json

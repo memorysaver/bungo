@@ -1,0 +1,30 @@
+schema_version: 1
+kind: change
+id: C-6
+title: 'Cinematography: shot language inside rewrite, by a separate role'
+status: pending
+description: 'Add a cinematographer step inside bungo rewrite: writer, cinematographer and reviewer are three roles bound to three models by a script-type pairing in the rules layers; every scene gains a camera section; effects only from the configured achievable set; the reviewer checks the camera. Release as 0.15.0.'
+refs:
+- D-43
+- D-44
+- D-45
+- D-46
+- D-47
+paths:
+- docs/design/cinematography.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-11T09:22:31.121Z
+updated_at: 2026-12-11T09:22:31.121Z
+data:
+  specs:
+  - capability: cinematography
+    path: docs/design/cinematography.md

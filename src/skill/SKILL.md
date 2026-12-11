@@ -74,8 +74,11 @@ reads in that voice first, then the goal, the facts, and the visuals
 second. When they say how a rewrite reads, record it with `bungo feel
 --story <id> --rewrite <rewrite id>`, and rewrite it again from that
 script with `bungo rewrite --story <id> --style <word> --from-rewrite
-<rewrite id>`; without their reaction to it, that refuses. See the
-procedure `rewrite`.
+<rewrite id>`; without their reaction to it, that refuses. When the
+project's rules pair that style with a cinematographer, the rewrite also
+designs how each scene is shot — shot size, camera move, lens, focus,
+transitions, effects, light — by a separate model that reads the
+reference images and changes no copy. See the procedure `rewrite`.
 
 ## Your person's words
 

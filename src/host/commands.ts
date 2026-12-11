@@ -32,6 +32,8 @@ import {
   type ResolvedModules,
   resolveGenre,
   resolveModules,
+  resolveScriptType,
+  type ResolvedScriptType,
   reviewLoopCap,
   type RouteSpec,
   SETUP_ROUTE_FALLBACK,
@@ -223,7 +225,11 @@ import {
 import {
   ALIGNMENT_FILE,
   type Alignment,
-  ALIGNMENT_SHAPE_WITH_CONTINUITY,
+  alignmentShape,
+  cameraCheckOf,
+  cameraLine,
+  checkCinematography,
+  CINEMATOGRAPHY_STEP,
   checkScriptFacts,
   checkVoiceMarkers,
   continuityOf,
@@ -951,8 +957,9 @@ export async function cmdRun(
   const role = step.role;
   if (options.with.length > 0)
     ctx = loadContext(project, storyId, { stage, role, flags: options.with });
-  const roleD = roleDef(stage, role);
-  const stageD = stageDef(stage);
+  const model = applyModules(STAGE_MODEL, ctx.modules.switches);
+  const roleD = roleDef(stage, role, model);
+  const stageD = stageDef(stage, model);
   const composition = ctx.compose(stage, role);
   if (!composition.route) throw noRoute(composition, `"${stage}.${role}"`);
   const adapter = adapterFor(composition.route.kind);
@@ -1027,7 +1034,7 @@ export async function cmdRun(
   }
   // Adopted work from earlier stages is read from the evidence the host copied at adoption.
   for (const earlier of STAGES.slice(0, STAGES.indexOf(stage))) {
-    for (const earlierRole of stageDef(earlier).roles) {
+    for (const earlierRole of stageDef(earlier, model).roles) {
       if (earlierRole.kind === "review") continue;
       const adoption = ctx.evaluator.validAdoption(earlier, earlierRole.id);
       if (!adoption) continue;
@@ -7009,6 +7016,15 @@ interface Assembly {
       bible_digest: string;
       previousEpisode: { id: string; script: Script; evidence: string } | null;
     } | null;
+    /**
+     * The script-type pairing this rewrite is shot under (D-45), when its
+     * style configures a cinematographer, with the reference images
+     * resolved inside the project. Null for a plain rewrite.
+     */
+    cinematography: {
+      pairing: ResolvedScriptType;
+      reference_images: { path: string; file: string; sha256: string }[];
+    } | null;
   } | null;
   /**
    * When this assembly is a series draft, not a draft round or a rewrite:
@@ -7330,9 +7346,9 @@ function readRewriteScript(
   storyId: string,
   record: RewriteRecord,
 ): { script: Script; evidence: string } {
-  const run = listDraftRuns(project, storyId).find(
-    (r) => r.step === "rewrite" && r.rewrite_id === record.id,
-  );
+  const runs = listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id);
+  const run =
+    runs.find((r) => r.step === "cinematography") ?? runs.find((r) => r.step === "rewrite");
   if (!run)
     throw conflict(
       "evidence_missing",
@@ -7585,7 +7601,20 @@ function assembleRewrite(
   const rewrites = story.records.filter((r): r is RewriteRecord => r.type === "rewrite");
   const number = rewrites.length + 1;
   const id = `rewrite-r${number}-${deps.randomHex(8)}`;
-  const defs: DraftStepDef[] = [draftStep("brief"), ...REWRITE_STEPS];
+  // The script-type pairing for this style word (D-45): a configured
+  // cinematographer inserts the cinematography step between the writer
+  // and the reviewer; without one the rewrite is exactly as before.
+  const pairing = resolveScriptType(layers, style);
+  const cinematography =
+    pairing?.cinematographer === undefined
+      ? null
+      : { pairing, reference_images: resolveReferenceImages(project, pairing) };
+  const defs: DraftStepDef[] = [
+    draftStep("brief"),
+    REWRITE_STEPS[0] as DraftStepDef,
+    ...(cinematography ? [CINEMATOGRAPHY_STEP] : []),
+    REWRITE_STEPS[1] as DraftStepDef,
+  ];
   const choice = latestTechniqueChoice(story.records);
   const picked = choice && choice.picked.length > 0 ? choice : null;
   const pickLayer = picked
@@ -7598,7 +7627,17 @@ function assembleRewrite(
     const stepLayers =
       pickLayer && TECHNIQUE_STEPS.includes(def.id) ? [...layers, pickLayer] : layers;
     const composition = composeRules(stepLayers, def.stage, def.role, locked);
-    let route = composition.route;
+    // A script-type pairing route for this role wins over the stage and
+    // copy routes, for this style only (D-45).
+    const paired =
+      def.id === "rewrite"
+        ? pairing?.writer
+        : def.id === "cinematography"
+          ? pairing?.cinematographer
+          : def.id === "align"
+            ? pairing?.reviewer
+            : undefined;
+    let route = paired ?? composition.route;
     if (!route && (def.id === "rewrite" || def.id === "align")) {
       // No script route declared for this role: the story's copy route.
       route = composeRules(stepLayers, "copy", def.role, locked).route;
@@ -7607,6 +7646,24 @@ function assembleRewrite(
     adapterFor(route.kind);
     return { def, composition, route };
   });
+  if (cinematography) {
+    // Three roles, three models (D-44): nobody reviews their own layer.
+    const byStep = new Map(composed.map((c) => [c.def.id, c.route]));
+    const named = [
+      ["writer", byStep.get("rewrite")],
+      ["cinematographer", byStep.get("cinematography")],
+      ["reviewer", byStep.get("align")],
+    ] as const;
+    for (const [i, [roleA, routeA]] of named.entries())
+      for (const [roleB, routeB] of named.slice(i + 1))
+        if (routeA && routeB && routeA.kind === routeB.kind && routeA.model === routeB.model)
+          throw configError(
+            "cinematography_same_model",
+            `The ${roleA} and the ${roleB} of style "${style}" resolve to the same model (${routeA.kind} ${routeA.model}). ` +
+              `Shot design is its own role: writer, cinematographer and reviewer are three different models, so nobody reviews their own layer. ` +
+              `Change one route in the script_types pairing for "${style}" in a rules layer. Nothing was written.`,
+          );
+  }
   const setup = loadSetup(project);
   const goal = draftGoal(story, setup);
   const topic = storyBrief(layers).topic ?? story.topic ?? null;
@@ -7739,9 +7796,48 @@ function assembleRewrite(
             },
       reaction,
       series,
+      cinematography,
     },
     series: null,
   };
+}
+
+const REFERENCE_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"]);
+
+/**
+ * The reference images a script type names (D-44), resolved inside the
+ * project: each must be a regular image file under the project root, and
+ * is hashed as the host holds it. Anything else refuses the assembly
+ * before any agent starts.
+ */
+function resolveReferenceImages(
+  project: Project,
+  pairing: ResolvedScriptType,
+): { path: string; file: string; sha256: string }[] {
+  return pairing.reference_images.map((rel) => {
+    const refuse = (why: string): never => {
+      throw configError(
+        "reference_image_unusable",
+        `The reference image "${rel}" of script type "${pairing.style}" ${why}. ` +
+          `Name an image file inside the project in script_types.${pairing.style}.reference_images. Nothing was written.`,
+      );
+    };
+    if (path.isAbsolute(rel)) refuse("is an absolute path");
+    if (!REFERENCE_IMAGE_EXTENSIONS.has(path.extname(rel).toLowerCase()))
+      refuse("is not an image file (png, jpg, jpeg, webp, gif or avif)");
+    const file = path.resolve(project.root, rel);
+    const root = fs.realpathSync(project.root);
+    let real: string;
+    try {
+      real = fs.realpathSync(file);
+    } catch {
+      return refuse("does not exist");
+    }
+    if (real !== root && !real.startsWith(`${root}${path.sep}`))
+      refuse("resolves outside the project");
+    if (!fs.statSync(real).isFile()) refuse("is not a regular file");
+    return { path: rel, file: real, sha256: hashFile(real) };
+  });
 }
 
 /**
@@ -8046,7 +8142,8 @@ const STEP_READS: Record<DraftStepId, DraftStepId[]> = {
   "fact-check": ["write", "research"],
   review: ["write", "research", "outline", "fact-check"],
   rewrite: [],
-  align: ["rewrite"],
+  cinematography: ["rewrite"],
+  align: ["rewrite", "cinematography"],
   series: [],
   "series-review": ["series"],
 };
@@ -8129,8 +8226,38 @@ function draftCollectSpec(
         }
         case "rewrite":
           return validateScript(doc, run.goal_id);
-        case "align":
-          return validateAlignment(doc, run.goal_id);
+        case "cinematography": {
+          const problems = validateScript(doc, run.goal_id, { camera: true });
+          // The copy is the writer's (D-43): checked against the host's own
+          // copy of the writer's script, and every effect against the
+          // configured techniques (D-46).
+          const writerRun = listDraftRuns(project, run.story)
+            .filter(
+              (r) =>
+                r.step === "rewrite" &&
+                r.rewrite_id === run.rewrite_id &&
+                (r.state === "held" || r.state === "adopted"),
+            )
+            .at(-1);
+          if (!writerRun) problems.push("the writer's script is not on record to check against");
+          else
+            problems.push(
+              ...checkCinematography({
+                writer: scenesOf(
+                  readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE),
+                ),
+                scenes: scenesOf(doc),
+                techniques: run.vfx_techniques ?? [],
+              }),
+            );
+          return problems;
+        }
+        case "align": {
+          const problems = validateAlignment(doc, run.goal_id);
+          if (run.vfx_techniques !== undefined && cameraCheckOf(doc) === null)
+            problems.push("alignment needs a camera section: this rewrite was cinematographed");
+          return problems;
+        }
         case "series":
           return validateBible(doc, run.goal_id);
         case "series-review":
@@ -8217,12 +8344,19 @@ const BRIEF_READERS: readonly DraftStepId[] = [
   "write",
   "review",
   "rewrite",
+  "cinematography",
   "align",
   "series",
   "series-review",
 ];
 /** The steps a person's pick of technique principles reaches: the writer and the reviewer of the copy. */
-const TECHNIQUE_STEPS: readonly DraftStepId[] = ["write", "review", "rewrite", "align"];
+const TECHNIQUE_STEPS: readonly DraftStepId[] = [
+  "write",
+  "review",
+  "rewrite",
+  "cinematography",
+  "align",
+];
 
 /** What the fill step of a round handed in, checked by the host against the copies of the sources it saved. */
 function checkedFill(done: HeldStep, asked: readonly FillGap[]): FillOutcome[] {
@@ -8278,6 +8412,8 @@ interface StepPlan {
       /** Name of the packet input that holds the previous episode's script. */
       previous_episode?: string;
     };
+    /** The cinematography pairing (D-45), when the style configures one. */
+    cinematography?: { vfx_techniques: string[]; reference_images: string[] };
   };
   /** The series and series-review steps: the base copy the bible is drafted from. */
   series?: {
@@ -8333,7 +8469,7 @@ function planStep(
   // Every step's packet names the rewrite, so the brief knows what it is for.
   let rewrite: StepPlan["rewrite"];
   if (asm.rewrite) {
-    if (step.def.id === "rewrite" || step.def.id === "align") {
+    if (step.def.id === "rewrite" || step.def.id === "cinematography" || step.def.id === "align") {
       addText("rewrite-base", "packet/inputs/rewrite-base.json", {
         schema: "bungo-rewrite-base/v1",
         draft: asm.rewrite.base.draft,
@@ -8347,7 +8483,10 @@ function planStep(
     // reads what the person read, to correct the reader card.
     if (
       asm.rewrite.previous &&
-      (step.def.id === "brief" || step.def.id === "rewrite" || step.def.id === "align")
+      (step.def.id === "brief" ||
+        step.def.id === "rewrite" ||
+        step.def.id === "cinematography" ||
+        step.def.id === "align")
     ) {
       addText("previous-script", "packet/inputs/previous-script.json", {
         schema: "bungo-script/v1",
@@ -8374,7 +8513,10 @@ function planStep(
   // The bible an episode is written against, as the host holds it, with
   // the previous episode's script when one exists: the rewrite and align
   // steps read them from these inputs, never from a file handed in now.
-  if (asm.rewrite?.series && (step.def.id === "rewrite" || step.def.id === "align")) {
+  if (
+    asm.rewrite?.series &&
+    (step.def.id === "rewrite" || step.def.id === "cinematography" || step.def.id === "align")
+  ) {
     const binding = asm.rewrite.series;
     const episode = episodeOf(binding.bible, binding.episode);
     const handoffs = binding.bible.handoffs;
@@ -8409,6 +8551,27 @@ function planStep(
           ...(binding.previousEpisode ? { previous_episode: "previous-episode" } : {}),
         },
       };
+  }
+  // The reference images the cinematographer reads (D-44), copied into the
+  // cinematography and align packets as named inputs, hashed as held.
+  if (asm.rewrite?.cinematography && rewrite) {
+    const names: string[] = [];
+    if (step.def.id === "cinematography" || step.def.id === "align") {
+      for (const [i, image] of asm.rewrite.cinematography.reference_images.entries()) {
+        const name = `reference-images/${i + 1}-${path.basename(image.path)}`;
+        const to = `packet/inputs/${name}`;
+        copies.push({ from: image.file, to });
+        inputs.push({ name, path: to, sha256: image.sha256 });
+        names.push(name);
+      }
+    }
+    rewrite = {
+      ...rewrite,
+      cinematography: {
+        vfx_techniques: asm.rewrite.cinematography.pairing.vfx_techniques,
+        reference_images: names,
+      },
+    };
   }
   // The base copy a bible is drafted from, as the host holds it: the
   // series and series-review steps read it from this input, never from a
@@ -8585,7 +8748,10 @@ function planStep(
   if (
     rwReaction &&
     asm.rewrite?.previous &&
-    (step.def.id === "brief" || step.def.id === "rewrite" || step.def.id === "align")
+    (step.def.id === "brief" ||
+      step.def.id === "rewrite" ||
+      step.def.id === "cinematography" ||
+      step.def.id === "align")
   ) {
     addText("reaction", "packet/inputs/reaction.json", rewriteBrief(rwReaction));
     addDir("previous/rewrite", asm.rewrite.previous.evidence);
@@ -8651,7 +8817,8 @@ function planStep(
       from: asm.seeds.map((seed) => ({ story: seed.story, because: seed.because })),
     };
   }
-  const written = held.get("write") ?? held.get("rewrite") ?? held.get("series");
+  const written =
+    held.get("write") ?? held.get("cinematography") ?? held.get("rewrite") ?? held.get("series");
   const reads = step.def.kind === "review" && written !== undefined;
   const reviewTargets: DraftRunFile["review_targets"] = reads
     ? [
@@ -8796,8 +8963,11 @@ function buildStep(
         })
       : step.def.id === "write" && hasBaseDraft(asm)
         ? WRITE_SHAPE_WITH_BASE
-        : step.def.id === "align" && asm.rewrite?.series
-          ? ALIGNMENT_SHAPE_WITH_CONTINUITY
+        : step.def.id === "align" && asm.rewrite
+          ? alignmentShape({
+              continuity: asm.rewrite.series !== null,
+              camera: asm.rewrite.cinematography !== null,
+            })
           : step.def.shape;
   const prompt = renderPrompt(packet, shape);
   const argv = adapterFor(step.route.kind).buildArgv({
@@ -9162,6 +9332,9 @@ async function runStep(
       ...(asm.rewrite ? { rewrite_id: asm.rewrite.id } : {}),
       ...(asm.series ? { series_id: asm.series.id } : {}),
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
+      ...((name === "cinematography" || name === "align") && plan.rewrite?.cinematography
+        ? { vfx_techniques: plan.rewrite.cinematography.vfx_techniques }
+        : {}),
       ...(plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {}),
       discoverable,
       candidate_bind: candidateBind,
@@ -11201,6 +11374,14 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
     `  style:       ${list(selected(writer, "style"))}`,
     `  route:       ${list(selected(writer, "route"))}`,
     ...(persona.length > 0 ? [`  persona:     ${persona.join(", ")}`] : []),
+    `  writer:      ${routeText(writer.route)} as ${writer.def.role}`,
+    ...(rewrite.cinematography
+      ? [
+          `  cinematographer: ${routeText((asm.steps.find((x) => x.def.id === "cinematography") as StepSetup).route)} as cinematographer (script type "${rewrite.style}", pairing ${rewrite.cinematography.pairing.digest.slice(0, 12)})`,
+          `  effects:     ${rewrite.cinematography.pairing.vfx_techniques.length > 0 ? rewrite.cinematography.pairing.vfx_techniques.join(", ") : "no technique list configured"}`,
+          `  reference images: ${rewrite.cinematography.reference_images.length > 0 ? rewrite.cinematography.reference_images.map((i) => i.path).join(", ") : "none configured"}`,
+        ]
+      : []),
     `  reviewer:    ${routeText(reviewer.route)} as ${reviewer.def.role}`,
     `  modules:     ${moduleLine(asm.modules)}`,
     `  standard:    ${
@@ -11265,6 +11446,15 @@ function seriesAssemblyLines(deps: Deps, asm: Assembly): string[] {
         : "none; the reviewer judges from the principles and the goal"
     }`,
   ];
+}
+
+/** The route a step of this assembly ran under, as the record holds it. */
+function routeRecord(
+  asm: Assembly,
+  step: DraftStepId,
+): { kind: string; model: string; effort: string } {
+  const route = (asm.steps.find((s) => s.def.id === step) as StepSetup).route;
+  return { kind: route.kind, model: route.model, effort: route.effort };
 }
 
 export interface RewriteOptions {
@@ -11332,6 +11522,18 @@ export async function cmdRewrite(
         }
       : {}),
     ...(rewrite.reaction ? { reaction: rewrite.reaction.id } : {}),
+    ...(rewrite.cinematography
+      ? {
+          cinematography: {
+            pairing_digest: rewrite.cinematography.pairing.digest,
+            vfx_techniques: rewrite.cinematography.pairing.vfx_techniques,
+            reference_images: rewrite.cinematography.reference_images.map((i) => ({
+              path: i.path,
+              sha256: i.sha256,
+            })),
+          },
+        }
+      : {}),
     genre: packetGenre(asm.genre),
     topic: asm.topic,
     material: asm.material.map(({ file: _file, ...rest }) => rest),
@@ -11421,14 +11623,14 @@ export async function cmdRewrite(
   } catch (error) {
     // A rewrite whose alignment did not finish is not on record. The person
     // still sees the script, marked as not yet aligned.
-    const written = held.get("rewrite");
+    const written = held.get("cinematography") ?? held.get("rewrite");
     if (error instanceof BungoError && written && !held.has("align")) {
-      const scenes = scenesOf(
-        readCandidateJson(written.frozen, rewriteStep("rewrite")?.required[0] ?? ""),
-      );
+      const scenes = scenesOf(readCandidateJson(written.frozen, SCRIPT_FILE));
       for (const scene of scenes) {
         deps.progress(`── Scene ${scene.id} (${scene.timing_seconds}s, not yet aligned) ──`);
         deps.progress(`Picture: ${scene.picture}`);
+        const camera = cameraLine(scene);
+        if (camera !== null) deps.progress(`Camera: ${camera}`);
         deps.progress(`Voiceover: ${scene.voiceover}`);
         if (scene.on_screen !== null) deps.progress(`On screen: ${scene.on_screen}`);
         deps.progress("");
@@ -11456,7 +11658,8 @@ export async function cmdRewrite(
       `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`bungo rewrite --story ${storyId} --style ${style}\` again.`,
     );
   }
-  const writerRun = (held.get("rewrite") as HeldStep).run;
+  const finalStep = (held.get("cinematography") ?? held.get("rewrite")) as HeldStep;
+  const writerRun = finalStep.run;
   for (const done of held.values()) {
     for (const target of done.run.review_targets) {
       if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) {
@@ -11480,7 +11683,7 @@ export async function cmdRewrite(
       evidence: fileEvidence(project, done.run, done.frozen),
     };
   });
-  const scriptDoc = readCandidateJson((held.get("rewrite") as HeldStep).frozen, SCRIPT_FILE);
+  const scriptDoc = readCandidateJson(finalStep.frozen, SCRIPT_FILE);
   const alignmentDoc = readCandidateJson(
     (held.get("align") as HeldStep).frozen,
     ALIGNMENT_FILE,
@@ -11548,7 +11751,33 @@ export async function cmdRewrite(
       visual_mismatches: alignmentDoc.visuals.mismatches,
       voice_markers_unconfirmed: unconfirmed,
       ...(continuity ? { continuity } : {}),
+      ...(rewrite.cinematography
+        ? {
+            camera: cameraCheckOf(alignmentDoc) ?? {
+              fit: "no" as const,
+              notes: "the align step handed in no camera section",
+              breaks: [],
+            },
+          }
+        : {}),
     },
+    ...(rewrite.cinematography
+      ? {
+          cinematography: {
+            pairing_digest: rewrite.cinematography.pairing.digest,
+            routes: {
+              writer: routeRecord(asm, "rewrite"),
+              cinematographer: routeRecord(asm, "cinematography"),
+              reviewer: routeRecord(asm, "align"),
+            },
+            vfx_techniques: rewrite.cinematography.pairing.vfx_techniques,
+            reference_images: rewrite.cinematography.reference_images.map((i) => ({
+              path: i.path,
+              sha256: i.sha256,
+            })),
+          },
+        }
+      : {}),
     ...(rewrite.series
       ? {
           series: {
@@ -11571,13 +11800,17 @@ export async function cmdRewrite(
       at,
     );
   }
-  const sceneLines = scenes.flatMap((scene) => [
-    `── Scene ${scene.id} (${scene.timing_seconds}s) ──`,
-    `Picture: ${scene.picture}`,
-    `Voiceover: ${scene.voiceover}`,
-    ...(scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : []),
-    "",
-  ]);
+  const sceneLines = scenes.flatMap((scene) => {
+    const camera = cameraLine(scene);
+    return [
+      `── Scene ${scene.id} (${scene.timing_seconds}s) ──`,
+      `Picture: ${scene.picture}`,
+      ...(camera !== null ? [`Camera: ${camera}`] : []),
+      `Voiceover: ${scene.voiceover}`,
+      ...(scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : []),
+      "",
+    ];
+  });
   return {
     exit: 0,
     data: {
@@ -11604,6 +11837,14 @@ export async function cmdRewrite(
             `Continuity: ${continuity.fit} — ${continuity.notes}`,
             ...(continuity.breaks.length > 0
               ? [`Continuity breaks: ${continuity.breaks.join("; ")}`]
+              : []),
+          ]
+        : []),
+      ...(record.alignment?.camera
+        ? [
+            `Camera: ${record.alignment.camera.fit} — ${record.alignment.camera.notes}`,
+            ...(record.alignment.camera.breaks.length > 0
+              ? [`Camera breaks: ${record.alignment.camera.breaks.join("; ")}`]
               : []),
           ]
         : []),

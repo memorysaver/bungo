@@ -188,6 +188,16 @@ export interface PacketDraft {
       episode: number;
       previous_episode?: string;
     };
+    /**
+     * The cinematography this rewrite is shot under (D-43 to D-47), when
+     * its script type configures a cinematographer: the effects the
+     * production pipeline can actually do, and the packet inputs that
+     * hold the reference images. Absent for a plain rewrite.
+     */
+    cinematography?: {
+      vfx_techniques: string[];
+      reference_images: string[];
+    };
   };
   /**
    * The series and series-review steps: the base copy the bible is drafted
@@ -1481,7 +1491,10 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "",
     );
   }
-  if (draft?.rewrite?.series && (draft.step === "rewrite" || draft.step === "align")) {
+  if (
+    draft?.rewrite?.series &&
+    (draft.step === "rewrite" || draft.step === "cinematography" || draft.step === "align")
+  ) {
     const s = draft.rewrite.series;
     lines.push(
       "## Series: this rewrite is one episode",
@@ -1489,10 +1502,35 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       `This script is episode ${s.episode} of the series bible \`${s.id}\` (input \`${s.input}\`): read the bible for this episode's hook, the details it owns, and the handoffs into and out of it.`,
       draft.step === "rewrite"
         ? "Write only this episode — one minute, one concept. Start it where the previous episode ended and end it where the next one starts. Explain only the details the bible gives this episode."
-        : "Check continuity after the facts and before the visuals: does the opening follow the previous episode's ending and this episode's hook, does the ending hand off to the next, and does it explain only the details the bible gives this episode? Quote the exact spans in the script each break rests on. " +
+        : draft.step === "cinematography"
+          ? "Design this episode's shots inside the bible's one continuous space: the opening shot starts where the previous episode ended, the closing shot hands over to the next, and no transition teleports the viewer out of that space."
+          : "Check continuity after the facts and before the visuals: does the opening follow the previous episode's ending and this episode's hook, does the ending hand off to the next, and does it explain only the details the bible gives this episode? Quote the exact spans in the script each break rests on. " +
             (s.previous_episode !== undefined
               ? `The previous episode's script is the input \`${s.previous_episode}\`, read from the host's own copy.`
               : "There is no previous episode: this is the first, so check its opening against the bible's handoffs alone and say so."),
+      "",
+    );
+  }
+  if (draft?.rewrite?.cinematography) {
+    const c = draft.rewrite.cinematography;
+    const images =
+      c.reference_images.length > 0
+        ? `The reference images are the inputs ${c.reference_images.map((name) => `\`${name}\``).join(", ")}: open and read each image file itself before designing or judging composition, depth, light and colour.`
+        : "No reference images are configured for this script type: design from the script, the material and the composed skills, and say so where an image would have settled a choice.";
+    const techniques =
+      c.vfx_techniques.length > 0
+        ? `An effect may only be one of these configured techniques, the ones this production pipeline can actually do: ${c.vfx_techniques.map((t) => `\`${t}\``).join(", ")}. Any other technique is rejected.`
+        : "No technique list is configured for this script type: name only effects the production pipeline described in the material and skills can actually do.";
+    lines.push(
+      "## Cinematography",
+      "",
+      draft.step === "cinematography"
+        ? "The writer's script is among your inputs under `rewrite/`. Hand it back with a camera section on every scene and change no copy: scene ids, picture, voiceover, timing and on-screen text exactly as written. Every camera move needs its motivation, and every effect must serve the technical detail its scene explains."
+        : draft.step === "align"
+          ? "The cinematographed script is among your inputs under `cinematography/`, and the writer's script under `rewrite/`. Check the camera after continuity and before the visuals: no teleporting out of the continuous space, no effect contradicting the physics, every effect serving the detail it claims, every shot serving the hook. List each failure under `camera.breaks`."
+          : "A cinematographer designs the shots after you: write the copy and the picture intent, and leave shot size, camera move, lens, focus, transitions, effects and light to that step.",
+      images,
+      techniques,
       "",
     );
   }

@@ -159,6 +159,12 @@ export interface DraftRunFile extends RunCore {
   rewrite_id?: string;
   /** For the steps of a series draft: the series record they belong to. */
   series_id?: string;
+  /**
+   * For the cinematography and align steps of a cinematographed rewrite:
+   * the configured techniques effects may use (D-46). Its presence marks
+   * the rewrite as cinematographed.
+   */
+  vfx_techniques?: string[];
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */
