@@ -203,6 +203,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         usage: [
           "bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]",
           "bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]",
+          "bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]",
         ],
         notes: [
           "Foreground; progress on stderr, the script and its alignment on stdout. Safe to run again: finished steps are kept.",
@@ -210,11 +211,30 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "--align-to names the person whose writing voice the rewrite aligns to (a writer, a director, a performer). The alignment step checks the script reads in that voice first — concrete markers, with the exact span each rests on — then the goal, the facts, and the visuals second. With no voice skill for that person composed, the markers stay unconfirmed, never passed.",
           "The base is the accepted variant; --from names another variant of any round, and with no acceptance the latest round's v1. The base text is read from the round's own evidence, never from a file handed in now.",
           "--from-rewrite names a previous rewrite instead: the next rewrite starts from that script, and answers the person's open reaction to it. It refuses when no reaction to that rewrite is on record; record one first: bungo feel --story <id> --rewrite <rewrite id>. --from and --from-rewrite together are refused.",
+          "--series names the accepted bible the rewrite is an episode of, and --episode which episode: both together, or neither. It refuses a bible that is not accepted, naming bungo series accept; with --from-rewrite it is refused. The align step checks continuity after the facts and before the visuals, against the bible and the previous episode's script when one exists, and a break is reported like a fact failure. Each episode records the bible digest it used.",
           "The writer never reviews its own rewrite: the alignment step is the reviewer's role, in a run of its own. A rewrite is final only when a person says so; bungo records it on the ledger.",
           "--dry-run shows what would be assembled and how the first agent would be started; starts nothing.",
           "Starts agents through hc 0.1.23 or later (`hc --version`; `hc update`). An older hc is not refused: each step warns and records it on the run.",
         ],
         skill: "rewrite",
+      },
+      {
+        name: "series",
+        summary: "a series bible: draft it, say how it reads, accept it, show it with its episodes",
+        usage: [
+          "bungo series draft --story <id> [--dry-run]",
+          `bungo series feel --story <id> --series <series id> ${RELAY} --verbatim "<their words>" [--direction "<their words>"]`,
+          `bungo series accept --story <id> --series <series id> ${RELAY} --verbatim "<their words>"`,
+          "bungo series accept --story <id> --series <series id>   (the person, at a terminal)",
+          "bungo series show --story <id> [--series <series id>]",
+        ],
+        notes: [
+          "A bible is the arc of a series, drafted from the accepted copy: a logline, one episode per concept with its hook and the details it owns, the continuous space the episodes share, the handoffs between them, and the shared fact lock by reference to the material — never a second copy of the facts.",
+          "The bible is drafted by a writer step and checked by a reviewer step in a run of its own; the writer never reviews its own bible. It is final only when a person accepts it, and accepting records its digest on the record. An episode is written against it with bungo rewrite --series <series id> --episode <n>.",
+          "Relayed words are the person's exact words, never a summary; --verbatim-file reads them from a file instead of --verbatim. A reaction to a bible takes only the person's words, and the next draft answers them; the draft loop is not moved.",
+          "draft writes a new bible and does not take --series. show lists every episode with the digest it was written against and marks the ones that no longer match the accepted bible as stale; nothing is rewritten for them, and staleness never blocks a rewrite.",
+        ],
+        skill: "series",
       },
       {
         name: "round",

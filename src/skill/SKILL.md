@@ -54,6 +54,17 @@ step on, two or three variants by a writer, and notes by a reviewer that did
 not write them. It takes minutes. It is safe to run again: finished steps are
 kept.
 
+When your person wants one arc told across episodes — one concept per
+episode, each about a minute, each opening with its impossibility — draft
+a series bible first: `bungo series draft --story <id>`. It holds the
+logline, one episode per concept with its hook and the details it owns,
+the continuous space, the handoffs, and the fact lock by reference to the
+material. It is final only when your person accepts it, with `bungo
+series accept --story <id> --series <series id>`. Then write each episode
+against it: `bungo rewrite --story <id> --style <word> --series <series
+id> --episode <n>`; the alignment step checks continuity against the
+bible and the previous episode. See the procedure `series`.
+
 When your person wants the accepted copy written again as a complete
 script in another style — a screenplay, a storyboard script, a narration
 script — run `bungo rewrite --story <id> --style <word>`. The style is a
@@ -137,6 +148,7 @@ Read one with `bungo --skill <name>`.
 - `technique`: suggest technique principles for an effect, and record your person's pick.
 - `draft`: run a round, read it to your person, and what each part means.
 - `rewrite`: rewrite the accepted copy into a full script in another style, aligned to a named voice; iterate it from a previous rewrite and the person's reaction to it.
+- `series`: draft, feel, accept and show a series bible: one arc across episodes.
 - `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.
 - `reframe`: name how your person wants it to feel, in terms they confirm.
 - `accept`: record that your person takes a variant as the piece.

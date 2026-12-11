@@ -176,6 +176,29 @@ export interface PacketDraft {
     from_rewrite?: string;
     /** Name of the packet input that holds the previous script in full. */
     previous_script?: string;
+    /**
+     * The series bible this rewrite is an episode of (D-39); absent for a
+     * plain rewrite. The bible itself is the input named here, read from
+     * the host's own copy; `previous_episode` names the input that holds
+     * the previous episode's script in full, when one exists.
+     */
+    series?: {
+      input: string;
+      id: string;
+      episode: number;
+      previous_episode?: string;
+    };
+  };
+  /**
+   * The series and series-review steps: the base copy the bible is drafted
+   * from. Absent for a draft round and for a rewrite.
+   */
+  series?: {
+    base?: { input: string; draft: string; variant: string };
+    /** The person's open reaction to the previous bible, when this draft answers one. */
+    reaction?: { input: string; words: string; direction: string | null };
+    /** The previous bible, when this draft answers the person's reaction to it. */
+    previous_bible?: { input: string; id: string };
   };
   /**
    * The review step of a round with a base draft: every passage the writer
@@ -1457,6 +1480,47 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "The base is the piece's own starting text. Keep its words where nothing asks to change them.",
       "",
     );
+  }
+  if (draft?.rewrite?.series && (draft.step === "rewrite" || draft.step === "align")) {
+    const s = draft.rewrite.series;
+    lines.push(
+      "## Series: this rewrite is one episode",
+      "",
+      `This script is episode ${s.episode} of the series bible \`${s.id}\` (input \`${s.input}\`): read the bible for this episode's hook, the details it owns, and the handoffs into and out of it.`,
+      draft.step === "rewrite"
+        ? "Write only this episode — one minute, one concept. Start it where the previous episode ended and end it where the next one starts. Explain only the details the bible gives this episode."
+        : "Check continuity after the facts and before the visuals: does the opening follow the previous episode's ending and this episode's hook, does the ending hand off to the next, and does it explain only the details the bible gives this episode? Quote the exact spans in the script each break rests on. " +
+            (s.previous_episode !== undefined
+              ? `The previous episode's script is the input \`${s.previous_episode}\`, read from the host's own copy.`
+              : "There is no previous episode: this is the first, so check its opening against the bible's handoffs alone and say so."),
+      "",
+    );
+  }
+  if (draft?.series) {
+    const s = draft.series;
+    lines.push(
+      "## Series bible",
+      "",
+      draft.step === "series"
+        ? `Draft the series bible for this story from the base copy (input \`${s.base?.input ?? "series-base"}\`, ${s.base?.draft ?? ""} variant ${s.base?.variant ?? ""}) and the person's words: the arc in one or two sentences, one episode per concept with its hook and the details it owns, the continuous space the episodes share, the handoffs between them, and the shared fact lock by reference to the material — never a second copy of the facts. Each episode opens with its impossibility and ends on its handoff to the next. Hand in the bible in the shape below.`
+        : draft.step === "series-review"
+          ? "The bible the writer drafted is among your inputs under `series/`. Check it against the goal, the material and the arc: each episode opens with its impossibility, owns only its own details, and ends on a handoff the next episode starts on; every fact it states is one the material sources, by reference. List every finding as a note, not a verdict, and hand in your review in the shape below."
+          : `This round drafts the series bible for this story from the base copy (${s.base?.draft ?? ""} variant ${s.base?.variant ?? ""}) and the person's words: the arc in one or two sentences, one episode per concept with its hook and the details it owns, the continuous space the episodes share, the handoffs between them, and the shared fact lock by reference to the material — never a second copy of the facts.`,
+      "",
+    );
+    if (s.reaction) {
+      lines.push("## What the person said about the previous bible", "");
+      lines.push(...quoted(s.reaction.words), "");
+      lines.push(
+        s.reaction.direction !== null
+          ? `The direction they chose: ${s.reaction.direction}`
+          : "They chose no direction; their words above are the direction.",
+        s.previous_bible !== undefined
+          ? `The previous bible is the input \`${s.previous_bible.input}\` (${s.previous_bible.id}). Start from it: change only what the person asked to change, and keep everything else.`
+          : "",
+        "",
+      );
+    }
   }
   const priorDrafts = (draft?.material ?? []).filter((item) => item.kind === PRIOR_DRAFT_KIND);
   const baseDrafts = (draft?.material ?? []).filter((item) => item.kind === BASE_DRAFT_KIND);

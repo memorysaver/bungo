@@ -11,6 +11,7 @@ another style, aligned to a named person's voice.
 ```text
 bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]
 bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]
+bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]
 ```
 
 ## What it is
@@ -65,6 +66,28 @@ bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>
 - There is no cap on rewrites: one rewrite per invocation, and the person
   asks again to rewrite again. See the procedure `feel` for how a rewrite
   reads.
+
+## Writing an episode of a series
+
+When the piece is one episode of a series, it is written against the
+series bible: see the procedure `series`.
+
+```text
+bungo rewrite --story <id> --style <word> --series <series id> --episode <n>
+```
+
+- `--series` names the accepted bible; `--episode` names which episode of
+  it. Both are required together. `--series` with `--from-rewrite` is
+  refused: an episode starts from the accepted base and the bible, not
+  from another episode's script. A rewrite bound to a bible that is not
+  accepted is refused, naming `bungo series accept`.
+- The writer receives the bible as an input and writes only that episode
+  — one minute, one concept — starting where the previous episode ended
+  and ending where the next one starts. The align step checks continuity
+  after the facts and before the visuals, against the bible and the
+  previous episode's script when one exists; a continuity break is
+  reported like a fact failure. The episode records the bible digest it
+  was written against.
 
 ## Alignment: a person's voice, not the visuals
 

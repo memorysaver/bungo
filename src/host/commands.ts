@@ -223,8 +223,10 @@ import {
 import {
   ALIGNMENT_FILE,
   type Alignment,
+  ALIGNMENT_SHAPE_WITH_CONTINUITY,
   checkScriptFacts,
   checkVoiceMarkers,
+  continuityOf,
   latestReactionToRewrite,
   markersOf,
   newRewriteRecord,
@@ -238,6 +240,24 @@ import {
   validateAlignment,
   validateScript,
 } from "../core/rewrite.ts";
+import {
+  bibleDigest,
+  bibleOf,
+  checkContinuity,
+  episodeOf,
+  latestAcceptedSeries,
+  latestReactionToSeries,
+  newSeriesRecord,
+  SERIES_BIBLE_FILE,
+  SERIES_REVIEW_FILE,
+  SERIES_STEPS,
+  seriesStep,
+  type SeriesBible,
+  type SeriesRecord,
+  type SeriesReview,
+  validateBible,
+  validateSeriesReview,
+} from "../core/series.ts";
 import {
   buildDraftPacket,
   buildFeelPacket,
@@ -6977,6 +6997,29 @@ interface Assembly {
      * rewrite does not answer one.
      */
     reaction: ReactionRecord | null;
+    /**
+     * The series bible this rewrite is an episode of (D-39), with the
+     * bible as the host holds it and the previous episode's script when
+     * one exists. Null for a plain rewrite.
+     */
+    series: {
+      id: string;
+      episode: number;
+      bible: SeriesBible;
+      bible_digest: string;
+      previousEpisode: { id: string; script: Script; evidence: string } | null;
+    } | null;
+  } | null;
+  /**
+   * When this assembly is a series draft, not a draft round or a rewrite:
+   * the bible's id, the person's open reaction to the previous bible when
+   * one is on record, and that previous bible. Null otherwise.
+   */
+  series: {
+    id: string;
+    reaction: ReactionRecord | null;
+    /** The bible the reaction is about, when this draft answers one. */
+    previous: { id: string; bible: SeriesBible } | null;
   } | null;
 }
 
@@ -7219,6 +7262,7 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
     warnings,
     hints,
     rewrite: null,
+    series: null,
   };
 }
 
@@ -7324,6 +7368,107 @@ function readRewriteScript(
 }
 
 /**
+ * The bible of a series record, as the host holds it: read from the
+ * series step's candidate dir, checked against its recorded digest, with
+ * the host's frozen copy as fallback — the same rule as readRewriteScript.
+ * Never from a file the person or an agent hands in now.
+ */
+function readSeriesBible(
+  project: Project,
+  storyId: string,
+  record: SeriesRecord,
+): { bible: SeriesBible; evidence: string } {
+  const run = listDraftRuns(project, storyId).find(
+    (r) => r.step === "series" && r.series_id === record.id,
+  );
+  if (!run)
+    throw conflict(
+      "evidence_missing",
+      `The series step of ${record.id} has no run on record, so its bible cannot be read. Nothing was written.`,
+    );
+  const evidence = evidenceRel(storyId, run.run_id);
+  const dir = [
+    path.join(project.root, ...evidence.split("/"), "candidate"),
+    frozenDir(project, run.run_id),
+  ].find((candidate) => candidateDigest(scanDir(candidate)) === run.tree_sha256);
+  if (dir === undefined)
+    throw conflict(
+      "evidence_changed",
+      `The evidence of the series step of ${record.id} (${evidence}) no longer matches its recorded digest, and the host has no other copy of those bytes. It will not be used.`,
+    );
+  const doc = readCandidateJson(dir, SERIES_BIBLE_FILE);
+  const goalRef = (doc as { goal_ref?: unknown }).goal_ref;
+  const problems = validateBible(doc, typeof goalRef === "string" ? goalRef : null);
+  const bible = bibleOf(doc);
+  if (problems.length > 0 || bible === null)
+    throw conflict(
+      "evidence_changed",
+      `The bible of ${record.id} does not read as a bible (${problems.join("; ") || "no episodes"}). It will not be used.`,
+    );
+  return {
+    bible,
+    evidence: path.join(project.root, ...evidence.split("/"), "candidate"),
+  };
+}
+
+/**
+ * The binding of an episode rewrite to its bible (D-39, D-40): the bible
+ * must be accepted, the episode must be one it names, and the previous
+ * episode's script, when one exists, is read from the host's own evidence.
+ * The digest recorded here is the one the episode is written against.
+ */
+function seriesBinding(
+  project: Project,
+  story: Story,
+  storyId: string,
+  seriesId: string,
+  episode: number,
+): NonNullable<NonNullable<Assembly["rewrite"]>["series"]> {
+  const record = story.records.find(
+    (r): r is SeriesRecord => r.type === "series" && r.id === seriesId,
+  );
+  if (!record)
+    throw notReady(
+      "series_missing",
+      `Story "${storyId}" has no series bible "${seriesId}". Draft one first: bungo series draft --story ${storyId}. Nothing was written.`,
+    );
+  if (!record.accepted || record.digest === null)
+    throw notReady(
+      "series_not_accepted",
+      `The series bible "${seriesId}" is not accepted yet. An episode written against an arc nobody settled would only guess at it. Accept it first: bungo series accept --story ${storyId} --series ${seriesId}. Nothing was written.`,
+    );
+  // The bible as the host holds it, read from its own evidence.
+  const { bible } = readSeriesBible(project, storyId, record);
+  if (episodeOf(bible, episode) === null)
+    throw notReady(
+      "episode_missing",
+      `The series bible "${seriesId}" has no episode ${episode}. Its episodes are ${bible.episodes.map((e) => e.n).join(", ")}. Nothing was written.`,
+    );
+  // The previous episode's script, when one exists: the latest rewrite
+  // bound to this bible as that episode, read from the host's own evidence.
+  let previousEpisode: { id: string; script: Script; evidence: string } | null = null;
+  if (episode > 1) {
+    const previous = [...story.records]
+      .reverse()
+      .find(
+        (r): r is RewriteRecord =>
+          r.type === "rewrite" && r.series?.id === seriesId && r.series.episode === episode - 1,
+      );
+    if (previous) {
+      const { script, evidence } = readRewriteScript(project, storyId, previous);
+      previousEpisode = { id: previous.id, script, evidence };
+    }
+  }
+  return {
+    id: record.id,
+    episode,
+    bible,
+    bible_digest: record.digest,
+    previousEpisode,
+  };
+}
+
+/**
  * The base of a rewrite from a previous rewrite (D-37): the previous
  * script, with its text as the host holds it. The draft and variant still
  * name the accepted base draft the voiceover comes from.
@@ -7376,6 +7521,8 @@ function assembleRewrite(
   alignTo: string | null,
   fromVariant: string | undefined,
   fromRewrite: string | undefined,
+  seriesId: string | undefined,
+  episode: number | undefined,
 ): Assembly {
   assertModel();
   const story = loadStory(project, storyId);
@@ -7389,6 +7536,30 @@ function assembleRewrite(
       "conflicting_base",
       `A rewrite starts from one base: --from names a draft variant, --from-rewrite names a previous rewrite. Both were given. Nothing was written.`,
     );
+  // A series bible without an episode number names nothing to write, and
+  // an episode without a bible is a plain rewrite: both are required
+  // together, refused before anything is read (D-39). An episode starts
+  // from the accepted base and the bible, not from another episode's
+  // script, so --series with --from-rewrite is refused too.
+  if ((seriesId === undefined) !== (episode === undefined))
+    throw configError(
+      "series_needs_episode",
+      seriesId === undefined
+        ? `--episode ${episode} names an episode of a series, but no bible: give --series <series id> with it. Nothing was written.`
+        : `--series ${seriesId} names a bible, but no episode: give --episode <n> with it. Nothing was written.`,
+    );
+  if (seriesId !== undefined && fromRewrite !== undefined)
+    throw configError(
+      "series_with_from_rewrite",
+      `An episode starts from the accepted base and the bible, not from another episode's script: --series and --from-rewrite together are refused. Nothing was written.`,
+    );
+  // The bible this episode is written against (D-39, D-40): it must be
+  // accepted, or the episode would only guess at an arc nobody settled.
+  // The refusal names the command that accepts it.
+  const series =
+    seriesId === undefined
+      ? null
+      : seriesBinding(project, story, storyId, seriesId, episode as number);
   // A rewrite from a previous rewrite answers the person's open reaction
   // to it (D-37): without their words to answer it would only rewrite the
   // same script again — the same rule as draft, which refuses a round while
@@ -7567,6 +7738,148 @@ function assembleRewrite(
               evidence: fromPrevious.evidence,
             },
       reaction,
+      series,
+    },
+    series: null,
+  };
+}
+
+/**
+ * Put together everything a series bible is drafted from, out of the
+ * project's own settings: the same genre, goal, standard, topic and
+ * material as a rewrite, the base copy, and the person's open reaction to
+ * the previous bible when one is on record. The steps are brief, series,
+ * series-review. The series and series-review steps compose for the script
+ * stage; when no script route is declared for a role, the story's copy
+ * route for that role is used — the routes still come from the project's
+ * layers, and bungo still picks no model (D-35).
+ */
+function assembleSeries(deps: Deps, project: Project, storyId: string): Assembly {
+  assertModel();
+  const story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const lock = loadLock(project);
+  const locked = lockedInfo(lock);
+  const genre = resolveGenre(layers);
+  const modules = resolveModules(layers, genre);
+  const seriesRecords = story.records.filter((r): r is SeriesRecord => r.type === "series");
+  const number = seriesRecords.length + 1;
+  const id = `series-s${number}-${deps.randomHex(8)}`;
+  const defs: DraftStepDef[] = [draftStep("brief"), ...SERIES_STEPS];
+  const composed = defs.map((def) => {
+    const composition = composeRules(layers, def.stage, def.role, locked);
+    let route = composition.route;
+    if (!route && (def.id === "series" || def.id === "series-review")) {
+      // No script route declared for this role: the story's copy route.
+      route = composeRules(layers, "copy", def.role, locked).route;
+    }
+    if (!route) throw noRoute(composition, `the ${def.id} step`);
+    adapterFor(route.kind);
+    return { def, composition, route };
+  });
+  const setup = loadSetup(project);
+  const goal = draftGoal(story, setup);
+  const topic = storyBrief(layers).topic ?? story.topic ?? null;
+  const material = resolveMaterial(project, story, layers, true);
+  const kindProblem = draftKindProblem(material);
+  if (kindProblem) throw draftKindError(storyId, kindProblem);
+  const standard = loadStandard(project);
+  const warnings: string[] = [];
+  const everySkill = [...new Set(composed.flatMap((c) => c.composition.skills.map((s) => s.id)))];
+  let sources: SkillSources | null = null;
+  const closures = new Map<DraftStepId, { selected: string[]; needed: string[] }>();
+  if (everySkill.length > 0) {
+    if (!lock)
+      throw conflict(
+        "no_lock",
+        `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`,
+      );
+    sources = loadSources(project);
+    const all = new Set<string>();
+    for (const item of composed) {
+      const closure = skillClosure(
+        lock,
+        item.composition.skills.map((s) => s.id),
+      );
+      const needed = [...closure.selected, ...closure.referenced];
+      closures.set(item.def.id, { selected: closure.selected, needed });
+      for (const id of needed) all.add(id);
+      for (const warning of closure.warnings)
+        if (!warnings.includes(warning)) warnings.push(warning);
+    }
+    const ids = [...all];
+    const drift = verifyLock(lock, observeSkills(project, sources, ids), ids);
+    if (drift.length > 0) {
+      throw conflict(
+        "lock_drift",
+        `Skills differ from the lock. \`series draft\` never rewrites the lock; review and run \`bungo lock\`.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
+        drift,
+      );
+    }
+  }
+  const steps: StepSetup[] = composed.map((item) => {
+    const closure = closures.get(item.def.id) ?? { selected: [], needed: [] };
+    return {
+      ...item,
+      skills: closure.needed.map((id) => {
+        const entry = (lock as SkillsLock).skills[id];
+        if (!entry) throw conflict("skill_not_locked", `Skill "${id}" has no lock entry.`);
+        return {
+          id,
+          axis: entry.axis,
+          why: closure.selected.includes(id) ? ("selected" as const) : ("referenced" as const),
+          entry: entry.entry,
+          path: `packet/skills/${entry.source.root}/${entry.source.path}`,
+          skill_sha256: entry.skill_sha256,
+          tree_sha256: entry.tree_sha256,
+        };
+      }),
+    };
+  });
+  warnings.push(...standardWarnings(standard));
+  const hints: string[] = [];
+  if (!standard) hints.push(STANDARD_HINT);
+  if (!genre)
+    hints.push(
+      'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
+    );
+  const capInfo = reviewLoopCap(layers);
+  const loop = draftState(story, capInfo?.max_rounds ?? number);
+  const seeds = findSeeds(project, story, genre?.id ?? null, topic, null);
+  // A bible drafted again answers the person's open reaction to the
+  // previous bible, when one is on record and no newer bible answers it.
+  const latest = seriesRecords[seriesRecords.length - 1] ?? null;
+  const reaction = latest === null ? null : latestReactionToSeries(story, latest.id);
+  return {
+    project,
+    story,
+    layers,
+    genre,
+    modules,
+    topic,
+    material,
+    goal,
+    standard,
+    cap: { max_rounds: number, from: "series: one bible per invocation" },
+    fill: null,
+    fetched: null,
+    steps,
+    lock,
+    sources,
+    loop,
+    feedback: null,
+    seeds,
+    techniques: null,
+    reframe: reframeInForce(story, loop, goal, material),
+    round: number,
+    warnings,
+    hints,
+    rewrite: null,
+    series: {
+      id,
+      reaction,
+      previous:
+        reaction === null || latest === null ? null : { id: latest.id, bible: latest.bible },
     },
   };
 }
@@ -7734,6 +8047,8 @@ const STEP_READS: Record<DraftStepId, DraftStepId[]> = {
   review: ["write", "research", "outline", "fact-check"],
   rewrite: [],
   align: ["rewrite"],
+  series: [],
+  "series-review": ["series"],
 };
 
 function stripRun<T extends { run_id: string }>(target: T): Omit<T, "run_id"> {
@@ -7746,7 +8061,8 @@ function draftCollectSpec(
   project: Project,
   run: DraftRunFile,
 ): Pick<CollectSpec<DraftRunFile>, "required" | "optional" | "contract" | "environment"> {
-  const def = draftStep(run.step) ?? (rewriteStep(run.step) as DraftStepDef);
+  const def =
+    draftStep(run.step) ?? rewriteStep(run.step) ?? (seriesStep(run.step) as DraftStepDef);
   return {
     required: def.required,
     optional: def.optional,
@@ -7815,6 +8131,10 @@ function draftCollectSpec(
           return validateScript(doc, run.goal_id);
         case "align":
           return validateAlignment(doc, run.goal_id);
+        case "series":
+          return validateBible(doc, run.goal_id);
+        case "series-review":
+          return validateSeriesReview(doc, run.goal_id);
       }
     },
     environment: () => [],
@@ -7892,7 +8212,15 @@ function heldBrief(asm: Assembly, held: ReadonlyMap<DraftStepId, HeldStep>): Rou
 }
 
 /** The steps that are handed the brief: the ones that plan, write or judge the copy. */
-const BRIEF_READERS: readonly DraftStepId[] = ["outline", "write", "review", "rewrite", "align"];
+const BRIEF_READERS: readonly DraftStepId[] = [
+  "outline",
+  "write",
+  "review",
+  "rewrite",
+  "align",
+  "series",
+  "series-review",
+];
 /** The steps a person's pick of technique principles reaches: the writer and the reviewer of the copy. */
 const TECHNIQUE_STEPS: readonly DraftStepId[] = ["write", "review", "rewrite", "align"];
 
@@ -7942,6 +8270,22 @@ interface StepPlan {
     from_rewrite?: string;
     /** Name of the packet input that holds the previous script in full. */
     previous_script?: string;
+    /** The series bible this rewrite is an episode of (D-39). */
+    series?: {
+      input: string;
+      id: string;
+      episode: number;
+      /** Name of the packet input that holds the previous episode's script. */
+      previous_episode?: string;
+    };
+  };
+  /** The series and series-review steps: the base copy the bible is drafted from. */
+  series?: {
+    base?: { input: string; draft: string; variant: string };
+    /** The person's open reaction to the previous bible, when this draft answers one. */
+    reaction?: { input: string; words: string; direction: string | null };
+    /** The previous bible, when this draft answers the person's reaction to it. */
+    previous_bible?: { input: string; id: string };
   };
   sha256: string;
 }
@@ -8027,6 +8371,93 @@ function planStep(
         : {}),
     };
   }
+  // The bible an episode is written against, as the host holds it, with
+  // the previous episode's script when one exists: the rewrite and align
+  // steps read them from these inputs, never from a file handed in now.
+  if (asm.rewrite?.series && (step.def.id === "rewrite" || step.def.id === "align")) {
+    const binding = asm.rewrite.series;
+    const episode = episodeOf(binding.bible, binding.episode);
+    const handoffs = binding.bible.handoffs;
+    addText("series-bible", "packet/inputs/series-bible.json", {
+      schema: "bungo-series/v1",
+      id: binding.id,
+      goal_ref: binding.bible.goal_ref,
+      logline: binding.bible.logline,
+      episodes: binding.bible.episodes,
+      space: binding.bible.space,
+      handoffs,
+      facts: binding.bible.facts,
+      episode: binding.episode,
+      ...(episode ? { hook: episode.hook, owns: episode.owns } : {}),
+      handoff_in: handoffs[binding.episode - 2] ?? null,
+      handoff_out: handoffs[binding.episode - 1] ?? null,
+    });
+    if (binding.previousEpisode) {
+      addText("previous-episode", "packet/inputs/previous-episode.json", {
+        schema: "bungo-script/v1",
+        goal_ref: binding.previousEpisode.script.goal_ref,
+        scenes: binding.previousEpisode.script.scenes,
+      });
+    }
+    if (rewrite)
+      rewrite = {
+        ...rewrite,
+        series: {
+          input: "series-bible",
+          id: binding.id,
+          episode: binding.episode,
+          ...(binding.previousEpisode ? { previous_episode: "previous-episode" } : {}),
+        },
+      };
+  }
+  // The base copy a bible is drafted from, as the host holds it: the
+  // series and series-review steps read it from this input, never from a
+  // file handed in now. Every step's packet names the series, so the brief
+  // knows what it is for.
+  let series: StepPlan["series"];
+  if (asm.series) {
+    const base = rewriteBase(asm.project, asm.story, undefined);
+    series = { base: { input: "series-base", draft: base.draft, variant: base.variant } };
+    if (step.def.id === "series" || step.def.id === "series-review") {
+      addText("series-base", "packet/inputs/series-base.json", {
+        schema: "bungo-series-base/v1",
+        draft: base.draft,
+        variant: base.variant,
+        text: base.text,
+      });
+    }
+    // A bible drafted again answers the person's reaction to the previous
+    // one: the brief, the series and the series-review steps are given the
+    // words and the previous bible, the way a rewrite from a rewrite is
+    // given its reaction and its previous script.
+    if (
+      asm.series.reaction &&
+      asm.series.previous &&
+      (step.def.id === "brief" || step.def.id === "series" || step.def.id === "series-review")
+    ) {
+      addText("reaction", "packet/inputs/reaction.json", rewriteBrief(asm.series.reaction));
+      addText("previous-bible", "packet/inputs/previous-bible.json", {
+        schema: "bungo-series/v1",
+        id: asm.series.previous.id,
+        goal_ref: asm.series.previous.bible.goal_ref,
+        logline: asm.series.previous.bible.logline,
+        episodes: asm.series.previous.bible.episodes,
+        space: asm.series.previous.bible.space,
+        handoffs: asm.series.previous.bible.handoffs,
+        facts: asm.series.previous.bible.facts,
+      });
+      const words = asm.series.reaction;
+      series = {
+        ...series,
+        reaction: {
+          input: "reaction",
+          words: words.words,
+          direction: words.direction.from === "none" ? null : directionLabel(words.direction),
+        },
+        previous_bible: { input: "previous-bible", id: asm.series.previous.id },
+      };
+    }
+  }
   // The host's checked copy of the brief, never the agent's own file: a claim
   // whose cited passage is not in the material travels as the gap it is.
   let given: PacketBrief | undefined;
@@ -8101,7 +8532,7 @@ function planStep(
   // A rewrite from a previous rewrite answers the person's reaction to
   // that rewrite, not the draft loop's reaction (D-37).
   const rwReaction = asm.rewrite?.reaction ?? null;
-  if (said && previous && step.def.id === "brief" && !rwReaction) {
+  if (said && previous && step.def.id === "brief" && !rwReaction && !asm.series) {
     // The brief of the next round is made from what the person said about
     // the last one: that is how they correct the reader card.
     addText("reaction", "packet/inputs/reaction.json", rewriteBrief(said));
@@ -8220,7 +8651,7 @@ function planStep(
       from: asm.seeds.map((seed) => ({ story: seed.story, because: seed.because })),
     };
   }
-  const written = held.get("write") ?? held.get("rewrite");
+  const written = held.get("write") ?? held.get("rewrite") ?? held.get("series");
   const reads = step.def.kind === "review" && written !== undefined;
   const reviewTargets: DraftRunFile["review_targets"] = reads
     ? [
@@ -8275,6 +8706,7 @@ function planStep(
     ...(reframe ? { reframe } : {}),
     ...(baseChanges ? { baseChanges } : {}),
     ...(rewrite ? { rewrite } : {}),
+    ...(series ? { series } : {}),
     sha256: digest,
   };
 }
@@ -8324,6 +8756,7 @@ function buildStep(
     ...(plan.reframe ? { reframe: plan.reframe } : {}),
     ...(plan.baseChanges ? { base_changes: plan.baseChanges } : {}),
     ...(plan.rewrite ? { rewrite: plan.rewrite } : {}),
+    ...(plan.series ? { series: plan.series } : {}),
     ...(rejectedBefore.length > 0 ? { rejected_before: [...rejectedBefore] } : {}),
   };
   const { packet, package_sha256 } = buildDraftPacket({
@@ -8363,7 +8796,9 @@ function buildStep(
         })
       : step.def.id === "write" && hasBaseDraft(asm)
         ? WRITE_SHAPE_WITH_BASE
-        : step.def.shape;
+        : step.def.id === "align" && asm.rewrite?.series
+          ? ALIGNMENT_SHAPE_WITH_CONTINUITY
+          : step.def.shape;
   const prompt = renderPrompt(packet, shape);
   const argv = adapterFor(step.route.kind).buildArgv({
     model: step.route.model,
@@ -8608,20 +9043,27 @@ async function runStep(
   const talk: RunTalk = {
     tag: name,
     what: `${name} step`,
-    again: asm.rewrite
-      ? `bungo rewrite --story ${asm.story.id} --style ${asm.rewrite.style}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}`
-      : `bungo draft --story ${asm.story.id}`,
+    again: asm.series
+      ? `bungo series draft --story ${asm.story.id}`
+      : asm.rewrite
+        ? `bungo rewrite --story ${asm.story.id} --style ${asm.rewrite.style}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}`
+        : `bungo draft --story ${asm.story.id}`,
     kept: "steps that are already done are kept",
     rejected: "draft_step_rejected",
   };
   const plan = planStep(asm, step, held);
   // Runs of a rewrite are its own, even when a draft round has the same
   // number: a rewrite run carries its rewrite id, a draft run carries none.
+  // Runs of a series draft are its own the same way, by its series id.
   const earlier = listDraftRuns(project, asm.story.id).filter(
     (r) =>
       r.round === asm.round &&
       r.step === name &&
-      (asm.rewrite ? r.rewrite_id === asm.rewrite.id : r.rewrite_id === undefined),
+      (asm.series
+        ? r.series_id === asm.series.id
+        : asm.rewrite
+          ? r.rewrite_id === asm.rewrite.id
+          : r.rewrite_id === undefined && r.series_id === undefined),
   );
   const reusable = earlier.findLast(
     (r) => r.state === "held" && r.tree_sha256 !== undefined && r.inputs_sha256 === plan.sha256,
@@ -8701,7 +9143,7 @@ async function runStep(
           bungo_run: built.runId,
           bungo_attempt: attemptId(identity),
           bungo_story: asm.story.id,
-          bungo_stage: asm.rewrite ? "rewrite" : "draft",
+          bungo_stage: asm.series ? "series" : asm.rewrite ? "rewrite" : "draft",
           bungo_step: name,
           bungo_role: step.def.role,
         },
@@ -8718,6 +9160,7 @@ async function runStep(
       ...(name === "review" && plan.brief ? { reader_value: true } : {}),
       ...((name === "write" || name === "review") && hasBaseDraft(asm) ? { base_draft: true } : {}),
       ...(asm.rewrite ? { rewrite_id: asm.rewrite.id } : {}),
+      ...(asm.series ? { series_id: asm.series.id } : {}),
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
       ...(plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {}),
       discoverable,
@@ -10723,10 +11166,76 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
         ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${rewrite.base.draft} variant ${rewrite.base.variant}`
         : `${rewrite.base.draft} variant ${rewrite.base.variant}`
     }`,
+    ...(rewrite.series
+      ? [
+          `  series:      ${rewrite.series.id} episode ${rewrite.series.episode} (bible digest ${rewrite.series.bible_digest.slice(0, 12)})`,
+          ...(rewrite.series.previousEpisode
+            ? [
+                `  previous:    episode ${rewrite.series.episode - 1}, rewrite ${rewrite.series.previousEpisode.id}`,
+              ]
+            : [`  previous:    none; the first episode checks against the bible's handoffs alone`]),
+        ]
+      : []),
     ...(rewrite.reaction
       ? [
           `  you said:    "${brief(rewrite.reaction.words, 160)}"`,
           `  direction:   ${rewrite.reaction.direction.from === "none" ? "none chosen; your words are the direction" : directionLabel(rewrite.reaction.direction)}`,
+        ]
+      : []),
+    `  genre:       ${
+      genre
+        ? `${genre.id}${genre.kind !== undefined ? ` (kind: ${genre.kind})` : ""}, declared in ${genre.from.layer}:${genre.from.layer_id}, chosen by ${genre.chosen_by.layer}:${genre.chosen_by.layer_id}`
+        : "none named"
+    }`,
+    `  topic:       ${asm.topic ?? "none; the material says what it is about"}`,
+    `  material:    ${
+      asm.material.length > 0
+        ? asm.material.map((m) => `${m.name} (${m.kind}, ${sizeText(m.bytes)})`).join(", ")
+        : "none"
+    }`,
+    `  goal:        ${asm.goal.from === "story" ? "this piece's own" : "the project's default"}, recorded ${stamp(asm.goal.recorded_at, deps.timeZone)}`,
+    `                 for: ${asm.goal.answers.audience}`,
+    `                 to do: ${asm.goal.answers.desired_action}`,
+    `                 takes away: ${asm.goal.answers.takeaway}`,
+    `  principles:  ${list(selected(writer, "principles"))}`,
+    `  style:       ${list(selected(writer, "style"))}`,
+    `  route:       ${list(selected(writer, "route"))}`,
+    ...(persona.length > 0 ? [`  persona:     ${persona.join(", ")}`] : []),
+    `  reviewer:    ${routeText(reviewer.route)} as ${reviewer.def.role}`,
+    `  modules:     ${moduleLine(asm.modules)}`,
+    `  standard:    ${
+      asm.standard
+        ? `"${asm.standard.title}" (${asm.standard.bars.map((b) => b.id).join(", ")}); the reviewer notes each bar`
+        : "none; the reviewer judges from the principles and the goal"
+    }`,
+  ];
+}
+
+/** What was assembled for a series draft, for the person to read. Not a question. */
+function seriesAssemblyLines(deps: Deps, asm: Assembly): string[] {
+  const series = asm.series as NonNullable<Assembly["series"]>;
+  const writer = asm.steps.find((s) => s.def.id === "series") as StepSetup;
+  const reviewer = asm.steps.find((s) => s.def.id === "series-review") as StepSetup;
+  const selected = (step: StepSetup, axis: string): string[] =>
+    step.skills.filter((s) => s.why === "selected" && s.axis === axis).map((s) => s.id);
+  const list = (ids: string[]): string => (ids.length > 0 ? ids.join(", ") : "none");
+  const persona = [
+    ...new Set(
+      asm.steps.flatMap((step) =>
+        step.skills.filter((s) => s.why === "selected" && s.axis === "persona").map((s) => s.id),
+      ),
+    ),
+  ];
+  const genre = asm.genre;
+  const base = rewriteBase(asm.project, asm.story, undefined);
+  return [
+    `Series ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
+    `  base:        ${base.draft} variant ${base.variant}`,
+    ...(series.reaction
+      ? [
+          `  you said:    "${brief(series.reaction.words, 160)}"`,
+          `  direction:   ${series.reaction.direction.from === "none" ? "none chosen; your words are the direction" : directionLabel(series.reaction.direction)}`,
+          `  about:       bible ${series.previous?.id ?? ""}`,
         ]
       : []),
     `  genre:       ${
@@ -10766,6 +11275,10 @@ export interface RewriteOptions {
   fromRewrite?: string;
   /** The person whose writing voice the rewrite aligns to. */
   alignTo?: string;
+  /** The series bible this rewrite is an episode of (D-39); with `episode`. */
+  series?: string;
+  /** Which episode of the bible this rewrite is (D-39); with `series`. */
+  episode?: number;
 }
 
 /**
@@ -10794,6 +11307,8 @@ export async function cmdRewrite(
     options.alignTo ?? null,
     options.from,
     options.fromRewrite,
+    options.series,
+    options.episode,
   );
   const rewrite = asm.rewrite as NonNullable<Assembly["rewrite"]>;
   const assembled = rewriteAssemblyLines(deps, asm);
@@ -10807,6 +11322,15 @@ export async function cmdRewrite(
       variant: rewrite.base.variant,
       ...(rewrite.base.rewrite ? { rewrite: rewrite.base.rewrite } : {}),
     },
+    ...(rewrite.series
+      ? {
+          series: {
+            id: rewrite.series.id,
+            episode: rewrite.series.episode,
+            bible_digest: rewrite.series.bible_digest,
+          },
+        }
+      : {}),
     ...(rewrite.reaction ? { reaction: rewrite.reaction.id } : {}),
     genre: packetGenre(asm.genre),
     topic: asm.topic,
@@ -10975,6 +11499,31 @@ export async function cmdRewrite(
   const markers = markersOf(alignmentDoc);
   const markerCheck = checkVoiceMarkers({ script: text, markers });
   const unconfirmed = rewrite.voice_skill ? [] : markers.map((m) => m.marker);
+  // Continuity, for an episode bound to a bible (D-39, D-42): the align
+  // step's breaks, plus the host's own check of the details the bible gives
+  // to other episodes. A break is reported like a fact failure: the person
+  // reads the script either way, and it is final only when they say so.
+  const reviewerContinuity = rewrite.series ? continuityOf(alignmentDoc) : null;
+  const hostContinuity =
+    rewrite.series === null
+      ? null
+      : checkContinuity({
+          script: text,
+          bible: rewrite.series.bible,
+          episode: rewrite.series.episode,
+        });
+  const continuityBreaks = [
+    ...(reviewerContinuity?.breaks ?? []),
+    ...(hostContinuity?.breaks ?? []).map((b) => `${b} (host check)`),
+  ];
+  const continuity =
+    rewrite.series === null
+      ? null
+      : {
+          fit: reviewerContinuity?.fit ?? "no",
+          notes: reviewerContinuity?.notes ?? "the align step handed in no continuity section",
+          breaks: continuityBreaks,
+        };
   const totalSeconds = scenes.reduce(
     (sum, scene) => sum + (Number.parseFloat(scene.timing_seconds) || 0),
     0,
@@ -10998,7 +11547,17 @@ export async function cmdRewrite(
       facts_invented: facts.invented,
       visual_mismatches: alignmentDoc.visuals.mismatches,
       voice_markers_unconfirmed: unconfirmed,
+      ...(continuity ? { continuity } : {}),
     },
+    ...(rewrite.series
+      ? {
+          series: {
+            id: rewrite.series.id,
+            episode: rewrite.series.episode,
+            bible_digest: rewrite.series.bible_digest,
+          },
+        }
+      : {}),
     runs: runs.map((r) => r.run_id),
     evidence: `story-roadmap/runs/${rewrite.id}`,
   };
@@ -11030,14 +11589,24 @@ export async function cmdRewrite(
       voice_markers_found: markerCheck.found.map((m) => m.marker),
       voice_markers_missing: markerCheck.missing.map((m) => m.marker),
       voice_markers_unconfirmed: unconfirmed,
+      ...(continuity ? { continuity } : {}),
+      ...(hostContinuity ? { continuity_breaks_host: hostContinuity.breaks } : {}),
       assembly,
     },
     text: [
-      `Rewrite ${asm.round} for story ${storyId}, style ${style}${rewrite.align_to ? `, aligned to ${rewrite.align_to}` : ""}. Written ${clock(began, deps.timeZone)} to ${clock(deps.now(), deps.timeZone)} (${elapsed(began, deps.now())}).`,
+      `Rewrite ${asm.round} for story ${storyId}, style ${style}${rewrite.align_to ? `, aligned to ${rewrite.align_to}` : ""}${rewrite.series ? `, episode ${rewrite.series.episode} of series ${rewrite.series.id}` : ""}. Written ${clock(began, deps.timeZone)} to ${clock(deps.now(), deps.timeZone)} (${elapsed(began, deps.now())}).`,
       "",
       ...sceneLines,
       `Voice: ${alignmentDoc.voice.fit} — ${alignmentDoc.voice.notes}`,
       `Goal: ${alignmentDoc.goal.fit} — ${alignmentDoc.goal.notes}`,
+      ...(continuity
+        ? [
+            `Continuity: ${continuity.fit} — ${continuity.notes}`,
+            ...(continuity.breaks.length > 0
+              ? [`Continuity breaks: ${continuity.breaks.join("; ")}`]
+              : []),
+          ]
+        : []),
       `Facts kept: ${facts.kept.length > 0 ? facts.kept.join(", ") : "none"}`,
       ...(facts.missing.length > 0
         ? [`Facts dropped by the script: ${facts.missing.join(", ")}`]
@@ -11068,6 +11637,597 @@ export async function cmdRewrite(
       `Next: read the script above. To say how it reads: bungo feel --story ${storyId} --rewrite ${record.id}`,
       `  To rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
     ],
+  };
+}
+
+export interface SeriesOptions extends RelayOptions {
+  dryRun?: boolean;
+  /** The bible the person's words are about, or the one to show. */
+  series?: string;
+  /** Relayed: the direction the person chose, in their own words. */
+  direction?: string;
+}
+
+/**
+ * `bungo series draft|feel|accept|show`: the bible loop of a story (D-38).
+ * A bible is drafted, felt and accepted exactly like a draft round and
+ * like a rewrite, and shown with the episodes written against it.
+ */
+export async function cmdSeries(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  action: string,
+  options: SeriesOptions = {},
+): Promise<CommandResult> {
+  const project = openProject(projectDir ?? deps.cwd);
+  switch (action) {
+    case "draft": {
+      if (options.series !== undefined)
+        throw configError(
+          "series_draft_takes_no_series",
+          `bungo series draft writes a new bible; it does not take --series. To say how a bible reads, run: bungo series feel --story ${storyId} --series <id>. Nothing was written.`,
+        );
+      return cmdSeriesDraft(deps, project, storyId, options);
+    }
+    case "feel": {
+      if (options.series === undefined)
+        throw configError("missing_option", `--series is required. See bungo series --help.`);
+      return seriesFeel(deps, project, storyId, checkId("series", options.series), options);
+    }
+    case "accept": {
+      if (options.series === undefined)
+        throw configError("missing_option", `--series is required. See bungo series --help.`);
+      return seriesAccept(deps, project, storyId, checkId("series", options.series), options);
+    }
+    case "show":
+      return seriesShow(
+        project,
+        storyId,
+        options.series === undefined ? undefined : checkId("series", options.series),
+      );
+    default:
+      throw configError(
+        "unknown_series_action",
+        `Unknown series action "${action}". Actions: draft, feel, accept, show. See bungo series --help.`,
+      );
+  }
+}
+
+/**
+ * `bungo series draft --story <id> [--dry-run]`: from the accepted copy,
+ * a writer step on the script stage drafts the series bible, and a
+ * separate reviewer run checks it against the goal, the facts and the arc.
+ * The ledger holds one series record per invocation; the bible is final
+ * only when a person accepts it.
+ */
+async function cmdSeriesDraft(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  options: SeriesOptions = {},
+): Promise<CommandResult> {
+  if (!options.dryRun) requireHost(deps.env, "Drafting a series bible");
+  const asm = assembleSeries(deps, project, storyId);
+  const series = asm.series as NonNullable<Assembly["series"]>;
+  const assembled = seriesAssemblyLines(deps, asm);
+  const assembly = {
+    story: storyId,
+    series: asm.round,
+    base: (() => {
+      const base = rewriteBase(project, asm.story, undefined);
+      return { draft: base.draft, variant: base.variant };
+    })(),
+    ...(series.reaction ? { reaction: series.reaction.id } : {}),
+    genre: packetGenre(asm.genre),
+    topic: asm.topic,
+    material: asm.material.map(({ file: _file, ...rest }) => rest),
+    goal: asm.goal,
+    modules: asm.modules.switches,
+    standard: asm.standard
+      ? {
+          title: asm.standard.title,
+          sha256: standardDigest(asm.standard),
+          bars: asm.standard.bars.map((b) => b.id),
+        }
+      : null,
+    steps: asm.steps.map((s) => ({
+      step: s.def.id,
+      role: s.def.role,
+      route: s.route,
+      network: s.def.network,
+      skills: s.skills.filter((k) => k.why === "selected").map((k) => ({ id: k.id, axis: k.axis })),
+    })),
+    warnings: asm.warnings,
+    hints: asm.hints,
+  };
+  const notes = [
+    ...asm.warnings.map((w) => `Warning: ${w}`),
+    ...asm.hints.map((h) => `Hint: ${h}`),
+  ];
+
+  if (options.dryRun) {
+    const held = new Map<DraftStepId, HeldStep>();
+    const first = asm.steps[0] as StepSetup;
+    const plan = planStep(asm, first, held);
+    const earlier = listDraftRuns(project, storyId).filter(
+      (r) => r.round === asm.round && r.step === first.def.id && r.series_id === series.id,
+    );
+    const built = buildStep(
+      deps,
+      asm,
+      first,
+      plan,
+      earlier.length + 1,
+      rejectedEarlier(earlier, plan.sha256),
+    );
+    return {
+      exit: 0,
+      data: {
+        dry_run: true,
+        assembly,
+        packet: built.packet,
+        package_sha256: built.package_sha256,
+        prompt: built.prompt,
+        argv: built.argv,
+      },
+      text: [
+        "Dry run: nothing was written and hc was not contacted.",
+        ...assembled,
+        `Would start with the ${first.def.id} step. argv: ${JSON.stringify(built.argv)}`,
+        `  Its packet and the prompt its agent would read are in --json (packet, prompt).`,
+        ...notes,
+      ],
+    };
+  }
+
+  const began = deps.now();
+  for (const line of assembled) deps.progress(line);
+  for (const line of notes) deps.progress(line);
+  let hc: HcClient;
+  try {
+    hc = await deps.connectHc(hcConfig(project));
+  } catch (error) {
+    throw notReady(
+      "hc_unreachable",
+      `Could not reach hc (${error instanceof Error ? error.message : String(error)}). Nothing was started.`,
+    );
+  }
+  const held = new Map<DraftStepId, HeldStep>();
+  try {
+    for (const step of asm.steps) {
+      held.set(step.def.id, await runStep(deps, hc, asm, step, held));
+      const made = step.def.id === "brief" ? firstBrief(asm, held) : null;
+      if (made)
+        for (const line of briefLines(
+          made,
+          asm.fill ? { fill: "next", caps: asm.fill } : { fill: "off" },
+        ))
+          deps.progress(line);
+    }
+  } catch (error) {
+    // A bible whose review did not finish is not on record. The person
+    // still sees the bible, marked as not yet reviewed.
+    const written = held.get("series");
+    if (error instanceof BungoError && written && !held.has("series-review")) {
+      const doc = readCandidateJson(written.frozen, SERIES_BIBLE_FILE);
+      const bible = bibleOf(doc);
+      if (bible) {
+        for (const line of bibleLines(bible)) deps.progress(line);
+        deps.progress("");
+      }
+      deps.progress(
+        "This bible is drafted but not yet reviewed, so it is not on record. Run the same command again to finish it.",
+      );
+    }
+    if (error instanceof HcTransportError || error instanceof HcRpcError) {
+      throw notReady(
+        "hc_lost",
+        `The connection to hc was lost while the bible was being drafted (${error.message}). Nothing was recorded and nothing is lost: run \`bungo series draft --story ${storyId}\` again and it picks up where it stopped.`,
+      );
+    }
+    throw error;
+  } finally {
+    await hc.close().catch(() => undefined);
+  }
+
+  // File the bible: evidence for each step, then one record on the ledger.
+  const current = loadStory(project, storyId);
+  if (current.revision !== asm.story.revision) {
+    throw conflict(
+      "story_moved",
+      `Story "${storyId}" changed while the bible was being drafted. Nothing was recorded; the collected steps are kept. Run \`bungo series draft --story ${storyId}\` again.`,
+    );
+  }
+  const writerRun = (held.get("series") as HeldStep).run;
+  for (const done of held.values()) {
+    for (const target of done.run.review_targets) {
+      if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) {
+        throw conflict(
+          "review_of_other_bytes",
+          `The ${done.run.step} step read another bible than the one this series holds. Nothing was recorded. Run \`bungo series draft --story ${storyId}\` again.`,
+        );
+      }
+    }
+  }
+  const at = deps.now().toISOString();
+  const ran = asm.steps.filter((step) => held.has(step.def.id));
+  const runs: DraftRunRef[] = ran.map((step) => {
+    const done = held.get(step.def.id) as HeldStep;
+    return {
+      step: step.def.id,
+      role: step.def.role,
+      run_id: done.run.run_id,
+      attempt_id: attemptId(done.run),
+      tree_sha256: done.run.tree_sha256 as string,
+      evidence: fileEvidence(project, done.run, done.frozen),
+    };
+  });
+  const bibleDoc = readCandidateJson((held.get("series") as HeldStep).frozen, SERIES_BIBLE_FILE);
+  const reviewDoc = readCandidateJson(
+    (held.get("series-review") as HeldStep).frozen,
+    SERIES_REVIEW_FILE,
+  ) as SeriesReview;
+  const bible = bibleOf(bibleDoc);
+  if (bible === null)
+    throw conflict(
+      "evidence_changed",
+      `The bible of ${series.id} does not read as a bible. Nothing was recorded.`,
+    );
+  const record: SeriesRecord = {
+    ...newSeriesRecord({ id: series.id, bible }),
+    review: reviewDoc,
+    runs: runs.map((r) => r.run_id),
+    evidence: `story-roadmap/runs/${series.id}`,
+  };
+  const story = appendRecords(project, storyId, current.revision, [record]);
+  for (const done of held.values()) {
+    saveRun(
+      project,
+      { ...done.run, draft_record: record.id },
+      "adopted",
+      `filed as part of ${record.id} at revision ${story.revision}`,
+      at,
+    );
+  }
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      series: record,
+      bible,
+      review: reviewDoc,
+      assembly,
+    },
+    text: [
+      `Series ${asm.round} for story ${storyId}. Drafted ${clock(began, deps.timeZone)} to ${clock(deps.now(), deps.timeZone)} (${elapsed(began, deps.now())}).`,
+      "",
+      ...bibleLines(bible),
+      `Review: ${reviewDoc.fit} — ${reviewDoc.notes}`,
+      ...(reviewDoc.findings.length > 0 ? [`Findings: ${reviewDoc.findings.join("; ")}`] : []),
+      "",
+      ...asm.hints.map((h) => `Hint: ${h}`),
+      `Next: read the bible above. To say how it reads: bungo series feel --story ${storyId} --series ${record.id}`,
+      `  To accept it: bungo series accept --story ${storyId} --series ${record.id}`,
+    ],
+  };
+}
+
+/** A bible as lines, for the person to read. */
+function bibleLines(bible: SeriesBible): string[] {
+  return [
+    `Logline: ${bible.logline}`,
+    "",
+    ...bible.episodes.flatMap((episode) => [
+      `── Episode ${episode.n}: ${episode.hook} ──`,
+      `Owns: ${episode.owns.join("; ")}`,
+      "",
+    ]),
+    `Space: ${bible.space}`,
+    ...bible.handoffs.map((handoff, i) => `Handoff ${i + 1}→${i + 2}: ${handoff}`),
+    `Facts: ${bible.facts}`,
+  ];
+}
+
+/**
+ * `bungo series feel --story <id> --series <series id>`: the person says
+ * how a bible reads (D-38). The words are recorded exactly as typed or
+ * relayed, first, with the bible named on the record. There are no entries
+ * to decide for a bible reaction — no extractor, no reframer, no replay —
+ * so the entry-deciding flags and --replay are refused here; the words are
+ * the direction, carried verbatim into the next draft of the bible.
+ */
+async function seriesFeel(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  seriesId: string,
+  options: SeriesOptions,
+): Promise<CommandResult> {
+  const story = loadStory(project, storyId);
+  const record = story.records.find(
+    (r): r is SeriesRecord => r.type === "series" && r.id === seriesId,
+  );
+  if (!record)
+    throw notReady(
+      "series_missing",
+      `Story "${storyId}" has no series bible "${seriesId}". Nothing was recorded.`,
+    );
+  const { bible } = readSeriesBible(project, storyId, record);
+  const base = rewriteBase(project, story, undefined);
+  const baseRecord = story.records.find(
+    (r): r is DraftRecord => r.type === "draft" && r.id === base.draft,
+  );
+  const round = baseRecord?.round ?? 0;
+  const template = `bungo series feel --story ${storyId} --series ${seriesId} ${RELAY_HINT}`;
+  const relay = relayed(deps, options, "Recording how a bible reads", template);
+  let words: string;
+  let direction: ChosenDirection;
+  let source: PersonSource;
+  let confirmation: string;
+  if (relay) {
+    words = relay.words;
+    // The review step offers no directions, so a direction here is the
+    // person's own words, or none.
+    direction = parseDirection(options.direction ?? "", []);
+    source = relayedSource(relay.from, relay.words);
+    confirmation = sourceText(source);
+  } else {
+    requirePerson(deps.human, deps.env, "Recording how a bible reads", template);
+    heading(deps.human, `How does it read? Story ${storyId}, bible ${seriesId}`, [
+      "Your words are recorded exactly as typed, and the next draft of the bible is written from them.",
+      "",
+    ]);
+    for (const line of bibleLines(bible)) deps.human.say(line);
+    deps.human.say("");
+    const typed = await deps.human.ask("How does it read? Say it in your own words.");
+    if (typed.trim() === "")
+      throw notReady("reaction_empty", "No answer was typed. Nothing was recorded.");
+    const answer = await deps.human.ask(
+      "Where should the next draft go? Type a direction of your own, or press Enter for none.",
+    );
+    direction = parseDirection(answer, []);
+    const directionText =
+      direction.from === "person"
+        ? `"${brief(direction.words)}" (your own)`
+        : "none; your words are the direction";
+    confirmation = await confirm(
+      deps.human,
+      [`how it reads: "${brief(typed, 200)}"`, `direction for the next draft: ${directionText}`],
+      "reaction_declined",
+    );
+    words = typed;
+    source = HUMAN_SOURCE;
+  }
+  const at = deps.now().toISOString();
+  const reaction: ReactionRecord = {
+    type: "reaction",
+    id: `reaction-sr-${deps.randomHex(8)}`,
+    stage: "copy",
+    draft: base.draft,
+    round,
+    series: record.id,
+    words,
+    direction,
+    source,
+    recorded_at: at,
+  };
+  const next = appendRecords(project, storyId, story.revision, [reaction]);
+  const writeRun = listDraftRuns(project, storyId).find(
+    (r) => r.step === "series" && r.series_id === record.id,
+  );
+  const entry: VoiceLogEntry = {
+    id: `vl-${deps.randomHex(8)}`,
+    kind: "reaction",
+    direction: directionLabel(direction),
+    words,
+    origin: {
+      run_id: writeRun?.run_id ?? "",
+      ref: `story/${storyId}/${reaction.id}`,
+      story: storyId,
+      round,
+    },
+    confirmation,
+    source,
+    recorded_at: at,
+  };
+  const log: VoiceLogFile = {
+    schema: "bungo-voice-log/v1",
+    entries: [...loadSetup(project).voiceLog, entry],
+  };
+  writeJson(setupFiles(project).voiceLog, log);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      series: record.id,
+      reaction,
+      voice_log_entry: entry.id,
+      revision: next.revision,
+    },
+    text: [
+      ...recorded(
+        [
+          `the person's reaction to bible ${record.id} of story ${storyId} (${reaction.id}, revision ${next.revision}), ${sourceText(source)}: "${brief(words, 200)}"`,
+          `direction for the next draft: ${direction.from === "person" ? `"${brief(direction.words)}" (their own)` : "none; your words are the direction"}`,
+          `the same words in the project's voice log (${SETUP_REL}/voice-log.json)`,
+        ],
+        [],
+      ),
+      compoundingLine(project, loadLayers(project, next)),
+      ...recurrenceLines(project),
+      `Next: draft the bible again from these words: bungo series draft --story ${storyId}`,
+    ],
+  };
+}
+
+/**
+ * `bungo series accept --story <id> --series <series id>`: the person
+ * takes a bible as the arc (D-38, D-40). The bible's digest is recorded on
+ * the record, and only then may an episode be written against it. The
+ * bible is final only when a person says so; the reviewer never accepts.
+ */
+async function seriesAccept(
+  deps: Deps,
+  project: Project,
+  storyId: string,
+  seriesId: string,
+  options: SeriesOptions,
+): Promise<CommandResult> {
+  const story = loadStory(project, storyId);
+  const record = story.records.find(
+    (r): r is SeriesRecord => r.type === "series" && r.id === seriesId,
+  );
+  if (!record)
+    throw notReady(
+      "series_missing",
+      `Story "${storyId}" has no series bible "${seriesId}". Nothing was recorded.`,
+    );
+  if (record.accepted)
+    throw configError(
+      "series_accepted",
+      `Bible ${seriesId} is already accepted (digest ${(record.digest ?? "").slice(0, 12)}). To change the arc, draft a new bible: bungo series draft --story ${storyId}. Nothing was recorded.`,
+    );
+  const { bible } = readSeriesBible(project, storyId, record);
+  const template = `bungo series accept --story ${storyId} --series ${seriesId} ${RELAY_HINT}`;
+  const relay = relayed(deps, options, "Accepting a bible", template);
+  let verbatim: string;
+  let source: PersonSource;
+  if (relay) {
+    verbatim = relay.words;
+    source = relayedSource(relay.from, relay.words);
+  } else {
+    requirePerson(deps.human, deps.env, "Accepting a bible", template);
+    heading(deps.human, `Accept a bible. Story ${storyId}, bible ${seriesId}`, [
+      "Accepting is your decision and it is recorded as yours. It locks the arc the episodes are written against.",
+    ]);
+    for (const line of bibleLines(bible)) deps.human.say(line);
+    deps.human.say("");
+    if (record.review) deps.human.say(`Review: ${record.review.fit} — ${record.review.notes}`);
+    verbatim = await deps.human.ask(
+      "Anything you want to say about it? Your words are kept as typed. Press Enter to skip.",
+    );
+    await confirm(
+      deps.human,
+      [
+        `you accept bible ${seriesId} of story ${storyId} as the arc`,
+        ...(verbatim.trim() !== "" ? [`your words: "${brief(verbatim, 200)}"`] : []),
+      ],
+      "acceptance_declined",
+    );
+    source = HUMAN_SOURCE;
+  }
+  const at = deps.now().toISOString();
+  const digest = bibleDigest(bible);
+  const next = updateStory(project, storyId, story.revision, (current) => ({
+    ...current,
+    records: current.records.map((r) =>
+      r.type === "series" && r.id === seriesId
+        ? {
+            ...r,
+            digest,
+            accepted: true,
+            acceptance: { verbatim, source, recorded_at: at },
+          }
+        : r,
+    ),
+  }));
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      series: seriesId,
+      digest,
+      revision: next.revision,
+    },
+    text: [
+      ...recorded(
+        [
+          relay
+            ? `the person accepted bible ${seriesId} of story ${storyId} (digest ${digest.slice(0, 12)}, revision ${next.revision}), ${sourceText(source)}: "${brief(verbatim, 200)}"`
+            : `you accepted bible ${seriesId} of story ${storyId} (digest ${digest.slice(0, 12)}, revision ${next.revision})`,
+        ],
+        [],
+      ),
+      `Next: write an episode against it: bungo rewrite --story ${storyId} --style <word> --series ${seriesId} --episode <n>`,
+    ],
+  };
+}
+
+/**
+ * `bungo series show --story <id> [--series <series id>]`: the bibles of a
+ * story and the episodes written against them, with the digest each episode
+ * used. An episode whose digest no longer matches the accepted bible's is
+ * marked stale; nothing is rewritten for it, and staleness never blocks a
+ * rewrite (D-40).
+ */
+function seriesShow(
+  project: Project,
+  storyId: string,
+  seriesId: string | undefined,
+): CommandResult {
+  const story = loadStory(project, storyId);
+  const all = story.records.filter((r): r is SeriesRecord => r.type === "series");
+  const shown = seriesId === undefined ? all : all.filter((r) => r.id === seriesId);
+  if (seriesId !== undefined && shown.length === 0)
+    throw notReady(
+      "series_missing",
+      `Story "${storyId}" has no series bible "${seriesId}". Nothing was shown.`,
+    );
+  const current = latestAcceptedSeries(story.records);
+  const episodes = story.records.filter(
+    (r): r is RewriteRecord => r.type === "rewrite" && r.series !== undefined,
+  );
+  const episodeLines = (id: string): string[] =>
+    episodes
+      .filter((r) => r.series?.id === id)
+      .map((r) => {
+        const stale =
+          current !== null &&
+          current.digest !== null &&
+          (r.series as NonNullable<RewriteRecord["series"]>).bible_digest !== current.digest;
+        return `  Episode ${(r.series as NonNullable<RewriteRecord["series"]>).episode}: rewrite ${r.id}, style ${r.style}, bible digest ${(r.series as NonNullable<RewriteRecord["series"]>).bible_digest.slice(0, 12)}${stale ? " — stale" : ""}`;
+      });
+  const lines = shown.flatMap((record) => [
+    `Series ${record.id}${record.accepted ? ` — accepted, digest ${(record.digest ?? "").slice(0, 12)}` : " — draft, not accepted"}`,
+    `  Logline: ${record.bible.logline}`,
+    ...record.bible.episodes.map(
+      (episode) => `  Episode ${episode.n}: ${episode.hook} (owns: ${episode.owns.join("; ")})`,
+    ),
+    `  Space: ${record.bible.space}`,
+    `  Handoffs: ${record.bible.handoffs.length} — ${record.bible.handoffs.join(" / ")}`,
+    `  Facts: ${record.bible.facts}`,
+    ...(record.review ? [`  Review: ${record.review.fit} — ${record.review.notes}`] : []),
+    ...episodeLines(record.id),
+    "",
+  ]);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      series: shown.map((record) => ({
+        ...record,
+        episodes: record.bible.episodes.map((episode) => ({
+          ...episode,
+          rewrites: episodes
+            .filter((r) => r.series?.id === record.id && r.series.episode === episode.n)
+            .map((r) => ({
+              id: r.id,
+              bible_digest: (r.series as NonNullable<RewriteRecord["series"]>).bible_digest,
+              stale:
+                current !== null &&
+                current.digest !== null &&
+                (r.series as NonNullable<RewriteRecord["series"]>).bible_digest !== current.digest,
+            })),
+        })),
+      })),
+    },
+    text:
+      lines.length > 0
+        ? lines
+        : [
+            `Story ${storyId} has no series bible yet. Draft one: bungo series draft --story ${storyId}`,
+          ],
   };
 }
 

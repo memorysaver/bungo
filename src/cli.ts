@@ -25,6 +25,7 @@ import {
   cmdNext,
   cmdRound,
   cmdRun,
+  cmdSeries,
   cmdSetup,
   cmdStatus,
   cmdStory,
@@ -92,6 +93,8 @@ export const VALUE_FLAGS = new Set([
   "from",
   "from-rewrite",
   "rewrite",
+  "series",
+  "episode",
   "style",
   "align-to",
 ]);
@@ -136,7 +139,8 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   init: ["story", "topic", "material", "kind", "brand", "genre", "genre-kind", "max-rounds"],
   story: ["story", "topic", "material", "kind", "brand", "series"],
   draft: ["story", "dry-run"],
-  rewrite: ["story", "style", "align-to", "from", "from-rewrite", "dry-run"],
+  rewrite: ["story", "style", "align-to", "from", "from-rewrite", "series", "episode", "dry-run"],
+  series: ["story", "series", "direction", "dry-run", ...RELAY],
   round: ["story"],
   feel: [
     "story",
@@ -445,11 +449,30 @@ export async function main(
         const from = one(parsed, "from");
         const fromRewrite = one(parsed, "from-rewrite");
         const alignTo = one(parsed, "align-to");
+        const series = one(parsed, "series");
+        const episode = one(parsed, "episode");
+        if (episode !== undefined && !/^\d+$/.test(episode))
+          throw configError("invalid_episode", "--episode takes a whole number, from 1.");
         result = await cmdRewrite(deps, project, need(parsed, "story"), need(parsed, "style"), {
           dryRun: parsed.flags.has("dry-run"),
           ...(from !== undefined ? { from } : {}),
           ...(fromRewrite !== undefined ? { fromRewrite } : {}),
           ...(alignTo !== undefined ? { alignTo } : {}),
+          ...(series !== undefined ? { series } : {}),
+          ...(episode !== undefined ? { episode: Number(episode) } : {}),
+        });
+        break;
+      }
+      case "series": {
+        noExtraWords(parsed, 2, "series takes an action (draft, feel, accept, show) and options");
+        const action = parsed.positional[1] ?? "show";
+        const series = one(parsed, "series");
+        const direction = one(parsed, "direction");
+        result = await cmdSeries(deps, project, need(parsed, "story"), action, {
+          dryRun: parsed.flags.has("dry-run"),
+          ...(series !== undefined ? { series } : {}),
+          ...(direction !== undefined ? { direction } : {}),
+          ...relayFlags(parsed),
         });
         break;
       }

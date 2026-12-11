@@ -3,6 +3,7 @@ import {
   ALIGNMENT_FILE,
   checkScriptFacts,
   checkVoiceMarkers,
+  continuityOf,
   latestReactionToRewrite,
   newRewriteRecord,
   numberTokens,
@@ -153,6 +154,37 @@ describe("rewrite: the script and the alignment", () => {
     const checked = checkVoiceMarkers({ script, markers });
     expect(checked.found.map((m) => m.marker)).toEqual(["short declarative sentences"]);
     expect(checked.missing.map((m) => m.marker)).toEqual(["a question"]);
+  });
+
+  test("continuity is optional for a plain rewrite, and validated when present", () => {
+    expect(validateAlignment(alignmentDoc(), GOAL)).toEqual([]);
+    expect(continuityOf(alignmentDoc())).toBeNull();
+    const withContinuity = {
+      ...alignmentDoc(),
+      continuity: {
+        fit: "partly",
+        notes: "Opens on the impossibility; the ending hands off.",
+        breaks: ["the opening does not follow the previous episode's ending"],
+      },
+    };
+    expect(validateAlignment(withContinuity, GOAL)).toEqual([]);
+    expect(continuityOf(withContinuity)).toEqual({
+      fit: "partly",
+      notes: "Opens on the impossibility; the ending hands off.",
+      breaks: ["the opening does not follow the previous episode's ending"],
+    });
+    const badFit = {
+      ...alignmentDoc(),
+      continuity: { fit: "mostly", notes: "x", breaks: [] },
+    };
+    expect(validateAlignment(badFit, GOAL)).toContain("continuity fit must be yes, partly or no");
+    const badBreaks = {
+      ...alignmentDoc(),
+      continuity: { fit: "yes", notes: "x", breaks: "none" },
+    };
+    expect(validateAlignment(badBreaks, GOAL)).toContain(
+      "continuity breaks must be a list of text",
+    );
   });
 });
 

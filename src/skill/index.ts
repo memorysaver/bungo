@@ -12,6 +12,7 @@ import feel from "./procedures/feel.md";
 import material from "./procedures/material.md";
 import reframe from "./procedures/reframe.md";
 import rewrite from "./procedures/rewrite.md";
+import series from "./procedures/series.md";
 import setup from "./procedures/setup.md";
 import technique from "./procedures/technique.md";
 import json from "./references/json.md";
@@ -78,6 +79,12 @@ export const PROCEDURES: readonly SkillDoc[] = [
     summary:
       "rewrite the accepted copy into a full script in another style, aligned to a named voice",
     text: rewrite,
+  },
+  {
+    name: "series",
+    path: "procedures/series.md",
+    summary: "draft, feel, accept and show a series bible: one arc across episodes",
+    text: series,
   },
   {
     name: "accept",

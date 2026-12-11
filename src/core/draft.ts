@@ -79,6 +79,8 @@ export const DRAFT_STEP_IDS = [
   "review",
   "rewrite",
   "align",
+  "series",
+  "series-review",
 ] as const;
 export type DraftStepId = (typeof DRAFT_STEP_IDS)[number];
 
@@ -869,6 +871,12 @@ export interface ReactionRecord {
    * with this set: it answers the rewrite, not a round.
    */
   rewrite?: string;
+  /**
+   * The series record the words are about, when they are about a bible
+   * rather than a draft round (D-38). The draft loop ignores a reaction
+   * with this set: it answers the bible, not a round.
+   */
+  series?: string;
   /** The person's own words, unedited. */
   words: string;
   direction: ChosenDirection;
@@ -940,6 +948,7 @@ export function draftState(story: Pick<Story, "records">, maxRounds: number | nu
     (r): r is ReactionRecord =>
       r.type === "reaction" &&
       r.rewrite === undefined &&
+      r.series === undefined &&
       r.draft === latest.id &&
       said(r) &&
       !disowned(story, r.id),

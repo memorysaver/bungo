@@ -4,6 +4,7 @@ import * as contracts from "../../src/core/contracts.ts";
 import * as draft from "../../src/core/draft.ts";
 import { type DraftStepId, draftStep } from "../../src/core/draft.ts";
 import { rewriteStep } from "../../src/core/rewrite.ts";
+import { seriesStep } from "../../src/core/series.ts";
 import * as feedback from "../../src/core/feedback.ts";
 import type { BriefEntry } from "../../src/core/feedback.ts";
 import * as fill from "../../src/core/fill.ts";
@@ -125,7 +126,7 @@ function promptFor(step: LimitStep, parts: readonly LimitPart[] = []): string {
     return renderPrompt(packet, reframe.REFRAME_SHAPE);
   }
   const id: DraftStepId = step;
-  const def = draftStep(id) ?? rewriteStep(id);
+  const def = draftStep(id) ?? rewriteStep(id) ?? seriesStep(id);
   if (!def) throw new Error(`no step def for ${id}`);
   const shaped: PacketDraft = {
     round: 1,

@@ -157,6 +157,8 @@ export interface DraftRunFile extends RunCore {
   reframe_terms?: ReframeBriefTerm[];
   /** For the steps of a rewrite: the rewrite record they belong to. */
   rewrite_id?: string;
+  /** For the steps of a series draft: the series record they belong to. */
+  series_id?: string;
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */
