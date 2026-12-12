@@ -29,6 +29,7 @@ import {
 import type { BarResult } from "./standard.ts";
 import type { ReframeRecord } from "./reframe.ts";
 import type { TechniqueChoiceRecord } from "./technique.ts";
+import type { ProductionRecord } from "./production.ts";
 
 /** What a person typed at a terminal carries this source. Workers cannot produce it. */
 export interface HumanSource {
@@ -195,7 +196,8 @@ export type LedgerRecord =
   | AcceptanceRecord
   | MaterialRemovalRecord
   | TechniqueChoiceRecord
-  | ReframeRecord;
+  | ReframeRecord
+  | ProductionRecord;
 
 /**
  * Material taken out of a story with `bungo story remove-material`. The story's

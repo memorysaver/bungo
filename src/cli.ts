@@ -23,6 +23,7 @@ import {
   cmdInit,
   cmdLock,
   cmdNext,
+  cmdProduction,
   cmdRound,
   cmdRun,
   cmdSeries,
@@ -97,6 +98,15 @@ export const VALUE_FLAGS = new Set([
   "episode",
   "style",
   "align-to",
+  "design-tokens-sha256",
+  "producer",
+  "handoff",
+  "artifact-sha256",
+  "source-ref",
+  "mode",
+  "build",
+  "url",
+  "visibility",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -185,6 +195,11 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "technique suggest": ["story", "effect"],
   "technique pick": ["story", "effect", "pick-text", "skip-text", "pick-none", ...RELAY],
   reframe: ["story", "from", "material", "keep-text", "edit-text", "add", "no-terms", ...RELAY],
+  "production handoff": ["story", "rewrite", "design-tokens-sha256", "producer"],
+  "production build": ["story", "handoff", "artifact-sha256", "source-ref", "producer", "mode"],
+  "production reaction": ["story", "build", ...RELAY],
+  "production release": ["story", "build", "url", "visibility"],
+  "production list": ["story"],
   "reframe terms": [],
 };
 
@@ -198,9 +213,11 @@ function onlyOwnFlags(parsed: Parsed, command: string): void {
       ? `setup ${parsed.positional[1] ?? "status"}`
       : command === "technique"
         ? `technique ${parsed.positional[1] ?? "list"}`
-        : command === "reframe" && parsed.positional[1] === "terms"
-          ? "reframe terms"
-          : command;
+        : command === "production"
+          ? `production ${parsed.positional[1] ?? "list"}`
+          : command === "reframe" && parsed.positional[1] === "terms"
+            ? "reframe terms"
+            : command;
   const own = COMMAND_FLAGS[key];
   // An unknown command or setup action is refused by the command itself, with its own message.
   if (own === undefined) return;
@@ -613,6 +630,37 @@ export async function main(
           ...(parsed.flags.has("no-terms") ? { noTerms: true } : {}),
           ...relayFlags(parsed),
         });
+        break;
+      }
+      case "production": {
+        noExtraWords(
+          parsed,
+          2,
+          "production takes an action (handoff, build, reaction, release, list) and options",
+        );
+        const opt = (name: string, key: string): Record<string, string> => {
+          const value = one(parsed, name);
+          return value !== undefined ? { [key]: value } : {};
+        };
+        result = await cmdProduction(
+          deps,
+          project,
+          need(parsed, "story"),
+          parsed.positional[1] ?? "list",
+          {
+            ...opt("rewrite", "rewrite"),
+            ...opt("design-tokens-sha256", "designTokensSha256"),
+            ...opt("producer", "producer"),
+            ...opt("handoff", "handoff"),
+            ...opt("artifact-sha256", "artifactSha256"),
+            ...opt("source-ref", "sourceRef"),
+            ...opt("mode", "mode"),
+            ...opt("build", "build"),
+            ...opt("url", "url"),
+            ...opt("visibility", "visibility"),
+            ...relayFlags(parsed),
+          },
+        );
         break;
       }
       case "approve":
