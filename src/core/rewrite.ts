@@ -138,6 +138,12 @@ export const ALIGNMENT_SHAPE =
   '    "missing": ["<a fact-locked number or claim the script dropped>"],\n' +
   '    "invented": ["<a claim the script states that the material does not source>"]\n' +
   "  },\n" +
+  '  "fluency": {\n' +
+  '    "fit": "<yes|partly|no>",\n' +
+  '    "notes": "<short: read the whole voiceover aloud in order; does it flow as speech?>",\n' +
+  '    "breaks": ["<a fragment sentence, a missing logic bridge, an unclear pronoun or negation, tense or modality that overstates, or a repetition, quoted exactly>"],\n' +
+  '    "transitions": [{ "from": null, "to": "scene-1", "holds": "yes", "note": "<short; when no, what the listener cannot carry across>" }]\n' +
+  "  },\n" +
   '  "visuals": { "mismatches": ["<a visual direction the words contradict, or an on-screen text nobody says or shows>"] },\n' +
   '  "left_out": ["<a gap the script left out, by claim id>"]\n' +
   "}";
@@ -342,6 +348,18 @@ export interface Alignment {
   facts: { kept: string[]; missing: string[]; invented: string[] };
   visuals: { mismatches: string[] };
   left_out: string[];
+  /**
+   * Narration fluency and scene-to-scene transitions (D-57): read aloud
+   * in order, does the voiceover flow, and does each handover carry?
+   * Required of every new alignment; absent only in records filed
+   * before it existed.
+   */
+  fluency?: {
+    fit: "yes" | "partly" | "no";
+    notes: string;
+    breaks: string[];
+    transitions: { from: string | null; to: string | null; holds: "yes" | "no"; note: string }[];
+  };
   /**
    * Continuity with the series bible, when the rewrite is an episode bound
    * to one (D-39, D-42). Absent for a plain rewrite.
@@ -620,7 +638,11 @@ export function validateScript(
 export function validateAlignment(
   raw: unknown,
   goalId: string | null,
-  options: { seams?: readonly { from: string | null; to: string | null }[] } = {},
+  options: {
+    seams?: readonly { from: string | null; to: string | null }[];
+    /** Scene ids in order: fluency transitions must cover opening, each pair, ending (D-57). */
+    scenes?: readonly string[];
+  } = {},
 ): string[] {
   const problems: string[] = [];
   if (!isRecord(raw)) return ["alignment.json is not a JSON object"];
@@ -663,7 +685,13 @@ export function validateAlignment(
   // Continuity, when the rewrite is an episode bound to a series bible:
   // checked after the facts and before the visuals, and a break is a
   // review failure the way a fact failure is. Absent for a plain rewrite.
-  for (const section of ["continuity", "camera", "sound", "frames"] as const) {
+  // Fluency (D-57): required whenever the host knows the scenes, which
+  // is every real align run; validated whenever present.
+  if (options.scenes !== undefined && raw["fluency"] === undefined)
+    problems.push(
+      "alignment needs a fluency section: narration flow and transitions are checked every rewrite",
+    );
+  for (const section of ["fluency", "continuity", "camera", "sound", "frames"] as const) {
     const value = raw[section];
     if (value === undefined) continue;
     if (!isRecord(value)) problems.push(`${section} must be an object`);
@@ -700,6 +728,32 @@ export function validateAlignment(
           );
       }
   }
+  if (options.scenes !== undefined && isRecord(raw["fluency"])) {
+    const pairs: { from: string | null; to: string | null }[] = [
+      { from: null, to: options.scenes[0] ?? null },
+      ...options.scenes
+        .slice(0, -1)
+        .map((id, i) => ({ from: id, to: options.scenes?.[i + 1] ?? null })),
+      { from: options.scenes.at(-1) ?? null, to: null },
+    ];
+    const transitions = raw["fluency"]["transitions"];
+    if (!Array.isArray(transitions))
+      problems.push("alignment fluency needs transitions, one verdict per scene handover");
+    else
+      for (const pair of pairs) {
+        const verdict = transitions.find(
+          (entry) => isRecord(entry) && entry["from"] === pair.from && entry["to"] === pair.to,
+        );
+        if (!isRecord(verdict))
+          problems.push(
+            `alignment fluency.transitions has no verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"}`,
+          );
+        else if (holdsOf(verdict["holds"]) === null || !nonEmpty(verdict["note"]))
+          problems.push(
+            `alignment fluency.transitions verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"} needs holds yes or no, and a note`,
+          );
+      }
+  }
   return problems;
 }
 
@@ -730,6 +784,35 @@ function sectionOf(
 /** The continuity of an alignment, as the host holds it; null for a plain rewrite. */
 export function continuityOf(raw: unknown) {
   return sectionOf(raw, "continuity");
+}
+
+/** The fluency check of an alignment (D-57); null in records filed before it. */
+export function fluencyCheckOf(raw: unknown): {
+  fit: "yes" | "partly" | "no";
+  notes: string;
+  breaks: string[];
+  transitions: { from: string | null; to: string | null; holds: "yes" | "no"; note: string }[];
+} | null {
+  const base = sectionOf(raw, "fluency");
+  if (base === null || !isRecord(raw) || !isRecord(raw["fluency"])) return null;
+  const transitions = (raw["fluency"] as Record<string, unknown>)["transitions"];
+  if (!Array.isArray(transitions)) return { ...base, transitions: [] };
+  return {
+    ...base,
+    transitions: transitions.flatMap((entry) => {
+      if (!isRecord(entry)) return [];
+      const holds = holdsOf(entry["holds"]);
+      if (holds === null) return [];
+      return [
+        {
+          from: typeof entry["from"] === "string" ? entry["from"] : null,
+          to: typeof entry["to"] === "string" ? entry["to"] : null,
+          holds,
+          note: typeof entry["note"] === "string" ? entry["note"] : "",
+        },
+      ];
+    }),
+  };
 }
 
 /** The sound check of an alignment, under a shot book (D-52). */
@@ -1298,6 +1381,10 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "check every scene for this before you hand in, because unflagged unspoken text is a mismatch. " +
       "When this episode must mention a detail the series bible gives to another episode so the piece stands alone, " +
       "mention it accurately and minimally: never restate it in a form the material contradicts, and do not explain it here. " +
+      "Write narration that flows when read aloud in scene order: every sentence complete or a deliberate beat the ear can land, " +
+      "each scene handing its subject, tense and logic to the next with a bridge the listener does not have to invent; " +
+      "no fragment negation whose target is unclear, no pronoun without a named antecedent, no present tense for what only could happen, " +
+      "and no word or image repeated where the repetition does no work. " +
       "Keep the base's words where the person did not ask to change them: " +
       "the base is the piece's own starting text. " +
       "When a person to align to is named, write in their voice — their diction, rhythm, sentence shape and devices, as the composed voice skill describes them — " +
@@ -1326,6 +1413,12 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "A mention of another episode's detail, kept so the piece stands alone, is not a break when it is accurate and minimal; " +
       "worded in a form the material contradicts, it is a break, quoted exactly. " +
       "List every gap the script left out, by claim id. " +
+      "Then fluency, before continuity, camera and visuals: read the whole voiceover aloud in scene order as one piece of speech. " +
+      "Check fragment sentences that leave the ear hanging (a bare negation, a lone adverb beat, a sudden-resolution claim), " +
+      "missing logic bridges between sentences and scenes, pronouns or negations whose target is unclear, " +
+      "tense or modality that overstates what exists or will happen, verbs that exaggerate the sourced process, and repetitions that do no work; " +
+      "quote the exact span in every break. Give one verdict per narration transition in fluency.transitions — opening into scene one, each adjacent pair, last scene into the ending — " +
+      "holds yes only when a listener hearing it once can carry subject, place, time and logic across without inventing a bridge; a no is also listed in fluency.breaks, quoted. " +
       "When the script carries a camera section on its scenes, check the camera after continuity and before the visuals: " +
       "does it stay inside the continuous space with no teleporting between shots, does no effect contradict the physics being explained, " +
       "does every effect serve the technical detail it claims, and does each shot serve the hook? A move with no motivation is a break. " +
@@ -1349,7 +1442,7 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "Every on-screen text that is not spoken in its scene and not flagged screen-only is named as a mismatch, every time, scene by scene; none is passed over. " +
       "A mismatch is a note, not a refusal. " +
       "Write alignment.json in exactly the shape given: every list in it — facts.kept, facts.missing, facts.invented, " +
-      "visuals.mismatches, left_out, continuity.breaks, camera.breaks, sound.breaks, frames.breaks — is a list of plain strings, never a list of objects; camera.pairs alone is a list of objects, exactly as shaped. " +
+      "visuals.mismatches, left_out, fluency.breaks, continuity.breaks, camera.breaks, sound.breaks, frames.breaks — is a list of plain strings, never a list of objects; fluency.transitions and camera.pairs alone are lists of objects, exactly as shaped. " +
       'For example "breaks": ["scene 2 leaves the continuous space"], not "breaks": [{ "text": "scene 2 leaves the continuous space" }].',
     required: [ALIGNMENT_FILE],
     optional: ["notes.md"],
@@ -1550,6 +1643,13 @@ export interface RewriteRecord {
     facts_invented: string[];
     visual_mismatches: string[];
     voice_markers_unconfirmed: string[];
+    /** Fluency and transitions (D-57); absent in records filed before it. */
+    fluency?: {
+      fit: "yes" | "partly" | "no";
+      notes: string;
+      breaks: string[];
+      transitions: { from: string | null; to: string | null; holds: "yes" | "no"; note: string }[];
+    };
     /**
      * Continuity with the series bible, when the rewrite is an episode
      * bound to one (D-39). Absent for a plain rewrite.

@@ -124,6 +124,21 @@ function iteratingAgent(world: World): void {
               facts: { kept: [], missing: [], invented: [] },
               visuals: { mismatches: [] },
               left_out: [],
+              fluency: {
+                fit: "yes",
+                notes: "Reads aloud in order.",
+                breaks: [],
+                transitions: previous
+                  ? [
+                      { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                      { from: "scene-1", to: null, holds: "yes", note: "Carries." },
+                    ]
+                  : [
+                      { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                      { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+                      { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+                    ],
+              },
             },
             null,
             2,
