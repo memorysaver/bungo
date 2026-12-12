@@ -1,0 +1,62 @@
+schema_version: 1
+kind: story
+id: S-6
+title: A public, de-identified, runnable example project (examples/indiehack-in) (0.7.0)
+status: pending
+description: 'Implement C-8 and release it as 0.7.0. Shipped as PR #16 (merged as f50c71a) and release PR #22 (merged as 9c22e03, tag v0.7.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-8
+- D-examples-public
+- D-examples-voice
+paths:
+- AGENTS.md
+- examples/indiehack-in
+- project-rules/README.md
+- tests/examples.test.ts
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- package-lock.json
+- package.json
+- src/cli.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-8
+changes:
+- C-8
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - df54e5f264bb9cadae1675d82b5cc05c72435ceb
+  - 9ec56aa59da15b03d1019d1fe0b902e625ea044f
+  feature_merge_commit: f50c71ab0df6d4c5149ad35486ee1d656ba62bf0
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/16
+  release_commits:
+  - 80aaa603570695af95be48d7108b326da7ac8a02
+  - bff9c31ec1997bf1cbe085b072f2b1056d2b5bca
+  release_merge_commit: 9c22e03a5a93cdc50da49e4a62f9130c3450cb7c
+  release_pr_url: https://github.com/memorysaver/bungo/pull/22
+  release_tag: v0.7.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-8 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #16 body: npm test 560/560; npm run check pass; aep check pass (146 records); aep doctor compatible'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 9c22e03a5a93cdc50da49e4a62f9130c3450cb7c
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 983a1ce858d939c3f86013516fafe7aceaf444e2be7c7bd2becfa11772b5251e, byte-identical to the committed file; node dist/cli.mjs --version prints 0.7.0
+      npm_run_check: exit 0; 96 files formatted; no warnings, lint or type errors in 79 files
+      npm_test: exit 0; test files 39 passed (39); tests 639 passed (639)
+      tag: v0.7.0

@@ -1,0 +1,75 @@
+schema_version: 1
+kind: story
+id: S-12
+title: feel --run decides or drops a held proposal; the setup reviewer falls back to copy.reviewer (0.8.0)
+status: pending
+description: 'Implement C-14 and release it as 0.8.0. Shipped as PR #24 (merged as b08065e) and release PR #27 (merged as 2ad2ca2, tag v0.8.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-14
+- D-22
+- D-23
+paths:
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- docs/design/bungo-design.md
+- src/cli.ts
+- src/core/compose.ts
+- src/core/feedback.ts
+- src/core/next.ts
+- src/help.ts
+- src/host/commands.ts
+- src/skill/procedures/feel.md
+- src/skill/procedures/setup.md
+- src/skill/references/settings.md
+- tests/core/setup.test.ts
+- tests/host/feel-held-run.test.ts
+- tests/host/setup-assist.test.ts
+- AGENTS.md
+- package-lock.json
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-14
+changes:
+- C-14
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - f0ba5f173ecc48e6cd728c49d069720ad9027358
+  - e634a54fe2db40877d7921d7478795317a9bffc3
+  - e5e22687fd0b56309893f5c8e72122ed858ba389
+  - cf7896e6cc066e9c1d48716d79b6909fa23e4c60
+  - 6770cfdc3bb5c507f764e23d3da8c757b6079654
+  - 0898997116cf28366e54b541a3bcbd1ba8cd0951
+  - 880f7c6f46f0c1cf41679e871b1165892333425a
+  feature_merge_commit: b08065e43a5e436280837099c0c5302f9eb4a070
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/24
+  release_commits:
+  - 4edc6b3b04a017cbe689ab0e414c4c9b7f17f673
+  release_merge_commit: 2ad2ca29f720e6ff4384bc851c3b90bac43c3632
+  release_pr_url: https://github.com/memorysaver/bungo/pull/27
+  release_tag: v0.8.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-14 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #24 body: tests: 681 pass (12 new); dist rebuilt'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 2ad2ca29f720e6ff4384bc851c3b90bac43c3632
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 dd7c49d0d4be42b62657f255acd1d60cfddc56821dd66e74956d7a69d1039e82, byte-identical to the committed file; node dist/cli.mjs --version prints 0.8.0
+      npm_run_check: exit 0; 101 files formatted; no warnings, lint or type errors in 83 files
+      npm_test: exit 0; test files 42 passed (42); tests 704 passed (704)
+      tag: v0.8.0

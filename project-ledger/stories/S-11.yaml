@@ -1,0 +1,85 @@
+schema_version: 1
+kind: story
+id: S-11
+title: Effect-tagged technique principles, suggested for a goal's effect and picked by the person (0.8.0)
+status: pending
+description: 'Implement C-13 and release it as 0.8.0. Shipped as PR #23 (merged as 9aff511) and release PR #27 (merged as 2ad2ca2, tag v0.8.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-13
+- D-20
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/bungo-design.md
+- src/cli.ts
+- src/core/compose.ts
+- src/core/draft.ts
+- src/core/next.ts
+- src/core/packet.ts
+- src/core/technique.ts
+- src/help.ts
+- src/host/commands.ts
+- src/skill/SKILL.md
+- src/skill/index.ts
+- src/skill/procedures/technique.md
+- src/skill/references/json.md
+- src/skill/references/settings.md
+- tests/core/technique.test.ts
+- tests/fixtures/sample-project
+- tests/host/compounding.test.ts
+- tests/host/setup-assist.test.ts
+- tests/host/technique.test.ts
+- tests/skill.test.ts
+- AGENTS.md
+- README.md
+- package-lock.json
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-13
+changes:
+- C-13
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 1be19da11cfa6aad415b690c5fb6f082217b6ce3
+  - 0069a0a4a41261973001604d1efe64fac43d0ad5
+  - ec89ed0714a1dc6e163dea6be83e1cb0de8c20b2
+  - 90015d14c7f397d310005816612376408bfcc75b
+  - 65b664ecb2a0128ab23eafdfa65331494bb0a7f6
+  - 73720101b023fe25298585284c8fed095fdbd4df
+  - bbe0043d5feff2cdb42ef4ec68475e022268d714
+  - f7e3f92b36611ac31c5186bea239841a74f9ccee
+  - dbbc00538cbbdab7cbd6c53370fce35d5cfb1523
+  - 4413545781c38c2d1c5ddfa7b58010f9717e9d65
+  - a207a26212e42c86092b2daa8ccf64fb7351b75c
+  feature_merge_commit: 9aff511bae0ee6a22dfb10ef61826b40eb31348d
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/23
+  release_commits:
+  - 4edc6b3b04a017cbe689ab0e414c4c9b7f17f673
+  release_merge_commit: 2ad2ca29f720e6ff4384bc851c3b90bac43c3632
+  release_pr_url: https://github.com/memorysaver/bungo/pull/27
+  release_tag: v0.8.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-13 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #23 body: npm test: 41 files, 669 tests pass (30 new); aep check passes'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 2ad2ca29f720e6ff4384bc851c3b90bac43c3632
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 dd7c49d0d4be42b62657f255acd1d60cfddc56821dd66e74956d7a69d1039e82, byte-identical to the committed file; node dist/cli.mjs --version prints 0.8.0
+      npm_run_check: exit 0; 101 files formatted; no warnings, lint or type errors in 83 files
+      npm_test: exit 0; test files 42 passed (42); tests 704 passed (704)
+      tag: v0.8.0

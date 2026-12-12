@@ -1,0 +1,73 @@
+schema_version: 1
+kind: story
+id: S-20
+title: 'Skill and principles fixes from the first cinematographed episode: alignment lists normalised; missing principles stated (0.15.1)'
+status: pending
+description: 'Implement C-19 and release it as 0.15.1. Shipped as PR #49 (merged as a3a8337) and release PR #50 (merged as 7012b62, tag v0.15.1) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-19
+- D-48
+- D-49
+paths:
+- docs/design/skill-principles-fixes.md
+- src/core/rewrite.ts
+- src/host/commands.ts
+- src/skill/procedures/rewrite.md
+- src/skill/procedures/series.md
+- tests/core/rewrite.test.ts
+- CHANGELOG.md
+- dist/cli.mjs
+- package.json
+- src/cli.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-19
+changes:
+- C-19
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - a641369de193c80d4f5602609bdd8dd67b5bb52f
+  feature_merge_commit: a3a8337d7320d061c8fe7ab28a3d5e9046cc8243
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/49
+  release_commits:
+  - 02598077ad1b9d6c750972b222feb3e663983fa5
+  release_merge_commit: 7012b622e2d4406d9882d36c8eeb864fdd03efdc
+  release_pr_url: https://github.com/memorysaver/bungo/pull/50
+  release_tag: v0.15.1
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-19 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage:
+      covered:
+      - 'D-48 textListOf reads text/note/detail/description objects and mixed lists: tests/core/rewrite.test.ts "a list of objects carrying the text is normalised, not discarded (D-48)"'
+      - 'D-48 validateAlignment accepts object-form visuals.mismatches, continuity.breaks, camera.breaks: same test'
+      - 'D-48 continuity reader (continuityOf) and camera reader (cameraCheckOf) return normalised breaks: same test'
+      - 'D-48 shapes with no text stay rejected (textListOf null; validation and camera reader reject a no-text object): tests/core/rewrite.test.ts "shapes with no text to read stay rejected (D-48)"'
+      not_found:
+      - 'D-49 has no test: scale honesty, continuous-space staging and camera geometry in the cinematographer task, the align task and the rewrite procedure; screen-only flagging at writer, cinematographer and reviewer; the owned-detail mention rule in the writer task, align task and the rewrite and series procedures. The text is present in src/core/rewrite.ts, src/skill/procedures/rewrite.md and series.md; no test asserts it.'
+      partial:
+      - D-48 fields message, break, finding are never exercised in a test
+      - 'D-48 facts.kept/missing/invented and left_out normalisation: code uses textListOf; no object-form test'
+      - 'D-48 the record''s visual_mismatches (cmdRewrite in src/host/commands.ts): no host test with object-form mismatches'
+      - 'D-48 rejection of no-text objects in the continuity reader, visuals and facts/left_out validation: not tested'
+      tests_added: 2, both in tests/core/rewrite.test.ts (git diff v0.15.0 v0.15.1 -- tests/)
+    historical_claims_not_retained:
+    - 'PR #49 body: 859 tests pass; vp check clean (PR #49 body)'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 7012b622e2d4406d9882d36c8eeb864fdd03efdc
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 e3cab1e1ba1c2abf3e08786c08aa51f0bd3ebae7ac159142425e5de0598b07bb, byte-identical to the committed file; node dist/cli.mjs --version prints 0.15.1
+      npm_run_check: exit 0; 125 files formatted; no warnings, lint or type errors in 98 files
+      npm_test: exit 0; test files 52 passed (52); tests 859 passed (859)
+      tag: v0.15.1

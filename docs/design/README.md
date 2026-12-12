@@ -4,7 +4,14 @@ The AEP designs store for this project (the `designs` path in `.aep/config.toml`
 
 | File | What it is |
 | --- | --- |
-| `bungo-design.md` | The long-form design: the model, the owner decisions D-1 to D-27 (D-21, reading comprehension, is accepted as a design and not built; D-16 to D-20 are released in 0.7.0, D-22 to D-25 in 0.8.0, D-26 in 0.9.0, D-27 in 0.10.0), the review findings, the status table, the known limits and the toolchain. First moved from `DESIGN.md` at the repository root to `project-designs/bungo-design.md`, then here so the store uses AEP's default path. |
+| `bungo-design.md` | The long-form design: the model, the owner decisions D-1 to D-27 (D-21, reading comprehension, is accepted as a design and not built; D-16 to D-19 are released in 0.7.0, D-20 and D-22 to D-25 in 0.8.0, D-26 in 0.9.0, D-27 in 0.10.0), the review findings, the status table, the known limits and the toolchain. First moved from `DESIGN.md` at the repository root to `project-designs/bungo-design.md`, then here so the store uses AEP's default path. |
 | `../../decisions/skill-inventory.md` | The skill inventory (review item 5). |
+| `configurable-permission-mode.md` | Agent permission mode per route, default auto (D-28; change C-1, story S-1; released in 0.11.0). |
+| `agy-print-mode.md` | The agy adapter runs with `--print` (D-30 to D-32; change C-2, story S-3; released in 0.11.1). |
+| `rewrite.md` | `bungo rewrite` (D-33 to D-35; change C-3, story S-4; 0.12.0) and rewrite iteration (D-36, D-37; change C-4, story S-17; 0.13.0). |
+| `series.md` | Series bible, episode rewrites and the continuity check (D-38 to D-42; change C-5, story S-18; 0.14.0). |
+| `cinematography.md` | Shot language inside `bungo rewrite` by a separate role (D-43 to D-47; change C-6, story S-19; 0.15.0). |
+| `skill-principles-fixes.md` | Alignment list normalisation and the missing principles (D-48, D-49; change C-19, story S-20; 0.15.1). |
+| `cinematography-v2.md` | The shot book (D-50 to D-55; change C-7, story S-5; 0.16.0). |
 
 New design drafts go in this folder. Native decision records live in `project-roadmap/decisions/`, open items in `project-roadmap/`, and lessons in `lesson-learned/`.

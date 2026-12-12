@@ -1,0 +1,69 @@
+schema_version: 1
+kind: story
+id: S-14
+title: setup decide --supersede revises a decision; a flag whose sentence is gone can still be decided (0.8.0)
+status: pending
+description: 'Implement C-16 and release it as 0.8.0. Shipped as PR #26 (merged as 940504b) and release PR #27 (merged as 2ad2ca2, tag v0.8.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-16
+- D-25
+paths:
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- docs/design/bungo-design.md
+- src/cli.ts
+- src/core/setup.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/setup.ts
+- src/skill/procedures/setup.md
+- tests/host/relayed-decisions.test.ts
+- tests/host/setup-assist.test.ts
+- AGENTS.md
+- package-lock.json
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-16
+changes:
+- C-16
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 40777e3b569d0b659ad303d3f8dfed992ce293b0
+  - 303ec2b165027f79cbc8873f97c50b07a772a218
+  - 7e10f8de0681f10b950d4bc2a90803bf29710fb5
+  - 8a396372b1ad5fbe44599431883b086c4a83f230
+  - f5610f27076158b9df800ce15fd8916a3ad4ea44
+  - fb955d9738fe74118fa7b4fb177072a4b864e6e6
+  feature_merge_commit: 940504b3359076e87291f85372d7aeb67a5199b7
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/26
+  release_commits:
+  - 4edc6b3b04a017cbe689ab0e414c4c9b7f17f673
+  release_merge_commit: 2ad2ca29f720e6ff4384bc851c3b90bac43c3632
+  release_pr_url: https://github.com/memorysaver/bungo/pull/27
+  release_tag: v0.8.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-16 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #26 body: 704 tests pass (700 on main before); npx vp check clean; dist/cli.mjs rebuilt'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 2ad2ca29f720e6ff4384bc851c3b90bac43c3632
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 dd7c49d0d4be42b62657f255acd1d60cfddc56821dd66e74956d7a69d1039e82, byte-identical to the committed file; node dist/cli.mjs --version prints 0.8.0
+      npm_run_check: exit 0; 101 files formatted; no warnings, lint or type errors in 83 files
+      npm_test: exit 0; test files 42 passed (42); tests 704 passed (704)
+      tag: v0.8.0

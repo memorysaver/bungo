@@ -1,0 +1,27 @@
+schema_version: 1
+kind: change
+id: C-11
+title: The host binds a worker's result to the attempt it dispatched; agents copy no ids
+status: pending
+description: 'No agent copies an id or digest the host knows (D-18): result.json is {outcome, blockers}; output shapes no longer ask for schema, run ids, attempts, nonces or digests. The host makes the candidate dir itself, empty, records its device and inode (candidate_bind) and at collect refuses another dir or a packet whose digest it did not dispatch. A repeated value is advisory: equal or absent is fine, a differing id is refused, a near-miss digest or nonce is a warned slip. Released in 0.7.0 (PR #20, release PR #22, tag v0.7.0). Recorded after the fact: the work shipped without a change record.'
+refs:
+- D-18
+paths:
+- docs/design/bungo-design.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  specs:
+  - capability: the-host-binds-a-worker-s-result-to-the-attempt-
+    path: docs/design/bungo-design.md

@@ -1,0 +1,28 @@
+schema_version: 1
+kind: change
+id: C-19
+title: 'Skill and principles fixes from the first cinematographed episode: alignment lists normalised; missing principles stated'
+status: pending
+description: 'Alignment lists are normalised, not discarded: every list of text in alignment.json is a list of plain strings, stated with an example; the host reads the common wrong shape (objects carrying text/note/detail/description/message/break/finding) for its text in validation, the continuity and camera readers and the record''s visual mismatches; shapes with no text stay rejected (D-48). Scale honesty, continuous-space staging and camera geometry join the cinematographer task and rewrite procedure and are checked by name in alignment; screen-only flagging is a named check at every layer; owned-detail mentions must be accurate and minimal (D-49). No schema, command or settings change. Released as 0.15.1. Released in 0.15.1 (PR #49, release PR #50, tag v0.15.1). Recorded after the fact: the work shipped without a change record.'
+refs:
+- D-48
+- D-49
+paths:
+- docs/design/skill-principles-fixes.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  specs:
+  - capability: skill-and-principles-fixes-from-the-first-cinema
+    path: docs/design/skill-principles-fixes.md

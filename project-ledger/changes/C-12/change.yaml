@@ -1,0 +1,27 @@
+schema_version: 1
+kind: change
+id: C-12
+title: An earlier round's left-out list is history, not an order for the next writer
+status: pending
+description: 'next and story show no longer present an earlier round''s left-out gaps as orders: once the person has reacted and a new round is next, draft.left_out is null and the old list is draft.previous_left_out with material_added_since, said as history; the next round''s brief is told to look every claim up again (D-19). Released in 0.7.0 (PR #21, release PR #22, tag v0.7.0). Recorded after the fact: the work shipped without a change record.'
+refs:
+- D-19
+paths:
+- docs/design/bungo-design.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  specs:
+  - capability: an-earlier-round-s-left-out-list-is-history-not-
+    path: docs/design/bungo-design.md

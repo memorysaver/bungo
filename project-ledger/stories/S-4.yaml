@@ -3,7 +3,7 @@ kind: story
 id: S-4
 title: Rewrite base copy into another genre, aligned to a named voice
 status: draft
-description: 'Implement the rewrite command per docs/design/rewrite.md and change C-3: core rewrite module (script + alignment shapes, pure alignment checks), new rewrite/align steps on the script stage reusing the draft run machinery, host cmdRewrite with dry-run, ledger rewrite record, CLI + help + bundled skill updates, tests for the new command and the alignment step, and the GlitchonautTV acceptance test (story 01, --style screenplay, Night Atlas). Verify with npm test, npm run check, npm run bundle, and a live bungo rewrite on the real GlitchonautTV story. Do not pre-accept any consent or onboarding flags. Release as 0.12.0.'
+description: 'Implement the rewrite command per docs/design/rewrite.md and change C-3: core rewrite module (script + alignment shapes, pure alignment checks), new rewrite/align steps on the script stage reusing the draft run machinery, host cmdRewrite with dry-run, ledger rewrite record, CLI + help + bundled skill updates, tests for the new command and the alignment step, and the GlitchonautTV acceptance test (story 01, --style screenplay, Night Atlas). Verify with npm test, npm run check, npm run bundle, and a live bungo rewrite on the real GlitchonautTV story. Do not pre-accept any consent or onboarding flags. Release as 0.12.0. Shipped as PR #41 (merged as 6ec3ff8) and release PR #42 (merged as 91e51ce, tag v0.12.0) while this story and C-3 stayed draft; the shipped facts and checks rerun at the release merge were added after the fact on 2026-12-12.'
 refs:
 - D-33
 - D-34
@@ -44,5 +44,43 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-10T13:29:39.883Z
-updated_at: 2026-12-10T13:29:39.883Z
-data: {}
+updated_at: 2026-12-12T00:49:23.511Z
+data:
+  backfilled: true
+  feature_commits:
+  - 45c0f7520f21f0737ba5974b1dc307fbff03cf9c
+  - ddaf7a0ed85b7bb85d1277887d3d34c2fb582de2
+  - bd0c1c4520d15453fd31a1f9aafb3cb1e49a825f
+  - 80f0dfa724a64cd492cb29f4e4d9f93550293b72
+  feature_merge_commit: 6ec3ff8d5b7db386486c192941c49551018d5218
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/41
+  release_commits:
+  - f01abab5fe7ef535e03bd5831a6dad22e8326d03
+  release_merge_commit: 91e51ce050e380b6c8ebe162b3b25686df569f79
+  release_pr_url: https://github.com/memorysaver/bungo/pull/42
+  release_tag: v0.12.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-3 is draft). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage:
+      covered:
+      - 'align-to with no voice skill leaves markers unconfirmed, never passed: tests/host/rewrite.test.ts "align-to with no voice skill leaves the markers unconfirmed, never passed"'
+      - 'writer never reviews; the align run targets the rewrite run: tests/host/rewrite.test.ts "the writer of a rewrite never reviews it: the align run targets the rewrite run"; tests/core/rewrite.test.ts "the rewrite step writes and the align step reviews, never the same role"'
+      not_found:
+      - --align-to <person> composes a declared voice skill and reports host-found marker spans (only a unit test of checkVoiceMarkers exists, without --align-to or a voice skill)
+      - a visual direction contradicting the words is listed in visuals.mismatches (fixtures only use an empty list)
+      partial:
+      - '--style screenplay from the accepted variant: tests/host/rewrite.test.ts "it rewrites from the accepted variant and records the script and its alignment" asserts base, style, scene count, timing; not that picture, voiceover or on-screen text appear; on_screen is never checked'
+      - 'dropped locked number to facts.missing, restated claim to facts.invented: tests/core/rewrite.test.ts "the host''s fact check keeps locked numbers, flags dropped and invented ones" covers number tokens at unit level only; non-number claims and the record/output in a host test are not asserted'
+      - '--dry-run contacts nothing: tests/host/rewrite.test.ts "the packet names the style and the base, and the prompt says what to rewrite" asserts packet, prompt and the dry-run message; not assembly/argv output, nor that hc got no calls or nothing was written'
+      test_counts_at_tag: tests/core/rewrite.test.ts 7, tests/host/rewrite.test.ts 5
+    historical_claims_not_retained:
+    - 'PR #41 body: 815 tests pass (11 new); vp check clean'
+    - 'PR #41 body: live acceptance test posted as a PR comment from the owner''s account (2026-12-10T14:08:43Z): GlitchonautTV story 01, record rewrite-r1-c9a7f02d, ledger revision 14; no run dir, packets or records retained in this repository'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 91e51ce050e380b6c8ebe162b3b25686df569f79
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 3b64005f92275f20614f1f1f436e5f4e980be9f7613cf9ccca78402bd00da740, byte-identical to the committed file; node dist/cli.mjs --version prints 0.12.0
+      npm_run_check: exit 0; 116 files formatted; no warnings, lint or type errors in 93 files
+      npm_test: exit 0; test files 48 passed (48); tests 816 passed (816)
+      tag: v0.12.0
