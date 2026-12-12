@@ -39,7 +39,7 @@ import { commandHelp, COMMANDS, renderCommandHelp, renderHelp } from "./help.ts"
 import { MAIN_SKILL, procedure, PROCEDURES, reference, REFERENCES } from "./skill/index.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.16.0";
+export const VERSION = "0.17.0";
 
 /** `bungo --help`: the command map, for the agent that drives bungo. */
 export const HELP = renderHelp(VERSION);
