@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 (2026-12-13)
 
-- Fluency and transitions (docs/design/fluency-transitions.md, D-57). Every rewrite alignment gains a `fluency` section: the reviewer reads the whole voiceover aloud in scene order and names fragment sentences, missing logic bridges, unclear pronouns or negations, tense or modality that overstates, exaggerating verbs and idle repetitions, quoted exactly; one verdict per narration transition (opening, each adjacent pair, ending), host-checked for coverage the way camera seam pairs are. The writer task asks for narration that flows aloud with bridges the listener does not have to invent. The record carries the section; records filed before it read as before. Proposed as 0.18.0.
+- Fluency and transitions (docs/design/fluency-transitions.md, D-57). Every rewrite alignment gains a `fluency` section: the reviewer reads the whole voiceover aloud in scene order and names fragment sentences, missing logic bridges, unclear pronouns or negations, tense or modality that overstates, exaggerating verbs and idle repetitions, quoted exactly; one verdict per narration transition (opening, each adjacent pair, ending), host-checked for coverage the way camera seam pairs are. The writer task asks for narration that flows aloud with bridges the listener does not have to invent. The record carries the section; records filed before it read as before.
 
 ## 0.17.0 (2026-12-12)
 
