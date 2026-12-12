@@ -1,0 +1,31 @@
+schema_version: 1
+kind: change
+id: C-5
+title: 'Series support: a bible, episode rewrites against it, and the continuity check'
+status: pending
+description: 'A series bible is a first-class ledger record (logline, episodes with hook and owned details, continuous space, handoffs, fact lock by reference): bungo series draft|feel|accept|show, drafted by a writer step, checked by a reviewer step in runs of their own, final only when a person accepts it. bungo rewrite --series <id> --episode <n> binds an episode rewrite to an accepted bible and records its digest; continuity is a check the align step reports and the host adds an owned-detail check; a re-accepted bible marks old episodes stale in series show and rewrites nothing. Released as 0.14.0. Recorded after the fact: commit 75fa689 names C-5, but that record was never created. Released in 0.14.0 (PR #45, release PR #46, tag v0.14.0). Recorded after the fact: the work shipped without a change record.'
+refs:
+- D-38
+- D-39
+- D-40
+- D-41
+- D-42
+paths:
+- docs/design/series.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  specs:
+  - capability: series-support-a-bible-episode-rewrites-against-
+    path: docs/design/series.md

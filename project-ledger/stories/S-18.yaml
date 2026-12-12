@@ -1,0 +1,96 @@
+schema_version: 1
+kind: story
+id: S-18
+title: 'Series support: a bible, episode rewrites against it, and the continuity check (0.14.0)'
+status: pending
+description: 'Implement C-5 and release it as 0.14.0. Shipped as PR #45 (merged as a860860) and release PR #46 (merged as 89bbd3a, tag v0.14.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-5
+- D-38
+- D-39
+- D-40
+- D-41
+- D-42
+paths:
+- dist/cli.mjs
+- docs/design/series.md
+- src/cli.ts
+- src/core/draft.ts
+- src/core/model.ts
+- src/core/next.ts
+- src/core/packet.ts
+- src/core/rewrite.ts
+- src/core/series.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/skill/SKILL.md
+- src/skill/index.ts
+- src/skill/procedures/rewrite.md
+- src/skill/procedures/series.md
+- src/skill/references/json.md
+- src/skill/references/settings.md
+- tests/core/draft.test.ts
+- tests/core/feedback.test.ts
+- tests/core/limits.test.ts
+- tests/core/rewrite.test.ts
+- tests/core/series.test.ts
+- tests/core/technique.test.ts
+- tests/host/draft.test.ts
+- tests/host/init.test.ts
+- tests/host/series.test.ts
+- tests/skill.test.ts
+- CHANGELOG.md
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-5
+changes:
+- C-5
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 75fa689c79ddfb243891e9f830114bb10f0fc3fe
+  feature_merge_commit: a860860b6931aebc01351cf27b368b4d9aa9f968
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/45
+  release_commits:
+  - 0269f15c10ebfd19de3f7b899e09878d64c37a03
+  release_merge_commit: 89bbd3a55d136b9f4229732209ff0247bc99ed2b
+  release_pr_url: https://github.com/memorysaver/bungo/pull/46
+  release_tag: v0.14.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-5 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage:
+      covered:
+      - 'accept bible, then rewrite --series --episode 1 writes against it and records its digest: tests/host/series.test.ts "episode 1 records the bible digest, and the host reports the detail it explains for another episode"'
+      - 'an episode explaining a detail the bible gives another episode is a break: tests/core/series.test.ts "a script that explains a detail the bible gives to another episode lists it as a break" (and the negative case)'
+      - 're-accepted bible marks old-digest episodes stale; nothing rewritten: tests/host/series.test.ts "a re-accepted bible marks episodes written against the old digest as stale in show; nothing is rewritten for them"'
+      - 'the writer of an episode never reviews it: tests/host/series.test.ts "the writer of the episode never reviews it: the align run targets the rewrite run"'
+      partial:
+      - 'series draft gives logline, episodes, space, handoffs and a record: tests/host/series.test.ts "it drafts a bible with a logline, episodes, a space and handoffs, and records it" never asserts handoffs'
+      - '--series without --episode (and the reverse) refused before anything is read: test asserts series_needs_episode/exit 2 only; assembleRewrite in src/host/commands.ts loads the story, layers and lock before this refusal, so ''before anything is read'' does not literally hold'
+      - 'rewrite against an unaccepted bible refused naming bungo series accept: test asserts series_not_accepted/exit 3 only, not the message'
+      - 'opening/ending continuity breaks reach continuity.breaks: tests/host/series.test.ts "episode 2 gets the previous episode''s script, and the align step''s break is reported" shows pass-through of a fake reviewer''s break; ''ending does not hand off to the next episode'' is not tested'
+      - '--series with --from-rewrite refused before anything is read: test asserts series_with_from_rewrite/exit 2 only; project files are read before the refusal'
+      test_counts_at_tag: tests/core/series.test.ts 10, tests/host/series.test.ts 12, tests/core/rewrite.test.ts 11
+    historical_claims_not_retained:
+    - 'PR #45 body: 848 tests pass (23 new); aep check passes (410 records)'
+    - 'PR #45 body: the design''s acceptance test (docs/design/series.md, GlitchonautTV story 01 episode 1) has no retained output and is not reported in the 0.14.0 CHANGELOG entry; unverified'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 89bbd3a55d136b9f4229732209ff0247bc99ed2b
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 b6f173af353f477ad0006440b6dac17b5a499b17356324db181438a7fafed242, byte-identical to the committed file; node dist/cli.mjs --version prints 0.14.0
+      npm_run_check: exit 0; 122 files formatted; no warnings, lint or type errors in 97 files
+      npm_test: exit 0; test files 51 passed (51); tests 848 passed (848)
+      tag: v0.14.0

@@ -1,0 +1,91 @@
+schema_version: 1
+kind: story
+id: S-9
+title: The host binds a worker's result to the attempt it dispatched; agents copy no ids (0.7.0)
+status: pending
+description: 'Implement C-11 and release it as 0.7.0. Shipped as PR #20 (merged as 95a6d80) and release PR #22 (merged as 9c22e03, tag v0.7.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-11
+- D-18
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/bungo-design.md
+- src/core/brief.ts
+- src/core/contracts.ts
+- src/core/draft.ts
+- src/core/echo.ts
+- src/core/feedback.ts
+- src/core/fill.ts
+- src/core/packet.ts
+- src/core/setup.ts
+- src/core/standard.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/skill/references/worker.md
+- tests/core/brief.test.ts
+- tests/core/draft.test.ts
+- tests/core/echo.test.ts
+- tests/core/feedback.test.ts
+- tests/core/limits.test.ts
+- tests/core/model.test.ts
+- tests/core/setup.test.ts
+- tests/core/standard.test.ts
+- tests/helpers.ts
+- tests/host/brief.test.ts
+- tests/host/echo.test.ts
+- tests/host/fill.test.ts
+- tests/host/flow.test.ts
+- tests/host/setup-assist.test.ts
+- tests/host/standard.test.ts
+- AGENTS.md
+- README.md
+- package-lock.json
+- package.json
+- src/cli.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-11
+changes:
+- C-11
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - c5b36ce17d3d395e8562bc61e32fdc8a3cc213bb
+  - f2cde45a29f140c0786ad5a4a32bc3d4e8f695af
+  - 189d6fbba25aecd4180b22b24da7248c9504e75a
+  - 10c159c0c5be6cf997eff1be56f911a058504446
+  - 81f4d2a1fbda56d9d053babe467439b6f32005ea
+  - fa8293ed98e6530d2fff54dfd9579a66f40b1965
+  feature_merge_commit: 95a6d8006978295f9f4d760596d1cc1cefc3f6a7
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/20
+  release_commits:
+  - 80aaa603570695af95be48d7108b326da7ac8a02
+  - bff9c31ec1997bf1cbe085b072f2b1056d2b5bca
+  release_merge_commit: 9c22e03a5a93cdc50da49e4a62f9130c3450cb7c
+  release_pr_url: https://github.com/memorysaver/bungo/pull/22
+  release_tag: v0.7.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-11 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #20 body: npm test 638 passed; npm run check clean; aep check passes; npm run bundle leaves the tree clean'
+    - 'PR #20 body: one real draft round from the branch build against a scratch copy, real hc agents, exited 0 in 12 minutes (no output retained)'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 9c22e03a5a93cdc50da49e4a62f9130c3450cb7c
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 983a1ce858d939c3f86013516fafe7aceaf444e2be7c7bd2becfa11772b5251e, byte-identical to the committed file; node dist/cli.mjs --version prints 0.7.0
+      npm_run_check: exit 0; 96 files formatted; no warnings, lint or type errors in 79 files
+      npm_test: exit 0; test files 39 passed (39); tests 639 passed (639)
+      tag: v0.7.0

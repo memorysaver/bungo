@@ -1,0 +1,27 @@
+schema_version: 1
+kind: change
+id: C-15
+title: 'Material of the kind base-draft: the version of the piece to rewrite'
+status: pending
+description: 'Material of the kind base-draft is the version the person wants rewritten (D-24): the writer gives every variant changes_from_base, the review gives a base_draft note per variant on drops without a reason; a story takes one base draft and never one next to a prior draft (base_draft_twice, draft_kinds_mixed). Released in 0.8.0 (PR #25, release PR #27, tag v0.8.0). Recorded after the fact: the work shipped without a change record.'
+refs:
+- D-24
+paths:
+- docs/design/bungo-design.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  specs:
+  - capability: material-of-the-kind-base-draft-the-version-of-t
+    path: docs/design/bungo-design.md

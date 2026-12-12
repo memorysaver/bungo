@@ -1,0 +1,86 @@
+schema_version: 1
+kind: story
+id: S-19
+title: 'Cinematography: shot language inside rewrite, by a separate role (0.15.0)'
+status: pending
+description: 'Implement C-6 and release it as 0.15.0. Shipped as PR #47 (merged as aceaac8) and release PR #48 (merged as b9c347f, tag v0.15.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-6
+- D-43
+- D-44
+- D-45
+- D-46
+- D-47
+paths:
+- dist/cli.mjs
+- docs/design/cinematography.md
+- src/core/compose.ts
+- src/core/draft.ts
+- src/core/model.ts
+- src/core/packet.ts
+- src/core/rewrite.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/skill/SKILL.md
+- src/skill/procedures/rewrite.md
+- src/skill/references/json.md
+- src/skill/references/settings.md
+- tests/core/compose.test.ts
+- tests/core/rewrite.test.ts
+- tests/host/cinematography.test.ts
+- CHANGELOG.md
+- package.json
+- src/cli.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-6
+changes:
+- C-6
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 8d107addb6379723665af7c420179c5cfec33d5a
+  feature_merge_commit: aceaac802485dc81aa72f62f07040917db9da04f
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/47
+  release_commits:
+  - 82a019219276a0ae984189257111a776b5ec2c11
+  release_merge_commit: b9c347fbd080cb3a9659c5a2db07570285644789
+  release_pr_url: https://github.com/memorysaver/bungo/pull/48
+  release_tag: v0.15.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-6 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage:
+      covered:
+      - 'vfx.technique outside the configured set rejected, null vfx fine: tests/core/rewrite.test.ts "the cinematographer changes no copy, and effects stay in the configured set" (unit level)'
+      not_found:
+      - episode rewrite with a cinematographer keeps the continuity check; alignment carries both continuity and camera
+      - --dry-run shows the pairing and the steps it would run
+      partial:
+      - 'paired style runs writer, cinematographer, reviewer; camera section on every scene; record has pairing digest and three routes: tests/host/cinematography.test.ts "a paired style runs writer, cinematographer and reviewer as three models" asserts routes and a pairing_digest string; not step order/count, one scene only, camera checked in displayed text not the filed script'
+      - 'no entry, or entry without a cinematographer, runs the old three steps: exercised implicitly by tests/host/rewrite.test.ts; nothing asserts no cinematography run; an entry without a cinematographer is never tested'
+      - 'fewer than three distinct models refused before any agent starts: tests/host/cinematography.test.ts "the same model twice is refused before any agent starts" asserts cinematography_same_model only, not that no agent started; one collision tested'
+      - 'cinematographer changing copy rejected: only a voiceover change is tested (unit level); picture, timing, on-screen text not'
+      - 'reference images in cinematography and align packets, named in prompt, recorded with digests; missing one refuses: cinematography packet input and a sha256 string on the record asserted, reference_image_unusable asserted; align packet, prompt naming and digest value not asserted'
+      test_counts_at_tag: tests/host/cinematography.test.ts 4, tests/core/compose.test.ts 18 (2 on pairings), tests/core/rewrite.test.ts 14 (3 on camera)
+    historical_claims_not_retained:
+    - 'PR #47 body: full suite 857 tests pass; vp check clean; aep check PASS (418 records)'
+    - 'PR #47 body: live validation on a throwaway copy of a series project (CHANGELOG 0.15.0: episode 1, seven scenes, 60 s, camera partly with four named breaks); no run dir, packets, plates or records retained in this repository'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: b9c347fbd080cb3a9659c5a2db07570285644789
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 c1ca200da5da43e378a4dddefda467be09ddcd879da96291fcd7e6c733e9895b, byte-identical to the committed file; node dist/cli.mjs --version prints 0.15.0
+      npm_run_check: exit 0; 124 files formatted; no warnings, lint or type errors in 98 files
+      npm_test: exit 0; test files 52 passed (52); tests 857 passed (857)
+      tag: v0.15.0

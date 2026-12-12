@@ -735,7 +735,7 @@ Proposed 2026-12-04 and accepted by the owner the same day (decision record D-19
 
 Limits of D-19: "attached since" compares each file's `added_at` with the round's `recorded_at`; a file removed since is not named here (`story show` lists removals). Whether the new material explains a gap is for the next brief to find, not for `next` to say.
 
-### D-20: effect-tagged technique principles, suggested for the effect a goal names, picked by the person (released in 0.7.0)
+### D-20: effect-tagged technique principles, suggested for the effect a goal names, picked by the person (released in 0.8.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-20, RM-56 to RM-61). The owner wants principles that help when a piece should have a certain effect, because their own preference may not suit that effect: 「我可能有偏好 可是效果可能不適合 要吸引人需要技巧 這時候原則可以組合上來建議」. The order should come from what the person decided before, not from a table: 「自動的原則 應該也要從過去使用者給的 回饋中總結 而不是自己隨機選」. The seed is Tuan Le, "A Masterclass On The Cognitive Biases Behind Creating Cult-like Fans", X Article, 2026-12-02 (https://x.com/tuanle/status/2128215753988165962), read together with a fact-checked reading of it.
 
@@ -1765,7 +1765,7 @@ The table was first written for 0.6.0 and has been updated through 0.10.0. A lat
 | D-9. Fill caps are the project's; unattended, never a gate   | fixed   | one fetch per round; a gap left unfilled is not tried again in the same round                                       |
 | D-16. An earlier draft is material of the kind `prior-draft` | fixed   | released in 0.7.0; a draft named `about.md` is not warned; whether the writer copied is the reviewer's note         |
 | D-17. `bungo story remove-material`                          | fixed   | released in 0.7.0; the evidence copy is kept; a run in flight given the file is ended as stale                      |
-| D-20. Effect-tagged technique principles, picked by person   | fixed   | released in 0.7.0; a clash is found only when a declared phrase is in the person's words                            |
+| D-20. Effect-tagged technique principles, picked by person   | fixed   | released in 0.8.0; a clash is found only when a declared phrase is in the person's words                            |
 | D-18. The host binds results; agents copy no ids             | fixed   | content files copied from another attempt with a fresh result are not caught                                        |
 | D-19. An earlier left-out list is history, not an order      | fixed   | "attached since" is by time; whether new material explains a gap is the next brief's to find                        |
 | D-10. Relayed words count as the person's own                | partial | every command that records a person's words (D-12, D-13); bungo cannot tell a quote from a paraphrase               |

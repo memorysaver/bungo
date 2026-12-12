@@ -1,0 +1,96 @@
+schema_version: 1
+kind: story
+id: S-16
+title: 'Literary reframe: named terms for how a piece should feel, proposed from the person''s words and confirmed by them (0.10.0)'
+status: pending
+description: 'Implement C-18 and release it as 0.10.0. Shipped as PR #31 (merged as c921261) and release PR #32 (merged as 77c15f8, tag v0.10.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-18
+- D-27
+paths:
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- docs/design/bungo-design.md
+- src/cli.ts
+- src/core/compose.ts
+- src/core/draft.ts
+- src/core/limits.ts
+- src/core/model.ts
+- src/core/next.ts
+- src/core/packet.ts
+- src/core/reframe.ts
+- src/core/terms.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/skill/SKILL.md
+- src/skill/index.ts
+- src/skill/procedures/feel.md
+- src/skill/procedures/reframe.md
+- src/skill/references/json.md
+- src/skill/references/settings.md
+- tests/core/feedback.test.ts
+- tests/core/limits.test.ts
+- tests/core/reframe.test.ts
+- tests/core/terms.test.ts
+- tests/helpers.ts
+- tests/host/reframe.test.ts
+- tests/skill.test.ts
+- AGENTS.md
+- package-lock.json
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-18
+changes:
+- C-18
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 21dcb0df07141aa900d5cfc824cf38e9e83972c7
+  - c28dc432e1742015d79082f605d2197f09c57332
+  - e1f2f8ba91c5ce8476eeb01d0294377d46b7338a
+  - 3493256bdb8ef8fa7fd635935a9e945485e3b4f3
+  - d24164dd75e5552534ec73d2081d491cd30c875c
+  - 9363e9aedc6005bf3c5d2d605d777e785362de0a
+  - ac9b0e3c211885998626098232577b4904f78e01
+  - 1e3738fb30820212bcbd46c598f3b0cdfbe71d4a
+  - 1e20ed9dd525efcd7223df980ee33a3147f01105
+  - 913704921ccc17134ef007b791a3ff67a3ee9f3a
+  - a5fcf1402f0d5cff2b652c84ec388e169c82af1c
+  - 53fdbed1a955a66b54bc77f9f9fb05b5679ace75
+  - 5b0485e4fd18b66c5f4802176af7b21d6b3f1079
+  - 616c026554580973520ae5121f4b30e3f215f48d
+  - 68ed2817b0f4c7170f752d1f175944f8fd17a2c8
+  - a706856b0e57193a61ef0e954c3c2fb036912f2a
+  feature_merge_commit: c9212612e1c19e243a83329bb3df1791cca49aa0
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/31
+  release_commits:
+  - c41eb0ab7160251abfc2e33e8f438a45de4d89ad
+  release_merge_commit: 77c15f8e042b8ea17390ea90e64d6ef84ca2b7f4
+  release_pr_url: https://github.com/memorysaver/bungo/pull/32
+  release_tag: v0.10.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-18 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #31 body: npm test: 46 files, 781 tests pass (53 new); npm run check clean; npm run bundle builds; aep check PASS (287 records)'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 77c15f8e042b8ea17390ea90e64d6ef84ca2b7f4
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 db39c2cdcb739f7002d6bbbe56660460cd623efd7a068d9c8b79a2cc18703ab5, byte-identical to the committed file; node dist/cli.mjs --version prints 0.10.0
+      npm_run_check: exit 0; 109 files formatted; no warnings, lint or type errors in 90 files
+      npm_test: exit 0; test files 46 passed (46); tests 802 passed (802)
+      tag: v0.10.0

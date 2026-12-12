@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f05b3bc0881209-983e-0
+title: Records updated
+status: recorded
+description: 'Record what shipped for S-4 (PR #41, release PR #42, tag v0.12.0) and checks rerun at the release merge; C-3 and S-4 stay draft: no record of the owner accepting C-3 exists'
+refs:
+- S-4
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:23.512Z
+updated_at: 2026-12-12T00:49:23.512Z
+data:
+  recorded_at: 2026-12-12T00:49:23.512Z
+  revisions:
+    S-4: 06531e48212f30d8320223e0d323641a35cd37fc6436161f902f2b971e05fad9
+  transitions:
+  - after_revision: 06531e48212f30d8320223e0d323641a35cd37fc6436161f902f2b971e05fad9
+    before_revision: feea0cf2357c96b5fa53c8d4f7f6f79f3e002f4c6d05048ee2a6ce75e70c3a84
+    from: draft
+    id: S-4
+    kind: story
+    to: draft

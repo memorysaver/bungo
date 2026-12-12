@@ -1,0 +1,93 @@
+schema_version: 1
+kind: story
+id: S-8
+title: Brief states every limit; rejections fed back; goal is never a claim; prior-draft material; story remove-material (0.7.0)
+status: pending
+description: 'Implement C-10 and release it as 0.7.0. Shipped as PR #19 (merged as 93b0702) and release PR #22 (merged as 9c22e03, tag v0.7.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-10
+- D-16
+- D-17
+paths:
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- docs/design/bungo-design.md
+- src/cli.ts
+- src/core/brief.ts
+- src/core/contracts.ts
+- src/core/draft.ts
+- src/core/feedback.ts
+- src/core/fill.ts
+- src/core/limits.ts
+- src/core/model.ts
+- src/core/next.ts
+- src/core/packet.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/skill/SKILL.md
+- src/skill/procedures/draft.md
+- src/skill/procedures/material.md
+- src/skill/references/json.md
+- tests/core/brief-goal.test.ts
+- tests/core/draft.test.ts
+- tests/core/limits.test.ts
+- tests/fixtures/brief
+- tests/host/brief-goal-material.test.ts
+- tests/host/brief.test.ts
+- tests/host/fill.test.ts
+- tests/host/remove-material.test.ts
+- AGENTS.md
+- package-lock.json
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-10
+changes:
+- C-10
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 6648d1f3988670485ee4aeda330a7c6f904b3d6b
+  - 50143bf63ce157f0b88ee9c5e89d4d88b84ca70a
+  - b7e3463e632b02e3cd99077e32a425b4ab80e1fb
+  - 09848522bafdb5f7886871273e42aebe87da3bd6
+  - 61c55afabade66359272cc13788c108027178bc6
+  - 6c2963e0f248659065867e753a22af49f974da5a
+  - 87663222189a668154658d8f332541d7e1d2743d
+  - 0cfff44397fc0a78d242c3bca51ae12a4c24655b
+  - 9f4065016f0e71f62902f7f0686a1df95a73ddeb
+  - c09c93efe31bfb14855399d1f6f46d2cf9751b0f
+  - d514673ad1f0e39ead05fce51a89cdb3ad8393f0
+  feature_merge_commit: 93b07025d03102dd6f4dc4a9196aac5d1baaa52c
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/19
+  release_commits:
+  - 80aaa603570695af95be48d7108b326da7ac8a02
+  - bff9c31ec1997bf1cbe085b072f2b1056d2b5bca
+  release_merge_commit: 9c22e03a5a93cdc50da49e4a62f9130c3450cb7c
+  release_pr_url: https://github.com/memorysaver/bungo/pull/22
+  release_tag: v0.7.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-10 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #19 body: npm test: 37 files, 616 tests pass; npm run check clean; aep check PASS (185 records)'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 9c22e03a5a93cdc50da49e4a62f9130c3450cb7c
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 983a1ce858d939c3f86013516fafe7aceaf444e2be7c7bd2becfa11772b5251e, byte-identical to the committed file; node dist/cli.mjs --version prints 0.7.0
+      npm_run_check: exit 0; 96 files formatted; no warnings, lint or type errors in 79 files
+      npm_test: exit 0; test files 39 passed (39); tests 639 passed (639)
+      tag: v0.7.0

@@ -1,0 +1,68 @@
+schema_version: 1
+kind: story
+id: S-10
+title: An earlier round's left-out list is history, not an order for the next writer (0.7.0)
+status: pending
+description: 'Implement C-12 and release it as 0.7.0. Shipped as PR #21 (merged as 3cae33f) and release PR #22 (merged as 9c22e03, tag v0.7.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-12
+- D-19
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/bungo-design.md
+- src/core/packet.ts
+- src/host/commands.ts
+- src/skill/procedures/draft.md
+- src/skill/references/json.md
+- tests/host/brief-goal-material.test.ts
+- AGENTS.md
+- README.md
+- package-lock.json
+- package.json
+- src/cli.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-12
+changes:
+- C-12
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 98332f8efabe767609a604600a82dd73b2a33037
+  - c78c4e85b82c4a99d4cd4bdf58fcb087f4730af3
+  - a2c0d3a6419546c7f9722e91e6837a2ef3e0a318
+  - 67bd93f4668eb07f11aade054fb1cba80decdc0b
+  - b126ed19b54f7398405c5fd924a82dba13988b52
+  - 052d9fd192f99758bd0d7c38db43be2b20f7f689
+  feature_merge_commit: 3cae33fcfd6a21e584eadfea074f25147cfef2aa
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/21
+  release_commits:
+  - 80aaa603570695af95be48d7108b326da7ac8a02
+  - bff9c31ec1997bf1cbe085b072f2b1056d2b5bca
+  release_merge_commit: 9c22e03a5a93cdc50da49e4a62f9130c3450cb7c
+  release_pr_url: https://github.com/memorysaver/bungo/pull/22
+  release_tag: v0.7.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-12 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #21 body: npm test: 39 files, 639 tests pass; npm run check clean; aep check passes'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 9c22e03a5a93cdc50da49e4a62f9130c3450cb7c
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 983a1ce858d939c3f86013516fafe7aceaf444e2be7c7bd2becfa11772b5251e, byte-identical to the committed file; node dist/cli.mjs --version prints 0.7.0
+      npm_run_check: exit 0; 96 files formatted; no warnings, lint or type errors in 79 files
+      npm_test: exit 0; test files 39 passed (39); tests 639 passed (639)
+      tag: v0.7.0

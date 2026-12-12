@@ -1,0 +1,28 @@
+schema_version: 1
+kind: change
+id: C-10
+title: Brief states every limit; rejections fed back; goal is never a claim; prior-draft material; story remove-material
+status: pending
+description: 'Every hard limit a validator holds a draft step or the feel extractor to is stated in that step''s prompt from the same constant (src/core/limits.ts), and a rejection names field, measured length and limit; every step''s next attempt is told what the host rejected before. The goal is never a claim. Gaps the writer leaves out are said loudly (LEFT OUT, left_out). Material of the kind prior-draft is an earlier version of the piece, never copied and never evidence (D-16). bungo story remove-material takes material out with a new revision and a material-removal record (D-17). Released in 0.7.0 (PR #19, release PR #22, tag v0.7.0). Recorded after the fact: the work shipped without a change record.'
+refs:
+- D-16
+- D-17
+paths:
+- docs/design/bungo-design.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  specs:
+  - capability: brief-states-every-limit-rejections-fed-back-goa
+    path: docs/design/bungo-design.md

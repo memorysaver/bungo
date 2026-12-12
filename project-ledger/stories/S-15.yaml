@@ -1,0 +1,76 @@
+schema_version: 1
+kind: story
+id: S-15
+title: 'hc 0.1.23 is the minimum: warned about, not refused; a refused start is reconciled; unavailable is retried (0.9.0)'
+status: pending
+description: 'Implement C-17 and release it as 0.9.0. Shipped as PR #29 (merged as 6c8e6a4) and release PR #30 (merged as d9f9206, tag v0.9.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-17
+- D-26
+paths:
+- AGENTS.md
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- docs/design/bungo-design.md
+- src/adapters/index.ts
+- src/hc/version.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/watch.ts
+- src/skill/references/settings.md
+- tests/hc/jsonrpc.test.ts
+- tests/hc/version.test.ts
+- tests/helpers.ts
+- tests/host/draft.test.ts
+- tests/host/flow.test.ts
+- tests/host/watch.test.ts
+- package-lock.json
+- package.json
+- src/cli.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-17
+changes:
+- C-17
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 5746f63e98b829f7b95c3f2c1d0a0e40e721c05d
+  - 24ecfd311a4e776418559629ef2ceda3ae546f1a
+  - c5eac5d632d8591d301051eb6e281f1640e79084
+  - 5677b5fa43617f105b5c8229e6095f45263ad1e0
+  - e3fe7d7cd10318e89b5581539dcfb43b7b99b37f
+  - 3fbf0ef1a2c5400add888908b41c116ef2d83599
+  - 3ef6afd7fba25fd100e5dd7f94f431f94cade571
+  feature_merge_commit: 6c8e6a4dd47077c01c83b097841af1435f5a2051
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/29
+  release_commits:
+  - 5569ed95c9f2ca1de085a0fe0ff094c4381f4c3a
+  release_merge_commit: d9f920624d69f9a957e681c43db053e324379d1c
+  release_pr_url: https://github.com/memorysaver/bungo/pull/30
+  release_tag: v0.9.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-17 is pending). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage: 'no BDD scenarios: the decision text in the design is the only acceptance statement; not mapped to tests'
+    historical_claims_not_retained:
+    - 'PR #29 body: npm test 728 passed (704 before); npm run check clean; npm run bundle builds; aep check passes'
+    - 'PR #29 body: live terminals were ended and hc ls --all showed none live (no output retained)'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: d9f920624d69f9a957e681c43db053e324379d1c
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 c6634f2acc27925587b31686453a158ff82a4e0fda4a1e00acf8b856ee51d6bb, byte-identical to the committed file; node dist/cli.mjs --version prints 0.9.0
+      npm_run_check: exit 0; 103 files formatted; no warnings, lint or type errors in 85 files
+      npm_test: exit 0; test files 43 passed (43); tests 728 passed (728)
+      tag: v0.9.0

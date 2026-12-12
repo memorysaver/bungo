@@ -1,0 +1,76 @@
+schema_version: 1
+kind: story
+id: S-17
+title: 'Rewrite iteration: a reaction to a rewrite, and the next rewrite from it (0.13.0)'
+status: pending
+description: 'Implement C-4 and release it as 0.13.0. Shipped as PR #43 (merged as be8096b) and release PR #44 (merged as 2b563e1, tag v0.13.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-12; they are not bound by AEP until the change is accepted and the story is dispatched and verified.'
+refs:
+- C-4
+- D-36
+- D-37
+paths:
+- docs/design/rewrite.md
+- src/cli.ts
+- src/core/draft.ts
+- src/core/packet.ts
+- src/core/rewrite.ts
+- src/help.ts
+- src/host/commands.ts
+- src/skill/SKILL.md
+- src/skill/procedures/feel.md
+- src/skill/procedures/rewrite.md
+- tests/core/draft.test.ts
+- tests/core/rewrite.test.ts
+- tests/host/rewrite-iterate.test.ts
+- CHANGELOG.md
+- dist/cli.mjs
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-4
+changes:
+- C-4
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-12T00:49:21.527Z
+data:
+  backfilled: true
+  feature_commits:
+  - 8802774ba311e772f264232ff8b6a34a66bd73c7
+  - a53a8029fe3c13bbb3f1f5d241164fcf7c72f73e
+  feature_merge_commit: be8096b50b8613595364b99f9c52c8f7c6afc364
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/43
+  release_commits:
+  - 928d81c6c8bf3e8301d7b707d2832d88365edfdb
+  release_merge_commit: 2b563e1a19f661863c83f8ae5fd22bbce20fc404
+  release_pr_url: https://github.com/memorysaver/bungo/pull/44
+  release_tag: v0.13.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-4 is draft). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    bdd_coverage:
+      covered:
+      - 'feel --rewrite records the reaction relayed verbatim; the draft loop does not move: tests/host/rewrite-iterate.test.ts "feel --rewrite records the person''s reaction to a rewrite, relayed verbatim"; tests/core/draft.test.ts "a reaction to a rewrite never moves the draft loop"'
+      - '--from-rewrite --dry-run after a reaction carries the reaction and the previous script: tests/host/rewrite-iterate.test.ts "dry-run from a rewrite carries the reaction and the previous script"'
+      partial:
+      - '--from-rewrite with no open reaction refuses: tests/host/rewrite-iterate.test.ts "rewrite --from-rewrite refuses with no open reaction, and with --from together" asserts no_rewrite_reaction/exit 3 only; the message naming bungo feel --rewrite is not asserted'
+      - 'second rewrite keeps unchanged voiceover and changes what was asked: tests/host/rewrite-iterate.test.ts "the second rewrite starts from the first script and keeps its voiceover"; the kept text comes from the test''s fake agent, so it checks the host feeds the previous script and records base.rewrite, not the writer instruction'
+      - '--from with --from-rewrite refused before anything is read: same refusal test asserts conflicting_base/exit 2 only; ''before anything is read'' is not asserted'
+      test_counts_at_tag: tests/host/rewrite-iterate.test.ts 5 (new), tests/core/rewrite.test.ts 10, tests/host/rewrite.test.ts 5
+    historical_claims_not_retained:
+    - 'PR #43 body: 825 tests pass (9 new); aep check passes (402 records)'
+    - 'PR #43 body: live acceptance test (CHANGELOG 0.13.0): GlitchonautTV story 01 rewrite-r1 to rewrite-r2 from the owner''s reaction; no run dir, packets or records retained in this repository'
+    manual_run_2026-12-12:
+      environment: local, linux, node v24.22.1, detached worktree at the tag with the current node_modules (package-lock.json differs from the tag's only in bungo's own version field)
+      head: 2b563e1a19f661863c83f8ae5fd22bbce20fc404
+      note: Run by the agent backfilling these records on 2026-12-12, at the released merge commit (which also holds the other work of the same release); not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 c7a7aaadc32ba41651d6a4b7ba847ad525f559c117cd31fa35a0f79f1124be09, byte-identical to the committed file; node dist/cli.mjs --version prints 0.13.0
+      npm_run_check: exit 0; 117 files formatted; no warnings, lint or type errors in 94 files
+      npm_test: exit 0; test files 49 passed (49); tests 825 passed (825)
+      tag: v0.13.0
