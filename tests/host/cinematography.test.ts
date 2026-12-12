@@ -131,6 +131,15 @@ function shotAgent(world: World, options: { cameraBreak?: boolean } = {}): void 
           },
           visuals: { mismatches: [] },
           left_out: [],
+          fluency: {
+            fit: "yes",
+            notes: "Reads aloud in order.",
+            breaks: [],
+            transitions: [
+              { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+              { from: "scene-1", to: null, holds: "yes", note: "Carries." },
+            ],
+          },
         }),
       );
     }
@@ -364,6 +373,15 @@ describe("cinematography: shot language inside rewrite", () => {
             frames: { fit: "yes", notes: "Stills agree.", breaks: [] },
             visuals: { mismatches: [] },
             left_out: [],
+            fluency: {
+              fit: "yes",
+              notes: "Reads aloud in order.",
+              breaks: [],
+              transitions: [
+                { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                { from: "scene-1", to: null, holds: "yes", note: "Carries." },
+              ],
+            },
           }),
         );
       }

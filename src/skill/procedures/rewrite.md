@@ -118,7 +118,17 @@ The alignment step checks, in this order:
    as written; a claim the material says is wrong must not reappear; a
    claim the material does not source is invented. Gaps are listed by claim
    id and never filled — by the writer, the reviewer or the host.
-4. **Visuals, secondary.** Each scene's visual direction must agree with
+4. **Fluency and transitions.** The reviewer reads the whole
+   voiceover aloud in scene order as one piece of speech: fragment
+   sentences that leave the ear hanging, missing logic bridges,
+   pronouns or negations whose target is unclear, tense or modality
+   that overstates, verbs that exaggerate the sourced process, and
+   repetitions that do no work are breaks, quoted exactly. One verdict
+   per narration transition — opening, each adjacent pair, ending —
+   holds only when a listener hearing it once can carry subject, place,
+   time and logic across without inventing a bridge; the host refuses
+   an alignment that skips a transition.
+5. **Visuals, secondary.** Each scene's visual direction must agree with
    its words. Every on-screen text that is not spoken in its scene and
    not flagged screen-only (the writer flags it by ending the text with
    ` (screen-only)`) is named as a mismatch, every time, scene by
@@ -129,8 +139,8 @@ goal, the fact gate and visual consistency, and says so.
 
 The alignment file's lists are lists of plain strings, never lists of
 objects: `facts.kept`, `facts.missing`, `facts.invented`,
-`visuals.mismatches`, `left_out`, `continuity.breaks` and
-`camera.breaks` all take the same shape:
+`visuals.mismatches`, `left_out`, `fluency.breaks`, `continuity.breaks`
+and `camera.breaks` all take the same shape:
 
 ```json
 "breaks": ["scene 2 leaves the continuous space"]
@@ -218,9 +228,9 @@ a card; frames cite cards by id and the host resolves their words.
   prompt; the locked words arrive byte-identical.
 - The reviewer gives one verdict per seam in `camera.pairs` (the host
   refuses an alignment that skips a pair), colour findings in
-  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs` is
-  the alignment's only list of objects; every breaks list stays plain
-  strings.
+  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs`
+  and `fluency.transitions` are the alignment's only lists of objects;
+  every breaks list stays plain strings.
 - The record carries the lock-cards digest and the frame sheet's;
   drift is reported (`bungo series show` marks episodes shot against
   other lock cards), never re-shot and never blocking.
@@ -241,7 +251,8 @@ The command prints the script scene by scene, then the alignment: the
 voice fit and its notes, the goal fit, the facts the host found kept,
 dropped or invented, any voice markers whose span the host could not find
 (rejected), any markers that stay unconfirmed for want of a voice skill,
-camera breaks when the rewrite was cinematographed, seam verdicts,
+fluency breaks and failed transitions, camera breaks when the rewrite
+was cinematographed, seam verdicts,
 sound and frames findings under a shot book, the frames with their
 joined parts, visual mismatches,
 and gaps left out. Each scene prints its camera line when it has one. `--json` carries the same, plus the

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fluency and transitions (docs/design/fluency-transitions.md, D-57). Every rewrite alignment gains a `fluency` section: the reviewer reads the whole voiceover aloud in scene order and names fragment sentences, missing logic bridges, unclear pronouns or negations, tense or modality that overstates, exaggerating verbs and idle repetitions, quoted exactly; one verdict per narration transition (opening, each adjacent pair, ending), host-checked for coverage the way camera seam pairs are. The writer task asks for narration that flows aloud with bridges the listener does not have to invent. The record carries the section; records filed before it read as before. Proposed as 0.18.0.
+
 ## 0.17.0 (2026-12-12)
 
 - Production records (docs/design/production-records.md, D-56, PR #55). Bungo records production decisions without running production: `bungo production handoff|build|reaction|release|list` chains an accepted rewrite and design-tokens sha256 to a producer, a build artifact sha256 and source ref (mode production or exploration), the person's verbatim reaction to the video — kept separate from copy feel — and a release URL with visibility. Only hashes and references are stored; exploration builds cannot be released. The ledger now answers which copy version a published video used and what the person said about the video itself.

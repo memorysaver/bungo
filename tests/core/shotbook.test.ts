@@ -347,6 +347,16 @@ describe("shot book: frames and the frame sheet (D-54, D-55)", () => {
       frames: { fit: "yes", notes: "Stills agree.", breaks: [] },
       visuals: { mismatches: [] },
       left_out: [],
+      fluency: {
+        fit: "yes",
+        notes: "Reads aloud in order.",
+        breaks: [],
+        transitions: [
+          { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+          { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+          { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+        ],
+      },
     };
     const seams = v2Doc().seams.map(({ from, to }) => ({ from, to }));
     expect(validateAlignment(alignment, GOAL, { seams })).toContain(

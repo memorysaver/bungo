@@ -235,6 +235,7 @@ import {
   checkScriptFacts,
   checkVoiceMarkers,
   continuityOf,
+  fluencyCheckOf,
   FRAME_SHEET_FILE,
   FRAMES_FILE,
   framesCheckOf,
@@ -8373,6 +8374,19 @@ function draftCollectSpec(
         }
         case "align": {
           let seams: { from: string | null; to: string | null }[] | undefined;
+          const scriptRun = listDraftRuns(project, run.story)
+            .filter(
+              (r) =>
+                (r.step === "cinematography" || r.step === "rewrite") &&
+                r.rewrite_id === run.rewrite_id &&
+                (r.state === "held" || r.state === "adopted"),
+            )
+            .at(-1);
+          const scenes = scriptRun
+            ? scenesOf(readCandidateJson(frozenDir(project, scriptRun.run_id), SCRIPT_FILE)).map(
+                (scene) => scene.id,
+              )
+            : [];
           if (run.shot_book) {
             const shotRun = listDraftRuns(project, run.story)
               .filter(
@@ -8387,7 +8401,7 @@ function draftCollectSpec(
                   .seams ?? [])
               : [];
           }
-          const problems = validateAlignment(doc, run.goal_id, { seams });
+          const problems = validateAlignment(doc, run.goal_id, { seams, scenes });
           if (run.vfx_techniques !== undefined && cameraCheckOf(doc) === null)
             problems.push("alignment needs a camera section: this rewrite was cinematographed");
           return problems;
@@ -11989,6 +12003,13 @@ export async function cmdRewrite(
       facts_invented: facts.invented,
       visual_mismatches: textListOf(alignmentDoc.visuals.mismatches) ?? [],
       voice_markers_unconfirmed: unconfirmed,
+      ...(fluencyCheckOf(alignmentDoc)
+        ? {
+            fluency: fluencyCheckOf(alignmentDoc) as NonNullable<
+              RewriteRecord["alignment"]
+            >["fluency"],
+          }
+        : {}),
       ...(continuity ? { continuity } : {}),
       ...(rewrite.cinematography
         ? {
@@ -12110,6 +12131,13 @@ export async function cmdRewrite(
       voice_markers_found: markerCheck.found.map((m) => m.marker),
       voice_markers_missing: markerCheck.missing.map((m) => m.marker),
       voice_markers_unconfirmed: unconfirmed,
+      ...(fluencyCheckOf(alignmentDoc)
+        ? {
+            fluency: fluencyCheckOf(alignmentDoc) as NonNullable<
+              RewriteRecord["alignment"]
+            >["fluency"],
+          }
+        : {}),
       ...(continuity ? { continuity } : {}),
       ...(hostContinuity ? { continuity_breaks_host: hostContinuity.breaks } : {}),
       assembly,
@@ -12120,6 +12148,19 @@ export async function cmdRewrite(
       ...sceneLines,
       `Voice: ${alignmentDoc.voice.fit} — ${alignmentDoc.voice.notes}`,
       `Goal: ${alignmentDoc.goal.fit} — ${alignmentDoc.goal.notes}`,
+      ...(record.alignment?.fluency
+        ? [
+            `Fluency: ${record.alignment.fluency.fit} — ${record.alignment.fluency.notes}`,
+            ...(record.alignment.fluency.breaks.length > 0
+              ? [`Fluency breaks: ${record.alignment.fluency.breaks.join("; ")}`]
+              : []),
+            ...record.alignment.fluency.transitions
+              .filter((t) => t.holds === "no")
+              .map(
+                (t) => `Transition ${t.from ?? "opening"} -> ${t.to ?? "ending"}: no — ${t.note}`,
+              ),
+          ]
+        : []),
       ...(continuity
         ? [
             `Continuity: ${continuity.fit} — ${continuity.notes}`,
