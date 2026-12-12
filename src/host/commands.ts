@@ -539,6 +539,15 @@ import {
   type TechniqueChoiceRecord,
   type TechniqueItem,
 } from "../core/technique.ts";
+import {
+  makeBuild,
+  makeHandoff,
+  makeReaction,
+  makeRelease,
+  productionLine,
+  productionRecordsOf,
+  type ProductionRecord,
+} from "../core/production.ts";
 
 export interface Deps {
   cwd: string;
@@ -15396,6 +15405,153 @@ function reframeAnswerLines(content: RoundContent): string[] {
       lines.push(`  ${variant.id} ${variant.answered}: ${variant.note}`);
   }
   return lines;
+}
+
+export interface ProductionOptions extends RelayOptions {
+  rewrite?: string;
+  designTokensSha256?: string;
+  producer?: string;
+  handoff?: string;
+  artifactSha256?: string;
+  sourceRef?: string;
+  mode?: string;
+  build?: string;
+  url?: string;
+  visibility?: string;
+}
+
+export const PRODUCTION_ACTIONS = ["handoff", "build", "reaction", "release", "list"] as const;
+
+/**
+ * `bungo production handoff|build|reaction|release|list` (D-56): record
+ * what happened after copy, without doing any of it. Production happens
+ * outside bungo, with whatever producer the project uses; the host only
+ * checks the chain (build -> handoff -> rewrite) and appends one record
+ * of hashes and references to the story's ledger. It runs no build,
+ * fetches no artifact and publishes nothing. A reaction is a person's
+ * words about a build, typed or relayed word for word, on its own record
+ * type: it is not a copy feel and moves no draft loop.
+ */
+export async function cmdProduction(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  action: string,
+  options: ProductionOptions,
+): Promise<CommandResult> {
+  if (!(PRODUCTION_ACTIONS as readonly string[]).includes(action))
+    throw configError(
+      "unknown_production_action",
+      `production takes an action (${PRODUCTION_ACTIONS.join(", ")}); "${action}" is not one. See bungo production --help.`,
+    );
+  const project = openProject(projectDir ?? deps.cwd);
+  const story = loadStory(project, storyId);
+  if (action === "list") {
+    const records = productionRecordsOf(story.records);
+    return {
+      exit: 0,
+      data: { story: storyId, production: records, revision: story.revision },
+      text:
+        records.length > 0
+          ? [
+              `Production records for story ${storyId}, oldest first:`,
+              ...records.map((record) => `  ${productionLine(record)}`),
+            ]
+          : [
+              `No production records for story ${storyId} yet. Hand a rewrite to a producer: bungo production handoff --story ${storyId} --rewrite <rewrite id> --design-tokens-sha256 <sha256> --producer "<who or what>"`,
+            ],
+    };
+  }
+  requireHost(deps.env, "Recording production");
+  const at = deps.now().toISOString();
+  let record: ProductionRecord;
+  if (action === "handoff") {
+    record = makeHandoff(story.records, {
+      id: `production-handoff-${deps.randomHex(8)}`,
+      rewrite: options.rewrite,
+      designTokensSha256: options.designTokensSha256,
+      producer: options.producer,
+      recordedAt: at,
+    });
+  } else if (action === "build") {
+    record = makeBuild(story.records, {
+      id: `production-build-${deps.randomHex(8)}`,
+      handoff: options.handoff,
+      artifactSha256: options.artifactSha256,
+      sourceRef: options.sourceRef,
+      producer: options.producer,
+      mode: options.mode,
+      recordedAt: at,
+    });
+  } else if (action === "release") {
+    record = makeRelease(story.records, {
+      id: `production-release-${deps.randomHex(8)}`,
+      build: options.build,
+      url: options.url,
+      visibility: options.visibility,
+      recordedAt: at,
+    });
+  } else {
+    // reaction: a person's words about a build. The build is checked
+    // before anyone is asked for words, so a mistyped id costs no answer.
+    const build = options.build?.trim() ?? "";
+    if (!story.records.some((r) => r.type === "production-build" && r.id === build))
+      throw configError(
+        "unknown_build",
+        `No production build "${build}" on this story's ledger. Nothing was recorded.`,
+      );
+    const template = `bungo production reaction --story ${storyId} --build ${build} ${RELAY_HINT}`;
+    const relay = relayed(deps, options, "Recording a reaction to a build", template);
+    let words: string;
+    let source: PersonSource;
+    if (relay) {
+      words = relay.words;
+      source = relayedSource(relay.from, relay.words);
+    } else {
+      requirePerson(deps.human, deps.env, "Recording a reaction to a build", template);
+      heading(deps.human, `How does the build read? Story ${storyId}, build ${build}`, [
+        "Your words are recorded exactly as typed, against this build. They are not a reaction to the copy.",
+        "",
+      ]);
+      const typed = await deps.human.ask("How does it read? Say it in your own words.");
+      if (typed.trim() === "")
+        throw notReady("reaction_empty", "No answer was typed. Nothing was recorded.");
+      await confirm(
+        deps.human,
+        [`your reaction to build ${build}: "${brief(typed, 200)}"`],
+        "reaction_declined",
+      );
+      words = typed;
+      source = HUMAN_SOURCE;
+    }
+    record = makeReaction(story.records, {
+      id: `production-reaction-${deps.randomHex(8)}`,
+      build,
+      words,
+      source,
+      recordedAt: at,
+    });
+  }
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  const what =
+    record.type === "production-reaction"
+      ? `the person's reaction to build ${record.build} of story ${storyId} (${record.id}, revision ${next.revision}), ${sourceText(record.source)}: "${brief(record.words, 200)}"`
+      : `${productionLine(record)} (revision ${next.revision})`;
+  const nextStep =
+    record.type === "production-handoff"
+      ? `when the producer has built from it, record the build: bungo production build --story ${storyId} --handoff ${record.id} --artifact-sha256 <sha256> --source-ref "<ref>" --producer "<who or what>" --mode production|exploration`
+      : record.type === "production-build"
+        ? record.mode === "production"
+          ? `record how it reads (bungo production reaction --story ${storyId} --build ${record.id}), and where it is released once it is put somewhere (bungo production release --story ${storyId} --build ${record.id} --url <url> --visibility private|public|unlisted); bungo publishes nothing`
+          : "an exploration build can never be released; build again as --mode production when one is for release"
+        : record.type === "production-reaction"
+          ? `the words answer build ${record.build}; they move no draft loop`
+          : `the release is on record; changing it where it lives is yours to do, and a new visibility is a new release record`;
+  return {
+    exit: 0,
+    data: { story: storyId, production: record, revision: next.revision },
+    text: recorded([what], [nextStep]),
+  };
 }
 
 export interface AcceptOptions extends RelayOptions {

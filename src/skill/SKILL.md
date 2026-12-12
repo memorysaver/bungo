@@ -80,6 +80,14 @@ designs how each scene is shot — shot size, camera move, lens, focus,
 transitions, effects, light — by a separate model that reads the
 reference images and changes no copy. See the procedure `rewrite`.
 
+When production happens outside bungo — a producer builds the piece from a
+rewrite — record it, do not do it: `bungo production handoff` when the
+rewrite goes to the producer, `bungo production build` for each artifact
+handed back (an exploration build can never be released), `bungo production
+reaction` for how a build reads in your person's words, and `bungo
+production release` once a production build is put somewhere. See the
+procedure `production`.
+
 ## Your person's words
 
 A goal, how a round reads, and an acceptance are your person's to say. You
@@ -154,6 +162,7 @@ Read one with `bungo --skill <name>`.
 - `series`: draft, feel, accept and show a series bible: one arc across episodes.
 - `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.
 - `reframe`: name how your person wants it to feel, in terms they confirm.
+- `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
 - `accept`: record that your person takes a variant as the piece.
 
 ## References

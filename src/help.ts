@@ -309,6 +309,33 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     ],
   },
   {
+    title: "After copy: production records",
+    commands: [
+      {
+        name: "production",
+        summary:
+          "record a handoff, a build, a person's reaction to it and its release; builds and publishes nothing",
+        usage: [
+          'bungo production handoff --story <id> --rewrite <rewrite id> --design-tokens-sha256 <sha256> --producer "<who or what>"',
+          'bungo production build --story <id> --handoff <handoff id> --artifact-sha256 <sha256> --source-ref "<ref>" --producer "<who or what>" --mode production|exploration',
+          `bungo production reaction --story <id> --build <build id> ${RELAY} --verbatim "<their words>"`,
+          "bungo production reaction --story <id> --build <build id>   (the person, at a terminal)",
+          "bungo production release --story <id> --build <build id> --url <url> --visibility private|public|unlisted",
+          "bungo production list --story <id>",
+        ],
+        notes: [
+          "Production happens outside bungo, with whatever producer the project uses. These commands only record decisions and bindings on the story's ledger, as hashes and references: bungo runs no build, fetches no artifact and publishes nothing.",
+          "The chain is checked: a handoff names a rewrite on the ledger, a build names its handoff, and a reaction and a release name their build. A reference that is not on the ledger is refused and nothing is recorded.",
+          "--design-tokens-sha256 and --artifact-sha256 take a sha256 digest (64 hex characters); --source-ref is the producer's own reference to the build source (a commit, a path, a job id), recorded as given and never fetched.",
+          "A build is --mode production or --mode exploration. An exploration build can never be released: release refuses it (exploration_not_releasable), and refuses a build whose handoff or rewrite is not on the ledger.",
+          "reaction records how a build reads, in the person's exact words, never a summary, typed or relayed. It is its own record, apart from feel: it answers the build, moves no draft loop and runs no extractor. --verbatim-file <path> takes their words when they do not fit a flag.",
+          "release records where a production build was put and how visible it is there; putting it there, and changing it, stays the person's and the producer's work.",
+        ],
+        skill: "production",
+      },
+    ],
+  },
+  {
     title: "The staged path (optional modules, one stage at a time)",
     commands: [
       {

@@ -15,6 +15,7 @@ import rewrite from "./procedures/rewrite.md";
 import series from "./procedures/series.md";
 import setup from "./procedures/setup.md";
 import technique from "./procedures/technique.md";
+import production from "./procedures/production.md";
 import json from "./references/json.md";
 import settings from "./references/settings.md";
 import worker from "./references/worker.md";
@@ -85,6 +86,13 @@ export const PROCEDURES: readonly SkillDoc[] = [
     path: "procedures/series.md",
     summary: "draft, feel, accept and show a series bible: one arc across episodes",
     text: series,
+  },
+  {
+    name: "production",
+    path: "procedures/production.md",
+    summary:
+      "record a handoff, a build, a reaction to it and its release; production itself stays outside bungo",
+    text: production,
   },
   {
     name: "accept",

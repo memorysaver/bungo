@@ -51,7 +51,7 @@ function flagsNamed(text: string): string[] {
   return [
     ...new Set(
       code(text).flatMap((c) =>
-        [...c.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map((m) => m[1] ?? ""),
+        [...c.matchAll(/(?<![\w-])--([a-z][a-z0-9-]*)/g)].map((m) => m[1] ?? ""),
       ),
     ),
   ];
@@ -110,6 +110,7 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
       "feel",
       "reframe",
       "accept",
+      "production",
       "approve",
     ]);
     for (const command of relaying)
@@ -137,9 +138,11 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
             ? `setup ${words[2] ?? "status"}`
             : words[1] === "technique"
               ? `technique ${words[2] ?? "list"}`
-              : words[1] === "reframe" && words[2] === "terms"
-                ? "reframe terms"
-                : (words[1] as string);
+              : words[1] === "production"
+                ? `production ${words[2] ?? "list"}`
+                : words[1] === "reframe" && words[2] === "terms"
+                  ? "reframe terms"
+                  : (words[1] as string);
         const own = COMMAND_FLAGS[key];
         expect(own, key).toBeDefined();
         for (const typed of flagsNamed(`\`${line}\``)) {
@@ -193,7 +196,7 @@ describe("bungo --skill: the guidance an agent reads straight from the executabl
     const none = await run(["--skill", "frobnicate"]);
     expect(none.code).toBe(2);
     expect(none.err).toContain(
-      "Procedures: setup, material, technique, draft, feel, reframe, rewrite, series, accept",
+      "Procedures: setup, material, technique, draft, feel, reframe, rewrite, series, production, accept",
     );
     const noRef = await run(["--skill", "--ref", "nope"]);
     expect(noRef.code).toBe(2);
