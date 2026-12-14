@@ -7767,7 +7767,8 @@ function assembleRewrite(
     );
   // Every rewrite of an episode keeps its binding (D-58): a rewrite from a
   // previous rewrite that is an episode is that episode again, against the
-  // bible and the previous episode as the host holds them now. Naming the
+  // bible it was written for (never moved to a newer one on its own; the
+  // rewrite warns when there is one) and the previous episode. Naming the
   // binding again is allowed for the same episode (it may name a bible that
   // was accepted since); another episode, or binding a rewrite that is no
   // episode, would write an episode from another script, and is refused.
