@@ -16427,11 +16427,16 @@ export async function cmdDirection(
   // The same direction by the same decider is nothing new. The same text by
   // another decider is: the person giving an agent's wording as their own
   // instruction is recorded as theirs, beside the agent's (D-58).
+  // An agent's direction given now with the person's delegating words is
+  // new beside one recorded without them, or with other words: the
+  // delegation is never dropped as "nothing new".
   const sameDecider = (other: DirectionDecider | undefined): boolean =>
     other !== undefined &&
     (decider.by === "person"
       ? other.by === "person"
-      : other.by === "agent" && other.agent === decider.agent);
+      : other.by === "agent" &&
+        other.agent === decider.agent &&
+        (decider.delegation === undefined || other.delegation?.words === decider.delegation.words));
   const already = (story.material ?? []).find(
     (m) => m.kind === DIRECTION_KIND && m.sha256 === digest && sameDecider(m.decided_by),
   );

@@ -219,6 +219,44 @@ describe("direction: who decided is kept apart", () => {
     expect(again.data["added"]).toBe(false);
   });
 
+  test("the same agent's same text, given again with the person's delegating words, records the delegation", async () => {
+    await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "the producer agent",
+      text: "Close on the first loaf out of the oven.",
+    });
+    const first = lastMaterial();
+    expect(first.decided_by).not.toHaveProperty("delegation");
+    const relayed = await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "the producer agent",
+      text: "Close on the first loaf out of the oven.",
+      relayedFrom: "chat",
+      verbatim: "Pick the ending yourself.",
+    });
+    expect(relayed.data["added"]).toBe(true);
+    const entry = lastMaterial();
+    expect(entry.name).not.toBe(first.name);
+    expect(entry.decided_by).toMatchObject({
+      by: "agent",
+      agent: "the producer agent",
+      delegation: { words: "Pick the ending yourself." },
+    });
+    // The same delegating words again are nothing new; other words are recorded.
+    const same = await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "the producer agent",
+      text: "Close on the first loaf out of the oven.",
+      relayedFrom: "chat",
+      verbatim: "Pick the ending yourself.",
+    });
+    expect(same.data["added"]).toBe(false);
+    const other = await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "the producer agent",
+      text: "Close on the first loaf out of the oven.",
+      relayedFrom: "call",
+      verbatim: "Whatever ending you like.",
+    });
+    expect(other.data["added"]).toBe(true);
+  });
+
   test("person is read in any case, a name that spells the person is refused, and file refusals speak of the direction", async () => {
     await cmdDirection(world.deps, world.root, QUICK, {
       decidedBy: "Person",
