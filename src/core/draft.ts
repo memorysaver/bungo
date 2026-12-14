@@ -896,14 +896,41 @@ export type ChosenDirection =
   | { from: "person"; words: string }
   | { from: "none" };
 
-/** The person's decision that one variant of a round is the piece. Not a publication. */
+/**
+ * What a person accepted as the piece (D-58). A record without one accepted
+ * a variant, as every record before 0.19.0 did.
+ *   variant   a variant of a draft round (the record's draft and variant)
+ *   own-text  text the person wrote or settled themself, named by its file:
+ *             the host's copy, its digest and size, and the path it was
+ *             given as. It is theirs, not a variant.
+ *   rewrite   a rewrite's script, named by its id, with the digest of the
+ *             script text written out and the tree digest of the evidence
+ *             it was read from
+ */
+export type AcceptedPiece =
+  | { kind: "variant" }
+  | { kind: "own-text"; sha256: string; bytes: number; from: string; copy: string }
+  | { kind: "rewrite"; rewrite: string; script_sha256: string; tree_sha256: string };
+
+/** The kind of what an acceptance accepted: a variant unless it says otherwise. */
+export function acceptedKind(record: Pick<AcceptanceRecord, "piece">): AcceptedPiece["kind"] {
+  return record.piece?.kind ?? "variant";
+}
+
+/** The person's decision that a piece is final: a variant, their own text or a rewrite. Not a publication. */
 export interface AcceptanceRecord {
   type: "acceptance";
   id: string;
-  stage: "copy";
+  /** copy for a variant or the person's own text; script for a rewrite. */
+  stage: "copy" | "script";
+  /** The draft round it is bound to; "" when the person's own text was accepted before any round. */
   draft: string;
+  /** That round's number; 0 with no round. */
   round: number;
+  /** The variant accepted; "" when the piece is not a variant. */
   variant: string;
+  /** What was accepted; absent on a variant acceptance from before 0.19.0. */
+  piece?: AcceptedPiece;
   /** What the person said about it, unedited. May be empty: the decision is the confirmation. */
   verbatim: string;
   /** Tree digest of the writer's candidate the variant is in. */
@@ -938,10 +965,19 @@ export interface DraftState {
 export function draftState(story: Pick<Story, "records">, maxRounds: number | null): DraftState {
   const rounds = story.records.filter((r): r is DraftRecord => r.type === "draft");
   const latest = rounds[rounds.length - 1] ?? null;
-  if (!latest) return { rounds, latest, reaction: null, acceptance: null, next: "draft" };
-  const after = story.records.slice(story.records.indexOf(latest) + 1);
   // Typed at a terminal or relayed word for word: both are the person's own.
   const human = (r: { source?: WordsSource }): boolean => fromPerson(r.source);
+  if (!latest) {
+    // The person's own text can be accepted before any round is written (D-58).
+    const own = story.records.findLast(
+      (r): r is AcceptanceRecord =>
+        r.type === "acceptance" && r.stage === "copy" && r.draft === "" && human(r),
+    );
+    return own
+      ? { rounds, latest, reaction: null, acceptance: own, next: "accepted" }
+      : { rounds, latest, reaction: null, acceptance: null, next: "draft" };
+  }
+  const after = story.records.slice(story.records.indexOf(latest) + 1);
   // A replayed reaction moves the loop on like a typed one: the next round
   // may be written from it, marked as replayed. It confirms nothing.
   const said = (r: { source?: WordsSource }): boolean => human(r) || r.source?.kind === "replay";
@@ -954,8 +990,10 @@ export function draftState(story: Pick<Story, "records">, maxRounds: number | nu
       said(r) &&
       !disowned(story, r.id),
   );
+  // An accepted rewrite is a script; it does not settle the draft loop (D-58).
   const acceptances = after.filter(
-    (r): r is AcceptanceRecord => r.type === "acceptance" && r.draft === latest.id && human(r),
+    (r): r is AcceptanceRecord =>
+      r.type === "acceptance" && r.stage !== "script" && r.draft === latest.id && human(r),
   );
   const reaction = reactions[reactions.length - 1] ?? null;
   const acceptance = acceptances[acceptances.length - 1] ?? null;
