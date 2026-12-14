@@ -38,9 +38,11 @@ goal → draft → (read it to your person) → feel → draft → … → accep
 | `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |
 
 Follow `recommended` in `bungo next --json`. It is null for a piece your
-person accepted (a variant or their own text, also before any round): only
-their words reopen it. While an accepted rewrite is the latest thing on the
-story, it is the production handoff. `next_action` is the staged path's
+person accepted (a variant or their own text, also before any round):
+their words reopen it, and text accepted before any round can also be
+drafted from with `bungo draft`. When an accepted rewrite is the latest of
+the story's rounds, reactions, rewrites and acceptances, it is the
+production handoff until that handoff is recorded, then null. `next_action` is the staged path's
 step, never a recommendation: a step that would dispatch or ask for the
 stage's goal is `runnable: false` where a role of that stage has no route.
 

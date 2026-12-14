@@ -128,8 +128,10 @@ bungo direction --story <id> --decided-by <agent name> --text "<the direction>" 
   shown to collect, adopt or approve, as before, and the missing routes
   are a warning. `recommended` is null for a piece the person accepted (a
   variant or their own text, also before any round), and the production
-  handoff while an accepted rewrite is the latest thing on the story, also
-  when the draft loop was never accepted.
+  handoff when an accepted rewrite is the latest of the story's rounds,
+  reactions, rewrites and acceptances, also when the draft loop was never
+  accepted, until that rewrite's handoff is recorded; then null, and
+  `next` no longer names the handoff.
 - The staged path's goal gate is unchanged: `goal-confirmed` still fires
   on the staged path for a story with no goal of its own, and a staged
   path that is set up still asks for it. Only what `next` says changes:
