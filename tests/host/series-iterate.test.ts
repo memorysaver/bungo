@@ -163,6 +163,19 @@ describe("series: every rewrite of an episode keeps the bible and its binding", 
     expect(kept.series).toEqual({ id: series.id, episode: 2, bible_digest: series.digest });
   });
 
+  test("the rebind command keeps --align-to when the iteration aligns to a person", async () => {
+    const two = await rewrite({ series: series.id, episode: 2 });
+    await react(two.id, "Start on the oven door.");
+    const revised = await bible();
+    await cmdRewrite(world.deps, world.root, QUICK, "narration", {
+      fromRewrite: two.id,
+      alignTo: "an invented narrator",
+    });
+    expect(world.progress.join("\n")).toContain(
+      `--series ${revised.id} --episode 2 --from-rewrite ${two.id} --align-to an invented narrator`,
+    );
+  });
+
   test("on the current bible, the kept binding is named as the latest accepted, with no warning", async () => {
     const two = await rewrite({ series: series.id, episode: 2 });
     await react(two.id, "Start on the oven door.");

@@ -7757,9 +7757,8 @@ function assembleRewrite(
     );
   // A series bible without an episode number names nothing to write, and
   // an episode without a bible is a plain rewrite: both are required
-  // together, refused before anything is read (D-39). An episode starts
-  // from the accepted base and the bible, not from another episode's
-  // script, so --series with --from-rewrite is refused too.
+  // together, refused before anything is read (D-39). With --from-rewrite
+  // they are taken only for that rewrite's own episode (D-58, below).
   if ((seriesId === undefined) !== (episode === undefined))
     throw configError(
       "series_needs_episode",
@@ -7973,7 +7972,7 @@ function assembleRewrite(
     );
     if (outdated)
       warnings.push(
-        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} --style ${style} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}`,
+        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} --style ${style} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}${alignTo !== null ? ` --align-to ${alignTo}` : ""}`,
       );
   } else if (binding === null && rewrites.some((r) => r.series !== undefined))
     hints.push(
@@ -15869,13 +15868,13 @@ export interface AcceptOptions extends RelayOptions {
   rewrite?: string;
 }
 
-/** How the person's own text is read for an acceptance: a regular text file, not empty. */
-/**
- * What a file named by --text-file holds (D-58): the person's own text for
- * accept, the direction for direction. `what` says which, in the refusals.
- */
+/** What a file named by --text-file holds (D-58): the person's own text for accept, the direction for direction. */
 type TextFileUse = "own-text" | "direction";
 
+/**
+ * Read a file named by --text-file: a regular file, UTF-8, not empty, at
+ * most MAX_MATERIAL_BYTES. `use` says what it holds, in the refusals.
+ */
 function readOwnText(
   deps: Deps,
   given: string,

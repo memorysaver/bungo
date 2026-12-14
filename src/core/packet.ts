@@ -1397,7 +1397,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     lines.push(
       "## The person's own text",
       "",
-      `The person wrote their own text and accepted it as the piece: it is the input \`${draft.own_text.input}\` (sha256 ${draft.own_text.sha256.slice(0, 12)}). It is theirs, word for word. ${draft.reaction ? "What they said below is about this text: read it first, and where their words name a part of it (an ending, a line, an opening), that part is in this text." : "Write this round from it: keep what it says and how it says it, and change only what the brief and the material give you reason to."}`,
+      `The person wrote their own text and accepted it as the piece: it is the input \`${draft.own_text.input}\` (sha256 ${draft.own_text.sha256.slice(0, 12)}). It is theirs, word for word. ${draft.reaction ? "What they said below is about this text: read it first, and where their words name a part of it (an ending, a line, an opening), that part is in this text." : draft.step === "write" ? "Write this round from it: keep what it says and how it says it, and change only what the brief and the material give you reason to." : "This round is written from it."}`,
       "",
     );
   }
