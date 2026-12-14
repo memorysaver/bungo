@@ -71,8 +71,13 @@ bungo rewrite --story <id> --style <word> --series <series id> --episode <n>
 - `--series` names the accepted bible; `--episode` names which episode of
   it. Both are required together: an episode without a bible is a plain
   rewrite, and a bible without an episode number names nothing to write.
-  `--series` with `--from-rewrite` is refused: an episode starts from the
-  accepted base and the bible, not from another episode's script.
+- To rewrite an episode again, use `--from-rewrite <its rewrite id>`
+  alone. It stays that episode of that bible: the bible and the previous
+  episode go with every iteration, as the host holds them now, and each
+  iteration records the bible digest it used. `--series` and `--episode`
+  with `--from-rewrite` are taken only for the same episode (to move it to
+  a bible accepted since); another episode is refused: an episode starts
+  from the accepted base and the bible, not from another episode's script.
 - A rewrite bound to a bible that is not accepted is refused, naming
   `bungo series accept`: an episode written against an arc nobody settled
   would only guess at it.

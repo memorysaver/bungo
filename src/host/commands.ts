@@ -7588,18 +7588,39 @@ function assembleRewrite(
         ? `--episode ${episode} names an episode of a series, but no bible: give --series <series id> with it. Nothing was written.`
         : `--series ${seriesId} names a bible, but no episode: give --episode <n> with it. Nothing was written.`,
     );
-  if (seriesId !== undefined && fromRewrite !== undefined)
-    throw configError(
-      "series_with_from_rewrite",
-      `An episode starts from the accepted base and the bible, not from another episode's script: --series and --from-rewrite together are refused. Nothing was written.`,
-    );
+  // Every rewrite of an episode keeps its binding (D-58): a rewrite from a
+  // previous rewrite that is an episode is that episode again, against the
+  // bible and the previous episode as the host holds them now. Naming the
+  // binding again is allowed for the same episode (it may name a bible that
+  // was accepted since); another episode, or binding a rewrite that is no
+  // episode, would write an episode from another script, and is refused.
+  const iterated =
+    fromRewrite === undefined
+      ? null
+      : (story.records.find(
+          (r): r is RewriteRecord => r.type === "rewrite" && r.id === fromRewrite,
+        ) ?? null);
+  let binding: { id: string; episode: number; kept_from?: string } | null =
+    seriesId === undefined ? null : { id: seriesId, episode: episode as number };
+  if (iterated !== null) {
+    const inherited = iterated.series;
+    if (binding !== null && (inherited === undefined || inherited.episode !== binding.episode))
+      throw configError(
+        "series_with_from_rewrite",
+        inherited === undefined
+          ? `Rewrite ${iterated.id} is not an episode of a series, and an episode starts from the accepted base and the bible, not from another script: --series with --from-rewrite ${iterated.id} is refused. Write the episode with --series ${binding.id} --episode ${binding.episode} alone. Nothing was written.`
+          : `Rewrite ${iterated.id} is episode ${inherited.episode}, and an episode starts from the accepted base and the bible, not from another episode's script: --episode ${binding.episode} with --from-rewrite ${iterated.id} is refused. Leave out --series and --episode to rewrite episode ${inherited.episode} again. Nothing was written.`,
+      );
+    if (binding === null && inherited !== undefined)
+      binding = { id: inherited.id, episode: inherited.episode, kept_from: iterated.id };
+  }
   // The bible this episode is written against (D-39, D-40): it must be
   // accepted, or the episode would only guess at an arc nobody settled.
   // The refusal names the command that accepts it.
   const series =
-    seriesId === undefined
+    binding === null
       ? null
-      : seriesBinding(project, story, storyId, seriesId, episode as number);
+      : seriesBinding(project, story, storyId, binding.id, binding.episode);
   // A rewrite from a previous rewrite answers the person's open reaction
   // to it (D-37): without their words to answer it would only rewrite the
   // same script again — the same rule as draft, which refuses a round while
@@ -7763,6 +7784,14 @@ function assembleRewrite(
   if (!genre)
     hints.push(
       'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
+    );
+  if (binding?.kept_from !== undefined)
+    hints.push(
+      `Episode ${binding.episode} of series ${binding.id} is kept from rewrite ${binding.kept_from}: the bible and the previous episode go with it, as the host holds them now.`,
+    );
+  else if (binding === null && rewrites.some((r) => r.series !== undefined))
+    hints.push(
+      `This story has episode rewrites, and this rewrite is bound to no episode, so it carries no bible and series show does not list it. To write an episode: --series <series id> --episode <n>; to rewrite one again: --from-rewrite <its rewrite id>.`,
     );
   // Whether a voice skill for the person to align to is composed: a skill
   // whose id names them. When none is, the alignment step says so and its
