@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f10e72ca577791-df2eb-0
+title: Records updated
+status: recorded
+description: say built on a branch
+refs:
+- RM-75
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T07:33:32.481Z
+updated_at: 2026-12-14T07:33:32.481Z
+data:
+  recorded_at: 2026-12-14T07:33:32.481Z
+  revisions:
+    RM-75: 3ffbda80699bbfa34ca9448bdbafa540bdc28652b28cf006caf0ae4b852aa21d
+  transitions:
+  - after_revision: 3ffbda80699bbfa34ca9448bdbafa540bdc28652b28cf006caf0ae4b852aa21d
+    before_revision: 9ed1b58462fc98eb81e0c49f531813b178694c3792718215dc8fb863c72e0a6b
+    from: pending
+    id: RM-75
+    kind: roadmap
+    to: pending
