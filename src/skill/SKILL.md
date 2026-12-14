@@ -42,7 +42,7 @@ person accepted (a variant or their own text, also before any round):
 their words reopen it, and text accepted before any round can also be
 drafted from with `bungo draft`. When an accepted rewrite is the latest of
 the story's rounds, reactions, rewrites and acceptances, it is the
-production handoff until that handoff is recorded, then null. `next_action` is the staged path's
+production handoff unless a handoff of that rewrite is on record (made before or after the acceptance); then null. `next_action` is the staged path's
 step, never a recommendation: a step that would dispatch or ask for the
 stage's goal is `runnable: false` where a role of that stage has no route.
 
