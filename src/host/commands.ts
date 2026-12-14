@@ -6422,8 +6422,19 @@ export const STORY_ACTIONS = [
 ] as const;
 
 /** How one material entry is shown in a line. */
-function materialLine(m: { name: string; kind: string; bytes: number; sha256: string }): string {
-  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${draftKindNote(m.kind)}`;
+function materialLine(m: {
+  name: string;
+  kind: string;
+  bytes: number;
+  sha256: string;
+  /** Who decided a direction: the record's, or already in words (a resolved material's). */
+  decided_by?: DirectionDecider | string;
+}): string {
+  const decider =
+    m.decided_by === undefined
+      ? ""
+      : `: ${typeof m.decided_by === "string" ? m.decided_by : deciderText(m.decided_by)}`;
+  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${draftKindNote(m.kind)}${decider}`;
 }
 
 /** What a material line adds for the two kinds that are a version of the piece itself. */

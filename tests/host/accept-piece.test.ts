@@ -175,6 +175,26 @@ describe("accept --text-file: the person's own text is the piece", () => {
   });
 });
 
+describe("accept --text-file before any round", () => {
+  test("the person's own text can be the piece before a round is written; next says it is accepted", async () => {
+    const result = await cmdAccept(world.deps, world.root, QUICK, {
+      textFile: ownTextFile(OWN),
+      relayedFrom: "chat",
+      verbatim: "I wrote it myself, this is it.",
+    });
+    expect(result.exit).toBe(0);
+    expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({
+      piece: { kind: "own-text" },
+      draft: "",
+      round: 0,
+    });
+    const next = cmdNext(world.deps, world.root, QUICK);
+    expect(next.data["draft"]).toMatchObject({ next: "accepted" });
+    expect(all(next)).toContain("you accepted the person's own text");
+    expect(fs.readFileSync(accepted(), "utf8")).toBe(OWN);
+  });
+});
+
 describe("accept --rewrite: a rewrite's script is the piece", () => {
   let rewriteId: string;
   beforeEach(async () => {

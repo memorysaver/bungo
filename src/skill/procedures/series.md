@@ -12,6 +12,12 @@ makes it possible. Without a layer above the single script, a series is
 separate rewrites that happen to share a topic. The bible is the layer:
 the arc is settled first, then each episode is written against it.
 
+Two things are called a series. The bible here is a record on the story's
+ledger, with an id like `series-s1-<hex>`, named by `bungo series` and
+`bungo rewrite --series`. `bungo story add --series <id>` names something
+else: a rules layer, `story-rules/layers/series/<id>.json`, that must exist
+first (`series_layer_missing`). Do not pass a bible id to `story add`.
+
 ```text
 bungo series draft --story <id> [--dry-run]
 bungo series feel --story <id> --series <series id> --relayed-from chat --verbatim "<their exact words>"

@@ -9,6 +9,7 @@ import {
   cmdDraft,
   cmdFeel,
   cmdReframe,
+  cmdStory,
   type CommandResult,
 } from "../../src/host/commands.ts";
 import {
@@ -91,6 +92,10 @@ describe("direction: an instruction, or what an agent decided, is not feel", () 
         },
       },
     });
+    const show = cmdStory(world.deps, world.root, "show", { story: QUICK, material: [] });
+    expect(all(show)).toContain(
+      "decided by the agent the producer agent, which the person left it to",
+    );
     // Without delegating words it is the agent's own decision, and says so.
     await cmdDirection(world.deps, world.root, QUICK, {
       decidedBy: "the producer agent",
