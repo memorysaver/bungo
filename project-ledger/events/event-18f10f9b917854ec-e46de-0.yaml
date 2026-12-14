@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f10f9b917854ec-e46de-0
+title: Records updated
+status: recorded
+description: 'review 1: staged goal gate unchanged; next only stops asking'
+refs:
+- D-58
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T07:54:47.132Z
+updated_at: 2026-12-14T07:54:47.132Z
+data:
+  recorded_at: 2026-12-14T07:54:47.132Z
+  revisions:
+    D-58: 18777368e79792888ca072b26675cf0b8009055f96b108d31a448a4a43829c80
+  transitions:
+  - after_revision: 18777368e79792888ca072b26675cf0b8009055f96b108d31a448a4a43829c80
+    before_revision: e5f1fe463ede9d8f8a127e483c38794eb61f893edf894e28c294f0dd8410b02d
+    from: pending
+    id: D-58
+    kind: decision
+    to: pending

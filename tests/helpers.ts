@@ -1085,3 +1085,145 @@ export function readVoiceLog(world: World): Record<string, unknown>[] {
     ? (JSON.parse(fs.readFileSync(file, "utf8")) as { entries: Record<string, unknown>[] }).entries
     : [];
 }
+
+/** What the script agent was handed, per step, the last time each step ran. */
+export interface ScriptAgentSeen {
+  inputs: Record<string, string[]>;
+  episodes: Record<string, number | null>;
+  /** The prompt each rewrite and align step was given, as the host wrote it. */
+  prompts: Record<string, string>;
+}
+
+/**
+ * Stand in for the agents of a series bible and of a rewrite: the series
+ * and series-review steps hand in an invented two-episode bible about a
+ * night bakery, the rewrite step a script (one scene when it iterates on a
+ * previous script, two otherwise) and the align step an alignment that
+ * covers every transition of that script, with continuity when the packet
+ * binds the rewrite to a series. Draft steps are played as draftAgent does.
+ */
+export function scriptAgent(world: World): ScriptAgentSeen {
+  const seen: ScriptAgentSeen = { inputs: {}, episodes: {}, prompts: {} };
+  let scenes: { id: string }[] = [];
+  world.hc.onRun = (params, terminal) => {
+    const packet = JSON.parse(
+      fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
+    ) as {
+      draft?: { step: string; rewrite?: { series?: { episode: number } } };
+      output: { dir: string };
+      goal: { id: string } | null;
+      inputs: { name: string; path: string }[];
+    };
+    const step = packet.draft?.step;
+    const dir = path.join(params.cwd, ...packet.output.dir.split("/"));
+    const goalRef = packet.goal?.id ?? null;
+    const names = packet.inputs.map((i) => i.name);
+    const write = (name: string, doc: unknown): void => {
+      fs.writeFileSync(path.join(dir, name), JSON.stringify(doc, null, 2));
+      fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(BARE_RESULT));
+      terminal.status = "done";
+    };
+    if (step === "series") {
+      // A later bible is a revised one: its logline changes, so its digest does.
+      const round = (packet.draft as { round?: number }).round ?? 1;
+      write("bible.json", {
+        schema: "bungo-series/v1",
+        goal_ref: goalRef,
+        logline: `A night bakery runs on a schedule nobody in the street ever sees${round > 1 ? ` (revision ${round})` : ""}`,
+        episodes: [
+          { n: 1, hook: "The dough is alive before the baker is", owns: ["the starter wakes"] },
+          { n: 2, hook: "An oven that never cools", owns: ["the deck oven holds its heat"] },
+        ],
+        space: "One narrow bakery, the proofing shelf at the back and the oven at the front",
+        handoffs: ["Episode 1 ends at the oven door; episode 2 opens at the oven door"],
+        facts: "By reference to the story's material",
+      });
+      return;
+    }
+    if (step === "series-review") {
+      write("series-review.json", {
+        schema: "bungo-series-review/v1",
+        goal_ref: goalRef,
+        fit: "yes",
+        notes: "The arc holds.",
+        findings: [],
+      });
+      return;
+    }
+    if (step === "rewrite" || step === "align") {
+      seen.inputs[step] = names;
+      seen.episodes[step] = packet.draft?.rewrite?.series?.episode ?? null;
+      seen.prompts[step] = fs.readFileSync(path.join(params.cwd, "packet", "prompt.md"), "utf8");
+      const bound = packet.draft?.rewrite?.series !== undefined;
+      if (step === "rewrite") {
+        const iterating = names.includes("previous-script");
+        const written = iterating
+          ? [
+              {
+                id: "scene-1",
+                picture: "The proofing shelf in one long shot",
+                voiceover: "Before the street wakes, the dough is already rising.",
+                timing_seconds: "12",
+                on_screen: "Rising",
+              },
+            ]
+          : [
+              {
+                id: "scene-1",
+                picture: "A dark street, one lit window",
+                voiceover: "Before the street wakes, the dough is already rising.",
+                timing_seconds: "7",
+                on_screen: "Rising",
+              },
+              {
+                id: "scene-2",
+                picture: "Flour on a scale, the oven door ahead",
+                voiceover: "Then the baker weighs the morning, one loaf at a time.",
+                timing_seconds: "8",
+                on_screen: null,
+              },
+            ];
+        scenes = written;
+        write("script.json", { schema: "bungo-script/v1", goal_ref: goalRef, scenes: written });
+        return;
+      }
+      const ids = [null, ...scenes.map((s) => s.id), null];
+      write("alignment.json", {
+        schema: "bungo-alignment/v1",
+        goal_ref: goalRef,
+        voice: {
+          fit: "yes",
+          notes: "Short sentences, plain words.",
+          markers: [
+            {
+              marker: "short declarative sentences",
+              found: "Before the street wakes, the dough is already rising.",
+              note: "",
+            },
+          ],
+        },
+        goal: { fit: "yes", notes: "One place, one night." },
+        facts: { kept: [], missing: [], invented: [] },
+        visuals: { mismatches: [] },
+        left_out: [],
+        fluency: {
+          fit: "yes",
+          notes: "Reads aloud in order.",
+          breaks: [],
+          transitions: ids.slice(0, -1).map((from, i) => ({
+            from,
+            to: ids[i + 1] ?? null,
+            holds: "yes",
+            note: "Carries.",
+          })),
+        },
+        ...(bound
+          ? { continuity: { fit: "yes", notes: "Opens where the last one ended.", breaks: [] } }
+          : {}),
+      });
+      return;
+    }
+    if (playDraftStep(params.cwd) || playFeelStep(params.cwd)) terminal.status = "done";
+  };
+  return seen;
+}

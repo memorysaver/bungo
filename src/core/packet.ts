@@ -12,6 +12,7 @@ import {
   DIRECTIONS,
   type DraftStepDef,
   type DraftStepId,
+  OWN_TEXT_VARIANT,
   VARIANTS,
 } from "./draft.ts";
 import {
@@ -126,7 +127,8 @@ export interface PacketDraft {
   directions: { min: number; max: number };
   modules: ModuleSwitches;
   /** The files the piece is written from: packet inputs, by name. */
-  material: { input: string; kind: string }[];
+  /** `decided_by` says who decided a direction recorded with `bungo direction` (D-58). */
+  material: { input: string; kind: string; decided_by?: string }[];
   /** From the second round on: what the person said about the previous one. */
   reaction?: {
     /** Name of the packet input that holds it. */
@@ -142,6 +144,12 @@ export interface PacketDraft {
     /** The brief step only: the packet input that holds the previous round's reader card and material check. */
     brief?: string;
   };
+  /**
+   * The person's own text, which they accepted as the piece (D-58), for the
+   * brief, write and review steps of a round written after it: the input
+   * that holds the host's copy, and its digest.
+   */
+  own_text?: { input: string; sha256: string };
   /** What that reaction comes down to, entry by entry, when it was taken apart. */
   feedback?: PacketFeedback;
   /** The reader card and the material check of this round, for the steps that come after the brief. */
@@ -187,6 +195,11 @@ export interface PacketDraft {
       id: string;
       episode: number;
       previous_episode?: string;
+      /**
+       * Set when the previous episode was written against another bible of
+       * the story than this one (D-58): that bible's id and digest.
+       */
+      previous_episode_bible?: { id: string; digest: string };
     };
     /**
      * The cinematography this rewrite is shot under (D-43 to D-47), when
@@ -1380,6 +1393,14 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     );
   }
   if (packet.reframe) lines.push(...reframerSection(packet.reframe));
+  if (draft?.own_text) {
+    lines.push(
+      "## The person's own text",
+      "",
+      `The person wrote their own text and accepted it as the piece: it is the input \`${draft.own_text.input}\` (sha256 ${draft.own_text.sha256.slice(0, 12)}). It is theirs, word for word. ${draft.reaction ? "What they said below is about this text: read it first, and where their words name a part of it (an ending, a line, an opening), that part is in this text." : draft.step === "write" ? "Write this round from it: keep what it says and how it says it, and change only what the brief and the material give you reason to." : "This round is written from it."}`,
+      "",
+    );
+  }
   if (draft?.reaction) {
     const reaction = draft.reaction;
     lines.push("## What the person said about the previous round", "");
@@ -1492,7 +1513,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "",
       r.from_rewrite !== undefined
         ? `Rewrite the previous script (input \`${r.previous_script ?? r.base.input}\`, ${r.from_rewrite}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for. Start from that script: change only what the person asked to change, and keep everything else, including the voiceover where they asked for no change.`
-        : `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.draft} variant ${r.base.variant}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
+        : `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.variant === OWN_TEXT_VARIANT ? "the person's own text, which they accepted as the piece" : `${r.base.draft} variant ${r.base.variant}`}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
       r.align_to !== null
         ? `Align the rewrite to ${r.align_to}'s writing voice: their diction, rhythm, sentence shape and devices, as the composed voice skill describes them.`
         : "No person to align to is named for this rewrite: judge it by the genre, the goal, the facts and its visuals.",
@@ -1516,8 +1537,10 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
           ? "Design this episode's shots inside the bible's one continuous space: the opening shot starts where the previous episode ended, the closing shot hands over to the next, and no transition teleports the viewer out of that space."
           : "Check continuity after the facts and before the visuals: does the opening follow the previous episode's ending and this episode's hook, does the ending hand off to the next, and does it explain only the details the bible gives this episode? Quote the exact spans in the script each break rests on. " +
             (s.previous_episode !== undefined
-              ? `The previous episode's script is the input \`${s.previous_episode}\`, read from the host's own copy.`
-              : "There is no previous episode: this is the first, so check its opening against the bible's handoffs alone and say so."),
+              ? `The previous episode's script is the input \`${s.previous_episode}\`, read from the host's own copy.${s.previous_episode_bible !== undefined ? ` It was written against another bible of this story, \`${s.previous_episode_bible.id}\` (digest ${s.previous_episode_bible.digest.slice(0, 12)}), not \`${s.id}\`: where the two bibles differ, follow \`${s.id}\`, and say which of its handoff breaks come from that difference.` : ""}`
+              : s.episode > 1
+                ? `No script of episode ${s.episode - 1} is written yet, so there is none to read: check this episode's opening against the bible's handoff into it alone, and say so.`
+                : "There is no previous episode: this is the first, so check its opening against the bible's handoffs alone and say so."),
       "",
     );
   }
@@ -1602,7 +1625,10 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
   if (draft && draft.material.length > priorDrafts.length + baseDrafts.length) {
     lines.push("## Material", "");
     for (const item of draft.material)
-      if (!isDraftKind(item.kind)) lines.push(`- ${item.kind}: input \`${item.input}\``);
+      if (!isDraftKind(item.kind))
+        lines.push(
+          `- ${item.kind}: input \`${item.input}\`${item.decided_by !== undefined ? ` (${item.decided_by})` : ""}`,
+        );
     lines.push(
       "",
       draft.step === "brief"

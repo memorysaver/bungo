@@ -94,6 +94,7 @@ import {
 } from "../core/fill.ts";
 import {
   type AcceptanceRecord,
+  OWN_TEXT_VARIANT,
   type Direction,
   directionLabel,
   type DraftRecord,
@@ -221,6 +222,8 @@ import {
   type PersonSource,
   type RelayedSource,
   type StoryMaterial,
+  deciderText,
+  type DirectionDecider,
 } from "../core/next.ts";
 import {
   ALIGNMENT_FILE,
@@ -775,7 +778,9 @@ export function cmdNext(
       ...leftOutNow(ctx.story, loop),
     },
   };
-  // A first round needs a goal. Without one, say how the person's words are recorded.
+  // A first round needs a goal. Without one, say how the person's words are
+  // recorded. Own text accepted before any round asks for nothing: the piece
+  // is accepted, and a round is only an option (D-58).
   let goalLines: string[] = [];
   if (loop.next === "draft" && !loop.latest) {
     let from: DraftGoal["from"] | null = null;
@@ -792,16 +797,55 @@ export function cmdNext(
         `  or for every piece of the project: ${SETUP_GOAL_RELAY}`,
       ];
   }
+  // The staged path is offered only where it can run: every role of the
+  // stage it stands at has a route (D-58). bungo picks no model, so a role
+  // without one is never recommended to `bungo run`.
+  const stagedStage = derivation.stage;
+  const missingRoutes =
+    stagedStage === null
+      ? []
+      : stageDef(stagedStage, applyModules(STAGE_MODEL, ctx.modules.switches))
+          .roles.filter((role) => !ctx.compose(stagedStage, role.id).route)
+          .map((role) => `${stagedStage}.${role.id}`);
+  // Only a step that would start something, or ask the person for the
+  // stage's goal, hangs on those routes: a run already dispatched to a
+  // routed role is waited for, adopted or approved as before.
+  const startsSomething =
+    step.kind === "dispatch" || (step.kind === "human" && step.record === "goal");
+  const stagedSetUp = missingRoutes.length === 0 || !startsSomething;
+  data["staged"] = {
+    stage: stagedStage,
+    set_up: stagedSetUp,
+    missing_routes: missingRoutes,
+  };
+  // The derived step stays as it is, marked as nothing to run.
+  if (!stagedSetUp) data["next_action"] = { ...step, runnable: false };
+  data["recommended"] = recommendedCommand(ctx.story, loop, goalLines.length > 0);
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
     ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
+    ...acceptedPieceLines(ctx.story),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
-    ...describeStep(step).map((line) => `  ${line}`),
+    ...(stagedSetUp
+      ? describeStep(step).map((line) => `  ${line}`)
+      : [
+          `  not set up for stage ${stagedStage}: no route for ${missingRoutes.join(", ")}. Nothing on it can run, so nothing on it is recommended, and it asks for nothing; the draft loop above is the way on. To use it, a person names those routes in a rules layer; bungo picks no model.`,
+          ...(step.kind === "dispatch" && !ctx.compose(step.stage, step.role).route
+            ? ["  Route: not configured for this role"]
+            : []),
+        ]),
   ];
   const warnings: string[] = [];
-  if (step.kind === "dispatch") {
+  if (!stagedSetUp && step.kind === "dispatch")
+    data["route"] = ctx.compose(step.stage, step.role).route ?? null;
+  if (missingRoutes.length > 0) {
+    warnings.push(
+      `No agent route is configured for ${missingRoutes.map((r) => `"${r}"`).join(", ")}. \`bungo run\` refuses to dispatch a role without one until a rules layer names it; bungo does not pick a model.`,
+    );
+  }
+  if (step.kind === "dispatch" && stagedSetUp) {
     const composition = ctx.compose(step.stage, step.role);
     const ids = composition.skills.map((s) => s.id);
     const lock = lockStatus(project, ctx.lock, ids);
@@ -869,6 +913,69 @@ export function cmdNext(
   return { exit: 0, data, text };
 }
 
+/** What an acceptance accepted, in a few words: a variant of a round, or the person's own text. */
+function acceptedText(acceptance: AcceptanceRecord | null, round: number): string {
+  if (acceptance === null) return "the piece";
+  const piece = acceptance.piece;
+  if (piece?.kind === "own-text")
+    return `the person's own text (sha256 ${piece.sha256.slice(0, 12)})${acceptance.round > 0 ? ` at round ${acceptance.round}` : ""}`;
+  if (piece?.kind === "rewrite") return `rewrite ${piece.rewrite}`;
+  return `variant ${acceptance.variant} of round ${round}`;
+}
+
+/**
+ * The accepted piece when it is not what the draft loop line says: an
+ * accepted rewrite, which never moves the draft loop (D-58).
+ */
+function acceptedPieceLines(story: Story): string[] {
+  const latest = story.records.findLast(
+    (r): r is AcceptanceRecord => r.type === "acceptance" && fromPerson(r.source),
+  );
+  if (!latest || latest.piece?.kind !== "rewrite") return [];
+  return [
+    `Accepted: rewrite ${latest.piece.rewrite} is the piece (${latest.id}); its script is in ${latest.output}.${handedOff(story, latest) ? "" : ` For production: bungo production handoff --story ${story.id} --rewrite ${latest.piece.rewrite} ...`}`,
+  ];
+}
+
+/** Whether the accepted rewrite was handed off to production, before or after it was accepted: a handoff names it once. */
+function handedOff(story: Story, acceptance: AcceptanceRecord): boolean {
+  if (acceptance.piece?.kind !== "rewrite") return false;
+  const rewrite = acceptance.piece.rewrite;
+  return story.records.some(
+    (r) => r.type === "production-handoff" && (r as { rewrite?: string }).rewrite === rewrite,
+  );
+}
+
+/**
+ * The command `next` recommends (D-58). An accepted rewrite that nothing
+ * came after (no round, reaction or rewrite) is the piece: its handoff,
+ * also when the draft loop itself was never accepted, unless a handoff
+ * of that rewrite is on record (before or after the acceptance); then null. Otherwise the goal the draft loop waits for,
+ * else the draft loop's step; for a piece the person accepted (a variant
+ * or their own text, also before any round) there is nothing to run, so
+ * null: their words reopen it, and text accepted before any round can
+ * also be drafted from with `bungo draft`.
+ */
+function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean): string | null {
+  const latest = story.records.findLast(
+    (r) =>
+      r.type === "draft" ||
+      r.type === "reaction" ||
+      r.type === "rewrite" ||
+      (r.type === "acceptance" && fromPerson((r as AcceptanceRecord).source)),
+  );
+  if (latest?.type === "acceptance") {
+    const acceptance = latest as AcceptanceRecord;
+    const piece = acceptance.piece;
+    if (piece?.kind === "rewrite")
+      return handedOff(story, acceptance)
+        ? null
+        : `bungo production handoff --story ${story.id} --rewrite ${piece.rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
+  }
+  if (needsGoal) return `bungo goal --story ${story.id}`;
+  return loop.next === "accepted" ? null : draftNextCommand(story.id, loop);
+}
+
 function draftNextCommand(storyId: string, loop: DraftState): string {
   switch (loop.next) {
     case "draft":
@@ -878,7 +985,7 @@ function draftNextCommand(storyId: string, loop: DraftState): string {
     case "cap":
       return `bungo accept --story ${storyId}`;
     case "accepted":
-      return `bungo feel --story ${storyId}`;
+      return loop.latest ? `bungo feel --story ${storyId}` : `bungo draft --story ${storyId}`;
   }
 }
 
@@ -925,7 +1032,9 @@ function loopLines(storyId: string, loop: DraftState, maxRounds: number | null):
       ];
     case "accepted":
       return [
-        `Draft loop: you accepted variant ${loop.acceptance?.variant ?? ""} of round ${loop.rounds.length}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`,
+        loop.latest
+          ? `Draft loop: you accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`
+          : `Draft loop: you accepted ${acceptedText(loop.acceptance, 0)} before any round. Publishing is still yours to do. To have bungo draft it: bungo draft --story ${storyId}`,
       ];
   }
 }
@@ -6204,6 +6313,8 @@ interface ResolvedMaterial {
   from: string;
   /** For material the fill step of a draft round fetched: that round. */
   fetched_round?: number;
+  /** For direction recorded with `bungo direction`: who decided it, in a few words (D-58). */
+  decided_by?: string;
 }
 
 /**
@@ -6237,6 +6348,7 @@ function resolveMaterial(
       rel: item.path,
       from: item.from,
       ...(item.fetched ? { fetched_round: item.fetched.round } : {}),
+      ...(item.decided_by ? { decided_by: deciderText(item.decided_by) } : {}),
     });
   }
   for (const ref of storyBrief(layers).material) {
@@ -6312,6 +6424,7 @@ function createStory(deps: Deps, project: Project, options: StoryOptions): Story
     );
   const story = newStory(options);
   if (story.brand !== undefined) requireBrandLayer(project, story.brand);
+  if (story.series !== undefined) requireSeriesLayer(project, story.series);
   const material = attachMaterial(
     project,
     story,
@@ -6346,8 +6459,19 @@ export const STORY_ACTIONS = [
 ] as const;
 
 /** How one material entry is shown in a line. */
-function materialLine(m: { name: string; kind: string; bytes: number; sha256: string }): string {
-  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${draftKindNote(m.kind)}`;
+function materialLine(m: {
+  name: string;
+  kind: string;
+  bytes: number;
+  sha256: string;
+  /** Who decided a direction: the record's, or already in words (a resolved material's). */
+  decided_by?: DirectionDecider | string;
+}): string {
+  const decider =
+    m.decided_by === undefined
+      ? ""
+      : `: ${typeof m.decided_by === "string" ? m.decided_by : deciderText(m.decided_by)}`;
+  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${draftKindNote(m.kind)}${decider}`;
 }
 
 /** What a material line adds for the two kinds that are a version of the piece itself. */
@@ -6530,6 +6654,21 @@ function requireBrandLayer(project: Project, brand: string): void {
   const rel = `${RULES_DIR}/layers/brand/${brand}.json`;
   if (!exists(path.join(project.root, rel)))
     throw configError("brand_layer_missing", `No layer for brand "${brand}". Write ${rel} first.`);
+}
+
+/**
+ * A story's series is a rules layer (story-rules/layers/series/<id>.json),
+ * like its brand: it must exist before a story names it, or every later
+ * command on the story would fail to load its layers. It is not a series
+ * bible (`bungo series`), which is a record on the story's ledger.
+ */
+function requireSeriesLayer(project: Project, series: string): void {
+  const rel = `${RULES_DIR}/layers/series/${series}.json`;
+  if (!exists(path.join(project.root, rel)))
+    throw configError(
+      "series_layer_missing",
+      `No rules layer for series "${series}". story add --series names a rules layer: write ${rel} first ({"schema": "bungo-layer/v1", "layer": "series", "id": "${series}"}), or leave --series out. A series bible (one arc across episodes) is not a layer: draft it on the story with bungo series draft --story <id>. Nothing was created.`,
+    );
 }
 
 /**
@@ -7035,7 +7174,7 @@ interface Assembly {
       episode: number;
       bible: SeriesBible;
       bible_digest: string;
-      previousEpisode: { id: string; script: Script; evidence: string } | null;
+      previousEpisode: PreviousEpisode | null;
     } | null;
     /**
      * The script-type pairing this rewrite is shot under (D-45), when its
@@ -7308,8 +7447,45 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
   };
 }
 
+/** A rewrite's or a bible's base copy in a few words: a round's variant, or the person's own text (D-58). */
+function baseText(base: { draft: string; variant: string }): string {
+  if (base.variant !== OWN_TEXT_VARIANT) return `${base.draft} variant ${base.variant}`;
+  return base.draft === ""
+    ? "the person's own text, accepted before any round"
+    : `the person's own text, accepted at ${base.draft}`;
+}
+
 /**
- * The base copy a rewrite starts from: the variant the person accepted, or
+ * The person's own text when the latest copy acceptance is theirs and no
+ * round was written after it: the host's copy, checked against the digest
+ * the acceptance recorded (D-58). Null otherwise.
+ */
+function acceptedOwnText(
+  project: Project,
+  story: Story,
+): { file: string; sha256: string; copy: string } | null {
+  const acceptance = story.records.findLast(
+    (r): r is AcceptanceRecord =>
+      r.type === "acceptance" && r.stage === "copy" && fromPerson(r.source),
+  );
+  if (acceptance?.piece?.kind !== "own-text") return null;
+  const later = story.records.some(
+    (r) => r.type === "draft" && (r as DraftRecord).round > acceptance.round,
+  );
+  if (later) return null;
+  const piece = acceptance.piece;
+  const file = path.join(project.root, ...piece.copy.split("/"));
+  if (!exists(file) || hashFile(file) !== piece.sha256)
+    throw conflict(
+      "evidence_changed",
+      `The host's copy of the person's own text (${piece.copy}) is missing or no longer matches the digest ${acceptance.id} recorded. It will not be used. Nothing was written.`,
+    );
+  return { file, sha256: piece.sha256, copy: piece.copy };
+}
+
+/**
+ * The base copy a rewrite starts from: the variant the person accepted (or
+ * their own text, when they accepted that, read from the host's copy), or
  * the variant named with --from, or the latest round's v1. The text is read
  * from the round's own evidence, as the host holds it — never from a file
  * the person or an agent hands in now.
@@ -7341,6 +7517,22 @@ function rewriteBase(
   const acceptance = [...story.records]
     .reverse()
     .find((r): r is AcceptanceRecord => r.type === "acceptance" && r.stage === "copy");
+  if (acceptance?.piece?.kind === "own-text") {
+    // The person's own text, as the host holds it: its copy, checked against
+    // the digest the acceptance recorded (D-58). Never the file they named.
+    const piece = acceptance.piece;
+    const file = path.join(project.root, ...piece.copy.split("/"));
+    if (!exists(file) || hashFile(file) !== piece.sha256)
+      throw conflict(
+        "evidence_changed",
+        `The host's copy of the person's own text (${piece.copy}) is missing or no longer matches the digest ${acceptance.id} recorded. It will not be used. Nothing was written.`,
+      );
+    return {
+      draft: acceptance.draft,
+      variant: OWN_TEXT_VARIANT,
+      text: fs.readFileSync(file, "utf8"),
+    };
+  }
   if (acceptance) {
     const record = rounds.find((r) => r.id === acceptance.draft);
     const text = record ? textOf(record, acceptance.variant) : null;
@@ -7451,6 +7643,14 @@ function readSeriesBible(
   };
 }
 
+/** The previous episode's script, and the bible it was written against (D-58). */
+interface PreviousEpisode {
+  id: string;
+  script: Script;
+  evidence: string;
+  bible: { id: string; digest: string };
+}
+
 /**
  * The binding of an episode rewrite to its bible (D-39, D-40): the bible
  * must be accepted, the episode must be one it names, and the previous
@@ -7485,18 +7685,25 @@ function seriesBinding(
       `The series bible "${seriesId}" has no episode ${episode}. Its episodes are ${bible.episodes.map((e) => e.n).join(", ")}. Nothing was written.`,
     );
   // The previous episode's script, when one exists: the latest rewrite
-  // bound to this bible as that episode, read from the host's own evidence.
-  let previousEpisode: { id: string; script: Script; evidence: string } | null = null;
+  // bound to this bible as that episode, read from the host's own evidence;
+  // else the latest one of that episode under any bible of the story, named
+  // with the bible it was written against (D-58), so an episode rebound to
+  // a newer bible still has the episode before it.
+  let previousEpisode: PreviousEpisode | null = null;
   if (episode > 1) {
-    const previous = [...story.records]
-      .reverse()
-      .find(
-        (r): r is RewriteRecord =>
-          r.type === "rewrite" && r.series?.id === seriesId && r.series.episode === episode - 1,
-      );
-    if (previous) {
+    const ofEpisode = story.records.filter(
+      (r): r is RewriteRecord => r.type === "rewrite" && r.series?.episode === episode - 1,
+    );
+    const previous =
+      ofEpisode.findLast((r) => r.series?.id === seriesId) ?? ofEpisode.at(-1) ?? null;
+    if (previous?.series) {
       const { script, evidence } = readRewriteScript(project, storyId, previous);
-      previousEpisode = { id: previous.id, script, evidence };
+      previousEpisode = {
+        id: previous.id,
+        script,
+        evidence,
+        bible: { id: previous.series.id, digest: previous.series.bible_digest },
+      };
     }
   }
   return {
@@ -7578,9 +7785,8 @@ function assembleRewrite(
     );
   // A series bible without an episode number names nothing to write, and
   // an episode without a bible is a plain rewrite: both are required
-  // together, refused before anything is read (D-39). An episode starts
-  // from the accepted base and the bible, not from another episode's
-  // script, so --series with --from-rewrite is refused too.
+  // together, refused before anything is read (D-39). With --from-rewrite
+  // they are taken only for that rewrite's own episode (D-58, below).
   if ((seriesId === undefined) !== (episode === undefined))
     throw configError(
       "series_needs_episode",
@@ -7588,18 +7794,38 @@ function assembleRewrite(
         ? `--episode ${episode} names an episode of a series, but no bible: give --series <series id> with it. Nothing was written.`
         : `--series ${seriesId} names a bible, but no episode: give --episode <n> with it. Nothing was written.`,
     );
-  if (seriesId !== undefined && fromRewrite !== undefined)
-    throw configError(
-      "series_with_from_rewrite",
-      `An episode starts from the accepted base and the bible, not from another episode's script: --series and --from-rewrite together are refused. Nothing was written.`,
-    );
+  // Every rewrite of an episode keeps its binding (D-58): a rewrite from a
+  // previous rewrite that is an episode is that episode again, against the
+  // bible it was written for (never moved to a newer one on its own; the
+  // rewrite warns when there is one) and the previous episode. Naming the
+  // binding again is allowed for the same episode (it may name a bible that
+  // was accepted since); another episode, or binding a rewrite that is no
+  // episode, would write an episode from another script, and is refused.
+  const iterated =
+    fromRewrite === undefined
+      ? null
+      : (story.records.find(
+          (r): r is RewriteRecord => r.type === "rewrite" && r.id === fromRewrite,
+        ) ?? null);
+  let binding: { id: string; episode: number; kept_from?: string } | null =
+    seriesId === undefined ? null : { id: seriesId, episode: episode as number };
+  if (iterated !== null) {
+    const inherited = iterated.series;
+    if (binding !== null && (inherited === undefined || inherited.episode !== binding.episode))
+      throw configError(
+        "series_with_from_rewrite",
+        inherited === undefined
+          ? `Rewrite ${iterated.id} is not an episode of a series, and an episode starts from the accepted base and the bible, not from another script: --series with --from-rewrite ${iterated.id} is refused. Write the episode with --series ${binding.id} --episode ${binding.episode} alone. Nothing was written.`
+          : `Rewrite ${iterated.id} is episode ${inherited.episode}, and an episode starts from the accepted base and the bible, not from another episode's script: --episode ${binding.episode} with --from-rewrite ${iterated.id} is refused. Leave out --series and --episode to rewrite episode ${inherited.episode} again. Nothing was written.`,
+      );
+    if (binding === null && inherited !== undefined)
+      binding = { id: inherited.id, episode: inherited.episode, kept_from: iterated.id };
+  }
   // The bible this episode is written against (D-39, D-40): it must be
   // accepted, or the episode would only guess at an arc nobody settled.
   // The refusal names the command that accepts it.
   const series =
-    seriesId === undefined
-      ? null
-      : seriesBinding(project, story, storyId, seriesId, episode as number);
+    binding === null ? null : seriesBinding(project, story, storyId, binding.id, binding.episode);
   // A rewrite from a previous rewrite answers the person's open reaction
   // to it (D-37): without their words to answer it would only rewrite the
   // same script again — the same rule as draft, which refuses a round while
@@ -7763,6 +7989,22 @@ function assembleRewrite(
   if (!genre)
     hints.push(
       'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
+    );
+  if (binding?.kept_from !== undefined && series !== null) {
+    // The inherited binding is kept as it was; a bible accepted since is
+    // named, with the command that rebinds to it, never taken silently (D-58).
+    const newer = latestAcceptedSeries(story.records);
+    const outdated = newer !== null && newer.id !== binding.id;
+    hints.push(
+      `Episode ${binding.episode} is kept from rewrite ${binding.kept_from}, against the series bible it was written for: ${binding.id} (digest ${series.bible_digest.slice(0, 12)})${outdated ? "" : ", the latest accepted"}. The previous episode goes with it.`,
+    );
+    if (outdated)
+      warnings.push(
+        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} --style ${style} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}${alignTo !== null ? ` --align-to ${alignTo}` : ""}`,
+      );
+  } else if (binding === null && rewrites.some((r) => r.series !== undefined))
+    hints.push(
+      `This story has episode rewrites, and this rewrite is bound to no episode, so it carries no bible and series show does not list it. To write an episode: --series <series id> --episode <n>; to rewrite one again: --from-rewrite <its rewrite id>.`,
     );
   // Whether a voice skill for the person to align to is composed: a skill
   // whose id names them. When none is, the alignment step says so and its
@@ -8543,6 +8785,8 @@ interface StepPlan {
   reframe?: PacketReframe;
   /** The review step of a round with a base draft: what the writer listed, looked up. */
   baseChanges?: CheckedBaseChange[];
+  /** The brief, write and review steps of a round after the person's own text was accepted (D-58). */
+  ownText?: PacketDraft["own_text"];
   /** The rewrite and align steps: the style word, the person to align to, and the base copy. */
   rewrite?: {
     style: string;
@@ -8619,7 +8863,11 @@ function planStep(
     const to = `packet/inputs/${MATERIAL_INPUT}${item.name}`;
     copies.push({ from: item.file, to });
     inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
-    material.push({ input: `${MATERIAL_INPUT}${item.name}`, kind: item.kind });
+    material.push({
+      input: `${MATERIAL_INPUT}${item.name}`,
+      kind: item.kind,
+      ...(item.decided_by !== undefined ? { decided_by: item.decided_by } : {}),
+    });
   }
   // The base copy a rewrite starts from, as the host holds it: the rewrite
   // and align steps read it from this input, never from a file handed in now.
@@ -8705,6 +8953,10 @@ function planStep(
         ...binding.previousEpisode.script,
       });
     }
+    const other =
+      binding.previousEpisode && binding.previousEpisode.bible.id !== binding.id
+        ? binding.previousEpisode.bible
+        : null;
     if (rewrite)
       rewrite = {
         ...rewrite,
@@ -8713,6 +8965,7 @@ function planStep(
           id: binding.id,
           episode: binding.episode,
           ...(binding.previousEpisode ? { previous_episode: "previous-episode" } : {}),
+          ...(other ? { previous_episode_bible: other } : {}),
         },
       };
   }
@@ -8930,6 +9183,18 @@ function planStep(
       ...(said.source.kind === "replay" ? { replayed_from: said.source.said_at } : {}),
     };
   }
+  // The person's own text, accepted as the piece, is what a round written
+  // after it starts from: the brief, write and review steps are given the
+  // host's copy, so their words about it ("change my ending") have the text
+  // they are about (D-58).
+  let ownText: StepPlan["ownText"];
+  const own = !asm.rewrite && !asm.series ? acceptedOwnText(asm.project, asm.story) : null;
+  if (own && (step.def.id === "brief" || step.def.id === "write" || step.def.id === "review")) {
+    const to = "packet/inputs/own-text.md";
+    copies.push({ from: own.file, to });
+    inputs.push({ name: "own-text", path: to, sha256: own.sha256 });
+    ownText = { input: "own-text", sha256: own.sha256 };
+  }
   // A rewrite from a previous rewrite answers the person's reaction to
   // that rewrite: the brief, the rewrite and the align steps are given the
   // words and the previous script, the way a draft round is given its
@@ -9061,6 +9326,7 @@ function planStep(
     ...(techniques ? { techniques } : {}),
     ...(reframe ? { reframe } : {}),
     ...(baseChanges ? { baseChanges } : {}),
+    ...(ownText ? { ownText } : {}),
     ...(rewrite ? { rewrite } : {}),
     ...(series ? { series } : {}),
     sha256: digest,
@@ -9102,6 +9368,7 @@ function buildStep(
     modules: asm.modules.switches,
     material: plan.material,
     ...(plan.reaction ? { reaction: plan.reaction } : {}),
+    ...(plan.ownText ? { own_text: plan.ownText } : {}),
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
     ...(plan.brief ? { brief: plan.brief } : {}),
@@ -10404,10 +10671,12 @@ export async function cmdDraft(
       `Round ${loop.rounds.length} of story "${storyId}" is written and waits for you. Say how it reads: bungo feel --story ${storyId} (or take one: bungo accept --story ${storyId}). The next round is written from your words.`,
     );
   }
-  if (loop.next === "accepted") {
+  // The person's own text accepted before any round leaves the loop open
+  // for a first round: bungo drafts from it when asked to (D-58).
+  if (loop.next === "accepted" && loop.latest !== null) {
     throw stop(
       "already_accepted",
-      `You accepted variant ${loop.acceptance?.variant ?? ""} of round ${loop.rounds.length}. To reopen the piece, say what should change: bungo feel --story ${storyId}`,
+      `You accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. To reopen the piece, say what should change: bungo feel --story ${storyId}`,
     );
   }
   if (loop.next === "cap") {
@@ -11506,7 +11775,7 @@ async function confirmReaction(
 
 function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean): string {
   if (after.next === "accepted")
-    return `you accepted variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
+    return `you accepted ${acceptedText(after.acceptance, after.rounds.length)}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
   return after.next === "cap"
     ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} and then run bungo draft --story ${storyId}`
     : after.next === "feel"
@@ -11538,17 +11807,23 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
     `  align to:    ${rewrite.align_to ?? "no person named — judged by genre, goal, facts and visuals"}`,
     `  base:        ${
       rewrite.previous
-        ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${rewrite.base.draft} variant ${rewrite.base.variant}`
-        : `${rewrite.base.draft} variant ${rewrite.base.variant}`
+        ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${baseText(rewrite.base)}`
+        : baseText(rewrite.base)
     }`,
     ...(rewrite.series
       ? [
           `  series:      ${rewrite.series.id} episode ${rewrite.series.episode} (bible digest ${rewrite.series.bible_digest.slice(0, 12)})`,
           ...(rewrite.series.previousEpisode
             ? [
-                `  previous:    episode ${rewrite.series.episode - 1}, rewrite ${rewrite.series.previousEpisode.id}`,
+                `  previous:    episode ${rewrite.series.episode - 1}, rewrite ${rewrite.series.previousEpisode.id}${rewrite.series.previousEpisode.bible.id !== rewrite.series.id ? ` (written against bible ${rewrite.series.previousEpisode.bible.id}, digest ${rewrite.series.previousEpisode.bible.digest.slice(0, 12)})` : ""}`,
               ]
-            : [`  previous:    none; the first episode checks against the bible's handoffs alone`]),
+            : rewrite.series.episode > 1
+              ? [
+                  `  previous:    none; no rewrite of episode ${rewrite.series.episode - 1} is written yet, so the opening checks against the bible's handoffs alone`,
+                ]
+              : [
+                  `  previous:    none; the first episode checks against the bible's handoffs alone`,
+                ]),
         ]
       : []),
     ...(rewrite.reaction
@@ -11618,7 +11893,7 @@ function seriesAssemblyLines(deps: Deps, asm: Assembly): string[] {
   const base = rewriteBase(asm.project, asm.story, undefined);
   return [
     `Series ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
-    `  base:        ${base.draft} variant ${base.variant}`,
+    `  base:        ${baseText(base)}`,
     ...(series.reaction
       ? [
           `  you said:    "${brief(series.reaction.words, 160)}"`,
@@ -13565,7 +13840,7 @@ async function feelRelayed(
       throw notReady(
         "no_entries_to_decide",
         [
-          `No words of the person about round ${latest.round} are waiting for their entries to be decided${loop.acceptance ? `: the piece is accepted (variant ${loop.acceptance.variant} of round ${latest.round}), and its latest words were answered or set aside before that` : ""}. Nothing was recorded.`,
+          `No words of the person about round ${latest.round} are waiting for their entries to be decided${loop.acceptance ? `: the piece is accepted (${acceptedText(loop.acceptance, latest.round)}), and its latest words were answered or set aside before that` : ""}. Nothing was recorded.`,
           ...(held.length > 0
             ? [
                 `What an agent proposed for earlier words of the person is still held, and nobody decided it:`,
@@ -13968,7 +14243,7 @@ async function feelHeldRun(
   const stands =
     after.next === "accepted"
       ? [
-          `This does not reopen story ${storyId}: variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length} stays accepted, and no round is written from it.${drop ? "" : " What was kept counts for later pieces."}`,
+          `This does not reopen story ${storyId}: ${acceptedText(after.acceptance, after.rounds.length)} stays accepted, and no round is written from it.${drop ? "" : " What was kept counts for later pieces."}`,
         ]
       : [];
   return {
@@ -14402,9 +14677,27 @@ function reframeWordsOf(
       };
     }
     case "direction": {
-      const notes = resolveMaterial(project, story, layers, false).filter(
+      const directions = resolveMaterial(project, story, layers, false).filter(
         (m) => m.kind === DIRECTION_KIND,
       );
+      // A direction an agent decided is not the person's words, and a reframer
+      // reads the person's words only (D-58).
+      // By name: the person may give, in their own words, a direction with
+      // the same text an agent once decided, and theirs is then a note.
+      const byAgent = new Set(
+        (story.material ?? []).filter((m) => m.decided_by?.by === "agent").map((m) => m.name),
+      );
+      const agents = directions.filter((m) => byAgent.has(m.name));
+      const notes = directions.filter((m) => !byAgent.has(m.name));
+      const named0 = material !== undefined ? agents.find((m) => m.name === material) : undefined;
+      if (
+        named0 !== undefined ||
+        (material === undefined && notes.length === 0 && agents.length > 0)
+      )
+        throw configError(
+          "direction_not_person",
+          `${named0 !== undefined ? `The direction "${named0.name}" was` : `Every direction of story "${story.id}" was`} decided by an agent, not said by the person, and a reframe reads the person's own words only. Reframe the person's own words instead: --from feel, --from goal, or a direction the person gave (bungo direction --decided-by person). Nothing was started.`,
+        );
       const listed = notes.map((m) => `  ${m.name} (${m.sha256.slice(0, 12)})`);
       if (notes.length === 0)
         throw notReady(
@@ -15597,13 +15890,114 @@ export async function cmdProduction(
 
 export interface AcceptOptions extends RelayOptions {
   variant?: string;
+  /** A file that holds the person's own text: what they wrote or settled themself (D-58). */
+  textFile?: string;
+  /** A rewrite, by its id, whose script the person takes as the piece (D-58). */
+  rewrite?: string;
+}
+
+/** What a file named by --text-file holds (D-58): the person's own text for accept, the direction for direction. */
+type TextFileUse = "own-text" | "direction";
+
+/**
+ * Read a file named by --text-file: a regular file, UTF-8, not empty, at
+ * most MAX_MATERIAL_BYTES. `use` says what it holds, in the refusals.
+ */
+function readOwnText(
+  deps: Deps,
+  given: string,
+  use: TextFileUse = "own-text",
+): { text: string; sha256: string; bytes: number } {
+  const holds =
+    use === "own-text"
+      ? "the person's own text, exactly as they settled it"
+      : "the direction, as it was decided";
+  const file = path.resolve(deps.cwd, given);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    throw configError(
+      "text_file_missing",
+      `There is no file "${given}". --text-file names the file that holds ${holds}. Nothing was recorded.`,
+    );
+  }
+  if (!stat.isFile())
+    throw configError(
+      "text_file_missing",
+      `"${given}" is not a regular file. --text-file names the file that holds ${holds}. Nothing was recorded.`,
+    );
+  if (stat.size > MAX_MATERIAL_BYTES)
+    throw configError(
+      "text_too_large",
+      `"${given}" is larger than ${MAX_MATERIAL_BYTES} bytes, the most --text-file takes. Nothing was recorded.`,
+    );
+  const bytes = fs.readFileSync(file);
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw configError(
+      "text_not_utf8",
+      `"${given}" is not UTF-8 text. --text-file takes UTF-8 text only: save the file that holds ${holds} as UTF-8. Nothing was recorded.`,
+    );
+  }
+  if (text.trim() === "")
+    throw configError(
+      "text_empty",
+      use === "own-text"
+        ? `"${given}" holds no text. The person's own text is accepted from a file that holds it. Nothing was recorded.`
+        : `"${given}" holds no text. A direction is recorded from a file that holds it. Nothing was recorded.`,
+    );
+  return { text, sha256: sha256(bytes), bytes: bytes.length };
 }
 
 /**
- * `bungo accept`: the person takes one variant of the latest round as the
- * piece. It is their decision, recorded from a terminal, at any round: when
- * they are happy with it, or when the round cap is reached. It publishes
- * nothing.
+ * A copy-stage acceptance supersedes an accepted rewrite: accepted/copy.md
+ * now holds the copy, so the script beside it, which no longer matches the
+ * latest acceptance, is removed (D-58).
+ */
+function dropAcceptedScript(project: Project, storyId: string): void {
+  fs.rmSync(path.join(project.root, ...acceptedRel(storyId, "script.json").split("/")), {
+    force: true,
+  });
+}
+
+/** A script as text for a person to read and for accepted/copy.md: scene by scene. */
+function scriptMarkdown(script: Script): string {
+  return script.scenes
+    .map((scene) =>
+      [
+        `## ${scene.id}`,
+        "",
+        `Picture: ${scene.picture}`,
+        "",
+        `Voiceover: ${scene.voiceover}`,
+        ...(scene.on_screen ? ["", `On screen: ${scene.on_screen}`] : []),
+        "",
+        `Timing: ${scene.timing_seconds} s`,
+      ].join("\n"),
+    )
+    .join("\n\n");
+}
+
+/** The tree digest of the evidence a rewrite's script is read from, as readRewriteScript picks it. */
+function rewriteTreeDigest(project: Project, storyId: string, record: RewriteRecord): string {
+  const runs = listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id);
+  const run =
+    runs.find((r) => r.step === "cinematography") ?? runs.find((r) => r.step === "rewrite");
+  return run?.tree_sha256 ?? "";
+}
+
+const ACCEPT_TEMPLATE = (storyId: string): string =>
+  `bungo accept --story ${storyId} --variant <id> | --text-file <path> | --rewrite <rewrite id> ${RELAY_HINT}`;
+
+/**
+ * `bungo accept`: the person takes a piece as final: one variant of the
+ * latest round, their own text from a file (what they wrote or settled
+ * themself), or a rewrite's script (D-58). It is their decision, typed at a
+ * terminal or relayed word for word, at any round. The piece is named by its
+ * flag, never read out of their words. It publishes nothing.
  */
 export async function cmdAccept(
   deps: Deps,
@@ -15612,27 +16006,30 @@ export async function cmdAccept(
   options: AcceptOptions,
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
-  const relay = relayed(
-    deps,
-    options,
-    "Accepting a draft",
-    `bungo accept --story ${storyId} --variant <id> ${RELAY_HINT}`,
-  );
-  if (!relay)
-    requirePerson(
-      deps.human,
-      deps.env,
-      "Accepting a draft",
-      `bungo accept --story ${storyId} --variant <id> ${RELAY_HINT}`,
+  const named = [
+    ...(options.variant !== undefined ? ["--variant"] : []),
+    ...(options.textFile !== undefined ? ["--text-file"] : []),
+    ...(options.rewrite !== undefined ? ["--rewrite"] : []),
+  ];
+  if (named.length > 1)
+    throw configError(
+      "accept_one_piece",
+      `An acceptance names one piece: a variant (--variant), the person's own text (--text-file) or a rewrite (--rewrite). ${named.join(" and ")} were given. Nothing was recorded.`,
     );
+  const relay = relayed(deps, options, "Accepting a piece", ACCEPT_TEMPLATE(storyId));
+  if (!relay) requirePerson(deps.human, deps.env, "Accepting a piece", ACCEPT_TEMPLATE(storyId));
   const story = loadStory(project, storyId);
+  if (options.textFile !== undefined)
+    return acceptOwnText(deps, project, story, options.textFile, relay);
+  if (options.rewrite !== undefined)
+    return acceptRewrite(deps, project, story, options.rewrite, relay);
   const cap = reviewLoopCap(loadLayers(project, story))?.max_rounds ?? null;
   const loop = draftState(story, cap);
   const latest = loop.latest;
   if (!latest) {
     throw notReady(
       "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}. Or, when the person wrote the piece themself: bungo accept --story ${storyId} --text-file <path> ${RELAY_HINT}`,
     );
   }
   const content = readRound(project, latest, story);
@@ -15647,11 +16044,11 @@ export async function cmdAccept(
   let verbatim: string;
   let source: PersonSource = HUMAN_SOURCE;
   if (relay) {
-    // Which variant the person takes is theirs to say; it is not read out of their words.
+    // Which piece the person takes is theirs to say; it is not read out of their words.
     if (chosen === null)
       throw configError(
         "variant_required",
-        `Say which variant the person accepted: --variant <id>. Round ${latest.round} has ${ids.join(", ")}. Nothing was recorded.`,
+        `Say which piece the person accepted: --variant <id> (round ${latest.round} has ${ids.join(", ")}), --text-file <path> for their own text, or --rewrite <rewrite id>. Nothing was recorded.`,
       );
     verbatim = relay.words;
     source = relayedSource(relay.from, relay.words);
@@ -15695,7 +16092,7 @@ export async function cmdAccept(
   }
   const variant = content.variants.find((v) => v.id === chosen) as Variant;
   const at = deps.now().toISOString();
-  const output = `${ROADMAP_DIR}/stories/${storyId}/accepted/copy.md`;
+  const output = acceptedRel(storyId, "copy.md");
   const record: AcceptanceRecord = {
     type: "acceptance",
     id: `acceptance-r${latest.round}-${deps.randomHex(8)}`,
@@ -15703,6 +16100,7 @@ export async function cmdAccept(
     draft: latest.id,
     round: latest.round,
     variant: variant.id,
+    piece: { kind: "variant" },
     verbatim,
     bound_sha256: latest.runs.find((r) => r.step === "write")?.tree_sha256 ?? "",
     output,
@@ -15712,6 +16110,7 @@ export async function cmdAccept(
   // The ledger first: the file only ever holds a variant the ledger records as accepted.
   const next = appendRecords(project, storyId, story.revision, [record]);
   writeFileAtomic(path.join(project.root, ...output.split("/")), `${variant.text.trimEnd()}\n`);
+  dropAcceptedScript(project, storyId);
   return {
     exit: 0,
     data: { story: storyId, acceptance: record, revision: next.revision, output },
@@ -15731,5 +16130,380 @@ export async function cmdAccept(
         ],
       ),
     ],
+  };
+}
+
+/** Where the host keeps what a person accepted, relative to the project root. */
+function acceptedRel(storyId: string, name: string): string {
+  return `${ROADMAP_DIR}/stories/${storyId}/accepted/${name}`;
+}
+
+/** The person's words about an acceptance at a terminal, after they were shown the piece, and their confirmation. */
+async function acceptAtTerminal(
+  deps: Deps,
+  title: string,
+  shownText: string,
+  what: string,
+): Promise<string> {
+  heading(deps.human, title, [
+    "Accepting is your decision and it is recorded as yours. It publishes nothing.",
+  ]);
+  deps.human.say(shownText.trimEnd());
+  deps.human.say("");
+  const verbatim = await deps.human.ask(
+    "Anything you want to say about it? Your words are kept as typed. Press Enter to skip.",
+  );
+  await confirm(
+    deps.human,
+    [what, ...(verbatim.trim() !== "" ? [`your words: "${brief(verbatim, 200)}"`] : [])],
+    "acceptance_declined",
+  );
+  return verbatim;
+}
+
+/**
+ * `bungo accept --text-file`: the person's own text is the piece (D-58).
+ * It is named by its file and recorded as theirs, not as a variant: the
+ * host copies it, keeps its digest, and writes it to accepted/copy.md. It
+ * is bound to the latest round when there is one, and settles the draft
+ * loop there like a variant.
+ */
+async function acceptOwnText(
+  deps: Deps,
+  project: Project,
+  story: Story,
+  given: string,
+  relay: { from: string; words: string } | null,
+): Promise<CommandResult> {
+  const storyId = story.id;
+  const own = readOwnText(deps, given);
+  const latest = story.records.filter((r): r is DraftRecord => r.type === "draft").at(-1) ?? null;
+  const shown = shownPath(project, path.resolve(deps.cwd, given));
+  const verbatim = relay
+    ? relay.words
+    : await acceptAtTerminal(
+        deps,
+        `Accept your own text. Story ${storyId}${latest ? `, after round ${latest.round}` : ""}`,
+        own.text,
+        `you accept your own text in ${shown} (sha256 ${own.sha256.slice(0, 12)}) as the copy of story ${storyId}`,
+      );
+  const source: PersonSource = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
+  const copy = acceptedRel(storyId, `own-text-${own.sha256.slice(0, 12)}.md`);
+  const output = acceptedRel(storyId, "copy.md");
+  const record: AcceptanceRecord = {
+    type: "acceptance",
+    id: `acceptance-own-${deps.randomHex(8)}`,
+    stage: "copy",
+    draft: latest?.id ?? "",
+    round: latest?.round ?? 0,
+    variant: "",
+    piece: { kind: "own-text", sha256: own.sha256, bytes: own.bytes, from: shown, copy },
+    verbatim,
+    bound_sha256: own.sha256,
+    output,
+    source,
+    recorded_at: deps.now().toISOString(),
+  };
+  // The host's copy first, checked, so the ledger never names a copy that is not there.
+  const copyFile = path.join(project.root, ...copy.split("/"));
+  writeFileAtomic(copyFile, own.text);
+  if (hashFile(copyFile) !== own.sha256) {
+    fs.rmSync(copyFile, { force: true });
+    throw conflict("text_changed", `"${given}" changed while it was copied. Nothing was recorded.`);
+  }
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  writeFileAtomic(path.join(project.root, ...output.split("/")), `${own.text.trimEnd()}\n`);
+  dropAcceptedScript(project, storyId);
+  return {
+    exit: 0,
+    data: { story: storyId, acceptance: record, revision: next.revision, output },
+    text: recorded(
+      [
+        relay
+          ? `the person accepted their own text from ${shown} as the copy of story ${storyId} (${record.id}, sha256 ${own.sha256.slice(0, 12)}, revision ${next.revision}), ${sourceText(source)}: "${brief(verbatim, 200)}"`
+          : `you accepted your own text from ${shown} as the copy of story ${storyId} (${record.id}, sha256 ${own.sha256.slice(0, 12)}, revision ${next.revision})`,
+        `the accepted text is in ${output}; the host's copy is ${copy}`,
+      ],
+      [
+        "publishing is yours to do; bungo publishes nothing.",
+        `to turn it into a script: bungo rewrite --story ${storyId} --style <word>`,
+      ],
+    ),
+  };
+}
+
+/**
+ * `bungo accept --rewrite`: a rewrite's script is the piece (D-58). The
+ * script is read from the host's own evidence, checked against its digest,
+ * and written to accepted/copy.md (as text) and accepted/script.json. The
+ * record is of the script stage: it does not move the draft loop.
+ */
+async function acceptRewrite(
+  deps: Deps,
+  project: Project,
+  story: Story,
+  rewriteId: string,
+  relay: { from: string; words: string } | null,
+): Promise<CommandResult> {
+  const storyId = story.id;
+  const rewrite = story.records.find(
+    (r): r is RewriteRecord => r.type === "rewrite" && r.id === rewriteId,
+  );
+  if (!rewrite) {
+    const known = story.records.filter((r) => r.type === "rewrite").map((r) => r.id);
+    throw notReady(
+      "rewrite_missing",
+      `Story "${storyId}" has no rewrite "${rewriteId}".${known.length > 0 ? ` Its rewrites: ${known.join(", ")}.` : ""} Nothing was recorded.`,
+    );
+  }
+  const { script } = readRewriteScript(project, storyId, rewrite);
+  const text = scriptMarkdown(script);
+  const verbatim = relay
+    ? relay.words
+    : await acceptAtTerminal(
+        deps,
+        `Accept a rewrite. Story ${storyId}, rewrite ${rewrite.id} (${rewrite.style})`,
+        text,
+        `you accept rewrite ${rewrite.id} as the piece of story ${storyId}`,
+      );
+  const source: PersonSource = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
+  const output = acceptedRel(storyId, "copy.md");
+  const scriptOutput = acceptedRel(storyId, "script.json");
+  const tree = rewriteTreeDigest(project, storyId, rewrite);
+  const record: AcceptanceRecord = {
+    type: "acceptance",
+    id: `acceptance-rw-${deps.randomHex(8)}`,
+    stage: "script",
+    draft: rewrite.base.draft,
+    round: 0,
+    variant: "",
+    piece: {
+      kind: "rewrite",
+      rewrite: rewrite.id,
+      script_sha256: digestJson(script),
+      tree_sha256: tree,
+    },
+    verbatim,
+    bound_sha256: tree,
+    output,
+    source,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  writeFileAtomic(path.join(project.root, ...output.split("/")), `${text.trimEnd()}\n`);
+  writeJson(path.join(project.root, ...scriptOutput.split("/")), script);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      acceptance: record,
+      revision: next.revision,
+      output,
+      script_output: scriptOutput,
+    },
+    text: recorded(
+      [
+        relay
+          ? `the person accepted rewrite ${rewrite.id} as the piece of story ${storyId} (${record.id}, revision ${next.revision}), ${sourceText(source)}: "${brief(verbatim, 200)}"`
+          : `you accepted rewrite ${rewrite.id} as the piece of story ${storyId} (${record.id}, revision ${next.revision})`,
+        `the script is in ${output} (as text) and ${scriptOutput}`,
+      ],
+      [
+        "publishing is yours to do; bungo publishes nothing.",
+        `for production: bungo production handoff --story ${storyId} --rewrite ${rewrite.id} --design-tokens-sha256 <sha256> --producer "<who or what>"`,
+      ],
+    ),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// direction: an instruction, or what an agent decided for the person (D-58)
+// ---------------------------------------------------------------------------
+
+export interface DirectionOptions extends RelayOptions {
+  /** "person", or the name of the agent that decided it. */
+  decidedBy?: string;
+  /** The direction in the agent's own words, when an agent decided it. */
+  text?: string;
+  /** A file that holds the agent's direction, for one that does not fit a flag. */
+  textFile?: string;
+}
+
+const PERSON_DECIDER = "person";
+const MAX_AGENT_NAME = 80;
+
+const DIRECTION_TEMPLATE = (storyId: string): string =>
+  `bungo direction --story ${storyId} --decided-by person ${RELAY_HINT}   or   bungo direction --story ${storyId} --decided-by <agent name> --text "<the direction>" [${RELAY_HINT}]`;
+
+/**
+ * `bungo direction`: a direction for the piece that is not a reaction to a
+ * round (D-58). Feel holds only how the person says a round reads, in their
+ * words; an instruction they gave, or a decision an agent made because they
+ * left it to the agent, goes here. It is recorded where a direction note has
+ * always been, as material of kind `direction` that later rounds and
+ * rewrites are given, with who decided it:
+ *   --decided-by person     their instruction, which is their words exactly,
+ *                           typed or relayed with --relayed-from/--verbatim
+ *   --decided-by <agent>    the agent's direction in its own words (--text or
+ *                           --text-file); a relay, when given, carries the
+ *                           words in which the person left it to the agent
+ * An agent's direction is never recorded as the person's words: reframe
+ * refuses it, and every packet says who decided it.
+ */
+export async function cmdDirection(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: DirectionOptions,
+): Promise<CommandResult> {
+  requireHost(deps.env, "Recording a direction");
+  const project = openProject(projectDir ?? deps.cwd);
+  const decidedBy = options.decidedBy?.trim() ?? "";
+  if (decidedBy === "")
+    throw configError(
+      "decided_by_required",
+      `Say who decided the direction: --decided-by person when it is the person's own instruction, or --decided-by <agent name> when an agent decided it. ${DIRECTION_TEMPLATE(storyId)}. Nothing was recorded.`,
+    );
+  // "person" in any case is the person; a name that only spells the person
+  // otherwise ("the person", "the-person") is refused, never taken for an
+  // agent's name (D-58).
+  const byPerson = decidedBy.toLowerCase() === PERSON_DECIDER;
+  const spellsPerson = /^(the)?person$/.test(decidedBy.toLowerCase().replace(/[^a-z]/g, ""));
+  if (!byPerson && (spellsPerson || decidedBy.length > MAX_AGENT_NAME || /[\r\n]/.test(decidedBy)))
+    throw configError(
+      "invalid_decided_by",
+      spellsPerson
+        ? `"${decidedBy}" names the person, not an agent. For the person's own instruction write --decided-by person; for a direction an agent decided, write that agent's name. Nothing was recorded.`
+        : `--decided-by takes "person" or an agent's name on one line, at most ${MAX_AGENT_NAME} characters. Nothing was recorded.`,
+    );
+  if (options.text !== undefined && options.textFile !== undefined)
+    throw configError(
+      "direction_one_text",
+      "Give the direction once: as --text, or in a file with --text-file. Nothing was recorded.",
+    );
+  const given = options.text !== undefined || options.textFile !== undefined;
+  if (byPerson && given)
+    throw configError(
+      "direction_person_takes_words",
+      `A direction the person gave is their own words: relay them exactly with --relayed-from "<where>" --verbatim "<their exact words>", never a summary, and no --text. If you decided it yourself, say so: --decided-by <your name> --text "<the direction>". Nothing was recorded.`,
+    );
+  if (!byPerson && !given)
+    throw configError(
+      "direction_text_required",
+      `A direction an agent decided needs its text: --text "<the direction>" or --text-file <path>. ${DIRECTION_TEMPLATE(storyId)}. Nothing was recorded.`,
+    );
+  const relay = relayed(deps, options, "Recording a direction", DIRECTION_TEMPLATE(storyId));
+  const story = loadStory(project, storyId);
+  let text: string;
+  let decider: DirectionDecider;
+  let from: string;
+  if (byPerson) {
+    let source: PersonSource;
+    if (relay) {
+      text = relay.words;
+      source = relayedSource(relay.from, relay.words);
+    } else {
+      requirePerson(deps.human, deps.env, "Recording a direction", DIRECTION_TEMPLATE(storyId));
+      heading(deps.human, `A direction for story ${storyId}`, [
+        "This is an instruction for the piece, not how a round reads. Your words are kept as typed.",
+      ]);
+      text = await deps.human.ask("What is your direction for the piece?");
+      if (text.trim() === "")
+        throw notReady("direction_empty", "No direction was given. Nothing was recorded.");
+      await confirm(
+        deps.human,
+        [`your direction for story ${storyId}: "${brief(text, 200)}"`],
+        "direction_declined",
+      );
+      source = HUMAN_SOURCE;
+    }
+    decider = { by: "person", source };
+    from = "bungo direction (the person)";
+  } else {
+    if (options.textFile !== undefined) {
+      text = readOwnText(deps, options.textFile, "direction").text;
+      from = shownPath(project, path.resolve(deps.cwd, options.textFile));
+    } else {
+      text = options.text as string;
+      from = `bungo direction (${decidedBy})`;
+    }
+    if (text.trim() === "")
+      throw configError("text_empty", "The direction holds no text. Nothing was recorded.");
+    decider = {
+      by: "agent",
+      agent: decidedBy,
+      ...(relay
+        ? { delegation: { words: relay.words, source: relayedSource(relay.from, relay.words) } }
+        : {}),
+    };
+  }
+  const digest = sha256(text);
+  // The same direction by the same decider is nothing new. The same text by
+  // another decider is: the person giving an agent's wording as their own
+  // instruction is recorded as theirs, beside the agent's (D-58).
+  // An agent's direction given now with the person's delegating words is
+  // new beside one recorded without them, or with other words: the
+  // delegation is never dropped as "nothing new".
+  const sameDecider = (other: DirectionDecider | undefined): boolean =>
+    other !== undefined &&
+    (decider.by === "person"
+      ? other.by === "person"
+      : other.by === "agent" &&
+        other.agent === decider.agent &&
+        (decider.delegation === undefined || other.delegation?.words === decider.delegation.words));
+  const already = (story.material ?? []).find(
+    (m) => m.kind === DIRECTION_KIND && m.sha256 === digest && sameDecider(m.decided_by),
+  );
+  if (already)
+    return {
+      exit: 0,
+      data: { story: storyId, revision: story.revision, direction: already, added: false },
+      text: [
+        `Nothing new: this direction is already on record for story ${storyId} as ${already.name}.`,
+      ],
+    };
+  const name = uniqueName(
+    `direction-${digest.slice(0, 12)}.md`,
+    new Set((story.material ?? []).map((m) => m.name)),
+  );
+  const rel = `${materialRel(storyId)}/${name}`;
+  const file = path.join(project.root, ...rel.split("/"));
+  ensureDir(path.dirname(file));
+  writeFileAtomic(file, text);
+  const entry: StoryMaterial = {
+    name,
+    kind: DIRECTION_KIND,
+    sha256: digest,
+    bytes: Buffer.byteLength(text),
+    path: rel,
+    from,
+    added_at: deps.now().toISOString(),
+    decided_by: decider,
+  };
+  const next = updateStory(project, storyId, story.revision, (current) => ({
+    ...current,
+    material: [...(current.material ?? []), entry],
+  }));
+  const who =
+    decider.by === "person"
+      ? relay
+        ? `the person's direction, ${sourceText(decider.source)}`
+        : "your direction"
+      : decider.delegation
+        ? `a direction decided by ${decider.agent}, which the person left to it, ${sourceText(decider.delegation.source)}: "${brief(decider.delegation.words, 200)}"`
+        : `a direction decided by ${decider.agent} (no words of the person's left it to the agent)`;
+  return {
+    exit: 0,
+    data: { story: storyId, revision: next.revision, direction: entry, added: true },
+    text: recorded(
+      [
+        `${who} for story ${storyId}, as material ${name} (kind ${DIRECTION_KIND}, sha256 ${digest.slice(0, 12)}, revision ${next.revision})`,
+        `"${brief(text, 200)}"`,
+      ],
+      [
+        "later rounds and rewrites are given it, with who decided it; it is not a reaction and moves no draft loop.",
+        `bungo next --story ${storyId}`,
+      ],
+    ),
   };
 }

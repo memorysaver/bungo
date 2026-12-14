@@ -12,6 +12,7 @@ import { JsonRpcHcClient } from "./hc/jsonrpc.ts";
 import { connectHc } from "./hc/stdio.ts";
 import {
   cmdAccept,
+  cmdDirection,
   cmdAdopt,
   cmdApprove,
   cmdCollect,
@@ -107,6 +108,9 @@ export const VALUE_FLAGS = new Set([
   "build",
   "url",
   "visibility",
+  "text-file",
+  "decided-by",
+  "text",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -168,7 +172,8 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
     "run",
     "drop",
   ],
-  accept: ["story", "variant", ...RELAY],
+  accept: ["story", "variant", "text-file", "rewrite", ...RELAY],
+  direction: ["story", "decided-by", "text", "text-file", ...RELAY],
   next: ["story"],
   run: ["story", "role", "with", "dry-run"],
   status: ["story", "run"],
@@ -527,10 +532,35 @@ export async function main(
         break;
       }
       case "accept": {
-        noExtraWords(parsed, 1, "accept takes --story <id> and --variant <id>");
+        noExtraWords(
+          parsed,
+          1,
+          "accept takes --story <id> and one of --variant <id>, --text-file <path>, --rewrite <rewrite id>",
+        );
         const variant = one(parsed, "variant");
+        const textFile = one(parsed, "text-file");
+        const rewrite = one(parsed, "rewrite");
         result = await cmdAccept(deps, project, need(parsed, "story"), {
           ...(variant !== undefined ? { variant } : {}),
+          ...(textFile !== undefined ? { textFile } : {}),
+          ...(rewrite !== undefined ? { rewrite } : {}),
+          ...relayFlags(parsed),
+        });
+        break;
+      }
+      case "direction": {
+        noExtraWords(
+          parsed,
+          1,
+          "direction takes --story <id>, --decided-by and the direction in flags",
+        );
+        const decidedBy = one(parsed, "decided-by");
+        const text = one(parsed, "text");
+        const textFile = one(parsed, "text-file");
+        result = await cmdDirection(deps, project, need(parsed, "story"), {
+          ...(decidedBy !== undefined ? { decidedBy } : {}),
+          ...(text !== undefined ? { text } : {}),
+          ...(textFile !== undefined ? { textFile } : {}),
           ...relayFlags(parsed),
         });
         break;

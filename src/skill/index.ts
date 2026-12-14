@@ -97,7 +97,7 @@ export const PROCEDURES: readonly SkillDoc[] = [
   {
     name: "accept",
     path: "procedures/accept.md",
-    summary: "record that your person takes a variant as the piece",
+    summary: "record that your person takes the piece: a variant, their own text, or a rewrite",
     text: accept,
   },
 ];

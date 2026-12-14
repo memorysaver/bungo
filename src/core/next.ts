@@ -239,6 +239,33 @@ export interface StoryMaterial {
    * never has it.
    */
   fetched?: FetchedProvenance;
+  /**
+   * Set on direction recorded with `bungo direction` (D-58): who decided it.
+   * Direction attached as a file with `--kind direction` has none, and reads
+   * as a note of the person's, as before.
+   */
+  decided_by?: DirectionDecider;
+}
+
+/**
+ * Who decided a direction (D-58).
+ *   person  the person's own instruction: the direction is their words,
+ *           typed or relayed word for word, with that source
+ *   agent   an agent decided it, named; when the person left it to the
+ *           agent, `delegation` holds the words in which they did, relayed
+ *           word for word with their source. An agent's direction is never
+ *           the person's words.
+ */
+export type DirectionDecider =
+  | { by: "person"; source: PersonSource }
+  | { by: "agent"; agent: string; delegation?: { words: string; source: PersonSource } };
+
+/** Who decided a direction, in a few words for a packet or a line. */
+export function deciderText(decider: DirectionDecider): string {
+  if (decider.by === "person") return "decided by the person; these are their own words";
+  return decider.delegation
+    ? `decided by the agent ${decider.agent}, which the person left it to ("${decider.delegation.words.length > 120 ? `${decider.delegation.words.slice(0, 119)}…` : decider.delegation.words}"); the direction is the agent's wording, not the person's words`
+    : `decided by the agent ${decider.agent}; the direction is the agent's, not the person's words`;
 }
 
 /** Where a fetched material file comes from: the run that fetched it, and every source a passage in it is from. */

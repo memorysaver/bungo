@@ -35,8 +35,11 @@ person says so.
 The base is the variant the person accepted. `--from <variant>` names
 another variant of any round instead, and with no acceptance the latest
 round's `v1`. The base text is read from the round's own evidence, as the
-host holds it — never from a file handed in now. A story with no draft
-round has nothing to rewrite: write one first.
+host holds it — never from a file handed in now. When the person accepted
+their own text (`bungo accept --text-file`), that text is the base: the
+host's copy of it, checked against the digest the acceptance recorded. A
+story with no draft round and no accepted text of the person's has nothing
+to rewrite: write one first.
 
 ## Iterating a rewrite
 
@@ -77,10 +80,18 @@ bungo rewrite --story <id> --style <word> --series <series id> --episode <n>
 ```
 
 - `--series` names the accepted bible; `--episode` names which episode of
-  it. Both are required together. `--series` with `--from-rewrite` is
-  refused: an episode starts from the accepted base and the bible, not
-  from another episode's script. A rewrite bound to a bible that is not
+  it. Both are required together. A rewrite bound to a bible that is not
   accepted is refused, naming `bungo series accept`.
+- To rewrite an episode again, use `--from-rewrite <its rewrite id>` alone:
+  the new rewrite is the same episode of the same bible, and it carries
+  that bible and the previous episode's script again. It is not moved to a
+  newer bible on its own: when one was accepted since, the rewrite warns,
+  naming it and the command that rebinds. Every iteration records the episode and the bible digest, so
+  `bungo series show` lists it and marks it stale like any episode.
+  Naming `--series <id> --episode <n>` with it is allowed only for the same
+  episode (to bind it to a bible accepted since); another episode, or an
+  episode for a rewrite that is none, is refused: an episode starts from
+  the accepted base and the bible, not from another episode's script.
 - The writer receives the bible as an input and writes only that episode
   — one minute, one concept — starting where the previous episode ended
   and ending where the next one starts. The align step checks continuity

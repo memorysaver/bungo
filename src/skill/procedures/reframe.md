@@ -28,8 +28,10 @@ bungo reframe --story <id> --from direction [--material <name>]
 
 `--from direction` reads a note of your person's attached as material of
 kind `direction` (`bungo story add-material --story <id> <file> --kind
-direction`). bungo reads the words from the record only. Do not pass words
-of your own; there is no flag for that.
+direction`, or `bungo direction --decided-by person`). bungo reads the words
+from the record only. Do not pass words of your own; there is no flag for
+that. A direction an agent decided (`bungo direction --decided-by <agent
+name>`) is not your person's words, and is refused (`direction_not_person`).
 
 `--from feel` reads the reaction the next round answers. Once a later round
 is written, or the piece is accepted, there is none (`no_open_reaction`):

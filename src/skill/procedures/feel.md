@@ -7,6 +7,26 @@ description: Record how your person says a draft round reads, in their own words
 
 Your person read the round and told you how it reads. Record it.
 
+Only the person's own words go in feel: how the piece reads to them, as they
+said it. An instruction for the piece ("make it a minute", "use the bakery
+photo first"), or anything you or another agent decided for them, also when
+they said "you decide", is not a reaction. It goes in direction via
+`bungo direction`, never in feel:
+
+```text
+bungo direction --story <id> --decided-by person --relayed-from chat --verbatim "<their instruction, exactly>"
+bungo direction --story <id> --decided-by <your name> --text "<what you decided>" --relayed-from chat --verbatim "<the words in which they left it to you>"
+```
+
+- `--decided-by person` when the instruction is theirs: their exact words go
+  in `--verbatim`, nothing else.
+- `--decided-by <your name>` when you decided it: your wording goes in
+  `--text` (or `--text-file`). When they left it to you, relay the words in
+  which they did; leave the relay out when they did not.
+- bungo records it as material of kind `direction` with who decided it.
+  Later rounds and rewrites are given it, labelled that way. It moves no
+  draft loop and is never read as the person's words.
+
 ## 1. Their words
 
 ```text
