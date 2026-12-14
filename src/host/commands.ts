@@ -933,17 +933,31 @@ function acceptedPieceLines(story: Story): string[] {
   );
   if (!latest || latest.piece?.kind !== "rewrite") return [];
   return [
-    `Accepted: rewrite ${latest.piece.rewrite} is the piece (${latest.id}); its script is in ${latest.output}. For production: bungo production handoff --story ${story.id} --rewrite ${latest.piece.rewrite} ...`,
+    `Accepted: rewrite ${latest.piece.rewrite} is the piece (${latest.id}); its script is in ${latest.output}.${handedOff(story, latest) ? "" : ` For production: bungo production handoff --story ${story.id} --rewrite ${latest.piece.rewrite} ...`}`,
   ];
+}
+
+/** Whether the accepted rewrite was handed off to production after it was accepted: a handoff names it once. */
+function handedOff(story: Story, acceptance: AcceptanceRecord): boolean {
+  if (acceptance.piece?.kind !== "rewrite") return false;
+  const rewrite = acceptance.piece.rewrite;
+  const at = story.records.indexOf(acceptance);
+  return story.records
+    .slice(at + 1)
+    .some(
+      (r) => r.type === "production-handoff" && (r as { rewrite?: string }).rewrite === rewrite,
+    );
 }
 
 /**
  * The command `next` recommends (D-58). An accepted rewrite that nothing
  * came after (no round, reaction or rewrite) is the piece: its handoff,
- * also when the draft loop itself was never accepted. Otherwise the goal
- * the draft loop waits for, else the draft loop's step; for a piece the
- * person accepted (a variant or their own text, also before any round)
- * there is nothing to run, so null: only the person's words reopen it.
+ * also when the draft loop itself was never accepted, until that handoff
+ * is recorded; then null. Otherwise the goal the draft loop waits for,
+ * else the draft loop's step; for a piece the person accepted (a variant
+ * or their own text, also before any round) there is nothing to run, so
+ * null: their words reopen it, and text accepted before any round can
+ * also be drafted from with `bungo draft`.
  */
 function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean): string | null {
   const latest = story.records.findLast(
@@ -954,9 +968,12 @@ function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean):
       (r.type === "acceptance" && fromPerson((r as AcceptanceRecord).source)),
   );
   if (latest?.type === "acceptance") {
-    const piece = (latest as AcceptanceRecord).piece;
+    const acceptance = latest as AcceptanceRecord;
+    const piece = acceptance.piece;
     if (piece?.kind === "rewrite")
-      return `bungo production handoff --story ${story.id} --rewrite ${piece.rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
+      return handedOff(story, acceptance)
+        ? null
+        : `bungo production handoff --story ${story.id} --rewrite ${piece.rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
   }
   if (needsGoal) return `bungo goal --story ${story.id}`;
   return loop.next === "accepted" ? null : draftNextCommand(story.id, loop);

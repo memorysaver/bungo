@@ -406,6 +406,11 @@ describe("accept --rewrite: a rewrite's script is the piece", () => {
       producer: "an invented producer",
     });
     expect(handoff.exit).toBe(0);
+    // Handed off: next no longer names the handoff, so it is not filed twice.
+    const after = cmdNext(world.deps, world.root, QUICK);
+    expect(after.data["recommended"]).toBeNull();
+    expect(all(after)).toContain(`Accepted: rewrite ${rewriteId} is the piece`);
+    expect(all(after)).not.toContain("For production: bungo production handoff");
   });
 
   test("next recommends the handoff of an accepted rewrite", async () => {
