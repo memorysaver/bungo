@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f124a1611cb3f7-111633-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-14: "所以文件都沒收 那你幫我確認是否都有實作 該收收掉". Implemented in 0.8.0: src/host/commands.ts (cmdGoal effects, effect_unknown), tests/host/technique.test.ts. Deviation: no fourth terminal question; at a terminal --effect is given on the command line.'
+refs:
+- RM-57
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:20:01.835Z
+updated_at: 2026-12-14T14:20:01.835Z
+data:
+  recorded_at: 2026-12-14T14:20:01.835Z
+  revisions:
+    RM-57: 249e6147e70a1185f6a9809e1d9eecb3192aede679f7767212d95ce6a6b446d1
+  transitions:
+  - after_revision: 249e6147e70a1185f6a9809e1d9eecb3192aede679f7767212d95ce6a6b446d1
+    before_revision: c0ab06426cd95f7f118de8fff79d8652ee439de6d76944f618339f2b5e1f42e5
+    from: pending
+    id: RM-57
+    kind: roadmap
+    to: accepted

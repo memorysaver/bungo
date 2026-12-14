@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f124a127b65193-11159f-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-14: "所以文件都沒收 那你幫我確認是否都有實作 該收收掉". Implemented in 0.7.0: examples/indiehack-in/story-rules/layers/series/social-carousel.json, tests/examples.test.ts.'
+refs:
+- RM-42
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:20:00.872Z
+updated_at: 2026-12-14T14:20:00.872Z
+data:
+  recorded_at: 2026-12-14T14:20:00.872Z
+  revisions:
+    RM-42: 5a4e89ab05a431635f5732d53f11af06ab54ce9afe0d642800ab959df4c58a4f
+  transitions:
+  - after_revision: 5a4e89ab05a431635f5732d53f11af06ab54ce9afe0d642800ab959df4c58a4f
+    before_revision: d22d8de8f9726fbe579c8ba422a74ec33319b391c8de6ee3f2a8f9cd61fe2908
+    from: pending
+    id: RM-42
+    kind: roadmap
+    to: accepted

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f124a183be7fc2-11168a-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-14: "所以文件都沒收 那你幫我確認是否都有實作 該收收掉". Implemented in 0.8.0: src/host/commands.ts (feelHeldRun --drop), tests/host/feel-held-run.test.ts.'
+refs:
+- RM-68
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:20:02.416Z
+updated_at: 2026-12-14T14:20:02.416Z
+data:
+  recorded_at: 2026-12-14T14:20:02.416Z
+  revisions:
+    RM-68: b1218fc489b3f6b577f2731f1a8543ea42bd483402f8522af117f50f647ccfa8
+  transitions:
+  - after_revision: b1218fc489b3f6b577f2731f1a8543ea42bd483402f8522af117f50f647ccfa8
+    before_revision: 2017ee6f52c501fbff2fe25f33c840f5173e5a574dcb5521eee96f59a579265c
+    from: pending
+    id: RM-68
+    kind: roadmap
+    to: accepted
