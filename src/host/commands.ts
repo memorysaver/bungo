@@ -14652,11 +14652,13 @@ function reframeWordsOf(
       );
       // A direction an agent decided is not the person's words, and a reframer
       // reads the person's words only (D-58).
+      // By name: the person may give, in their own words, a direction with
+      // the same text an agent once decided, and theirs is then a note.
       const byAgent = new Set(
-        (story.material ?? []).filter((m) => m.decided_by?.by === "agent").map((m) => m.sha256),
+        (story.material ?? []).filter((m) => m.decided_by?.by === "agent").map((m) => m.name),
       );
-      const agents = directions.filter((m) => byAgent.has(m.sha256));
-      const notes = directions.filter((m) => !byAgent.has(m.sha256));
+      const agents = directions.filter((m) => byAgent.has(m.name));
+      const notes = directions.filter((m) => !byAgent.has(m.name));
       const named0 = material !== undefined ? agents.find((m) => m.name === material) : undefined;
       if (
         named0 !== undefined ||
@@ -16332,11 +16334,17 @@ export async function cmdDirection(
       "decided_by_required",
       `Say who decided the direction: --decided-by person when it is the person's own instruction, or --decided-by <agent name> when an agent decided it. ${DIRECTION_TEMPLATE(storyId)}. Nothing was recorded.`,
     );
-  const byPerson = decidedBy === PERSON_DECIDER;
-  if (!byPerson && (decidedBy.length > MAX_AGENT_NAME || /[\r\n]/.test(decidedBy)))
+  // "person" in any case is the person; a name that only spells the person
+  // otherwise ("the person", "the-person") is refused, never taken for an
+  // agent's name (D-58).
+  const byPerson = decidedBy.toLowerCase() === PERSON_DECIDER;
+  const spellsPerson = /^(the)?person$/.test(decidedBy.toLowerCase().replace(/[^a-z]/g, ""));
+  if (!byPerson && (spellsPerson || decidedBy.length > MAX_AGENT_NAME || /[\r\n]/.test(decidedBy)))
     throw configError(
       "invalid_decided_by",
-      `--decided-by takes "person" or an agent's name on one line, at most ${MAX_AGENT_NAME} characters. Nothing was recorded.`,
+      spellsPerson
+        ? `"${decidedBy}" names the person, not an agent. For the person's own instruction write --decided-by person; for a direction an agent decided, write that agent's name. Nothing was recorded.`
+        : `--decided-by takes "person" or an agent's name on one line, at most ${MAX_AGENT_NAME} characters. Nothing was recorded.`,
     );
   if (options.text !== undefined && options.textFile !== undefined)
     throw configError(
@@ -16383,7 +16391,7 @@ export async function cmdDirection(
     from = "bungo direction (the person)";
   } else {
     if (options.textFile !== undefined) {
-      text = readOwnText(deps, options.textFile).text;
+      text = readOwnText(deps, options.textFile, "direction").text;
       from = shownPath(project, path.resolve(deps.cwd, options.textFile));
     } else {
       text = options.text as string;
@@ -16400,7 +16408,17 @@ export async function cmdDirection(
     };
   }
   const digest = sha256(text);
-  const already = (story.material ?? []).find((m) => m.sha256 === digest);
+  // The same direction by the same decider is nothing new. The same text by
+  // another decider is: the person giving an agent's wording as their own
+  // instruction is recorded as theirs, beside the agent's (D-58).
+  const sameDecider = (other: DirectionDecider | undefined): boolean =>
+    other !== undefined &&
+    (decider.by === "person"
+      ? other.by === "person"
+      : other.by === "agent" && other.agent === decider.agent);
+  const already = (story.material ?? []).find(
+    (m) => m.kind === DIRECTION_KIND && m.sha256 === digest && sameDecider(m.decided_by),
+  );
   if (already)
     return {
       exit: 0,

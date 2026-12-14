@@ -184,3 +184,69 @@ describe("direction: an instruction, or what an agent decided, is not feel", () 
     });
   });
 });
+
+describe("direction: who decided is kept apart", () => {
+  test("the person giving an agent's wording as their own instruction is recorded as theirs, beside the agent's", async () => {
+    await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "the producer agent",
+      text: "Make it feel brisk.",
+    });
+    const agentName = lastMaterial().name;
+    const theirs = await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "person",
+      relayedFrom: "chat",
+      verbatim: "Make it feel brisk.",
+    });
+    expect(theirs.data["added"]).toBe(true);
+    const entry = lastMaterial();
+    expect(entry.name).not.toBe(agentName);
+    expect(entry.decided_by).toMatchObject({ by: "person", source: { kind: "relayed" } });
+    // The agent's entry is still the agent's, and reframe still refuses it by name.
+    expect(
+      await code(() =>
+        cmdReframe(world.deps, world.root, undefined, {
+          story: QUICK,
+          from: "direction",
+          material: agentName,
+        }),
+      ),
+    ).toBe("direction_not_person/2");
+    // The same decider with the same text is nothing new.
+    const again = await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "the producer agent",
+      text: "Make it feel brisk.",
+    });
+    expect(again.data["added"]).toBe(false);
+  });
+
+  test("person is read in any case, a name that spells the person is refused, and file refusals speak of the direction", async () => {
+    await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "Person",
+      relayedFrom: "chat",
+      verbatim: "Open on the empty street.",
+    });
+    expect(lastMaterial().decided_by).toMatchObject({ by: "person" });
+    for (const name of ["the person", "The-Person", "PERSON "]) {
+      const result = await code(() =>
+        cmdDirection(world.deps, world.root, QUICK, { decidedBy: name, text: "Go slower." }),
+      );
+      // "PERSON " trims to the person, who takes words, not --text.
+      expect(result).toBe(
+        name.trim().toLowerCase() === "person"
+          ? "direction_person_takes_words/2"
+          : "invalid_decided_by/2",
+      );
+    }
+    try {
+      await cmdDirection(world.deps, world.root, QUICK, {
+        decidedBy: "the producer agent",
+        textFile: "no-such-direction.md",
+      });
+      throw new Error("not refused");
+    } catch (error) {
+      expect((error as BungoError).code).toBe("text_file_missing");
+      expect((error as Error).message).toContain("the direction");
+      expect((error as Error).message).not.toContain("person's own text");
+    }
+  });
+});
