@@ -214,7 +214,7 @@ describe("accept --text-file before any round", () => {
     expect(all(next)).toContain(`To have bungo draft it: bungo draft --story ${QUICK}`);
   });
 
-  test("it is no dead end: next recommends a first round, draft writes it from the own text, and feel then works", async () => {
+  test("it is no dead end: next names a first round as an option, draft writes it from the own text, and feel then works", async () => {
     await recordSetupGoal(world);
     await cmdAccept(world.deps, world.root, QUICK, {
       textFile: ownTextFile(OWN),
