@@ -955,7 +955,7 @@ function draftNextCommand(storyId: string, loop: DraftState): string {
     case "cap":
       return `bungo accept --story ${storyId}`;
     case "accepted":
-      return `bungo feel --story ${storyId}`;
+      return loop.latest ? `bungo feel --story ${storyId}` : `bungo draft --story ${storyId}`;
   }
 }
 
@@ -1002,7 +1002,9 @@ function loopLines(storyId: string, loop: DraftState, maxRounds: number | null):
       ];
     case "accepted":
       return [
-        `Draft loop: you accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`,
+        loop.latest
+          ? `Draft loop: you accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`
+          : `Draft loop: you accepted ${acceptedText(loop.acceptance, 0)} before any round. Publishing is still yours to do. To have bungo draft it: bungo draft --story ${storyId}`,
       ];
   }
 }
@@ -7415,8 +7417,45 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
   };
 }
 
+/** A rewrite's or a bible's base copy in a few words: a round's variant, or the person's own text (D-58). */
+function baseText(base: { draft: string; variant: string }): string {
+  if (base.variant !== OWN_TEXT_VARIANT) return `${base.draft} variant ${base.variant}`;
+  return base.draft === ""
+    ? "the person's own text, accepted before any round"
+    : `the person's own text, accepted at ${base.draft}`;
+}
+
 /**
- * The base copy a rewrite starts from: the variant the person accepted, or
+ * The person's own text when the latest copy acceptance is theirs and no
+ * round was written after it: the host's copy, checked against the digest
+ * the acceptance recorded (D-58). Null otherwise.
+ */
+function acceptedOwnText(
+  project: Project,
+  story: Story,
+): { file: string; sha256: string; copy: string } | null {
+  const acceptance = story.records.findLast(
+    (r): r is AcceptanceRecord =>
+      r.type === "acceptance" && r.stage === "copy" && fromPerson(r.source),
+  );
+  if (acceptance?.piece?.kind !== "own-text") return null;
+  const later = story.records.some(
+    (r) => r.type === "draft" && (r as DraftRecord).round > acceptance.round,
+  );
+  if (later) return null;
+  const piece = acceptance.piece;
+  const file = path.join(project.root, ...piece.copy.split("/"));
+  if (!exists(file) || hashFile(file) !== piece.sha256)
+    throw conflict(
+      "evidence_changed",
+      `The host's copy of the person's own text (${piece.copy}) is missing or no longer matches the digest ${acceptance.id} recorded. It will not be used. Nothing was written.`,
+    );
+  return { file, sha256: piece.sha256, copy: piece.copy };
+}
+
+/**
+ * The base copy a rewrite starts from: the variant the person accepted (or
+ * their own text, when they accepted that, read from the host's copy), or
  * the variant named with --from, or the latest round's v1. The text is read
  * from the round's own evidence, as the host holds it — never from a file
  * the person or an agent hands in now.
@@ -8693,6 +8732,8 @@ interface StepPlan {
   reframe?: PacketReframe;
   /** The review step of a round with a base draft: what the writer listed, looked up. */
   baseChanges?: CheckedBaseChange[];
+  /** The brief, write and review steps of a round after the person's own text was accepted (D-58). */
+  ownText?: PacketDraft["own_text"];
   /** The rewrite and align steps: the style word, the person to align to, and the base copy. */
   rewrite?: {
     style: string;
@@ -9084,6 +9125,18 @@ function planStep(
       ...(said.source.kind === "replay" ? { replayed_from: said.source.said_at } : {}),
     };
   }
+  // The person's own text, accepted as the piece, is what a round written
+  // after it starts from: the brief, write and review steps are given the
+  // host's copy, so their words about it ("change my ending") have the text
+  // they are about (D-58).
+  let ownText: StepPlan["ownText"];
+  const own = !asm.rewrite && !asm.series ? acceptedOwnText(asm.project, asm.story) : null;
+  if (own && (step.def.id === "brief" || step.def.id === "write" || step.def.id === "review")) {
+    const to = "packet/inputs/own-text.md";
+    copies.push({ from: own.file, to });
+    inputs.push({ name: "own-text", path: to, sha256: own.sha256 });
+    ownText = { input: "own-text", sha256: own.sha256 };
+  }
   // A rewrite from a previous rewrite answers the person's reaction to
   // that rewrite: the brief, the rewrite and the align steps are given the
   // words and the previous script, the way a draft round is given its
@@ -9215,6 +9268,7 @@ function planStep(
     ...(techniques ? { techniques } : {}),
     ...(reframe ? { reframe } : {}),
     ...(baseChanges ? { baseChanges } : {}),
+    ...(ownText ? { ownText } : {}),
     ...(rewrite ? { rewrite } : {}),
     ...(series ? { series } : {}),
     sha256: digest,
@@ -9256,6 +9310,7 @@ function buildStep(
     modules: asm.modules.switches,
     material: plan.material,
     ...(plan.reaction ? { reaction: plan.reaction } : {}),
+    ...(plan.ownText ? { own_text: plan.ownText } : {}),
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
     ...(plan.brief ? { brief: plan.brief } : {}),
@@ -10558,7 +10613,9 @@ export async function cmdDraft(
       `Round ${loop.rounds.length} of story "${storyId}" is written and waits for you. Say how it reads: bungo feel --story ${storyId} (or take one: bungo accept --story ${storyId}). The next round is written from your words.`,
     );
   }
-  if (loop.next === "accepted") {
+  // The person's own text accepted before any round leaves the loop open
+  // for a first round: bungo drafts from it when asked to (D-58).
+  if (loop.next === "accepted" && loop.latest !== null) {
     throw stop(
       "already_accepted",
       `You accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. To reopen the piece, say what should change: bungo feel --story ${storyId}`,
@@ -11692,8 +11749,8 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
     `  align to:    ${rewrite.align_to ?? "no person named — judged by genre, goal, facts and visuals"}`,
     `  base:        ${
       rewrite.previous
-        ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${rewrite.base.draft} variant ${rewrite.base.variant}`
-        : `${rewrite.base.draft} variant ${rewrite.base.variant}`
+        ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${baseText(rewrite.base)}`
+        : baseText(rewrite.base)
     }`,
     ...(rewrite.series
       ? [
@@ -11772,7 +11829,7 @@ function seriesAssemblyLines(deps: Deps, asm: Assembly): string[] {
   const base = rewriteBase(asm.project, asm.story, undefined);
   return [
     `Series ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
-    `  base:        ${base.draft} variant ${base.variant}`,
+    `  base:        ${baseText(base)}`,
     ...(series.reaction
       ? [
           `  you said:    "${brief(series.reaction.words, 160)}"`,
@@ -15774,7 +15831,21 @@ export interface AcceptOptions extends RelayOptions {
 }
 
 /** How the person's own text is read for an acceptance: a regular text file, not empty. */
-function readOwnText(deps: Deps, given: string): { text: string; sha256: string; bytes: number } {
+/**
+ * What a file named by --text-file holds (D-58): the person's own text for
+ * accept, the direction for direction. `what` says which, in the refusals.
+ */
+type TextFileUse = "own-text" | "direction";
+
+function readOwnText(
+  deps: Deps,
+  given: string,
+  use: TextFileUse = "own-text",
+): { text: string; sha256: string; bytes: number } {
+  const holds =
+    use === "own-text"
+      ? "the person's own text, exactly as they settled it"
+      : "the direction, as it was decided";
   const file = path.resolve(deps.cwd, given);
   let stat: fs.Stats;
   try {
@@ -15782,27 +15853,48 @@ function readOwnText(deps: Deps, given: string): { text: string; sha256: string;
   } catch {
     throw configError(
       "text_file_missing",
-      `There is no file "${given}". --text-file names the file that holds the person's own text, exactly as they settled it. Nothing was recorded.`,
+      `There is no file "${given}". --text-file names the file that holds ${holds}. Nothing was recorded.`,
     );
   }
   if (!stat.isFile())
     throw configError(
       "text_file_missing",
-      `"${given}" is not a regular file. --text-file names the file that holds the person's own text. Nothing was recorded.`,
+      `"${given}" is not a regular file. --text-file names the file that holds ${holds}. Nothing was recorded.`,
     );
   if (stat.size > MAX_MATERIAL_BYTES)
     throw configError(
       "text_too_large",
-      `"${given}" is larger than ${MAX_MATERIAL_BYTES} bytes. Nothing was recorded.`,
+      `"${given}" is larger than ${MAX_MATERIAL_BYTES} bytes, the most --text-file takes. Nothing was recorded.`,
     );
   const bytes = fs.readFileSync(file);
-  const text = bytes.toString("utf8");
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw configError(
+      "text_not_utf8",
+      `"${given}" is not UTF-8 text. --text-file takes ${holds} as UTF-8 text. Nothing was recorded.`,
+    );
+  }
   if (text.trim() === "")
     throw configError(
       "text_empty",
-      `"${given}" holds no text. The person's own text is accepted from a file that holds it. Nothing was recorded.`,
+      use === "own-text"
+        ? `"${given}" holds no text. The person's own text is accepted from a file that holds it. Nothing was recorded.`
+        : `"${given}" holds no text. A direction is recorded from a file that holds it. Nothing was recorded.`,
     );
   return { text, sha256: sha256(bytes), bytes: bytes.length };
+}
+
+/**
+ * A copy-stage acceptance supersedes an accepted rewrite: accepted/copy.md
+ * now holds the copy, so the script beside it, which no longer matches the
+ * latest acceptance, is removed (D-58).
+ */
+function dropAcceptedScript(project: Project, storyId: string): void {
+  fs.rmSync(path.join(project.root, ...acceptedRel(storyId, "script.json").split("/")), {
+    force: true,
+  });
 }
 
 /** A script as text for a person to read and for accepted/copy.md: scene by scene. */
@@ -15942,6 +16034,7 @@ export async function cmdAccept(
     draft: latest.id,
     round: latest.round,
     variant: variant.id,
+    piece: { kind: "variant" },
     verbatim,
     bound_sha256: latest.runs.find((r) => r.step === "write")?.tree_sha256 ?? "",
     output,
@@ -15951,6 +16044,7 @@ export async function cmdAccept(
   // The ledger first: the file only ever holds a variant the ledger records as accepted.
   const next = appendRecords(project, storyId, story.revision, [record]);
   writeFileAtomic(path.join(project.root, ...output.split("/")), `${variant.text.trimEnd()}\n`);
+  dropAcceptedScript(project, storyId);
   return {
     exit: 0,
     data: { story: storyId, acceptance: record, revision: next.revision, output },
@@ -16047,10 +16141,13 @@ async function acceptOwnText(
   // The host's copy first, checked, so the ledger never names a copy that is not there.
   const copyFile = path.join(project.root, ...copy.split("/"));
   writeFileAtomic(copyFile, own.text);
-  if (hashFile(copyFile) !== own.sha256)
+  if (hashFile(copyFile) !== own.sha256) {
+    fs.rmSync(copyFile, { force: true });
     throw conflict("text_changed", `"${given}" changed while it was copied. Nothing was recorded.`);
+  }
   const next = appendRecords(project, storyId, story.revision, [record]);
   writeFileAtomic(path.join(project.root, ...output.split("/")), `${own.text.trimEnd()}\n`);
+  dropAcceptedScript(project, storyId);
   return {
     exit: 0,
     data: { story: storyId, acceptance: record, revision: next.revision, output },

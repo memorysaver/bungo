@@ -903,9 +903,12 @@ export type ChosenDirection =
  *   own-text  text the person wrote or settled themself, named by its file:
  *             the host's copy, its digest and size, and the path it was
  *             given as. It is theirs, not a variant.
- *   rewrite   a rewrite's script, named by its id, with the digest of the
- *             script text written out and the tree digest of the evidence
- *             it was read from
+ *   rewrite   a rewrite's script, named by its id, with script_sha256, the
+ *             canonical-JSON digest (digestJson) of the script as the host
+ *             read it (neither the bytes of accepted/script.json nor of
+ *             copy.md), and the tree digest of the evidence it was read from
+ * Records before 0.19.0 carry no piece; new variant acceptances carry
+ * { kind: "variant" }.
  */
 export type AcceptedPiece =
   | { kind: "variant" }

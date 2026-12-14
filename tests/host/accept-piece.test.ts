@@ -175,6 +175,22 @@ describe("accept --text-file: the person's own text is the piece", () => {
   });
 });
 
+/** Every packet input file of the story's draft runs named `name`, as the host wrote them. */
+function packetInputs(name: string): string[] {
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name === name && full.includes(`${path.sep}inputs${path.sep}`))
+        found.push(full);
+    }
+  };
+  // Runs live beside the project, in the world's runs root.
+  walk(path.dirname(world.root));
+  return found;
+}
+
 describe("accept --text-file before any round", () => {
   test("the person's own text can be the piece before a round is written; next says it is accepted", async () => {
     const result = await cmdAccept(world.deps, world.root, QUICK, {
@@ -192,6 +208,110 @@ describe("accept --text-file before any round", () => {
     expect(next.data["draft"]).toMatchObject({ next: "accepted" });
     expect(all(next)).toContain("you accepted the person's own text");
     expect(fs.readFileSync(accepted(), "utf8")).toBe(OWN);
+  });
+
+  test("it is no dead end: next recommends a first round, draft writes it from the own text, and feel then works", async () => {
+    await recordSetupGoal(world);
+    await cmdAccept(world.deps, world.root, QUICK, {
+      textFile: ownTextFile(OWN),
+      relayedFrom: "chat",
+      verbatim: "Start from mine.",
+    });
+    const next = cmdNext(world.deps, world.root, QUICK);
+    expect(next.data["recommended"]).toBe(`bungo draft --story ${QUICK}`);
+    expect(all(next)).toContain(`To have bungo draft it: bungo draft --story ${QUICK}`);
+    expect(all(next)).not.toContain("To reopen it");
+    // The first step's packet carries the host's copy of their text.
+    const dry = await cmdDraft(world.deps, world.root, QUICK, { dryRun: true });
+    const inputs = (dry.data["packet"] as { inputs: { name: string; sha256: string }[] }).inputs;
+    expect(inputs).toContainEqual(
+      expect.objectContaining({ name: "own-text", sha256: sha256(OWN) }),
+    );
+    expect(dry.data["prompt"] as string).toContain("## The person's own text");
+    draftAgent(world);
+    const drafted = await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    expect(drafted.exit).toBe(0);
+    // The brief, write and review steps were each given it.
+    expect(packetInputs("own-text.md").length).toBeGreaterThanOrEqual(3);
+    for (const file of packetInputs("own-text.md")) expect(fs.readFileSync(file, "utf8")).toBe(OWN);
+    expect(draftState(loadStory(openProject(world.root), QUICK), 3).next).toBe("feel");
+    const felt = await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: "chat",
+      verbatim: "Closer, but keep my ending.",
+    });
+    expect(felt.exit).toBe(0);
+  });
+});
+
+describe("a reopened loop after the person's own text", () => {
+  test("the next round's brief, writer and reviewer are given the own text, and the round after is not", async () => {
+    await draftRound();
+    await cmdAccept(world.deps, world.root, QUICK, {
+      textFile: ownTextFile(OWN),
+      relayedFrom: "chat",
+      verbatim: "Mine, as it stands.",
+    });
+    await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: "chat",
+      verbatim: "Change my ending: it should land on tomorrow.",
+    });
+    const dry = await cmdDraft(world.deps, world.root, QUICK, { dryRun: true });
+    const prompt = dry.data["prompt"] as string;
+    expect(prompt).toContain("## The person's own text");
+    expect(prompt).toContain("What they said below is about this text");
+    expect(
+      (dry.data["packet"] as { inputs: { name: string }[] }).inputs.map((i) => i.name),
+    ).toContain("own-text");
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    expect(packetInputs("own-text.md").length).toBeGreaterThanOrEqual(3);
+    await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: "chat",
+      verbatim: "Better. Shorter still.",
+    });
+    const third = await cmdDraft(world.deps, world.root, QUICK, { dryRun: true });
+    expect(third.data["prompt"] as string).not.toContain("## The person's own text");
+  });
+});
+
+describe("what accept writes", () => {
+  test("a new variant acceptance names its piece kind", async () => {
+    await draftRound();
+    world.human.answers.push("1", "Good.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+    expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({
+      type: "acceptance",
+      variant: "v1",
+      piece: { kind: "variant" },
+    });
+  });
+
+  test("a file that is not UTF-8 is refused with its own code and leaves no copy behind", async () => {
+    await draftRound();
+    const file = path.join(path.dirname(world.root), "latin1.md");
+    fs.writeFileSync(file, Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+    expect(
+      await code(() =>
+        cmdAccept(world.deps, world.root, QUICK, {
+          textFile: file,
+          relayedFrom: "chat",
+          verbatim: "Mine.",
+        }),
+      ),
+    ).toBe("text_not_utf8/2");
+    expect(fs.existsSync(path.dirname(accepted()))).toBe(false);
+  });
+
+  test("a rewrite planned from own text names it so in its assembly", async () => {
+    await draftRound();
+    await cmdAccept(world.deps, world.root, QUICK, {
+      textFile: ownTextFile(OWN),
+      relayedFrom: "chat",
+      verbatim: "Mine.",
+    });
+    scriptAgent(world);
+    const dry = await cmdRewrite(world.deps, world.root, QUICK, "narration", { dryRun: true });
+    expect(all(dry)).toContain("base:        the person's own text, accepted at");
+    expect(all(dry)).not.toContain("variant own-text");
   });
 });
 
@@ -251,6 +371,34 @@ describe("accept --rewrite: a rewrite's script is the piece", () => {
       producer: "an invented producer",
     });
     expect(handoff.exit).toBe(0);
+  });
+
+  test("next recommends the handoff of an accepted rewrite", async () => {
+    await cmdAccept(world.deps, world.root, QUICK, {
+      rewrite: rewriteId,
+      relayedFrom: "chat",
+      verbatim: "This is the one we produce.",
+    });
+    expect(String(cmdNext(world.deps, world.root, QUICK).data["recommended"])).toContain(
+      `bungo production handoff --story ${QUICK} --rewrite ${rewriteId}`,
+    );
+  });
+
+  test("a later copy acceptance removes the accepted script beside it", async () => {
+    await cmdAccept(world.deps, world.root, QUICK, {
+      rewrite: rewriteId,
+      relayedFrom: "chat",
+      verbatim: "This one.",
+    });
+    expect(fs.existsSync(accepted("script.json"))).toBe(true);
+    await cmdAccept(world.deps, world.root, QUICK, {
+      textFile: ownTextFile(OWN),
+      relayedFrom: "chat",
+      verbatim: "No, my own words after all.",
+    });
+    expect(fs.existsSync(accepted("script.json"))).toBe(false);
+    expect(fs.readFileSync(accepted(), "utf8")).toBe(OWN);
+    expect(cmdNext(world.deps, world.root, QUICK).data["recommended"]).toBeNull();
   });
 
   test("an unknown rewrite is refused, and nothing is written", async () => {

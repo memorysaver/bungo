@@ -144,6 +144,12 @@ export interface PacketDraft {
     /** The brief step only: the packet input that holds the previous round's reader card and material check. */
     brief?: string;
   };
+  /**
+   * The person's own text, which they accepted as the piece (D-58), for the
+   * brief, write and review steps of a round written after it: the input
+   * that holds the host's copy, and its digest.
+   */
+  own_text?: { input: string; sha256: string };
   /** What that reaction comes down to, entry by entry, when it was taken apart. */
   feedback?: PacketFeedback;
   /** The reader card and the material check of this round, for the steps that come after the brief. */
@@ -1382,6 +1388,14 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     );
   }
   if (packet.reframe) lines.push(...reframerSection(packet.reframe));
+  if (draft?.own_text) {
+    lines.push(
+      "## The person's own text",
+      "",
+      `The person wrote their own text and accepted it as the piece: it is the input \`${draft.own_text.input}\` (sha256 ${draft.own_text.sha256.slice(0, 12)}). It is theirs, word for word. ${draft.reaction ? "What they said below is about this text: read it first, and where their words name a part of it (an ending, a line, an opening), that part is in this text." : "Write this round from it: keep what it says and how it says it, and change only what the brief and the material give you reason to."}`,
+      "",
+    );
+  }
   if (draft?.reaction) {
     const reaction = draft.reaction;
     lines.push("## What the person said about the previous round", "");
