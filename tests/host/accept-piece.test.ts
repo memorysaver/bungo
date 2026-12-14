@@ -208,6 +208,8 @@ describe("accept --text-file before any round", () => {
     expect(next.data["draft"]).toMatchObject({ next: "accepted" });
     expect(all(next)).toContain("you accepted the person's own text");
     expect(fs.readFileSync(accepted(), "utf8")).toBe(OWN);
+    // With no goal on record, a first round would need one: next asks for it.
+    expect(next.data["recommended"]).toBe(`bungo goal --story ${QUICK}`);
   });
 
   test("it is no dead end: next recommends a first round, draft writes it from the own text, and feel then works", async () => {

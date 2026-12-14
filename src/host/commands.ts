@@ -778,9 +778,11 @@ export function cmdNext(
       ...leftOutNow(ctx.story, loop),
     },
   };
-  // A first round needs a goal. Without one, say how the person's words are recorded.
+  // A first round needs a goal. Without one, say how the person's words are
+  // recorded. That holds also for a first round after the person's own text
+  // was accepted before any round (D-58).
   let goalLines: string[] = [];
-  if (loop.next === "draft" && !loop.latest) {
+  if ((loop.next === "draft" || loop.next === "accepted") && !loop.latest) {
     let from: DraftGoal["from"] | null = null;
     try {
       from = draftGoal(ctx.story, loadSetup(project)).from;
@@ -15910,7 +15912,7 @@ function readOwnText(
   } catch {
     throw configError(
       "text_not_utf8",
-      `"${given}" is not UTF-8 text. --text-file takes ${holds} as UTF-8 text. Nothing was recorded.`,
+      `"${given}" is not UTF-8 text. --text-file takes UTF-8 text only: save the file that holds ${holds} as UTF-8. Nothing was recorded.`,
     );
   }
   if (text.trim() === "")
