@@ -16313,7 +16313,7 @@ export async function cmdDirection(
       ],
       [
         "later rounds and rewrites are given it, with who decided it; it is not a reaction and moves no draft loop.",
-        `next: bungo next --story ${storyId}`,
+        `bungo next --story ${storyId}`,
       ],
     ),
   };
