@@ -35,8 +35,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary: "where a piece stands and which command comes next; starts nothing",
         usage: ["bungo next --story <id>"],
         notes: [
-          "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted; `recommended` is the command it recommends, null for an accepted piece (the handoff command when an accepted rewrite is the piece).",
-          "Also reports the staged path and the skills its next step applies, only where every role of that stage has a route; otherwise it says the staged path is not set up there, names the missing routes (`staged` in --json), asks for nothing on it, and marks `next_action` with `runnable: false`. `next_action` is the staged path's derived step, not a recommendation: follow `recommended`.",
+          "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted; `recommended` is the command it recommends: null for a piece the person accepted (a variant or their own text, also before any round: only their words reopen it), the handoff command while an accepted rewrite is the latest thing on the story.",
+          "Also reports the staged path and the skills its next step applies, only where every role of that stage has a route. Where one has none, a step that would dispatch or ask for the stage's goal is not offered: next says the staged path is not set up there, names the missing routes (`staged` in --json), asks for nothing on it, and marks `next_action` with `runnable: false`. A run already in flight is still shown to collect, adopt or approve. `next_action` is the staged path's derived step, not a recommendation: follow `recommended`.",
           "The draft loop asks for a goal only when neither the story nor the project (bungo setup goal) has one. A staged path that is set up keeps its own goal gate: each piece's goal is confirmed for its stage (goal-confirmed).",
         ],
       },

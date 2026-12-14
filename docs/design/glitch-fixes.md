@@ -46,8 +46,9 @@ bungo accept --story <id> --rewrite <rewrite id> --relayed-from <where> --verbat
   at the latest round, like a variant (draft, round; variant empty), and
   later rewrites and series drafts start from it, read from the host's copy
   and checked against its digest. Accepted before any round, it leaves the
-  loop open for a first round: `bungo next` recommends `bungo draft`, and
-  the round is written from it. When the loop is reopened (`bungo feel`),
+  loop open for a first round: `bungo next` recommends nothing (the piece
+  is accepted) and asks for no goal, but names `bungo draft` as the
+  option, and a round drafted then is written from it. When the loop is reopened (`bungo feel`),
   the next round's brief, write and review steps are given the host's copy
   as the input `own-text`, so the person's words about it have the text
   they are about. Refused: a missing file (`text_file_missing`), empty
@@ -104,7 +105,10 @@ bungo direction --story <id> --decided-by <agent name> --text "<the direction>" 
   person ("the person") is refused as an agent's name
   (`invalid_decided_by`). The same text by the same decider is nothing
   new; the same text by another decider is recorded beside it, so the
-  person can give an agent's wording as their own instruction.
+  person can give an agent's wording as their own instruction. An agent's
+  direction given with the person's delegating words is new beside the
+  same text recorded without them, or with other words: the delegation is
+  never dropped as nothing new.
 - The writer is told who decided each direction. `bungo reframe --from
   direction` refuses a direction an agent decided (`direction_not_person`):
   the reframer reads the person's words only.
@@ -115,12 +119,17 @@ bungo direction --story <id> --decided-by <agent name> --text "<the direction>" 
 ### 4. Next and series checks
 
 - `bungo next` recommends a step of the staged path only when every role of
-  that stage has a route. Otherwise it says the staged path is not set up
-  for that stage, names the missing routes, asks for nothing on it, and
-  recommends what the draft loop allows next (`data.staged`,
-  `data.recommended`). `next_action` keeps the derived step and is marked
-  `runnable: false` there. `recommended` is null for an accepted piece,
-  and the production handoff when an accepted rewrite is the piece.
+  that stage has a route. Where one has none, a step that would dispatch
+  or ask for the stage's goal is not offered: `next` says the staged path
+  is not set up for that stage, names the missing routes, asks for nothing
+  on it, and recommends what the draft loop allows next (`data.staged`,
+  `data.recommended`); `next_action` keeps the derived step and is marked
+  `runnable: false`. A run already dispatched to a routed role is still
+  shown to collect, adopt or approve, as before, and the missing routes
+  are a warning. `recommended` is null for a piece the person accepted (a
+  variant or their own text, also before any round), and the production
+  handoff while an accepted rewrite is the latest thing on the story, also
+  when the draft loop was never accepted.
 - The staged path's goal gate is unchanged: `goal-confirmed` still fires
   on the staged path for a story with no goal of its own, and a staged
   path that is set up still asks for it. Only what `next` says changes:

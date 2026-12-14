@@ -37,10 +37,12 @@ goal → draft → (read it to your person) → feel → draft → … → accep
 | `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |
 | `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |
 
-Follow `recommended` in `bungo next --json`. It is null for an accepted
-piece, and the production handoff when an accepted rewrite is the piece.
-`next_action` is the staged path's step, never a recommendation: it is
-`runnable: false` where no route is set for that stage.
+Follow `recommended` in `bungo next --json`. It is null for a piece your
+person accepted (a variant or their own text, also before any round): only
+their words reopen it. While an accepted rewrite is the latest thing on the
+story, it is the production handoff. `next_action` is the staged path's
+step, never a recommendation: a step that would dispatch or ask for the
+stage's goal is `runnable: false` where a role of that stage has no route.
 
 When your person wants the piece to have an effect, such as getting the
 click, they name it with their goal (`bungo goal --effect <name>`). bungo
