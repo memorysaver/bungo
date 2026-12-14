@@ -7144,7 +7144,7 @@ interface Assembly {
       episode: number;
       bible: SeriesBible;
       bible_digest: string;
-      previousEpisode: { id: string; script: Script; evidence: string } | null;
+      previousEpisode: PreviousEpisode | null;
     } | null;
     /**
      * The script-type pairing this rewrite is shot under (D-45), when its
@@ -7613,6 +7613,14 @@ function readSeriesBible(
   };
 }
 
+/** The previous episode's script, and the bible it was written against (D-58). */
+interface PreviousEpisode {
+  id: string;
+  script: Script;
+  evidence: string;
+  bible: { id: string; digest: string };
+}
+
 /**
  * The binding of an episode rewrite to its bible (D-39, D-40): the bible
  * must be accepted, the episode must be one it names, and the previous
@@ -7647,18 +7655,25 @@ function seriesBinding(
       `The series bible "${seriesId}" has no episode ${episode}. Its episodes are ${bible.episodes.map((e) => e.n).join(", ")}. Nothing was written.`,
     );
   // The previous episode's script, when one exists: the latest rewrite
-  // bound to this bible as that episode, read from the host's own evidence.
-  let previousEpisode: { id: string; script: Script; evidence: string } | null = null;
+  // bound to this bible as that episode, read from the host's own evidence;
+  // else the latest one of that episode under any bible of the story, named
+  // with the bible it was written against (D-58), so an episode rebound to
+  // a newer bible still has the episode before it.
+  let previousEpisode: PreviousEpisode | null = null;
   if (episode > 1) {
-    const previous = [...story.records]
-      .reverse()
-      .find(
-        (r): r is RewriteRecord =>
-          r.type === "rewrite" && r.series?.id === seriesId && r.series.episode === episode - 1,
-      );
-    if (previous) {
+    const ofEpisode = story.records.filter(
+      (r): r is RewriteRecord => r.type === "rewrite" && r.series?.episode === episode - 1,
+    );
+    const previous =
+      ofEpisode.findLast((r) => r.series?.id === seriesId) ?? ofEpisode.at(-1) ?? null;
+    if (previous?.series) {
       const { script, evidence } = readRewriteScript(project, storyId, previous);
-      previousEpisode = { id: previous.id, script, evidence };
+      previousEpisode = {
+        id: previous.id,
+        script,
+        evidence,
+        bible: { id: previous.series.id, digest: previous.series.bible_digest },
+      };
     }
   }
   return {
@@ -7945,11 +7960,19 @@ function assembleRewrite(
     hints.push(
       'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
     );
-  if (binding?.kept_from !== undefined)
+  if (binding?.kept_from !== undefined && series !== null) {
+    // The inherited binding is kept as it was; a bible accepted since is
+    // named, with the command that rebinds to it, never taken silently (D-58).
+    const newer = latestAcceptedSeries(story.records);
+    const outdated = newer !== null && newer.id !== binding.id;
     hints.push(
-      `Episode ${binding.episode} of series ${binding.id} is kept from rewrite ${binding.kept_from}: the bible and the previous episode go with it, as the host holds them now.`,
+      `Episode ${binding.episode} is kept from rewrite ${binding.kept_from}, against the series bible it was written for: ${binding.id} (digest ${series.bible_digest.slice(0, 12)})${outdated ? "" : ", the latest accepted"}. The previous episode goes with it.`,
     );
-  else if (binding === null && rewrites.some((r) => r.series !== undefined))
+    if (outdated)
+      warnings.push(
+        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} --style ${style} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}`,
+      );
+  } else if (binding === null && rewrites.some((r) => r.series !== undefined))
     hints.push(
       `This story has episode rewrites, and this rewrite is bound to no episode, so it carries no bible and series show does not list it. To write an episode: --series <series id> --episode <n>; to rewrite one again: --from-rewrite <its rewrite id>.`,
     );
@@ -8900,6 +8923,10 @@ function planStep(
         ...binding.previousEpisode.script,
       });
     }
+    const other =
+      binding.previousEpisode && binding.previousEpisode.bible.id !== binding.id
+        ? binding.previousEpisode.bible
+        : null;
     if (rewrite)
       rewrite = {
         ...rewrite,
@@ -8908,6 +8935,7 @@ function planStep(
           id: binding.id,
           episode: binding.episode,
           ...(binding.previousEpisode ? { previous_episode: "previous-episode" } : {}),
+          ...(other ? { previous_episode_bible: other } : {}),
         },
       };
   }
@@ -11757,9 +11785,15 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
           `  series:      ${rewrite.series.id} episode ${rewrite.series.episode} (bible digest ${rewrite.series.bible_digest.slice(0, 12)})`,
           ...(rewrite.series.previousEpisode
             ? [
-                `  previous:    episode ${rewrite.series.episode - 1}, rewrite ${rewrite.series.previousEpisode.id}`,
+                `  previous:    episode ${rewrite.series.episode - 1}, rewrite ${rewrite.series.previousEpisode.id}${rewrite.series.previousEpisode.bible.id !== rewrite.series.id ? ` (written against bible ${rewrite.series.previousEpisode.bible.id}, digest ${rewrite.series.previousEpisode.bible.digest.slice(0, 12)})` : ""}`,
               ]
-            : [`  previous:    none; the first episode checks against the bible's handoffs alone`]),
+            : rewrite.series.episode > 1
+              ? [
+                  `  previous:    none; no rewrite of episode ${rewrite.series.episode - 1} is written yet, so the opening checks against the bible's handoffs alone`,
+                ]
+              : [
+                  `  previous:    none; the first episode checks against the bible's handoffs alone`,
+                ]),
         ]
       : []),
     ...(rewrite.reaction

@@ -1090,6 +1090,8 @@ export function readVoiceLog(world: World): Record<string, unknown>[] {
 export interface ScriptAgentSeen {
   inputs: Record<string, string[]>;
   episodes: Record<string, number | null>;
+  /** The prompt each rewrite and align step was given, as the host wrote it. */
+  prompts: Record<string, string>;
 }
 
 /**
@@ -1101,7 +1103,7 @@ export interface ScriptAgentSeen {
  * binds the rewrite to a series. Draft steps are played as draftAgent does.
  */
 export function scriptAgent(world: World): ScriptAgentSeen {
-  const seen: ScriptAgentSeen = { inputs: {}, episodes: {} };
+  const seen: ScriptAgentSeen = { inputs: {}, episodes: {}, prompts: {} };
   let scenes: { id: string }[] = [];
   world.hc.onRun = (params, terminal) => {
     const packet = JSON.parse(
@@ -1151,6 +1153,7 @@ export function scriptAgent(world: World): ScriptAgentSeen {
     if (step === "rewrite" || step === "align") {
       seen.inputs[step] = names;
       seen.episodes[step] = packet.draft?.rewrite?.series?.episode ?? null;
+      seen.prompts[step] = fs.readFileSync(path.join(params.cwd, "packet", "prompt.md"), "utf8");
       const bound = packet.draft?.rewrite?.series !== undefined;
       if (step === "rewrite") {
         const iterating = names.includes("previous-script");

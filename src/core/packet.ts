@@ -195,6 +195,11 @@ export interface PacketDraft {
       id: string;
       episode: number;
       previous_episode?: string;
+      /**
+       * Set when the previous episode was written against another bible of
+       * the story than this one (D-58): that bible's id and digest.
+       */
+      previous_episode_bible?: { id: string; digest: string };
     };
     /**
      * The cinematography this rewrite is shot under (D-43 to D-47), when
@@ -1532,8 +1537,10 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
           ? "Design this episode's shots inside the bible's one continuous space: the opening shot starts where the previous episode ended, the closing shot hands over to the next, and no transition teleports the viewer out of that space."
           : "Check continuity after the facts and before the visuals: does the opening follow the previous episode's ending and this episode's hook, does the ending hand off to the next, and does it explain only the details the bible gives this episode? Quote the exact spans in the script each break rests on. " +
             (s.previous_episode !== undefined
-              ? `The previous episode's script is the input \`${s.previous_episode}\`, read from the host's own copy.`
-              : "There is no previous episode: this is the first, so check its opening against the bible's handoffs alone and say so."),
+              ? `The previous episode's script is the input \`${s.previous_episode}\`, read from the host's own copy.${s.previous_episode_bible !== undefined ? ` It was written against another bible of this story, \`${s.previous_episode_bible.id}\` (digest ${s.previous_episode_bible.digest.slice(0, 12)}), not \`${s.id}\`: where the two bibles differ, follow \`${s.id}\`, and say which of its handoff breaks come from that difference.` : ""}`
+              : s.episode > 1
+                ? `No script of episode ${s.episode - 1} is written yet, so there is none to read: check this episode's opening against the bible's handoff into it alone, and say so.`
+                : "There is no previous episode: this is the first, so check its opening against the bible's handoffs alone and say so."),
       "",
     );
   }

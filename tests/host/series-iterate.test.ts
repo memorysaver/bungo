@@ -143,6 +143,58 @@ describe("series: every rewrite of an episode keeps the bible and its binding", 
     expect(twoC.series).toEqual({ id: revised.id, episode: 2, bible_digest: revised.digest });
   });
 
+  test("an iteration kept on an older bible is not rebound, and says which bible is newer and how to rebind", async () => {
+    const two = await rewrite({ series: series.id, episode: 2 });
+    await react(two.id, "Start on the oven door.");
+    const revised = await bible();
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "narration", {
+      fromRewrite: two.id,
+    });
+    expect(result.exit).toBe(0);
+    // Warnings are shown before the steps run, hints with the result.
+    const out = [...world.progress, ...result.text].join("\n");
+    expect(out).toContain(`Warning: A newer series bible is accepted: ${revised.id}`);
+    expect(out).toContain(
+      `bungo rewrite --story ${QUICK} --style narration --series ${revised.id} --episode 2 --from-rewrite ${two.id}`,
+    );
+    expect(out).not.toContain("the latest accepted");
+    expect(out).not.toContain("as the host holds them now");
+    const kept = readStoryOf(world, QUICK).records.at(-1) as unknown as Rewrite;
+    expect(kept.series).toEqual({ id: series.id, episode: 2, bible_digest: series.digest });
+  });
+
+  test("on the current bible, the kept binding is named as the latest accepted, with no warning", async () => {
+    const two = await rewrite({ series: series.id, episode: 2 });
+    await react(two.id, "Start on the oven door.");
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "narration", {
+      fromRewrite: two.id,
+    });
+    expect(all(result)).toContain(
+      `${series.id} (digest ${series.digest.slice(0, 12)}), the latest accepted`,
+    );
+    expect(all(result)).not.toContain("A newer series bible");
+  });
+
+  test("an episode rebound to a newer bible still gets the previous episode, labelled with its own bible", async () => {
+    await rewrite({ series: series.id, episode: 1 });
+    const two = await rewrite({ series: series.id, episode: 2 });
+    await react(two.id, "Start on the oven door.");
+    const revised = await bible();
+    await rewrite({ fromRewrite: two.id, series: revised.id, episode: 2 });
+    expect(seen.inputs["align"]).toContain("previous-episode");
+    const prompt = seen.prompts["align"] ?? "";
+    expect(prompt).toContain(`written against another bible of this story, \`${series.id}\``);
+    expect(prompt).not.toContain("this is the first");
+  });
+
+  test("episode 2 with no episode 1 written is never told it is the first", async () => {
+    await rewrite({ series: series.id, episode: 2 });
+    expect(seen.inputs["align"]).not.toContain("previous-episode");
+    const prompt = seen.prompts["align"] ?? "";
+    expect(prompt).toContain("No script of episode 1 is written yet");
+    expect(prompt).not.toContain("this is the first");
+  });
+
   test("--from-rewrite with --series naming another episode, or binding an unbound rewrite, is refused", async () => {
     const one = await rewrite({ series: series.id, episode: 1 });
     await react(one.id, "Slower.");
