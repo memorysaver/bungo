@@ -624,7 +624,6 @@ function loadContext(
   const maxRounds = reviewLoopCap(layers)?.max_rounds ?? null;
   const genre = resolveGenre(layers);
   const modules = resolveModules(layers, genre);
-  const setupGoal = loadSetup(project).goal;
   const evaluator = createEvaluator({
     story,
     runs: runs.map(summarize),
@@ -634,18 +633,6 @@ function loadContext(
     standardDigest: standard ? standardDigest(standard) : null,
     // Optional modules that are off take their stage, or their role, out of the staged path.
     model: applyModules(STAGE_MODEL, modules.switches),
-    // The project's goal counts for a stage's goal gate when the story has none (D-58).
-    defaultGoal:
-      setupGoal && fromPerson(setupGoal.source)
-        ? {
-            type: "goal",
-            id: SETUP_DEFAULT_GOAL,
-            stage: "copy",
-            answers: setupGoal.answers,
-            source: setupGoal.source,
-            recorded_at: setupGoal.recorded_at,
-          }
-        : null,
   });
   const topic = storyBrief(layers).topic ?? story.topic ?? null;
   return {
@@ -824,11 +811,9 @@ export function cmdNext(
     set_up: stagedSetUp,
     missing_routes: missingRoutes,
   };
-  // What next recommends: the draft loop's step, or the goal it waits for.
-  data["recommended"] =
-    goalLines.length > 0
-      ? `bungo goal --story ${ctx.story.id}`
-      : draftNextCommand(ctx.story.id, loop);
+  // The derived step stays as it is, marked as nothing to run.
+  if (!stagedSetUp) data["next_action"] = { ...step, runnable: false };
+  data["recommended"] = recommendedCommand(ctx.story, loop, goalLines.length > 0);
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
     ...goalLines,
@@ -839,7 +824,10 @@ export function cmdNext(
     ...(stagedSetUp
       ? describeStep(step).map((line) => `  ${line}`)
       : [
-          `  not set up for stage ${stagedStage}: no route for ${missingRoutes.join(", ")}. Nothing on it can run, so nothing on it is recommended; the draft loop above is the way on. To use it, a person names those routes in a rules layer; bungo picks no model.`,
+          `  not set up for stage ${stagedStage}: no route for ${missingRoutes.join(", ")}. Nothing on it can run, so nothing on it is recommended, and it asks for nothing; the draft loop above is the way on. To use it, a person names those routes in a rules layer; bungo picks no model.`,
+          ...(step.kind === "dispatch" && !ctx.compose(step.stage, step.role).route
+            ? ["  Route: not configured for this role"]
+            : []),
         ]),
   ];
   const warnings: string[] = [];
@@ -939,6 +927,23 @@ function acceptedPieceLines(story: Story): string[] {
   return [
     `Accepted: rewrite ${latest.piece.rewrite} is the piece (${latest.id}); its script is in ${latest.output}. For production: bungo production handoff --story ${story.id} --rewrite ${latest.piece.rewrite} ...`,
   ];
+}
+
+/**
+ * The command `next` recommends (D-58): the goal the draft loop waits for,
+ * else the draft loop's step. For an accepted piece there is nothing to
+ * run, so null, unless an accepted rewrite is the piece: then its handoff.
+ */
+function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean): string | null {
+  if (needsGoal) return `bungo goal --story ${story.id}`;
+  if (loop.next !== "accepted") return draftNextCommand(story.id, loop);
+  const latest = story.records.findLast(
+    (r): r is AcceptanceRecord => r.type === "acceptance" && fromPerson(r.source),
+  );
+  if (latest?.piece?.kind === "rewrite")
+    return `bungo production handoff --story ${story.id} --rewrite ${latest.piece.rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
+  // The person's own text accepted before any round: a first round is open.
+  return loop.latest === null ? draftNextCommand(story.id, loop) : null;
 }
 
 function draftNextCommand(storyId: string, loop: DraftState): string {

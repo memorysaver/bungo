@@ -31,6 +31,15 @@ async function code(fn: () => unknown): Promise<string> {
 
 const text = (lines: readonly string[]): string => lines.join("\n");
 
+/** The draft loop needs copy.writer and copy.reviewer only; the staged copy stage also has a researcher and a recommender. */
+function unrouteStagedCopy(): void {
+  editShared(world, (layer) => {
+    const routing = layer["routing"] as Record<string, unknown>;
+    delete routing["researcher"];
+    delete routing["recommender"];
+  });
+}
+
 describe("next recommends what is actually possible", () => {
   test("an accepted story whose staged roles have no route is not sent to bungo run", async () => {
     await recordSetupGoal(world);
@@ -38,13 +47,7 @@ describe("next recommends what is actually possible", () => {
     await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
     world.human.answers.push("1", "Good.", "y");
     await cmdAccept(world.deps, world.root, QUICK, {});
-    // The draft loop needs copy.writer and copy.reviewer only; the staged
-    // copy stage also has a researcher and a recommender, routed nowhere here.
-    editShared(world, (layer) => {
-      const routing = layer["routing"] as Record<string, unknown>;
-      delete routing["researcher"];
-      delete routing["recommender"];
-    });
+    unrouteStagedCopy();
     const next = cmdNext(world.deps, world.root, QUICK);
     expect(next.exit).toBe(0);
     const out = text(next.text);
@@ -56,25 +59,46 @@ describe("next recommends what is actually possible", () => {
       stage: "copy",
       missing_routes: expect.arrayContaining(["copy.researcher", "copy.recommender"]),
     });
-    expect(String(next.data["recommended"])).not.toContain("bungo run");
-    expect(next.data["recommended"]).toBe(`bungo feel --story ${QUICK}`);
+    // An accepted piece has nothing to run.
+    expect(next.data["recommended"]).toBeNull();
+    // The staged step is still reported, as nothing to run.
+    expect(next.data["next_action"]).toMatchObject({ runnable: false });
+    // The staged goal gate is not set up, so it asks for nothing either.
+    expect(out).not.toContain("a person has to answer (goal");
+    expect(out).not.toContain(`bungo goal --story ${QUICK}`);
   });
 
-  test("with the project's goal on record, next does not ask for a story goal", async () => {
+  test("with the project's goal and no staged routes, next neither asks for a story goal nor recommends one", async () => {
     await recordSetupGoal(world);
+    unrouteStagedCopy();
     const next = cmdNext(world.deps, world.root, QUICK);
     const out = text(next.text);
     expect(out).not.toContain("a person has to answer (goal");
     expect(out).not.toContain(`bungo goal --story ${QUICK}`);
-    expect((next.data["next_action"] as { kind: string }).kind).not.toBe("human");
-    // Every staged role is routed in this project, so the staged step is offered.
+    expect(next.data["recommended"]).toBe(`bungo draft --story ${QUICK}`);
+    // The gate itself is as it was: the staged path still stands at the story's goal.
+    expect(next.data["next_action"]).toMatchObject({
+      kind: "human",
+      gate: "goal-confirmed",
+      runnable: false,
+    });
+  });
+
+  test("with the project's goal and a staged path that is set up, the staged goal gate still asks", async () => {
+    await recordSetupGoal(world);
+    const next = cmdNext(world.deps, world.root, QUICK);
+    const out = text(next.text);
     expect(next.data["staged"]).toMatchObject({ set_up: true, stage: "copy" });
-    expect(out).toContain(`bungo run copy --story ${QUICK} --role researcher`);
+    expect(out).toContain("a person has to answer (goal-confirmed, stage copy)");
+    expect((next.data["next_action"] as Record<string, unknown>)["runnable"]).toBeUndefined();
+    // The draft loop has the project's goal, so what next recommends is a round.
+    expect(next.data["recommended"]).toBe(`bungo draft --story ${QUICK}`);
   });
 
   test("without any goal, next still asks for one", () => {
     const next = cmdNext(world.deps, world.root, QUICK);
     expect(text(next.text)).toContain(`bungo goal --story ${QUICK}`);
+    expect(next.data["recommended"]).toBe(`bungo goal --story ${QUICK}`);
   });
 });
 

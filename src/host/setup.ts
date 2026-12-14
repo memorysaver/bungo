@@ -40,11 +40,7 @@ import { listStoryIds, loadStory, type Project, RULES_DIR } from "./project.ts";
 export interface SetupGoal {
   schema: "bungo-setup-goal/v1";
   project: { channel: string; language: string };
-  /**
-   * Defaults for each piece's goal. A piece with no goal of its own is
-   * written for these, in the draft loop and at the staged path's goal gate
-   * (D-58); `bungo goal` gives a piece its own.
-   */
+  /** Defaults for each piece's goal. Each piece still gets its own confirmation. */
   answers: Record<GoalQuestion, string>;
   /** Relayed: the answers that were not given and kept what the project had. */
   kept_previous?: string[];

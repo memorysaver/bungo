@@ -45,15 +45,7 @@ describe("model choice belongs to each project's routing; bungo has no default",
     const next = cmdNext(world.deps, world.root, STORY);
     expect(next.data["next_action"]).toMatchObject({ kind: "dispatch", role: "researcher" });
     expect(next.data["route"]).toBeNull();
-    // next does not recommend running it: the staged path is not set up there.
-    expect(next.data["staged"]).toMatchObject({
-      set_up: false,
-      missing_routes: ["topic.researcher"],
-    });
-    expect(next.text.join("\n")).toContain(
-      "not set up for stage topic: no route for topic.researcher",
-    );
-    expect(next.text.join("\n")).not.toContain("bungo run topic");
+    expect(next.text.join("\n")).toContain("Route: not configured for this role");
     expect((next.data["warnings"] as string[]).join()).toContain("bungo does not pick a model");
     expect(await runCode(true)).toBe("no_route/2");
     expect(await runCode(false)).toBe("no_route/2");

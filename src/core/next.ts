@@ -351,13 +351,6 @@ export interface DeriveContext {
   /** Digest of the project's scoring standard; null or absent when it has none. */
   standardDigest?: string | null;
   model?: readonly StageDef[];
-  /**
-   * The project's goal (`bungo setup goal`, the person's words) as a goal
-   * record. A stage's goal gate counts it when the story has no goal of its
-   * own for that stage, as the draft loop does (D-58). Null or absent when
-   * the project has none.
-   */
-  defaultGoal?: GoalRecord | null;
 }
 
 export interface Candidate {
@@ -442,11 +435,7 @@ export function createEvaluator(ctx: DeriveContext) {
     const goals = story.records.filter(
       (r): r is GoalRecord => r.type === "goal" && r.stage === stage && fromPerson(r.source),
     );
-    const own = goals[goals.length - 1];
-    if (own) return own;
-    return ctx.defaultGoal && fromPerson(ctx.defaultGoal.source)
-      ? { ...ctx.defaultGoal, stage }
-      : null;
+    return goals[goals.length - 1] ?? null;
   };
 
   function expectedInputs(

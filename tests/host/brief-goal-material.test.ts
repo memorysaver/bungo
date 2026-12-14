@@ -320,10 +320,7 @@ describe("gaps left out without a source are said loudly", () => {
     // Once round 2 is written, only its list is the current one.
     const after = cmdNext(world.deps, world.root, QUICK);
     const afterShow = cmdStory(world.deps, world.root, "show", { story: QUICK, material: [] });
-    // The draft loop's lines only: the staged path counts rounds of its own.
-    const loopOnly = (r: CommandResult): string =>
-      r.text.filter((line) => !line.startsWith("  ")).join("\n");
-    for (const text of [loopOnly(after), all(afterShow)]) {
+    for (const text of [all(after), all(afterShow)]) {
       expect(text).toContain("Draft loop: LEFT OUT: round 2 dropped 1 gap(s)");
       expect(text).toContain("✗ c8 Where to see the address on a phone");
       expect(text).not.toContain("Shutdown ritual");
