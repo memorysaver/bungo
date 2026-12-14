@@ -35,8 +35,9 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary: "where a piece stands and which command comes next; starts nothing",
         usage: ["bungo next --story <id>"],
         notes: [
-          "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted.",
-          "Also reports the staged path and the skills its next step applies.",
+          "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted; `recommended` is the command it recommends.",
+          "Also reports the staged path and the skills its next step applies, only where every role of that stage has a route; otherwise it says the staged path is not set up there and names the missing routes (`staged` in --json).",
+          "A goal is asked for only when neither the story nor the project (bungo setup goal) has one: the project's goal stands for a piece that has none of its own.",
         ],
       },
       {
@@ -136,6 +137,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "A file whose name or kind holds the word `draft` (any case) attached under another kind is warned about: ask the person whether it is a `prior-draft` or a `base-draft`.",
           "remove-material takes files out by name or sha256 (or an unambiguous start of one) with a new revision; the removed entries stay on the ledger and their copies in the evidence. Earlier rounds keep citing them; later rounds are not given them. Removing one again changes nothing. Needs no terminal.",
           "story brand takes flags only and needs no terminal; story-rules/layers/brand/<id>.json must already exist.",
+          "story add --series <id> names a rules layer, story-rules/layers/series/<id>.json, which must already exist (series_layer_missing, exit 2; nothing is created). It is not a series bible: bibles are records on the story's ledger (bungo series, rewrite --series <series id>), with ids such as series-s1-<hex>.",
         ],
         skill: "material",
       },

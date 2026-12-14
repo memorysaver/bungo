@@ -99,8 +99,7 @@ bungo direction --story <id> --decided-by <agent name> --text "<the direction>" 
 - The staged path's goal gate counts the project's goal (`bungo setup
   goal`, the person's words) when the story has none of its own, as the
   draft loop already does.
-- `bungo story add --series <id>` refuses with `series_layer_missing` (exit
-  2) unless `story-rules/layers/series/<id>.json` exists, the way `story
+- `bungo story add --series <id>` refuses with `series_layer_missing` (exit 2) unless `story-rules/layers/series/<id>.json` exists, the way `story
   brand` requires its layer. `--series` there names a rules layer; the
   bibles of `bungo series` and `rewrite --series` are ledger records with
   ids like `series-s1-…`. The help says so.

@@ -621,6 +621,7 @@ function loadContext(
   const maxRounds = reviewLoopCap(layers)?.max_rounds ?? null;
   const genre = resolveGenre(layers);
   const modules = resolveModules(layers, genre);
+  const setupGoal = loadSetup(project).goal;
   const evaluator = createEvaluator({
     story,
     runs: runs.map(summarize),
@@ -630,6 +631,18 @@ function loadContext(
     standardDigest: standard ? standardDigest(standard) : null,
     // Optional modules that are off take their stage, or their role, out of the staged path.
     model: applyModules(STAGE_MODEL, modules.switches),
+    // The project's goal counts for a stage's goal gate when the story has none (D-58).
+    defaultGoal:
+      setupGoal && fromPerson(setupGoal.source)
+        ? {
+            type: "goal",
+            id: SETUP_DEFAULT_GOAL,
+            stage: "copy",
+            answers: setupGoal.answers,
+            source: setupGoal.source,
+            recorded_at: setupGoal.recorded_at,
+          }
+        : null,
   });
   const topic = storyBrief(layers).topic ?? story.topic ?? null;
   return {
@@ -792,16 +805,48 @@ export function cmdNext(
         `  or for every piece of the project: ${SETUP_GOAL_RELAY}`,
       ];
   }
+  // The staged path is offered only where it can run: every role of the
+  // stage it stands at has a route (D-58). bungo picks no model, so a role
+  // without one is never recommended to `bungo run`.
+  const stagedStage = derivation.stage;
+  const missingRoutes =
+    stagedStage === null
+      ? []
+      : stageDef(stagedStage, applyModules(STAGE_MODEL, ctx.modules.switches))
+          .roles.filter((role) => !ctx.compose(stagedStage, role.id).route)
+          .map((role) => `${stagedStage}.${role.id}`);
+  const stagedSetUp = missingRoutes.length === 0;
+  data["staged"] = {
+    stage: stagedStage,
+    set_up: stagedSetUp,
+    missing_routes: missingRoutes,
+  };
+  // What next recommends: the draft loop's step, or the goal it waits for.
+  data["recommended"] =
+    goalLines.length > 0
+      ? `bungo goal --story ${ctx.story.id}`
+      : draftNextCommand(ctx.story.id, loop);
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
     ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
+    ...acceptedPieceLines(ctx.story),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
-    ...describeStep(step).map((line) => `  ${line}`),
+    ...(stagedSetUp
+      ? describeStep(step).map((line) => `  ${line}`)
+      : [
+          `  not set up for stage ${stagedStage}: no route for ${missingRoutes.join(", ")}. Nothing on it can run, so nothing on it is recommended; the draft loop above is the way on. To use it, a person names those routes in a rules layer; bungo picks no model.`,
+        ]),
   ];
   const warnings: string[] = [];
-  if (step.kind === "dispatch") {
+  if (!stagedSetUp) {
+    if (step.kind === "dispatch") data["route"] = ctx.compose(step.stage, step.role).route ?? null;
+    warnings.push(
+      `No agent route is configured for ${missingRoutes.map((r) => `"${r}"`).join(", ")}. \`bungo run\` refuses to dispatch a role without one until a rules layer names it; bungo does not pick a model.`,
+    );
+  }
+  if (step.kind === "dispatch" && stagedSetUp) {
     const composition = ctx.compose(step.stage, step.role);
     const ids = composition.skills.map((s) => s.id);
     const lock = lockStatus(project, ctx.lock, ids);
@@ -869,6 +914,30 @@ export function cmdNext(
   return { exit: 0, data, text };
 }
 
+/** What an acceptance accepted, in a few words: a variant of a round, or the person's own text. */
+function acceptedText(acceptance: AcceptanceRecord | null, round: number): string {
+  if (acceptance === null) return "the piece";
+  const piece = acceptance.piece;
+  if (piece?.kind === "own-text")
+    return `the person's own text (sha256 ${piece.sha256.slice(0, 12)})${acceptance.round > 0 ? ` at round ${acceptance.round}` : ""}`;
+  if (piece?.kind === "rewrite") return `rewrite ${piece.rewrite}`;
+  return `variant ${acceptance.variant} of round ${round}`;
+}
+
+/**
+ * The accepted piece when it is not what the draft loop line says: an
+ * accepted rewrite, which never moves the draft loop (D-58).
+ */
+function acceptedPieceLines(story: Story): string[] {
+  const latest = story.records.findLast(
+    (r): r is AcceptanceRecord => r.type === "acceptance" && fromPerson(r.source),
+  );
+  if (!latest || latest.piece?.kind !== "rewrite") return [];
+  return [
+    `Accepted: rewrite ${latest.piece.rewrite} is the piece (${latest.id}); its script is in ${latest.output}. For production: bungo production handoff --story ${story.id} --rewrite ${latest.piece.rewrite} ...`,
+  ];
+}
+
 function draftNextCommand(storyId: string, loop: DraftState): string {
   switch (loop.next) {
     case "draft":
@@ -925,7 +994,7 @@ function loopLines(storyId: string, loop: DraftState, maxRounds: number | null):
       ];
     case "accepted":
       return [
-        `Draft loop: you accepted variant ${loop.acceptance?.variant ?? ""} of round ${loop.rounds.length}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`,
+        `Draft loop: you accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`,
       ];
   }
 }
@@ -6312,6 +6381,7 @@ function createStory(deps: Deps, project: Project, options: StoryOptions): Story
     );
   const story = newStory(options);
   if (story.brand !== undefined) requireBrandLayer(project, story.brand);
+  if (story.series !== undefined) requireSeriesLayer(project, story.series);
   const material = attachMaterial(
     project,
     story,
@@ -6530,6 +6600,21 @@ function requireBrandLayer(project: Project, brand: string): void {
   const rel = `${RULES_DIR}/layers/brand/${brand}.json`;
   if (!exists(path.join(project.root, rel)))
     throw configError("brand_layer_missing", `No layer for brand "${brand}". Write ${rel} first.`);
+}
+
+/**
+ * A story's series is a rules layer (story-rules/layers/series/<id>.json),
+ * like its brand: it must exist before a story names it, or every later
+ * command on the story would fail to load its layers. It is not a series
+ * bible (`bungo series`), which is a record on the story's ledger.
+ */
+function requireSeriesLayer(project: Project, series: string): void {
+  const rel = `${RULES_DIR}/layers/series/${series}.json`;
+  if (!exists(path.join(project.root, rel)))
+    throw configError(
+      "series_layer_missing",
+      `No rules layer for series "${series}". story add --series names a rules layer: write ${rel} first ({"schema": "bungo-layer/v1", "layer": "series", "id": "${series}"}), or leave --series out. A series bible (one arc across episodes) is not a layer: draft it on the story with bungo series draft --story <id>. Nothing was created.`,
+    );
 }
 
 /**
@@ -7618,9 +7703,7 @@ function assembleRewrite(
   // accepted, or the episode would only guess at an arc nobody settled.
   // The refusal names the command that accepts it.
   const series =
-    binding === null
-      ? null
-      : seriesBinding(project, story, storyId, binding.id, binding.episode);
+    binding === null ? null : seriesBinding(project, story, storyId, binding.id, binding.episode);
   // A rewrite from a previous rewrite answers the person's open reaction
   // to it (D-37): without their words to answer it would only rewrite the
   // same script again — the same rule as draft, which refuses a round while
@@ -10436,7 +10519,7 @@ export async function cmdDraft(
   if (loop.next === "accepted") {
     throw stop(
       "already_accepted",
-      `You accepted variant ${loop.acceptance?.variant ?? ""} of round ${loop.rounds.length}. To reopen the piece, say what should change: bungo feel --story ${storyId}`,
+      `You accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. To reopen the piece, say what should change: bungo feel --story ${storyId}`,
     );
   }
   if (loop.next === "cap") {
@@ -11535,7 +11618,7 @@ async function confirmReaction(
 
 function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean): string {
   if (after.next === "accepted")
-    return `you accepted variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
+    return `you accepted ${acceptedText(after.acceptance, after.rounds.length)}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
   return after.next === "cap"
     ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} and then run bungo draft --story ${storyId}`
     : after.next === "feel"
@@ -13594,7 +13677,7 @@ async function feelRelayed(
       throw notReady(
         "no_entries_to_decide",
         [
-          `No words of the person about round ${latest.round} are waiting for their entries to be decided${loop.acceptance ? `: the piece is accepted (variant ${loop.acceptance.variant} of round ${latest.round}), and its latest words were answered or set aside before that` : ""}. Nothing was recorded.`,
+          `No words of the person about round ${latest.round} are waiting for their entries to be decided${loop.acceptance ? `: the piece is accepted (${acceptedText(loop.acceptance, latest.round)}), and its latest words were answered or set aside before that` : ""}. Nothing was recorded.`,
           ...(held.length > 0
             ? [
                 `What an agent proposed for earlier words of the person is still held, and nobody decided it:`,
@@ -13997,7 +14080,7 @@ async function feelHeldRun(
   const stands =
     after.next === "accepted"
       ? [
-          `This does not reopen story ${storyId}: variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length} stays accepted, and no round is written from it.${drop ? "" : " What was kept counts for later pieces."}`,
+          `This does not reopen story ${storyId}: ${acceptedText(after.acceptance, after.rounds.length)} stays accepted, and no round is written from it.${drop ? "" : " What was kept counts for later pieces."}`,
         ]
       : [];
   return {
