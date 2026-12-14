@@ -779,10 +779,10 @@ export function cmdNext(
     },
   };
   // A first round needs a goal. Without one, say how the person's words are
-  // recorded. That holds also for a first round after the person's own text
-  // was accepted before any round (D-58).
+  // recorded. Own text accepted before any round asks for nothing: the piece
+  // is accepted, and a round is only an option (D-58).
   let goalLines: string[] = [];
-  if ((loop.next === "draft" || loop.next === "accepted") && !loop.latest) {
+  if (loop.next === "draft" && !loop.latest) {
     let from: DraftGoal["from"] | null = null;
     try {
       from = draftGoal(ctx.story, loadSetup(project)).from;
@@ -932,20 +932,28 @@ function acceptedPieceLines(story: Story): string[] {
 }
 
 /**
- * The command `next` recommends (D-58): the goal the draft loop waits for,
- * else the draft loop's step. For an accepted piece there is nothing to
- * run, so null, unless an accepted rewrite is the piece: then its handoff.
+ * The command `next` recommends (D-58). An accepted rewrite that nothing
+ * came after (no round, reaction or rewrite) is the piece: its handoff,
+ * also when the draft loop itself was never accepted. Otherwise the goal
+ * the draft loop waits for, else the draft loop's step; for a piece the
+ * person accepted (a variant or their own text, also before any round)
+ * there is nothing to run, so null: only the person's words reopen it.
  */
 function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean): string | null {
-  if (needsGoal) return `bungo goal --story ${story.id}`;
-  if (loop.next !== "accepted") return draftNextCommand(story.id, loop);
   const latest = story.records.findLast(
-    (r): r is AcceptanceRecord => r.type === "acceptance" && fromPerson(r.source),
+    (r) =>
+      r.type === "draft" ||
+      r.type === "reaction" ||
+      r.type === "rewrite" ||
+      (r.type === "acceptance" && fromPerson((r as AcceptanceRecord).source)),
   );
-  if (latest?.piece?.kind === "rewrite")
-    return `bungo production handoff --story ${story.id} --rewrite ${latest.piece.rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
-  // The person's own text accepted before any round: a first round is open.
-  return loop.latest === null ? draftNextCommand(story.id, loop) : null;
+  if (latest?.type === "acceptance") {
+    const piece = (latest as AcceptanceRecord).piece;
+    if (piece?.kind === "rewrite")
+      return `bungo production handoff --story ${story.id} --rewrite ${piece.rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
+  }
+  if (needsGoal) return `bungo goal --story ${story.id}`;
+  return loop.next === "accepted" ? null : draftNextCommand(story.id, loop);
 }
 
 function draftNextCommand(storyId: string, loop: DraftState): string {

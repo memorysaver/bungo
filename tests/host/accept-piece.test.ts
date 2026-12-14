@@ -208,8 +208,10 @@ describe("accept --text-file before any round", () => {
     expect(next.data["draft"]).toMatchObject({ next: "accepted" });
     expect(all(next)).toContain("you accepted the person's own text");
     expect(fs.readFileSync(accepted(), "utf8")).toBe(OWN);
-    // With no goal on record, a first round would need one: next asks for it.
-    expect(next.data["recommended"]).toBe(`bungo goal --story ${QUICK}`);
+    // The piece is accepted: nothing is recommended, and no goal is asked for.
+    expect(next.data["recommended"]).toBeNull();
+    expect(all(next)).not.toContain("no goal on record yet");
+    expect(all(next)).toContain(`To have bungo draft it: bungo draft --story ${QUICK}`);
   });
 
   test("it is no dead end: next recommends a first round, draft writes it from the own text, and feel then works", async () => {
@@ -220,7 +222,8 @@ describe("accept --text-file before any round", () => {
       verbatim: "Start from mine.",
     });
     const next = cmdNext(world.deps, world.root, QUICK);
-    expect(next.data["recommended"]).toBe(`bungo draft --story ${QUICK}`);
+    // Accepted: nothing is recommended; a first round stays an option.
+    expect(next.data["recommended"]).toBeNull();
     expect(all(next)).toContain(`To have bungo draft it: bungo draft --story ${QUICK}`);
     expect(all(next)).not.toContain("To reopen it");
     // The first step's packet carries the host's copy of their text.
@@ -230,6 +233,9 @@ describe("accept --text-file before any round", () => {
       expect.objectContaining({ name: "own-text", sha256: sha256(OWN) }),
     );
     expect(dry.data["prompt"] as string).toContain("## The person's own text");
+    // The first step is no writer: it is told the round is written from it, not to write it.
+    expect(dry.data["prompt"] as string).toContain("This round is written from it.");
+    expect(dry.data["prompt"] as string).not.toContain("Write this round from it");
     draftAgent(world);
     const drafted = await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
     expect(drafted.exit).toBe(0);
@@ -272,6 +278,33 @@ describe("a reopened loop after the person's own text", () => {
     });
     const third = await cmdDraft(world.deps, world.root, QUICK, { dryRun: true });
     expect(third.data["prompt"] as string).not.toContain("## The person's own text");
+  });
+});
+
+describe("an accepted rewrite whose round was never accepted", () => {
+  test("next recommends its handoff, until something comes after it", async () => {
+    await draftRound();
+    scriptAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "narration", {});
+    const id = (readStoryOf(world, QUICK).records.at(-1) as { id: string }).id;
+    await cmdAccept(world.deps, world.root, QUICK, {
+      rewrite: id,
+      relayedFrom: "chat",
+      verbatim: "Produce this one.",
+    });
+    const next = cmdNext(world.deps, world.root, QUICK);
+    expect(next.data["draft"]).toMatchObject({ next: "feel" });
+    expect(String(next.data["recommended"])).toContain(
+      `bungo production handoff --story ${QUICK} --rewrite ${id}`,
+    );
+    // The person's words on the round after it move on from the handoff.
+    await cmdFeel(world.deps, world.root, QUICK, {
+      relayedFrom: "chat",
+      verbatim: "The copy itself still needs a warmer close.",
+    });
+    expect(cmdNext(world.deps, world.root, QUICK).data["recommended"]).toBe(
+      `bungo draft --story ${QUICK}`,
+    );
   });
 });
 
