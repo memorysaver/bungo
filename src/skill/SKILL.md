@@ -102,10 +102,17 @@ pass them on; you never write them.
   `--verbatim-file <path>` when they are long or have quotes in them.
 - The record says that the words were relayed, where from, and keeps a
   digest of them. They count as your person's own.
+- Only your person's own words go in feel: how the piece reads to them, as
+  they said it. An instruction for the piece, or anything you or another
+  agent decided for them (also when they said "you decide"), goes in
+  direction via `bungo direction --decided-by`, never in feel. See the
+  procedure `feel`.
 
 ```text
 bungo goal   --story <id> --relayed-from chat --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
 bungo feel   --story <id> --relayed-from chat --verbatim "<their words>" [--direction "<a number above, or their words>"]
+bungo direction --story <id> --decided-by person --relayed-from chat --verbatim "<their instruction>"
+bungo direction --story <id> --decided-by <your name> --text "<what you decided>" [--relayed-from chat --verbatim "<their words that left it to you>"]
 bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their words>"
 ```
 
@@ -143,6 +150,8 @@ in a file exactly as they settled it (`--text-file`), or a rewrite's script
 - Fill a gap from what you know, or relay it to another agent. The fill step
   does that, from the sources, when the project has it on.
 - Accept for your person, or choose the variant for them.
+- Record an instruction, or a decision you made for your person, with
+  `bungo feel`. That is direction: `bungo direction --decided-by`.
 
 ## Reading results
 

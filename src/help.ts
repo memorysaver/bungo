@@ -264,6 +264,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           'bungo feel --story <id> --replay <file> --replay-source "<where>"   (legacy: words nobody confirmed)',
         ],
         notes: [
+          'Only the person\'s own words go in feel: how the piece reads to them, as they said it. An instruction for the piece, or anything an agent decided for them (also when they said "you decide"), goes in direction via bungo direction --decided-by, never in feel.',
           "Relayed words are the person's exact words, never a summary; they count the same as typed words.",
           "The first form records the words. With an extractor routed it then prints numbered entries to read back.",
           "--rewrite records the person's reaction to a rewrite, not a round: the words are the direction for the next rewrite from that rewrite, and no extractor runs for them. It takes no entry-deciding flags and no --replay.",
@@ -271,6 +272,23 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "--keep-text and --edit-text name an entry by its text as it was read back, word for word (spacing may differ); a text that names no entry of the latest proposal, or two, is refused and the entries are listed again.",
           "--run <run id> decides the proposal of one held run of feel (shown by `no_entries_to_decide` and `bungo status --story <id>`), also after the piece is accepted; --drop sets it aside with no entry. Neither records a reaction or reopens the piece; kept entries count for later pieces.",
           "After new words are recorded, a project that routes a reframer of its own (feel.reframer or reframer; the extractor's route does not start it) has it propose 2 to 4 named terms for how the piece should feel, or say there is nothing to reframe. The words are on record first and are never changed. Terms are decided with bungo reframe before the next bungo draft; once the next round is written they are refused (no_open_reaction). --run, --drop and --replay start no reframer.",
+        ],
+        skill: "feel",
+      },
+      {
+        name: "direction",
+        summary:
+          "an instruction for the piece, or what an agent decided for the person; never a reaction",
+        usage: [
+          `bungo direction --story <id> --decided-by person ${RELAY} --verbatim "<their instruction>"`,
+          `bungo direction --story <id> --decided-by <agent name> --text "<the direction>" [${RELAY} --verbatim "<the person's words that left it to the agent>"]`,
+          "bungo direction --story <id> --decided-by <agent name> --text-file <path> [...]",
+          "bungo direction --story <id> --decided-by person   (the person, at a terminal)",
+        ],
+        notes: [
+          'Feel holds only how the person says a piece reads, in their own words. An instruction they gave, or what an agent decided because the person left it to it ("you decide"), goes here, never in feel.',
+          "--decided-by person: the direction is the person's exact words, never a summary, relayed with --verbatim or --verbatim-file (no --text). --decided-by <agent name>: the direction is that agent's, in --text or --text-file; when the person left the decision to it, relay the words in which they did.",
+          "It is recorded as material of kind direction with who decided it (decided_by), copied and hashed like other material: later rounds and rewrites are given it, labelled with who decided it. It moves no draft loop and starts no extractor. A direction an agent decided is never read as the person's words: bungo reframe --from direction refuses it (direction_not_person).",
         ],
         skill: "feel",
       },

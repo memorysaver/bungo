@@ -222,6 +222,8 @@ import {
   type PersonSource,
   type RelayedSource,
   type StoryMaterial,
+  deciderText,
+  type DirectionDecider,
 } from "../core/next.ts";
 import {
   ALIGNMENT_FILE,
@@ -6274,6 +6276,8 @@ interface ResolvedMaterial {
   from: string;
   /** For material the fill step of a draft round fetched: that round. */
   fetched_round?: number;
+  /** For direction recorded with `bungo direction`: who decided it, in a few words (D-58). */
+  decided_by?: string;
 }
 
 /**
@@ -6307,6 +6311,7 @@ function resolveMaterial(
       rel: item.path,
       from: item.from,
       ...(item.fetched ? { fetched_round: item.fetched.round } : {}),
+      ...(item.decided_by ? { decided_by: deciderText(item.decided_by) } : {}),
     });
   }
   for (const ref of storyBrief(layers).material) {
@@ -8748,7 +8753,11 @@ function planStep(
     const to = `packet/inputs/${MATERIAL_INPUT}${item.name}`;
     copies.push({ from: item.file, to });
     inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
-    material.push({ input: `${MATERIAL_INPUT}${item.name}`, kind: item.kind });
+    material.push({
+      input: `${MATERIAL_INPUT}${item.name}`,
+      kind: item.kind,
+      ...(item.decided_by !== undefined ? { decided_by: item.decided_by } : {}),
+    });
   }
   // The base copy a rewrite starts from, as the host holds it: the rewrite
   // and align steps read it from this input, never from a file handed in now.
@@ -14531,9 +14540,25 @@ function reframeWordsOf(
       };
     }
     case "direction": {
-      const notes = resolveMaterial(project, story, layers, false).filter(
+      const directions = resolveMaterial(project, story, layers, false).filter(
         (m) => m.kind === DIRECTION_KIND,
       );
+      // A direction an agent decided is not the person's words, and a reframer
+      // reads the person's words only (D-58).
+      const byAgent = new Set(
+        (story.material ?? []).filter((m) => m.decided_by?.by === "agent").map((m) => m.sha256),
+      );
+      const agents = directions.filter((m) => byAgent.has(m.sha256));
+      const notes = directions.filter((m) => !byAgent.has(m.sha256));
+      const named0 = material !== undefined ? agents.find((m) => m.name === material) : undefined;
+      if (
+        named0 !== undefined ||
+        (material === undefined && notes.length === 0 && agents.length > 0)
+      )
+        throw configError(
+          "direction_not_person",
+          `${named0 !== undefined ? `The direction "${named0.name}" was` : `Every direction of story "${story.id}" was`} decided by an agent, not said by the person, and a reframe reads the person's own words only. Reframe the person's own words instead: --from feel, --from goal, or a direction the person gave (bungo direction --decided-by person). Nothing was started.`,
+        );
       const listed = notes.map((m) => `  ${m.name} (${m.sha256.slice(0, 12)})`);
       if (notes.length === 0)
         throw notReady(
@@ -16107,6 +16132,177 @@ async function acceptRewrite(
       [
         "publishing is yours to do; bungo publishes nothing.",
         `for production: bungo production handoff --story ${storyId} --rewrite ${rewrite.id} --design-tokens-sha256 <sha256> --producer "<who or what>"`,
+      ],
+    ),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// direction: an instruction, or what an agent decided for the person (D-58)
+// ---------------------------------------------------------------------------
+
+export interface DirectionOptions extends RelayOptions {
+  /** "person", or the name of the agent that decided it. */
+  decidedBy?: string;
+  /** The direction in the agent's own words, when an agent decided it. */
+  text?: string;
+  /** A file that holds the agent's direction, for one that does not fit a flag. */
+  textFile?: string;
+}
+
+const PERSON_DECIDER = "person";
+const MAX_AGENT_NAME = 80;
+
+const DIRECTION_TEMPLATE = (storyId: string): string =>
+  `bungo direction --story ${storyId} --decided-by person ${RELAY_HINT}   or   bungo direction --story ${storyId} --decided-by <agent name> --text "<the direction>" [${RELAY_HINT}]`;
+
+/**
+ * `bungo direction`: a direction for the piece that is not a reaction to a
+ * round (D-58). Feel holds only how the person says a round reads, in their
+ * words; an instruction they gave, or a decision an agent made because they
+ * left it to the agent, goes here. It is recorded where a direction note has
+ * always been, as material of kind `direction` that later rounds and
+ * rewrites are given, with who decided it:
+ *   --decided-by person     their instruction, which is their words exactly,
+ *                           typed or relayed with --relayed-from/--verbatim
+ *   --decided-by <agent>    the agent's direction in its own words (--text or
+ *                           --text-file); a relay, when given, carries the
+ *                           words in which the person left it to the agent
+ * An agent's direction is never recorded as the person's words: reframe
+ * refuses it, and every packet says who decided it.
+ */
+export async function cmdDirection(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: DirectionOptions,
+): Promise<CommandResult> {
+  requireHost(deps.env, "Recording a direction");
+  const project = openProject(projectDir ?? deps.cwd);
+  const decidedBy = options.decidedBy?.trim() ?? "";
+  if (decidedBy === "")
+    throw configError(
+      "decided_by_required",
+      `Say who decided the direction: --decided-by person when it is the person's own instruction, or --decided-by <agent name> when an agent decided it. ${DIRECTION_TEMPLATE(storyId)}. Nothing was recorded.`,
+    );
+  const byPerson = decidedBy === PERSON_DECIDER;
+  if (!byPerson && (decidedBy.length > MAX_AGENT_NAME || /[\r\n]/.test(decidedBy)))
+    throw configError(
+      "invalid_decided_by",
+      `--decided-by takes "person" or an agent's name on one line, at most ${MAX_AGENT_NAME} characters. Nothing was recorded.`,
+    );
+  if (options.text !== undefined && options.textFile !== undefined)
+    throw configError(
+      "direction_one_text",
+      "Give the direction once: as --text, or in a file with --text-file. Nothing was recorded.",
+    );
+  const given = options.text !== undefined || options.textFile !== undefined;
+  if (byPerson && given)
+    throw configError(
+      "direction_person_takes_words",
+      `A direction the person gave is their own words: relay them exactly with --relayed-from "<where>" --verbatim "<their exact words>", never a summary, and no --text. If you decided it yourself, say so: --decided-by <your name> --text "<the direction>". Nothing was recorded.`,
+    );
+  if (!byPerson && !given)
+    throw configError(
+      "direction_text_required",
+      `A direction an agent decided needs its text: --text "<the direction>" or --text-file <path>. ${DIRECTION_TEMPLATE(storyId)}. Nothing was recorded.`,
+    );
+  const relay = relayed(deps, options, "Recording a direction", DIRECTION_TEMPLATE(storyId));
+  const story = loadStory(project, storyId);
+  let text: string;
+  let decider: DirectionDecider;
+  let from: string;
+  if (byPerson) {
+    let source: PersonSource;
+    if (relay) {
+      text = relay.words;
+      source = relayedSource(relay.from, relay.words);
+    } else {
+      requirePerson(deps.human, deps.env, "Recording a direction", DIRECTION_TEMPLATE(storyId));
+      heading(deps.human, `A direction for story ${storyId}`, [
+        "This is an instruction for the piece, not how a round reads. Your words are kept as typed.",
+      ]);
+      text = await deps.human.ask("What is your direction for the piece?");
+      if (text.trim() === "")
+        throw notReady("direction_empty", "No direction was given. Nothing was recorded.");
+      await confirm(
+        deps.human,
+        [`your direction for story ${storyId}: "${brief(text, 200)}"`],
+        "direction_declined",
+      );
+      source = HUMAN_SOURCE;
+    }
+    decider = { by: "person", source };
+    from = "bungo direction (the person)";
+  } else {
+    if (options.textFile !== undefined) {
+      text = readOwnText(deps, options.textFile).text;
+      from = shownPath(project, path.resolve(deps.cwd, options.textFile));
+    } else {
+      text = options.text as string;
+      from = `bungo direction (${decidedBy})`;
+    }
+    if (text.trim() === "")
+      throw configError("text_empty", "The direction holds no text. Nothing was recorded.");
+    decider = {
+      by: "agent",
+      agent: decidedBy,
+      ...(relay
+        ? { delegation: { words: relay.words, source: relayedSource(relay.from, relay.words) } }
+        : {}),
+    };
+  }
+  const digest = sha256(text);
+  const already = (story.material ?? []).find((m) => m.sha256 === digest);
+  if (already)
+    return {
+      exit: 0,
+      data: { story: storyId, revision: story.revision, direction: already, added: false },
+      text: [
+        `Nothing new: this direction is already on record for story ${storyId} as ${already.name}.`,
+      ],
+    };
+  const name = uniqueName(
+    `direction-${digest.slice(0, 12)}.md`,
+    new Set((story.material ?? []).map((m) => m.name)),
+  );
+  const rel = `${materialRel(storyId)}/${name}`;
+  const file = path.join(project.root, ...rel.split("/"));
+  ensureDir(path.dirname(file));
+  writeFileAtomic(file, text);
+  const entry: StoryMaterial = {
+    name,
+    kind: DIRECTION_KIND,
+    sha256: digest,
+    bytes: Buffer.byteLength(text),
+    path: rel,
+    from,
+    added_at: deps.now().toISOString(),
+    decided_by: decider,
+  };
+  const next = updateStory(project, storyId, story.revision, (current) => ({
+    ...current,
+    material: [...(current.material ?? []), entry],
+  }));
+  const who =
+    decider.by === "person"
+      ? relay
+        ? `the person's direction, ${sourceText(decider.source)}`
+        : "your direction"
+      : decider.delegation
+        ? `a direction decided by ${decider.agent}, which the person left to it, ${sourceText(decider.delegation.source)}: "${brief(decider.delegation.words, 200)}"`
+        : `a direction decided by ${decider.agent} (no words of the person's left it to the agent)`;
+  return {
+    exit: 0,
+    data: { story: storyId, revision: next.revision, direction: entry, added: true },
+    text: recorded(
+      [
+        `${who} for story ${storyId}, as material ${name} (kind ${DIRECTION_KIND}, sha256 ${digest.slice(0, 12)}, revision ${next.revision})`,
+        `"${brief(text, 200)}"`,
+      ],
+      [
+        "later rounds and rewrites are given it, with who decided it; it is not a reaction and moves no draft loop.",
+        `next: bungo next --story ${storyId}`,
       ],
     ),
   };

@@ -95,6 +95,13 @@ bungo story add-material --story <id> <path> --kind direction
 The brief and the writer read it like any material. It is material, not
 their goal and not their reaction: say so to your person.
 
+A short instruction of theirs is recorded straight from their words, with
+who decided it, by `bungo direction --decided-by person`. A direction you or
+another agent decided for your person, also when they said "you decide", is
+recorded the same way with `--decided-by <agent name>` and the agent's own
+wording in `--text`: it is never written up as their note. See the
+procedure `feel`.
+
 ## What the brief says about the material
 
 Every round starts by checking the material: each stance, claim or term the

@@ -127,7 +127,8 @@ export interface PacketDraft {
   directions: { min: number; max: number };
   modules: ModuleSwitches;
   /** The files the piece is written from: packet inputs, by name. */
-  material: { input: string; kind: string }[];
+  /** `decided_by` says who decided a direction recorded with `bungo direction` (D-58). */
+  material: { input: string; kind: string; decided_by?: string }[];
   /** From the second round on: what the person said about the previous one. */
   reaction?: {
     /** Name of the packet input that holds it. */
@@ -1603,7 +1604,10 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
   if (draft && draft.material.length > priorDrafts.length + baseDrafts.length) {
     lines.push("## Material", "");
     for (const item of draft.material)
-      if (!isDraftKind(item.kind)) lines.push(`- ${item.kind}: input \`${item.input}\``);
+      if (!isDraftKind(item.kind))
+        lines.push(
+          `- ${item.kind}: input \`${item.input}\`${item.decided_by !== undefined ? ` (${item.decided_by})` : ""}`,
+        );
     lines.push(
       "",
       draft.step === "brief"

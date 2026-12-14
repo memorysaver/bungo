@@ -108,6 +108,7 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
       "technique",
       "series",
       "feel",
+      "direction",
       "reframe",
       "accept",
       "production",
@@ -164,6 +165,37 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
         ).toBe(true);
       }
     }
+  });
+});
+
+describe("feel holds only the person's own words; direction has its own path (D-58)", () => {
+  const feelDoc = (): string => (PROCEDURES.find((d) => d.name === "feel") as SkillDoc).text;
+  const GUARD = "Only the person's own words go in feel";
+
+  test("bungo feel --help, the main skill and the feel procedure say it, and name bungo direction", async () => {
+    const help = await run(["feel", "--help"]);
+    expect(help.code).toBe(0);
+    const flat = (text: string): string => text.replace(/\s+/g, " ");
+    for (const [where, text] of [
+      ["feel --help", help.out],
+      ["SKILL.md", MAIN_SKILL.text],
+      ["feel procedure", feelDoc()],
+    ] as const) {
+      expect(flat(text), where).toMatch(/only (the|your) person's own words go in feel/i);
+      expect(flat(text), where).toContain("bungo direction");
+      expect(flat(text), where).toContain("you decide");
+      expect(flat(text), where).toMatch(/never in feel/);
+    }
+    expect(help.out).toContain(GUARD);
+  });
+
+  test("bungo direction --help says who decided it, and that an agent's direction is never the person's words", async () => {
+    const help = await run(["direction", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.out).toContain("--decided-by person");
+    expect(help.out).toContain("--decided-by <agent name>");
+    expect(help.out).toContain("never in feel");
+    expect(help.out).toContain("direction_not_person");
   });
 });
 
