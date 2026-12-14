@@ -25,6 +25,9 @@ bungo accept --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim 
   together from what they said ("round 6's narration with opening A"),
   show it to them in full and accept it only once they say it is theirs;
   those words go in `--verbatim`. Never change a word of it on your own.
+  If your person then wants it changed, they say so with `bungo feel`:
+  the next round is written from their text, which bungo hands to it. Text
+  accepted before any round can be drafted from with `bungo draft`.
 - `--rewrite` is for a script: the rewrite they take as the piece, by its
   id (`bungo rewrite` and `bungo feel --rewrite` print it). bungo reads the
   script from its own record and writes it to `accepted/copy.md` as text
