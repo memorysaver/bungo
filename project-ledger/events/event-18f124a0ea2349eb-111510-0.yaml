@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f124a0ea2349eb-111510-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-14: "所以文件都沒收 那你幫我確認是否都有實作 該收收掉". Implemented in 0.14.0: src/help.ts (series, rewrite --series --episode), tests/host/series.test.ts, tests/host/series-iterate.test.ts.'
+refs:
+- D-41
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:19:59.839Z
+updated_at: 2026-12-14T14:19:59.839Z
+data:
+  recorded_at: 2026-12-14T14:19:59.839Z
+  revisions:
+    D-41: 50f0bddd579d9478de13f37b99c4d210a7ab32492805c4df993e16f464453416
+  transitions:
+  - after_revision: 50f0bddd579d9478de13f37b99c4d210a7ab32492805c4df993e16f464453416
+    before_revision: ea9e4255d546fd02e484e96f0a6c3a8ae12e994165e5bd4c11eb1cc47677142e
+    from: draft
+    id: D-41
+    kind: decision
+    to: accepted
