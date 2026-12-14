@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1249caab31cc4-110e0a-0
+title: Records updated
+status: recorded
+description: 'records closeout: release fields and stale progress corrected before acceptance'
+refs:
+- D-40
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:19:41.594Z
+updated_at: 2026-12-14T14:19:41.594Z
+data:
+  recorded_at: 2026-12-14T14:19:41.594Z
+  revisions:
+    D-40: 38844fa961d36bd348246479a3cb4189cdd832391eda6ad256c67a610b190846
+  transitions:
+  - after_revision: 38844fa961d36bd348246479a3cb4189cdd832391eda6ad256c67a610b190846
+    before_revision: b4686cb532010bc7254e6b29f05cbb785dfa6ced7993ec1fb5bbf4d189c4ea86
+    from: draft
+    id: D-40
+    kind: decision
+    to: draft
