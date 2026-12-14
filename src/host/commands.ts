@@ -807,7 +807,12 @@ export function cmdNext(
       : stageDef(stagedStage, applyModules(STAGE_MODEL, ctx.modules.switches))
           .roles.filter((role) => !ctx.compose(stagedStage, role.id).route)
           .map((role) => `${stagedStage}.${role.id}`);
-  const stagedSetUp = missingRoutes.length === 0;
+  // Only a step that would start something, or ask the person for the
+  // stage's goal, hangs on those routes: a run already dispatched to a
+  // routed role is waited for, adopted or approved as before.
+  const startsSomething =
+    step.kind === "dispatch" || (step.kind === "human" && step.record === "goal");
+  const stagedSetUp = missingRoutes.length === 0 || !startsSomething;
   data["staged"] = {
     stage: stagedStage,
     set_up: stagedSetUp,
@@ -833,8 +838,9 @@ export function cmdNext(
         ]),
   ];
   const warnings: string[] = [];
-  if (!stagedSetUp) {
-    if (step.kind === "dispatch") data["route"] = ctx.compose(step.stage, step.role).route ?? null;
+  if (!stagedSetUp && step.kind === "dispatch")
+    data["route"] = ctx.compose(step.stage, step.role).route ?? null;
+  if (missingRoutes.length > 0) {
     warnings.push(
       `No agent route is configured for ${missingRoutes.map((r) => `"${r}"`).join(", ")}. \`bungo run\` refuses to dispatch a role without one until a rules layer names it; bungo does not pick a model.`,
     );

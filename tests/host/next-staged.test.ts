@@ -2,10 +2,18 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
-import { cmdAccept, cmdDraft, cmdNext, cmdStory } from "../../src/host/commands.ts";
+import {
+  cmdAccept,
+  cmdDraft,
+  cmdGoal,
+  cmdNext,
+  cmdRun,
+  cmdStory,
+} from "../../src/host/commands.ts";
 import {
   draftAgent,
   editShared,
+  GOAL_ANSWERS,
   makeWorld,
   QUICK,
   readStoryOf,
@@ -93,6 +101,36 @@ describe("next recommends what is actually possible", () => {
     expect((next.data["next_action"] as Record<string, unknown>)["runnable"]).toBeUndefined();
     // The draft loop has the project's goal, so what next recommends is a round.
     expect(next.data["recommended"]).toBe(`bungo draft --story ${QUICK}`);
+  });
+
+  test("a staged run already in flight is still waited for when a later role of its stage has no route", async () => {
+    world.human.answers.push(...GOAL_ANSWERS);
+    await cmdGoal(world.deps, world.root, QUICK, "copy");
+    expect(cmdNext(world.deps, world.root, QUICK).data["next_action"]).toMatchObject({
+      kind: "dispatch",
+      role: "researcher",
+    });
+    const run = await cmdRun(world.deps, world.root, "copy", QUICK, { with: [], dryRun: false });
+    const runId = run.data["run_id"] as string;
+    // The recommender comes later in the copy stage; its route goes away.
+    editShared(world, (layer) => {
+      delete (layer["routing"] as Record<string, unknown>)["recommender"];
+    });
+    const next = cmdNext(world.deps, world.root, QUICK);
+    const step = next.data["next_action"] as Record<string, unknown>;
+    expect(step).toMatchObject({ kind: "wait", run_id: runId });
+    expect(step["runnable"]).toBeUndefined();
+    expect(next.data["staged"]).toMatchObject({
+      set_up: true,
+      missing_routes: ["copy.recommender"],
+    });
+    const out = text(next.text);
+    expect(out).toContain(String(step["command"]));
+    expect(out).not.toContain("not set up for stage copy");
+    // The missing route is still said, as a warning.
+    expect(next.data["warnings"]).toEqual(
+      expect.arrayContaining([expect.stringContaining('"copy.recommender"')]),
+    );
   });
 
   test("without any goal, next still asks for one", () => {
