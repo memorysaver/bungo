@@ -12,6 +12,7 @@ import {
   DIRECTIONS,
   type DraftStepDef,
   type DraftStepId,
+  OWN_TEXT_VARIANT,
   VARIANTS,
 } from "./draft.ts";
 import {
@@ -1492,7 +1493,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "",
       r.from_rewrite !== undefined
         ? `Rewrite the previous script (input \`${r.previous_script ?? r.base.input}\`, ${r.from_rewrite}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for. Start from that script: change only what the person asked to change, and keep everything else, including the voiceover where they asked for no change.`
-        : `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.draft} variant ${r.base.variant}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
+        : `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.variant === OWN_TEXT_VARIANT ? "the person's own text, which they accepted as the piece" : `${r.base.draft} variant ${r.base.variant}`}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
       r.align_to !== null
         ? `Align the rewrite to ${r.align_to}'s writing voice: their diction, rhythm, sentence shape and devices, as the composed voice skill describes them.`
         : "No person to align to is named for this rewrite: judge it by the genre, the goal, the facts and its visuals.",

@@ -296,13 +296,19 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       },
       {
         name: "accept",
-        summary: "the person takes one variant as the piece; publishes nothing",
+        summary:
+          "the person takes the piece: a variant, their own text, or a rewrite; publishes nothing",
         usage: [
           `bungo accept --story <id> --variant <id> ${RELAY} --verbatim "<their words>"`,
-          "bungo accept --story <id> [--variant <id>]   (the person, at a terminal)",
+          `bungo accept --story <id> --text-file <path> ${RELAY} --verbatim "<their words>"`,
+          `bungo accept --story <id> --rewrite <rewrite id> ${RELAY} --verbatim "<their words>"`,
+          "bungo accept --story <id> [--variant <id> | --text-file <path> | --rewrite <rewrite id>]   (the person, at a terminal)",
         ],
         notes: [
-          "Relayed words are the person's exact words, never a summary. The variant is the one they named; it is not chosen for them.",
+          "Relayed words are the person's exact words, never a summary. The piece is the one they named, by its flag; it is never chosen for them and never read out of their words.",
+          "One piece per acceptance: --variant, --text-file and --rewrite exclude each other (accept_one_piece).",
+          "--text-file is for text the person wrote or settled themself (two variants joined, a line of their own): save it in a file exactly as they settled it. It is recorded as their own text, not a variant, with its sha256; the host keeps a copy, and later rewrites and bibles start from that copy. A missing file (text_file_missing) or an empty one (text_empty) is refused.",
+          "--rewrite takes a rewrite's script as the piece, read from the host's own evidence with its digest; accepted/script.json holds the script. It does not move the draft loop; iterate a rewrite with rewrite --from-rewrite. An unknown id is refused (rewrite_missing).",
           "--verbatim-file <path> takes their words when they do not fit a flag.",
           "The accepted text is written to story-roadmap/stories/<id>/accepted/copy.md.",
         ],

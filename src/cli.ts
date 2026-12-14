@@ -107,6 +107,7 @@ export const VALUE_FLAGS = new Set([
   "build",
   "url",
   "visibility",
+  "text-file",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -168,7 +169,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
     "run",
     "drop",
   ],
-  accept: ["story", "variant", ...RELAY],
+  accept: ["story", "variant", "text-file", "rewrite", ...RELAY],
   next: ["story"],
   run: ["story", "role", "with", "dry-run"],
   status: ["story", "run"],
@@ -527,10 +528,18 @@ export async function main(
         break;
       }
       case "accept": {
-        noExtraWords(parsed, 1, "accept takes --story <id> and --variant <id>");
+        noExtraWords(
+          parsed,
+          1,
+          "accept takes --story <id> and one of --variant <id>, --text-file <path>, --rewrite <rewrite id>",
+        );
         const variant = one(parsed, "variant");
+        const textFile = one(parsed, "text-file");
+        const rewrite = one(parsed, "rewrite");
         result = await cmdAccept(deps, project, need(parsed, "story"), {
           ...(variant !== undefined ? { variant } : {}),
+          ...(textFile !== undefined ? { textFile } : {}),
+          ...(rewrite !== undefined ? { rewrite } : {}),
           ...relayFlags(parsed),
         });
         break;

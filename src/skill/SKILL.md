@@ -109,6 +109,11 @@ bungo feel   --story <id> --relayed-from chat --verbatim "<their words>" [--dire
 bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their words>"
 ```
 
+What your person accepts is named by its flag, never read out of their
+words: a variant (`--variant`), text they wrote or settled themself, saved
+in a file exactly as they settled it (`--text-file`), or a rewrite's script
+(`--rewrite <rewrite id>`). See the procedure `accept`.
+
 ## When to stop and ask your person
 
 - A round was printed. Show it and ask how it reads. Do not answer for them
@@ -163,7 +168,7 @@ Read one with `bungo --skill <name>`.
 - `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.
 - `reframe`: name how your person wants it to feel, in terms they confirm.
 - `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
-- `accept`: record that your person takes a variant as the piece.
+- `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.
 
 ## References
 

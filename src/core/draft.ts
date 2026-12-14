@@ -912,6 +912,12 @@ export type AcceptedPiece =
   | { kind: "own-text"; sha256: string; bytes: number; from: string; copy: string }
   | { kind: "rewrite"; rewrite: string; script_sha256: string; tree_sha256: string };
 
+/**
+ * The word a rewrite's or a bible's base names in place of a variant when
+ * the base copy is the person's own text, accepted as the piece (D-58).
+ */
+export const OWN_TEXT_VARIANT = "own-text";
+
 /** The kind of what an acceptance accepted: a variant unless it says otherwise. */
 export function acceptedKind(record: Pick<AcceptanceRecord, "piece">): AcceptedPiece["kind"] {
   return record.piece?.kind ?? "variant";
