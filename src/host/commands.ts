@@ -937,23 +937,20 @@ function acceptedPieceLines(story: Story): string[] {
   ];
 }
 
-/** Whether the accepted rewrite was handed off to production after it was accepted: a handoff names it once. */
+/** Whether the accepted rewrite was handed off to production, before or after it was accepted: a handoff names it once. */
 function handedOff(story: Story, acceptance: AcceptanceRecord): boolean {
   if (acceptance.piece?.kind !== "rewrite") return false;
   const rewrite = acceptance.piece.rewrite;
-  const at = story.records.indexOf(acceptance);
-  return story.records
-    .slice(at + 1)
-    .some(
-      (r) => r.type === "production-handoff" && (r as { rewrite?: string }).rewrite === rewrite,
-    );
+  return story.records.some(
+    (r) => r.type === "production-handoff" && (r as { rewrite?: string }).rewrite === rewrite,
+  );
 }
 
 /**
  * The command `next` recommends (D-58). An accepted rewrite that nothing
  * came after (no round, reaction or rewrite) is the piece: its handoff,
- * also when the draft loop itself was never accepted, until that handoff
- * is recorded; then null. Otherwise the goal the draft loop waits for,
+ * also when the draft loop itself was never accepted, unless a handoff
+ * of that rewrite is on record (before or after the acceptance); then null. Otherwise the goal the draft loop waits for,
  * else the draft loop's step; for a piece the person accepted (a variant
  * or their own text, also before any round) there is nothing to run, so
  * null: their words reopen it, and text accepted before any round can

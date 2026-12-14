@@ -441,6 +441,24 @@ describe("accept --rewrite: a rewrite's script is the piece", () => {
     expect(cmdNext(world.deps, world.root, QUICK).data["recommended"]).toBeNull();
   });
 
+  test("a rewrite handed off before it was accepted: next does not name the handoff again", async () => {
+    const handoff = await cmdProduction(world.deps, world.root, QUICK, "handoff", {
+      rewrite: rewriteId,
+      designTokensSha256: "b".repeat(64),
+      producer: "an invented producer",
+    });
+    expect(handoff.exit).toBe(0);
+    await cmdAccept(world.deps, world.root, QUICK, {
+      rewrite: rewriteId,
+      relayedFrom: "chat",
+      verbatim: "Yes, the one already in production.",
+    });
+    const next = cmdNext(world.deps, world.root, QUICK);
+    expect(next.data["recommended"]).toBeNull();
+    expect(all(next)).toContain(`Accepted: rewrite ${rewriteId} is the piece`);
+    expect(all(next)).not.toContain("For production:");
+  });
+
   test("an unknown rewrite is refused, and nothing is written", async () => {
     const before = fs.readFileSync(accepted(), "utf8");
     expect(
