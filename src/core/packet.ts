@@ -60,6 +60,10 @@ import { TERM_BANK, TERM_CATEGORIES, termCategory, termText } from "./terms.ts";
 import { type LimitPart, limitLines } from "./limits.ts";
 import { SETUP_SCOPE, type SetupTaskDef, type SetupTaskId } from "./setup.ts";
 import type { Bar, StandardView } from "./standard.ts";
+import { SPEECH_PACE } from "./videoscript.ts";
+
+/** How long a camera text should be when the person set no length (D-73): guidance, never checked. */
+export const CAMERA_TEXT_GUIDE = 120;
 
 /**
  * The project's scoring standard as a role is given it.
@@ -249,6 +253,14 @@ export interface PacketDraft {
       cards_input: string | null;
       /** The layers' standing negatives (D-71), when any are set. */
       negatives?: string[];
+      /** The longest a camera text should be, when the person set one (D-73). */
+      max_camera_chars?: number;
+      /**
+       * A camera round (D-73), for the cinematographer only: which round of
+       * how many, and the inputs holding the reviewer's camera check and
+       * the cinematographer's previous script.
+       */
+      camera_round?: { round: number; of: number; review: string; previous: string };
       references: string[];
       cinematographer: boolean;
       /** The rewrite also runs under a shot book (D-52): the scene look, sound, seams and frames are the cinematographer's. */
@@ -334,6 +346,17 @@ function videoPromptSection(
       "Seconds live only in the beats' timing: never write a second or a time into camera, performance or sound text. " +
       "Keep each beat's camera to a short phrase: the move by name, and where it ends; when one move runs on over later beats, write it once, on the beat it starts, with camera_through (the index of the last beat it runs through, counting the scene's beats from 0, or \"end\" for the scene's end).",
     "",
+    // What recurred in video models' readings of these prompts (D-73).
+    v.max_camera_chars !== undefined
+      ? `Each camera text — a beat's camera, or a scene's camera section as the prompt prints it — stays under ${v.max_camera_chars} characters: your person set that length, and bungo video-prompt warns past it.`
+      : `Each camera text — a beat's camera, or a scene's camera section as the prompt prints it — stays short, about ${CAMERA_TEXT_GUIDE} characters at most; bungo video-prompt reports the longest.`,
+    "",
+    "Keep what the viewer sees the same across the cuts: piece.continuity names the space and which way the action moves on screen, where the light comes from relative to the set, and which hand holds what; each scene's state says what the objects, hands and props are as the shot starts and as it ends, so the next shot starts as this one ended. A prop never comes back reset, and a hand never changes what it holds without a beat that shows it.",
+    "",
+    `Give every spoken line the time it needs: said quickly, about ${SPEECH_PACE.characters} characters a second in a language written without spaces (4 to 5 is natural), about ${SPEECH_PACE.words} words a second otherwise (2.5 to 3 is natural). A beat shorter than about a second carries one thing — an action, a camera move or a change of performance — not all three. bungo video-prompt warns of a line or a beat that does not fit.`,
+    "",
+    'A negative never rules out what a beat needs: when a beat needs what a negative forbids (a laugh, against "no mouth movement"), write that negative with its exception, { "text": "<what appears nowhere>", "except": "<when a beat needs it>" }.',
+    "",
   ];
   // Where this mode asks for something the general task above does not,
   // the mode wins (D-68): a piece may be silent or have dialogue only.
@@ -350,22 +373,29 @@ function videoPromptSection(
       v.shot_book
         ? "This rewrite also has a shot book: each scene's look, colour, sound section, the seams and the frames are the cinematographer's, as the shot book section says. The piece section is still yours, written once: piece.art_direction (only what this piece adds to the anchors), piece.sound (the whole piece's sound plan; the cinematographer places the cues), piece.negatives and the rest. A beat's camera may name the move that beat needs."
         : v.cinematographer
-          ? "A cinematographer designs each scene's camera section after you; a beat's camera may name the move that beat needs."
+          ? "A cinematographer designs each scene's camera section after you; a beat's camera may name the move that beat needs. Write piece.continuity and each scene's state yourself; the cinematographer may make a scene's state more exact."
           : "No cinematographer follows: every scene needs its camera, on its beats.",
       "",
     );
-  else if (step === "cinematography")
+  if (step === "cinematography" && v.camera_round !== undefined)
+    lines.push(
+      `Camera round ${v.camera_round.round} of ${v.camera_round.of}: the reviewer did not pass your camera. Its check, with its notes and every break quoted, is the input \`${v.camera_round.review}\`; your script as you handed it in is under \`${v.camera_round.previous}/\`. ` +
+        "Hand it in again with a camera that mends each break: change the camera sections, the beats' camera and camera_through, and each scene's state where a break names it; keep everything else as it was, the writer's piece section, beats' actions and dialogue word for word. The reviewer checks the new camera after you.",
+      "",
+    );
+  if (step === "cinematography")
     lines.push(
       "Hand back the writer's piece section, beats and dialogue exactly as written; the host checks. Design each scene's camera with the camera-move vocabulary by name, so that your camera section and the beats' moves agree. " +
+        "You may make a scene's state more exact (what is in which hand as the shot starts and ends); keep it true to the beats, and keep the camera on the side that shows what piece.continuity fixes. " +
         "A scene with no voiceover has no span to quote: time its sound cues with at, in seconds from the scene's start. " +
         (v.shot_book
           ? "A cue's on quotes the scene's voiceover only, never a dialogue line: time a cue on a spoken line with at. A sound that crosses a handover goes on that seam's sound; the prompt places it in its sound section at the handover's second."
           : ""),
       "",
     );
-  else
+  else if (step !== "rewrite")
     lines.push(
-      "Check the video prompt into the alignment's video_prompt section, after the visuals: every beat says what happens and fits its seconds; camera moves are named from the vocabulary and motivated; performance has timing and a readable expression; every spoken line stays inside the dialogue lock, with no narration where it says so; negatives are concrete; the punchline sets up, lands in the last seconds and holds the reaction; no global setting is written into a scene. Quote each break exactly, as a plain string in video_prompt.breaks.",
+      "Check the video prompt into the alignment's video_prompt section, after the visuals: every beat says what happens and fits its seconds; camera moves are named from the vocabulary and motivated; performance has timing and a readable expression; every spoken line stays inside the dialogue lock, with no narration where it says so; negatives are concrete; the punchline sets up, lands in the last seconds and holds the reaction; no global setting is written into a scene; every spoken line can be said in the seconds it has, and no beat under about a second carries an action, a move and a performance at once; across every cut the space, the screen direction, the light and the hands stay as piece.continuity and the scenes' states say, a prop never comes back reset and a hand never changes what it holds without a beat; no negative forbids what a beat needs unless its except allows it. Quote each break exactly, as a plain string in video_prompt.breaks.",
       "In this mode fluency reads what is spoken, in time order: the voiceover where there is narration, and the dialogue lines with it or in its place. " +
         "In a piece with no spoken words, give each transition its verdict on picture and sound: does the viewer carry subject, place, time and logic across without inventing a bridge. " +
         "On-screen text spoken in its scene's dialogue counts as spoken, not as a mismatch.",

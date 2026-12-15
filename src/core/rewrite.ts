@@ -23,8 +23,10 @@ import {
   fmtSeconds,
   type PieceSection,
   pieceOf,
+  type SceneState,
   sceneSoundOf,
   secondsOf,
+  stateOf,
   type VideoModeOptions,
   videoScriptProblems,
 } from "./videoscript.ts";
@@ -71,7 +73,8 @@ export const REWRITE_SCRIPT_SHAPE_VIDEO =
   '    "extra_cards": [{ "id": "<short id>", "kind": "<a free word: character, prop, place>", "names": "<who or what>", "text": "<how it looks and moves, once>", "expressions": [{ "name": "<a free word>", "text": "<how the face reads>" }] }],\n' +
   '    "performance": "<the acting register and timing of the whole piece>",\n' +
   '    "sound": "<the sound of the whole piece: ambience, music, what is never heard>",\n' +
-  '    "negatives": ["<a concrete thing that appears nowhere in the piece>"],\n' +
+  '    "negatives": ["<a concrete thing that appears nowhere in the piece>", { "text": "<a thing that appears nowhere>", "except": "<when a beat needs it, or null>" }],\n' +
+  '    "continuity": { "space": "<the layout of the place and which way the action moves on screen, kept across cuts, or null>", "light": "<where the light comes from, relative to the set, or null>", "hands": "<which hand holds what, or null>" },\n' +
   '    "dialogue_lock": { "no_narration": true, "lines": [{ "speaker": "<who>", "line": "<the exact words>", "at_seconds": "<optional: the second of the piece it is spoken in>" }] },\n' +
   '    "punchline": { "seconds": ["<from>", "<to>"], "setup": "<what the viewer is led to expect>", "escalation": "<how it builds, or null>", "silence": "<the pause before the beat, or null>", "beat": "<the turn that lands>", "reaction": "<the reaction held after it>", "callback": "<what earlier it pays off, or null>" }\n' +
   "  },\n" +
@@ -82,6 +85,7 @@ export const REWRITE_SCRIPT_SHAPE_VIDEO =
   '      "voiceover": "<the words narrated over it, or null when nothing is narrated>",\n' +
   '      "timing_seconds": "<how long it lasts, in seconds, as a number>",\n' +
   '      "on_screen": "<text shown on screen, or null>",\n' +
+  '      "state": { "start": "<objects, hands and props as the shot starts, or null>", "end": "<as it ends, or null>" },\n' +
   '      "beats": [\n' +
   '        { "seconds": [0, 2], "action": "<what happens, as the camera sees it>", "camera": "<the move, by its name, in a short phrase, no seconds; or null>", "camera_through": "<null; or the index of a later beat of this scene, counting from 0, or \\"end\\", when the move runs on>", "performance": "<timing and expression, or null>", "sound": "<what is heard, or null>" },\n' +
   '        { "duration": "<seconds, as a number>", "action": "<what happens next>", "camera": null, "performance": null, "sound": null }\n' +
@@ -335,6 +339,16 @@ export interface ScriptScene {
    */
   beats?: unknown;
   dialogue?: unknown;
+  /**
+   * What the scene's objects, hands and props are at its start and end
+   * (D-73). Held as filed; read it only through `stateIn`.
+   */
+  state?: unknown;
+}
+
+/** A scene's state, when its script carries `piece` (D-73); else none. */
+export function stateIn(script: Pick<Script, "piece">, scene: ScriptScene): SceneState | undefined {
+  return script.piece === undefined ? undefined : stateOf(scene.state);
 }
 
 /** A scene's beats, when its script carries `piece` (D-71); else none. */
@@ -1985,6 +1999,19 @@ export interface RewriteRecord {
    * for a plain rewrite.
    */
   video_prompt?: { label: string | null };
+  /**
+   * The camera rounds the rewrite ran (D-73), when the person set some and
+   * the reviewer did not pass the camera: each round's asking check, and
+   * the cinematography and align runs it replaced, with their evidence.
+   * The rewrite's own runs are the last round's.
+   */
+  camera_rounds?: {
+    round: number;
+    review: { fit: string; notes: string; breaks: string[] };
+    /** Why the round's runs were not kept, when the round did not finish. */
+    failed?: string;
+    replaced: { step: string; run_id: string; evidence: string }[];
+  }[];
   runs: string[];
   evidence: string;
 }

@@ -465,7 +465,7 @@ describe("assembling the prompt (D-67)", () => {
     ]);
     expect(
       built.markdown.startsWith(
-        "# Single-shot video, 12 seconds\n\nOne continuous piece of 12 seconds. Every second below counts from the start of the piece.\n\nFor: any video model\n",
+        "# One video, 12 seconds, in one generation request\n\n2 shots over 12 seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take. Every second below counts from the start of the video.\n\nFor: any video model\n",
       ),
     ).toBe(true);
     expect(videoPromptMarkdown(built.prompt)).toBe(built.markdown);
@@ -1521,9 +1521,9 @@ describe("a prompt a video model reads as given (D-71)", () => {
     const built = build();
     if (!built.ok) throw new Error(built.problems.join("; "));
     expect(built.markdown.split("\n").slice(0, 3)).toEqual([
-      "# Single-shot video, 12 seconds",
+      "# One video, 12 seconds, in one generation request",
       "",
-      "One continuous piece of 12 seconds. Every second below counts from the start of the piece.",
+      "2 shots over 12 seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take. Every second below counts from the start of the video.",
     ]);
     expect(built.characters).toBe(Array.from(built.markdown).length);
   });
@@ -1848,5 +1848,187 @@ describe("review 6 of the single-shot video prompt (D-73)", () => {
     expect(built.markdown).toContain("6.9996–7 s");
     expect(built.markdown).toContain('6.9996 s · Pip: "Hm."');
     expect(built.markdown).not.toMatch(/\b7–7 s|\b7 s · Pip: "Hm\."/);
+  });
+});
+
+// What three video-model readings of assembled prompts asked for (D-73).
+describe("what a video model needs in the prompt (D-73)", () => {
+  const build = (script: unknown = piece()) =>
+    buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: slots(),
+      label: null,
+    });
+  const ok = (script: unknown = piece()) => {
+    const built = build(script);
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built;
+  };
+
+  test("one shot is said to be one continuous take; several are one request joined by cuts", () => {
+    const one = ok(
+      edit((doc) => {
+        doc["piece"]["total_seconds"] = 7;
+        doc["piece"]["punchline"]["seconds"] = [4, 7];
+        doc["piece"]["dialogue_lock"]["lines"][0]["at_seconds"] = 5;
+        doc["scenes"] = [doc["scenes"][0]];
+        doc["scenes"][0]["dialogue"] = [
+          { speaker: "Pip", line: "Not today, toaster.", at_seconds: 5 },
+        ];
+      }),
+    );
+    expect(one.prompt.shots).toBe(1);
+    expect(one.markdown.split("\n").slice(0, 3)).toEqual([
+      "# One video, 7 seconds, in one generation request",
+      "",
+      "One continuous take of 7 seconds, with no cut. Every second below counts from the start of the video.",
+    ]);
+    expect(one.markdown).not.toContain("single-shot");
+    expect(ok().markdown).toContain("2 shots over 12 seconds");
+  });
+
+  test("a line too long for its time is a warning by its pace, in characters for a language without spaces", () => {
+    const built = ok(
+      edit((doc) => {
+        const line = "今天不行，烤麵包機，明天也不行，這整個星期的早上都不行。";
+        doc["piece"]["dialogue_lock"]["lines"][0]["line"] = line;
+        doc["scenes"][1]["dialogue"][0]["line"] = line;
+      }),
+    );
+    expect(built.feasibility).toHaveLength(1);
+    expect(built.feasibility[0]).toContain("characters");
+    expect(built.warnings).toContain(built.feasibility[0]);
+    // The same time is enough for the short line.
+    expect(ok().feasibility).toEqual([]);
+  });
+
+  test("a beat under a second that carries an action, a move and a performance is a warning; one with less is not", () => {
+    const crowded = (performance: string | undefined) =>
+      ok(
+        edit((doc) => {
+          doc["scenes"][1]["beats"][1] = {
+            seconds: [2, 2.6],
+            action: "The toaster jolts.",
+            camera: "Snap zoom onto the lever",
+            ...(performance !== undefined ? { performance } : {}),
+          };
+          doc["scenes"][1]["beats"][2]["seconds"] = [2.6, 5];
+        }),
+      ).feasibility;
+    expect(crowded("Pip's ears flatten.")).toHaveLength(1);
+    expect(crowded("Pip's ears flatten.")[0]).toContain("shorter than a second");
+    expect(crowded(undefined)).toEqual([]);
+    expect(crowded("none")).toEqual([]);
+  });
+
+  test("continuity and each shot's state are printed where a model reads them; their shapes are checked", () => {
+    const built = ok(
+      edit((doc) => {
+        doc["piece"]["continuity"] = {
+          space: "The counter runs left to right; the toaster is screen left of Pip.",
+          light: "Window light from the set's right side",
+          hands: "Pip holds nothing; the kettle stays on its base.",
+        };
+        doc["scenes"][0]["state"] = { start: "Lever up, slots empty", end: "Lever down, bread in" };
+      }),
+    );
+    const md = built.markdown;
+    const art = md.slice(md.indexOf("## 1."), md.indexOf("## 2."));
+    expect(art).toContain(
+      "- Light, from where it falls on the set, kept across every cut: Window light from the set's right side",
+    );
+    expect(art).toContain(
+      "- Hands and what they hold, kept across every cut: Pip holds nothing; the kettle stays on its base.",
+    );
+    const beats = md.slice(md.indexOf("## 3."), md.indexOf("## 4."));
+    expect(beats.indexOf("  - As the shot starts: Lever up, slots empty")).toBeLessThan(
+      beats.indexOf("Pip stares at the toaster."),
+    );
+    expect(beats).toContain("  - As the shot ends: Lever down, bread in");
+    const problems = (change: (doc: Record<string, any>) => void) =>
+      videoScriptProblems(edit(change), MODE);
+    expect(problems((doc) => (doc["piece"]["continuity"] = "left to right"))).toEqual([
+      expect.stringContaining("piece.continuity"),
+    ]);
+    expect(problems((doc) => (doc["scenes"][0]["state"] = { start: "a", middle: "b" }))).toEqual([
+      expect.stringContaining("scenes[0].state"),
+    ]);
+    // null is absent, as everywhere in the mode.
+    expect(problems((doc) => (doc["piece"]["continuity"] = { space: null }))).toEqual([]);
+    expect(problems((doc) => (doc["scenes"][0]["state"] = null))).toEqual([]);
+  });
+
+  test("a negative may carry its exception; plain negatives still hold, and a bare object does not", () => {
+    const built = ok(
+      edit((doc) => {
+        doc["piece"]["negatives"] = [
+          "captions or subtitles of any kind.",
+          { text: "Mouth movement.", except: "except when Pip says his one line" },
+          { text: "a second cat" },
+        ];
+      }),
+    );
+    const negatives = built.markdown.slice(
+      built.markdown.indexOf("## 7."),
+      built.markdown.indexOf("## 8."),
+    );
+    // A plain negative is printed as filed, as before.
+    expect(negatives).toContain("- captions or subtitles of any kind.\n");
+    expect(negatives).toContain("- Mouth movement, except when Pip says his one line\n");
+    expect(negatives).toContain("- a second cat\n");
+    for (const bad of [
+      { except: "x" },
+      { text: "a dog", except: 3 },
+      { text: "a dog", when: "x" },
+      4,
+    ])
+      expect(
+        videoScriptProblems(
+          edit((doc) => (doc["piece"]["negatives"] = [bad])),
+          MODE,
+        ),
+        JSON.stringify(bad),
+      ).toEqual([expect.stringContaining("piece.negatives must be a list of text")]);
+  });
+
+  test("every camera text's length is reported, the scene's camera section and each beat's", () => {
+    const built = ok();
+    const from = built.camera_texts.map((t) => t.from);
+    expect(from).toContain("scenes.scene-1.camera");
+    expect(from.some((f) => f.startsWith("scenes.scene-2.beats"))).toBe(true);
+    for (const text of built.camera_texts) expect(text.characters).toBeGreaterThan(0);
+  });
+
+  test("max_camera_chars and camera_rounds are person-set numbers, never part of the pairing's digest", () => {
+    const layer = (video_prompt: unknown) =>
+      parseLayer(
+        {
+          schema: "bungo-layer/v1",
+          layer: "shared",
+          id: "shared",
+          script_types: { "short-gag": { video_prompt } },
+        },
+        "shared",
+      );
+    expect(
+      resolveScriptType([layer({ max_camera_chars: 90, camera_rounds: 2 })], "short-gag")
+        ?.video_prompt,
+    ).toEqual({ label: null, max_camera_chars: 90, camera_rounds: 2 });
+    expect(resolveScriptType([layer({ camera_rounds: 2 })], "short-gag")?.digest).toBe(
+      resolveScriptType([layer({})], "short-gag")?.digest,
+    );
+    expect(resolveScriptType([layer({})], "short-gag")?.video_prompt).toEqual({ label: null });
+    for (const bad of [
+      { camera_rounds: 4 },
+      { camera_rounds: -1 },
+      { camera_rounds: 1.5 },
+      { max_camera_chars: 0 },
+    ])
+      expect(
+        code(() => layer(bad)),
+        JSON.stringify(bad),
+      ).toBe("invalid_layer");
   });
 });

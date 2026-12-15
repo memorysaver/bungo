@@ -17,17 +17,23 @@ import {
   beatsIn,
   colourIn,
   type SceneCamera,
+  type Script,
+  type ScriptScene,
   scriptOf,
   soundIn,
+  stateIn,
   validateScript,
 } from "./rewrite.ts";
 import {
   type DialogueLine,
   fmtSeconds,
+  meaningful,
+  negativeOf,
   type PieceSection,
   resolveSpoken,
-  meaningful,
   secondsOf,
+  SPEECH_PACE,
+  type SpokenItem,
   type VideoCard,
 } from "./videoscript.ts";
 
@@ -73,6 +79,12 @@ export interface VideoPrompt {
   style: string;
   label: string | null;
   total_seconds: number;
+  /**
+   * How many shots the one generation request holds (D-73): the script's
+   * scenes, joined by the transitions of the camera section. Absent in a
+   * prompt filed before; read it as the number of scenes.
+   */
+  shots?: number;
   locks: {
     script_sha256: string;
     art_direction: { from: string; sha256: string } | null;
@@ -104,6 +116,10 @@ export interface VideoPromptRecord {
   characters?: number;
   /** What the rewrite's reviewer said of it, when a check did not pass (D-71). */
   review?: PromptReview;
+  /** What may not fit in its seconds, as warned (D-73). */
+  feasibility?: string[];
+  /** The longest camera text, where it came from and its length (D-73); null with none. */
+  camera_longest?: { from: string; characters: number } | null;
   evidence: string;
   recorded_at: string;
 }
@@ -391,6 +407,13 @@ export function buildVideoPrompt(input: {
       warnings: string[];
       /** The paste-ready prompt's length in characters (D-71). */
       characters: number;
+      /**
+       * What may not fit in its seconds (D-73): a line too long to say in
+       * its time, a beat too short for all it carries. Also in warnings.
+       */
+      feasibility: string[];
+      /** Every camera text of the prompt, with where it came from and its length (D-73). */
+      camera_texts: { from: string; characters: number }[];
     } {
   const raw = input.script;
   if (!isRecord(raw)) return { ok: false, problems: ["script.json is not a JSON object"] };
@@ -441,6 +464,17 @@ export function buildVideoPrompt(input: {
   if (anchor) push("art-direction", { from: provenance(anchor.from), text: anchor.text });
   if (nonEmpty(piece.art_direction))
     push("art-direction", { from: "piece.art_direction", text: piece.art_direction });
+  // What stays the same across the cuts (D-73), under bungo's own labels.
+  const continuityLabels: [keyof NonNullable<PieceSection["continuity"]>, string][] = [
+    ["space", "Space and screen direction, kept across every cut"],
+    ["light", "Light, from where it falls on the set, kept across every cut"],
+    ["hands", "Hands and what they hold, kept across every cut"],
+  ];
+  for (const [key, label] of continuityLabels) {
+    const text = piece.continuity?.[key];
+    if (said(text))
+      push("art-direction", { from: `piece.continuity.${key}`, text: `${label}: ${text}` });
+  }
 
   // 2. Cards: the layers' cards the piece names (all of them when it names
   // none), word for word, then the piece's own.
@@ -469,10 +503,24 @@ export function buildVideoPrompt(input: {
         text: `On screen: ${onScreen}`,
         level: 1,
       });
+    // What the shot's objects and hands are as it starts and ends (D-73).
+    const state = stateIn(script, scene);
+    if (said(state?.start))
+      push("beats", {
+        from: sceneFrom(scene.id, "state.start"),
+        text: `As the shot starts: ${state.start}`,
+        level: 1,
+      });
     for (const { at, index } of beats)
       push("beats", {
         from: sceneFrom(scene.id, `beats[${index}].action`),
         text: `${range(at[0], at[1])}: ${beatsIn(script, scene)[index]?.action ?? ""}`,
+        level: 1,
+      });
+    if (said(state?.end))
+      push("beats", {
+        from: sceneFrom(scene.id, "state.end"),
+        text: `As the shot ends: ${state.end}`,
         level: 1,
       });
   }
@@ -655,8 +703,17 @@ export function buildVideoPrompt(input: {
   // 7. Negatives: the layers' standing ones first (D-71), then the piece's, as written.
   for (const negative of input.slots.negatives)
     push("negatives", { from: provenance(negative.from), text: negative.text });
-  for (const [k, negative] of (piece.negatives ?? []).entries())
-    push("negatives", { from: `piece.negatives[${k}]`, text: negative });
+  // A negative with an exception says when it does not hold (D-73).
+  for (const [k, given] of (piece.negatives ?? []).entries()) {
+    const negative = negativeOf(given);
+    push("negatives", {
+      from: `piece.negatives[${k}]`,
+      text:
+        negative.except !== undefined
+          ? `${inner(negative.text)}, except ${inner(negative.except).replace(/^except\s+/i, "")}`
+          : negative.text,
+    });
+  }
 
   // 8. Punchline: how the last seconds land.
   const punchline = piece.punchline;
@@ -693,6 +750,7 @@ export function buildVideoPrompt(input: {
     style: input.rewrite.style,
     label: input.label,
     total_seconds: total,
+    shots: script.scenes.length,
     locks: {
       script_sha256: digestJson(raw),
       art_direction: anchor ? { from: provenance(anchor.from), sha256: sha256(anchor.text) } : null,
@@ -720,17 +778,100 @@ export function buildVideoPrompt(input: {
     warnings.push(
       `The punchline ends at ${fmtSeconds(punchline.seconds[1])} s; the piece runs ${fmtSeconds(total)} s. A punchline usually lands in the last seconds: check that the time after it is the reaction held, not a new beat.`,
     );
+  const feasibility = feasibilityOf(script, placed, resolved.items);
+  warnings.push(...feasibility);
   const markdown = videoPromptMarkdown(prompt);
-  return { ok: true, prompt, markdown, warnings, characters: promptCharacters(markdown) };
+  return {
+    ok: true,
+    prompt,
+    markdown,
+    warnings,
+    characters: promptCharacters(markdown),
+    feasibility,
+    camera_texts: (sections.get("camera") ?? [])
+      .filter((part) => part.from !== "none")
+      .map((part) => ({
+        from: part.from,
+        characters: Array.from(part.text.replace(/^[^:]*: /, "")).length,
+      })),
+  };
+}
+
+/** The seconds a line needs at the quick end of a natural pace (D-73). */
+export function speakingSeconds(line: string): number {
+  const dense = Array.from(
+    line.matchAll(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu),
+  ).length;
+  const rest = line
+    .replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, " ")
+    .split(/\s+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+  return dense / SPEECH_PACE.characters + rest / SPEECH_PACE.words;
+}
+
+/** A beat shorter than this carries one thing at most (D-73). */
+export const CROWDED_BEAT_SECONDS = 1;
+
+/**
+ * What may not fit in its seconds (D-73), as warnings, never refusals: a
+ * spoken line that needs more time than it has before the next line of
+ * its scene or the scene's end, and a beat shorter than about a second
+ * that carries an action, a camera move and a performance at once.
+ */
+function feasibilityOf(
+  script: Script,
+  placed: {
+    scene: ScriptScene;
+    start: number;
+    end: number;
+    beats: { at: [number, number]; index: number }[];
+  }[],
+  items: readonly SpokenItem[],
+): string[] {
+  const found: string[] = [];
+  for (const [i, place] of placed.entries()) {
+    const spoken = items
+      .filter((item) => item.scene === i)
+      .map((item) => ({ item, from: item.at ?? place.start }))
+      .sort((a, b) => a.from - b.from);
+    for (const [k, { item, from }] of spoken.entries()) {
+      const next = spoken.slice(k + 1).find((later) => later.from > from + 1e-6);
+      const until = next?.from ?? place.end;
+      const has = until - from;
+      const needs = speakingSeconds(item.line);
+      if (needs > has + 1e-6)
+        found.push(
+          `${item.kind === "narration" ? "The narration" : `${item.speaker ?? "A"}'s line`} "${item.line}" in scene ${place.scene.id} needs at least ${fmtSeconds(Math.round(needs * 10) / 10)} s even said quickly (about ${SPEECH_PACE.characters} characters or ${SPEECH_PACE.words} words a second), and has ${fmtSeconds(has)} s from ${fmtSeconds(from)} s${next ? " to the next line" : " to the end of its scene"}. Shorten the line or give it more time.`,
+        );
+    }
+    const beats = beatsIn(script, place.scene);
+    for (const { at, index } of place.beats) {
+      const beat = beats[index];
+      if (beat === undefined) continue;
+      const length = at[1] - at[0];
+      if (
+        length < CROWDED_BEAT_SECONDS - 1e-6 &&
+        said(beat.action) &&
+        said(beat.camera) &&
+        said(beat.performance)
+      )
+        found.push(
+          `Beat ${index} of scene ${place.scene.id} (${range(at[0], at[1])}) is shorter than a second and carries an action, a camera move and a performance at once; a video model rarely shows all three in that time. Give it more time, or move one of them to the next beat.`,
+        );
+    }
+  }
+  return found;
 }
 
 /** The prompt as paste-ready Markdown: a title line, then the eight sections in order. */
 export function videoPromptMarkdown(prompt: VideoPrompt): string {
   const lines = [
-    `# Single-shot video, ${fmtSeconds(prompt.total_seconds)} seconds`,
+    `# One video, ${fmtSeconds(prompt.total_seconds)} seconds, in one generation request`,
     "",
-    // bungo's own fixed sentence, like the section titles (D-71).
-    `One continuous piece of ${fmtSeconds(prompt.total_seconds)} seconds. Every second below counts from the start of the piece.`,
+    // bungo's own fixed sentence, like the section titles (D-71): one
+    // request of several shots joined by cuts, or one continuous take,
+    // never read as one take when it is several shots (D-73).
+    headerSentence(prompt),
   ];
   // The label is one line, whatever it was given as (D-69): it never adds a heading.
   if (prompt.label !== null) lines.push("", `For: ${prompt.label.replace(/\s+/g, " ").trim()}`);
@@ -746,6 +887,17 @@ export function videoPromptMarkdown(prompt: VideoPrompt): string {
     }
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** The fixed sentence under the title (D-71, D-73). */
+function headerSentence(prompt: VideoPrompt): string {
+  const seconds = fmtSeconds(prompt.total_seconds);
+  const shots = prompt.shots ?? prompt.sections.length;
+  const shape =
+    shots === 1
+      ? `One continuous take of ${seconds} seconds, with no cut.`
+      : `${shots} shots over ${seconds} seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take.`;
+  return `${shape} Every second below counts from the start of the video.`;
 }
 
 /** The length of a paste-ready prompt in characters, as a person counts them (D-71). */

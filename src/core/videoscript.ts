@@ -69,9 +69,85 @@ export interface PieceSection {
   extra_cards?: VideoCard[];
   performance?: string;
   sound?: string;
-  negatives?: string[];
+  /** Text, or text with when it does not hold (D-73). */
+  negatives?: (string | ScopedNegative)[];
+  /** What stays the same across the cuts (D-73). */
+  continuity?: Continuity;
   dialogue_lock?: DialogueLock;
   punchline?: Punchline;
+}
+
+/**
+ * A negative with its exception (D-73): what appears nowhere, except when
+ * a beat needs it ("no mouth movement" except when the character laughs),
+ * so a negative never forbids what a beat requires.
+ */
+export interface ScopedNegative {
+  text: string;
+  except?: string;
+}
+
+/** The keys a scoped negative may have. */
+const NEGATIVE_KEYS = ["text", "except"];
+
+/**
+ * What a video model must keep the same from shot to shot (D-73): the
+ * space and its screen direction, where the light comes from relative to
+ * the set, and which hand holds what. Each is optional text.
+ */
+export interface Continuity {
+  space?: string;
+  light?: string;
+  hands?: string;
+}
+
+/** The keys of piece.continuity. */
+export const CONTINUITY_KEYS = ["space", "light", "hands"] as const;
+
+/**
+ * What a scene's objects, hands and props are at its start and its end
+ * (D-73): "bag in right hand" to "bag on the floor".
+ */
+export interface SceneState {
+  start?: string;
+  end?: string;
+}
+
+/** The keys of a scene's state. */
+export const STATE_KEYS = ["start", "end"] as const;
+
+/** The problems of an object of optional texts with only the given keys (D-73). */
+function textsProblems(raw: unknown, keys: readonly string[], where: string): string[] {
+  if (!isRecord(raw)) return [`${where} must be an object with ${keys.join(", ")}`];
+  const problems: string[] = [];
+  for (const key of Object.keys(raw))
+    if (!keys.includes(key))
+      problems.push(`${where} has "${key}", which it does not take (only ${keys.join(", ")})`);
+  for (const key of keys)
+    if (!optionalText(raw[key])) problems.push(`${where}.${key} must be text`);
+  return problems;
+}
+
+/** Such an object as the host holds it: null keys left out (D-73). */
+function textsOf<T>(raw: unknown, keys: readonly string[]): T | undefined {
+  if (!isRecord(raw)) return undefined;
+  const held: Record<string, string> = {};
+  for (const key of keys) if (nonEmpty(raw[key])) held[key] = raw[key];
+  return held as T;
+}
+
+/** A scene's state as the host holds it; undefined when it does not read (D-73). */
+export function stateOf(raw: unknown): SceneState | undefined {
+  return textsProblems(raw, STATE_KEYS, "state").length === 0
+    ? textsOf<SceneState>(raw, STATE_KEYS)
+    : undefined;
+}
+
+/** A negative's text and exception, whichever shape it was written in (D-73). */
+export function negativeOf(raw: string | ScopedNegative): ScopedNegative {
+  return typeof raw === "string"
+    ? { text: raw }
+    : { text: raw.text, ...(nonEmpty(raw.except) ? { except: raw.except } : {}) };
 }
 
 /** How the host checks a script for the mode; absent outside it. */
@@ -91,6 +167,14 @@ export interface VideoModeOptions {
 }
 
 const EPS = 1e-6;
+
+/**
+ * The quick end of how fast a line is said (D-73), used only to warn: a
+ * line that needs more time than this cannot fit at any natural pace.
+ * A language written without spaces is about 4 to 5 characters a second;
+ * one with spaces about 2.5 to 3 words a second.
+ */
+export const SPEECH_PACE = { characters: 5, words: 3 } as const;
 
 /**
  * Whether a text says something to show (D-72): not empty and not a word
@@ -366,6 +450,12 @@ export function pieceOf(raw: unknown): PieceSection | undefined {
   for (const [key, value] of Object.entries(raw)) if (present(value)) held[key] = value;
   if (Array.isArray(held["extra_cards"]))
     held["extra_cards"] = (held["extra_cards"] as VideoCard[]).map((card) => cardOf(card));
+  if (Array.isArray(held["negatives"]))
+    held["negatives"] = (held["negatives"] as (string | ScopedNegative)[]).map((n) =>
+      typeof n === "string" ? n : negativeOf(n),
+    );
+  if (isRecord(held["continuity"]))
+    held["continuity"] = textsOf<Continuity>(held["continuity"], CONTINUITY_KEYS);
   if (isRecord(held["dialogue_lock"])) {
     const lock = held["dialogue_lock"];
     held["dialogue_lock"] = {
@@ -664,10 +754,26 @@ export function videoScriptProblems(
     const needsOwn = inMode && mode?.standingNegatives !== true;
     if (!present(negatives)) {
       if (needsOwn) problems.push("piece needs negatives: at least one thing that appears nowhere");
-    } else if (!Array.isArray(negatives) || negatives.some((n) => !nonEmpty(n)))
-      problems.push("piece.negatives must be a list of text");
+    } else if (
+      !Array.isArray(negatives) ||
+      negatives.some(
+        (n) =>
+          !nonEmpty(n) &&
+          !(
+            isRecord(n) &&
+            Object.keys(n).every((key) => NEGATIVE_KEYS.includes(key)) &&
+            nonEmpty(n["text"]) &&
+            optionalText(n["except"])
+          ),
+      )
+    )
+      problems.push(
+        'piece.negatives must be a list of text, or of { "text", "except" } where a beat needs what it rules out',
+      );
     else if (needsOwn && negatives.length === 0)
       problems.push("piece needs negatives: at least one thing that appears nowhere");
+    if (present(piece["continuity"]))
+      problems.push(...textsProblems(piece["continuity"], CONTINUITY_KEYS, "piece.continuity"));
     const cards = piece["cards"];
     const extra = piece["extra_cards"];
     const extraIds = new Set<string>();
@@ -729,6 +835,8 @@ export function videoScriptProblems(
         );
       ids.add(scene["id"]);
     }
+    if (present(scene["state"]))
+      problems.push(...textsProblems(scene["state"], STATE_KEYS, `scenes[${i}].state`));
     const secs = secondsOf(scene["timing_seconds"]);
     if (secs === null) allNumeric = false;
     else sum += secs;

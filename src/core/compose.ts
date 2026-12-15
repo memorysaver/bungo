@@ -189,7 +189,32 @@ export interface ScriptTypeDef {
    * The single-shot video prompt mode (D-67); opt-in. The label is free
    * text shown at the top of the prompt: bungo never branches on it.
    */
-  video_prompt?: { label?: string; max_chars?: number };
+  video_prompt?: VideoPromptMode;
+}
+
+/**
+ * A style's video prompt settings (D-67, D-71, D-73): a label, and three
+ * numbers a person may set. max_chars and max_camera_chars are lengths
+ * the prompt and its camera texts are warned about past, never held to;
+ * camera_rounds is how many more passes the cinematographer gets when
+ * the reviewer does not pass the camera (0, the default, none).
+ */
+export interface VideoPromptMode {
+  label?: string;
+  max_chars?: number;
+  max_camera_chars?: number;
+  camera_rounds?: number;
+}
+
+/** The most camera rounds a person may set (D-73): each round is a routed step. */
+export const MAX_CAMERA_ROUNDS = 3;
+
+/** Absent, or a whole number from min to max (D-73). */
+function wholeIn(value: unknown, min: number, max: number): boolean {
+  return (
+    value === undefined ||
+    (typeof value === "number" && Number.isInteger(value) && value >= min && value <= max)
+  );
 }
 
 /** The video prompt slots of one rules layer (D-67). */
@@ -230,7 +255,7 @@ export interface ResolvedScriptType {
    * max_chars, when a person set one, is a length the prompt is warned
    * about past, never held to (D-71).
    */
-  video_prompt?: { label: string | null; max_chars?: number };
+  video_prompt?: { label: string | null } & Omit<VideoPromptMode, "label">;
   /** One digest over the resolved pairing: changing a model changes it. */
   digest: string;
 }
@@ -557,19 +582,20 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       if (
         mode !== undefined &&
         (!isRecord(mode) ||
-          Object.keys(mode).some((key) => key !== "label" && key !== "max_chars") ||
+          Object.keys(mode).some(
+            (key) => !["label", "max_chars", "max_camera_chars", "camera_rounds"].includes(key),
+          ) ||
           (mode["label"] !== undefined &&
             (typeof mode["label"] !== "string" ||
               mode["label"].trim() === "" ||
               /[\r\n]/.test(mode["label"]))) ||
-          (mode["max_chars"] !== undefined &&
-            (typeof mode["max_chars"] !== "number" ||
-              !Number.isInteger(mode["max_chars"]) ||
-              mode["max_chars"] < 1)))
+          !wholeIn(mode["max_chars"], 1, Number.MAX_SAFE_INTEGER) ||
+          !wholeIn(mode["max_camera_chars"], 1, Number.MAX_SAFE_INTEGER) ||
+          !wholeIn(mode["camera_rounds"], 0, MAX_CAMERA_ROUNDS))
       )
         throw configError(
           "invalid_layer",
-          `${at}.video_prompt: expected an object with an optional label (free text, one line) and an optional max_chars (a whole number of at least 1).`,
+          `${at}.video_prompt: expected an object with an optional label (free text, one line), an optional max_chars and max_camera_chars (each a whole number of at least 1) and an optional camera_rounds (a whole number from 0 to ${MAX_CAMERA_ROUNDS}).`,
         );
     }
   }
@@ -1099,7 +1125,7 @@ export function resolveScriptType(
   const techniques: string[] = [];
   const images: string[] = [];
   let shotBook: { lock_cards: string; transition_kinds: string[] } | undefined;
-  let videoPrompt: { label: string | null; max_chars?: number } | undefined;
+  let videoPrompt: ResolvedScriptType["video_prompt"];
   for (const layer of layers) {
     const def = layer.script_types?.[style];
     if (def === undefined) continue;
@@ -1128,11 +1154,15 @@ export function resolveScriptType(
     }
     if (def.video_prompt !== undefined)
       // A later layer's label replaces an earlier one; one without a label keeps it (D-67).
+      // Each number likewise (D-71, D-73).
       videoPrompt = {
         label: def.video_prompt.label ?? videoPrompt?.label ?? null,
-        ...((def.video_prompt.max_chars ?? videoPrompt?.max_chars) !== undefined
-          ? { max_chars: def.video_prompt.max_chars ?? videoPrompt?.max_chars }
-          : {}),
+        ...Object.fromEntries(
+          (["max_chars", "max_camera_chars", "camera_rounds"] as const).flatMap((key) => {
+            const value = def.video_prompt?.[key] ?? videoPrompt?.[key];
+            return value !== undefined ? [[key, value]] : [];
+          }),
+        ),
       };
   }
   if (!found) return null;
@@ -1162,8 +1192,10 @@ export function resolveScriptType(
       // Only when configured, so a pairing without a shot book digests
       // exactly as it did before D-50 (D-55).
       ...(shotBook ? { shot_book: shotBook } : {}),
-      // Likewise only when configured (D-67); max_chars is a warning
-      // threshold for the assembled prompt, never part of the writing (D-71).
+      // Likewise only when configured (D-67); max_chars and
+      // max_camera_chars are warning thresholds for the assembled prompt,
+      // and camera_rounds a number of extra passes, never part of what a
+      // role is routed to write (D-71, D-73).
       ...(videoPrompt ? { video_prompt: { label: videoPrompt.label } } : {}),
     }),
   };
