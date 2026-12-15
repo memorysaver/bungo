@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15ca1e9c98238-181fc1-0
+title: Records updated
+status: recorded
+description: 'Declare the AEP delta spec project-ledger/changes/C-7/specs/shot-book/spec.md and the release before acceptance: released in 0.16.0 (PR #51, tag v0.16.0)'
+refs:
+- C-7
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:26:16.779Z
+updated_at: 2026-12-15T07:26:16.779Z
+data:
+  recorded_at: 2026-12-15T07:26:16.779Z
+  revisions:
+    C-7: de1b4fee5ed415f453de3b7159921b63aa6545e58c0d1123ccb6529cae4a0faf
+  transitions:
+  - after_revision: de1b4fee5ed415f453de3b7159921b63aa6545e58c0d1123ccb6529cae4a0faf
+    before_revision: 9f768caa18a5b26c82ea4cd7348bfe0d2dfb5a75cae9bea68e5d1283e6568114
+    from: pending
+    id: C-7
+    kind: change
+    to: pending

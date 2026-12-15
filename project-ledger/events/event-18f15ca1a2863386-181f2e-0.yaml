@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15ca1a2863386-181f2e-0
+title: Records updated
+status: recorded
+description: 'Declare the AEP delta spec project-ledger/changes/C-5/specs/series/spec.md and the release before acceptance: released in 0.14.0 (PR #45, tag v0.14.0)'
+refs:
+- C-5
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:26:15.583Z
+updated_at: 2026-12-15T07:26:15.583Z
+data:
+  recorded_at: 2026-12-15T07:26:15.583Z
+  revisions:
+    C-5: c0f2a406045b5133980c17406ad84fdae5d69e1ec904fe7723b87d729ee9e45d
+  transitions:
+  - after_revision: c0f2a406045b5133980c17406ad84fdae5d69e1ec904fe7723b87d729ee9e45d
+    before_revision: 888fe6190ae79a2b3317fb147aa8c9d07ae025a3b1d621117b9853e272cb8046
+    from: pending
+    id: C-5
+    kind: change
+    to: pending
