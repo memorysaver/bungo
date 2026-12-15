@@ -164,8 +164,10 @@ starts a new rewrite from the copy in force. The reviewer adds a
 A style outside the mode is never refused for these fields unless its
 script carries a `piece` section: its cinematographer may leave out
 beats and dialogue, and its reviewer's `video_prompt` key is ignored. A
-script filed before them reads back as before: what does not read is
-left out.
+script filed before them reads back as before: without `piece`, its old
+`beats` and `dialogue`, its scene sound and its colour are kept exactly
+as filed, and beats and dialogue are never read as copy; with `piece`,
+what does not read is left out.
 
 Read the round's script and the alignment to your person as for any
 rewrite (procedure `rewrite`). Their reaction to it is `bungo feel
