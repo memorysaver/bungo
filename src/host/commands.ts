@@ -597,6 +597,8 @@ import {
   checkChange,
   derive as deriveWorkflow,
   inScope,
+  type MissingRecord,
+  notWorkflowRecord,
   parseStage,
   type PieceView,
   scopeFlag,
@@ -19035,7 +19037,9 @@ export async function cmdWorkflow(
           ? [
               `Stale: the pieces' records changed since it was derived. bungo workflow derive${scopeFlag(scope)} refreshes it and keeps every edit.`,
             ]
-          : []),
+          : stale === null
+            ? [STALE_UNKNOWN]
+            : []),
         ...(story && view ? pieceLines(story.id, view, record, "show") : []),
       ],
     };
@@ -19169,7 +19173,10 @@ function pieceLines(
             ? " It is what next recommends."
             : ` Not now: next recommends ${mode.recommended} first.`
           : `${mode === "runs" ? " Run:" : " Its command:"} ${n.command}${n.kind === "rewrite-accepted" ? " (your person's decision: ask them and relay their words)" : ""}`;
-    lines.push(`Workflow: next in the process is ${n.stage}: ${why}.${command}`);
+    const missing = n.missing
+      ? ` No command: story ${storyId} has no ${MISSING_TEXT[n.missing.record]} on its chain for it to name${n.missing.skipped.length > 0 ? `; the person skipped ${n.missing.skipped.join(", ")}` : ""}. Ask your person; nothing is blocked.`
+      : "";
+    lines.push(`Workflow: next in the process is ${n.stage}: ${why}.${command}${missing}`);
   } else
     lines.push(
       view.of === 0 && record.process.every((stage) => stage.added === undefined)
@@ -19182,6 +19189,13 @@ function pieceLines(
     );
   return lines;
 }
+
+/** A record a stage needs, as a person reads it. */
+const MISSING_TEXT: Record<MissingRecord, string> = {
+  rewrite: "rewrite",
+  "production-handoff": "production handoff",
+  "production-build": "production build",
+};
 
 /** A warning for a stage a piece went on past without, with how to skip it in the person's words. */
 function passedWarning(
@@ -19221,6 +19235,12 @@ function workflowForNext(
       scope === null
         ? ""
         : ` bungo workflow derive${scopeFlag(scope)} moves ${workflowRel(scope)} aside, beside it, and writes a fresh record; the edits in it stay in the file it was moved to.`;
+    // The mend above names the derive with its scope: the record's own
+    // message, which names it without one, is cut to what is wrong.
+    const reason =
+      error.code === "invalid_workflow" && scope !== null
+        ? notWorkflowRecord(workflowRel(scope))
+        : error.message.replace(/[.\s]+$/, "");
     return {
       data: {
         recorded: false,
@@ -19229,7 +19249,7 @@ function workflowForNext(
       },
       lines: [],
       warnings: [
-        `Workflow: the record could not be read, so nothing is recommended from it: ${error.message}.${mend}`,
+        `Workflow: the record could not be read, so nothing is recommended from it: ${reason}.${mend}`,
       ],
       recommends: null,
     };
@@ -19251,6 +19271,10 @@ function unreadableWorkflow(project: Project, story: Story): WorkflowScope | nul
   }
   return null;
 }
+
+/** What next and workflow show say when a story could not be read to tell whether the record is stale. */
+const STALE_UNKNOWN =
+  "Workflow: whether other pieces' records changed since it was derived is unknown: a story of the project could not be read.";
 
 /** The codes of a workflow record that is there but cannot be read: derive moves it aside. */
 const UNREADABLE_WORKFLOW = ["invalid_workflow", "invalid_json"];
@@ -19316,9 +19340,7 @@ function workflowForNextOf(
             `Workflow: other pieces' records changed since it was derived; bungo workflow derive${scopeFlag(record.scope)} refreshes it and keeps the person's edits.`,
           ]
         : stale === null
-          ? [
-              "Workflow: whether other pieces' records changed since it was derived is unknown: a story of the project could not be read.",
-            ]
+          ? [STALE_UNKNOWN]
           : []),
     ],
     warnings: view.passed_without.map((passed) => passedWarning(story.id, view, passed)),

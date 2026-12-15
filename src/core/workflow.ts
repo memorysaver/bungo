@@ -211,10 +211,13 @@ interface LiveStage {
  * What the piece in hand has now: only its live chain counts, never what
  * its ledger once showed (past pieces keep "ever seen", observePiece).
  *
- * - The chain starts at the copy the person accepted now (the draft loop
- *   is accepted); without one it is empty.
- * - Rewrites count when they are of that copy: their base is it, or a
- *   rewrite of it (--from-rewrite).
+ * - The chain starts at what the person accepted and did not reopen: the
+ *   copy in force (the draft loop is accepted) and the rewrite in force
+ *   (their latest acceptance of a rewrite, unless a round, a reaction to
+ *   the copy or a copy acceptance came after it); with neither it is empty.
+ * - Rewrites count when they are of that copy (their base is it, or a
+ *   rewrite of it, --from-rewrite), or are the rewrite in force and the
+ *   rewrites it was written from.
  * - One of them is the current rewrite: the latest one, until the person
  *   accepts one or one is handed off; that one stays current until another
  *   is accepted or handed off, or a rewrite is written from it.
@@ -223,13 +226,15 @@ interface LiveStage {
  *   that handoff's latest production build.
  */
 export interface LiveChain {
+  /** What the chain starts at: the copy in force, else the rewrite in force; null when empty. */
+  from: "copy" | "rewrite" | null;
   stages: LiveStage[];
   /** The current rewrite: the one a handoff or an acceptance should name. */
   rewrite: RewriteRecord | null;
   /** The current rewrite's latest handoff, and that handoff's latest production build. */
   handoff: string | null;
   build: string | null;
-  /** The person's latest reaction to the current rewrite, when no acceptance of it came after. */
+  /** The person's latest reaction to the current rewrite, when no acceptance or handoff of it came after. */
   reaction: { rewrite: RewriteRecord; reaction: string } | null;
 }
 
@@ -306,6 +311,7 @@ function ofAcceptedCopy(
 
 export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
   const empty: LiveChain = {
+    from: null,
     stages: [],
     rewrite: null,
     handoff: null,
@@ -320,6 +326,7 @@ export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
   // no round, reaction to the copy or copy acceptance came after it.
   const acceptedRewrite = latestAcceptedRewrite(records);
   if (!accepted && !acceptedRewrite) return empty;
+  const from = accepted ? "copy" : "rewrite";
   const lineage = new Set<string>();
   for (
     let r: RewriteRecord | undefined = acceptedRewrite ?? undefined;
@@ -369,7 +376,8 @@ export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
     }
   });
   const now = current as RewriteRecord | null;
-  if (now === null) return { stages, rewrite: null, handoff: null, build: null, reaction: null };
+  if (now === null)
+    return { from, stages, rewrite: null, handoff: null, build: null, reaction: null };
   const at = records.indexOf(now);
   const after = records.slice(at + 1);
   const acceptance = after.find((r) => personAccepts(r, now.id));
@@ -402,6 +410,7 @@ export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
           (r.type === "production-handoff" && ref(r, "rewrite") === now.id),
       );
   return {
+    from,
     stages,
     rewrite: now,
     handoff: handoff?.id ?? null,
@@ -630,12 +639,17 @@ export function buildRecord(
   };
 }
 
+/** What is wrong with a file that is not a workflow record, without what mends it. */
+export function notWorkflowRecord(where: string): string {
+  return `${where} is not a bungo workflow record (schema "${WORKFLOW_SCHEMA}")`;
+}
+
 /** Check a record read from disk enough to use it; anything else is refused with where it is. */
 export function parseWorkflow(value: unknown, where: string): WorkflowRecord {
   if (!workflowShape(value))
     throw configError(
       "invalid_workflow",
-      `${where} is not a bungo workflow record (schema "${WORKFLOW_SCHEMA}"). bungo writes it: bungo workflow derive moves the unreadable file aside, beside it, and writes a fresh record; the edits in it are not carried over, so look at the file it was moved to.`,
+      `${notWorkflowRecord(where)}. bungo writes it: bungo workflow derive moves the unreadable file aside, beside it, and writes a fresh record; the edits in it are not carried over, so look at the file it was moved to.`,
     );
   return value;
 }
@@ -839,9 +853,23 @@ export interface NextStage {
    * script (--from-rewrite), before anything after it.
    */
   answers_reaction?: { rewrite: string; reaction: string };
-  /** The command that does it, with this piece's own ids where it has them; null when bungo has none. */
+  /**
+   * Set when the stage acts on a record the piece's live chain does not
+   * have (no rewrite to accept or hand off, no handoff to build from, no
+   * production build to release): that record's kind, and the stages of
+   * that kind the person skipped. The command is then null.
+   */
+  missing?: { record: MissingRecord; skipped: string[] };
+  /**
+   * The command that does it, with this piece's own ids where it has them;
+   * null when bungo has none, or when an id it needs is not on the
+   * piece's chain (`missing`).
+   */
   command: string | null;
 }
+
+/** A record a stage's command names: the stage kind that makes it. */
+export type MissingRecord = "rewrite" | "production-handoff" | "production-build";
 
 export interface PassedStage {
   stage: string;
@@ -859,52 +887,58 @@ function stageMet(stage: StageRef, own: readonly string[]): boolean {
 
 /**
  * One piece against the process on record. The piece's own stages are its
- * live chain now (liveChain): what it has after the copy the person
- * accepted now, never a rewrite of an earlier copy or a build of an
- * earlier rewrite. The counts are of the other pieces in the record, so a
- * piece never counts for itself. A stage only this piece went through is
- * not part of the process it is compared to.
+ * live chain now (liveChain): what it has from the copy or rewrite the
+ * person accepted and did not reopen, never a rewrite of an earlier copy
+ * or a build of an earlier rewrite. The counts are of the other pieces in
+ * the record, so a piece never counts for itself, and a cinematography or
+ * frame-sheet stage counts only the pieces whose rewrite style the person
+ * did not skip for this one. A stage only this piece went through is not
+ * part of the process it is compared to. Copy is never passed without
+ * when the chain starts at an accepted rewrite (D-58).
  *
  * The next stage is chosen by count, with no threshold: of the stages left
  * for this piece (after the one it is at, not reached, not skipped), the
  * one most of the other pieces that reached the same stage went on to
  * first; ties, and a stage the person added in its place, in process
  * order. An unanswered reaction to the piece's latest rewrite comes first.
+ * A stage that acts on a rewrite, handoff or build the chain does not have
+ * gets no command; `missing` says which, and what the person skipped.
  */
 export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "records">): PieceView {
   const chain = liveChain(story);
   const own = chain.stages.map((s) => s.stage);
-  const others = record.derived.pieces.filter((p) => p.story !== story.id);
   const { process: recorded } = record;
+  const skippedHere = (stage: ProcessStage): SkipMark | null =>
+    stage.skipped ?? (stage.skipped_for ?? []).find((s) => s.story === story.id) ?? null;
+  // A style whose rewrite the person skipped for this piece (or every
+  // rewrite, `rewrite` alone): a cinematography or frame sheet seen with
+  // it is left out of the counts and the votes, since it only ever happens
+  // inside such a rewrite.
+  const anyRewriteSkipped = recorded.some(
+    (s) => s.kind === "rewrite" && (s.style ?? null) === null && skippedHere(s),
+  );
+  const styleSkipped = (style: string): boolean =>
+    anyRewriteSkipped || recorded.some((s) => s.id === `rewrite:${style}` && skippedHere(s));
+  const others = record.derived.pieces
+    .filter((p) => p.story !== story.id)
+    .map((p) => ({
+      ...p,
+      stages: p.stages.filter((seen) => seen.style === undefined || !styleSkipped(seen.style)),
+    }));
   const steps = recorded
     .map((stage) => ({
       ...stage,
       observed_in: stage.observed_in.filter((id) => id !== story.id),
     }))
-    .map((stage) => ({ ...stage, pieces: stage.observed_in.length }))
-    .filter((stage) => stage.pieces > 0 || stage.added !== undefined);
-  const skippedHere = (stage: ProcessStage): SkipMark | null =>
-    stage.skipped ?? (stage.skipped_for ?? []).find((s) => s.story === story.id) ?? null;
-  // The styles of a cinematography or frame-sheet stage the person did not
-  // skip the rewrite of for this piece. With none left, the stage is
-  // skipped with them: it only ever happens inside such a rewrite.
-  const anyRewriteSkipped = steps.some(
-    (s) => s.kind === "rewrite" && s.style === null && skippedHere(s),
-  );
-  const stylesLeft = (stage: ProcessStage): Record<string, number> | undefined =>
-    stage.styles === undefined
-      ? undefined
-      : Object.fromEntries(
-          Object.entries(stage.styles).filter(
-            ([style]) =>
-              !anyRewriteSkipped &&
-              !steps.some((s) => s.id === `rewrite:${style}` && skippedHere(s)),
-          ),
-        );
+    .filter((stage) => stage.observed_in.length > 0 || stage.added !== undefined)
+    .map((stage) => (stage.styles === undefined ? stage : withStylesLeft(stage, others)))
+    .map((stage) => ({ ...stage, pieces: stage.observed_in.length }));
+  // A cinematography or frame-sheet stage no other piece is left in, once
+  // the styles the person skipped are left out, is skipped with them.
   const impliedSkip = (stage: ProcessStage): boolean =>
     (stage.kind === "cinematography" || stage.kind === "frame-sheet") &&
     stage.styles !== undefined &&
-    Object.keys(stylesLeft(stage) ?? {}).length === 0;
+    stage.observed_in.length === 0;
   const excluded = (stage: ProcessStage): boolean =>
     skippedHere(stage) !== null || impliedSkip(stage);
   let at = -1;
@@ -923,6 +957,9 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
       });
     if (index >= at || stage.kind === "outside-bungo" || excluded(stage) || stageMet(stage, own))
       return;
+    // A rewrite the person accepted without accepting the copy is a flow
+    // bungo supports (D-58): the piece did not go on past copy without it.
+    if (stage.kind === "copy" && chain.from === "rewrite") return;
     passed.push({
       stage: stage.id,
       pieces: stage.pieces,
@@ -964,6 +1001,7 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
       command: `bungo rewrite --story ${story.id} --style ${arg(rewrite.style)} --from-rewrite ${rewrite.id}`,
     };
   } else if (chosen) {
+    const lacks = chainLacks(chosen.kind, chain);
     next = {
       stage: chosen.id,
       kind: chosen.kind,
@@ -971,7 +1009,17 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
       observed_in: chosen.observed_in,
       went_next: votes.get(chosen.id) ?? 0,
       added_by_person: chosen.added !== undefined,
-      command: stageCommand({ ...chosen, styles: stylesLeft(chosen) }, story, chain),
+      ...(lacks
+        ? {
+            missing: {
+              record: lacks,
+              skipped: skippedByPerson
+                .filter((skip) => steps.find((s) => s.id === skip.stage)?.kind === lacks)
+                .map((skip) => skip.stage),
+            },
+          }
+        : {}),
+      command: stageCommand(chosen, story, chain),
     };
   }
   const nextIndex =
@@ -999,6 +1047,49 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
     passed_without: passed,
     skipped_by_person: skippedByPerson,
   };
+}
+
+/**
+ * A cinematography or frame-sheet stage counted again from the other
+ * pieces as given (their skipped styles already left out): the pieces it
+ * was seen in and how many under each style.
+ */
+function withStylesLeft<T extends ProcessStage>(stage: T, others: readonly PieceObservation[]): T {
+  const styles: Record<string, number> = {};
+  const seenIn: string[] = [];
+  for (const piece of others) {
+    const seen = piece.stages.find((s) => s.stage === stage.id);
+    if (seen === undefined) continue;
+    seenIn.push(piece.story);
+    if (seen.style !== undefined) styles[seen.style] = (styles[seen.style] ?? 0) + 1;
+  }
+  return { ...stage, observed_in: seenIn.sort(compareText), styles: sortedCounts(styles) };
+}
+
+/**
+ * The record a stage's command names that the piece's live chain does not
+ * have, the earliest of them: the rewrite (to accept or hand off), the
+ * handoff (to build from) or the production build (to release); null when
+ * the stage names none or the chain has it.
+ */
+export function chainLacks(
+  kind: StageKind,
+  chain: Pick<LiveChain, "rewrite" | "handoff" | "build">,
+): MissingRecord | null {
+  const needs: MissingRecord[] =
+    kind === "rewrite-accepted" || kind === "production-handoff"
+      ? ["rewrite"]
+      : kind === "production-build"
+        ? ["rewrite", "production-handoff"]
+        : kind === "production-release"
+          ? ["rewrite", "production-handoff", "production-build"]
+          : [];
+  const has: Record<MissingRecord, boolean> = {
+    rewrite: chain.rewrite !== null,
+    "production-handoff": chain.handoff !== null,
+    "production-build": chain.build !== null,
+  };
+  return needs.find((need) => !has[need]) ?? null;
 }
 
 /**
@@ -1042,10 +1133,12 @@ export function stageCommand(
 ): string | null {
   const id = story.id;
   // Only the piece's live chain names ids: never a rewrite of an earlier
-  // copy, a handoff of a superseded rewrite or a build of one.
-  const rewrite = chain.rewrite;
-  const handoff = chain.handoff === null ? undefined : { id: chain.handoff };
-  const build = chain.build === null ? undefined : { id: chain.build };
+  // copy, a handoff of a superseded rewrite or a build of one. Without
+  // the id it needs there is no command: a placeholder id cannot be run.
+  if (chainLacks(stage.kind, chain) !== null) return null;
+  const rewrite = chain.rewrite?.id ?? "";
+  const handoff = chain.handoff ?? "";
+  const build = chain.build ?? "";
   switch (stage.kind) {
     case "copy":
     case "outside-bungo":
@@ -1060,13 +1153,13 @@ export function stageCommand(
       return `bungo rewrite --story ${id} --style ${style !== null ? arg(style) : "<style>"}`;
     }
     case "rewrite-accepted":
-      return `bungo accept --story ${id} --rewrite ${rewrite?.id ?? "<rewrite id>"}`;
+      return `bungo accept --story ${id} --rewrite ${rewrite}`;
     case "production-handoff":
-      return `bungo production handoff --story ${id} --rewrite ${rewrite?.id ?? "<rewrite id>"} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
+      return `bungo production handoff --story ${id} --rewrite ${rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
     case "production-build":
-      return `bungo production build --story ${id} --handoff ${handoff?.id ?? "<handoff id>"} --artifact-sha256 <sha256> --source-ref "<ref>" --producer "<who or what>" --mode production|exploration`;
+      return `bungo production build --story ${id} --handoff ${handoff} --artifact-sha256 <sha256> --source-ref "<ref>" --producer "<who or what>" --mode production|exploration`;
     case "production-release":
-      return `bungo production release --story ${id} --build ${build?.id ?? "<build id>"} --url <url> --visibility private|public|unlisted`;
+      return `bungo production release --story ${id} --build ${build} --url <url> --visibility private|public|unlisted`;
   }
 }
 
