@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77, D-78, D-79)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77, D-78, D-79, D-80)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -89,9 +89,14 @@ output, `feel --rewrite` and the accepted copy). D-79 records review
 or nested: its heading marker is escaped; the title and the header give
 the length with the sections' precision; a voiceover of only spaces
 narrates nothing; a rewrite not yet aligned shows its lines in the
-order they are spoken too). Change C-41 carries the corrected contract
-and replaces C-40, which replaced C-39, C-38, C-37, C-36, C-35, C-34,
-C-33, C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
+order they are spoken too). D-80 records review 13's (an HTML heading
+tag's `<` is written as `&lt;`, in every field and in the label, so a
+tag inside a raw HTML block or split across lines makes no heading
+either; the script text the rewrite's quote checks read, and the next
+rewrite's base text, has a scene's narration and lines in the order they
+are spoken). Change C-42 carries the corrected contract and replaces
+C-41, which replaced C-40, C-39, C-38, C-37, C-36, C-35, C-34, C-33,
+C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
 
 "Single-shot" names the mode: one generation request for the whole
 piece. It never means one camera take; a piece may have several shots
@@ -310,7 +315,10 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
 - With a readable `piece`, a scene's dialogue is copy (D-72): the
   rewrite's fact, voice-marker and continuity checks read the script as
   the host holds it, so a number or a marker spoken only in dialogue is
-  seen.
+  seen. There a scene reads as its picture, its narration and lines in
+  the order they are spoken, then its on-screen text (D-80), so a quote
+  follows the lock, as the prompt does; the next rewrite's base text is
+  read the same way. A script without `piece` reads as before.
 - Null is absent, for `piece` and every field in it, for `beats` and
   `dialogue`, for a line's `at_seconds` (D-68), and for a card's `kind`
   and `expressions`, in a script and in a layer (D-69).
@@ -550,9 +558,12 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   carriage return (D-78). Indented inside a list item, `## ` is still a
   heading in Markdown, so no line of a field's text is left able to make
   one (D-79): a heading marker at the line's start, also after the
-  markers of a quote or a list, a setext underline (`===`, `---`) and an
-  HTML heading tag are escaped with a backslash. Other text, "Shot #2"
-  or "C# and F#", is left as written. A test parses the prompt with the
+  markers of a quote or a list, and a setext underline (`===`, `---`)
+  are escaped with a backslash. An HTML heading tag's `<` is written as
+  `&lt;` (D-80), in every field and in the label: a backslash is no
+  escape inside a raw HTML block (`<div><h2>…</h2></div>`), and a bare
+  `<h2` at a line's end, its attributes on the next line, is a tag too.
+  Other text, "Shot #2" or "C# and F#", is left as written. A test parses the prompt with the
   formatter's bundled Markdown parser and finds the title and the eight
   section headings only.
 - It writes `video-prompt.md` (the paste-ready prompt) and
@@ -750,7 +761,7 @@ person's step by the same id, and is never checked against the stored
 
 ## BDD scenarios
 
-The contract is change C-41 (`project-ledger/changes/C-41/specs/video-prompt/spec.md`), which replaces C-40, which replaced C-39, C-38, C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
+The contract is change C-42 (`project-ledger/changes/C-42/specs/video-prompt/spec.md`), which replaces C-41, which replaced C-40, which replaced C-39, C-38, C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -922,6 +933,14 @@ The contract is change C-41 (`project-ledger/changes/C-41/specs/video-prompt/spe
   spaces adds no narration, and the lines show in the lock's order.
 - not-yet-aligned-lines (D-79): a dialogue-only rewrite whose alignment
   fails prints its lines in the order they are spoken.
+- html-heading-entity (D-80): a bare `<h2` split across lines, tags
+  inside a raw HTML block (`<div><h2>Extra</h2></div>`) and a label
+  `<h2>Extra</h2>` leave the prompt with its title and eight section
+  headings only.
+- quote-in-spoken-order (D-80): with two lines written in reverse and
+  the lock speaking "Fine." first, a voice marker quoting "Fine. Not
+  today, toaster." is found and one quoting them as written is not; an
+  ordinary script's text is as before.
 - round-ends-what-it-started (D-75, D-76): an uncertain start's terminal
   is found by label and ended; a connection lost while the agent works
   is ended over a new connection; a terminal that cannot be ended or
