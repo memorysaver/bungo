@@ -18960,8 +18960,10 @@ export async function cmdWorkflow(
     scope = of.record?.scope ?? of.hint;
   }
   const rel = workflowRel(scope);
-  const stories = loadStories(project);
-  const scopeStories = stories.filter((s) => inScope(s, scope)).map((s) => s.id);
+  // Stories are read where they are needed: show reads them only for
+  // stale, so one that cannot be read never fails it.
+  const scopeStoriesOf = (stories: readonly Story[]): string[] =>
+    stories.filter((s) => inScope(s, scope)).map((s) => s.id);
 
   if (action === "derive") {
     requireHost(deps.env, "Deriving a workflow");
@@ -18981,7 +18983,7 @@ export async function cmdWorkflow(
       );
       movedAside = { file: aside, reason: error.code };
     }
-    const fresh = deriveWorkflow(stories, scope, deps.now().toISOString());
+    const fresh = deriveWorkflow(loadStories(project), scope, deps.now().toISOString());
     const record = buildRecord(scope, fresh, before?.edits ?? [], (before?.revision ?? 0) + 1);
     writeWorkflow(project, record, before?.revision ?? 0);
     return {
@@ -19015,7 +19017,9 @@ export async function cmdWorkflow(
           `No workflow on record for ${scopeText(scope)}. To derive it from the pieces' records: bungo workflow derive${scopeFlag(scope)}`,
         ],
       };
-    const stale = staleOrUnknown(() => staleFor(record, deriveWorkflow(stories, scope, ""), null));
+    const stale = staleOrUnknown(() =>
+      staleFor(record, deriveWorkflow(loadStories(project), scope, ""), null),
+    );
     const view = story ? viewPiece(record, story) : null;
     return {
       exit: 0,
@@ -19071,7 +19075,7 @@ export async function cmdWorkflow(
           ...(options.before !== undefined ? { before: parseStage(options.before).id } : {}),
         }
       : { op, stage: parseStage(stageGiven).id, ...(story ? { story: story.id } : {}) };
-  checkChange(record, change, scopeStories);
+  checkChange(record, change, scopeStoriesOf(loadStories(project)));
   const changeText =
     change.op === "add"
       ? `add ${change.stage} ${change.after !== undefined ? `after ${change.after}` : `before ${change.before ?? ""}`}`
@@ -19212,15 +19216,40 @@ function workflowForNext(
     return workflowForNextOf(project, story, recommended);
   } catch (error) {
     if (!(error instanceof BungoError)) throw error;
+    const scope = unreadableWorkflow(project, story);
+    const mend =
+      scope === null
+        ? ""
+        : ` bungo workflow derive${scopeFlag(scope)} moves ${workflowRel(scope)} aside, beside it, and writes a fresh record; the edits in it stay in the file it was moved to.`;
     return {
-      data: { recorded: false, error: { code: error.code, message: error.message } },
+      data: {
+        recorded: false,
+        error: { code: error.code, message: error.message },
+        ...(scope ? { derive: `bungo workflow derive${scopeFlag(scope)}` } : {}),
+      },
       lines: [],
       warnings: [
-        `Workflow: the record could not be read, so nothing is recommended from it: ${error.message}`,
+        `Workflow: the record could not be read, so nothing is recommended from it: ${error.message}.${mend}`,
       ],
       recommends: null,
     };
   }
+}
+
+/** The scope whose workflow record next would read for a story and cannot; null when none. */
+function unreadableWorkflow(project: Project, story: Story): WorkflowScope | null {
+  const scopes: WorkflowScope[] = [
+    ...(story.series !== undefined ? [{ kind: "series", id: story.series } as const] : []),
+    { kind: "project" },
+  ];
+  for (const scope of scopes) {
+    try {
+      if (loadWorkflow(project, scope)) return null;
+    } catch {
+      return scope;
+    }
+  }
+  return null;
 }
 
 /** The codes of a workflow record that is there but cannot be read: derive moves it aside. */

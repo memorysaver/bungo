@@ -388,6 +388,13 @@ describe("the stance, the start retry and story limits are in the help and the s
       "`bungo accept` prints no offer, so run `bungo next --story <id>` right after it.",
     );
     expect(flat(MAIN_SKILL.text)).toContain("Show each conflict in full");
+    // After an acceptance, recommended is the next recorded stage (D-63): run it when it is not null.
+    expect(MAIN_SKILL.text).toMatch(
+      /\| `accepted` +\| `recommended` if it is not null \(the next recorded stage\); otherwise nothing +\|/,
+    );
+    expect(flat(doc("accept"))).toContain(
+      "For the piece itself, run `recommended` from that same `next` if it is not null: the next recorded stage, from the workflow of the series or the project (see the procedure `workflow`). Otherwise there is nothing for the piece.",
+    );
     expect(doc("json")).toContain("`proposed_at` (when the proposal it answers was made");
   });
 });

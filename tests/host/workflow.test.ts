@@ -291,7 +291,8 @@ describe("bungo workflow: the process a series went through, and next recommends
     expect((again["warnings"] as string[]).some((w) => w.includes("rewrite:storyboard"))).toBe(
       false,
     );
-    expect((again["warnings"] as string[]).some((w) => w.includes("frame-sheet"))).toBe(true);
+    // The frame sheet only ever came with the storyboard rewrite here: skipping that rewrite skips it too.
+    expect((again["warnings"] as string[]).some((w) => w.includes("frame-sheet"))).toBe(false);
 
     // The production handoff still needs a rewrite on the story's ledger, as before.
     writeStory("ep-5", [copyAccepted("acceptance-ep-5")]);
@@ -600,5 +601,163 @@ describe("review 1: what next and derive say stay true", () => {
     await cli(["workflow", "derive", "--series", SERIES]);
     const warnings = cmdNext(world.deps, world.root, "ep-3").data["warnings"] as string[];
     expect(warnings.join("\n")).toContain('--skip "rewrite:two words" --story ep-3');
+  });
+});
+
+describe("review 2: next follows the piece, show and next never fail on a bad file", () => {
+  const handoff = (id: string, rewriteId: string): Record<string, unknown> => ({
+    type: "production-handoff",
+    id,
+    rewrite: rewriteId,
+    design_tokens_sha256: "d".repeat(64),
+    producer: "the render pipeline",
+    recorded_at: "2026-01-01T00:00:00.000Z",
+  });
+  const acceptRewrite = (id: string, rewriteId: string): Record<string, unknown> => ({
+    ...copyAccepted(id),
+    stage: "script",
+    piece: { kind: "rewrite", rewrite: rewriteId, script_sha256: "", tree_sha256: "" },
+  });
+
+  test("a rewrite accepted without an accepted copy: next goes on to the build, then the release", async () => {
+    pastPieces();
+    for (const id of ["ep-1", "ep-2", "ep-3"]) {
+      const file = path.join(world.root, "story-ledger", "stories", `${id}.json`);
+      const story = JSON.parse(fs.readFileSync(file, "utf8")) as { records: unknown[] };
+      story.records.push({
+        type: "production-build",
+        id: `build-${id}`,
+        handoff: `production-handoff-${id}`,
+        mode: "production",
+        recorded_at: "2026-01-01T00:00:00.000Z",
+      });
+      fs.writeFileSync(file, JSON.stringify(story, null, 2));
+    }
+    await cli(["workflow", "derive", "--series", SERIES]);
+    const round = {
+      type: "draft",
+      id: "draft-1",
+      round: 1,
+      recorded_at: "2026-01-01T00:00:00.000Z",
+    };
+    const r = {
+      ...rewrite("rewrite-ep-4", "storyboard", true),
+      base: { draft: "draft-1", variant: "v1" },
+    };
+    const records = [
+      round,
+      r,
+      acceptRewrite("acceptance-r-ep-4", "rewrite-ep-4"),
+      handoff("h-ep-4", "rewrite-ep-4"),
+    ];
+    writeStory("ep-4", records);
+    const next = cmdNext(world.deps, world.root, "ep-4");
+    expect(next.data["recommended"]).toContain(
+      "bungo production build --story ep-4 --handoff h-ep-4",
+    );
+    expect(next.data["workflow"]).toMatchObject({ at: "production-handoff", recommends: true });
+    writeStory("ep-4", [
+      ...records,
+      {
+        type: "production-build",
+        id: "b-ep-4",
+        handoff: "h-ep-4",
+        mode: "production",
+        recorded_at: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    // The past pieces were never released: nothing is left, and nothing is recommended from the workflow.
+    expect(cmdNext(world.deps, world.root, "ep-4").data["workflow"]).toMatchObject({
+      at: "production-build",
+      next: null,
+    });
+  });
+
+  test("next names next's own recommendation when the workflow's next stage is another one", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    writeStory("ep-5", [
+      copyAccepted("acceptance-ep-5"),
+      rewrite("rewrite-ep-5", "voiceover", false),
+      acceptRewrite("acceptance-r-ep-5", "rewrite-ep-5"),
+    ]);
+    const out = (await cli(["next", "--story", "ep-5"])).out;
+    const line = out.split("\n").find((l) => l.startsWith("Workflow: next in the process"));
+    expect(line).toContain("Workflow: next in the process is rewrite:storyboard");
+    expect(line).toContain(
+      "Not now: next recommends bungo production handoff --story ep-5 --rewrite rewrite-ep-5",
+    );
+    expect(line).not.toContain("Run:");
+  });
+
+  test("show with a story that cannot be read reports stale as unknown and does not fail", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    fs.writeFileSync(path.join(world.root, "story-ledger", "stories", "broken.json"), "{");
+    const shown = await json(["workflow", "show", "--series", SERIES]);
+    expect(shown).toMatchObject({ ok: true, stale: null });
+  });
+
+  test("a malformed optional part of a stage is refused as a record: a warning in next, never a crash", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    const record = JSON.parse(fs.readFileSync(WORKFLOW(), "utf8")) as {
+      process: Record<string, unknown>[];
+    };
+    (record.process[1] as Record<string, unknown>)["skipped_for"] = {};
+    fs.writeFileSync(WORKFLOW(), JSON.stringify(record));
+    writeStory("ep-4", [copyAccepted("acceptance-ep-4")]);
+    const next = cmdNext(world.deps, world.root, "ep-4");
+    expect(next.exit).toBe(0);
+    expect(next.data["workflow"]).toMatchObject({ error: { code: "invalid_workflow" } });
+  });
+
+  test("the warning for a record that is not JSON names the derive that mends it, with its scope", async () => {
+    pastPieces();
+    fs.mkdirSync(path.dirname(WORKFLOW()), { recursive: true });
+    fs.writeFileSync(WORKFLOW(), "{ not json");
+    writeStory("ep-4", [copyAccepted("acceptance-ep-4")]);
+    const next = cmdNext(world.deps, world.root, "ep-4");
+    expect(next.data["workflow"]).toMatchObject({
+      error: { code: "invalid_json" },
+      derive: `bungo workflow derive --series ${SERIES}`,
+    });
+    expect((next.data["warnings"] as string[])[0]).toContain(
+      `bungo workflow derive --series ${SERIES} moves story-ledger/workflows/series/${SERIES}.json aside`,
+    );
+  });
+
+  test("the values of --add, --after and --before are quoted in the command an edit suggests", async () => {
+    for (const id of ["ep-1", "ep-2"])
+      writeStory(id, [
+        copyAccepted(`acceptance-${id}`),
+        rewrite(`rewrite-${id}`, "two words", false),
+      ]);
+    await cli(["workflow", "derive", "--series", SERIES]);
+    world.human.interactive = false;
+    const after = await json([
+      "workflow",
+      "edit",
+      "--series",
+      SERIES,
+      "--add",
+      "voice session",
+      "--after",
+      "rewrite:two words",
+    ]);
+    expect(JSON.stringify(after)).toContain(
+      '--add \\"voice session\\" --after \\"rewrite:two words\\"',
+    );
+    const before = await json([
+      "workflow",
+      "edit",
+      "--series",
+      SERIES,
+      "--add",
+      "voice session",
+      "--before",
+      "rewrite:two words",
+    ]);
+    expect(JSON.stringify(before)).toContain('--before \\"rewrite:two words\\"');
   });
 });
