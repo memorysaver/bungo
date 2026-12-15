@@ -81,7 +81,7 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
       }
     }
     // A map, not a tutorial: nothing in it runs over a line or two per command.
-    expect(HELP.split("\n").length).toBeLessThan(60);
+    expect(HELP.split("\n").length).toBeLessThan(62);
   });
 
   test("every command on the map is one the CLI has, and `<command> --help` gives its exact arguments", async () => {
@@ -112,6 +112,7 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
       "direction",
       "reframe",
       "accept",
+      "workflow",
       "production",
       "approve",
     ]);
@@ -142,11 +143,13 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
               ? `technique ${words[2] ?? "list"}`
               : words[1] === "production"
                 ? `production ${words[2] ?? "list"}`
-                : words[1] === "reframe" && words[2] === "terms"
-                  ? "reframe terms"
-                  : words[1] === "story" && words[2] === "limits"
-                    ? "story limits"
-                    : (words[1] as string);
+                : words[1] === "workflow"
+                  ? `workflow ${words[2] ?? "show"}`
+                  : words[1] === "reframe" && words[2] === "terms"
+                    ? "reframe terms"
+                    : words[1] === "story" && words[2] === "limits"
+                      ? "story limits"
+                      : (words[1] as string);
         const own = COMMAND_FLAGS[key];
         expect(own, key).toBeDefined();
         for (const typed of flagsNamed(`\`${line}\``)) {
@@ -231,7 +234,7 @@ describe("bungo --skill: the guidance an agent reads straight from the executabl
     const none = await run(["--skill", "frobnicate"]);
     expect(none.code).toBe(2);
     expect(none.err).toContain(
-      "Procedures: setup, material, technique, draft, feel, reframe, rewrite, series, production, accept",
+      "Procedures: setup, material, technique, draft, feel, reframe, rewrite, series, production, workflow, accept",
     );
     const noRef = await run(["--skill", "--ref", "nope"]);
     expect(noRef.code).toBe(2);

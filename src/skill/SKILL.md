@@ -43,7 +43,9 @@ their words reopen it, and text accepted before any round can also be
 drafted from with `bungo draft`. When an accepted rewrite is the latest of
 the story's rounds, reactions, rewrites and acceptances, it is the
 production handoff unless a handoff of that rewrite is on record (made
-before or after the acceptance); then null. `next_action` is the staged
+before or after the acceptance); then null. Where it would be null and a
+workflow is on record (`bungo workflow`, below), `recommended` is the next
+stage of the process your person's pieces went through instead. `next_action` is the staged
 path's step, never a recommendation: a step that would dispatch or ask for the
 stage's goal is `runnable: false` where a role of that stage has no route.
 
@@ -119,6 +121,41 @@ handed back (an exploration build can never be released), `bungo production
 reaction` for how a build reads in your person's words, and `bungo
 production release` once a production build is put somewhere. See the
 procedure `production`.
+
+## The process your person repeats
+
+When your person writes piece after piece of the same kind (a series'
+episodes, a channel's posts), bungo's records show what each finished
+piece went through: accepted copy, a rewrite in a style, the
+cinematographer and the frame sheet, the production handoff, build and
+release. Record that once a few pieces are done, and again after more:
+
+```text
+bungo workflow derive --series <id>     # or without --series: the whole project
+bungo workflow show --series <id>
+```
+
+From then on `bungo next --story <id>` recommends from it. Where the draft
+loop has nothing to run, `recommended` is the next stage of the process,
+and the line says how many past pieces went through it: after the copy is
+accepted, that is usually the rewrite, in the style the past pieces used.
+Do that stage, or ask your person; do not jump ahead to narration or
+production on your own. A warning `went on past <stage> without it` names
+a stage this piece skipped that past pieces went through, and how many:
+tell your person. It never blocks anything.
+
+When your person changes the process ("skip the frame sheet for this
+one", "add the voice session after the frames"), name the change with its
+flag and pass on their words, word for word, like `feel`:
+
+```text
+bungo workflow edit --series <id> --skip <stage> [--story <id>] --relayed-from chat --verbatim "<their exact words>"
+bungo workflow edit --series <id> --add <stage> --after <stage> --relayed-from chat --verbatim "<their exact words>"
+```
+
+bungo keeps their words beside the change, and a later derive keeps every
+edit. Never skip a stage they did not ask to skip. See the procedure
+`workflow`.
 
 ## When their words should change a principle
 
@@ -265,6 +302,7 @@ Read one with `bungo --skill <name>`.
 - `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.
 - `reframe`: name how your person wants it to feel, in terms they confirm.
 - `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
+- `workflow`: the process a series' pieces went through, derived from the ledger; your person's edits to it in their words; what next recommends and warns from it.
 - `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.
 
 ## References
