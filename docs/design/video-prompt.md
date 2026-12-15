@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77, D-78, D-79, D-80)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77, D-78, D-79, D-80, D-81)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -94,9 +94,13 @@ tag's `<` is written as `&lt;`, in every field and in the label, so a
 tag inside a raw HTML block or split across lines makes no heading
 either; the script text the rewrite's quote checks read, and the next
 rewrite's base text, has a scene's narration and lines in the order they
-are spoken). Change C-42 carries the corrected contract and replaces
-C-41, which replaced C-40, C-39, C-38, C-37, C-36, C-35, C-34, C-33,
-C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
+are spoken). D-81 records review 14's (one order of spoken things for
+the prompt, every display and the quoted text: by scene, then by the
+second within the scene, so an earlier scene's timing in words never
+loses it; seconds that print as one, 0.3 + 0.6 and 0.9, are one second,
+and the narration comes first at one second). Change C-43 carries the
+corrected contract and replaces C-42, which replaced C-41, C-40, C-39,
+C-38, C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
 
 "Single-shot" names the mode: one generation request for the whole
 piece. It never means one camera take; a piece may have several shots
@@ -641,6 +645,20 @@ instruction; none is a new refusal outside the mode's shape checks.
   the checks' tolerance; its end, when it passes the piece's within the
   tolerance, prints as the piece's end, and its seconds are among those
   printed apart (D-76).
+- One spoken order (D-81). The prompt's spoken lines, the rewrite's
+  printed script, its not-yet-aligned printout, `feel --rewrite`, the
+  accepted copy and the text the quote checks read all take a scene's
+  narration and lines in one order, from one helper (`spokenOrder`): by
+  scene, then by the second within the scene (a line's own
+  `at_seconds`, else its lock line's second less the scene's start;
+  where an earlier scene's timing is words, so the start is unknown, the
+  lock's second; else the scene's start), and at one second as written,
+  the narration first. Two seconds within 1e-12 of each other are one,
+  as the printed precision takes them (`asOneSecond`), a run of such
+  seconds one second, so seconds that differ only by arithmetic never
+  order as two. The lock's lines are told apart by second the same way.
+  The checks' own tolerance (1e-6) still decides whether a line fits
+  its lock line or its scene, and which lines start together.
 - Camera-text length. bungo reports the longest camera text — any line
   of the camera section: a scene's camera, a beat's camera or a seam's
   handover, without the seconds printed before it — with where it is
@@ -761,7 +779,7 @@ person's step by the same id, and is never checked against the stored
 
 ## BDD scenarios
 
-The contract is change C-42 (`project-ledger/changes/C-42/specs/video-prompt/spec.md`), which replaces C-41, which replaced C-40, which replaced C-39, C-38, C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
+The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spec.md`), which replaces C-42, which replaced C-41, C-40, which replaced C-39, C-38, C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -937,6 +955,12 @@ The contract is change C-42 (`project-ledger/changes/C-42/specs/video-prompt/spe
   inside a raw HTML block (`<div><h2>Extra</h2></div>`) and a label
   `<h2>Extra</h2>` leave the prompt with its title and eight section
   headings only.
+- one-spoken-order (D-81): with an earlier scene's timing "about 7 s"
+  and a scene's lines written at 3 s then 1 s, the quoted text and the
+  display have the 1 s line first; with a scene starting at 0.3 s, a
+  line 0.6 s into it and the narration locked at 0.9 s, the prompt, the
+  display and the quoted text put the narration first, and at 0.9000004 s
+  the line.
 - quote-in-spoken-order (D-80): with two lines written in reverse and
   the lock speaking "Fine." first, a voice marker quoting "Fine. Not
   today, toaster." is found and one quoting them as written is not; an
