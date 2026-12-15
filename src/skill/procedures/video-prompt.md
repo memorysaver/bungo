@@ -72,7 +72,11 @@ it started (over a new connection when the old one dropped), records
 why in plain words (`failed`), and leaves the rewrite as the reviewer
 checked it before; the rewrite is still filed. A terminal bungo could
 not end or find is named in the round's `still_running` and printed,
-with how to end it: end it before you run anything else. Every later
+with how to end it: end it before you run anything else. One exception:
+a camera pass that was held (its candidate verified) and whose terminal
+could not be ended is not named when a later step of the same round
+fails, so after a failed round, check hc for a terminal of this rewrite
+that is still running. Every later
 command — `bungo video-prompt`, `accept --rewrite`, `feel --rewrite`,
 `--from-rewrite` — reads the script of the run the rewrite's record
 names, the one the reviewer passed; when that run is no longer on

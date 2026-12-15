@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -73,9 +73,14 @@ where the one before it ends, in the check and in the prompt, and one
 of the minimum allowing for floating-point subtraction is not refused;
 a punchline starts before the piece's end and prints inside it; a
 terminal a run could not end is kept on the run, so a failed round
-names it). Change C-38 carries the corrected contract and replaces
-C-37, which replaced C-36, C-35, C-34, C-33, C-32, C-31, C-30 and
-C-29. Story S-28, roadmap item RM-83.
+names it). D-77 records review 10's (a denial with "in" or a word
+that sizes the take between still denies it; "truck", "leading",
+"rises" and "sinks" count only as a move, never as a noun or another
+subject's verb; a rewrite read from the host's frozen copy hands on that
+copy's files too; the writer is told at least one beat needs a
+performance; a cue timed by its quote prints the quote). Change C-39
+carries the corrected contract and replaces C-38, which replaced C-37,
+C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
 
 "Single-shot" names the mode: one generation request for the whole
 piece. It never means one camera take; a piece may have several shots
@@ -367,7 +372,7 @@ no `piece`, is never refused for them):
 In the mode, also: `piece` with `total_seconds`, `art_direction`,
 `sound`, at least one negative and a punchline; every scene with
 numeric seconds and at least one beat; at least one beat with
-`performance`; and, where no cinematographer designs the camera, a
+`performance` (the writer's packet says so, D-77); and, where no cinematographer designs the camera, a
 camera on each scene (its `camera` section or a beat's `camera`). The
 writer's candidate is rejected with these problems like any shape
 problem, and running `bungo rewrite` again asks for another attempt.
@@ -483,7 +488,10 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   only right before the name, with only "a", "an", "the" or "one"
   between, and an ending word never denies "no cut" or "without a cut":
   "not a cut but one continuous take" and "the push ends on her hand
-  with no cut" name one, "no continuous take" does not, D-76), and
+  with no cut" name one, "no continuous take" does not, D-76; "in" and a
+  word that sizes the take, "single", "long", "true" or "real", may
+  stand between too: "not in one take", "never a long continuous take"
+  and "ends the long oner" deny it, D-77), and
   that every second counts from the start of the piece (D-71, D-73).
 - The camera section reads as a video model reads a shot (D-71): each
   scene's camera section over the scene's seconds as plain sentences —
@@ -559,7 +567,11 @@ instruction; none is a new refusal outside the mode's shape checks.
   action, a camera move (its own, or one an earlier beat's
   `camera_through` runs on through it; a camera that only says it stays
   still, "locked off", "static", is no move, D-75, unless it also names
-  a move, "truck", "rises", "sinks" and "leading" among them, D-76), a
+  a move, "truck", "rises", "sinks" and "leading" among them, D-76;
+  those count only as a move: "truck" with a direction ("truck left")
+  or as "trucks" and "trucking", never "the delivery truck"; "leading",
+  never "leading lines"; "rises" and "sinks" after "camera", "it", "we",
+  "lens" or "then", never "steam rises", D-77), a
   performance and
   the start of a spoken line (D-74). These are estimates; they are warnings, in
   `feasibility` (text, `--json`, the record). The reviewer's checklist
@@ -624,7 +636,10 @@ instruction; none is a new refusal outside the mode's shape checks.
   record makes the script unreadable (`evidence_missing`, D-75), never
   replaced by the writer's script or a replaced camera. A record that
   names none of its runs reads as before. Rewrites filed with rounds
-  before this fix already name the kept run in `runs`.
+  before this fix already name the kept run in `runs`. The script and
+  every file handed on from it (a `--from-rewrite`'s previous rewrite, a
+  series' previous episode) come from the one copy that matched the
+  run's digest: the filed evidence, else the host's frozen copy (D-77).
 - A round that does not finish (D-74): a rejected pass, a wait that runs
   out (`still_working`), a start whose delivery is uncertain and a lost
   connection to hc all end the round. bungo ends every cinematography or
@@ -709,7 +724,7 @@ person's step by the same id, and is never checked against the stored
 
 ## BDD scenarios
 
-The contract is change C-37 (`project-ledger/changes/C-37/specs/video-prompt/spec.md`), which replaces C-36, which replaced C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
+The contract is change C-39 (`project-ledger/changes/C-39/specs/video-prompt/spec.md`), which replaces C-38, which replaced C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -858,6 +873,11 @@ The contract is change C-37 (`project-ledger/changes/C-37/specs/video-prompt/spe
 - named-runs-only (D-75): a rewrite whose named camera run is gone is
   refused with `evidence_missing`, never read from the writer's run or
   a replaced camera.
+- verified-copy-handed-on (D-77): a rewrite whose filed script was
+  altered after it was filed hands the next `--from-rewrite` the frozen
+  copy, as the previous script and as the previous rewrite's files.
+- cue-by-quote-printed (D-77): a cue with `at: null` and a quote prints
+  as `on "<quote>"` in the rewrite's output, never as `nulls`.
 - round-ends-what-it-started (D-75, D-76): an uncertain start's terminal
   is found by label and ended; a connection lost while the agent works
   is ended over a new connection; a terminal that cannot be ended or
@@ -867,13 +887,19 @@ The contract is change C-37 (`project-ledger/changes/C-37/specs/video-prompt/spe
   never crashes the check, and the rewrite is filed.
 - one-start (D-75): two lines at one second, one reached by arithmetic,
   share their time and give no "0 s" warning.
-- still-camera (D-75, D-76): a locked-off camera running through a
-  short beat is no move there; "locked off, then truck left fast" and
-  "static, then the camera rises" are.
+- still-camera (D-75, D-76, D-77): a locked-off camera running through
+  a short beat is no move there, nor is "static wide on the delivery
+  truck", "locked off wide, leading lines to the counter" or "static,
+  steam rises from the cup"; "locked off, then truck left fast",
+  "static, then trucking right with Pip" and "static, then the camera
+  rises" are.
 - denied-take-and-seam-kind (D-75, D-76): "not a continuous take" and
   "no continuous take" keep the header's "not one continuous take";
   "the push ends on her hand with no cut" and "not a cut but one
-  continuous take" carry the take on; a `continuous-take` or
+  continuous take" carry the take on; "not a single continuous take",
+  "not in one take", "never a long continuous take", "ends the long
+  oner" and "instead of one long continuous take" do not (D-77); a
+  `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
 ## Open questions
