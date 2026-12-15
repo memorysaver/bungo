@@ -12,10 +12,11 @@ naming the timing is what gives a character weight. The terms below are
 the shared vocabulary of animation. The project's principle skills decide
 the register (broad, subtle, deadpan); this list only names the parts.
 
-Write a performance as: the timing word, the body part or face, the
-length in seconds or as fast or slow, and where it settles. "Anticipation:
-she crouches for half a second, then leaps; overshoots the landing and
-settles into a hold" holds; "she jumps energetically" does not.
+Write a performance as: the timing word, the body part or face, fast or
+slow, and where it settles; how long it lasts is the beat's seconds,
+never a number in the text. A short beat with "anticipation: she
+crouches low, then leaps; overshoots the landing and settles into a
+hold" holds; "she jumps energetically" does not.
 
 ## Timing: how an action is built
 
@@ -71,6 +72,6 @@ A card's `expressions` can lock the ones a character uses.
 - One clear expression per beat; change it on a beat, not in between.
 - Feet stay planted unless the character steps: a sliding foot is the
   first sign of a fake performance.
-- Hold a reaction long enough to read it (about a second) before the
-  next action starts.
+- Hold a reaction long enough to read it — give the hold a beat of its
+  own, about a second — before the next action starts.
 - Contrast carries comedy: a big action next to a deadpan face.

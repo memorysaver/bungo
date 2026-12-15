@@ -84,9 +84,16 @@ and the writer cites cards by id and never retypes them.
 When your person's words fix what is said, the writer fills
 `piece.dialogue_lock`: words like "only these lines", "nothing else is
 said", "no narration" or "no voiceover" mean a lock, with
-`no_narration: true` for the last two. Relay their words to the rewrite
-(procedure `rewrite`), and check the script holds the lock before you
-make the prompt; without it, bungo checks nothing about what is said.
+`no_narration: true` for the last two. Record their words as their
+direction before the rewrite, so the writer is given them as material:
+
+```text
+bungo direction --story <id> --decided-by person --relayed-from chat --verbatim "<their words, exactly>"
+```
+
+The writer's packet says such words need a lock. Check the script holds
+the lock before you make the prompt; without it, bungo checks nothing
+about what is said.
 
 With the copy accepted, ask for the rewrite in that style:
 
@@ -107,7 +114,8 @@ the whole piece once in `piece` and splits every scene into beats:
   from the scene's start, or a `duration`, and an `action`, with
   optional `camera`, `performance` and `sound`; a `camera` move that
   runs on over later beats is written once, on the beat it starts, with
-  `camera_through`: the index of the last beat it runs through, or
+  `camera_through`: the index of the last beat it runs through,
+  counting the scene's beats from 0, or
   `"end"`), and `dialogue` for the
   lines spoken in it (`speaker`, `line`, optionally `at_seconds` from
   the scene's start, before its end). `voiceover` is optional: null when

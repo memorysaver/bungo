@@ -11,10 +11,11 @@ where it ends. A video model holds a named move better than a loose
 description of one. The project's principle skills decide which of these
 its pieces use; this list only gives them names.
 
-Write a move as: the term, the subject, the direction, the speed, and the
-frame it lands on. "Crash zoom onto the kettle's spout, half a second,
-lands on an extreme close-up" holds; "the camera moves closer quickly"
-does not.
+Write a move as: the term, the subject, the direction, and the frame it
+lands on; its length is the beat's seconds, never a number in the text.
+A beat of half a second with "crash zoom onto the kettle's spout, landing
+on an extreme close-up" holds; "the camera moves closer quickly" does
+not.
 
 ## Angles: where the camera stands
 
