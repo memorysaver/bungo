@@ -47,11 +47,11 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T13:13:11.822Z
-updated_at: 2026-12-15T13:37:27.093Z
+updated_at: 2026-12-15T13:38:13.665Z
 data:
   base: 967d7c02ad069550e5af3081f12ed0f1a45f15f7
   branch: feat/workflow
-  feature_commits_through: 330e679634d00224f7eaba67cb705e5fcda9b6c9
+  feature_commits_through: 452ebf6ee1722977c3472156995eea7d6e8d0d69
   released_in: 0.22.0
   review_1:
     change: 'C-26 replaces C-25 (accepted change contracts are immutable: aep change update C-25 refused)'
@@ -65,6 +65,15 @@ data:
       - 'edit-without-words-refused: tests/host/workflow.test.ts "an edit takes the person''s words: refused without them, typed at a terminal, never from a run"'
       - 'derivation, merge rule and piece view: tests/core/workflow.test.ts (18 tests)'
       not_literal: 'The acceptance case "a fourth piece that reached production without rewrite" is tested as a piece that reached the production handoff through a plain rewrite in another style: production handoff refuses a rewrite that is not on the ledger (unchanged, D-56, D-62), so a handoff without any rewrite cannot be recorded. The warning names rewrite:storyboard and the count of past pieces.'
+    bdd_coverage_c26:
+    - 'copy-accepted-again: tests/core/workflow.test.ts "a copy accepted again: the rewrite of the earlier copy and its handoff are not this piece''s now"'
+    - 'reaction-to-the-current-rewrite: tests/core/workflow.test.ts "a rewrite the person reacted to: next is that rewrite again from its script, not its handoff"'
+    - 'new-rewrite-after-a-build: tests/core/workflow.test.ts "a new rewrite accepted and handed off after a build: the old build is not this piece''s"'
+    - 'count-ranks-the-next-stage: tests/core/workflow.test.ts "next is what most past pieces did after the stage this piece is at: a one-off style that sorts first loses" and "a single accepted series bible is listed, and not recommended ahead of the rewrite most pieces went to"'
+    - 'run-only-when-the-workflow-recommends: tests/host/workflow.test.ts "Run: is printed only when the workflow supplies recommended"'
+    - 'derive-mends-an-unreadable-record: tests/host/workflow.test.ts "derive moves an unreadable record aside, says so, and writes a fresh one" and "a record with a null part, or an unreadable story elsewhere, never fails next"'
+    - 'exploration build and long style: tests/core/workflow.test.ts "an exploration build is not the production build stage ..." and "a style of any length or characters never breaks a derive ..."; quoting: tests/host/workflow.test.ts "a stage with a space in it is quoted in the suggested skip command"'
+    - 'the scenarios carried over from C-25: as in bdd_coverage'
     manual_run_2026-12-15:
       aep_check: PASS
       aep_spec_check: PASS
@@ -74,3 +83,12 @@ data:
       npm_run_bundle: exit 0; rebuilt dist/cli.mjs byte-identical to the committed file, sha256 0c564febbc98aa04aedab05215c5f01f3c2a9fcc517988488632b87e0d4d8dc7; node dist/cli.mjs --version prints 0.21.1 (the version bump is the release step)
       npm_run_check: exit 0; all 154 files formatted; no warnings, lint or type errors in 116 files
       npm_test: exit 0 (npm test -- --maxWorkers=4); test files 67 passed (67); tests 1050 passed (1050)
+    manual_run_2026-12-15_after_review_1:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node v24.22.3, npm ci from the unchanged package-lock.json
+      head: 452ebf6ee1722977c3472156995eea7d6e8d0d69
+      note: Run by the implementing agent in the feature worktree, not by aep verify run (no attempt; see aep_bound_evidence). Supersedes the run at 330e679 for C-26; later commits change only this story record.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs byte-identical to the committed file, sha256 e4b83c1d5cf8a94b3f29ec8f77288ab8fb7d807762551cf8e8f6da9e1ddb33f6; node dist/cli.mjs --version prints 0.21.1
+      npm_run_check: exit 0; all 154 files formatted; no warnings, lint or type errors in 116 files
+      npm_test: exit 0 (npm test -- --maxWorkers=4); test files 67 passed (67); tests 1061 passed (1061)
