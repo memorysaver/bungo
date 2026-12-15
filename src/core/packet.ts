@@ -1002,9 +1002,18 @@ function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
     );
   const explained = brief.claims.filter((c) => c.status === "explained");
   const gaps = brief.claims.filter((c) => c.status === "gap");
+  const stances = brief.claims.filter((c) => c.status === "stance");
   lines.push("## What the material explains, and what it only names", "");
   if (brief.claims.length === 0)
     lines.push("The brief lists no stance, claim or term the piece leans on.", "");
+  if (stances.length > 0) {
+    lines.push(
+      `The person's own stance (${stances.length}). The host found each in the person's own words; it is theirs to say, needs no source and is never a gap:`,
+    );
+    for (const claim of stances)
+      lines.push(claimLine(claim), `  ${claim.material ?? ""}: "${claim.quote ?? ""}"`);
+    lines.push("");
+  }
   if (explained.length > 0) {
     lines.push(
       `Explained in the material (${explained.length}). The host found each passage in its own copy of the file:`,
@@ -1025,6 +1034,11 @@ function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
     lines.push(
       'This list is where the brief looked; it is not a list of what you may say. The rule under "Hard rules" holds for everything you name.',
       "The person is shown the gaps. Nobody expects you to close them: a piece that leaves a gap out is right, and a piece that explains one made the explanation up.",
+      ...(stances.length > 0
+        ? [
+            "Keep the person's own stance listed above: it is theirs, and leaving it out drops what they think. Say it as theirs, in their sense; do not dress it up as a fact.",
+          ]
+        : []),
       "",
     );
   if (step === "review")
@@ -1035,6 +1049,7 @@ function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
       "In `reader_value`, name each paragraph by its first words, copied exactly, and say whether the reader on the card gains something from it: `yes`, `partly` or `no`, with a short note that names the gain or what is missing.",
       `In \`rejected\`, list every term, name or stance a paragraph uses that this reader could not explain to someone else after reading the piece: \`${TERM_PROBLEMS[0]}\` when the piece never says concretely what it means or how it works, \`${TERM_PROBLEMS[1]}\` when the piece does explain it and the explanation is not in the material. The gaps above are the first place to look. Copy the term exactly as the variant has it. An empty list means you found none.`,
       "What counts as a gain, and how an idea has to be explained to count, is for the principle skills to say, not for this packet. Judge each paragraph by them, and say in the note which of their points it meets or misses.",
+      "The person's own stance, listed as theirs above, is theirs to say: never reject it for having no source. A fact, a number or an event said with it still needs one.",
       "The host checks that every paragraph and every term you name is in the variant as written. These are notes like your others: the person reads the drafts either way, and sees what you rejected marked as rejected.",
       "",
     );
@@ -1663,6 +1678,8 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "## What goes into the material check, and what does not",
       "",
       "In: facts, stances, claims, names and terms about the subject that the copy is likely to state, each found in the material (explained) or only named there (a gap). `who` is whose it is in the material: a person, a source, a file.",
+      "The person's own stance is theirs, never a gap: a view, an opinion or a reflection the person states in their own words, in material of the kind `direction` that they gave or of the kind `verbatim` (their own text). List it with `status` `stance`, `material` the file and `quote` their words, copied exactly. It needs no source, is never fetched and is kept in the piece.",
+      "A stance is only a view. How something works, a number, an event, or what someone else said or did is a claim that needs a source, also when the person states it: explained by a passage, or a gap. A stance read out of anyone else's text, or out of a direction an agent decided, is not the person's: the host makes it a gap.",
       "Not in: the goal. What the person wants the reader to understand, feel, remember or do is the effect the piece aims at, and it is already the reader card. It is never a claim, never needs a source and is never a gap. The host rejects a claim whose `who` names the goal or whose text restates one of the goal's answers.",
       "Not in either: how to write the piece (tone, structure, length). That is for the principle and style skills, not for the material check.",
       "",

@@ -63,6 +63,7 @@ import {
   BRIEF_FILE,
   briefView,
   checkBrief,
+  ownWords,
   claimsOf,
   EXPLAIN_OR_LEAVE_OUT,
   gapReason,
@@ -8669,16 +8670,23 @@ const MATERIAL_INPUT = "material/";
 function materialTexts(
   asm: Assembly,
   which: "all" | "before-fill" = "all",
-): { name: string; text: string; kind: string }[] {
+): { name: string; text: string; kind: string; own: boolean }[] {
   const items = which === "all" ? asm.material : beforeFill(asm);
   return items.map((item) => {
+    // Whose words a file is: a direction says who decided it on the story's own entry (D-58, D-60).
+    const decider = (asm.story.material ?? []).find((m) => m.path === item.rel)?.decided_by?.by;
     if (hashFile(item.file) !== item.sha256) {
       throw conflict(
         "material_changed",
         `The host's copy of material "${item.name}" changed while the round was being written, so quotes cannot be checked against it. Nothing was recorded. Run \`bungo draft --story ${asm.story.id}\` again.`,
       );
     }
-    return { name: item.name, text: fs.readFileSync(item.file, "utf8"), kind: item.kind };
+    return {
+      name: item.name,
+      text: fs.readFileSync(item.file, "utf8"),
+      kind: item.kind,
+      own: ownWords(item.kind, decider ?? null),
+    };
   });
 }
 
@@ -10252,6 +10260,7 @@ function readerLines(made: RoundBrief): string[] {
 function checkLines(made: RoundBrief, note: FillNote): string[] {
   const gaps = made.claims.filter((c) => c.status === "gap");
   const explained = made.claims.filter((c) => c.status === "explained");
+  const stances = made.claims.filter((c) => c.status === "stance");
   const fill = typeof note.fill === "object" ? note.fill : null;
   const named = (claim: RoundBrief["claims"][number]): string =>
     `${claim.id} ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
@@ -10287,7 +10296,21 @@ function checkLines(made: RoundBrief, note: FillNote): string[] {
         "These are still gaps after the fetch, and the writer is told to leave them out. To have one in the piece, attach material that explains it (bungo story add-material) and write another round.",
       );
   } else if (made.claims.length > 0)
-    lines.push("No gap: the material explains every claim listed.");
+    lines.push(
+      stances.length > 0
+        ? "No gap: the material explains every claim listed, and the rest is your own stance."
+        : "No gap: the material explains every claim listed.",
+    );
+  if (stances.length > 0) {
+    lines.push(
+      `Your own stance, kept (in your own words; needs no source, never a gap): ${stances.length}`,
+    );
+    for (const claim of stances)
+      lines.push(
+        `  ✓ ${named(claim)}`,
+        `      ${claim.material ?? ""}: "${brief(claim.quote ?? "", 200)}"`,
+      );
+  }
   if (explained.length > 0) {
     lines.push(`Explained in the material: ${explained.length}`);
     for (const claim of explained)

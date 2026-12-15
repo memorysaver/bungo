@@ -7,11 +7,16 @@
  *                   person's goal and the material. It is never the person's
  *                   words: they see it next to the drafts and correct it by
  *                   saying so.
- *   material check  every stance, claim or term the piece is likely to lean
+ *   material check  every fact, claim or term the piece is likely to lean
  *                   on, with the passage of the material that says how it
- *                   works or gives an example, or marked as a gap. The host
- *                   looks every cited passage up itself. A gap is shown; it
- *                   is never filled in here, and nothing is looked up.
+ *                   works or gives an example, or marked as a gap. The
+ *                   person's own stance, stated in their own words in the
+ *                   material (a direction they gave, or text of theirs given
+ *                   as `verbatim`), is theirs: it is listed as a stance with
+ *                   the passage where they say it, and is never a gap
+ *                   (D-60). The host looks every cited passage up itself. A
+ *                   gap is shown; it is never filled in here, and nothing is
+ *                   looked up.
  *   reader value    in the review: paragraph by paragraph, what the reader on
  *                   the card gains, and every term, name or stance the copy
  *                   uses without an explanation that reader can follow.
@@ -33,7 +38,18 @@ import {
   quoteLength,
   tight,
 } from "./feedback.ts";
-import { BASE_DRAFT_KIND, PRIOR_DRAFT_KIND } from "./model.ts";
+import { BASE_DRAFT_KIND, DIRECTION_KIND, PRIOR_DRAFT_KIND, VERBATIM_KIND } from "./model.ts";
+
+/**
+ * The statuses of a claim in the material check (D-60).
+ *   explained  a passage of the material says how it works or gives the example
+ *   gap        the material only names it
+ *   stance     the person's own stance, view or opinion, in their own words in
+ *              material that is theirs (see `ownWords`): theirs to say, never a
+ *              gap and never in need of a source
+ */
+export const CLAIM_STATUSES = ["explained", "gap", "stance"] as const;
+export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
 
 /** The goal's answers as the person gave them, by question. */
 export type GoalAnswers = Readonly<Record<string, string>>;
@@ -58,8 +74,8 @@ export const MIN_PARAGRAPH_START = 2;
 
 export const BRIEF_SHAPE =
   '{"reader":{"who":"<who reads this piece, concretely>","knows":["<one thing they already know>"],"takeaways":["<one concrete thing they should walk away with>"],"basis":"<two or three short sentences: which part of the card is the goal\'s and which is your reading>"},' +
-  '"claims":[{"id":"c1","claim":"<a fact, stance or term about the subject the copy is likely to state, in one line; never the goal>","who":"<whose it is in the material (a person, a source, a file), or null; never the goal>","status":"explained|gap",' +
-  '"material":"<explained only: the material input the passage is in>","quote":"<explained only: the words in that file that say how it works or give the example, copied exactly>",' +
+  '"claims":[{"id":"c1","claim":"<a fact, stance or term about the subject the copy is likely to state, in one line; never the goal>","who":"<whose it is in the material (a person, a source, a file), or null; never the goal>","status":"explained|gap|stance",' +
+  '"material":"<explained or stance: the material input the passage is in>","quote":"<explained: the words in that file that say how it works or give the example; stance: the words in which the person states their stance; copied exactly>",' +
   '"missing":"<gap only: what the material does not say: how it works, an example, the evidence>","get":"<gap only: what someone would have to go and get>",' +
   '"looked_in":["<the material inputs you looked in>"]}]}';
 
@@ -101,7 +117,7 @@ export interface MaterialClaim {
   claim: string;
   /** Whose stance it is; null when it is nobody's in particular. */
   who: string | null;
-  status: "explained" | "gap";
+  status: ClaimStatus;
   material?: string;
   quote?: string;
   missing?: string;
@@ -257,12 +273,17 @@ export function validateBrief(
         problems.push(
           `${at} is marked explained and needs material and quote: the file and the words in it`,
         );
+    } else if (claim["status"] === "stance") {
+      if (!nonEmpty(claim["material"]) || !nonEmpty(claim["quote"]))
+        problems.push(
+          `${at} is marked stance and needs material and quote: the file of the person's own words and the words in which they state it`,
+        );
     } else if (claim["status"] === "gap") {
       problems.push(...lineProblems(claim["missing"], `${at}.missing`, MAX_CLAIM_TEXT));
       problems.push(...lineProblems(claim["get"], `${at}.get`, MAX_CLAIM_TEXT));
       if (known.length > 0 && lookedIn.length === 0)
         problems.push(`${at} is a gap and needs looked_in: the material inputs you looked in`);
-    } else problems.push(`${at}.status must be explained or gap`);
+    } else problems.push(`${at}.status must be explained, gap or stance`);
   }
   for (const where of abolishedKeys(raw))
     problems.push(`${where}: fixed copy and hook types are abolished`);
@@ -291,7 +312,10 @@ export function claimsOf(raw: unknown): MaterialClaim[] {
     id: String(claim["id"]),
     claim: String(claim["claim"]),
     who: nonEmpty(claim["who"]) ? claim["who"] : null,
-    status: claim["status"] === "explained" ? ("explained" as const) : ("gap" as const),
+    status:
+      claim["status"] === "explained" || claim["status"] === "stance"
+        ? claim["status"]
+        : ("gap" as const),
     ...(typeof claim["material"] === "string" ? { material: claim["material"] } : {}),
     ...(typeof claim["quote"] === "string" ? { quote: claim["quote"] } : {}),
     ...(typeof claim["missing"] === "string" ? { missing: claim["missing"] } : {}),
@@ -308,12 +332,14 @@ export function claimsOf(raw: unknown): MaterialClaim[] {
  * One claim after the host looked the cited passage up itself.
  *   explained  the passage is in the named material, word for word
  *   gap        nothing in the material explains it; `why` says who found that
+ *   stance     the person's own stance: the passage is in material that is the
+ *              person's own words, word for word. Kept; never a gap (D-60).
  */
 export interface CheckedClaim {
   id: string;
   claim: string;
   who: string | null;
-  status: "explained" | "gap";
+  status: ClaimStatus;
   /**
    *   brief            the brief step found no passage that explains it
    *   quote_not_found  the brief cited a passage that is not in the file it named
@@ -322,6 +348,8 @@ export interface CheckedClaim {
    *   prior_draft      the passage is in an earlier draft of the piece, which is no evidence
    *   base_draft       the passage is in the base draft the piece is rewritten from, which is
    *                    the piece's own starting text and no evidence about the subject
+   *   not_own_words    marked as the person's stance, but the passage is in material that is
+   *                    not the person's own words (D-60)
    */
   why?:
     | "brief"
@@ -329,7 +357,8 @@ export interface CheckedClaim {
     | "unknown_material"
     | "quote_too_short"
     | "prior_draft"
-    | "base_draft";
+    | "base_draft"
+    | "not_own_words";
   material?: string;
   quote?: string;
   missing?: string;
@@ -337,15 +366,40 @@ export interface CheckedClaim {
   looked_in: string[];
 }
 
+/** A material file as the host checks a brief against it. */
+export interface CheckedMaterial {
+  name: string;
+  text: string;
+  kind?: string;
+  /** The person's own words (see `ownWords`): a stance may be cited from it. */
+  own?: boolean;
+}
+
 /**
- * Check every claim the brief calls explained against the host's own copy of
- * the material. The agent's word that the material explains something is not
- * enough: a passage the host cannot find in the named file explains nothing,
- * and its claim is a gap like one that never had a passage.
+ * Whether a material file is the person's own words, from which their stance
+ * may be cited (D-60): text of theirs attached as `verbatim`, a direction
+ * they gave (`bungo direction --decided-by person`), or a direction note
+ * attached as a file (`--kind direction`, which names no decider and reads as
+ * the person's note, D-58). A direction an agent decided is the agent's: a
+ * stance in it is not the person's.
+ */
+export function ownWords(kind: string, decidedBy: "person" | "agent" | null): boolean {
+  if (kind === VERBATIM_KIND) return true;
+  return kind === DIRECTION_KIND && decidedBy !== "agent";
+}
+
+/**
+ * Check every claim the brief calls explained, or the person's stance,
+ * against the host's own copy of the material. The agent's word that the
+ * material explains something is not enough: a passage the host cannot find
+ * in the named file explains nothing, and its claim is a gap like one that
+ * never had a passage. A stance is the person's only when the passage is
+ * theirs: found word for word in material that is their own words; anything
+ * else marked stance is a gap like any claim without a source (D-60).
  */
 export function checkBrief(
   claims: readonly MaterialClaim[],
-  materials: readonly { name: string; text: string; kind?: string }[],
+  materials: readonly CheckedMaterial[],
 ): CheckedClaim[] {
   const named = (name: string): string => materialNamed(materials, name)?.name ?? name;
   return claims.map((claim) => {
@@ -355,7 +409,7 @@ export function checkBrief(
       who: claim.who,
       looked_in: [...new Set(claim.looked_in.map(named))],
     };
-    if (claim.status !== "explained") {
+    if (claim.status === "gap") {
       return {
         ...base,
         status: "gap" as const,
@@ -379,6 +433,10 @@ export function checkBrief(
     // The base draft is what the piece says so far, not where its facts come
     // from: a claim it states still needs a passage in the subject material.
     if (file.kind === BASE_DRAFT_KIND) return { ...inFile, why: "base_draft" as const };
+    // The person's stance is theirs only in their own words: a stance read
+    // out of someone else's text is a claim about the subject like any other.
+    if (claim.status === "stance" && file.own !== true)
+      return { ...inFile, why: "not_own_words" as const };
     if (quoteLength(claim.quote ?? "") < MIN_SOURCE_QUOTE)
       return { ...inFile, why: "quote_too_short" as const };
     if (!quotedInMaterial(file.text, claim.quote ?? ""))
@@ -386,7 +444,7 @@ export function checkBrief(
     return {
       ...base,
       ...cited,
-      status: "explained" as const,
+      status: claim.status,
       material: file.name,
       looked_in: [...new Set([...base.looked_in, file.name])],
     };
@@ -406,6 +464,8 @@ export function gapReason(claim: CheckedClaim): string {
       return `the passage cited for it is in ${claim.material ?? "an earlier draft"}, an earlier draft of this piece, which is not evidence about the subject`;
     case "base_draft":
       return `the passage cited for it is in ${claim.material ?? "the base draft"}, the base draft this piece is rewritten from, which is the piece's own text and not evidence about the subject`;
+    case "not_own_words":
+      return `it was given as the person's own stance, but ${claim.material ?? "the file cited"} is not their own words (only a direction they gave and text of theirs attached as ${VERBATIM_KIND} are), so it is a claim that needs a source`;
     default:
       return claim.missing ?? "the material names it and does not explain it";
   }
@@ -432,7 +492,8 @@ export function briefView(brief: RoundBrief, round: number): BriefView {
     claims: brief.claims,
     note:
       "The reader card was written by an agent from the person's goal and the material. It is not the person's words; they see it next to the drafts. " +
-      "Every claim marked explained was looked up by the host in its own copy of the material. A gap is something the material names and does not explain; nothing was looked up to fill it.",
+      "Every claim marked explained was looked up by the host in its own copy of the material. A gap is something the material names and does not explain; nothing was looked up to fill it. " +
+      "A claim marked stance is the person's own stance or opinion, found by the host word for word in their own words (a direction they gave, or their text attached as verbatim): it is theirs to say, needs no source and is never a gap. Facts, numbers, events and what others said still need a source, whoever states them.",
   };
 }
 
@@ -447,7 +508,9 @@ export const EXPLAIN_OR_LEAVE_OUT: HardRule = {
     "Do not name a stance, a term or someone's position unless the copy also says, concretely, how it works or gives the example, " +
     "and that explanation is in what you were given (the material, and the research when there is one). " +
     "What you were given only names, leave out: that is every gap listed above and anything else you cannot find an explanation for. " +
-    "Never make the explanation up.",
+    "Never make the explanation up. " +
+    "The person's own stance is the exception: what they think, listed above as their stance, is theirs to say and needs no source; keep it, in their sense, as theirs. " +
+    "It covers their view only: a fact, a number, an event or what someone else said still needs its explanation in what you were given.",
 };
 
 // ---------------------------------------------------------------------------

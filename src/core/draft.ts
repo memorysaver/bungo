@@ -191,6 +191,8 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
       "Do not list the goal, a restatement of it or an inference from it, and never put the goal in `who`. " +
       "For each, find the passage of the material that says concretely how it works or gives an example, and quote it exactly; " +
       "when the material only names it, mark it a gap, say what is missing and what someone would have to go and get. " +
+      "The person's own stance is not a gap either: a view, an opinion or a reflection they state in their own words, in material of the kind `direction` that they gave or of the kind `verbatim`, is theirs to hold and needs no source. " +
+      "List it with status `stance`, the file and their words quoted exactly. Only what is said about how something works, a number, an event or what someone else said needs a source, also when the person says it. " +
       "Do not fill a gap yourself and do not look anything up: a gap is shown to the person as a gap, and fetching a source is another step's work. " +
       "Apply the principle skills below for what a reader card holds and for when something counts as explained. " +
       "Keep it short: the person reads it before the drafts.",
@@ -295,7 +297,8 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     kind: "review",
     task:
       "Check every factual sentence of every variant against the attached material and the research. You run in your own context and you wrote none of it. " +
-      "For each claim say whether a source supports it and which one. Report; do not edit the variants.",
+      "For each claim say whether a source supports it and which one. Report; do not edit the variants. " +
+      "The person's own stance or opinion, listed as theirs in the material check, is not a factual claim: it needs no source and is never unsupported. A fact they state still needs one.",
     required: ["fact-check.json"],
     optional: ["notes.md"],
     shape: `{"claims":[{"variant":"<variant id>","sentence":"<the sentence, as written>","status":"supported|unsupported|unclear","source":"<the material file or research ref that supports it, or null>","note":"..."}]}`,
@@ -312,6 +315,7 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
       "(a) Principles: are the aesthetic principles the right ones for this genre, and are they combined well in these drafts? " +
       "(b) Goal: is the content right for the goal the person set? " +
       "(c) Reader: paragraph by paragraph, what does the reader on the reader card gain, and does the copy use a term, a name or a stance it never explains? " +
+      "The person's own stance, listed as theirs in the material check, is theirs to say: never reject it for having no source. " +
       "Give short notes, not a verdict: the person reads the drafts either way and decides by how they read. " +
       "Then offer three or four directions the next round could take. Each direction is about these drafts: say what would change and how it would read. " +
       "No general advice and no fixed list. Do not edit the drafts.",

@@ -60,6 +60,15 @@ export const REFRAME_ROLE: RoleId = "reframer";
 export const DIRECTION_KIND = "direction";
 
 /**
+ * The kind of material that is the person's own text, word for word: a
+ * reflection, an opinion or a closing line they wrote themselves
+ * (`--kind verbatim`). The stance they state in it is theirs: the brief lists
+ * it as their stance, never as a gap, and the writer may keep it without a
+ * source. A fact they state in it still needs a source (D-60).
+ */
+export const VERBATIM_KIND = "verbatim";
+
+/**
  * The axes a skill can sit on.
  *   route       how a kind of work is done
  *   style       how the copy sounds: the voice
