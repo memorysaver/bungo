@@ -1,0 +1,31 @@
+schema_version: 1
+kind: change
+id: C-25
+title: 'The recorded process: bungo workflow derive|show|edit, and next recommends and warns from it'
+status: accepted
+description: 'bungo workflow derive writes the process a series'' pieces (or the project''s) went through, from bungo''s own records, as structured JSON in story-ledger/workflows/; bungo workflow edit records the person''s change named by its flag with their exact words beside it, kept by every derive; bungo workflow show prints both. bungo next recommends the next recorded stage where it recommended nothing and warns about a stage a piece went on past without, naming the stage and the count of past pieces; nothing is blocked (D-63, RM-82). Verification: tests/core/workflow.test.ts, tests/host/workflow.test.ts (the end-to-end scenario of the spec), npm test, npm run check.'
+refs:
+- D-63
+- RM-82
+paths:
+- docs/design/workflow.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:13:11.822Z
+updated_at: 2026-12-15T13:13:12.060Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  released_in: 0.22.0
+  specs:
+  - baseline: null
+    capability: workflow
+    path: project-ledger/changes/C-25/specs/workflow/spec.md

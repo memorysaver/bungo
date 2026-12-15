@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f16f90594a3083-1a0502-0
+title: Records updated
+status: recorded
+description: Accepted under the owner's approval of the implement-review-merge-release-0.22.0 chain for issue 70
+refs:
+- C-25
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:13:12.061Z
+updated_at: 2026-12-15T13:13:12.061Z
+data:
+  recorded_at: 2026-12-15T13:13:12.061Z
+  revisions:
+    C-25: 2a9c750114e4f69c8c2b6c4d9bcab0d3f17a7c29e609aa3251008e63620c7c05
+  transitions:
+  - after_revision: 2a9c750114e4f69c8c2b6c4d9bcab0d3f17a7c29e609aa3251008e63620c7c05
+    before_revision: 63bc5220625e8994b2f282ded86fdfb625aa69a48baed52f22eb56cba50f9c8a
+    from: draft
+    id: C-25
+    kind: change
+    to: accepted
