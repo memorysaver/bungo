@@ -607,6 +607,7 @@ import {
 import {
   buildRecord,
   arg,
+  flag,
   checkChange,
   derive as deriveWorkflow,
   inScope,
@@ -18173,7 +18174,7 @@ export async function cmdVideoPrompt(
     // this rewrite instead needs a reaction to it first.
     const inMode = pairing?.video_prompt !== undefined;
     const again = inMode
-      ? `Write it again in style "${rewrite.style}", whose script type turns the mode on, so the writer fills these fields: bungo rewrite --story ${arg(storyId)} --style ${arg(rewrite.style)}`
+      ? `Write it again in style "${rewrite.style}", whose script type turns the mode on, so the writer fills these fields: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)}`
       : `Style "${rewrite.style}" does not turn the mode on. Set script_types.<style>.video_prompt in a rules layer (bungo --skill video-prompt), then write it again in that style: bungo rewrite --story ${storyId} --style <style>`;
     throw checkFailed(
       "video_prompt_invalid",

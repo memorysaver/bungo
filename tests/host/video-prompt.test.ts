@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { main } from "../../src/cli.ts";
 import { BungoError } from "../../src/core/errors.ts";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cmdAccept,
@@ -714,27 +715,43 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     expect(evidenceFiles()).toEqual(files);
   });
 
-  test("the recovery command quotes a style of several words, and runs as given", async () => {
-    configure();
-    editShared(world, (layer) => {
-      layer["script_types"] = { "short gag": { video_prompt: {} } };
-    });
-    gagAgent(world);
-    await cmdRewrite(world.deps, world.root, QUICK, "short gag", {});
-    editLayer(world, `series/${SERIES}.json`, (layer) => {
-      delete layer["video_prompt"];
-    });
-    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
-    const data = JSON.parse(result.out) as { error: { code: string; message: string } };
-    expect(data.error.code).toBe("video_prompt_invalid");
-    expect(data.error.message).toContain(`bungo rewrite --story ${QUICK} --style "short gag"`);
-    gagAgent(world, (script) => {
-      delete script["piece"]["cards"];
-    });
-    // The command as a shell reads it: the quoted style is one word.
-    const again = await cli(["rewrite", "--story", QUICK, "--style", "short gag"]);
-    expect(again.code).toBe(0);
-    expect((await cli(["video-prompt", "--story", QUICK])).code).toBe(0);
+  test("the recovery command survives a shell, for a style with a space, a dollar or a leading dash (D-69, D-70)", async () => {
+    for (const style of ["short gag", "under $5", "--label"]) {
+      configure();
+      editShared(world, (layer) => {
+        layer["script_types"] = { [style]: { video_prompt: {} } };
+      });
+      editLayer(world, `series/${SERIES}.json`, (layer) => {
+        layer["video_prompt"] = {
+          cards: [{ id: "pip", names: "Pip, a small grey cat", text: "round, short-legged" }],
+        };
+      });
+      gagAgent(world);
+      expect((await cmdRewrite(world.deps, world.root, QUICK, style, {})).exit).toBe(0);
+      editLayer(world, `series/${SERIES}.json`, (layer) => {
+        delete layer["video_prompt"];
+      });
+      const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+      const data = JSON.parse(result.out) as { error: { code: string; message: string } };
+      expect(data.error.code).toBe("video_prompt_invalid");
+      const line = /so the writer fills these fields: (bungo rewrite [^\n]*)/.exec(
+        data.error.message,
+      )?.[1];
+      expect(line, style).toBeDefined();
+      // The rendered command, split as a shell splits it.
+      const argv = execFileSync("sh", ["-c", `printf '%s\\n' ${line ?? ""}`], { encoding: "utf8" })
+        .split("\n")
+        .filter((word) => word !== "");
+      expect(argv.slice(0, 2)).toEqual(["bungo", "rewrite"]);
+      gagAgent(world, (script) => {
+        delete script["piece"]["cards"];
+      });
+      const again = await cli(argv.slice(1));
+      expect(again.code, `${style}: ${again.err}`).toBe(0);
+      const story = readStoryOf(world, QUICK);
+      expect(story.records.at(-1)).toMatchObject({ type: "rewrite", style });
+      expect((await cli(["video-prompt", "--story", QUICK])).code).toBe(0);
+    }
   });
 });
 
