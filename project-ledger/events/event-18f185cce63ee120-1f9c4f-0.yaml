@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f185cce63ee120-1f9c4f-0
+title: Records updated
+status: recorded
+description: ''
+refs:
+- D-73
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T20:00:41.380Z
+updated_at: 2026-12-15T20:00:41.380Z
+data:
+  recorded_at: 2026-12-15T20:00:41.380Z
+  revisions:
+    D-73: 12af54b994327a33acbf20c6c092ccca646cc37d2c92d452c422c356701fecd4
+  transitions:
+  - after_revision: 12af54b994327a33acbf20c6c092ccca646cc37d2c92d452c422c356701fecd4
+    before_revision: ccf4910681cd03c8f98fc548e595b9b080231607a794a1f4e5a316912c0dd1e2
+    from: pending
+    id: D-73
+    kind: decision
+    to: accepted
