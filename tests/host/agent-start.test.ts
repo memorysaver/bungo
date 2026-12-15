@@ -133,6 +133,52 @@ describe("an agent that does not start is started once more (D-60)", () => {
     expect((await draft()).exit).toBe(0);
   });
 
+  test("a terminal that could not be ended is never started again: two agents never share a run", async () => {
+    world.hc.screens = ["booting ..."];
+    failFirst(1, () => "start_timeout");
+    // hc answers every kill with unavailable, more often than bungo asks again.
+    world.hc.unavailable.kill = 100;
+    const error = await failure(() => draft());
+    expect(`${error.code}/${error.exit}`).toBe("agent_not_started/1");
+    // One terminal only: the first may still be running, so no second agent was started.
+    expect(world.hc.terminals).toHaveLength(1);
+    expect(world.hc.killed).toEqual([]);
+    expect(error.message).toContain(
+      "its terminal t1 could not be ended (unavailable — terminal is unavailable) and may still be running: end it with `hc kill t1`",
+    );
+    expect(error.message).toContain(
+      "bungo did not start it again, so that two agents never work in one run dir",
+    );
+    expect(error.message).not.toContain("t1 was ended");
+    const [run] = runsOf();
+    expect(run?.state).toBe("failed");
+    expect(run?.start_failures).toHaveLength(1);
+    expect(run?.start_not_retried).toContain("did not start it again");
+  });
+
+  test("a first start that left files in the candidate dir is not started again over them", async () => {
+    world.hc.screens = ["booting ..."];
+    failFirst(1, () => "start_timeout");
+    // The first agent writes a file just as bungo gives up on it.
+    const kill = world.hc.kill.bind(world.hc);
+    world.hc.kill = (address: string) => {
+      const run = runsOf()[0];
+      if (run) {
+        const dir = path.join(run.run_dir, ...run.candidate_dir.split("/"));
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "brief.json"), "{}");
+      }
+      return kill(address);
+    };
+    const error = await failure(() => draft());
+    expect(error.code).toBe("agent_not_started");
+    expect(world.hc.terminals).toHaveLength(1);
+    expect(error.message).toContain("its terminal t1 was ended");
+    expect(error.message).toContain(
+      "bungo did not start it again, because its candidate dir already holds brief.json, so that two agents never write one candidate dir",
+    );
+  });
+
   test("a dialog that asks a person is not started again: it would only come back", async () => {
     world.hc.startStatus = null;
     world.hc.screens = ["Do you trust the files in this folder?\n> 1. Yes, proceed\n  2. No"];

@@ -92,6 +92,11 @@ export interface RunCore {
    * (D-60), so a run holds one or two.
    */
   start_failures?: StartFailure[];
+  /**
+   * Why a start that failed was not tried again (D-60): its terminal could
+   * not be ended, or its candidate dir already holds files.
+   */
+  start_not_retried?: string;
   warnings: string[];
   history: { at: string; state: RunState; note: string }[];
 }

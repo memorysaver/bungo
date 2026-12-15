@@ -1686,15 +1686,43 @@ function startLabels(run: AnyRun): Record<string, string> {
  * `unavailable` (hc 0.1.23 lists that kind for terminal.kill). A kill that
  * still fails is left as it is: the run's state says what happened.
  */
+/**
+ * End a terminal. Null when it is gone: ended now, or no longer known to hc.
+ * Otherwise why it could not be ended: it may still be running.
+ */
 async function endTerminal(
   deps: Deps,
   project: Project,
   hc: HcClient,
   address: string,
-): Promise<void> {
-  await retryUnavailable(() => hc.kill(address), deps, watchOptions(project).pollMs).catch(
-    () => undefined,
-  );
+): Promise<string | null> {
+  try {
+    await retryUnavailable(() => hc.kill(address), deps, watchOptions(project).pollMs);
+    return null;
+  } catch (error) {
+    if (error instanceof HcRpcError && error.kind === "not_found") return null;
+    return error instanceof HcRpcError
+      ? `${error.kind} — ${error.message}`
+      : error instanceof Error
+        ? error.message
+        : String(error);
+  }
+}
+
+/** What became of a terminal bungo ended, as `endTerminal` said, for a run's history. */
+function endedText(address: string, notEnded: string | null): string {
+  return notEnded === null
+    ? `its terminal ${address} was ended`
+    : `its terminal ${address} could not be ended (${notEnded}) and may still be running: end it with \`hc kill ${address}\``;
+}
+
+/** The files an agent left in a candidate dir, by name; none when it is missing. */
+function filesIn(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir).sort();
+  } catch {
+    return [];
+  }
 }
 
 /** One progress line, with the local time and its zone in front. */
@@ -1833,7 +1861,8 @@ async function launchRun<T extends AnyRun>(
         );
         break;
       }
-      await endTerminal(deps, project, hc, started.address);
+      const notEnded = await endTerminal(deps, project, hc, started.address);
+      const ended = endedText(started.address, notEnded);
       const at = deps.now().toISOString();
       const screen = screenTail(check.screen);
       if (check.prompt !== undefined) {
@@ -1841,7 +1870,7 @@ async function launchRun<T extends AnyRun>(
           project,
           { ...run, start_screen: screen, start_prompt: check.prompt },
           "failed",
-          `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`,
+          `the agent did not start: ${check.reason ?? "unknown"}; ${ended}`,
           at,
         );
         break;
@@ -1858,6 +1887,26 @@ async function launchRun<T extends AnyRun>(
         screen,
       };
       run = { ...run, start_failures: [...(run.start_failures ?? []), failure] };
+      // Started again only when nothing of the first start is left: a
+      // terminal that could not be ended, or files in the candidate dir,
+      // would mean two agents at one candidate dir.
+      const left = filesIn(path.join(run.run_dir, ...run.candidate_dir.split("/")));
+      const notAgain =
+        notEnded !== null
+          ? `bungo did not start it again, so that two agents never work in one run dir`
+          : left.length > 0
+            ? `bungo did not start it again, because its candidate dir already holds ${left.join(", ")}, so that two agents never write one candidate dir`
+            : null;
+      if (start === 1 && notAgain !== null) {
+        run = saveRun(
+          project,
+          { ...run, start_screen: screen, start_not_retried: notAgain },
+          "failed",
+          `the agent did not start (${startFailureText(failure)}); ${ended}; ${notAgain}`,
+          at,
+        );
+        break;
+      }
       if (start === 1) {
         // The same run, started again in a terminal of its own: its name and
         // a start label tell it from the first, so a lookup by label never
@@ -1872,7 +1921,7 @@ async function launchRun<T extends AnyRun>(
             },
           },
           "prepared",
-          `the agent did not start (${startFailureText(failure)}); its terminal ${started.address} was ended; starting it once more`,
+          `the agent did not start (${startFailureText(failure)}); ${ended}; starting it once more`,
           at,
         );
         say(
@@ -1885,7 +1934,7 @@ async function launchRun<T extends AnyRun>(
         project,
         { ...run, start_screen: screen },
         "failed",
-        `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; its terminal ${started.address} was ended`,
+        `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; ${ended}`,
         at,
       );
       break;
@@ -1911,12 +1960,12 @@ async function launchRun<T extends AnyRun>(
         run = saveRun(project, run, "failed", `${note}; nothing was started`, at);
       } else {
         // The terminal exists. A run that is given up on does not leave its agent behind.
-        await endTerminal(deps, project, hc, address);
+        const notEnded = await endTerminal(deps, project, hc, address);
         run = saveRun(
           project,
           run,
           "failed",
-          `${note}, after terminal ${address} had started; the terminal was ended`,
+          `${note}, after terminal ${address} had started; ${endedText(address, notEnded)}`,
           at,
         );
       }
@@ -9760,13 +9809,13 @@ async function endStaleRun(
   run: AnyRun,
   talk: RunTalk,
 ): Promise<void> {
-  if (run.terminal.address !== undefined)
-    await endTerminal(deps, project, hc, run.terminal.address);
+  const address = run.terminal.address;
+  const notEnded = address !== undefined ? await endTerminal(deps, project, hc, address) : null;
   saveRun(
     project,
     run,
     "failed",
-    "what the step is given changed since this run was started; its terminal was ended",
+    `what the step is given changed since this run was started; ${address !== undefined ? endedText(address, notEnded) : "it had no terminal"}`,
     deps.now().toISOString(),
   );
   say(deps, `${talk.tag}: run ${run.run_id} was started from other inputs; ended it`);
@@ -9867,18 +9916,18 @@ async function awaitHeld<T extends AnyRun>(
         () => "",
       ),
     );
-    await endTerminal(deps, project, hc, address);
+    const notEnded = await endTerminal(deps, project, hc, address);
     run = saveRun(
       project,
       { ...run, start_screen: screen },
       "failed",
-      `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; its terminal ${address} was ended`,
+      `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; ${endedText(address, notEnded)}`,
       deps.now().toISOString(),
     );
     throw stepFailed(
       "no_result",
       [
-        `The ${talk.what} stopped without a result (run ${run.run_id}); its terminal was ended.`,
+        `The ${talk.what} stopped without a result (run ${run.run_id}); ${endedText(address, notEnded)}.`,
         ...(screen.length > 0
           ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
           : []),

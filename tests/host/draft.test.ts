@@ -1330,7 +1330,7 @@ describe("a round can be picked up again", () => {
     const run = runsOf()[0];
     expect(run?.state).toBe("failed");
     expect(run?.history.at(-1)?.note).toContain(
-      "after terminal t1 had started; the terminal was ended",
+      "after terminal t1 had started; its terminal t1 was ended",
     );
     // And an hc that could not end or answer a terminal is refused before anything starts.
     world.hc.methods = ["hello", "terminal.run", "terminal.get", "terminal.list", "terminal.read"];
