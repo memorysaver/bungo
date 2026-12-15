@@ -84,8 +84,24 @@ function production(type: string, id: string, extra: Record<string, unknown> = {
   return { type, id, recorded_at: "2026-01-01T00:00:00.000Z", ...extra } as LedgerRecord;
 }
 
+/** A draft round: the copy acceptances in these fixtures accept its v1. */
+function round(id = "draft-1"): LedgerRecord {
+  return { type: "draft", id, round: 1, recorded_at: "2026-01-01T00:00:00.000Z" } as LedgerRecord;
+}
+
+/** A story; its first draft round is put in front when its records name one and lack it. */
 function piece(id: string, records: LedgerRecord[], series = "weekly"): Story {
-  return { schema: "bungo-story/v1", id, series, status: "active", revision: 1, records };
+  const needsRound =
+    records.some((r) => r.type === "acceptance" && (r as { draft?: string }).draft === "draft-1") &&
+    !records.some((r) => r.type === "draft");
+  return {
+    schema: "bungo-story/v1",
+    id,
+    series,
+    status: "active",
+    revision: 1,
+    records: needsRound ? [round(), ...records] : records,
+  };
 }
 
 /** A past piece that went copy -> rewrite (with a frame sheet) -> production. */
@@ -433,6 +449,142 @@ describe("one piece against the process: what comes next and what it went on pas
     expect(stageCommand({ id: "production-release", kind: "production-release" }, story)).toContain(
       "--build <build id>",
     );
+  });
+
+  test("a copy accepted again: the rewrite of the earlier copy and its handoff are not this piece's now", () => {
+    const records = [
+      round(),
+      copyAccepted("a-4"),
+      rewrite("r-4", "storyboard", "frames"),
+      production("production-handoff", "h-4", { rewrite: "r-4" }),
+      round("draft-2"),
+      { ...copyAccepted("a-4b"), draft: "draft-2" } as LedgerRecord,
+    ];
+    const view = viewPiece(record, piece("ep-4", records));
+    expect(view.reached).toEqual(["copy"]);
+    expect(view.passed_without).toEqual([]);
+    expect(view.next).toMatchObject({
+      stage: "rewrite:storyboard",
+      command: "bungo rewrite --story ep-4 --style storyboard",
+    });
+    // Reopened (a round after the acceptance, not accepted yet): nothing of the chain counts.
+    const reopened = viewPiece(record, piece("ep-4", records.slice(0, 5)));
+    expect(reopened.reached).toEqual([]);
+    expect(reopened.passed_without).toEqual([]);
+    expect(reopened.next?.command).toBeNull();
+  });
+
+  test("a rewrite the person reacted to: next is that rewrite again from its script, not its handoff", () => {
+    const reaction = {
+      type: "reaction",
+      id: "rx-4",
+      stage: "copy",
+      draft: "draft-1",
+      round: 1,
+      rewrite: "r-4",
+      words: "The middle drags.",
+      source: SOURCE,
+    } as unknown as LedgerRecord;
+    const criticised = [copyAccepted("a-4"), rewrite("r-4", "storyboard", "frames"), reaction];
+    const view = viewPiece(record, piece("ep-4", criticised));
+    expect(view.next).toMatchObject({
+      stage: "rewrite:storyboard",
+      answers_reaction: { rewrite: "r-4", reaction: "rx-4" },
+      command: "bungo rewrite --story ep-4 --style storyboard --from-rewrite r-4",
+    });
+    // The rewrite written from it answers the reaction and is the one to hand off.
+    const again = {
+      ...rewrite("r-5", "storyboard", "frames"),
+      base: { draft: "draft-1", variant: "v1", rewrite: "r-4" },
+    } as LedgerRecord;
+    const answered = viewPiece(record, piece("ep-4", [...criticised, again]));
+    expect(answered.next?.answers_reaction).toBeUndefined();
+    expect(answered.next?.stage).toBe("production-handoff");
+    expect(answered.next?.command).toContain("--rewrite r-5");
+  });
+
+  test("a new rewrite accepted and handed off after a build: the old build is not this piece's", () => {
+    const view = viewPiece(
+      record,
+      piece("ep-4", [
+        copyAccepted("a-4"),
+        rewrite("r-4", "storyboard", "frames"),
+        production("production-handoff", "h-4", { rewrite: "r-4" }),
+        production("production-build", "b-4", { handoff: "h-4", mode: "production" }),
+        rewrite("r-5", "storyboard", "frames"),
+        {
+          ...copyAccepted("a-r5"),
+          stage: "script",
+          piece: { kind: "rewrite", rewrite: "r-5", script_sha256: "", tree_sha256: "" },
+        } as LedgerRecord,
+        production("production-handoff", "h-5", { rewrite: "r-5" }),
+      ]),
+    );
+    expect(view.reached).not.toContain("production-build");
+    expect(view.next?.stage).toBe("production-build");
+    expect(view.next?.command).toContain("--handoff h-5");
+    expect(view.next?.command).not.toContain("b-4");
+  });
+
+  test("an exploration build is not the production build stage, for a piece or a past piece", () => {
+    const explored = piece("ep-4", [
+      copyAccepted("a-4"),
+      rewrite("r-4", "storyboard", "frames"),
+      production("production-handoff", "h-4", { rewrite: "r-4" }),
+      production("production-build", "x-4", { handoff: "h-4", mode: "exploration" }),
+    ]);
+    expect(observePiece(explored).stages.map((s) => s.stage)).not.toContain("production-build");
+    const view = viewPiece(record, explored);
+    expect(view.next?.stage).toBe("production-build");
+    expect(view.next?.command).toContain("--handoff h-4");
+  });
+
+  test("next is what most past pieces did after the stage this piece is at: a one-off style that sorts first loses", () => {
+    const oneOff = piece("ep-0", [
+      copyAccepted("a-0"),
+      rewrite("r-0", "animatic", "plain"),
+      production("production-handoff", "h-0", { rewrite: "r-0" }),
+    ]);
+    const derived = derive([oneOff, ...PAST], SERIES, AT);
+    const rewrites = derived.stages.filter((s) => s.kind === "rewrite").map((s) => s.id);
+    expect(rewrites).toEqual(["rewrite:storyboard", "rewrite:animatic"]);
+    const view = viewPiece(
+      buildRecord(SERIES, derived, [], 1),
+      piece("ep-4", [copyAccepted("a-4")]),
+    );
+    expect(view.next).toMatchObject({ stage: "rewrite:storyboard", pieces: 3, went_next: 3 });
+  });
+
+  test("a single accepted series bible is listed, and not recommended ahead of the rewrite most pieces went to", () => {
+    const withBible = piece("ep-0", [
+      copyAccepted("a-0"),
+      { type: "series", id: "bible-0", accepted: true } as unknown as LedgerRecord,
+      rewrite("r-0", "storyboard", "frames"),
+    ]);
+    const derived = derive([withBible, ...PAST], SERIES, AT);
+    expect(derived.stages.find((s) => s.id === "series-bible")?.pieces).toBe(1);
+    const view = viewPiece(
+      buildRecord(SERIES, derived, [], 1),
+      piece("ep-4", [copyAccepted("a-4")]),
+    );
+    expect(view.next).toMatchObject({ stage: "rewrite:storyboard", went_next: 3 });
+    // Counts only rank: going on past the bible is still named, with its count.
+    const onPast = viewPiece(
+      buildRecord(SERIES, derived, [], 1),
+      piece("ep-4", [copyAccepted("a-4"), rewrite("r-4", "storyboard", "frames")]),
+    );
+    expect(onPast.passed_without.map((p) => [p.stage, p.pieces])).toEqual([["series-bible", 1]]);
+  });
+
+  test("a style of any length or characters never breaks a derive; only a step the person names has a limit", () => {
+    const long = "s".repeat(120);
+    const derived = derive(
+      [piece("ep-0", [copyAccepted("a-0"), rewrite("r-0", long, "plain")])],
+      SERIES,
+      AT,
+    );
+    expect(derived.stages.map((s) => s.id)).toContain(`rewrite:${long}`);
+    expect(() => parseStage("n".repeat(120))).toThrowError(BungoError);
   });
 
   test("stale means the other pieces' records changed, never the piece's own progress", () => {

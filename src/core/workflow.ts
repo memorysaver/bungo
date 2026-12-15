@@ -24,11 +24,17 @@
  * top, in the order they were made.
  */
 import { digestJson } from "./digest.ts";
-import { acceptedKind, type AcceptanceRecord } from "./draft.ts";
+import {
+  acceptedKind,
+  type AcceptanceRecord,
+  draftState,
+  OWN_TEXT_VARIANT,
+  type ReactionRecord,
+} from "./draft.ts";
 import { configError } from "./errors.ts";
 import { fromPerson, type LedgerRecord, type PersonSource, type Story } from "./next.ts";
 import type { ProductionBuildRecord } from "./production.ts";
-import type { RewriteRecord } from "./rewrite.ts";
+import { latestReactionToRewrite, type RewriteRecord } from "./rewrite.ts";
 import type { SeriesRecord } from "./series.ts";
 
 export const WORKFLOW_SCHEMA = "bungo-workflow/v1";
@@ -86,10 +92,10 @@ const MAX_STAGE_ID = 80;
  */
 export function parseStage(given: string): StageRef {
   const id = given.trim();
-  if (id === "" || id.length > MAX_STAGE_ID || /[\n\r\t]/.test(id))
+  if (id === "" || /[\n\r\t]/.test(id))
     throw configError(
       "invalid_stage",
-      `"${given}" is not a stage: name it in one line of at most ${MAX_STAGE_ID} characters, as \`bungo workflow show\` lists it. Nothing was recorded.`,
+      `"${given}" is not a stage: name it in one line, as \`bungo workflow show\` lists it. Nothing was recorded.`,
     );
   if ((STAGE_KINDS as readonly string[]).includes(id))
     return id === "rewrite"
@@ -104,7 +110,25 @@ export function parseStage(given: string): StageRef {
       );
     return { id: `rewrite:${style}`, kind: "rewrite", style };
   }
+  // Only a step of the person's own naming has a length limit: a stage
+  // bungo observed is named after its records, whatever their length.
+  if (id.length > MAX_STAGE_ID)
+    throw configError(
+      "invalid_stage",
+      `"${given}" is not a stage: name a step outside bungo in at most ${MAX_STAGE_ID} characters. Nothing was recorded.`,
+    );
   return { id, kind: "outside-bungo" };
+}
+
+/**
+ * The ref of a stage bungo observed, built from its id as observePiece
+ * wrote it: never checked like flag input, so a long style or one with any
+ * characters in it never breaks a derive.
+ */
+function observedRef(id: string): StageRef {
+  return id.startsWith("rewrite:")
+    ? { id, kind: "rewrite", style: id.slice("rewrite:".length) }
+    : { id, kind: id as ObservedKind };
 }
 
 /** Where one stage was first seen in one piece: the stage and the ledger record. */
@@ -164,14 +188,148 @@ function observeRecord(
       }
       return;
     }
-    case "production-handoff":
     case "production-build":
+      // An exploration build can never be released: it is not the stage.
+      if ((record as ProductionBuildRecord).mode === "production") add(record.type, record.id);
+      return;
+    case "production-handoff":
     case "production-release":
       add(record.type, record.id);
       return;
     default:
       return;
   }
+}
+
+/** A stage the piece reached on its live chain, at the record that shows it. */
+interface LiveStage {
+  stage: string;
+  record: string;
+}
+
+/**
+ * What the piece in hand has now: only its live chain counts, never what
+ * its ledger once showed (past pieces keep "ever seen", observePiece).
+ *
+ * - The chain starts at the copy the person accepted now (the draft loop
+ *   is accepted); without one it is empty.
+ * - Rewrites count when they are of that copy: their base is it, or a
+ *   rewrite of it (--from-rewrite).
+ * - One of them is the current rewrite: the latest one, until the person
+ *   accepts one or one is handed off; that one stays current until another
+ *   is accepted or handed off, or a rewrite is written from it.
+ * - The accepted rewrite, the handoff, the production build and the
+ *   release count only for the current rewrite, its latest handoff and
+ *   that handoff's latest production build.
+ */
+export interface LiveChain {
+  stages: LiveStage[];
+  /** The current rewrite: the one a handoff or an acceptance should name. */
+  rewrite: RewriteRecord | null;
+  /** The current rewrite's latest handoff, and that handoff's latest production build. */
+  handoff: string | null;
+  build: string | null;
+  /** The person's latest reaction to the current rewrite, when no acceptance of it came after. */
+  reaction: { rewrite: RewriteRecord; reaction: string } | null;
+}
+
+const ref = (record: LedgerRecord, field: string): string | undefined =>
+  (record as unknown as Record<string, unknown>)[field] as string | undefined;
+
+function personAccepts(record: LedgerRecord, rewrite: string): boolean {
+  const acceptance = record as AcceptanceRecord;
+  return (
+    record.type === "acceptance" &&
+    fromPerson(acceptance.source) &&
+    acceptance.piece?.kind === "rewrite" &&
+    acceptance.piece.rewrite === rewrite
+  );
+}
+
+export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
+  const empty: LiveChain = {
+    stages: [],
+    rewrite: null,
+    handoff: null,
+    build: null,
+    reaction: null,
+  };
+  const loop = draftState(story, null);
+  const accepted = loop.next === "accepted" ? loop.acceptance : null;
+  if (!accepted) return empty;
+  const records = story.records;
+  const baseVariant = accepted.piece?.kind === "own-text" ? OWN_TEXT_VARIANT : accepted.variant;
+  const stages: LiveStage[] = [];
+  const add = (stage: string, record: string): void => {
+    if (!stages.some((s) => s.stage === stage)) stages.push({ stage, record });
+  };
+  add("copy", accepted.id);
+  const live = new Map<string, RewriteRecord>();
+  let current: RewriteRecord | null = null;
+  let settled = false;
+  for (const record of records) {
+    if (record.type === "series" && (record as SeriesRecord).accepted)
+      add("series-bible", record.id);
+    if (record.type === "rewrite") {
+      const rewrite = record as RewriteRecord;
+      const from = rewrite.base.rewrite;
+      const ofCopy =
+        from === undefined
+          ? rewrite.base.draft === accepted.draft && rewrite.base.variant === baseVariant
+          : live.has(from);
+      if (rewrite.script === null || !ofCopy) continue;
+      live.set(rewrite.id, rewrite);
+      observeRecord(rewrite, (stage, id) => add(stage, id));
+      if (current === null || !settled || from === current.id) {
+        current = rewrite;
+        settled = false;
+      }
+    }
+    const named =
+      record.type === "acceptance" && fromPerson((record as AcceptanceRecord).source)
+        ? (record as AcceptanceRecord).piece?.kind === "rewrite"
+          ? ((record as AcceptanceRecord).piece as { rewrite: string }).rewrite
+          : undefined
+        : record.type === "production-handoff"
+          ? ref(record, "rewrite")
+          : undefined;
+    const settles = named === undefined ? undefined : live.get(named);
+    if (settles) {
+      current = settles;
+      settled = true;
+    }
+  }
+  const now = current as RewriteRecord | null;
+  if (now === null) return { stages, rewrite: null, handoff: null, build: null, reaction: null };
+  const at = records.indexOf(now);
+  const after = records.slice(at + 1);
+  const acceptance = after.find((r) => personAccepts(r, now.id));
+  if (acceptance) add("rewrite-accepted", acceptance.id);
+  const handoff = after.findLast(
+    (r) => r.type === "production-handoff" && ref(r, "rewrite") === now.id,
+  );
+  const build = handoff
+    ? after.findLast(
+        (r) =>
+          r.type === "production-build" &&
+          (r as ProductionBuildRecord).mode === "production" &&
+          ref(r, "handoff") === handoff.id,
+      )
+    : undefined;
+  const release = build
+    ? after.findLast((r) => r.type === "production-release" && ref(r, "build") === build.id)
+    : undefined;
+  for (const record of [handoff, build, release]) if (record) add(record.type, record.id);
+  const said: ReactionRecord | null = latestReactionToRewrite(story, now.id);
+  const answered =
+    said !== null && records.slice(records.indexOf(said) + 1).some((r) => personAccepts(r, now.id));
+  return {
+    stages,
+    rewrite: now,
+    handoff: handoff?.id ?? null,
+    build: build?.id ?? null,
+    reaction: said !== null && !answered ? { rewrite: now, reaction: said.id } : null,
+  };
 }
 
 /** One stage of a derived process: what it is and every piece it was seen in. */
@@ -204,8 +362,8 @@ export function inScope(story: Pick<Story, "series" | "status">, scope: Workflow
  * stories give the same stages in the same order. Stages are ordered by
  * the order bungo's own records depend on each other (copy, series bible,
  * rewrite, cinematography, frame sheet, accepted rewrite, handoff, build,
- * release); rewrites in different styles by where they came, on average,
- * in the pieces that had them, then by style.
+ * release); rewrites in different styles by how many pieces had them,
+ * then by where they came on average in those pieces, then by style.
  */
 export function derive(
   stories: readonly Pick<Story, "id" | "series" | "status" | "records">[],
@@ -228,7 +386,7 @@ function stagesOf(pieces: readonly PieceObservation[]): DerivedStage[] {
   const byId = new Map<string, DerivedStage & { places: number[] }>();
   for (const piece of pieces) {
     piece.stages.forEach((seen, place) => {
-      const ref = parseStage(seen.stage);
+      const ref = observedRef(seen.stage);
       const stage = byId.get(ref.id) ?? { ...ref, observed_in: [], pieces: 0, places: [] };
       stage.observed_in.push(piece.story);
       stage.pieces += 1;
@@ -243,6 +401,7 @@ function stagesOf(pieces: readonly PieceObservation[]): DerivedStage[] {
     .sort(
       (a, b) =>
         KIND_RANK[a.kind] - KIND_RANK[b.kind] ||
+        b.pieces - a.pieces ||
         mean(a.places) - mean(b.places) ||
         compareText(a.id, b.id),
     )
@@ -395,22 +554,64 @@ export function buildRecord(
 
 /** Check a record read from disk enough to use it; anything else is refused with where it is. */
 export function parseWorkflow(value: unknown, where: string): WorkflowRecord {
-  const record = value as Partial<WorkflowRecord> | null;
-  if (
-    record === null ||
-    typeof record !== "object" ||
-    record.schema !== WORKFLOW_SCHEMA ||
-    typeof record.revision !== "number" ||
-    record.derived === undefined ||
-    !Array.isArray(record.derived.pieces) ||
-    !Array.isArray(record.edits) ||
-    !Array.isArray(record.process)
-  )
+  if (!workflowShape(value))
     throw configError(
       "invalid_workflow",
-      `${where} is not a bungo workflow record (schema "${WORKFLOW_SCHEMA}"). bungo writes it; run bungo workflow derive to write it again (edits in it would be lost, so look at it first).`,
+      `${where} is not a bungo workflow record (schema "${WORKFLOW_SCHEMA}"). bungo writes it: bungo workflow derive moves the unreadable file aside, beside it, and writes a fresh record; the edits in it are not carried over, so look at the file it was moved to.`,
     );
-  return record as WorkflowRecord;
+  return value;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+const isText = (v: unknown): v is string => typeof v === "string";
+const listOf = (v: unknown, each: (item: unknown) => boolean): boolean =>
+  Array.isArray(v) && v.every(each);
+
+/** Every part of a record that a reader of it uses, checked before it is used. */
+function workflowShape(value: unknown): value is WorkflowRecord {
+  if (!isObject(value) || value["schema"] !== WORKFLOW_SCHEMA) return false;
+  const scope = value["scope"];
+  const derived = value["derived"];
+  return (
+    typeof value["revision"] === "number" &&
+    isObject(scope) &&
+    (scope["kind"] === "project" || (scope["kind"] === "series" && isText(scope["id"]))) &&
+    isObject(derived) &&
+    isText(derived["derived_at"]) &&
+    isText(derived["digest"]) &&
+    listOf(
+      derived["pieces"],
+      (p) =>
+        isObject(p) &&
+        isText(p["story"]) &&
+        listOf(p["stages"], (s) => isObject(s) && isText(s["stage"]) && isText(s["record"])),
+    ) &&
+    listOf(derived["stages"], stageShape) &&
+    listOf(
+      value["edits"],
+      (e) =>
+        isObject(e) &&
+        isText(e["id"]) &&
+        isText(e["words"]) &&
+        isObject(e["source"]) &&
+        isObject(e["change"]) &&
+        ["skip", "restore", "add"].includes(e["change"]["op"] as string) &&
+        isText(e["change"]["stage"]),
+    ) &&
+    listOf(value["process"], stageShape) &&
+    listOf(value["dormant_edits"], isText)
+  );
+}
+
+function stageShape(stage: unknown): boolean {
+  return (
+    isObject(stage) &&
+    isText(stage["id"]) &&
+    isText(stage["kind"]) &&
+    listOf(stage["observed_in"], isText) &&
+    typeof stage["pieces"] === "number"
+  );
 }
 
 /**
@@ -530,7 +731,19 @@ export interface NextStage {
   /** How many of the other pieces went through it, and which. */
   pieces: number;
   observed_in: string[];
+  /**
+   * How many of the other pieces that reached the stage this piece is at
+   * went on to this stage first, of the stages left for this piece: what
+   * the next stage was chosen by. Ties go in process order; no threshold.
+   */
+  went_next: number;
   added_by_person: boolean;
+  /**
+   * The person's reaction to the piece's latest rewrite that nothing
+   * answered yet: the next stage is then that rewrite again, from its
+   * script (--from-rewrite), before anything after it.
+   */
+  answers_reaction?: { rewrite: string; reaction: string };
   /** The command that does it, with this piece's own ids where it has them; null when bungo has none. */
   command: string | null;
 }
@@ -550,13 +763,22 @@ function stageMet(stage: StageRef, own: readonly string[]): boolean {
 }
 
 /**
- * One piece against the process on record: the piece's own observation is
- * taken from its records now; the counts are of the other pieces in the
- * record, so a piece never counts for itself. A stage only this piece went
- * through is not part of the process it is compared to.
+ * One piece against the process on record. The piece's own stages are its
+ * live chain now (liveChain): what it has after the copy the person
+ * accepted now, never a rewrite of an earlier copy or a build of an
+ * earlier rewrite. The counts are of the other pieces in the record, so a
+ * piece never counts for itself. A stage only this piece went through is
+ * not part of the process it is compared to.
+ *
+ * The next stage is chosen by count, with no threshold: of the stages left
+ * for this piece (after the one it is at, not reached, not skipped), the
+ * one most of the other pieces that reached the same stage went on to
+ * first; ties, and a stage the person added in its place, in process
+ * order. An unanswered reaction to the piece's latest rewrite comes first.
  */
 export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "records">): PieceView {
-  const own = observePiece(story).stages.map((s) => s.stage);
+  const chain = liveChain(story);
+  const own = chain.stages.map((s) => s.stage);
   const others = record.derived.pieces.filter((p) => p.story !== story.id);
   const { process: recorded } = record;
   const steps = recorded
@@ -590,24 +812,50 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
       added_by_person: stage.added !== undefined,
     });
   });
+  const left = steps.slice(at + 1).filter((stage) => !skippedHere(stage) && !stageMet(stage, own));
+  const candidates = left.filter((stage) => stage.kind !== "outside-bungo");
+  const votes = wentNext(others, at === -1 ? null : (steps[at] as ProcessStage), candidates);
+  // A stage the person put in the process that no piece went through yet
+  // is taken in its place: stages after it wait for it.
+  const placed = candidates.findIndex((stage) => stage.added !== undefined && stage.pieces === 0);
+  const window = placed === -1 ? candidates : candidates.slice(0, placed);
+  let chosen: (typeof candidates)[number] | undefined;
+  for (const stage of window)
+    if ((votes.get(stage.id) ?? 0) > (chosen ? (votes.get(chosen.id) ?? 0) : 0)) chosen = stage;
+  chosen ??= placed === -1 ? window[0] : candidates[placed];
   let next: NextStage | null = null;
-  const outside: PieceView["outside_before_next"] = [];
-  for (const stage of steps.slice(at + 1)) {
-    if (skippedHere(stage) || stageMet(stage, own)) continue;
-    if (stage.kind === "outside-bungo") {
-      outside.push({ stage: stage.id, words: stage.added?.words ?? "" });
-      continue;
-    }
+  if (chain.reaction) {
+    const { rewrite, reaction } = chain.reaction;
+    const id = `rewrite:${rewrite.style.trim()}`;
+    const stage = steps.find((s) => s.id === id);
     next = {
-      stage: stage.id,
-      kind: stage.kind,
-      pieces: stage.pieces,
-      observed_in: stage.observed_in,
-      added_by_person: stage.added !== undefined,
-      command: stageCommand(stage, story),
+      stage: id,
+      kind: "rewrite",
+      pieces: stage?.pieces ?? 0,
+      observed_in: stage?.observed_in ?? [],
+      went_next: 0,
+      added_by_person: stage?.added !== undefined,
+      answers_reaction: { rewrite: rewrite.id, reaction },
+      command: `bungo rewrite --story ${story.id} --style ${arg(rewrite.style)} --from-rewrite ${rewrite.id}`,
     };
-    break;
+  } else if (chosen) {
+    next = {
+      stage: chosen.id,
+      kind: chosen.kind,
+      pieces: chosen.pieces,
+      observed_in: chosen.observed_in,
+      went_next: votes.get(chosen.id) ?? 0,
+      added_by_person: chosen.added !== undefined,
+      command: stageCommand(chosen, story, chain),
+    };
   }
+  const nextIndex =
+    next === null || chain.reaction ? -1 : left.findIndex((s) => s.id === next.stage);
+  const outside: PieceView["outside_before_next"] = (
+    nextIndex === -1 ? [] : left.slice(0, nextIndex)
+  )
+    .filter((stage) => stage.kind === "outside-bungo")
+    .map((stage) => ({ stage: stage.id, words: stage.added?.words ?? "" }));
   const inProcess = new Set(steps.map((stage) => stage.id));
   return {
     scope: record.scope,
@@ -628,8 +876,30 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
   };
 }
 
+/**
+ * For each stage left, how many of the other pieces that reached `at` (any
+ * piece when `at` is null) went on to it first, of the stages left: each
+ * piece names the earliest of them it went through, in its own order.
+ */
+function wentNext(
+  others: readonly PieceObservation[],
+  at: StageRef | null,
+  left: readonly StageRef[],
+): Map<string, number> {
+  const votes = new Map<string, number>();
+  for (const piece of others) {
+    const ids = piece.stages.map((s) => s.stage);
+    if (at !== null && !stageMet(at, ids)) continue;
+    const first = piece.stages
+      .map((seen) => left.find((stage) => stageMet(stage, [seen.stage])))
+      .find((stage) => stage !== undefined);
+    if (first) votes.set(first.id, (votes.get(first.id) ?? 0) + 1);
+  }
+  return votes;
+}
+
 /** A word on a command line, quoted when it needs to be. */
-function arg(word: string): string {
+export function arg(word: string): string {
   return /^[A-Za-z0-9._:/-]+$/.test(word) ? word : JSON.stringify(word);
 }
 
@@ -639,32 +909,18 @@ function usualStyle(styles: Record<string, number> | undefined): string | null {
   return entries[0]?.[0] ?? null;
 }
 
-function latestOf<T extends LedgerRecord>(
-  records: readonly LedgerRecord[],
-  test: (record: LedgerRecord) => record is T,
-): T | undefined {
-  return records.findLast(test);
-}
-
 /** The command that does a stage for a piece, with the piece's own ids where it has them. */
 export function stageCommand(
   stage: StageRef & { styles?: Record<string, number> },
   story: Pick<Story, "id" | "records">,
+  chain: LiveChain = liveChain(story),
 ): string | null {
   const id = story.id;
-  const rewrite = latestOf(
-    story.records,
-    (r): r is RewriteRecord => r.type === "rewrite" && (r as RewriteRecord).script !== null,
-  );
-  const handoff = latestOf(
-    story.records,
-    (r): r is LedgerRecord => r.type === "production-handoff",
-  );
-  const build = latestOf(
-    story.records,
-    (r): r is ProductionBuildRecord =>
-      r.type === "production-build" && (r as ProductionBuildRecord).mode === "production",
-  );
+  // Only the piece's live chain names ids: never a rewrite of an earlier
+  // copy, a handoff of a superseded rewrite or a build of one.
+  const rewrite = chain.rewrite;
+  const handoff = chain.handoff === null ? undefined : { id: chain.handoff };
+  const build = chain.build === null ? undefined : { id: chain.build };
   switch (stage.kind) {
     case "copy":
     case "outside-bungo":
