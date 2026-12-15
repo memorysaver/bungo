@@ -330,6 +330,9 @@ describe("the stance, the start retry and story limits are in the help and the s
     expect(help.out).toContain('"timeouts": {"start_seconds", "wait_seconds"}');
     expect(help.out).toContain("limits_need_delegation");
     expect(help.out).toContain("The kind `verbatim` marks the person's own text");
+    expect(help.out.replace(/\s+/g, " ")).toContain(
+      "is refused when either kind is verbatim or direction, also when --kind is left out (material_kind_differs",
+    );
     expect((await run(["--help"])).out).toContain("its round cap and agent timeouts");
   });
 
@@ -348,6 +351,10 @@ describe("the stance, the start retry and story limits are in the help and the s
     expect(doc("draft")).toContain("bungo story limits --story <id> --max-rounds <n>");
     expect(doc("draft")).toContain("--wait-timeout <seconds>");
     expect(doc("material")).toContain("`--kind verbatim` is your person's own text");
+    // The refusal is for either kind, in either direction, also with no --kind.
+    expect(doc("material")).toContain(
+      "another kind is refused when either kind is `verbatim` or `direction`, also when `--kind` is left out (`material_kind_differs`",
+    );
     expect(doc("material")).toContain("is never a gap");
     expect(doc("settings")).toContain('"timeouts": { "start_seconds": 300, "wait_seconds": 3600 }');
     expect(doc("json")).toContain("`stance`");

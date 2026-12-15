@@ -317,6 +317,26 @@ describe("text attached before 0.20 under another kind can be made the person's 
     expect(nameOf("verbatim")).toBeDefined();
   });
 
+  test("the person's own text attached again with no --kind, or as direction, is refused too: its kind is never changed without a word", async () => {
+    attach("closing-reflection.md", REFLECTION, "verbatim");
+    const dir = path.join(world.root, "..", "attach");
+    for (const kind of [undefined, "direction"]) {
+      let code = "";
+      try {
+        cmdStory({ ...world.deps, cwd: dir }, world.root, "add-material", {
+          story: QUICK,
+          material: ["closing-reflection.md"],
+          ...(kind !== undefined ? { kind } : {}),
+        });
+      } catch (error) {
+        if (!(error instanceof BungoError)) throw error;
+        code = `${error.code}/${error.exit}`;
+      }
+      expect(code, String(kind)).toBe("material_kind_differs/2");
+    }
+    expect(kindsOf().map((m) => m.kind)).toEqual(["verbatim"]);
+  });
+
   test("a file attached again under the same kind, or between two kinds that say nothing of whose words it is, is still just skipped", async () => {
     attach("closing-reflection.md", REFLECTION, "notes");
     attach("closing-reflection.md", REFLECTION, "notes");
