@@ -193,7 +193,7 @@ from a proposal that passed its independent review. Two steps:
 bungo setup choose     --relayed-from chat --pick-text "<the line's text>"... --verbatim "<their reply>"
 bungo setup log        --relayed-from chat [--keep-text "<the entry's text>"]... [--edit-text "<the entry's text>=<the direction in their words>"]... --verbatim "<their reply>"
 bungo setup standard   --relayed-from chat --pick-text "<the standard's title>" [--keep-text "<bar text>"]... [--drop-text "<bar text>"]... [--edit-text "<bar text>=<their pass criterion>"]... --verbatim "<their reply>"
-bungo setup principles --relayed-from chat --keep-text "<the edit's text>"... --verbatim "<their reply>"
+bungo setup principles --relayed-from chat [--keep-text "<the edit's text>"]... [--edit-text "<the edit's text>=<their wording>"]... --verbatim "<their reply>"
 ```
 
 The text is matched exactly, apart from spacing and line breaks: no
@@ -217,6 +217,85 @@ The staged path's gates work the same way as `voice`:
 ```text
 bungo approve --story <id> --gate <gate> --relayed-from chat --verbatim "<their words>"
 ```
+
+## Principle convergence
+
+When your person's words should change a principle, bungo says so after
+`bungo feel` and after a direction of theirs, and in `next` and `bungo
+setup status`: their words no principles update has answered yet, and
+the one command that moves it on. Those words are their reactions, the
+points they confirmed from them, their directions (`bungo direction
+--decided-by person`, never an agent's) and their decisions on audit
+findings. Nothing converges by itself.
+
+1. `bungo setup assist principles`, then `bungo collect --run <id>`. An
+   agent proposes edits that rest on those words. Every edit declares the
+   passages on record it contradicts, narrows, widens, rescopes or
+   duplicates, and where it claims to hold (project, brand, genre, series
+   or story). bungo looks every quoted passage up; one it cannot find
+   rejects the proposal.
+2. `bungo setup assist principles-review`, then collect it. Another agent
+   gives each edit a verdict. An edit that fails is not shown to your
+   person; the next proposal is given it with the findings, and their
+   words that only it rested on stay pending. Edits linked by a conflict
+   pass or fail together; one held back only because its linked edit
+   failed says so.
+3. A declared conflict that changes a passage goes to your person first.
+   `bungo setup status` shows each one: the passage on record, the new
+   requirement, and their words behind each, in full. Show it as it is,
+   ask what they decide, and relay their words. A declared duplicate
+   needs no decision and `bungo setup decide` refuses it.
+
+```text
+bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their words>"
+```
+
+4. Then the same proposal is offered with `bungo setup principles`, as
+   above, each conflicted edit next to their decision. They keep or drop
+   each edit; which of two requirements stands is their pick, never read
+   out of their decision. `--edit-text` rewords an edit in their words;
+   an edit with a conflict, a linked edit or a removal can only be kept
+   or dropped (`edit_locked`), and linked edits are named together
+   (`linked_edits_split`). For a third wording, their own words lead to a
+   new proposal.
+
+Offer step 4 between pieces: on a story with no round yet, or after the
+piece is accepted (`bungo accept` prints no offer: run `bungo next` after
+it). Inside a piece, bungo only says a proposal is drafted, unless your
+person asked for the rule itself to change: then relay that direction with
+`--house-rule` and their words that ask for it. Only a proposal made from
+that direction after the mark, for this story, is offered inside the
+piece; bungo says when a new proposal is needed for it. Marking a
+direction that an update already answered makes it pending again. Your
+person can run `bungo setup principles` at any time.
+
+A proposal whose principle skills changed since, or whose words of the
+person's were removed or revised since (`principles_inputs_changed`), is
+refused by the review and by `bungo setup principles`; bungo then offers a
+new proposal.
+
+`bungo setup assist principles-audit` has a reviewer give every section of
+every principle skill one verdict: coherent, scope too wide or too narrow,
+contradicts or duplicates another passage, rests on no words of the
+person's, or stale. It is given all the person's words on record, and a
+conflict, scope or stale verdict comes before "rests on no words". bungo
+checks that every section has one and that every quote is where it says.
+It changes nothing. Your person decides each finding in their words with
+`bungo setup decide`; that decision is an input of the next principles
+proposal. A principle that rests on no words of theirs stays. At the next
+offer, ask whether they agree with it; if they do, relay their words with
+`--agree`, and they become its basis:
+
+```text
+bungo setup decide --flag <id prefix> --agree --relayed-from chat --verbatim "<their words>"
+```
+
+A finding they decided is not raised again until the wording or, for a
+scope finding, the layers that compose the skill change. `bungo setup
+status` says when the last audit ran and whether the principles changed
+since. Good moments for one: after a convergence that declared a
+conflict, and when a new series or genre starts composing an old
+principle. bungo schedules none.
 
 ## Check before the first round
 

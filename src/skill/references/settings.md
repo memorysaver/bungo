@@ -153,6 +153,22 @@ the evidence. A shot_book with no cinematographer runs nothing, and
   counting attempts whose result was rejected. `fill.max_gaps`: how many
   gaps one fetch is given; the rest stay gaps.
 
+## Compounding
+
+```json
+"compounding": { "reactions_before_update": 3, "offer_on_iterate": true }
+```
+
+- `reactions_before_update`: after how many reactions since the last
+  principles update bungo says one is due. Without it bungo only reports
+  the count.
+- `offer_on_iterate`: `false` switches off the offer of principle
+  convergence after `bungo feel` and a direction of the person's, and in
+  `next`. The count, `bungo setup status` and the commands remain. On
+  unless a layer says so.
+- Either key may stand alone; the latest layer that sets one wins. bungo
+  fills neither in.
+
 ## Timeouts
 
 ```json

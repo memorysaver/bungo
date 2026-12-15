@@ -278,6 +278,12 @@ export interface StoryMaterial {
    * as a note of the person's, as before.
    */
   decided_by?: DirectionDecider;
+  /**
+   * Set on a direction of the person's that they marked as a request for the
+   * rule itself to change, not only this piece (`--house-rule`, D-59): when,
+   * and the source of the words it was marked with, typed or relayed.
+   */
+  house_rule?: { marked_at: string; source: PersonSource };
 }
 
 /**

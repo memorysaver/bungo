@@ -302,6 +302,8 @@ describe("series: one command drafts a bible from the accepted copy", () => {
     });
     expect(felt.exit).toBe(0);
     expect(all(felt)).toContain(`the person's reaction to bible ${id}`);
+    // D-59: the person's words on a bible are offered for convergence.
+    expect(all(felt)).toContain("Principle convergence pending");
     const story = readStoryOf(world, QUICK);
     const reaction = story.records.at(-1) as Record<string, unknown>;
     expect(reaction).toMatchObject({

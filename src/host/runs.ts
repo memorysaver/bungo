@@ -156,6 +156,12 @@ export interface SetupRunFile extends RunCore {
     /** principles: the single points among those entries, with their kind and the reaction each came from. */
     points?: { id: string; kind: string; reaction: string }[];
     principles?: { id: string; tree_sha256: string }[];
+    /** principles: the person's directions handed out, by ref, with the digest of their words (D-59). */
+    directions?: { ref: string; sha256: string }[];
+    /** principles: every edit had to declare its conflicts and its scope (D-59). */
+    declarations?: boolean;
+    /** principles-review: the ids of the edits it gives a verdict on, one each (D-59). */
+    edit_ids?: string[];
     /** standard, standard-review: the goal the standards are proposed for. */
     goal?: {
       id: string;

@@ -5,6 +5,7 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   composeRules,
   compoundingThreshold,
+  offerOnIterate,
   type LayerRules,
   parseLayer,
   resolveGenre,
@@ -772,6 +773,31 @@ describe("compounding: reactions add up to a principles update", () => {
       "invalid_layer",
     );
     expect(code(() => layer("shared", { compounding: {} }))).toBe("invalid_layer");
+    // D-59: either key may stand alone, or both together; nothing else.
+    expect(code(() => layer("shared", { compounding: { offer_on_iterate: false } }))).toBe(
+      "no error",
+    );
+    expect(
+      code(() =>
+        layer("shared", { compounding: { reactions_before_update: 2, offer_on_iterate: true } }),
+      ),
+    ).toBe("no error");
+    expect(code(() => layer("shared", { compounding: { offer_on_iterate: "no" } }))).toBe(
+      "invalid_layer",
+    );
+    expect(
+      code(() => layer("shared", { compounding: { offer_on_iterate: false, other: 1 } })),
+    ).toBe("invalid_layer");
+    const off = { ...shared, compounding: { offer_on_iterate: false } };
+    expect(compoundingThreshold([off])).toBeUndefined();
+    expect(offerOnIterate([shared])).toBe(true);
+    expect(offerOnIterate([off])).toBe(false);
+    expect(offerOnIterate([off, { ...shared, compounding: { offer_on_iterate: true } }])).toBe(
+      true,
+    );
+    expect(offerOnIterate([off, { ...shared, compounding: { reactions_before_update: 3 } }])).toBe(
+      false,
+    );
     // No source file holds a threshold of its own.
     const text = fs.readFileSync(path.join(SRC, "core", "draft.ts"), "utf8");
     expect(/reactions_before_update:\s*\d/.test(text)).toBe(false);

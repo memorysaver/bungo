@@ -47,3 +47,10 @@ your person can do (the other is to change the cap).
 
 To reopen an accepted piece, your person says what should change, and you
 relay it with `bungo feel`. See the procedure `feel`.
+
+After an acceptance the piece stands between pieces: the moment to offer
+principle convergence. `bungo accept` prints no offer, so run `bungo next
+--story <id>` right after it. If it says a reviewed proposal waits for the
+person to keep or drop each edit, offer it to your person then (`bungo
+setup principles`); if it names another step, such as a conflict to
+decide, tell them. See the procedure `setup`.
