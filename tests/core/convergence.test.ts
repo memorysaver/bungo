@@ -3,6 +3,7 @@ import {
   auditFindingId,
   composedBy,
   conflictFlagId,
+  conflictFlags,
   type ConvergenceOffer,
   offerLines,
   pendingConvergence,
@@ -13,6 +14,7 @@ import {
 import {
   editOutcomes,
   editVerdictProblems,
+  heldBackFindings,
   linkedGroups,
   type PrincipleEdit,
   type VoiceLogEntry,
@@ -162,6 +164,46 @@ describe("per-edit verdicts and linked edits", () => {
     ]);
   });
 
+  test("an edit held back only because its linked edit failed says so; one that failed on its own keeps its findings", () => {
+    const review = {
+      verdict: "pass",
+      edits: [
+        { id: "e1", verdict: "pass" },
+        { id: "e2", verdict: "fail" },
+        { id: "e3", verdict: "pass" },
+      ],
+      findings: [{ target: "e2", problem: "goes beyond the words" }],
+    };
+    expect(heldBackFindings(edits, review)).toEqual([
+      {
+        target: "e1",
+        problem:
+          "held back with e2, which failed: they are linked by a declared conflict and are kept or dropped together",
+      },
+      { target: "e2", problem: "goes beyond the words" },
+    ]);
+  });
+
+  test("one passage against one new text is one question, and a kind that changes it wins over a duplicate", () => {
+    const twice = [
+      edit("e1", {
+        change: "replace",
+        find: "q",
+        text: "t2",
+        conflicts: [
+          { skill: "house/a", quote: "q", kind: "duplicates" },
+          { skill: "house/a", quote: "q", kind: "narrows" },
+        ],
+      }),
+    ];
+    const flags = conflictFlags(twice, new Map([["e1", "pass"]]), {
+      run_id: "r",
+      review_run_id: "v",
+      recorded_at: "",
+    });
+    expect(flags.map((f) => [f.kind, f.discuss])).toEqual([["narrows", true]]);
+  });
+
   test("a review gives every edit one verdict, a finding for each it fails, and pass overall when any passes", () => {
     const ids = ["e1", "e2"];
     expect(
@@ -243,8 +285,51 @@ describe("what is pending, and how it is offered", () => {
     });
   });
 
-  test("a reviewed proposal is offered between pieces, or inside one when a pending direction carries the house-rule mark", () => {
-    const offer = (between: boolean | null, houseRule: string[]): ConvergenceOffer => ({
+  test("a house-rule mark added after an update answered the direction makes it pending again; an earlier mark does not", () => {
+    const update = {
+      id: "u",
+      run_id: "r",
+      review_run_id: "v",
+      edits: [],
+      entries: ["direction/s/a"],
+      source: HUMAN,
+      recorded_at: "2026-01-02T00:00:00Z",
+    };
+    const marked = (at: string): PersonDirection => ({
+      ...dir("direction/s/a", true),
+      house_rule_marked_at: at,
+    });
+    const after = pendingConvergence({
+      voiceLog: [],
+      updates: [update],
+      directions: [marked("2026-01-03T00:00:00Z")],
+      auditDecisions: [],
+    });
+    expect(after.directions).toEqual(["direction/s/a"]);
+    expect(after.house_rule).toEqual(["direction/s/a"]);
+    const before = pendingConvergence({
+      voiceLog: [],
+      updates: [update],
+      directions: [marked("2026-01-01T12:00:00Z")],
+      auditDecisions: [],
+    });
+    expect(before.total).toBe(0);
+    // A later update that answers it again settles the mark too.
+    const again = pendingConvergence({
+      voiceLog: [],
+      updates: [update, { ...update, id: "u2", recorded_at: "2026-01-04T00:00:00Z" }],
+      directions: [marked("2026-01-03T00:00:00Z")],
+      auditDecisions: [],
+    });
+    expect(again.total).toBe(0);
+  });
+
+  test("a reviewed proposal is offered between pieces, or inside one only when it was made from this story's house-rule direction", () => {
+    const offer = (
+      between: boolean | null,
+      houseRule: string[],
+      given = houseRule,
+    ): ConvergenceOffer => ({
       pending: {
         reactions: ["r1"],
         points: [],
@@ -255,6 +340,10 @@ describe("what is pending, and how it is offered", () => {
       },
       stage: { kind: "ready" },
       between_pieces: between,
+      house_rule: {
+        in_proposal: given,
+        not_in_proposal: houseRule.filter((r) => !given.includes(r)),
+      },
       basis_questions: [],
       audit_findings: [],
     });
@@ -264,6 +353,11 @@ describe("what is pending, and how it is offered", () => {
     const marked = offerLines(offer(false, ["direction/s/b"])).join("\n");
     expect(marked).toContain("waits for the person");
     expect(marked).toContain("Conflicts with principles on record are checked first");
+    // A marked direction the drafted proposal was not given lifts nothing.
+    const notGiven = offerLines(offer(false, ["direction/s/b"], [])).join("\n");
+    expect(notGiven).toContain("It is offered between pieces");
+    expect(notGiven).not.toContain("Conflicts with principles on record are checked first");
+    expect(notGiven).toContain("A new proposal takes it: bungo setup assist principles");
     expect(
       offerLines({
         pending: {
@@ -276,6 +370,7 @@ describe("what is pending, and how it is offered", () => {
         },
         stage: { kind: "none" },
         between_pieces: false,
+        house_rule: { in_proposal: [], not_in_proposal: [] },
         basis_questions: [],
         audit_findings: [],
       }),

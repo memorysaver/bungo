@@ -41,6 +41,8 @@ export interface PersonDirection {
   added_at: string;
   /** True when the person marked it as a request for the rule itself to change (`--house-rule`). */
   house_rule: boolean;
+  /** When the mark was added; a mark added after an update answered the direction makes it pending again. */
+  house_rule_marked_at?: string;
 }
 
 /** A person's current decision on an audit finding, handed to the `principles` task as an input. */
@@ -88,9 +90,22 @@ export function pendingConvergence(input: {
   auditDecisions: readonly AuditDecisionInput[];
 }): PendingConvergence {
   const answered = answeredRefs(input.updates);
+  // When each ref was last answered: a house-rule mark added after that asks
+  // for the rule itself to change, which the earlier update did not answer.
+  const answeredAt = new Map<string, string>();
+  for (const update of input.updates)
+    for (const ref of update.entries ?? [])
+      if ((answeredAt.get(ref) ?? "") < update.recorded_at) answeredAt.set(ref, update.recorded_at);
   const reactions = reactionsSinceUpdate(input.voiceLog, input.updates).map((e) => e.id);
   const points = pointsSinceUpdate(input.voiceLog, input.updates).map((e) => e.id);
-  const directions = input.directions.filter((d) => fromPerson(d.source) && !answered.has(d.ref));
+  const directions = input.directions.filter(
+    (d) =>
+      fromPerson(d.source) &&
+      (!answered.has(d.ref) ||
+        (d.house_rule &&
+          d.house_rule_marked_at !== undefined &&
+          d.house_rule_marked_at > (answeredAt.get(d.ref) ?? ""))),
+  );
   const audit = input.auditDecisions.filter((d) => !answered.has(d.ref)).map((d) => d.ref);
   return {
     reactions,
@@ -106,6 +121,7 @@ export function pendingConvergence(input: {
  * Where the latest proposal for convergence stands.
  *   none                 no proposal waits: one is made with `setup assist principles`
  *   in_flight            a principles or principles-review run is under way
+ *   stale                a proposal was made against principle skills that changed since: a new one is needed
  *   held                 a proposal is collected and not reviewed yet
  *   review_failed        the review passed no edit; a new proposal is given the findings
  *   conflicts_undecided  edits that passed declare conflicts the person has not decided yet
@@ -114,6 +130,7 @@ export function pendingConvergence(input: {
 export type ProposalStage =
   | { kind: "none" }
   | { kind: "in_flight"; run_id: string; task: string }
+  | { kind: "stale" }
   | { kind: "held" }
   | { kind: "review_failed" }
   | { kind: "conflicts_undecided"; flags: string[] }
@@ -127,6 +144,12 @@ export interface ConvergenceOffer {
    * or the piece accepted. Null when no story is in view (`setup status`).
    */
   between_pieces: boolean | null;
+  /**
+   * The person's pending directions marked as a house rule, for the story in
+   * view (every story when none is): those the drafted proposal was given
+   * after the mark, and those it was not. Only the first lift D-21's boundary.
+   */
+  house_rule: { in_proposal: string[]; not_in_proposal: string[] };
   /** Undecided audit findings that a principle rests on no person's words: questions for the person. */
   basis_questions: string[];
   /** Other undecided audit findings. */
@@ -175,7 +198,9 @@ export function offerLines(offer: ConvergenceOffer): string[] {
   if (!offerShown(offer)) return [];
   const lines: string[] = [];
   const { pending, stage } = offer;
-  const houseRule = pending.house_rule.length > 0;
+  const houseRule = offer.house_rule.in_proposal.length > 0;
+  const drafted =
+    stage.kind === "held" || stage.kind === "conflicts_undecided" || stage.kind === "ready";
   if (pending.total > 0)
     lines.push(
       `Principle convergence pending: ${plural(pending.total, "piece")} of the person's words on record that no principles update has answered (${pendingParts(pending)}).`,
@@ -191,6 +216,11 @@ export function offerLines(offer: ConvergenceOffer): string[] {
       break;
     case "in_flight":
       lines.push(`  A ${stage.task} run is under way: bungo collect --run ${stage.run_id}`);
+      break;
+    case "stale":
+      lines.push(
+        "  The drafted proposal was made against principle skills, or words of the person's, that changed since; it can no longer be reviewed or kept. Next for it: bungo setup assist principles (a new proposal)",
+      );
       break;
     case "held":
       lines.push(
@@ -210,9 +240,13 @@ export function offerLines(offer: ConvergenceOffer): string[] {
       );
       break;
   }
-  if (houseRule && offer.between_pieces === false && stage.kind !== "in_flight")
+  if (houseRule && offer.between_pieces === false && drafted)
     lines.push(
-      "  The person asked, in a direction marked as a house rule, for the rule itself to change, so this is offered inside the piece. Conflicts with principles on record are checked first and discussed with the person before any keep or drop.",
+      "  The person asked, in a direction marked as a house rule, for the rule itself to change, and the drafted proposal was given that direction, so it is offered inside the piece. Conflicts with principles on record are checked first and discussed with the person before any keep or drop.",
+    );
+  if (offer.house_rule.not_in_proposal.length > 0 && drafted)
+    lines.push(
+      `  The person's direction marked as a house rule (${offer.house_rule.not_in_proposal.join(", ")}) is not in the drafted proposal, or was marked after it was drafted: that proposal is not offered inside the piece on its account. A new proposal takes it: bungo setup assist principles`,
     );
   if (offer.basis_questions.length > 0)
     lines.push(
@@ -344,7 +378,12 @@ export function conflictFlags(
     if (outcomes.get(edit.id) !== "pass") continue;
     for (const conflict of edit.conflicts ?? []) {
       const id = conflictFlagId(conflict, edit);
-      if (out.some((f) => f.id === id)) continue;
+      const discuss = conflictNeedsDiscussion(conflict.kind);
+      const seen = out.findIndex((f) => f.id === id);
+      // The same passage against the same new text is one question; a kind
+      // that changes what the passage asks wins over a duplicate.
+      if (seen !== -1 && (out[seen]?.discuss === true || !discuss)) continue;
+      if (seen !== -1) out.splice(seen, 1);
       out.push({
         id,
         run_id: at.run_id,
@@ -353,7 +392,7 @@ export function conflictFlags(
         skill: conflict.skill,
         quote: conflict.quote,
         kind: conflict.kind,
-        discuss: conflictNeedsDiscussion(conflict.kind),
+        discuss,
         edit: {
           skill: edit.skill,
           change: edit.change,

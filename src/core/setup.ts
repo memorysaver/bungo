@@ -205,7 +205,7 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
       "You run in your own context and you are never their author. Give every edit its own verdict, pass or fail, in `edits`; an edit you fail needs a finding that names it as its target. " +
       "For each edit check that the person's words it names (reactions, points, directions, decisions on audit findings) really say what it claims, " +
       "that it goes no further than the person's words, " +
-      "that it declares every real conflict with a principle on record or the voice (contradicts, narrows, widens, rescopes or duplicates) and that each declared kind is right, " +
+      "that it declares every real conflict with a principle on record (contradicts, narrows, widens, rescopes or duplicates) and that each declared kind is right, " +
       "that its scope says honestly where the principle holds, so a rule for one series or genre does not claim the whole project, " +
       "that two points an edit says have come back really say the same thing and are not just worded alike, " +
       "that a passage it replaces or removes is quoted exactly, and that it is a principle and not a formula, a template or a fixed copy or hook type. " +
@@ -226,7 +226,8 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
       "The input `principles-audit-scope` lays out every section of every principle skill, each with an id, the layers or genres that compose its skill, and the person's words on record behind each skill. " +
       "Give every section exactly one verdict: coherent (it holds as scoped); scope_too_wide or scope_too_narrow (it claims more or less than where it should hold, judged from the layers that compose it and what it governs); " +
       "contradicts (it cannot be followed together with another principle passage, which you quote); duplicates (another passage says the same, which you quote); " +
-      "no_person_words (no words of the person's on record support it); stale (what it governs no longer exists in this project). " +
+      "no_person_words (no words of the person's on record support it: neither the words behind the edits that wrote it, nor their agreement with it, nor any reaction, confirmed point or direction of theirs in `person_words`); stale (what it governs no longer exists in this project). " +
+      "When more than one verdict fits a section, give the first that fits in this order: contradicts, duplicates, scope_too_wide, scope_too_narrow, stale, no_person_words. A section that rests on no words of the person's but also conflicts or is scoped wrong gets the conflict or scope verdict; say in the note that it also rests on no words of theirs. " +
       "Quote, for each verdict, a passage of that section exactly as written, and for contradicts and duplicates also the other passage, exactly, with its skill. Say in a note why. " +
       "Do not edit anything and do not pick a side: the person decides what happens to each finding.",
     reviews: [],
@@ -1209,11 +1210,20 @@ function declarationProblems(edits: readonly unknown[], skills: readonly SkillTe
       );
       continue;
     }
+    const declared = new Set<string>();
     for (const [j, conflict] of conflicts.entries()) {
       const where = `${at}.conflicts[${j}]`;
       if (!isRecord(conflict)) {
         problems.push(`${where} is not an object`);
         continue;
+      }
+      if (nonEmpty(conflict["quote"])) {
+        const key = `${String(conflict["skill"])}\u0000${squash(conflict["quote"] as string)}`;
+        if (declared.has(key))
+          problems.push(
+            `${where}: the edit declares this passage already; give each passage one kind (the one that changes most of what it asks)`,
+          );
+        declared.add(key);
       }
       const skill = skills.find((s) => s.id === conflict["skill"]);
       const quote = conflict["quote"];
@@ -1370,6 +1380,50 @@ export function editOutcomes(
   for (const edit of edits) out.set(edit.id, own.get(edit.id) ?? overall);
   for (const group of linkedGroups(edits))
     if (group.some((id) => out.get(id) === "fail")) for (const id of group) out.set(id, "fail");
+  return out;
+}
+
+/**
+ * The findings about the edits a review held back, and for an edit held back
+ * only because an edit linked to it failed, a finding that says so: every
+ * held-back edit has a reason the person and the next proposal can read.
+ */
+export function heldBackFindings(
+  edits: readonly PrincipleEdit[],
+  review: unknown,
+): { target: string; problem: string }[] {
+  const doc = isRecord(review) ? review : {};
+  const outcomes = editOutcomes(edits, doc);
+  const findings = (Array.isArray(doc["findings"]) ? doc["findings"] : [])
+    .filter(isRecord)
+    .map((f) => ({
+      target: typeof f["target"] === "string" ? f["target"] : undefined,
+      problem: typeof f["problem"] === "string" ? f["problem"] : "",
+    }));
+  // Failed on its own: its own verdict, or the overall one without per-edit verdicts.
+  const alone = editOutcomes(
+    edits.map((e) => ({ ...e, conflicts: [] })),
+    doc,
+  );
+  const out: { target: string; problem: string }[] = [];
+  for (const edit of edits) {
+    if (outcomes.get(edit.id) !== "fail") continue;
+    const own = findings.filter((f) => f.target === edit.id);
+    if (alone.get(edit.id) === "fail") {
+      out.push(
+        ...(own.length > 0
+          ? own.map((f) => ({ target: edit.id, problem: f.problem }))
+          : [{ target: edit.id, problem: "the review failed it" }]),
+      );
+      continue;
+    }
+    const group = linkedGroups(edits).find((g) => g.includes(edit.id)) ?? [edit.id];
+    const cause = group.filter((id) => id !== edit.id && alone.get(id) === "fail");
+    out.push({
+      target: edit.id,
+      problem: `held back with ${cause.join(", ")}, which failed: they are linked by a declared conflict and are kept or dropped together`,
+    });
+  }
   return out;
 }
 

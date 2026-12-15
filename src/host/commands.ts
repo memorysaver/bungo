@@ -340,6 +340,7 @@ import {
   type DecisionState,
   decisionStates,
   editOutcomes,
+  heldBackFindings,
   editsOf,
   editVerdictProblems,
   type FlagStatus,
@@ -864,6 +865,7 @@ export function cmdNext(
         pending: convergence.pending,
         stage: convergence.stage,
         between_pieces: convergence.between_pieces,
+        house_rule: convergence.house_rule,
         basis_questions: convergence.basis_questions,
         audit_findings: convergence.audit_findings,
       }
@@ -4364,7 +4366,7 @@ function principlesReviewHeld(
       ...(failed.length > 0
         ? [
             `Held back, not shown to the person (${failed.map((e) => e.id).join(", ")}); the next proposal is given them with the findings:`,
-            ...findingLines(new Set(failed.map((e) => e.id))),
+            ...heldBackFindings(edits, doc).map((f) => `  - ${f.target}: ${f.problem}`),
           ]
         : []),
       ...(noted.length > 0
@@ -4427,25 +4429,44 @@ function conflictDiscussionLines(
   const behindNew = flag.edit.because
     .map((ref) => words.get(ref))
     .filter((w): w is string => w !== undefined);
-  const change =
+  // Shown in full: the person decides on exactly these words (D-59).
+  const quoted = (text: string, indent: string): string[] =>
+    text.split(/\r?\n/).map((line, i) => `${indent}${i === 0 ? '"' : " "}${line}`);
+  const close = (lines: string[]): string[] =>
+    lines.length === 0 ? lines : [...lines.slice(0, -1), `${lines[lines.length - 1] ?? ""}"`];
+  const said = (list: readonly string[]): string[] =>
+    list.flatMap((w) => close(quoted(w, "        ")));
+  const newRequirement =
     flag.edit.change === "add"
-      ? `add to ${flag.edit.skill}: ${flag.edit.text ?? ""}`
+      ? [
+          `      the new requirement: add to ${flag.edit.skill}:`,
+          ...close(quoted(flag.edit.text ?? "", "        ")),
+        ]
       : flag.edit.change === "remove"
-        ? `remove from ${flag.edit.skill}: ${flag.edit.find ?? ""}`
-        : `replace in ${flag.edit.skill}: ${flag.edit.find ?? ""} -> ${flag.edit.text ?? ""}`;
+        ? [
+            `      the new requirement: remove from ${flag.edit.skill}:`,
+            ...close(quoted(flag.edit.find ?? "", "        ")),
+          ]
+        : [
+            `      the new requirement: replace in ${flag.edit.skill}`,
+            "        this passage:",
+            ...close(quoted(flag.edit.find ?? "", "          ")),
+            "        with:",
+            ...close(quoted(flag.edit.text ?? "", "          ")),
+          ];
   return [
     `  ${flag.id.slice(0, 12)}  the new edit ${flag.kind} a principle on record (edit ${flag.edit_id}${flag.linked_edit !== undefined ? `, together with ${flag.linked_edit}` : ""})`,
-    `      on record, ${flag.skill}: "${brief(flag.quote, 300)}"`,
+    `      on record, ${flag.skill}:`,
+    ...close(quoted(flag.quote, "        ")),
     ...(behindOld.length + agreed.length > 0
       ? [
           "      the person's words behind it:",
-          ...behindOld.map((w) => `        "${brief(w, 200)}"`),
-          ...agreed.map((d) => `        "${brief(d.verbatim, 200)}"`),
+          ...said([...behindOld, ...agreed.map((d) => d.verbatim)]),
         ]
       : ["      no words of the person's are on record behind it"]),
-    `      the new requirement: ${brief(change, 300)}`,
+    ...newRequirement,
     "      the person's words behind it:",
-    ...behindNew.map((w) => `        "${brief(w, 200)}"`),
+    ...said(behindNew),
   ];
 }
 
@@ -4467,8 +4488,21 @@ type PrincipleFlagHit =
 function principleFlagsMatching(project: Project, prefix: string): PrincipleFlagHit[] {
   const out: PrincipleFlagHit[] = [];
   const conflictDecisions = loadConflictDecisions(project);
-  for (const flag of loadConflictRecord(project).flags) {
-    if (!flag.id.startsWith(prefix) || out.some((h) => h.id === flag.id)) continue;
+  // The proposal waiting now comes first: its conflicts are derived from its
+  // reviewed edits, so a missing copy in the setup dir does not hide one, and
+  // an older proposal raising the same conflict does not stand in for it.
+  const current = latestHeld(project, "principles");
+  let derived: PrincipleConflictFlag[] = [];
+  if (current)
+    try {
+      derived = proposalConflicts(project, current);
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+    }
+  const newestFirst = [...loadConflictRecord(project).flags].reverse();
+  for (const flag of [...derived, ...newestFirst]) {
+    // A declared duplicate is settled without discussion: never a question.
+    if (!flag.discuss || !flag.id.startsWith(prefix) || out.some((h) => h.id === flag.id)) continue;
     out.push({
       kind: "conflict",
       id: flag.id,
@@ -4661,11 +4695,17 @@ async function decidePrincipleFlag(
   const lines: string[] = [];
   const next: string[] = [];
   if (hit.kind === "conflict") {
-    const left = undecidedConflicts(project, hit.flag.run_id);
+    const proposal = latestHeld(project, "principles");
+    const left =
+      proposal && proposal.run_id === hit.flag.run_id ? undecidedConflicts(project, proposal) : [];
     lines.push(
       `${who} ${id.slice(0, 12)} about conflict ${hit.id.slice(0, 12)} (${hit.flag.kind} ${hit.flag.skill}), in ${SETUP_REL}/principle-conflict-decisions.json. It is not raised again unless the wording of the passage or of the edit changes.${earlier ? ` It supersedes ${decisionId(earlier).slice(0, 12)}, which stays on record as superseded.` : ""}`,
     );
-    if (left.length > 0)
+    if (!proposal || proposal.run_id !== hit.flag.run_id)
+      next.push(
+        "this conflict was declared by an earlier proposal, not the one waiting now: bungo setup status",
+      );
+    else if (left.length > 0)
       next.push(
         `${left.length} more conflict(s) of the proposal wait for the person: bungo setup decide --flag <id prefix> (bungo setup status lists them)`,
       );
@@ -4839,7 +4879,10 @@ function earlierFailed(
         ...doc,
         edits: (doc.edits ?? []).filter((e) => e.id !== undefined && failed.has(e.id)),
       },
-      findings: review.findings.filter((f) => f.target === undefined || failed.has(f.target)),
+      findings: [
+        ...review.findings.filter((f) => f.target === undefined),
+        ...heldBackFindings(state.edits, frozenDocOf(project, state.review.run_id)),
+      ],
     });
   }
   return out;
@@ -4879,6 +4922,7 @@ function personDirections(project: Project): PersonDirection[] {
         source: m.decided_by.source,
         added_at: m.added_at,
         house_rule: m.house_rule !== undefined,
+        ...(m.house_rule !== undefined ? { house_rule_marked_at: m.house_rule.marked_at } : {}),
       });
     }
   }
@@ -4950,6 +4994,33 @@ function pendingNow(project: Project, setup: Setup = loadSetup(project)) {
   });
 }
 
+/**
+ * The person's words a principles proposal was given that are gone or changed
+ * since: a direction removed or with other words than the digest kept with
+ * the proposal, or a decision on an audit finding the person since revised.
+ */
+function goneInputs(project: Project, run: SetupRunFile): string[] {
+  const directions = personDirections(project);
+  const gone = (run.context.directions ?? [])
+    .filter((d) => !directions.some((now) => now.ref === d.ref && now.sha256 === d.sha256))
+    .map((d) => d.ref);
+  const current = new Set(auditDecisionInputs(project).map((d) => d.ref));
+  for (const ref of run.context.entries ?? [])
+    if (ref.startsWith("audit/") && !current.has(ref)) gone.push(ref);
+  return gone;
+}
+
+/** Refuses a principles proposal some of whose person-words are gone or changed since it was made. */
+function refuseGoneInputs(project: Project, run: SetupRunFile): void {
+  const gone = goneInputs(project, run);
+  if (gone.length > 0)
+    throw conflict(
+      "principles_inputs_changed",
+      `Some of the person's words the proposed principle edits were made from are gone or changed since (${gone.join(", ")}), so the edits may rest on words that are no longer on record. Run \`bungo setup assist principles\` for a new proposal.`,
+      { gone },
+    );
+}
+
 /** The frozen document of a held or adopted setup run, by its id; null when there is none. */
 function frozenDocOf(project: Project, runId: string): unknown {
   const run = listSetupRuns(project).find((r) => r.run_id === runId);
@@ -4980,11 +5051,38 @@ function principlesReviewState(
   };
 }
 
+/**
+ * The conflicts declared by the edits of a proposal that passed review,
+ * derived from the frozen proposal and its review. The record in the setup
+ * dir is a copy for the person and `setup decide`: a missing or reverted copy
+ * never lets the keep/drop list skip the discussion.
+ */
+function proposalConflicts(
+  project: Project,
+  proposal: SetupRunFile,
+  state: ReturnType<typeof principlesReviewState> = principlesReviewState(project, proposal),
+): PrincipleConflictFlag[] {
+  if (!state) return [];
+  const record = loadConflictRecord(project).flags.filter((f) => f.run_id === proposal.run_id);
+  return conflictFlags(state.edits, state.outcomes, {
+    run_id: proposal.run_id,
+    review_run_id: state.review.run_id,
+    recorded_at: "",
+  }).map((f) => {
+    const copy = record.find((k) => k.id === f.id);
+    return copy ? { ...f, recorded_at: copy.recorded_at } : f;
+  });
+}
+
 /** Conflicts of a proposal's reviewed edits that the person discusses and has not decided yet. */
-function undecidedConflicts(project: Project, runId: string): PrincipleConflictFlag[] {
+function undecidedConflicts(
+  project: Project,
+  proposal: SetupRunFile,
+  state?: ReturnType<typeof principlesReviewState>,
+): PrincipleConflictFlag[] {
   const decisions = loadConflictDecisions(project);
-  return loadConflictRecord(project).flags.filter(
-    (f) => f.run_id === runId && f.discuss && !currentDecision(decisions, f.id),
+  return proposalConflicts(project, proposal, state).filter(
+    (f) => f.discuss && !currentDecision(decisions, f.id),
   );
 }
 
@@ -5003,10 +5101,14 @@ function convergenceStage(project: Project): ProposalStage {
     if (error instanceof BungoError) return { kind: "held" };
     throw error;
   }
+  // A proposal made against principles that changed since is refused by the
+  // review and by `setup principles`: offer a new one instead.
+  if (principleTexts(project, proposal) === null || goneInputs(project, proposal).length > 0)
+    return { kind: "stale" };
   if (!state) return { kind: "held" };
   if (state.edits.length === 0 ? state.review.verdict !== "pass" : state.passed.length === 0)
     return { kind: "review_failed" };
-  const open = undecidedConflicts(project, proposal.run_id);
+  const open = undecidedConflicts(project, proposal, state);
   if (open.length > 0) return { kind: "conflicts_undecided", flags: open.map((f) => f.id) };
   return { kind: "ready" };
 }
@@ -5027,10 +5129,25 @@ function betweenPieces(story: Story): boolean {
 
 function convergenceOffer(project: Project, story: Story | null): ConvergenceOffer {
   const open = openAuditFindings(project);
+  const pending = pendingNow(project);
+  // D-21's boundary is lifted only for the story whose person-direction asks
+  // for the rule to change, and only for a proposal drafted from it after the mark.
+  const proposal = latestHeld(project, "principles");
+  const marks = personDirections(project).filter(
+    (d) => pending.house_rule.includes(d.ref) && (story === null || d.story === story.id),
+  );
+  const given = (d: PersonDirection): boolean =>
+    proposal !== null &&
+    (proposal.context.entries ?? []).includes(d.ref) &&
+    proposal.created_at >= (d.house_rule_marked_at ?? "");
   return {
-    pending: pendingNow(project),
+    pending,
     stage: convergenceStage(project),
     between_pieces: story ? betweenPieces(story) : null,
+    house_rule: {
+      in_proposal: marks.filter(given).map((d) => d.ref),
+      not_in_proposal: marks.filter((d) => !given(d)).map((d) => d.ref),
+    },
     basis_questions: open.filter((f) => f.verdict === "no_person_words").map((f) => f.id),
     audit_findings: open.filter((f) => f.verdict !== "no_person_words").map((f) => f.id),
   };
@@ -5139,6 +5256,38 @@ function wordsByRef(project: Project, setup: Setup): Map<string, string> {
   const decisions = loadAuditDecisions(project);
   for (const d of decisions) out.set(auditDecisionRef(decisionId(d)), d.verbatim);
   return out;
+}
+
+/**
+ * Every word of the person's on record, whether or not an update answered it:
+ * their reactions and the points they confirmed, their directions and their
+ * decisions on audit findings. The audit judges no_person_words against all
+ * of it, not only against the words behind the edits the host wrote (D-59).
+ */
+function personWordsOnRecord(project: Project, setup: Setup): unknown[] {
+  return [
+    ...setup.voiceLog
+      .filter((e) => fromPerson(e.source) && e.kind !== "choice")
+      .map((e) => ({
+        ref: e.id,
+        kind:
+          e.kind === "reaction" || e.kind === "feedback" ? e.kind : `confirmed point (${e.kind})`,
+        words: e.words,
+        recorded_at: e.recorded_at,
+      })),
+    ...personDirections(project).map((d) => ({
+      ref: d.ref,
+      kind: "direction",
+      words: d.words,
+      recorded_at: d.added_at,
+    })),
+    ...auditDecisionInputs(project).map((d) => ({
+      ref: d.ref,
+      kind: "decision on an audit finding",
+      words: d.words,
+      recorded_at: d.recorded_at,
+    })),
+  ];
 }
 
 /**
@@ -5463,7 +5612,7 @@ async function setupAssist(
       const scopeDoc = principlesScope(project, ids) as { skills: unknown[] };
       addText("principles-audit-scope", "packet/inputs/principles-audit-scope.json", {
         schema: "bungo-principles-audit-scope/v1",
-        note: "Every section of every principle skill, by id: give each exactly one verdict. composed_by says which layer or genre composes each skill; basis lists the person's words on record behind each skill.",
+        note: "Every section of every principle skill, by id: give each exactly one verdict. composed_by says which layer or genre composes each skill; basis lists the person's words on record behind each skill (the words behind the edits that wrote it, and their agreement with a section); person_words lists every other word of the person's on record (reactions, confirmed points, directions, decisions on audit findings), which a section may rest on too.",
         sections: sections.map((sec) => ({
           id: sec.id,
           skill: sec.skill,
@@ -5472,6 +5621,7 @@ async function setupAssist(
         })),
         skills: scopeDoc.skills,
         basis: principleBasis(project, setup, ids),
+        person_words: personWordsOnRecord(project, setup),
       });
       scope = {
         input: "principles-audit-scope",
@@ -5550,6 +5700,7 @@ async function setupAssist(
         lock = locked;
         sources = from;
         skills = ids.map((id) => lockedSkill(locked, id));
+        refuseGoneInputs(project, samples);
         const handed = new Set(samples.context.entries ?? []);
         addText("voice-log", "packet/inputs/voice-log.json", {
           schema: "bungo-voice-log-reactions/v1",
@@ -5576,14 +5727,16 @@ async function setupAssist(
             "packet/inputs/audit-decisions.json",
             auditDecisionsInput(decided),
           );
-        if (samples.context.declarations === true) {
+        if (samples.context.declarations === true)
           addText(
             "principles-scope",
             "packet/inputs/principles-scope.json",
             principlesScope(project, ids),
           );
-          context.edit_ids = editsOf(frozenDoc(project, samples)).map((e) => e.id);
-        }
+        // Every new review gives a verdict per edit, also for a proposal made
+        // before edits declared their conflicts: an edit left out never passes
+        // on the strength of another one (D-59).
+        context.edit_ids = editsOf(frozenDoc(project, samples)).map((e) => e.id);
       }
       // Refuses a frozen candidate that no longer matches its recorded digest.
       frozenDoc(project, samples);
@@ -6201,29 +6354,35 @@ export async function cmdSetup(
     const edits = latestHeld(project, "principles");
     if (edits) {
       const review = principlesReviewState(project, edits);
-      const open = review ? undecidedConflicts(project, edits.run_id) : [];
+      const open = review ? undecidedConflicts(project, edits, review) : [];
       waiting.push(
-        review === null
-          ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review"
-          : (
-                review.edits.length === 0
-                  ? review.review.verdict === "pass"
-                  : review.passed.length > 0
-              )
-            ? open.length > 0
-              ? `proposed principle edits passed their independent review (${review.passed.length} of ${review.edits.length}); ${open.length} declared conflict(s) go to the person first: bungo setup decide --flag <id prefix>, then bungo setup principles`
-              : `proposed principle edits passed their independent review (${review.passed.length} of ${review.edits.length}); a person confirms each: bungo setup principles`
-            : "proposed principle edits failed their independent review: bungo setup assist principles (a new proposal; it is given the findings)",
+        principleTexts(project, edits) === null || goneInputs(project, edits).length > 0
+          ? "proposed principle edits were made against principle skills or words of the person's that changed since; they can no longer be reviewed or kept: bungo setup assist principles (a new proposal)"
+          : review === null
+            ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review"
+            : (
+                  review.edits.length === 0
+                    ? review.review.verdict === "pass"
+                    : review.passed.length > 0
+                )
+              ? open.length > 0
+                ? `proposed principle edits passed their independent review (${review.passed.length} of ${review.edits.length}); ${open.length} declared conflict(s) go to the person first: bungo setup decide --flag <id prefix>, then bungo setup principles`
+                : `proposed principle edits passed their independent review (${review.passed.length} of ${review.edits.length}); a person confirms each: bungo setup principles`
+              : "proposed principle edits failed their independent review: bungo setup assist principles (a new proposal; it is given the findings)",
       );
     }
     // D-59: what is pending for principle convergence, the conflicts the
     // person discusses, and the last principles audit.
     const offer = convergenceOffer(project, null);
-    const conflictRecord = loadConflictRecord(project);
-    const conflictDecisions = loadConflictDecisions(project);
-    const openConflicts = conflictRecord.flags.filter(
-      (f) => f.discuss && !currentDecision(conflictDecisions, f.id) && f.run_id === edits?.run_id,
-    );
+    const openConflicts = (() => {
+      if (!edits) return [];
+      try {
+        return undecidedConflicts(project, edits);
+      } catch (error) {
+        if (error instanceof BungoError) return [];
+        throw error;
+      }
+    })();
     const audit = loadAuditRecord(project);
     const openFindings = openAuditFindings(project);
     const auditChanged =
@@ -6234,7 +6393,14 @@ export async function cmdSetup(
               .map(([id, info]) => `${id}@${info.tree_sha256}`)
               .sort();
             const then = audit.skills.map((s) => `${s.id}@${s.tree_sha256}`).sort();
-            return now.join("\n") !== then.join("\n");
+            if (now.join("\n") !== then.join("\n")) return true;
+            // The lock alone lags behind a file `setup principles` wrote and
+            // `bungo lock` has not taken yet: compare the files on disk too.
+            const ids = audit.skills.map((s) => s.id);
+            return (
+              sources !== null &&
+              verifyLock(lock, observeSkills(project, sources, ids), ids).length > 0
+            );
           })()
         : null;
     const updates = loadPrinciplesUpdates(project);
@@ -7061,6 +7227,7 @@ export async function cmdSetup(
         "principles_changed",
         "A principle skill changed since these edits were proposed. Run `bungo setup assist principles` for a new proposal.",
       );
+    refuseGoneInputs(project, proposal);
     const contract = validatePrinciplesProposal(doc, {
       skills: given,
       entryIds: proposal.context.entries ?? [],
@@ -7070,9 +7237,7 @@ export async function cmdSetup(
     if (contract.length > 0)
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
     const words = wordsByRef(project, setup);
-    const flagsOfRun = loadConflictRecord(project).flags.filter(
-      (f) => f.run_id === proposal.run_id,
-    );
+    const flagsOfRun = proposalConflicts(project, proposal, state);
     const conflictDecisions = loadConflictDecisions(project);
     // D-59: a declared conflict is discussed with the person before any keep
     // or drop. The list waits until every one has their decision.
@@ -7106,16 +7271,16 @@ export async function cmdSetup(
       flagsOf(edit).map((f) => {
         const decision = currentDecision(conflictDecisions, f.id);
         return f.discuss
-          ? `${f.kind} ${f.skill}: "${brief(f.quote, 200)}"; the person decided${decision ? ` (${sourceText(decision.source)})` : ""}: "${brief(decision?.verbatim ?? "", 200)}"`
-          : `duplicates ${f.skill}: "${brief(f.quote, 200)}" (noted; settled without discussion)`;
+          ? `${f.kind} ${f.skill}: "${f.quote}"; the person decided${decision ? ` (${sourceText(decision.source)})` : ""}: "${decision?.verbatim ?? ""}"`
+          : `duplicates ${f.skill}: "${f.quote}" (noted; settled without discussion)`;
       });
     const intro = `${proposed.length} edit(s), proposed by an agent from what the person said and reviewed independently, edit by edit. Only what the person keeps changes anything.`;
+    const reasons = heldBackFindings(state.edits, frozenDocOf(project, review.run_id));
+    const reasonsOf = (id: string): string[] =>
+      reasons.filter((f) => f.target === id).map((f) => f.problem);
     const heldLines = heldBack.map(
       (e) =>
-        `held back by the review, not offered: ${e.id} (${principleEditText(e)}): ${review.findings
-          .filter((f) => f.target === e.id)
-          .map((f) => f.problem ?? "")
-          .join("; ")}`,
+        `held back by the review, not offered: ${e.id} (${principleEditText(e)}): ${reasonsOf(e.id).join("; ")}`,
     );
     const editLines = proposed.map((edit) =>
       [
@@ -7329,12 +7494,7 @@ export async function cmdSetup(
       entries: answeredRefs,
       ...(heldBack.length > 0
         ? {
-            held_back: heldBack.map((e) => ({
-              id: e.id,
-              findings: review.findings
-                .filter((f) => f.target === e.id)
-                .map((f) => f.problem ?? ""),
-            })),
+            held_back: heldBack.map((e) => ({ id: e.id, findings: reasonsOf(e.id) })),
           }
         : {}),
       source,
@@ -7560,6 +7720,11 @@ export async function cmdSetup(
       );
     if (principleHits.length > 0)
       return decidePrincipleFlag(deps, project, setup, principleHits, relay, options, at);
+    if (!voiceHits && loadConflictRecord(project).flags.some((f) => f.id.startsWith(prefix)))
+      throw configError(
+        "flag_not_found",
+        `"${prefix}" names a declared duplicate of a principle on record. A duplicate is settled without discussion and is never a question for the person; nothing was recorded. The person keeps or drops the edit itself: bungo setup principles`,
+      );
     if (options.agree === true)
       throw configError(
         "agree_not_basis",

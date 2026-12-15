@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
 import {
+  cmdAccept,
   cmdDirection,
   cmdDraft,
   cmdFeel,
@@ -18,7 +19,7 @@ import {
   type CommandResult,
 } from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
-import { loadAnyRun, type SetupRunFile } from "../../src/host/runs.ts";
+import { loadAnyRun, type SetupRunFile, stateFile } from "../../src/host/runs.ts";
 import {
   assistAndCollect,
   draftAgent,
@@ -238,16 +239,19 @@ describe("the offer: after feel and the person's direction, named by next and se
     // The person's direction without the mark keeps the boundary.
     const plain = await direction("Use plain words everywhere, not only here.");
     expect(all(plain)).toContain("It is offered between pieces");
-    // Given again with the mark, the mark is added to the same direction.
+    // Given again with the mark, the mark is added to the same direction. The
+    // drafted proposal was not made from it, so it does not lift the boundary.
     const marked = await direction("Use plain words everywhere, not only here.", {
       houseRule: true,
     });
     expect(marked.data["house_rule_marked"]).toBe(true);
     expect(all(marked)).toContain("the house-rule mark on the person's direction");
+    expect(all(marked)).toContain("It is offered between pieces");
+    expect(all(marked)).not.toContain("asked, in a direction marked as a house rule");
     expect(all(marked)).toContain(
-      "A reviewed proposal waits for the person to keep or drop each edit: bungo setup principles",
+      "is not in the drafted proposal, or was marked after it was drafted",
     );
-    expect(all(marked)).toContain("asked, in a direction marked as a house rule");
+    expect(all(marked)).toContain("A new proposal takes it: bungo setup assist principles");
     const material = (readStoryOf(world, QUICK).material ?? []).filter(
       (m) => m.kind === "direction",
     );
@@ -256,12 +260,81 @@ describe("the offer: after feel and the person's direction, named by next and se
       kind: "relayed",
       said_at: CHAT,
     });
-    expect(all(next())).toContain("waits for the person to keep or drop each edit");
+    // A proposal made from the marked direction is offered inside this piece.
+    await propose((run) => [add("e2", "Use plain words.", run.context.entries ?? [])]);
+    await review();
+    const inside = all(next());
+    expect(inside).toContain("waits for the person to keep or drop each edit");
+    expect(inside).toContain("asked, in a direction marked as a house rule");
     const again = await direction("Use plain words everywhere, not only here.", {
       houseRule: true,
     });
     expect(all(again)).toContain("Nothing new");
     expect(all(again)).toContain("marked as a house rule");
+  });
+
+  test("accept prints no offer; once the piece is accepted, next offers the waiting proposal", async () => {
+    draftAgent(world);
+    await draft();
+    await feel("Too formal.");
+    await propose((run) => [add("e1", "Write as people talk.", reactionIds(run))]);
+    await review();
+    expect(all(next())).toContain("A reviewed proposal is drafted. It is offered between pieces");
+    const accepted = await cmdAccept(world.deps, world.root, QUICK, {
+      variant: "v1",
+      relayedFrom: CHAT,
+      verbatim: "The first one.",
+    });
+    expect(all(accepted)).not.toContain("Principle convergence");
+    expect(all(accepted)).not.toContain("bungo setup principles");
+    const after = next();
+    expect(all(after)).toContain(
+      "A reviewed proposal waits for the person to keep or drop each edit: bungo setup principles",
+    );
+    expect(after.data["principles_convergence"]).toMatchObject({
+      between_pieces: true,
+      stage: { kind: "ready" },
+    });
+  });
+
+  test("a house-rule direction on one story lifts the boundary for no other story", async () => {
+    draftAgent(world);
+    await draft();
+    await feel("Too formal.");
+    await direction("Plain words in every piece, as a rule.", {
+      houseRule: true,
+      story: "demo-story",
+    });
+    await propose((run) => [add("e1", "Use plain words.", run.context.entries ?? [])]);
+    await review();
+    // quick-story is inside a piece: the mark given for demo-story does not bring the list forward here.
+    const here = all(next());
+    expect(here).toContain("A reviewed proposal is drafted. It is offered between pieces");
+    expect(here).not.toContain("asked, in a direction marked as a house rule");
+    expect(next().data["principles_convergence"]).toMatchObject({
+      house_rule: { in_proposal: [], not_in_proposal: [] },
+    });
+  });
+
+  test("marking a direction an update already answered makes it pending again", async () => {
+    await direction("Say each fact once.");
+    await propose((run) => [add("e1", "Say a fact once.", directionRefs(run))]);
+    await review();
+    await cmdSetup(world.deps, world.root, "principles", {
+      relayedFrom: CHAT,
+      keepText: [`add to ${FLOOR}: Say a fact once.`],
+      verbatim: "Yes.",
+    });
+    expect(all(next())).not.toContain("Principle convergence pending");
+    const marked = await direction("Say each fact once.", { houseRule: true });
+    expect(all(marked)).toContain("(1 direction)");
+    expect(all(marked)).toContain("Next for it: bungo setup assist principles");
+    cmdLock(world.deps, world.root, { check: false });
+    const again = await propose((run) => [
+      add("e2", "Say a fact once, as a house rule.", directionRefs(run)),
+    ]);
+    expect(again.collected.exit).toBe(0);
+    expect(directionRefs(setupRun(again.runId))).toHaveLength(1);
   });
 });
 
@@ -433,7 +506,7 @@ describe("a declared conflict goes to the person first; a duplicate is settled w
     const id = await conflicted();
     const held = await failure(() => cmdSetup(world.deps, world.root, "principles", {}));
     expect(`${held.code}/${held.exit}`).toBe("conflicts_undecided/3");
-    expect(held.message).toContain('on record, house/fact-floor: "narrow the sentence"');
+    expect(held.message).toContain('on record, house/fact-floor:\n        "narrow the sentence"');
     expect(held.message).toContain("the new requirement: replace in house/fact-floor");
     expect(held.message).toContain('"Cut an unsourced fact, do not soften it."');
     expect(held.message).not.toContain("A factual sentence is acceptable");
@@ -701,5 +774,375 @@ describe("the principles audit: one verdict per section, findings decided by the
       ),
     ).toBe("flag_decided/2");
     expect(all(next())).not.toContain("rest on no words of the person's");
+  });
+
+  test("at a terminal the person agrees with a principle that rests on no words of theirs, and can revise a decision later", async () => {
+    await audit(findings);
+    const [scopeFinding, basisFinding] = readSetup<{ findings: { id: string }[] }>(
+      "principles-audit.json",
+    ).findings as { id: string }[];
+    world.human.answers.push("y", "It is how I write; keep it.", "y");
+    const agreed = await cmdSetup(world.deps, world.root, "decide", {
+      flag: (basisFinding as { id: string }).id.slice(0, 12),
+    });
+    expect(agreed.data["agrees"]).toBe(true);
+    expect(world.human.asked.join("\n")).toContain("Do you agree with it as it stands?");
+    expect(
+      readSetup<{ decisions: { agrees?: boolean; verbatim: string; source: { kind: string } }[] }>(
+        "principles-audit-decisions.json",
+      ).decisions[0],
+    ).toMatchObject({
+      agrees: true,
+      verbatim: "It is how I write; keep it.",
+      source: { kind: "human" },
+    });
+
+    const scopeId = (scopeFinding as { id: string }).id.slice(0, 12);
+    const first = await cmdSetup(world.deps, world.root, "decide", {
+      flag: scopeId,
+      relayedFrom: CHAT,
+      verbatim: "Narrow it to the short series.",
+    });
+    const revised = await cmdSetup(world.deps, world.root, "decide", {
+      flag: scopeId,
+      supersede: true,
+      relayedFrom: CHAT,
+      verbatim: "Leave it for the whole project after all.",
+    });
+    expect(revised.data["supersedes"]).toBe(first.data["decision"]);
+    expect(all(revised)).toContain("stays on record as superseded");
+    // Only the current decision is an input of the next proposal.
+    const proposal = await propose((run) => [
+      add(
+        "e1",
+        "It holds for the whole project.",
+        (run.context.entries ?? []).filter((e) => e.startsWith("audit/")),
+      ),
+    ]);
+    const handed = packetJson<{ decisions: { words: string }[] }>(
+      proposal.runId,
+      "inputs/audit-decisions.json",
+    );
+    expect(handed.decisions.map((d) => d.words)).toEqual([
+      "Leave it for the whole project after all.",
+    ]);
+  });
+
+  test("the audit is given every word of the person's on record, and a conflict or scope verdict comes before no_person_words", async () => {
+    await direction("Keep facts narrow to their source.");
+    const run = await audit(findings);
+    const scope = packetJson<{ person_words: { ref: string; kind: string; words: string }[] }>(
+      run.runId,
+      "inputs/principles-audit-scope.json",
+    );
+    expect(scope.person_words).toEqual([
+      expect.objectContaining({ kind: "direction", words: "Keep facts narrow to their source." }),
+    ]);
+    const prompt = fs.readFileSync(
+      path.join(setupRun(run.runId).run_dir, "packet", "prompt.md"),
+      "utf8",
+    );
+    expect(prompt).toContain(
+      "give the first that fits in this order: contradicts, duplicates, scope_too_wide, scope_too_narrow, stale, no_person_words",
+    );
+  });
+
+  test("status says the principles changed since the audit as soon as a file changes, before bungo lock", async () => {
+    await audit(findings);
+    expect(all(await status())).toContain("principles unchanged since");
+    fs.appendFileSync(floorFile(), "\nA line added after the audit.\n");
+    expect(all(await status())).toContain("principles CHANGED since");
+  });
+});
+
+describe("review fixes: the conflict gate, the decision, stale and changed proposals (D-59)", () => {
+  const NARROW = "Otherwise narrow the sentence or";
+  const narrowing = (run: SetupRunFile, text = "Otherwise cut the sentence or") => ({
+    ...add("e1", text, run.context.entries ?? [], {
+      conflicts: [{ skill: FLOOR, quote: "narrow the sentence", kind: "narrows" }],
+    }),
+    change: "replace",
+    find: NARROW,
+  });
+
+  test("the gate reads the reviewed proposal, not only the copy in the setup dir", async () => {
+    await direction("Cut an unsourced fact.");
+    await propose((run) => [narrowing(run)]);
+    await review();
+    // The copy of the conflicts is lost (a crash after the review was held, or a revert).
+    fs.rmSync(setupFile("principle-conflicts.json"));
+    const held = await failure(() => cmdSetup(world.deps, world.root, "principles", {}));
+    expect(`${held.code}/${held.exit}`).toBe("conflicts_undecided/3");
+    expect(all(await status())).toContain("principle conflicts: 1 declared by reviewed edits");
+    expect(all(next())).toContain("declares 1 conflict with principles on record");
+    const id = ((held.details as { conflicts: { id: string }[] }).conflicts[0] as { id: string })
+      .id;
+    const decided = await cmdSetup(world.deps, world.root, "decide", {
+      flag: id.slice(0, 12),
+      relayedFrom: CHAT,
+      verbatim: "Cut it.",
+    });
+    expect(all(decided)).toContain("the same proposal resumes");
+  });
+
+  test("an edit that declares one passage twice is rejected; a duplicate and a change of one passage never pass as a duplicate", async () => {
+    await direction("Cut an unsourced fact.");
+    const twice = await propose((run) => [
+      {
+        ...narrowing(run),
+        conflicts: [
+          { skill: FLOOR, quote: "narrow the sentence", kind: "duplicates" },
+          { skill: FLOOR, quote: "narrow the sentence", kind: "narrows" },
+        ],
+      },
+    ]);
+    expect(twice.collected.exit).toBe(1);
+    expect(all(twice.collected)).toContain("the edit declares this passage already");
+  });
+
+  test("the person is shown the old passage, the passage it replaces and the new text in full", async () => {
+    await direction("Cut an unsourced fact, and say why.");
+    const long = `Otherwise cut the sentence or ${"say plainly where the claim stops and why the source does not reach further, ".repeat(5)}end.`;
+    await propose((run) => [narrowing(run, long)]);
+    await review();
+    const held = await failure(() => cmdSetup(world.deps, world.root, "principles", {}));
+    expect(held.message).toContain(
+      '        this passage:\n          "Otherwise narrow the sentence or"',
+    );
+    expect(held.message).toContain(`        with:\n          "${long}"`);
+    expect(held.message).toContain('"Cut an unsourced fact, and say why."');
+    expect(held.message).not.toContain("…");
+  });
+
+  test("decide refuses a declared duplicate, and answers for the proposal waiting now", async () => {
+    await direction("A fact needs a source; cut what has none.");
+    await propose((run) => [
+      add("e1", "A fact needs a source.", run.context.entries ?? [], {
+        conflicts: [
+          { skill: FLOOR, quote: "A factual sentence is acceptable", kind: "duplicates" },
+        ],
+      }),
+    ]);
+    await review();
+    const duplicate = readSetup<{ flags: { id: string }[] }>("principle-conflicts.json")
+      .flags[0] as { id: string };
+    const refused = await failure(() =>
+      cmdSetup(world.deps, world.root, "decide", {
+        flag: duplicate.id.slice(0, 12),
+        relayedFrom: CHAT,
+        verbatim: "Fine.",
+      }),
+    );
+    expect(`${refused.code}/${refused.exit}`).toBe("flag_not_found/2");
+    expect(refused.message).toContain("declared duplicate");
+    expect(fs.existsSync(setupFile("principle-conflict-decisions.json"))).toBe(false);
+
+    // A first proposal raises one conflict; a newer one raises the same and another.
+    await propose((run) => [narrowing(run)]);
+    await review();
+    await propose((run) => [
+      narrowing(run),
+      {
+        ...add(
+          "e2",
+          "Keep a fact only at the width its source supports.",
+          run.context.entries ?? [],
+          {
+            conflicts: [{ skill: FLOOR, quote: "remove it", kind: "widens" }],
+          },
+        ),
+        change: "replace",
+        find: "remove it.",
+      },
+    ]);
+    await review();
+    const open = (await failure(() => cmdSetup(world.deps, world.root, "principles", {})))
+      .details as { conflicts: { id: string; edit_id: string }[] };
+    const shared = open.conflicts.find((c) => c.edit_id === "e1") as { id: string };
+    const decided = await cmdSetup(world.deps, world.root, "decide", {
+      flag: shared.id.slice(0, 12),
+      relayedFrom: CHAT,
+      verbatim: "Cutting wins.",
+    });
+    expect(all(decided)).toContain("1 more conflict(s) of the proposal wait for the person");
+    expect(all(decided)).not.toContain("the same proposal resumes");
+  });
+
+  test("a proposal made against principles that changed since is not offered; a new one is", async () => {
+    await direction("Cut an unsourced fact.");
+    await propose((run) => [narrowing(run)]);
+    await review();
+    fs.appendFileSync(floorFile(), "\nA new line the person wrote by hand.\n");
+    cmdLock(world.deps, world.root, { check: false });
+    const shown = all(next());
+    expect(shown).toContain(
+      "made against principle skills, or words of the person's, that changed since",
+    );
+    expect(shown).toContain("bungo setup assist principles (a new proposal)");
+    expect(shown).not.toContain("declares 1 conflict");
+    expect(all(await status())).toContain(
+      "proposed principle edits were made against principle skills or words of the person's that changed since",
+    );
+    expect(next().data["principles_convergence"]).toMatchObject({ stage: { kind: "stale" } });
+  });
+
+  test("a proposal whose direction was changed since is refused by its review and by setup principles", async () => {
+    await direction("Name the source inline.");
+    await propose((run) => [add("e1", "Every fact names its source inline.", directionRefs(run))]);
+    const material = (readStoryOf(world, QUICK).material ?? []).at(-1) as { path: string };
+    const file = path.join(world.root, ...material.path.split("/"));
+    const words = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, "Other words.\n");
+    expect(
+      await code(() => cmdSetup(world.deps, world.root, "assist", { task: "principles-review" })),
+    ).toBe("principles_inputs_changed/4");
+    expect(next().data["principles_convergence"]).toMatchObject({ stage: { kind: "stale" } });
+    // The same words again: the proposal is whole, and is reviewed.
+    fs.writeFileSync(file, words);
+    expect((await review()).collected.exit).toBe(0);
+    fs.writeFileSync(file, "Other words.\n");
+    const refused = await failure(() => cmdSetup(world.deps, world.root, "principles", {}));
+    expect(`${refused.code}/${refused.exit}`).toBe("principles_inputs_changed/4");
+    expect(refused.message).toContain(`direction/${QUICK}/`);
+  });
+
+  test("the reviewer is not asked to declare conflicts with the voice, which it is not given", async () => {
+    await direction("Short sentences.");
+    await propose((run) => [add("e1", "Keep sentences short.", directionRefs(run))]);
+    const reviewed = await review();
+    const prompt = fs.readFileSync(
+      path.join(setupRun(reviewed.runId).run_dir, "packet", "prompt.md"),
+      "utf8",
+    );
+    expect(prompt).toContain("declares every real conflict with a principle on record (");
+    expect(prompt).not.toContain("principle on record or the voice");
+  });
+});
+
+describe("review fixes: older proposals, linked hold-backs, decisions at a terminal (D-59)", () => {
+  test("a held proposal from before declarations resumes, and its new review still gives a verdict per edit", async () => {
+    await direction("One idea per paragraph.");
+    const old = await propose((run) => {
+      // As dispatched before D-59: no declarations were asked for.
+      const file = stateFile(openProject(world.root), run.run_id);
+      const state = JSON.parse(fs.readFileSync(file, "utf8")) as SetupRunFile;
+      delete state.context.declarations;
+      fs.writeFileSync(file, JSON.stringify(state, null, 2));
+      return directionRefs(run).length > 0
+        ? [
+            {
+              id: "e1",
+              skill: FLOOR,
+              change: "add",
+              text: "One idea per paragraph.",
+              because: directionRefs(run),
+              note: "n",
+            },
+            {
+              id: "e2",
+              skill: FLOOR,
+              change: "add",
+              text: "Short paragraphs.",
+              because: directionRefs(run),
+              note: "n",
+            },
+          ]
+        : [];
+    });
+    expect(old.collected.exit).toBe(0);
+    // A review that leaves an edit out is rejected: e2 never passes on e1's strength.
+    const partial = await assistAndCollect(world, "principles-review", "review.json", (run) => {
+      expect(run.context.edit_ids).toEqual(["e1", "e2"]);
+      const doc = principlesReview(run) as { edits: unknown[] };
+      return { ...doc, edits: doc.edits.slice(0, 1) };
+    });
+    expect(partial.collected.exit).toBe(1);
+    expect(all(partial.collected)).toContain('edit "e2" has no verdict');
+    await review(["e2"]);
+    const kept = await cmdSetup(world.deps, world.root, "principles", {
+      relayedFrom: CHAT,
+      keepText: [`add to ${FLOOR}: One idea per paragraph.`],
+      verbatim: "Yes.",
+    });
+    expect(kept.exit).toBe(0);
+    expect(fs.readFileSync(floorFile(), "utf8")).toContain("One idea per paragraph.");
+    expect(fs.readFileSync(floorFile(), "utf8")).not.toContain("Short paragraphs.");
+  });
+
+  const linked = (run: SetupRunFile) => [
+    add("e1", "Cut a fact you cannot source.", directionRefs(run), {
+      conflicts: [{ skill: FLOOR, quote: "narrow the sentence", kind: "contradicts", edit: "e2" }],
+    }),
+    {
+      ...add("e2", "", directionRefs(run)),
+      change: "remove",
+      text: undefined,
+      find: "Otherwise narrow the sentence or",
+    },
+    add("e3", "Say a thing once.", directionRefs(run)),
+  ];
+
+  test("an edit held back only because its linked edit failed says so, to the person and to the next proposal", async () => {
+    await direction("Facts are cut, not narrowed.");
+    await propose(linked);
+    const reviewed = await review(["e2"]);
+    expect(all(reviewed.collected)).toContain(
+      "  - e1: held back with e2, which failed: they are linked by a declared conflict",
+    );
+    world.human.interactive = false;
+    const listed = await failure(() => cmdSetup(world.deps, world.root, "principles", {}));
+    expect(listed.message).toContain(
+      "held back by the review, not offered: e1 (add to house/fact-floor: Cut a fact you cannot source.): held back with e2, which failed",
+    );
+    await cmdSetup(world.deps, world.root, "principles", {
+      relayedFrom: CHAT,
+      keepText: [`add to ${FLOOR}: Say a thing once.`],
+      verbatim: "That one.",
+    });
+    const update = readSetup<{ updates: { held_back: { id: string; findings: string[] }[] }[] }>(
+      "principles-updates.json",
+    ).updates[0];
+    expect(update?.held_back.find((h) => h.id === "e1")?.findings[0]).toContain(
+      "held back with e2, which failed",
+    );
+    cmdLock(world.deps, world.root, { check: false });
+    await direction("And say it once.");
+    const second = await propose((run) => [add("e4", "Say it once.", directionRefs(run))]);
+    const earlier = packetJson<{
+      proposals: { findings: { target: string; problem: string }[] }[];
+    }>(second.runId, "inputs/earlier-proposals.json");
+    expect(earlier.proposals.at(-1)?.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          target: "e1",
+          problem: expect.stringContaining("held back with e2"),
+        }),
+      ]),
+    );
+  });
+
+  test("linked edits are named together or not at all", async () => {
+    await direction("Facts are cut, not narrowed.");
+    await propose(linked);
+    await review();
+    const id = (
+      readSetup<{ flags: { id: string }[] }>("principle-conflicts.json").flags[0] as {
+        id: string;
+      }
+    ).id;
+    await cmdSetup(world.deps, world.root, "decide", {
+      flag: id.slice(0, 12),
+      relayedFrom: CHAT,
+      verbatim: "Cutting wins.",
+    });
+    expect(
+      await code(() =>
+        cmdSetup(world.deps, world.root, "principles", {
+          relayedFrom: CHAT,
+          keepText: [`add to ${FLOOR}: Cut a fact you cannot source.`],
+          verbatim: "Only the first.",
+        }),
+      ),
+    ).toBe("linked_edits_split/2");
   });
 });
