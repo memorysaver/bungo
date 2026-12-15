@@ -80,8 +80,42 @@ export interface RunCore {
   start_screen?: string[];
   /** The folder-trust or permission dialog that kept the agent from starting. */
   start_prompt?: string;
+  /**
+   * The agent timeouts in force when the run was started, in seconds, and
+   * where each came from: a flag of the run, a rules layer, the machine's
+   * config or the built-in default (D-60).
+   */
+  limits?: RunLimits;
+  /**
+   * Starts of this run's agent that failed before it produced anything, in
+   * order. The host starts an agent once more after the first such failure
+   * (D-60), so a run holds one or two.
+   */
+  start_failures?: StartFailure[];
   warnings: string[];
   history: { at: string; state: RunState; note: string }[];
+}
+
+/** The agent timeouts a run was started with (D-60). */
+export interface RunLimits {
+  start_seconds: number;
+  wait_seconds: number;
+  from: { start: string; wait: string };
+}
+
+/**
+ * One start of an agent that failed before it produced anything (D-60).
+ *   start_timeout  nothing happened within the start timeout
+ *   boot_error     the program ended, or hc lost its terminal, before it produced anything
+ */
+export interface StartFailure {
+  at: string;
+  terminal: string;
+  kind: "start_timeout" | "boot_error";
+  reason: string;
+  /** How long the host waited for this start, in seconds. */
+  waited_seconds: number;
+  screen: string[];
 }
 
 /** A run that works on one stage of one story. */

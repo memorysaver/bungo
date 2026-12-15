@@ -52,6 +52,8 @@ export interface StartCheck {
   screen: string;
   /** Why the run counts as not started. */
   reason?: string;
+  /** True when nothing happened within the start timeout; false when the start failed otherwise. */
+  timedOut?: boolean;
   /**
    * The folder-trust or permission dialog that kept the agent from starting:
    * on screen with no safe answer, or still open after it was answered.
@@ -157,12 +159,13 @@ export async function confirmStarted(
   let confirms = 0;
   let moves = 0;
   let screen = "";
-  const stop = (reason: string, prompt?: string): StartCheck => ({
+  const stop = (reason: string, prompt?: string, timedOut = false): StartCheck => ({
     started: false,
     by: null,
     trustConfirmed: confirms > 0,
     screen,
     reason,
+    timedOut,
     ...(prompt !== undefined ? { prompt } : {}),
   });
   const go = (by: NonNullable<StartCheck["by"]>): StartCheck => ({
@@ -234,7 +237,11 @@ export async function confirmStarted(
       if (now !== "") previous = now;
     }
     if (pacing.now().getTime() >= deadline)
-      return stop(`nothing happened within ${Math.round(options.timeoutMs / 1000)} seconds`);
+      return stop(
+        `nothing happened within ${Math.round(options.timeoutMs / 1000)} seconds`,
+        undefined,
+        true,
+      );
     await pacing.sleep(options.pollMs);
   }
 }

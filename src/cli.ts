@@ -31,6 +31,7 @@ import {
   cmdSetup,
   cmdStatus,
   cmdStory,
+  cmdStoryLimits,
   cmdTechnique,
   type CommandResult,
   type Deps,
@@ -111,6 +112,8 @@ export const VALUE_FLAGS = new Set([
   "text-file",
   "decided-by",
   "text",
+  "start-timeout",
+  "wait-timeout",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -152,8 +155,20 @@ const RELAY = ["relayed-from", "verbatim", "verbatim-file"];
 export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   init: ["story", "topic", "material", "kind", "brand", "genre", "genre-kind", "max-rounds"],
   story: ["story", "topic", "material", "kind", "brand", "series"],
-  draft: ["story", "dry-run"],
-  rewrite: ["story", "style", "align-to", "from", "from-rewrite", "series", "episode", "dry-run"],
+  "story limits": ["story", "max-rounds", "start-timeout", "wait-timeout", "decided-by", ...RELAY],
+  draft: ["story", "dry-run", "start-timeout", "wait-timeout"],
+  rewrite: [
+    "story",
+    "style",
+    "align-to",
+    "from",
+    "from-rewrite",
+    "series",
+    "episode",
+    "dry-run",
+    "start-timeout",
+    "wait-timeout",
+  ],
   series: ["story", "series", "direction", "dry-run", ...RELAY],
   round: ["story"],
   feel: [
@@ -222,7 +237,9 @@ function onlyOwnFlags(parsed: Parsed, command: string): void {
           ? `production ${parsed.positional[1] ?? "list"}`
           : command === "reframe" && parsed.positional[1] === "terms"
             ? "reframe terms"
-            : command;
+            : command === "story" && parsed.positional[1] === "limits"
+              ? "story limits"
+              : command;
   const own = COMMAND_FLAGS[key];
   // An unknown command or setup action is refused by the command itself, with its own message.
   if (own === undefined) return;
@@ -311,6 +328,31 @@ function need(parsed: Parsed, name: string): string {
   if (value === undefined)
     throw configError("missing_option", `--${name} is required. See bungo --help.`);
   return value;
+}
+
+/**
+ * A whole number of at least 1 from a flag, or nothing when the flag is not
+ * given. Anything else is refused before anything is read or written.
+ */
+function wholeFlag(parsed: Parsed, name: string, what: string): number | undefined {
+  const value = one(parsed, name);
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value) || Number(value) < 1)
+    throw configError(
+      `invalid_${name.replaceAll("-", "_")}`,
+      `--${name} takes ${what}, a whole number of at least 1. Nothing was read or recorded.`,
+    );
+  return Number(value);
+}
+
+/** The agent timeouts a command takes for one run (D-60). */
+function timeoutFlags(parsed: Parsed): { startTimeout?: number; waitTimeout?: number } {
+  const startTimeout = wholeFlag(parsed, "start-timeout", "seconds");
+  const waitTimeout = wholeFlag(parsed, "wait-timeout", "seconds");
+  return {
+    ...(startTimeout !== undefined ? { startTimeout } : {}),
+    ...(waitTimeout !== undefined ? { waitTimeout } : {}),
+  };
 }
 
 /** Refuse words a command would otherwise drop without saying so. */
@@ -422,6 +464,18 @@ export async function main(
       }
       case "story": {
         const action = parsed.positional[1] ?? "show";
+        if (action === "limits") {
+          noExtraWords(parsed, 2, "story limits takes options only");
+          const decidedBy = one(parsed, "decided-by");
+          const maxRounds = wholeFlag(parsed, "max-rounds", "the number of rounds");
+          result = await cmdStoryLimits(deps, project, need(parsed, "story"), {
+            ...(decidedBy !== undefined ? { decidedBy } : {}),
+            ...(maxRounds !== undefined ? { maxRounds } : {}),
+            ...timeoutFlags(parsed),
+            ...relayFlags(parsed),
+          });
+          break;
+        }
         const rest = parsed.positional.slice(2);
         const kind = one(parsed, "kind");
         const brand = action === "brand" ? need(parsed, "brand") : one(parsed, "brand");
@@ -464,6 +518,7 @@ export async function main(
         noExtraWords(parsed, 1, "draft takes --story <id>");
         result = await cmdDraft(deps, project, need(parsed, "story"), {
           dryRun: parsed.flags.has("dry-run"),
+          ...timeoutFlags(parsed),
         });
         break;
       case "rewrite": {
@@ -482,6 +537,7 @@ export async function main(
           ...(alignTo !== undefined ? { alignTo } : {}),
           ...(series !== undefined ? { series } : {}),
           ...(episode !== undefined ? { episode: Number(episode) } : {}),
+          ...timeoutFlags(parsed),
         });
         break;
       }

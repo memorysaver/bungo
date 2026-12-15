@@ -34,6 +34,8 @@ import {
   resolveModules,
   resolveScriptType,
   type ResolvedScriptType,
+  agentTimeouts,
+  parseLayer,
   reviewLoopCap,
   type RouteSpec,
   SETUP_ROUTE_FALLBACK,
@@ -225,6 +227,7 @@ import {
   type StoryMaterial,
   deciderText,
   type DirectionDecider,
+  type LimitsRecord,
 } from "../core/next.ts";
 import {
   ALIGNMENT_FILE,
@@ -495,9 +498,11 @@ import {
   listSetupRuns,
   loadAnyRun,
   loadRun,
+  type RunLimits,
   type RunStateFile,
   runsRoot,
   saveRun,
+  type StartFailure,
   type SetupRunFile,
   stateFile,
   summarize,
@@ -1029,7 +1034,7 @@ function loopLines(storyId: string, loop: DraftState, maxRounds: number | null):
       ];
     case "cap":
       return [
-        `Draft loop: ${loop.rounds.length} round(s) written, which is the project's cap. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} in a rules layer.`,
+        `Draft loop: ${loop.rounds.length} round(s) written, which is the project's cap. Accept the current draft: bungo accept --story ${storyId}, or, when your person wants another round, raise this story's cap: ${raiseCapCommand(storyId, loop.rounds.length + 1)}`,
       ];
     case "accepted":
       return [
@@ -1534,19 +1539,121 @@ function bindingProblems(run: AnyRun, candidateDir: string): string[] {
   return problems;
 }
 
-function watchOptions(project: Project): {
+/** How long the host gives an agent to start and waits for it, and where each number comes from (D-60). */
+interface WatchOptions {
   startTimeoutMs: number;
   waitTimeoutMs: number;
   pollMs: number;
-} {
+  from: { start: string; wait: string };
+}
+
+/** Agent timeouts given for one run, in seconds (`--start-timeout`, `--wait-timeout`). */
+export interface LimitOverride {
+  startSeconds?: number;
+  waitSeconds?: number;
+}
+
+/**
+ * The agent timeouts in force (D-60). For each of the two, the first that
+ * says one: the run's own flag, the rules layers (the latest layer that sets
+ * it), the machine's `.bungo/config.json`, then the built-in default.
+ */
+function watchOptions(
+  project: Project,
+  layers: readonly LayerRules[] = [],
+  override: LimitOverride = {},
+): WatchOptions {
   const hc = hcConfig(project);
   const ms = (seconds: number | undefined, fallback: number): number =>
     seconds !== undefined ? Math.round(seconds * 1000) : fallback;
-  return {
-    startTimeoutMs: ms(hc.start_timeout_seconds, WATCH_DEFAULTS.startTimeoutMs),
-    waitTimeoutMs: ms(hc.wait_timeout_seconds, WATCH_DEFAULTS.waitTimeoutMs),
-    pollMs: ms(hc.poll_seconds, WATCH_DEFAULTS.pollMs),
+  const layered = agentTimeouts(layers);
+  const pick = (
+    flag: number | undefined,
+    flagName: string,
+    layer: { value: number; from: { layer: string; layer_id: string } } | undefined,
+    key: string,
+    config: number | undefined,
+    configKey: string,
+    fallback: number,
+  ): { ms: number; from: string } => {
+    if (flag !== undefined) return { ms: flag * 1000, from: `${flagName} for this run` };
+    if (layer !== undefined)
+      return {
+        ms: layer.value * 1000,
+        from: `rules layer ${layer.from.layer}:${layer.from.layer_id} (timeouts.${key})`,
+      };
+    if (config !== undefined)
+      return { ms: ms(config, fallback), from: `${STATE_DIR}/config.json (hc.${configKey})` };
+    return { ms: fallback, from: "built-in default" };
   };
+  const start = pick(
+    override.startSeconds,
+    "--start-timeout",
+    layered.start_seconds,
+    "start_seconds",
+    hc.start_timeout_seconds,
+    "start_timeout_seconds",
+    WATCH_DEFAULTS.startTimeoutMs,
+  );
+  const wait = pick(
+    override.waitSeconds,
+    "--wait-timeout",
+    layered.wait_seconds,
+    "wait_seconds",
+    hc.wait_timeout_seconds,
+    "wait_timeout_seconds",
+    WATCH_DEFAULTS.waitTimeoutMs,
+  );
+  return {
+    startTimeoutMs: start.ms,
+    waitTimeoutMs: wait.ms,
+    pollMs: ms(hc.poll_seconds, WATCH_DEFAULTS.pollMs),
+    from: { start: start.from, wait: wait.from },
+  };
+}
+
+/** The limits as a run records them. */
+function runLimits(watch: WatchOptions): RunLimits {
+  return {
+    start_seconds: Math.round(watch.startTimeoutMs / 1000),
+    wait_seconds: Math.round(watch.waitTimeoutMs / 1000),
+    from: watch.from,
+  };
+}
+
+/**
+ * The agent timeouts for a run that was not handed any: those of its
+ * story's rules layers when it works on a story, else the machine's config
+ * and the defaults. A story whose layers cannot be read gets the latter; the
+ * command that reads them says what is wrong with them.
+ */
+function watchFor(project: Project, run: AnyRun): WatchOptions {
+  const storyId = "story" in run && typeof run.story === "string" ? run.story : null;
+  if (storyId === null) return watchOptions(project);
+  try {
+    return watchOptions(project, loadLayers(project, loadStory(project, storyId)));
+  } catch {
+    return watchOptions(project);
+  }
+}
+
+/** A number of seconds as a person reads it. */
+function secondsText(seconds: number): string {
+  if (seconds < 120 || seconds % 60 !== 0) return `${seconds} seconds`;
+  return `${seconds / 60} minutes`;
+}
+
+/** One failed start, in a few words: what happened and how long was waited. */
+function startFailureText(failure: StartFailure): string {
+  return failure.kind === "start_timeout"
+    ? `start timeout: ${failure.reason}`
+    : `boot error: ${failure.reason}, after ${secondsText(failure.waited_seconds)}`;
+}
+
+/** The labels that find this start of a run's agent: its attempt, and which start it is when it is not the first. */
+function startLabels(run: AnyRun): Record<string, string> {
+  const start = run.terminal.labels["bungo_start"];
+  return { bungo_attempt: attemptId(run), ...(start !== undefined ? { bungo_start: start } : {}) };
 }
 
 /**
@@ -1582,6 +1689,7 @@ async function launchRun<T extends AnyRun>(
   project: Project,
   hc: HcClient,
   prepared: T,
+  given?: WatchOptions,
 ): Promise<T> {
   let run = prepared;
   const env: Record<string, string> = { [RUN_ENV]: run.run_id };
@@ -1610,105 +1718,152 @@ async function launchRun<T extends AnyRun>(
     if (tooOld !== null && !run.warnings.includes(tooOld))
       run = { ...run, warnings: [...run.warnings, tooOld] };
     sent = true;
-    const watch = watchOptions(project);
-    let started: HcRunResult;
-    let startNote: string | null = null;
-    try {
-      started = await hc.run({
-        argv: run.argv,
-        cwd: run.run_dir,
-        name: run.terminal.name,
-        labels: run.terminal.labels,
-        env,
-      });
-    } catch (error) {
-      if (!(error instanceof HcRpcError)) throw error;
-      // hc can answer terminal.run with an error although the program
-      // started (since 0.1.23, when saving its registry fails). Look for this
-      // attempt's terminal before deciding anything; never start it again.
-      let found: HcTerminal[];
+    const watch = given ?? watchFor(project, run);
+    run = { ...run, limits: runLimits(watch) };
+    // An agent that does not start is started once more (D-60): on a busy
+    // machine a boot that is only slow, or that failed once, usually works
+    // the second time. A dialog that asks a person is not: it comes back.
+    for (let start = 1; ; start += 1) {
+      let started: HcRunResult;
+      let startNote: string | null = null;
       try {
-        found = await retryUnavailable(
-          () => hc.list({ bungo_attempt: attemptId(run) }),
-          deps,
-          watch.pollMs,
-        );
-      } catch (listError) {
-        return saveRun(
-          project,
-          run,
-          "delivery_uncertain",
-          `hc refused the start (${error.kind} — ${error.message}) and its terminals could not be listed (${listError instanceof Error ? listError.message : String(listError)}); it may or may not be running`,
-          deps.now().toISOString(),
-        );
+        started = await hc.run({
+          argv: run.argv,
+          cwd: run.run_dir,
+          name: run.terminal.name,
+          labels: run.terminal.labels,
+          env,
+        });
+      } catch (error) {
+        if (!(error instanceof HcRpcError)) throw error;
+        // hc can answer terminal.run with an error although the program
+        // started (since 0.1.23, when saving its registry fails). Look for this
+        // attempt's terminal before deciding anything; never start it again.
+        let found: HcTerminal[];
+        try {
+          found = await retryUnavailable(() => hc.list(startLabels(run)), deps, watch.pollMs);
+        } catch (listError) {
+          return saveRun(
+            project,
+            run,
+            "delivery_uncertain",
+            `hc refused the start (${error.kind} — ${error.message}) and its terminals could not be listed (${listError instanceof Error ? listError.message : String(listError)}); it may or may not be running`,
+            deps.now().toISOString(),
+          );
+        }
+        const match = found[0];
+        if (!match)
+          throw new HcRpcError(
+            error.kind,
+            error.rpcCode,
+            `${error.message}; hc lists no terminal for this attempt`,
+          );
+        started = { ...match, first_message: null };
+        startNote = `hc answered the start with ${error.kind} (${error.message}), but lists terminal ${match.address} for this attempt (${match.state}); that terminal is this run's, and nothing was started again`;
       }
-      const match = found[0];
-      if (!match)
-        throw new HcRpcError(
-          error.kind,
-          error.rpcCode,
-          `${error.message}; hc lists no terminal for this attempt`,
-        );
-      started = { ...match, first_message: null };
-      startNote = `hc answered the start with ${error.kind} (${error.message}), but lists terminal ${match.address} for this attempt (${match.state}); that terminal is this run's, and nothing was started again`;
-    }
-    run = {
-      ...run,
-      terminal: {
-        ...run.terminal,
-        address: started.address,
-        delivered_turn: started.first_message?.turn ?? started.turn,
-        ...(started.first_message ? { first_message_sent: started.first_message.sent } : {}),
-      },
-    };
-    run = saveRun(
-      project,
-      run,
-      "dispatched",
-      startNote ?? `hc terminal ${started.address}`,
-      deps.now().toISOString(),
-    );
-    // A terminal that exists is not an agent at work. Look before waiting.
-    const check = await confirmStarted(
-      hc,
-      {
-        address: started.address,
-        runId: run.run_id,
-        candidateDir: path.join(run.run_dir, ...run.candidate_dir.split("/")),
-      },
-      adapterFor(run.route.kind),
-      deps,
-      { timeoutMs: watch.startTimeoutMs, pollMs: watch.pollMs },
-    );
-    if (check.started) {
       run = {
         ...run,
         terminal: {
           ...run.terminal,
-          ...(check.by !== null ? { started_by: check.by } : {}),
-          ...(check.trustConfirmed ? { trust_confirmed: true } : {}),
+          address: started.address,
+          delivered_turn: started.first_message?.turn ?? started.turn,
+          ...(started.first_message ? { first_message_sent: started.first_message.sent } : {}),
         },
       };
       run = saveRun(
         project,
         run,
         "dispatched",
-        `the agent started (seen by its ${check.by})${check.trustConfirmed ? "; the host confirmed its folder-trust dialog for this run dir" : ""}`,
+        startNote ?? `hc terminal ${started.address}`,
         deps.now().toISOString(),
       );
-    } else {
+      // A terminal that exists is not an agent at work. Look before waiting.
+      const began = deps.now().getTime();
+      const check = await confirmStarted(
+        hc,
+        {
+          address: started.address,
+          runId: run.run_id,
+          candidateDir: path.join(run.run_dir, ...run.candidate_dir.split("/")),
+        },
+        adapterFor(run.route.kind),
+        deps,
+        { timeoutMs: watch.startTimeoutMs, pollMs: watch.pollMs },
+      );
+      if (check.started) {
+        run = {
+          ...run,
+          terminal: {
+            ...run.terminal,
+            ...(check.by !== null ? { started_by: check.by } : {}),
+            ...(check.trustConfirmed ? { trust_confirmed: true } : {}),
+          },
+        };
+        run = saveRun(
+          project,
+          run,
+          "dispatched",
+          `the agent started (seen by its ${check.by})${check.trustConfirmed ? "; the host confirmed its folder-trust dialog for this run dir" : ""}${start > 1 ? `, at start ${start}` : ""}`,
+          deps.now().toISOString(),
+        );
+        break;
+      }
       await endTerminal(deps, project, hc, started.address);
+      const at = deps.now().toISOString();
+      const screen = screenTail(check.screen);
+      if (check.prompt !== undefined) {
+        run = saveRun(
+          project,
+          { ...run, start_screen: screen, start_prompt: check.prompt },
+          "failed",
+          `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`,
+          at,
+        );
+        break;
+      }
+      const failure: StartFailure = {
+        at,
+        terminal: started.address,
+        kind: check.timedOut === true ? "start_timeout" : "boot_error",
+        reason: check.reason ?? "unknown",
+        waited_seconds:
+          check.timedOut === true
+            ? Math.round(watch.startTimeoutMs / 1000)
+            : Math.max(0, Math.round((new Date(at).getTime() - began) / 1000)),
+        screen,
+      };
+      run = { ...run, start_failures: [...(run.start_failures ?? []), failure] };
+      if (start === 1) {
+        // The same run, started again in a terminal of its own: its name and
+        // a start label tell it from the first, so a lookup by label never
+        // takes the ended terminal for this one.
+        run = saveRun(
+          project,
+          {
+            ...run,
+            terminal: {
+              name: `${run.terminal.name.slice(0, 29).replace(/-+$/, "")}-s2`,
+              labels: { ...run.terminal.labels, bungo_start: "2" },
+            },
+          },
+          "prepared",
+          `the agent did not start (${startFailureText(failure)}); its terminal ${started.address} was ended; starting it once more`,
+          at,
+        );
+        say(
+          deps,
+          `${run.route.kind} agent did not start (${startFailureText(failure)}); starting it once more`,
+        );
+        continue;
+      }
       run = saveRun(
         project,
-        {
-          ...run,
-          start_screen: screenTail(check.screen),
-          ...(check.prompt !== undefined ? { start_prompt: check.prompt } : {}),
-        },
+        { ...run, start_screen: screen },
         "failed",
-        `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`,
-        deps.now().toISOString(),
+        `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; its terminal ${started.address} was ended`,
+        at,
       );
+      break;
     }
   } catch (error) {
     if (error instanceof BungoError) throw error;
@@ -1772,6 +1927,8 @@ async function startTerminal<T extends AnyRun>(
 
 /** Why a run that was not started was not, with the agent's screen when the host saw one. */
 function notStartedLines(run: AnyRun): string[] {
+  const failures = run.start_failures ?? [];
+  if (failures.length > 1 && run.start_prompt === undefined) return startFailureLines(run);
   const screen = run.start_screen ?? [];
   return [
     `Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`,
@@ -1780,6 +1937,42 @@ function notStartedLines(run: AnyRun): string[] {
       : []),
     ...(run.start_prompt !== undefined ? trustPromptLines(run) : []),
   ];
+}
+
+/**
+ * An agent that did not start twice (D-60): what happened at each start,
+ * how long was waited, what was on its screen, and how to give it longer.
+ */
+function startFailureLines(run: AnyRun): string[] {
+  const failures = run.start_failures ?? [];
+  const story = "story" in run && typeof run.story === "string" ? run.story : "<id>";
+  const start = run.limits?.start_seconds;
+  const lines = [
+    `Run ${run.run_id}: the ${run.route.kind} agent did not start, and bungo started it once more; that did not start either.`,
+  ];
+  for (const [i, failure] of failures.entries()) {
+    lines.push(
+      failure.kind === "start_timeout"
+        ? `  start ${i + 1} (terminal ${failure.terminal}): start timeout: ${failure.reason}. The agent showed no sign of work within the start timeout${start !== undefined ? ` of ${secondsText(start)}` : ""}.`
+        : `  start ${i + 1} (terminal ${failure.terminal}): boot error: ${failure.reason}, after ${secondsText(failure.waited_seconds)}. The agent failed while booting, before it produced anything.`,
+    );
+    if (failure.screen.length > 0)
+      lines.push("  What was on its screen:", ...failure.screen.map((line) => `    | ${line}`));
+  }
+  if (run.limits !== undefined)
+    lines.push(
+      `Start timeout in force: ${secondsText(run.limits.start_seconds)} (${run.limits.from.start}).`,
+    );
+  lines.push(
+    failures.some((f) => f.kind === "start_timeout")
+      ? "On a busy machine an agent can need longer to boot. To give it longer:"
+      : "A boot error is the agent's own (its login, its network, its config): check it in a terminal of your own. To give a slow boot longer:",
+    `  for this run:        --start-timeout <seconds> on bungo draft or bungo rewrite`,
+    `  for this story:      bungo story limits --story ${story} --start-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"`,
+    `  for the project:     "timeouts": {"start_seconds": <seconds>} in a rules layer`,
+    `  for this machine:    "hc": {"start_timeout_seconds": <seconds>} in ${STATE_DIR}/config.json`,
+  );
+  return lines;
 }
 
 /** What to do about an agent that sat at a folder-trust or permission dialog. */
@@ -2097,7 +2290,7 @@ async function collectRun<T extends AnyRun>(
       if (run.terminal.address === undefined) {
         // The start was never confirmed. Look for it before deciding anything.
         const found = await retryUnavailable(
-          () => client.list({ bungo_attempt: attemptId(run) }),
+          () => client.list(startLabels(run)),
           deps,
           watchOptions(project).pollMs,
         );
@@ -6696,6 +6889,7 @@ export function cmdStory(
     const removed = removals(ctx.story).flatMap((record) =>
       record.removed.map((m) => ({ m, record })),
     );
+    const limits = ctx.story.records.filter((r): r is LimitsRecord => r.type === "limits");
     return {
       exit: 0,
       data: {
@@ -6712,6 +6906,7 @@ export function cmdStory(
           removed_at: record.recorded_at,
           revision: record.revision,
         })),
+        ...(limits.length > 0 ? { limits } : {}),
         draft: {
           rounds: loop.rounds.length,
           next: loop.next,
@@ -6729,6 +6924,10 @@ export function cmdStory(
         ...removed.map(
           ({ m, record }) =>
             `  removed: ${m.name} (${m.kind}, sha256 ${m.sha256.slice(0, 12)}) at revision ${record.revision}, ${record.recorded_at.slice(0, 10)}`,
+        ),
+        ...limits.map(
+          (record) =>
+            `  limits: ${limitsText(record.set)} in ${record.layer} at revision ${record.revision}, ${record.recorded_at.slice(0, 10)}, ${record.decided_by.by === "person" ? "decided by the person" : `decided by ${record.decided_by.agent}, which the person left it to`}`,
         ),
         ...draftLoopLines(id, loop, ctx.maxRounds, ctx.story),
       ],
@@ -7105,6 +7304,12 @@ interface Assembly {
   project: Project;
   story: Story;
   layers: LayerRules[];
+  /**
+   * The agent timeouts the steps of this round are started and waited for
+   * with, when the command was given some for this run; else they come from
+   * the layers above, the machine's config and the defaults (D-60).
+   */
+  limits?: WatchOptions;
   genre: ResolvedGenre | null;
   modules: ResolvedModules;
   topic: string | null;
@@ -8396,6 +8601,7 @@ function assemblyLines(deps: Deps, asm: Assembly): string[] {
         : "none; the reviewer judges from the principles and the goal"
     }`,
     `  round cap:   ${asm.cap.max_rounds} (review_loop.max_rounds, ${asm.cap.from})`,
+    limitsLine(limitsOf(asm)),
     `  fill:        ${
       asm.fill
         ? `on: when the brief finds gaps, an agent fetches the original sources for up to ${asm.fill.max_gaps} of them, in at most ${asm.fill.max_attempts} attempt(s) (fill, ${asm.fill.from}); then the material check is made again`
@@ -9478,11 +9684,7 @@ async function reconcileInFlight<T extends AnyRun>(
 ): Promise<T | null> {
   if (!found || found.terminal.address !== undefined) return found;
   const terminal = (
-    await retryUnavailable(
-      () => hc.list({ bungo_attempt: attemptId(found) }),
-      deps,
-      watchOptions(project).pollMs,
-    )
+    await retryUnavailable(() => hc.list(startLabels(found)), deps, watchOptions(project).pollMs)
   )[0];
   if (terminal) {
     return saveRun(
@@ -9530,9 +9732,10 @@ async function launchChecked<T extends AnyRun>(
   hc: HcClient,
   prepared: T,
   talk: RunTalk,
+  watch?: WatchOptions,
 ): Promise<T> {
   say(deps, `${talk.tag}: starting ${routeText(prepared.route)}, attempt ${prepared.attempt}`);
-  const run = await launchRun(deps, project, hc, prepared);
+  const run = await launchRun(deps, project, hc, prepared, watch);
   for (const warning of run.warnings)
     if (!prepared.warnings.includes(warning)) say(deps, `${talk.tag}: warning: ${warning}`);
   if (run.state === "delivery_uncertain") {
@@ -9555,6 +9758,8 @@ async function launchChecked<T extends AnyRun>(
         agent: run.route.kind,
         screen: run.start_screen ?? [],
         ...(run.start_prompt !== undefined ? { prompt: run.start_prompt } : {}),
+        ...(run.start_failures !== undefined ? { start_failures: run.start_failures } : {}),
+        ...(run.limits !== undefined ? { limits: run.limits } : {}),
       },
     );
   }
@@ -9577,9 +9782,10 @@ async function awaitHeld<T extends AnyRun>(
   started: T,
   talk: RunTalk,
   spec: Pick<CollectSpec<T>, "required" | "optional" | "contract" | "environment">,
+  given?: WatchOptions,
 ): Promise<{ run: T; frozen: string }> {
   let run = started;
-  const watch = watchOptions(project);
+  const watch = given ?? watchFor(project, run);
   const address = run.terminal.address as string;
   const waited = await waitForResult(
     hc,
@@ -9596,10 +9802,13 @@ async function awaitHeld<T extends AnyRun>(
     },
   );
   if (waited.outcome === "timeout") {
+    const waited = Math.round(watch.waitTimeoutMs / 1000);
+    const story = "story" in run && typeof run.story === "string" ? run.story : "<id>";
     throw notReady(
       "still_working",
-      `The ${talk.what} is still working after ${Math.round(watch.waitTimeoutMs / 60000)} minutes (run ${run.run_id}, terminal ${address}). It was left running. Run \`${talk.again}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run the same command again: a new attempt is started.`,
-      { run_id: run.run_id },
+      `The ${talk.what} is still working after ${secondsText(waited)}, the wait cap (${watch.from.wait}) (run ${run.run_id}, terminal ${address}). It was left running. Run \`${talk.again}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run the same command again: a new attempt is started.\n` +
+        `To wait longer: --wait-timeout <seconds> on bungo draft or bungo rewrite for one run; for this story, bungo story limits --story ${story} --wait-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"; for the project, "timeouts": {"wait_seconds": <seconds>} in a rules layer.`,
+      { run_id: run.run_id, wait_seconds: waited, from: watch.from.wait },
     );
   }
   if (waited.outcome === "stopped_without_result") {
@@ -9659,6 +9868,11 @@ async function awaitHeld<T extends AnyRun>(
   }
   say(deps, `${talk.tag}: done, verified and held (tree ${(checked.tree as string).slice(0, 12)})`);
   return { run: checked.run, frozen: checked.frozen as string };
+}
+
+/** The agent timeouts of a round: the command's own for this run, else the layers', the config's and the defaults. */
+function limitsOf(asm: Assembly): WatchOptions {
+  return asm.limits ?? watchOptions(asm.project, asm.layers);
 }
 
 /**
@@ -9819,9 +10033,9 @@ async function runStep(
       history: [{ at, state: "prepared", note: "intent saved before contacting hc" }],
     };
     writeJson(stateFile(project, built.runId), prepared);
-    run = await launchChecked(deps, project, hc, prepared, talk);
+    run = await launchChecked(deps, project, hc, prepared, talk, limitsOf(asm));
   }
-  return awaitHeld(deps, project, hc, run, talk, draftCollectSpec(project, run));
+  return awaitHeld(deps, project, hc, run, talk, draftCollectSpec(project, run), limitsOf(asm));
 }
 
 /** How many problems of earlier attempts the next one is shown. */
@@ -10632,6 +10846,23 @@ export function cmdRound(
 
 export interface DraftOptions {
   dryRun: boolean;
+  /** Seconds an agent has to start, for this run only (`--start-timeout`, D-60). */
+  startTimeout?: number;
+  /** Seconds the host waits for one step, for this run only (`--wait-timeout`, D-60). */
+  waitTimeout?: number;
+}
+
+/** The limits a command was given for one run. */
+function overrideOf(options: { startTimeout?: number; waitTimeout?: number }): LimitOverride {
+  return {
+    ...(options.startTimeout !== undefined ? { startSeconds: options.startTimeout } : {}),
+    ...(options.waitTimeout !== undefined ? { waitSeconds: options.waitTimeout } : {}),
+  };
+}
+
+/** The agent timeouts in force, in one line of the assembly. */
+function limitsLine(watch: WatchOptions): string {
+  return `  timeouts:    start ${secondsText(Math.round(watch.startTimeoutMs / 1000))} (${watch.from.start}), wait ${secondsText(Math.round(watch.waitTimeoutMs / 1000))} (${watch.from.wait})`;
 }
 
 /**
@@ -10651,6 +10882,7 @@ export async function cmdDraft(
   if (!options.dryRun) requireHost(deps.env, "Writing a draft round");
   const project = openProject(projectDir ?? deps.cwd);
   const asm = assembleDraft(project, storyId, !options.dryRun);
+  asm.limits = watchOptions(project, asm.layers, overrideOf(options));
   const assembled = assemblyLines(deps, asm);
   const assembly = {
     story: storyId,
@@ -10662,6 +10894,7 @@ export async function cmdDraft(
     goal: asm.goal,
     modules: asm.modules.switches,
     fill: asm.fill,
+    limits: runLimits(limitsOf(asm)),
     standard: asm.standard
       ? {
           title: asm.standard.title,
@@ -10705,7 +10938,7 @@ export async function cmdDraft(
   if (loop.next === "cap") {
     throw stop(
       "round_cap_reached",
-      `${loop.rounds.length} round(s) are written, which is the project's cap (review_loop.max_rounds = ${asm.cap.max_rounds}, ${asm.cap.from}). Accept the current draft: bungo accept --story ${storyId}, or raise the cap in a rules layer. Your last reaction is on record and goes into the next round.`,
+      `${loop.rounds.length} round(s) are written, which is the project's cap (review_loop.max_rounds = ${asm.cap.max_rounds}, ${asm.cap.from}). Accept the current draft: bungo accept --story ${storyId}, or, when your person wants another round, raise this story's cap: ${raiseCapCommand(storyId, loop.rounds.length + 1)} (an agent they left it to: --decided-by <agent name> with the words in which they did). Your last reaction is on record and goes into the next round.`,
     );
   }
 
@@ -11018,7 +11251,7 @@ export async function cmdDraft(
       compoundingLine(project, asm.layers),
       ...(atCap
         ? [
-            `This was round ${asm.round}, the last the project's cap allows. You can still say how it reads; to go on after that, accept one or raise the cap.`,
+            `This was round ${asm.round}, the last the project's cap allows. You can still say how it reads; to go on after that, accept one or raise this story's cap: ${raiseCapCommand(asm.story.id, asm.round + 1)}`,
           ]
         : []),
       `Next: say how it reads, in your own words: bungo feel --story ${storyId}`,
@@ -11800,7 +12033,7 @@ function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean)
   if (after.next === "accepted")
     return `you accepted ${acceptedText(after.acceptance, after.rounds.length)}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
   return after.next === "cap"
-    ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} and then run bungo draft --story ${storyId}`
+    ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise this story's cap (${raiseCapCommand(storyId, after.rounds.length + 1)}) and then run bungo draft --story ${storyId}`
     : after.next === "feel"
       ? `bungo feel --story ${storyId}   (round ${after.rounds.length} waits for what you say)`
       : withEntries
@@ -11974,6 +12207,10 @@ export interface RewriteOptions {
   series?: string;
   /** Which episode of the bible this rewrite is (D-39); with `series`. */
   episode?: number;
+  /** Seconds an agent has to start, for this run only (`--start-timeout`, D-60). */
+  startTimeout?: number;
+  /** Seconds the host waits for one step, for this run only (`--wait-timeout`, D-60). */
+  waitTimeout?: number;
 }
 
 /**
@@ -12005,6 +12242,7 @@ export async function cmdRewrite(
     options.series,
     options.episode,
   );
+  asm.limits = watchOptions(project, asm.layers, overrideOf(options));
   const rewrite = asm.rewrite as NonNullable<Assembly["rewrite"]>;
   const assembled = rewriteAssemblyLines(deps, asm);
   const assembly = {
@@ -16529,4 +16767,214 @@ export async function cmdDirection(
       ],
     ),
   };
+}
+
+// ---------------------------------------------------------------------------
+// story limits: the round cap and the agent timeouts of one story (D-60)
+// ---------------------------------------------------------------------------
+
+export interface StoryLimitsOptions extends RelayOptions {
+  /** "person", or the name of the agent the person left it to. */
+  decidedBy?: string;
+  /** review_loop.max_rounds for this story. */
+  maxRounds?: number;
+  /** timeouts.start_seconds for this story. */
+  startTimeout?: number;
+  /** timeouts.wait_seconds for this story. */
+  waitTimeout?: number;
+}
+
+const LIMITS_TEMPLATE = (storyId: string): string =>
+  `bungo story limits --story ${storyId} [--max-rounds <n>] [--start-timeout <seconds>] [--wait-timeout <seconds>] --decided-by person ${RELAY_HINT}   or   --decided-by <agent name> ${RELAY_HINT} (the person's words that left it to the agent)`;
+
+/** The command that raises a story's round cap to `rounds`, as an error or a closing line names it. */
+export function raiseCapCommand(storyId: string, rounds: number): string {
+  return `bungo story limits --story ${storyId} --max-rounds ${rounds} --decided-by person ${RELAY_HINT}`;
+}
+
+/**
+ * `bungo story limits`: the round cap (\`review_loop.max_rounds\`) and the
+ * agent timeouts (\`timeouts.start_seconds\`, \`timeouts.wait_seconds\`) of one
+ * story, written into its own rules layer,
+ * \`story-rules/layers/story/<id>.json\`. The file is made when it is missing;
+ * every other key in it stays as it was. Who decided is recorded on the
+ * story's ledger the way a direction records it (D-58): the person, typed or
+ * relayed word for word, or an agent, and an agent only with the person's
+ * words that left it to the agent: the command writes the rules dir and
+ * spends rounds, and an agent's own say-so is not enough for that (D-60).
+ */
+export async function cmdStoryLimits(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: StoryLimitsOptions,
+): Promise<CommandResult> {
+  requireHost(deps.env, "Setting a story's limits");
+  const project = openProject(projectDir ?? deps.cwd);
+  const set: LimitsRecord["set"] = {
+    ...(options.maxRounds !== undefined ? { max_rounds: options.maxRounds } : {}),
+    ...(options.startTimeout !== undefined ? { start_seconds: options.startTimeout } : {}),
+    ...(options.waitTimeout !== undefined ? { wait_seconds: options.waitTimeout } : {}),
+  };
+  if (Object.keys(set).length === 0)
+    throw configError(
+      "limits_required",
+      `Say what to set: --max-rounds <n>, --start-timeout <seconds>, --wait-timeout <seconds>, one or more. ${LIMITS_TEMPLATE(storyId)}. Nothing was written.`,
+    );
+  for (const [key, value] of Object.entries(set))
+    if (!Number.isInteger(value) || value < 1)
+      throw configError(
+        "invalid_limit",
+        `${key} must be a whole number of at least 1. Nothing was written.`,
+      );
+  const decidedBy = options.decidedBy?.trim() ?? "";
+  if (decidedBy === "")
+    throw configError(
+      "decided_by_required",
+      `Say who decided: --decided-by person when the person said so, or --decided-by <agent name> when they left it to an agent. ${LIMITS_TEMPLATE(storyId)}. Nothing was written.`,
+    );
+  const byPerson = decidedBy.toLowerCase() === PERSON_DECIDER;
+  const spellsPerson = /^(the)?person$/.test(decidedBy.toLowerCase().replace(/[^a-z]/g, ""));
+  if (!byPerson && (spellsPerson || decidedBy.length > MAX_AGENT_NAME || /[\r\n]/.test(decidedBy)))
+    throw configError(
+      "invalid_decided_by",
+      spellsPerson
+        ? `"${decidedBy}" names the person, not an agent. When the person said so, write --decided-by person. Nothing was written.`
+        : `--decided-by takes "person" or an agent's name on one line, at most ${MAX_AGENT_NAME} characters. Nothing was written.`,
+    );
+  const relay = relayed(deps, options, "Setting a story's limits", LIMITS_TEMPLATE(storyId));
+  if (!byPerson && !relay)
+    throw configError(
+      "limits_need_delegation",
+      `An agent sets a story's limits only when the person left it to the agent: pass on the words in which they did, exactly, with --relayed-from "<where>" --verbatim "<their exact words>". When the person said what to set, write --decided-by person with their words. ${LIMITS_TEMPLATE(storyId)}. Nothing was written.`,
+    );
+  const story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const rel = [RULES_DIR, "layers", "story", `${story.id}.json`].join("/");
+  const file = path.join(project.root, ...rel.split("/"));
+  const current = exists(file) ? readJson(file) : null;
+  if (current !== null && (typeof current !== "object" || Array.isArray(current)))
+    throw configError(
+      "invalid_layer",
+      `${rel} is not a JSON object. Fix it by hand first; nothing was written.`,
+    );
+  const raw: Record<string, unknown> =
+    current !== null
+      ? { ...(current as Record<string, unknown>) }
+      : { schema: "bungo-layer/v1", layer: "story", id: story.id };
+  if (set.max_rounds !== undefined) raw["review_loop"] = { max_rounds: set.max_rounds };
+  if (set.start_seconds !== undefined || set.wait_seconds !== undefined) {
+    const was = raw["timeouts"];
+    raw["timeouts"] = {
+      ...(was !== null && typeof was === "object" && !Array.isArray(was) ? was : {}),
+      ...(set.start_seconds !== undefined ? { start_seconds: set.start_seconds } : {}),
+      ...(set.wait_seconds !== undefined ? { wait_seconds: set.wait_seconds } : {}),
+    };
+  }
+  // The result has to be a layer bungo reads, before anything is written.
+  const parsed = parseLayer(raw, rel);
+  if (parsed.layer !== "story")
+    throw configError(
+      "invalid_layer",
+      `${rel}: layer is "${parsed.layer}", expected "story" for this location. Nothing was written.`,
+    );
+  const capBefore = reviewLoopCap(layers);
+  const watchBefore = watchOptions(project, layers);
+  const before: LimitsRecord["before"] = {
+    max_rounds: capBefore?.max_rounds ?? null,
+    start_seconds: Math.round(watchBefore.startTimeoutMs / 1000),
+    wait_seconds: Math.round(watchBefore.waitTimeoutMs / 1000),
+    from: {
+      max_rounds: capBefore ? `${capBefore.from.layer}:${capBefore.from.layer_id}` : null,
+      start: watchBefore.from.start,
+      wait: watchBefore.from.wait,
+    },
+  };
+  const text = `${JSON.stringify(raw, null, 2)}\n`;
+  const ownBefore = current === null ? null : (current as Record<string, unknown>);
+  if (ownBefore !== null && `${JSON.stringify(ownBefore, null, 2)}\n` === text)
+    return {
+      exit: 0,
+      data: { story: storyId, revision: story.revision, layer: rel, set, added: false },
+      text: [`Nothing new: ${rel} already sets ${limitsText(set)}. Nothing was written.`],
+    };
+  let decider: DirectionDecider;
+  let words: string | null = null;
+  if (byPerson) {
+    if (relay) {
+      decider = { by: "person", source: relayedSource(relay.from, relay.words) };
+      words = relay.words;
+    } else {
+      requirePerson(deps.human, deps.env, "Setting a story's limits", LIMITS_TEMPLATE(storyId));
+      heading(deps.human, `Limits for story ${storyId}`, [
+        `They are written into ${rel}; everything else in it stays.`,
+      ]);
+      await confirm(deps.human, [`${limitsText(set)} for story ${storyId}`], "limits_declined");
+      decider = { by: "person", source: HUMAN_SOURCE };
+    }
+  } else {
+    const delegation = relay as { from: string; words: string };
+    decider = {
+      by: "agent",
+      agent: decidedBy,
+      delegation: {
+        words: delegation.words,
+        source: relayedSource(delegation.from, delegation.words),
+      },
+    };
+  }
+  ensureDir(path.dirname(file));
+  writeFileAtomic(file, text);
+  const record: LimitsRecord = {
+    type: "limits",
+    id: `limits-${deps.randomHex(8)}`,
+    set,
+    before,
+    layer: rel,
+    layer_sha256: sha256(text),
+    decided_by: decider,
+    words,
+    revision: story.revision + 1,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = updateStory(project, storyId, story.revision, (now) => ({
+    ...now,
+    records: [...now.records, record],
+  }));
+  const who =
+    decider.by === "person"
+      ? relay
+        ? `as the person said, ${sourceText(decider.source)}: "${brief(words ?? "", 200)}"`
+        : "as you decided"
+      : `decided by ${decider.agent}, which the person left it to${decider.delegation ? `, ${sourceText(decider.delegation.source)}: "${brief(decider.delegation.words, 200)}"` : ""}`;
+  const loop = draftState(next, reviewLoopCap(loadLayers(project, next))?.max_rounds ?? null);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      revision: next.revision,
+      layer: rel,
+      set,
+      before,
+      record,
+      added: true,
+      draft: { rounds: loop.rounds.length, next: loop.next },
+    },
+    text: recorded(
+      [
+        `${limitsText(set)} for story ${storyId} in ${rel} (${record.id}, revision ${next.revision}), ${who}`,
+        `before: round cap ${before.max_rounds ?? "none"}, start timeout ${secondsText(before.start_seconds)}, wait ${secondsText(before.wait_seconds)}`,
+      ],
+      [loop.next === "draft" ? `bungo draft --story ${storyId}` : `bungo next --story ${storyId}`],
+    ),
+  };
+}
+
+/** What `story limits` sets, in words. */
+function limitsText(set: LimitsRecord["set"]): string {
+  return [
+    ...(set.max_rounds !== undefined ? [`round cap ${set.max_rounds}`] : []),
+    ...(set.start_seconds !== undefined ? [`start timeout ${secondsText(set.start_seconds)}`] : []),
+    ...(set.wait_seconds !== undefined ? [`wait ${secondsText(set.wait_seconds)}`] : []),
+  ].join(", ");
 }

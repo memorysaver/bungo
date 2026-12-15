@@ -143,6 +143,13 @@ export interface LayerRules extends ScopeRules {
    * its own, and no agent is sent to fetch anything while no layer sets one.
    */
   fill?: FillRules;
+  /**
+   * How long the host gives a coding agent to show that it started, and how
+   * long it waits for one step, in seconds (D-60). Each key is optional; the
+   * latest layer that sets one wins for that key. Without either the host
+   * uses the machine's `.bungo/config.json`, then its built-in default.
+   */
+  timeouts?: TimeoutRules;
   stages?: Partial<Record<StageId, StageRules>>;
   /**
    * Technique principles this layer offers, by skill id: skills on the
@@ -191,6 +198,16 @@ export interface ResolvedScriptType {
 export interface ReviewLoopRules {
   max_rounds: number;
 }
+
+export interface TimeoutRules {
+  /** Seconds an agent has to show that it started before the start counts as failed. */
+  start_seconds?: number;
+  /** Seconds the host waits for one step before it stops waiting (the agent keeps working). */
+  wait_seconds?: number;
+}
+
+/** The keys of `timeouts`, in the order they are shown. */
+export const TIMEOUT_KEYS = ["start_seconds", "wait_seconds"] as const;
 
 export interface FillRules {
   /** How many times one round may send an agent to fetch, counting attempts whose result was rejected. */
@@ -252,6 +269,7 @@ const LAYER_KEYS = new Set([
   "script_types",
   "review_loop",
   "fill",
+  "timeouts",
   "stages",
   "genres",
   "genre",
@@ -533,6 +551,24 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       );
     }
   }
+  const timeouts = layer["timeouts"];
+  if (timeouts !== undefined) {
+    const keys = isRecord(timeouts) ? Object.keys(timeouts) : [];
+    if (
+      !isRecord(timeouts) ||
+      keys.length === 0 ||
+      keys.some((key) => !(TIMEOUT_KEYS as readonly string[]).includes(key)) ||
+      keys.some((key) => {
+        const value = timeouts[key];
+        return typeof value !== "number" || !Number.isInteger(value) || value < 1;
+      })
+    ) {
+      throw configError(
+        "invalid_layer",
+        `${where}.timeouts: takes start_seconds and wait_seconds, either or both, each a whole number of seconds of at least 1, and nothing else.`,
+      );
+    }
+  }
   const genres = layer["genres"];
   if (genres !== undefined) {
     if (!isRecord(genres))
@@ -782,6 +818,29 @@ export function fillCaps(
     };
   }
   return caps;
+}
+
+/**
+ * The agent timeouts the rules layers set: for each key, the latest layer
+ * that sets it wins. A key no layer sets is absent; the host then falls back
+ * to the machine's config and its built-in default (D-60).
+ */
+export function agentTimeouts(layers: readonly LayerRules[]): {
+  start_seconds?: { value: number; from: Provenance };
+  wait_seconds?: { value: number; from: Provenance };
+} {
+  const out: {
+    start_seconds?: { value: number; from: Provenance };
+    wait_seconds?: { value: number; from: Provenance };
+  } = {};
+  for (const layer of layers) {
+    for (const key of TIMEOUT_KEYS) {
+      const value = layer.timeouts?.[key];
+      if (value === undefined) continue;
+      out[key] = { value, from: { layer: layer.layer, layer_id: layer.id, scope: "timeouts" } };
+    }
+  }
+  return out;
 }
 
 export interface ResolvedGenre {
