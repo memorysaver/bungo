@@ -9867,7 +9867,7 @@ function assembleRewrite(
   const hints: string[] = [];
   if (pairing?.video_prompt)
     hints.push(
-      `Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and after the rewrite bungo video-prompt --story ${storyId} --rewrite ${id} assembles the paste-ready prompt.`,
+      `Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and once this rewrite is written, bungo video-prompt --story ${storyId} assembles the paste-ready prompt from it.`,
     );
   if (pairing?.shot_book && !cinematography)
     hints.push(
