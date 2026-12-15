@@ -1,0 +1,64 @@
+---
+name: bungo-negatives
+description: Generic negatives for a single-shot video prompt — the failures video models are known for and how to name them — for piece.negatives. A starting list to pick from, not a list bungo adds by itself.
+---
+
+# Negatives
+
+`piece.negatives` lists concrete things that must not appear anywhere in
+the piece. bungo puts them in the prompt exactly as written and adds none
+of its own: pick the ones this piece needs from the list below, word
+them for it, and add what is particular to it. The project's principle
+skills and the brand's art direction may add standing ones.
+
+Write a negative as a concrete, visible thing, one per entry:
+"captions or subtitles of any kind" holds; "bad quality" does not. Say
+the positive version in the beats as well; a negative alone is a weak
+instruction.
+
+## Text and marks
+
+- Subtitles, captions or burned-in text of any kind.
+- Watermarks, logos, signatures or channel marks.
+- Any on-screen text, sign lettering or labels, unless the scene's
+  `on_screen` text names it; then only that text, spelled exactly.
+- Mirrored or garbled lettering on objects.
+- Interface overlays: buttons, progress bars, frame counters, borders.
+
+## Bodies and faces
+
+- Extra or missing limbs, fingers, hands or heads.
+- Fused, bent-backwards or melting fingers.
+- Faces that morph, drift or change identity between beats.
+- Characters who change age, build, clothing or colours mid-piece.
+- Duplicated characters, or a second copy of a character in the background.
+- Mouths moving when no line is spoken; a line spoken with a closed mouth.
+
+## Motion
+
+- Sliding feet, floating walks, puppet-like motion with no weight.
+- Jittery, boiling or flickering outlines.
+- Objects that pass through each other or through the floor.
+- Props that appear, vanish or change shape between beats.
+- Camera shake, unless a beat asks for handheld.
+- Sudden speed-ups or slow motion no beat asks for.
+
+## Style and continuity
+
+- Style drift between shots: a drawn piece turning photographic, a flat
+  palette turning glossy, line weight changing.
+- Lighting or time of day changing without a cause.
+- Screen direction flipping: a subject running left to right, then right
+  to left with no turn shown.
+- A cut in a piece meant as one continuous take.
+- Split screens, picture-in-picture or frames around the image.
+- Lens flares, bloom or film grain the art direction does not ask for.
+
+## Sound and voice
+
+- Narration or voice-over, when the dialogue lock says no narration.
+- Any spoken words outside the locked lines; extra characters talking.
+- Singing, humming or a crowd's chatter, unless the sound section asks
+  for it.
+- Music swelling over a line of dialogue.
+- A laugh track.

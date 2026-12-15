@@ -139,6 +139,46 @@ sound, seams) and `frames.json`; the host files `frame-sheet.json` in
 the evidence. A shot_book with no cinematographer runs nothing, and
 `--dry-run` says so.
 
+`video_prompt` is optional and turns on the single-shot video prompt
+(D-67) for the style: `{}`, or `{ "label": "<free text>" }` naming what
+your person pastes the prompt into. bungo shows the label and never
+reads it: there is no model-specific setting. A later layer's label
+wins; an entry without one keeps the earlier one. In the mode the writer
+fills the whole-piece section and the beats, and the writer, any
+cinematographer and the reviewer are handed the craft references
+`camera-moves`, `performance`, `punchline` and `negatives` as packet
+inputs. `bungo video-prompt` assembles the prompt (procedure
+`video-prompt`). The entry needs no routes: without them the story's own
+routes write and review.
+
+## Video prompt slots: the brand's look, the series' cards
+
+```json
+"video_prompt": {
+  "art_direction": "<the look every piece shares, in your person's words>",
+  "cards": [
+    {
+      "id": "<short id>",
+      "kind": "<optional free word>",
+      "names": "<who or what>",
+      "text": "<how it looks and moves>",
+      "expressions": [{ "name": "<free word>", "text": "<how the face reads>" }]
+    }
+  ]
+}
+```
+
+A top-level key of any rules layer, used only by a single-shot video
+prompt. It belongs to the brand layer for the art-direction anchor and
+to the series layer for the characters, props and expressions a series
+keeps; bungo ships none of either. The latest layer's `art_direction`
+wins; `cards` are joined by id, and a later layer's card replaces an
+earlier one with the same id. The anchor and the cards are placed in the
+prompt word for word, each with the layer it came from; the script cites
+cards by id in `piece.cards`, and a card id it names that no layer has is
+refused. Any other key in the slot, an empty text or a card id given
+twice in one layer refuses the layer (`invalid_layer`).
+
 ## Caps
 
 ```json

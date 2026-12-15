@@ -17,6 +17,11 @@ import setup from "./procedures/setup.md";
 import technique from "./procedures/technique.md";
 import production from "./procedures/production.md";
 import workflow from "./procedures/workflow.md";
+import videoPrompt from "./procedures/video-prompt.md";
+import cameraMoves from "./references/camera-moves.md";
+import negatives from "./references/negatives.md";
+import performance from "./references/performance.md";
+import punchline from "./references/punchline.md";
 import json from "./references/json.md";
 import settings from "./references/settings.md";
 import worker from "./references/worker.md";
@@ -108,6 +113,13 @@ export const PROCEDURES: readonly SkillDoc[] = [
     summary: "record that your person takes the piece: a variant, their own text, or a rewrite",
     text: accept,
   },
+  {
+    name: "video-prompt",
+    path: "procedures/video-prompt.md",
+    summary:
+      "a single-shot video prompt: the writer fills the fields, bungo video-prompt assembles, checks and records one paste-ready prompt",
+    text: videoPrompt,
+  },
 ];
 
 export const REFERENCES: readonly SkillDoc[] = [
@@ -129,7 +141,40 @@ export const REFERENCES: readonly SkillDoc[] = [
     summary: "for an agent inside a run that bungo started",
     text: worker,
   },
+  {
+    name: "camera-moves",
+    path: "references/camera-moves.md",
+    summary: "camera moves and angles for a single-shot video prompt, each with when to use it",
+    text: cameraMoves,
+  },
+  {
+    name: "performance",
+    path: "references/performance.md",
+    summary: "animation timing and character expression for a single-shot video prompt",
+    text: performance,
+  },
+  {
+    name: "punchline",
+    path: "references/punchline.md",
+    summary: "how a gag is set up and lands in the last seconds",
+    text: punchline,
+  },
+  {
+    name: "negatives",
+    path: "references/negatives.md",
+    summary: "generic negatives for a single-shot video prompt, to pick from",
+    text: negatives,
+  },
 ];
+
+/**
+ * The craft references the host copies into the packets of the single-shot
+ * video prompt mode (D-67): the writer, the cinematographer and the
+ * reviewer read them as inputs named `craft/<name>.md`.
+ */
+export const CRAFT_REFERENCES: readonly SkillDoc[] = REFERENCES.filter((doc) =>
+  ["camera-moves", "performance", "punchline", "negatives"].includes(doc.name),
+);
 
 /** A procedure by its name. */
 export function procedure(name: string): SkillDoc | undefined {

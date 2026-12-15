@@ -114,6 +114,23 @@ designs how each scene is shot — shot size, camera move, lens, focus,
 transitions, effects, light — by a separate model that reads the
 reference images and changes no copy. See the procedure `rewrite`.
 
+When your person makes the piece with a video model that takes one whole
+prompt for the whole piece (a single-shot video model, any of them), use
+a style whose script type sets `video_prompt` (the reference `settings`).
+The rewrite's writer then fills a whole-piece section (art direction,
+cards, performance, sound, negatives, an optional dialogue lock with only
+the lines spoken and no narration, the punchline) and splits every scene
+into beats with their seconds; bungo checks that the seconds add up and
+the lines stay inside the lock. Then `bungo video-prompt --story <id>
+--rewrite <rewrite id>` assembles one paste-ready prompt in eight
+sections — art direction, character and prop cards, beats second by
+second, camera, performance timing, sound and dialogue, negatives,
+punchline — checks it, and records it. bungo calls no video model:
+pasting the prompt is your person's step. The writer, cinematographer and
+reviewer are handed four craft references, which you can read too:
+`camera-moves`, `performance`, `punchline` and `negatives`. See the
+procedure `video-prompt`.
+
 When production happens outside bungo — a producer builds the piece from a
 rewrite — record it, do not do it: `bungo production handoff` when the
 rewrite goes to the producer, `bungo production build` for each artifact
@@ -127,8 +144,8 @@ procedure `production`.
 When your person writes piece after piece of the same kind (a series'
 episodes, a channel's posts), bungo's records show what each finished
 piece went through: accepted copy, a rewrite in a style, the
-cinematographer and the frame sheet, the production handoff, build and
-release. Record that once a few pieces are done, and again after more:
+cinematographer and the frame sheet, the video prompt, the production
+handoff, build and release. Record that once a few pieces are done, and again after more:
 
 ```text
 bungo workflow derive --series <id>     # or without --series: the whole project
@@ -310,6 +327,7 @@ Read one with `bungo --skill <name>`.
 - `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
 - `workflow`: the process a series' pieces went through, derived from the ledger; your person's edits to it in their words; what next recommends and warns from it.
 - `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.
+- `video-prompt`: one paste-ready prompt for a single-shot video model: the fields the writer fills, the checks, `bungo video-prompt`.
 
 ## References
 
@@ -318,3 +336,7 @@ Read one with `bungo --skill --ref <name>`.
 - `settings`: the rules layers: routes, modules, the fill step, the caps.
 - `json`: what `--json` carries for each command.
 - `worker`: for an agent inside a run that bungo started, not for you.
+- `camera-moves`: camera moves and angles, each with what it means and when to use it.
+- `performance`: animation timing and character expression: anticipation, holds, takes, an expression sheet.
+- `punchline`: how a gag is set up and lands in the last seconds of a short piece.
+- `negatives`: generic negatives for a single-shot video prompt, to pick from.
