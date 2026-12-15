@@ -71,7 +71,8 @@ series keeps go in the series layer
 
 All three are optional. bungo ships no anchor, no negative and no card.
 Standing `negatives` of every layer come first in the prompt's
-negatives, each once, with where it came from, then the piece's own. A card takes only
+negatives, each once, with where it came from, then the piece's own
+(with standing negatives, `piece.negatives` may be empty). A card takes only
 these keys (and an expression only `name` and `text`); any other key
 refuses the layer, so nothing is dropped silently. The anchor and the
 cards are placed in the prompt word for word; the writer, the

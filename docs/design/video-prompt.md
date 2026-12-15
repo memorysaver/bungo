@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -30,9 +30,18 @@ names, ids or empty values; `camera_through`; what the camera can see in
 the `camera-moves` reference and in the roles' instructions; the
 prompt's length and an optional `max_chars`; standing negatives in the
 layer slot; a warning for a punchline that ends early; a header line;
-the lock from the person's words). Change C-33 carries the corrected
-contract and replaces C-32, which replaced C-31, C-30 and C-29. Story
-S-28, roadmap item RM-83.
+the lock from the person's words). D-72 records review 5's (a mode
+script's dialogue checked as copy by the rewrite; every valid check the
+reviewer hands in kept on a mode rewrite's record; a placeholder camera
+left out and never counted as a camera; a naming word only for a known
+bare term; an ordinary script's scene sound and null colour kept as
+filed; the nearest lock second found before ties; references without
+seconds in prose; a visible motivation; the lock from a person's
+direction; `camera_through` counted from 0; no own negatives needed
+under standing ones; a warning for two moves over the same seconds; the
+style quoted in the last next-step lines). Change C-34 carries the
+corrected contract and replaces C-33, which replaced C-32, C-31, C-30
+and C-29. Story S-28, roadmap item RM-83.
 
 ## Where things stand
 
@@ -160,7 +169,8 @@ text of its own and calls no video model.
 - `negatives` are standing negatives (D-71): joined over the layers in
   layer order, each text once, and placed first in the prompt's
   negatives section, before the piece's own, each with the layer it
-  came from. The writer is told them and never repeats them.
+  came from. The writer is told them and never repeats them; with them,
+  `piece.negatives` may be empty (D-72).
 - They are slots only. Nothing outside the mode reads them; the shot
   book's lock cards stay as they are.
 - The mode's script type may set `max_chars` (D-71), a whole number: a
@@ -226,6 +236,7 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
   never both, and `action`; `camera`, `performance` and `sound` are
   optional text. A beat with a `camera` may say how long its move runs
   with `camera_through` (D-71): the index of a later beat of the scene,
+  counting the scene's beats from 0 (D-72),
   or `"end"`; anything else is a named problem in the mode, and is left
   out when read back. Beat and dialogue seconds count from the scene's start;
   lock and punchline seconds from the piece's start.
@@ -235,7 +246,14 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
   scene's `beats` and `dialogue` are held exactly as filed, as 0.22.1
   passed them through, and never read — not in the script's text, the
   fact check, the printed script or the accepted copy — so a line a
-  cinematographer adds to an ordinary script never becomes copy.
+  cinematographer adds to an ordinary script never becomes copy. A
+  scene sound or a camera colour such a script carries is kept as filed
+  when 0.22.1 kept it (a sound with an empty `music`, a null colour),
+  apart from the stricter values rendering reads (D-72).
+- With a readable `piece`, a scene's dialogue is copy (D-72): the
+  rewrite's fact, voice-marker and continuity checks read the script as
+  the host holds it, so a number or a marker spoken only in dialogue is
+  seen.
 - Null is absent, for `piece` and every field in it, for `beats` and
   `dialogue`, for a line's `at_seconds` (D-68), and for a card's `kind`
   and `expressions`, in a script and in a layer (D-69).
@@ -284,7 +302,9 @@ no `piece`, is never refused for them):
   the span of the scene that speaks it — for narration too — and, when
   the entry gives its own second, in that same second (D-69). An entry
   with its own second speaks the lock line at exactly that second, else
-  the nearest in that second, else one with no second; entries with a
+  the nearest in that second (the least distance found first, then the
+  lines within the tolerance of it told apart as below, D-72), else one
+  with no second; entries with a
   second are resolved before those without, so a quick repeated line
   locked at 8 and 8.5 seconds is spoken at 8 and 8.5, and of those
   without, dialogue, which names its speaker, before narration, which
@@ -318,10 +338,17 @@ problems, like any shape problem (D-68).
 
 Read back — a filed script, for a reaction, a later rewrite, an
 acceptance or the prompt — the fields are checked only in the mode
-(`bungo video-prompt`). Otherwise beats, dialogue, a scene sound, a
-colour or a `piece` that do not read are left out of the script as the
-host holds it, as a camera that does not read always was (D-68), so a
-script filed before these fields never becomes `evidence_changed`.
+(`bungo video-prompt`). Otherwise, on a script with a readable `piece`,
+beats, dialogue, a scene sound or a colour that do not read are left out
+of the script as the host holds it, as a camera that does not read always
+was (D-68); a `piece` that does not read is left out. On a script without
+`piece`, beats and dialogue are held as filed and never read (D-71), and
+a scene sound or a null colour 0.22.1 kept is kept (D-72). A script
+filed before these fields never becomes `evidence_changed`.
+
+In the mode, a camera that says only "none", "n/a" or the like, on a
+beat or in a camera section's shot size and move, is no camera (D-72):
+it never meets the need for one, so a scene must name a shot or a move.
 
 None of this is a threshold of bungo's own (rule 13): seconds that add
 up and lines that match are lookups, the way a quoted span is.
@@ -382,7 +409,10 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   video prompt, frames or sound check is not "yes", it prints a warning
   with that check's breaks and says how to get a rewrite that mends
   them (the person's words with `bungo feel`, then `bungo rewrite ...
-  --from-rewrite`, then `bungo video-prompt` again). `review` (`fit`,
+  --from-rewrite`, then `bungo video-prompt` again). In the mode the
+  rewrite's record keeps every valid check the reviewer hands in, also
+  a camera check without a cinematographer and a sound or frames check
+  without a shot book (D-72), so none is lost before this. `review` (`fit`,
   the worst of those checks, and `checks`, each that did not pass) is in
   `--json` and on the record. The prompt is still assembled and
   recorded: nothing is blocked.
@@ -403,15 +433,30 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   from the start of the piece (D-71).
 - The camera section reads as a video model reads a shot (D-71): each
   scene's camera section over the scene's seconds as plain sentences —
-  framing and move with what it follows, the lens and the focus with
-  the word "lens" or "focus" after their first words when those lack
-  it, the light, the effect, the colour, and the handovers as "starts
-  with ..., ends with ..." — leaving out every field that says nothing
-  (empty, "none", "n/a"); then each beat's move over the seconds it
-  runs, through a later beat or to the scene's end with
-  `camera_through`; then each seam as its kind, at its second, with the
-  state and what it carries. No field name, no scene id, no "vfx none".
-  Every word but the joining words is the field's own.
+  framing and move with what it follows, the lens, the focus, the
+  light, the effect, the colour, and the handovers — leaving out every
+  field that says nothing (empty, "none", "n/a"); then each beat's move
+  over the seconds it runs, through a later beat or to the scene's end
+  with `camera_through`; then each seam as its kind, at its second, with
+  the state and what it carries. No field name, no scene id, no "vfx
+  none". A beat's camera or a seam's clause that says nothing is left
+  out the same way, and a seam with nothing left is not shown (D-72).
+- Every word but the joining words is the field's own (D-72): "shot",
+  "lens" or "focus" is added only after a known bare term (a shot size
+  such as `wide` or `medium`; a focal length such as `35mm`, or a lens
+  such as `telephoto`; a focus such as `deep` or `shallow`), and "starts
+  with a" or "ends with a" only before a known handover (`hard cut`,
+  `whip pan`, `dissolve`, ...). Any other text — a clause such as "cuts
+  on the click", a phrase such as "on the cup", words in another
+  language — is printed as written. A text that ends in a stop in any
+  script (`.`, `!`, `?`, `。`, `！`, `？`), also before a closing quote
+  or bracket, gets no second stop.
+- Two moves over the same seconds — a beat's move starting while an
+  earlier beat's `camera_through` still runs — are a warning (D-72),
+  never a refusal.
+- The motivation is printed with the move, so the writer and the
+  cinematographer are told it names a visible thing the move follows or
+  reveals, never a feeling (D-72).
 - A punchline that ends before the piece does is a warning (D-71), as a
   lock line nobody speaks is.
 - It prints the prompt's length in characters (D-71), `characters` in
@@ -479,7 +524,9 @@ person's step by the same id, and is never checked against the stored
   refusal.
 - A script filed before 0.23.0 whose scenes had fields of these names in
   another shape (a `dialogue` string, `beats` as plain text) reads back
-  as before, without them (D-68).
+  as before, with them held exactly as filed and never read as copy
+  (D-71): they pass through `--json` unchanged. A scene sound with an
+  empty `music` and a camera's null colour are kept the same way (D-72).
 - The writer's shape now says `voiceover` may be null; the shape of the
   mode is used only in the mode.
 
@@ -495,7 +542,7 @@ person's step by the same id, and is never checked against the stored
 
 ## BDD scenarios
 
-The contract is change C-33 (`project-ledger/changes/C-33/specs/video-prompt/spec.md`), which replaces C-32, which replaced C-31, C-30 and C-29.
+The contract is change C-34 (`project-ledger/changes/C-34/specs/video-prompt/spec.md`), which replaces C-33, which replaced C-32, C-31, C-30 and C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -512,9 +559,11 @@ The contract is change C-33 (`project-ledger/changes/C-33/specs/video-prompt/spe
   and are in the packets of the mode.
 - workflow-stage: a past piece's video prompt makes `next` recommend
   `bungo video-prompt` with the piece's current rewrite.
-- legacy-read-back (D-68): a script outside the mode with old-shaped
-  `dialogue`, `beats`, sound or colour validates and reads back; what
-  does not read is left out.
+- legacy-read-back (D-68, D-72): a script outside the mode with
+  old-shaped `dialogue`, `beats`, sound or colour validates and reads
+  back; without `piece`, `dialogue` and `beats` are held as filed, and a
+  sound or colour 0.22.1 kept is kept; with `piece`, what does not read
+  is left out.
 - lock-resolution (D-68): narration outside its locked second and an
   ambiguous line are refused; an untimed line is placed at its locked
   second.
@@ -565,6 +614,25 @@ The contract is change C-33 (`project-ledger/changes/C-33/specs/video-prompt/spe
 - prompt-length (D-71): characters printed and recorded; a warning past
   `max_chars`.
 - punchline-ends-early (D-71): a warning, never a refusal.
+- dialogue-is-copy (D-72): a number spoken only in dialogue is invented
+  or kept, and a voice marker quoted from dialogue is found.
+- review-kept-without-role (D-72): a reviewer's camera "no" without a
+  cinematographer, beside a video prompt "yes", is on the record, a
+  warning, and in `review`.
+- placeholder-camera (D-72): "none" or "n/a" on a beat or a seam is left
+  out of the prompt and never counts as a scene's camera.
+- known-terms-only (D-72): a clause, a phrase or another language is
+  printed as written; a known bare term gets its naming word.
+- ordinary-sound-colour-kept (D-72): an ordinary rewrite's `--json`
+  keeps a sound with an empty `music` and a null colour.
+- nearest-then-content (D-72): closely spaced lock seconds place a line
+  the same in either order.
+- lock-from-direction (D-72): the writer's packet says the person's "no
+  narration" or "only these lines" needs a lock.
+- empty-negatives-with-standing (D-72): a piece with no negatives of its
+  own is assembled when the layers set standing ones.
+- overlapping-moves (D-72): two moves over the same seconds are a
+  warning.
 
 ## Open questions
 

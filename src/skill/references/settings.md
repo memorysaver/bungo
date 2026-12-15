@@ -180,7 +180,7 @@ wins; `cards` are joined by id, and a later layer's card replaces an
 earlier one with the same id. `negatives` (a list of text) are standing
 negatives: joined over the layers in layer order, each text once, and
 placed first in the prompt's negatives, before the piece's own, each
-with the layer it came from. The anchor and the cards are placed in the
+with the layer it came from; with them, a piece may add none of its own. The anchor and the cards are placed in the
 prompt word for word, each with the layer it came from; the script cites
 cards by id in `piece.cards`, and a card id it names that no layer has is
 refused. Any other key in the slot or in a card (a card has only the
