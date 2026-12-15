@@ -83,7 +83,7 @@ export const REWRITE_SCRIPT_SHAPE_VIDEO =
   '      "timing_seconds": "<how long it lasts, in seconds, as a number>",\n' +
   '      "on_screen": "<text shown on screen, or null>",\n' +
   '      "beats": [\n' +
-  '        { "seconds": [0, 2], "action": "<what happens, as the camera sees it>", "camera": "<the move, by its name, in a short phrase, no seconds; or null>", "camera_through": "<null; or the index of a later beat of this scene, or \\"end\\", when the move runs on>", "performance": "<timing and expression, or null>", "sound": "<what is heard, or null>" },\n' +
+  '        { "seconds": [0, 2], "action": "<what happens, as the camera sees it>", "camera": "<the move, by its name, in a short phrase, no seconds; or null>", "camera_through": "<null; or the index of a later beat of this scene, counting from 0, or \\"end\\", when the move runs on>", "performance": "<timing and expression, or null>", "sound": "<what is heard, or null>" },\n' +
   '        { "duration": "<seconds, as a number>", "action": "<what happens next>", "camera": null, "performance": null, "sound": null }\n' +
   "      ],\n" +
   '      "dialogue": [{ "speaker": "<who>", "line": "<the exact words, as locked>", "at_seconds": "<seconds from the scene\'s start>" }]\n' +
@@ -1041,7 +1041,20 @@ export function scenesOf(raw: unknown): ScriptScene[] {
       // A sound section, beats or lines whose shape does not read are left
       // out, as a camera that does not read is (D-68): a script filed before
       // they were checked, or by a style outside the mode, reads as before.
-      const sound = sceneSoundOf(rawSound);
+      // Outside a script with piece, a sound 0.22.1 held is held as filed
+      // (D-72): any object whose cues, when it has them, are objects, which
+      // is what reading it needs; the stricter shape is the mode's.
+      const legacySound =
+        !takesPart &&
+        isRecord(rawSound) &&
+        (rawSound["cues"] === undefined ||
+          (Array.isArray(rawSound["cues"]) && rawSound["cues"].every((cue) => isRecord(cue))))
+          ? ({ ...rawSound, cues: rawSound["cues"] ?? [] } as {
+              bed: string;
+              cues: { at?: number | string; on?: string; sound: string; serves: string }[];
+            })
+          : undefined;
+      const sound = sceneSoundOf(rawSound) ?? legacySound;
       const beats = takesPart ? beatsOf(rawBeats) : undefined;
       const dialogue = takesPart ? dialogueOf(rawDialogue) : undefined;
       // A cue timed to words under at is read as on (the D-48 pattern:
@@ -1060,9 +1073,13 @@ export function scenesOf(raw: unknown): ScriptScene[] {
         camera !== undefined &&
         camera !== null &&
         (cameraProblems(camera, 0).length === 0 || cameraProblems(camera, 0, true).length === 0);
-      // A colour whose shape does not read is left out of the camera it is in.
+      // A colour whose shape does not read is left out of the camera it is
+      // in; a null colour is kept as filed, and read as none (D-72).
       const heldCamera =
-        readable && camera.colour !== undefined && !colourOk(camera.colour)
+        readable &&
+        camera.colour !== undefined &&
+        camera.colour !== null &&
+        !colourOk(camera.colour)
           ? (({ colour: _colour, ...kept }) => kept)(camera)
           : camera;
       return {

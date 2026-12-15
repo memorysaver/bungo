@@ -19,6 +19,7 @@ import {
   fmtSeconds,
   type PieceSection,
   resolveSpoken,
+  meaningful,
   secondsOf,
   type VideoCard,
 } from "./videoscript.ts";
@@ -164,14 +165,9 @@ function provenance(from: { layer: string; layer_id: string; scope: string }): s
   return `${from.layer}/${from.layer_id}: ${from.scope}`;
 }
 
-/** A value that says nothing to show: empty, or a word for none (D-71). */
+/** A value that says something to show (D-71, D-72): see `meaningful`. */
 function said(value: string | null | undefined): value is string {
-  return (
-    typeof value === "string" &&
-    !["", "none", "n/a", "na", "-", "null", "no", "nothing"].includes(
-      value.trim().toLowerCase().replace(/\.$/, ""),
-    )
-  );
+  return meaningful(value);
 }
 
 function capitalised(text: string): string {
@@ -179,23 +175,115 @@ function capitalised(text: string): string {
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
-/** A sentence: capitalised, ending in a stop. */
+/**
+ * A sentence: capitalised, ending in a stop unless it ends in one already,
+ * in any script, before a closing quote or bracket (D-72).
+ */
 function sentence(text: string): string {
   const trimmed = capitalised(text);
-  return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  return /[.!?…。！？]["'”’)\]」』]*$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/** Bare shot sizes that read as a framing only with "shot" after them. */
+const BARE_SIZES = new Set([
+  "wide",
+  "very wide",
+  "extreme wide",
+  "full",
+  "medium",
+  "medium wide",
+  "medium full",
+  "medium close",
+  "long",
+  "extreme long",
+  "establishing",
+  "cowboy",
+  "two",
+  "three",
+  "aerial",
+  "master",
+  "insert",
+]);
+/** Bare lens terms that read as a lens only with "lens" after them. */
+const BARE_LENSES = new Set([
+  "wide",
+  "wide-angle",
+  "wide angle",
+  "ultra-wide",
+  "ultra wide",
+  "telephoto",
+  "long",
+  "normal",
+  "standard",
+  "fisheye",
+  "macro",
+  "anamorphic",
+  "tilt-shift",
+]);
+/** Bare focus terms that read as focus only with "focus" after them. */
+const BARE_FOCUS = new Set(["deep", "shallow", "soft", "sharp", "selective", "split", "follow"]);
+/** Handover terms that take an article: "starts with a hard cut". */
+const HANDOVERS = [
+  "hard cut",
+  "smash cut",
+  "match cut",
+  "jump cut",
+  "whip cut",
+  "whip pan",
+  "cross dissolve",
+  "dissolve",
+  "crossfade",
+  "fade to black",
+  "fade from black",
+  "fade in",
+  "fade out",
+  "fade",
+  "wipe",
+  "iris",
+  "cut to black",
+  "cut",
+  "continuous take",
+];
+
+/**
+ * The field's text with a naming word after its first words when they are
+ * a known bare term (D-72): "35mm, the whole counter" reads "35mm lens, the
+ * whole counter", "deep" reads "deep focus". Any other text is printed as
+ * written, whatever its language.
+ */
+function named(text: string, bare: (head: string) => boolean, word: string): string {
+  const trimmed = text.trim();
+  const cut = trimmed.search(/[;,(—]/);
+  const head = (cut === -1 ? trimmed : trimmed.slice(0, cut)).trim();
+  const rest = cut === -1 ? "" : trimmed.slice(cut);
+  return bare(head.toLowerCase()) ? `${head} ${word}${rest}` : trimmed;
+}
+
+const focalLength = (head: string): boolean => /^\d+(\.\d+)?\s?mm$/.test(head);
+
+/** A handover with "starts with a ..." when it opens with a known term, else its own sentence. */
+function handover(text: string, lead: string): { joined: boolean; text: string } {
+  const trimmed = text.trim();
+  const lower = trimmed.toLowerCase();
+  const term = HANDOVERS.find(
+    (t) => lower === t || (lower.startsWith(t) && /^[\s,;]/.test(lower.slice(t.length))),
+  );
+  if (term === undefined) return { joined: false, text: sentence(trimmed) };
+  return { joined: true, text: `${lead} ${/^[aeiou]/i.test(trimmed) ? "an" : "a"} ${trimmed}` };
 }
 
 /**
- * A scene's camera section as one line a video model reads (D-71): the
- * framing and the move, then lens and focus as plain words, the light,
- * the colour and the handovers, each only when the field says something.
- * No field names, no ids, no "none". Every word but a few joining words
- * is the field's own.
+ * A scene's camera section as plain sentences a video model reads (D-71,
+ * D-72): the framing and the move, what the move follows, the lens, the
+ * focus, the light, the effect, the colour and the handovers, each only
+ * when the field says something. No field names, no ids, no "none". A
+ * naming word or an article is added only to a known bare term; any other
+ * text is the field's own, as written.
  */
 export function cameraWords(camera: SceneCamera): string {
   const parts: string[] = [];
   const size = said(camera.shot_size)
-    ? named(camera.shot_size, /(shot|close-?up|close up|insert|cutaway|frame|view|two)\b/i, "shot")
+    ? named(camera.shot_size, (head) => BARE_SIZES.has(head), "shot")
     : null;
   const move = said(camera.camera_move) ? camera.camera_move.trim() : null;
   const opening = [size, move].filter((p): p is string => p !== null).join(", ");
@@ -203,8 +291,12 @@ export function cameraWords(camera: SceneCamera): string {
     parts.push(
       sentence(`${opening}${said(camera.motivation) ? ` — ${camera.motivation.trim()}` : ""}`),
     );
-  if (said(camera.lens)) parts.push(sentence(named(camera.lens, /lens/i, "lens")));
-  if (said(camera.focus)) parts.push(sentence(named(camera.focus, /focus/i, "focus")));
+  if (said(camera.lens))
+    parts.push(
+      sentence(named(camera.lens, (head) => focalLength(head) || BARE_LENSES.has(head), "lens")),
+    );
+  if (said(camera.focus))
+    parts.push(sentence(named(camera.focus, (head) => BARE_FOCUS.has(head), "focus")));
   if (said(camera.light)) parts.push(sentence(camera.light));
   if (camera.vfx && said(camera.vfx.technique)) parts.push(sentence(camera.vfx.technique));
   if (camera.colour) {
@@ -220,33 +312,14 @@ export function cameraWords(camera: SceneCamera): string {
     if (palette.length + shifts.length > 0)
       parts.push(sentence(`Colour ${[...palette, ...shifts].join(", ")}`));
   }
-  const handover = [
-    said(camera.transition_in) ? `starts with ${article(camera.transition_in)}` : null,
-    said(camera.transition_out) ? `ends with ${article(camera.transition_out)}` : null,
-  ].filter((p): p is string => p !== null);
-  if (handover.length > 0) parts.push(sentence(handover.join("; ")));
+  const handovers = [
+    said(camera.transition_in) ? handover(camera.transition_in, "starts with") : null,
+    said(camera.transition_out) ? handover(camera.transition_out, "ends with") : null,
+  ].filter((p): p is { joined: boolean; text: string } => p !== null);
+  const joined = handovers.filter((h) => h.joined).map((h) => h.text);
+  if (joined.length > 0) parts.push(sentence(joined.join("; ")));
+  for (const h of handovers) if (!h.joined) parts.push(h.text);
   return parts.join(" ");
-}
-
-/**
- * A field's text with the word that names what it is (shot, lens, focus)
- * after its first words, when they are a short term without it:
- * "35mm, the whole counter" reads "35mm lens, the whole counter".
- */
-function named(text: string, has: RegExp, word: string): string {
-  const trimmed = text.trim();
-  const cut = trimmed.search(/[;,(—]/);
-  const head = (cut === -1 ? trimmed : trimmed.slice(0, cut)).trim();
-  const rest = cut === -1 ? "" : trimmed.slice(cut);
-  if (has.test(head) || head.split(/\s+/).length > 3) return trimmed;
-  return `${head} ${word}${rest}`;
-}
-
-/** A handover phrase with an article when it starts without one. */
-function article(text: string): string {
-  const trimmed = text.trim();
-  if (/^(a|an|the|one|no|its|his|her|their)\b/i.test(trimmed)) return trimmed;
-  return `${/^[aeiou]/i.test(trimmed) ? "an" : "a"} ${trimmed}`;
 }
 
 function cardDigest(card: VideoCard): string {
@@ -296,7 +369,11 @@ export function buildVideoPrompt(input: {
   const goalRef = typeof raw["goal_ref"] === "string" ? raw["goal_ref"] : null;
   const problems = validateScript(raw, goalRef, {
     readBack: true,
-    videoPrompt: { requireCamera: true, cardIds: input.slots.cards.map((card) => card.id) },
+    videoPrompt: {
+      requireCamera: true,
+      cardIds: input.slots.cards.map((card) => card.id),
+      standingNegatives: input.slots.negatives.length > 0,
+    },
   });
   if (problems.length > 0) return { ok: false, problems };
 
@@ -373,10 +450,27 @@ export function buildVideoPrompt(input: {
   // section over the scene's seconds, each beat's move over the seconds it
   // runs, and each handover at its second; no field names, no scene ids.
   const sceneAt = new Map(placed.map((p) => [p.scene.id, p]));
+  const cameraWarnings: string[] = [];
   for (const { scene, start, end, beats } of placed) {
     const words = scene.camera ? cameraWords(scene.camera) : "";
     const sceneBeats = beatsIn(script, scene);
-    const moves = beats.filter(({ index }) => nonEmpty(sceneBeats[index]?.camera));
+    // A placeholder ("none", "n/a") is left out, like an empty field (D-72).
+    const moves = beats.filter(({ index }) => said(sceneBeats[index]?.camera));
+    // Two moves over the same seconds read as noise (D-72): told, never refused.
+    let runsUntil = -1;
+    let runningFrom = -1;
+    for (const { index } of moves) {
+      if (index <= runsUntil)
+        cameraWarnings.push(
+          `In scene ${scene.id}, beat ${index}'s camera starts while the move of beat ${runningFrom} still runs (camera_through ${String(sceneBeats[runningFrom]?.camera_through)}): two moves over the same seconds. Keep one.`,
+        );
+      const through = sceneBeats[index]?.camera_through;
+      const last = through === "end" ? beats.length - 1 : (through ?? index);
+      if (last > runsUntil) {
+        runsUntil = last;
+        runningFrom = index;
+      }
+    }
     if (words !== "")
       push("camera", {
         from: sceneFrom(scene.id, "camera"),
@@ -402,14 +496,26 @@ export function buildVideoPrompt(input: {
         : seam.from !== null
           ? (sceneAt.get(seam.from)?.end ?? total)
           : 0;
-    const kind = seam.kind.replace(/[-_]+/g, " ").trim();
+    // Each clause only when its field says something (D-72).
+    const bare = (text: string): string => text.trim().replace(/[.。]$/u, "");
+    const kind = said(seam.kind) ? seam.kind.replace(/[-_]+/g, " ").trim() : "";
     const where =
       seam.from === null ? "into the first shot" : seam.to === null ? "out of the last shot" : "";
+    const head = [kind, where].filter((p) => p !== "").join(" ");
+    const tail = [
+      said(seam.state) ? bare(seam.state) : "",
+      said(seam.carries) ? `carrying ${bare(seam.carries)}` : "",
+    ]
+      .filter((p) => p !== "")
+      .join(", ");
+    if (kind === "" && tail === "") continue;
     push("camera", {
       from: `seams[${k}]`,
-      text: `${fmtSeconds(second)} s: ${sentence(`${kind}${where !== "" ? ` ${where}` : ""} — ${seam.state.trim().replace(/\.$/, "")}, carrying ${seam.carries.trim().replace(/\.$/, "")}`)}`,
+      text: `${fmtSeconds(second)} s: ${sentence(tail === "" ? head : head === "" ? tail : `${head} — ${tail}`)}`,
     });
   }
+  // A scene with nothing a model can shoot from is refused by the script
+  // check above (D-72): a placeholder is no camera, so none is left here.
 
   // 5. Performance timing: the piece's register, then each beat's.
   if (nonEmpty(piece.performance))
@@ -564,10 +670,13 @@ export function buildVideoPrompt(input: {
       parts: sections.get(section.key) ?? [],
     })),
   };
-  const warnings = resolved.unspoken.map(
-    (line: DialogueLine) =>
-      `The dialogue lock's line "${line.speaker}: ${line.line}" is spoken in no scene.`,
-  );
+  const warnings = [
+    ...resolved.unspoken.map(
+      (line: DialogueLine) =>
+        `The dialogue lock's line "${line.speaker}: ${line.line}" is spoken in no scene.`,
+    ),
+    ...cameraWarnings,
+  ];
   // A punchline lands at the end of the piece; one that ends earlier is
   // told, never refused (D-71).
   if (punchline && Math.abs(punchline.seconds[1] - total) > 1e-6)

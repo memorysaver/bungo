@@ -322,7 +322,7 @@ function videoPromptSection(
     "",
     ...(v.negatives !== undefined && v.negatives.length > 0
       ? [
-          "Standing negatives of the rules layers, written by a person: the prompt lists them first in its negatives, word for word. Never repeat them in piece.negatives, which holds only what this piece adds:",
+          "Standing negatives of the rules layers, written by a person: the prompt lists them first in its negatives, word for word. Never repeat them in piece.negatives, which holds only what this piece adds, and may be empty:",
           "",
           ...v.negatives.map((negative) => `- ${negative}`),
           "",
@@ -330,9 +330,9 @@ function videoPromptSection(
       : []),
     // What a video model is given is what it can see (D-71): the same three
     // rules for the writer, the cinematographer and the reviewer.
-    "Write only what the camera can see and hear: a face's expression reads only on the side turned to the camera, feet only in a framing that includes them, light from where it falls in frame. No inner thoughts, no reasons, nothing a viewer cannot see. " +
+    "Write only what the camera can see and hear: a face's expression reads only on the side turned to the camera, feet only in a framing that includes them, light from where it falls in frame. No inner thoughts, no reasons, nothing a viewer cannot see; a camera's motivation names the visible thing the move follows or reveals (a paw reaching, the toast rising), never a feeling or a reason. " +
       "Seconds live only in the beats' timing: never write a second or a time into camera, performance or sound text. " +
-      "Keep each beat's camera to a short phrase: the move by name, and where it ends; when one move runs on over later beats, write it once, on the beat it starts, with camera_through (the index of the last beat it runs through, or \"end\" for the scene's end).",
+      "Keep each beat's camera to a short phrase: the move by name, and where it ends; when one move runs on over later beats, write it once, on the beat it starts, with camera_through (the index of the last beat it runs through, counting the scene's beats from 0, or \"end\" for the scene's end).",
     "",
   ];
   // Where this mode asks for something the general task above does not,
@@ -342,7 +342,7 @@ function videoPromptSection(
       "Write the script in the shape below. Put the whole piece once in `piece` — total_seconds, art_direction, the cards it uses, performance, sound, negatives and the punchline — and never put a global setting into scene 1 or any scene. " +
         "Split every scene into beats: seconds from the scene's start, or a duration, from 0 to the scene's seconds with no gap or overlap; the scenes add up to total_seconds. The host checks both and names the numbers when they do not add up. " +
         "Give each beat its action, and where it matters its camera move by name, its performance timing and expression, and its sound. " +
-        "Spoken lines go in each scene's dialogue, each with the second of its scene it starts at (at_seconds, before the scene's end). When the piece has fixed lines, lock them in piece.dialogue_lock: every spoken line is one of them, word for word, by the same speaker, spoken once, in its locked second when the lock gives one; with no_narration true, voiceover is null in every scene. When two locked lines have the same words, give each its second. The host checks the lock. " +
+        'Spoken lines go in each scene\'s dialogue, each with the second of its scene it starts at (at_seconds, before the scene\'s end). When the piece has fixed lines, lock them in piece.dialogue_lock; when the person\'s words or a direction in the material say "only these lines", "nothing else is said", "no narration" or "no voiceover", the piece has fixed lines and needs the lock (with no_narration true for the last two). In the lock, every spoken line is one of them, word for word, by the same speaker, spoken once, in its locked second when the lock gives one; with no_narration true, voiceover is null in every scene. When two locked lines have the same words, give each its second. The host checks the lock. ' +
         "Negatives are concrete things that must not appear. The punchline gives its seconds, its setup, the beat and the reaction held after it.",
       "In this mode the general task above reads this way: a scene's voiceover is null when nothing is narrated there, and a piece may have no narration at all. " +
         "On-screen text counts as spoken when it is spoken in that scene's voiceover or dialogue; only text spoken in neither is flagged screen-only (the marker is for the reviewer: bungo leaves it out of the prompt). " +

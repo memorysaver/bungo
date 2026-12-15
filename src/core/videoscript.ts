@@ -83,9 +83,32 @@ export interface VideoModeOptions {
   requireCamera?: boolean;
   /** The ids of the cards in force in the story's layers; each id of piece.cards must be one. */
   cardIds?: readonly string[];
+  /**
+   * Whether the layers set standing negatives (D-72): then the piece may
+   * add none of its own, as its writer is told never to repeat them.
+   */
+  standingNegatives?: boolean;
 }
 
 const EPS = 1e-6;
+
+/**
+ * Whether a text says something to show (D-72): not empty and not a word
+ * for none ("none", "n/a", "-", "null", "nothing"). A camera that says only
+ * that is no camera: it never meets the need for one, and the prompt
+ * leaves it out.
+ */
+export function meaningful(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    !["", "none", "n/a", "na", "-", "—", "null", "no", "nothing"].includes(
+      value
+        .trim()
+        .toLowerCase()
+        .replace(/[.。]$/u, ""),
+    )
+  );
+}
 
 /** The keys a card may have, and an expression; any other key is refused, never dropped silently. */
 const CARD_KEYS = ["id", "kind", "names", "text", "expressions"];
@@ -306,7 +329,7 @@ export function beatsOf(raw: unknown): Beat[] | undefined {
       ...(rest as Omit<Beat, "seconds" | "duration" | "camera_through">),
       ...(range !== null ? { seconds: range } : { duration: duration as number }),
       // A span that does not read is left out: the move is the beat's own.
-      ...(throughOk(through, index, raw.length) && nonEmpty(beat["camera"])
+      ...(throughOk(through, index, raw.length) && meaningful(beat["camera"])
         ? { camera_through: through as number | "end" }
         : {}),
     });
@@ -473,11 +496,11 @@ export function resolveSpoken(raw: Record<string, unknown>): {
       );
       const distance = (k: number): number => Math.abs((at(k) as number) - own);
       const exact = sameSecond.filter((k) => distance(k) <= EPS).sort(byContent)[0];
-      const nearest = [...sameSecond].sort(
-        (a, b) =>
-          (Math.abs(distance(a) - distance(b)) <= EPS ? 0 : distance(a) - distance(b)) ||
-          byContent(a, b),
-      )[0];
+      // The least distance first, then the lines within EPS of it told
+      // apart by content (D-72): a pairwise "close enough" is not
+      // transitive, so it never decides an order on its own.
+      const least = Math.min(...sameSecond.map(distance));
+      const nearest = sameSecond.filter((k) => distance(k) - least <= EPS).sort(byContent)[0];
       chosen = exact ?? nearest ?? untimed[0];
     } else {
       const fits = [...timed, ...untimed].sort(byContent);
@@ -634,11 +657,12 @@ export function videoScriptProblems(
       for (const field of ["art_direction", "sound"] as const)
         if (!nonEmpty(piece[field])) problems.push(`piece needs ${field}`);
     const negatives = piece["negatives"];
+    const needsOwn = inMode && mode?.standingNegatives !== true;
     if (!present(negatives)) {
-      if (inMode) problems.push("piece needs negatives: at least one thing that appears nowhere");
+      if (needsOwn) problems.push("piece needs negatives: at least one thing that appears nowhere");
     } else if (!Array.isArray(negatives) || negatives.some((n) => !nonEmpty(n)))
       problems.push("piece.negatives must be a list of text");
-    else if (inMode && negatives.length === 0)
+    else if (needsOwn && negatives.length === 0)
       problems.push("piece needs negatives: at least one thing that appears nowhere");
     const cards = piece["cards"];
     const extra = piece["extra_cards"];
@@ -737,7 +761,7 @@ export function videoScriptProblems(
         if (nonEmpty(beat["performance"])) anyPerformance = true;
         const through = beat["camera_through"];
         if (present(through)) {
-          if (!nonEmpty(beat["camera"]))
+          if (!meaningful(beat["camera"]))
             problems.push(`${where}.camera_through needs the beat's camera: the move that runs on`);
           else if (!throughOk(through, j, beats.length))
             problems.push(
@@ -814,10 +838,15 @@ export function videoScriptProblems(
         `scenes[${i}].camera.colour must have dominant, accent and rest, and departures each with a knob, to and why`,
       );
     if (inMode && mode?.requireCamera === true) {
+      // A placeholder ("none", "n/a") is no camera (D-72).
       const beatCamera =
-        Array.isArray(beats) && beats.some((b) => isRecord(b) && nonEmpty(b["camera"]));
-      if (!present(camera) && !beatCamera)
-        problems.push(`scenes[${i}] needs a camera: a camera section, or camera on a beat`);
+        Array.isArray(beats) && beats.some((b) => isRecord(b) && meaningful(b["camera"]));
+      const sectionCamera =
+        isRecord(camera) && (meaningful(camera["shot_size"]) || meaningful(camera["camera_move"]));
+      if (!sectionCamera && !beatCamera)
+        problems.push(
+          `scenes[${i}] needs a camera: a camera section, or camera on a beat, that names the shot or the move (not "none")`,
+        );
     }
   }
   if (total !== null && allNumeric && scenes.length > 0 && Math.abs(sum - total) > EPS)

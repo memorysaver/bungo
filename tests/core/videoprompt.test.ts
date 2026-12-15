@@ -19,6 +19,7 @@ import {
 } from "../../src/core/rewrite.ts";
 import {
   buildVideoPrompt,
+  cameraWords,
   VIDEO_PROMPT_SECTIONS,
   videoPromptMarkdown,
 } from "../../src/core/videoprompt.ts";
@@ -63,7 +64,7 @@ function piece(): Record<string, unknown> {
         camera: {
           shot_size: "wide",
           camera_move: "locked off",
-          motivation: "the stillness is the joke",
+          motivation: "Pip and the toaster facing off, neither moving",
           lens: "35mm, the whole counter in frame",
           focus: "deep; Pip and the toaster both sharp",
           transition_in: "cut in from black",
@@ -277,7 +278,7 @@ describe("the script of a single-shot video prompt (D-67)", () => {
       delete doc.scenes[0].beats[0].camera;
     });
     expect(validateScript(noCamera, "goal-1", { videoPrompt: MODE })).toContain(
-      "scenes[0] needs a camera: a camera section, or camera on a beat",
+      'scenes[0] needs a camera: a camera section, or camera on a beat, that names the shot or the move (not "none")',
     );
     // A writer followed by a cinematographer need not state the camera.
     expect(
@@ -510,7 +511,7 @@ describe("assembling the prompt (D-67)", () => {
     // The camera as a model reads it (D-71): no field names, no ids, no "none".
     expect(md).toContain("- 10.5–12 s: Crash zoom onto Pip's face.");
     expect(md).toContain(
-      "- 0–7 s: Wide shot, locked off — the stillness is the joke. 35mm lens, the whole counter in frame. Deep focus; Pip and the toaster both sharp. Soft window light from frame right. Starts with a cut in from black; ends with a hard cut on the click.",
+      "- 0–7 s: Wide shot, locked off — Pip and the toaster facing off, neither moving. 35mm lens, the whole counter in frame. Deep focus; Pip and the toaster both sharp. Soft window light from frame right. Starts with a cut in from black; ends with a hard cut on the click.",
     );
     expect(md).toContain("  - 0–3 s: Insert on the toaster's dent.");
     expect(md).toContain("- Only these lines are spoken, word for word; nothing else is said.");
@@ -1365,7 +1366,7 @@ describe("a prompt a video model reads as given (D-71)", () => {
         doc.scenes[0].camera = {
           shot_size: "medium",
           camera_move: "slow dolly in",
-          motivation: "Pip's patience thinning",
+          motivation: "Pip's tail starting to twitch",
           lens: "none",
           focus: "none",
           transition_in: "none",
@@ -1378,7 +1379,7 @@ describe("a prompt a video model reads as given (D-71)", () => {
     if (!built.ok) throw new Error(built.problems.join("; "));
     const camera = cameraSection(built.markdown);
     expect(camera).toContain(
-      "- 0–7 s: Medium shot, slow dolly in — Pip's patience thinning. Ends with a whip pan.",
+      "- 0–7 s: Medium shot, slow dolly in — Pip's tail starting to twitch. Ends with a whip pan.",
     );
     for (const leak of [
       "vfx",
@@ -1539,5 +1540,207 @@ describe("a prompt a video model reads as given (D-71)", () => {
         code(() => layer({ max_chars: bad })),
         String(bad),
       ).toBe("invalid_layer");
+  });
+});
+
+// Review 5 (D-72). Every fixture is invented.
+describe("review 5 of the single-shot video prompt (D-72)", () => {
+  const build = (script: unknown = piece(), extra: Partial<ResolvedVideoPromptSlots> = {}) =>
+    buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: { ...slots(), ...extra },
+      label: null,
+    });
+  const cameraSection = (markdown: string): string =>
+    markdown.slice(markdown.indexOf("## 4. Camera"), markdown.indexOf("## 5. Performance timing"));
+  const camera = (fields: Record<string, unknown>) =>
+    cameraWords({
+      shot_size: "none",
+      camera_move: "none",
+      motivation: "none",
+      lens: "none",
+      focus: "none",
+      vfx: null,
+      light: "none",
+      ...fields,
+    } as never);
+
+  test("the nearest lock second is found first, then ties by content, whatever the lock's order", () => {
+    const times = [0.1, 0.10000075, 0.1000015, 0.1];
+    const results: string[] = [];
+    for (const order of [times, [...times.slice(1), times[0] as number]]) {
+      const doc = edit((doc) => {
+        doc.piece.dialogue_lock.lines = [
+          ...doc.piece.dialogue_lock.lines,
+          ...order.map((at_seconds) => ({ speaker: "Pip", line: "Ready.", at_seconds })),
+        ];
+        doc.scenes[0].dialogue = [
+          { speaker: "Pip", line: "Ready.", at_seconds: 0.3 },
+          { speaker: "Pip", line: "Ready.", at_seconds: 0.3 },
+          { speaker: "Pip", line: "Ready." },
+        ];
+      });
+      const problems = validateScript(doc, "goal-1", { videoPrompt: MODE });
+      const placed = resolveSpoken(doc)
+        .items.filter((item) => item.line === "Ready.")
+        .map((item) => String(item.at));
+      results.push(`${problems.join("; ")} | ${placed.join(",")}`);
+    }
+    expect(results[0]).toBe(results[1]);
+    expect(results[0]?.startsWith(" | ")).toBe(true);
+  });
+
+  test("a known bare term gets its naming word; any other text is printed as written, in any language", () => {
+    // Clause-style values: no article, no naming word glued on.
+    const clauses = camera({
+      shot_size: "medium",
+      camera_move: "slow push in",
+      focus: "on the cup",
+      transition_in: "cuts on the click",
+      transition_out: "fades to black",
+    });
+    expect(clauses).toBe(
+      "Medium shot, slow push in. On the cup. Cuts on the click. Fades to black.",
+    );
+    // Known terms are named.
+    expect(
+      camera({ shot_size: "wide", lens: "35mm", focus: "shallow", transition_out: "whip pan" }),
+    ).toBe("Wide shot. 35mm lens. Shallow focus. Ends with a whip pan.");
+    // Another language, and stops in other scripts or before a closing quote.
+    expect(camera({ shot_size: "中景", camera_move: "缓慢推近。" })).toBe("中景, 缓慢推近。");
+    expect(camera({ shot_size: "wide", light: 'a sign reads "OPEN."' })).toBe(
+      'Wide shot. A sign reads "OPEN."',
+    );
+    expect(camera({ shot_size: "close-up", light: "¡luz cálida!" })).toBe("Close-up. ¡luz cálida!");
+  });
+
+  test("placeholders on beats and seams are left out, and never count as the scene's camera", () => {
+    const built = build(
+      edit((doc) => {
+        doc.scenes[0].beats[0].camera = "none";
+        doc.scenes[1].beats[0].camera = "N/A";
+        doc.scenes[1].camera = {
+          shot_size: "close-up",
+          camera_move: "locked off",
+          motivation: "Pip's paw on the lever",
+          lens: "50mm",
+          focus: "shallow",
+          vfx: null,
+          light: "window light from frame right",
+          transition_in: "none",
+          transition_out: "N/A",
+        };
+      }),
+    );
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    const section = cameraSection(built.markdown);
+    expect(section).not.toMatch(/None\.|N\/A|none/);
+    expect(section).toContain(
+      "- 7–12 s: Close-up, locked off — Pip's paw on the lever. 50mm lens. Shallow focus. Window light from frame right.",
+    );
+    // Under a shot book, a seam's placeholder clauses are left out, and a
+    // seam with nothing to show is left out whole.
+    const v2 = edit((doc) => {
+      doc.schema = "bungo-script/v2";
+      doc.sound = { bed: "room tone", music: null };
+      doc.seams = [
+        { from: null, to: "scene-1", kind: "none", carries: "none", state: "n/a", sound: null },
+        {
+          from: "scene-1",
+          to: "scene-2",
+          kind: "hard-cut",
+          carries: "none",
+          state: "N/A",
+          sound: null,
+        },
+        {
+          from: "scene-2",
+          to: null,
+          kind: "match-cut",
+          carries: "the lever's shape",
+          state: "none",
+          sound: null,
+        },
+      ];
+      for (const scene of doc.scenes) {
+        scene.sound = { bed: "kitchen hum", music: null, cues: [] };
+        scene.camera = {
+          shot_size: "medium",
+          camera_move: "none",
+          motivation: "none",
+          lens: "none",
+          focus: "none",
+          vfx: null,
+          light: "none",
+          colour: { dominant: "cream", accent: "none", rest: "grey", departures: [] },
+        };
+      }
+    });
+    const book = build(v2);
+    if (!book.ok) throw new Error(book.problems.join("; "));
+    const bookSection = cameraSection(book.markdown);
+    expect(bookSection).not.toMatch(/None\.|N\/A|none|carrying none/);
+    expect(bookSection).toContain("- 7 s: Hard cut.");
+    expect(bookSection).toContain(
+      "- 12 s: Match cut out of the last shot — carrying the lever's shape.",
+    );
+    expect(bookSection).toContain("Medium shot. Colour mostly cream, grey for the rest.");
+    expect(bookSection).not.toContain("- 0 s:");
+    // A scene whose only camera is a placeholder has none.
+    expect(
+      validateScript(
+        edit((doc) => {
+          delete doc.scenes[1].camera;
+          doc.scenes[1].beats[0].camera = "none";
+          doc.scenes[1].beats[2].camera = "n/a";
+        }),
+        "goal-1",
+        { videoPrompt: MODE },
+      ),
+    ).toContain(
+      'scenes[1] needs a camera: a camera section, or camera on a beat, that names the shot or the move (not "none")',
+    );
+  });
+
+  test("two moves over the same seconds are told, never refused", () => {
+    const built = build(
+      edit((doc) => {
+        doc.scenes[1].beats[0].camera_through = 2;
+        doc.scenes[1].beats[1].camera = "Whip pan to the toaster";
+      }),
+    );
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.warnings).toContain(
+      "In scene scene-2, beat 1's camera starts while the move of beat 0 still runs (camera_through 2): two moves over the same seconds. Keep one.",
+    );
+    const clean = build();
+    if (!clean.ok) throw new Error(clean.problems.join("; "));
+    expect(clean.warnings.some((w) => w.includes("two moves"))).toBe(false);
+  });
+
+  test("with the layers' standing negatives, a piece may add none of its own", () => {
+    const empty = edit((doc) => {
+      doc.piece.negatives = [];
+    });
+    expect(validateScript(empty, "goal-1", { videoPrompt: MODE })).toContain(
+      "piece needs negatives: at least one thing that appears nowhere",
+    );
+    expect(
+      validateScript(empty, "goal-1", { videoPrompt: { ...MODE, standingNegatives: true } }),
+    ).toEqual([]);
+    const negatives = [
+      {
+        text: "a watermark or logo",
+        from: { layer: "brand" as const, layer_id: "a-brand", scope: "video_prompt.negatives[0]" },
+      },
+    ];
+    const built = build(empty, { negatives });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.prompt.sections.find((s) => s.key === "negatives")?.parts).toEqual([
+      { from: "brand/a-brand: video_prompt.negatives[0]", text: "a watermark or logo" },
+    ]);
+    expect(build(empty).ok).toBe(false);
   });
 });
