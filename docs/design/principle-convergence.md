@@ -39,6 +39,16 @@ in `setup principles` names it, and an update is recorded when they
 answer, even when they keep no edit. A proposal that fails review,
 or is never answered, answers nothing, so its words stay pending.
 
+With per-edit review verdicts (section 2) the update answers less
+than it does today. Today it answers every entry handed to the
+proposal. Under this design it does not answer an entry that only
+failed edits rest on, because the person never saw those edits, so
+that entry stays pending. The entries behind the edits they answered,
+and those the proposal named in no edit, are answered as today. The
+failed edits and their findings go to the next `principles` task, the
+way a proposal whose whole verdict is `fail` does today. That is new
+work: today the host hands on only proposals that failed as a whole.
+
 The person-words that count are the ones the `principles` task can
 rest an edit on:
 
@@ -52,9 +62,18 @@ rest an edit on:
   or point refuses with `no_reactions`. The case that prompted this
   design landed exactly that way. Under this design the `principles`
   task takes the person's directions as inputs, each with its own ref
-  (story and material digest) that an edit's `because` can name, and
-  a recorded update answers them as it answers reactions. An agent's
-  direction is never an input (D-58).
+  that an edit's `because` can name. The ref is the story id and the
+  material name; the digest is kept with it as an integrity check.
+  The ref is by name because a story can hold the person's direction
+  and an agent's with the same text, and so the same digest. A
+  recorded update answers directions as it answers reactions. An
+  agent's direction is never an input (D-58);
+- the person's recorded decisions on audit findings (section 3). This
+  is new work, and each decision has its own ref.
+
+The person's decisions on principle conflicts are not inputs: the
+proposal that raised the conflict resumes after the decision, and its
+edits keep their own `because` (section 2).
 
 The voice log's `choice` and `feedback` entries stay outside, as
 today. If any person-words are pending, the step's own output names
@@ -97,10 +116,18 @@ apart:
 
 One departure from D-21 is stated openly here. It applies to feedback
 (reactions and the person's directions), not to viewpoints, whose
-D-21 rule is unchanged. When the person themself raises the principle
-in their feedback, which is exactly the iterate case, the request may
-come inside the piece: the offer first names the conflict check below
-and waits for their word. As today, the person can run `setup
+D-21 rule is unchanged. When the person themself asks, in their
+feedback, for the rule itself to change and not only this piece, the
+request may come inside the piece. The offer first names the conflict
+check below and waits for their word.
+
+The trigger has to be observable, and no agent judges that feedback
+raises a principle. It is a mark recorded with the person's words,
+which is new work. `feel` and `direction --decided-by person` take a
+`--house-rule` mark. At a terminal the person sets it; relayed, the
+agent gives it only together with the person's own words that ask
+for the rule to change, in `--verbatim`. Without the mark, the
+between-pieces rule holds. As today, the person can run `setup
 principles` at any time.
 
 ### 2. Conflict check before convergence, discussed first
@@ -114,9 +141,11 @@ Each proposed edit declares, in the proposal schema:
 - `because`: the person-words entries it rests on (as today, with
   the person's directions added as inputs, section 1);
 - `conflicts` (new): every existing principle passage the edit
-  contradicts, narrows, widens or rescopes, quoted exactly, with the
-  kind of conflict (`contradicts`, `narrows`, `widens`, `rescopes`,
-  `duplicates`), or an explicit empty list;
+  contradicts, narrows, widens or rescopes. Each entry gives the
+  `skill` that holds the passage, the passage `quote`d exactly, and
+  the `kind` of conflict (`contradicts`, `narrows`, `widens`,
+  `rescopes`, `duplicates`). An edit with no conflict gives an
+  explicit empty list;
 - `scope` (new): where the principle claims to hold (project, brand,
   genre, series, story), so a series-specific rule cannot silently
   claim project scope. That is the failure behind the NASA-wording
@@ -130,16 +159,17 @@ what a lookup cannot: whether an edit has a real conflict it did not
 declare, and whether a declared kind is right. That changes the
 review in two ways, both new work:
 
-- Today the review must fail a proposal if any edit "contradicts
-  another principle or the voice". Under this design a declared
+- Today the review is told to check that an edit does not contradict
+  another principle or the voice, and it fails the whole proposal
+  when one does. Under this design a declared
   conflict no longer fails review, because it is what the person is
   asked about. An undeclared real conflict still fails.
 - Today the review gives one verdict for the whole proposal, and on
   a fail `setup principles` shows nothing. Here the review gives a
   verdict per edit. An edit that fails is not offered and its
   findings are shown; the edits that pass are still offered. Per-edit
-  verdicts are chosen because they let one edit be "rejected and not
-  offered" on its own, as this design means.
+  verdicts are chosen so that a single edit can be held back on its
+  own while the rest of the proposal still reaches the person.
 
 When a declared conflict exists, the proposal is not presented as a
 keep/drop list. bungo presents the conflict first: the old passage,
@@ -156,19 +186,45 @@ principle conflict:
 - Identity: the digest of the skill id, the quoted passage and the
   edit's new text, so the identity changes when either wording does,
   as a voice-check flag's does.
-- Where it comes from: the proposal that declared it, on record
-  under the setup dir.
-- Where the decision goes: the host writes it next to the
-  voice-check decisions (`voice-check-decisions.json` or a sibling
-  file), with the person's words and source, typed or relayed
-  (rule 4).
+- Where it comes from: a collected proposal is frozen in its run, in
+  the run store under the project's state dir, not under the setup
+  dir. When the proposal is collected, the host copies its declared
+  conflicts into a new record under the setup dir, the way it copies
+  voice-check flags into `voice-check.json`. That record is what
+  `setup decide` looks a conflict flag up in.
+- Where the decision goes: a new decisions file beside
+  `voice-check-decisions.json` and not inside it, with the person's
+  words and source, typed or relayed (rule 4). The two must stay
+  apart because the host reads every current decision in
+  `voice-check-decisions.json` as voice-log material, and a conflict
+  decision is not that.
 
 `--supersede` keeps its D-25 meaning: it revises the person's earlier
-decision on that flag. Whether the new words replace the old passage
-is what the person's decision says. The edits that follow rest on
-that decision. Only then are the edits offered. An agent never
-resolves a conflict between two of the person's requirements by
-choosing.
+decision on that flag.
+
+What happens after the decision: the same frozen proposal resumes.
+This path is chosen over a new proposal because the flag's identity
+stays valid and no new kind of input is needed:
+
+- `setup principles` holds back the proposal's keep/drop list until
+  every conflict it declared has a current decision.
+- Then the list is offered with each conflicted edit shown next to
+  its conflict and the person's decision. The edits keep their
+  original `because`.
+- Keeping the edit means the new requirement replaces or rescopes the
+  old passage, as declared. Dropping it means the old passage stands,
+  and the edit is withdrawn.
+- Which stands is the person's pick, by content, as every keep/drop
+  is (rule 4, D-14). bungo does not read it out of the decision's
+  words.
+- A decided flag is not raised again (`flag_decided`, as in D-25).
+- If the person wants a third wording, their own feedback says so.
+  It is an input like any other and leads to a new proposal. That
+  proposal's conflict with the same passage is a new question,
+  because its new text differs.
+
+An agent never resolves a conflict between two of the person's
+requirements by choosing.
 
 ### 3. Project principles audit, one by one
 
@@ -199,9 +255,18 @@ Under this design, the person's recorded decision on a finding
 becomes the entry an edit rests on. bungo shows the finding, and the
 person says in their own words what should happen to that principle.
 That decision is recorded by the extended `setup decide` (section
-2), as a third kind of flag whose identity is the audit run and the
-quoted section. It is then handed to the `principles` task as an
-input with its own ref, and the task may start when such a decision
+2), as a third kind of flag, with its own record and decisions file
+under the setup dir.
+
+The flag's identity depends only on wording: the digest of the skill
+id, the quoted section and the verdict kind, plus the other quoted
+passage for a contradiction or a duplicate. The audit run that raised
+it is kept as provenance, so the next audit does not raise a finding
+the person already decided (`flag_decided`, and `--supersede` to
+revise, as in D-25).
+
+The decision is then handed to the `principles` task as an input with
+its own ref (section 1), and the task may start when such a decision
 is pending even if no new reaction is. A finding the person has not
 decided on never reaches a proposal.
 
@@ -220,14 +285,16 @@ the step that recorded it (`feel`, or `direction --decided-by
 person`) would have named pending convergence. The assist packet
 would have carried the existing NASA-wording section and the layer
 that composes it. The plain-words edit would have declared
-`conflicts: [{kind: rescopes, quote: "[invented] NASA is always given
-its formal wording, in every episode."}]`; that quote is an invented
-stand-in for the section's real sentence. The host would have found
-the real quote in the skill, and the person would have been shown
-that conflict and decided it before any keep/drop list. An audit
-would have flagged the colour-discipline section as scope-too-wide
-(solar series content in a project file) in the same pass. All four
-were in fact found by hand; the design makes the finding structural.
+`conflicts: [{skill: <the project's principle skill>, kind: rescopes,
+quote: "[invented] NASA is always given its formal wording, in every
+episode."}]`; that quote is an invented stand-in for the section's
+real sentence. The host would have found the real quote in the
+skill. The person would have been shown that conflict and decided it
+before any keep/drop list, and the same proposal would then have
+resumed. An audit would have flagged the colour-discipline section as
+scope-too-wide (solar series content in a project file) in the same
+pass. All four were in fact found by hand; the design makes the
+finding structural.
 
 ## Non-goals
 
