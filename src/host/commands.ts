@@ -262,7 +262,7 @@ import {
   scenesOf,
   soundIn,
   beatsIn,
-  linesIn,
+  spokenIn,
   SCRIPT_FILE,
   type Script,
   scriptOf,
@@ -14893,8 +14893,11 @@ export async function cmdRewrite(
         `filed as camera round ${round}'s replaced ${step.run.step} run of ${record.id} at revision ${story.revision}`,
         at,
       );
-  const sceneLines = scenes.flatMap((scene) => {
+  const sceneLines = scenes.flatMap((scene, index) => {
     const camera = cameraLine(scene);
+    // Narration and lines in the order they are spoken (D-78); a script
+    // without piece prints its voiceover in its place, as before.
+    const spoken = heldScript.piece !== undefined ? spokenIn(heldScript, index) : [];
     // The sound as a renderer reads it (D-73): a sound held as filed that
     // does not read is in --json, never printed half.
     const sound = soundIn(scene);
@@ -14907,16 +14910,19 @@ export async function cmdRewrite(
             `Sound: bed ${sound.bed}; cues ${sound.cues.map((cue) => `${typeof cue.at === "number" ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${sound.music ?? "none"}`,
           ]
         : []),
-      ...(scene.voiceover !== "" ? [`Voiceover: ${scene.voiceover}`] : []),
+      ...(scene.voiceover !== "" && heldScript.piece === undefined
+        ? [`Voiceover: ${scene.voiceover}`]
+        : []),
       ...(scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : []),
       // The beats and the spoken lines of a single-shot video prompt (D-67).
       ...beatsIn(heldScript, scene).map(
         (beat) =>
           `Beat ${beat.seconds ? `${beat.seconds[0]}-${beat.seconds[1]} s` : `${beat.duration} s`}: ${beat.action}${beat.camera ? ` Camera: ${beat.camera}.` : ""}${beat.performance ? ` Performance: ${beat.performance}.` : ""}${beat.sound ? ` Sound: ${beat.sound}.` : ""}`,
       ),
-      ...linesIn(heldScript, scene).map(
-        (entry) =>
-          `Line${typeof entry.at_seconds === "number" ? ` at ${entry.at_seconds} s` : ""}: ${entry.speaker}: "${entry.line}"`,
+      ...spoken.map((said) =>
+        said.kind === "narration"
+          ? `Voiceover: ${said.line}`
+          : `Line${typeof said.entry.at_seconds === "number" ? ` at ${said.entry.at_seconds} s` : ""}: ${said.entry.speaker}: "${said.entry.line}"`,
       ),
       "",
     ];
@@ -15728,12 +15734,16 @@ async function feelRewrite(
       "Your words are recorded exactly as typed, and the next rewrite is written from them.",
       "",
     ]);
-    for (const scene of script.scenes) {
+    for (const [index, scene] of script.scenes.entries()) {
       deps.human.say(`── Scene ${scene.id} (${scene.timing_seconds}s) ──`);
       deps.human.say(`Picture: ${scene.picture}`);
-      if (scene.voiceover !== "") deps.human.say(`Voiceover: ${scene.voiceover}`);
-      for (const entry of linesIn(script, scene))
-        deps.human.say(`Line: ${entry.speaker}: "${entry.line}"`);
+      // In the order they are spoken (D-78).
+      for (const said of spokenIn(script, index))
+        deps.human.say(
+          said.kind === "narration"
+            ? `Voiceover: ${said.line}`
+            : `Line: ${said.entry.speaker}: "${said.entry.line}"`,
+        );
       if (scene.on_screen !== null) deps.human.say(`On screen: ${scene.on_screen}`);
       deps.human.say("");
     }
@@ -18741,14 +18751,18 @@ function dropAcceptedScript(project: Project, storyId: string): void {
 /** A script as text for a person to read and for accepted/copy.md: scene by scene. */
 function scriptMarkdown(script: Script): string {
   return script.scenes
-    .map((scene) =>
+    .map((scene, index) =>
       [
         `## ${scene.id}`,
         "",
         `Picture: ${scene.picture}`,
-        // Nothing narrated (D-67): no voiceover line; spoken lines instead.
-        ...(scene.voiceover !== "" ? ["", `Voiceover: ${scene.voiceover}`] : []),
-        ...linesIn(script, scene).map((entry) => `\nLine: ${entry.speaker}: "${entry.line}"`),
+        // Nothing narrated (D-67): no voiceover line; spoken lines instead,
+        // in the order they are spoken (D-78).
+        ...spokenIn(script, index).map((said) =>
+          said.kind === "narration"
+            ? `\nVoiceover: ${said.line}`
+            : `\nLine: ${said.entry.speaker}: "${said.entry.line}"`,
+        ),
         ...(scene.on_screen ? ["", `On screen: ${scene.on_screen}`] : []),
         "",
         `Timing: ${scene.timing_seconds} s`,

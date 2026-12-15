@@ -2361,3 +2361,66 @@ describe("doc comments sit on their own functions (Fable 9.4, Astra 9.5)", () =>
     }
   });
 });
+
+describe("narration and lines are shown in the order they are spoken (Astra 11.1, D-78)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+  });
+  const NARRATION = "The toaster has other plans.";
+  /** Scene 2 narrates and speaks; the lock puts Pip's line at 4 s and the narration at 8 s. */
+  const mixed = (script: Script): void => {
+    script["piece"]["dialogue_lock"] = {
+      no_narration: false,
+      lines: [
+        { speaker: "Pip", line: "Not today, toaster.", at_seconds: 4 },
+        { speaker: "Narrator", line: NARRATION, at_seconds: 8 },
+      ],
+    };
+    script["scenes"][1]["voiceover"] = NARRATION;
+    // The line has no second of its own: the lock gives it.
+    script["scenes"][1]["dialogue"] = [{ speaker: "Pip", line: "Not today, toaster." }];
+  };
+  const before = (text: string, first: string, second: string): void => {
+    expect(text).toContain(first);
+    expect(text).toContain(second);
+    expect(text.indexOf(first), `${first} before ${second}`).toBeLessThan(text.indexOf(second));
+  };
+
+  test("the rewrite, feel --rewrite and accept --rewrite put Pip's line before the narration", async () => {
+    configure();
+    gagAgent(world, mixed);
+    const rewrite = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(rewrite.exit).toBe(0);
+    before(rewrite.text.join("\n"), 'Line: Pip: "Not today, toaster."', `Voiceover: ${NARRATION}`);
+    const id = String((readStoryOf(world, QUICK).records.at(-1) as Record<string, unknown>)["id"]);
+    // The prompt orders them the same way.
+    const prompt = await cli(["video-prompt", "--story", QUICK, "--rewrite", id]);
+    expect(prompt.code).toBe(0);
+    before(prompt.out, '4 s · Pip: "Not today, toaster."', `8 s · narration: "${NARRATION}"`);
+
+    world.human.answers.push("It lands.", "", "y");
+    const said = world.human.said.length;
+    expect((await cmdFeel(world.deps, world.root, QUICK, { rewrite: id })).exit).toBe(0);
+    before(
+      world.human.said.slice(said).join("\n"),
+      'Line: Pip: "Not today, toaster."',
+      `Voiceover: ${NARRATION}`,
+    );
+
+    const accept = await cmdAccept(world.deps, world.root, QUICK, {
+      rewrite: id,
+      relayedFrom: "chat",
+      verbatim: "This is the one we make.",
+    });
+    expect(accept.exit).toBe(0);
+    const copy = fs.readFileSync(
+      path.join(world.root, "story-roadmap", "stories", QUICK, "accepted", "copy.md"),
+      "utf8",
+    );
+    before(copy, 'Line: Pip: "Not today, toaster."', `Voiceover: ${NARRATION}`);
+  });
+});
