@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f124a1503a7455-111601-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-14: "所以文件都沒收 那你幫我確認是否都有實作 該收收掉". Implemented in 0.7.0: src/host/commands.ts (candidate_bind), tests/host/echo.test.ts.'
+refs:
+- RM-54
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:20:01.551Z
+updated_at: 2026-12-14T14:20:01.551Z
+data:
+  recorded_at: 2026-12-14T14:20:01.551Z
+  revisions:
+    RM-54: e6127858ef139554c74ecb0c90bfe5d1eea7b0438a25c9df9eccf2b33c7d856b
+  transitions:
+  - after_revision: e6127858ef139554c74ecb0c90bfe5d1eea7b0438a25c9df9eccf2b33c7d856b
+    before_revision: 7c534819f93bc9dac510e884eac86803550ce6ac7a117a9b333fee1f79ac20af
+    from: pending
+    id: RM-54
+    kind: roadmap
+    to: accepted

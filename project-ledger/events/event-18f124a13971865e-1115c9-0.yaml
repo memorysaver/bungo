@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f124a13971865e-1115c9-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-14: "所以文件都沒收 那你幫我確認是否都有實作 該收收掉". Implemented in 0.7.0: src/core/next.ts (goalFallbacks), tests/core/goal.test.ts, tests/host/relay.test.ts.'
+refs:
+- RM-49
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:20:01.169Z
+updated_at: 2026-12-14T14:20:01.169Z
+data:
+  recorded_at: 2026-12-14T14:20:01.169Z
+  revisions:
+    RM-49: 4a3f95c50d7564858691a6ca275eb85ca05e162ae3c678677b25bde5e421d70f
+  transitions:
+  - after_revision: 4a3f95c50d7564858691a6ca275eb85ca05e162ae3c678677b25bde5e421d70f
+    before_revision: 30ddc57404f02b5716be0186bcaf47cdecc51ed402c15b4ba0a90cca6293272e
+    from: pending
+    id: RM-49
+    kind: roadmap
+    to: accepted
