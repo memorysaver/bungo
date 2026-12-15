@@ -1,4 +1,4 @@
-# Principle convergence on every iterate (D-59, proposed)
+# Principle convergence after the person's words (D-59, accepted; implemented for 0.21.0)
 
 ## Problem
 
@@ -24,15 +24,25 @@ of the person's requirements before converging, with conflicts
 discussed with the person first; and a one-by-one audit of the
 project-level principles for coherence and consistency.
 
-## Decision (proposed)
+## Decision (accepted)
 
-### 1. Every iterate offers convergence; nothing converges itself
+Status: accepted by the owner on 2026-12-15, together with the answers to
+the three open questions (see "The owner's answers" below), and
+implemented for 0.21.0 (unreleased). Where the answers changed the
+proposal, the text below says so.
 
-An iterate is any step that records the person's words about a piece
-or produces the next version from them: `feel`, `direction
---decided-by person`, `draft`, `rewrite --from-rewrite`, `accept`.
-After such a step completes, bungo checks whether convergence is
-pending: person-words on record that no recorded principles update
+### 1. The steps that add the person's words offer convergence; nothing converges itself
+
+The proposal offered convergence after every iterate: any step that
+records the person's words about a piece or produces the next version
+from them (`feel`, `direction --decided-by person`, `draft`, `rewrite
+--from-rewrite`, `accept`). The owner narrowed that (answer 1): the offer
+follows only the steps that add the person's words, `feel` (in every
+form: a round, a rewrite, a series bible, a held run, relayed or typed)
+and `direction --decided-by person`. `draft`, `rewrite` and `accept` add
+none and print no offer; `draft` keeps its count line as before.
+After `feel` or the person's `direction` completes, bungo checks whether
+convergence is pending: person-words on record that no recorded principles update
 has answered yet. That is the same rule compounding counts by today:
 an entry stays counted until a principles update the person answered
 in `setup principles` names it, and an update is recorded when they
@@ -108,9 +118,9 @@ is offered for confirmation only between pieces: right after
 only says that a proposal is drafted. This design keeps two things
 apart:
 
-- the pending notice, which follows any iterate, inside a piece
-  too. It only says that convergence is pending and names the
-  command;
+- the pending notice, which follows `feel` and the person's
+  `direction` (answer 1), inside a piece too. It only says that
+  convergence is pending and names the command;
 - the request to confirm edits (the keep/drop list of `setup
   principles`). It is offered between pieces, as in D-21.
 
@@ -150,7 +160,10 @@ Each proposed edit declares, in the proposal schema:
   `skill` that holds the passage, the passage `quote`d exactly, and
   the `kind` of conflict (`contradicts`, `narrows`, `widens`,
   `rescopes`, `duplicates`). An edit with no conflict gives an
-  explicit empty list. For a `contradicts`, `narrows`, `widens` or
+  explicit empty list. A `duplicates` conflict is settled without
+  discussion (answer 2): it is noted beside the edit, which the person
+  still keeps or drops in the normal list. The four other kinds all
+  change what a passage asks, so they go to the person first. For a `contradicts`, `narrows`, `widens` or
   `rescopes` conflict, keeping the edit has to change the quoted
   passage. Either the edit
   is a `replace` or `remove` in the same `skill` whose `find` contains
@@ -187,8 +200,8 @@ review in two ways, both new work:
   verdicts are chosen so that a single edit can be held back on its
   own while the rest of the proposal still reaches the person.
 
-When a declared conflict exists, the proposal is not presented as a
-keep/drop list. bungo presents the conflict first: the old passage,
+When a declared conflict other than a duplicate exists, the proposal
+is not presented as a keep/drop list. bungo presents the conflict first: the old passage,
 the new requirement and the person's words behind each. Convergence
 waits until the person has discussed it and their words about it are
 recorded. Their keep/drop pick on the resumed list then decides which
@@ -209,7 +222,9 @@ principle conflict:
   the run store under the project's state dir, not under the setup
   dir. When the proposal's review is collected, the host copies the
   conflicts declared by the edits that passed review into a new record
-  under the setup dir. Until then the edits are shown to nobody, as
+  under the setup dir. A duplicate is copied too, marked as settled
+  without discussion, so the list can show it beside its edit; it is
+  never a question for `setup decide`. Until then the edits are shown to nobody, as
   today. (Voice-check flags are recorded at collection because the
   voice check is itself a review.) That record is what
   `setup decide` looks a conflict flag up in.
@@ -228,8 +243,8 @@ This path is chosen over a new proposal because the flag's identity
 stays valid and no new kind of input is needed:
 
 - `setup principles` holds back the proposal's keep/drop list until
-  every conflict declared by an edit that passed review has a current
-  decision.
+  every conflict declared by an edit that passed review, other than a
+  duplicate, has a current decision.
 - Then the list is offered with each conflicted edit shown next to
   its conflict and the person's decision. The edits keep their
   original `because`.
@@ -264,6 +279,15 @@ compose them. It asks for a verdict on each principle:
 - duplicates another;
 - rests on no person-words on record;
 - stale (the material it governs no longer exists).
+
+A section rests on no person-words: the principle is kept, and it is
+not a candidate for removal (answer 3). bungo asks the person about it
+at the next cycle: the next convergence offer names it as a question.
+If the person agrees with the principle as it stands, their agreement,
+in their own words (typed, or relayed with `--relayed-from` and
+`--verbatim`), is recorded as that principle's person-words basis, and
+a later audit, which is shown that basis, no longer reports it. If they
+do not agree, their words are a decision on the finding like any other.
 
 The host checks coverage mechanically, as with fluency transitions
 and camera seams: one verdict per principle section and every quote
@@ -337,12 +361,71 @@ finding structural.
   words rest a principle; an agent's direction may propose, never
   rest.
 
-## Open questions for the owner
+## The owner's answers (2026-12-15)
 
-1. Offer on every iterate, or only on `feel` / person `direction`
-   (the steps that add person-words)? Draft/rewrite add none, so
-   they would only re-name an already-pending offer.
-2. Should a declared `duplicates` conflict also block for
-   discussion, or only `contradicts` / `rescopes`?
-3. Audit verdict `rests on no person-words`: report only, or
-   candidate for removal through the normal confirm path?
+The three open questions of the proposal are decided. The owner's
+answers, paraphrased:
+
+1. Offer on every iterate, or only on `feel` and the person's
+   `direction`? **Only after `feel` and the person's `direction`**, the
+   steps that add the person's words. Not after `draft`, `rewrite` or
+   `accept`. Section 1 says so.
+2. Should a declared `duplicates` conflict also block for discussion?
+   **No.** A duplicate is handled without discussion; contradictions
+   and changes are discussed with the person before keep or drop.
+   Reading used: `duplicates` is settled automatically, and
+   `contradicts`, `narrows`, `widens` and `rescopes` all go to the
+   person first, because narrowing, widening and rescoping are all
+   changes of what a passage covers. "Settled automatically" is built
+   as: the host records the duplicate with the conflicts, marked as
+   settled without discussion; it is never a question for `setup
+   decide` and never holds the list back; the edit that declares it is
+   shown with the duplicate noted beside it, and the person still keeps
+   or drops that edit. Nothing reaches `story-rules/` without the
+   person's keep.
+3. Audit verdict "rests on no person-words": report only, or a removal
+   candidate? **Neither removal nor silence.** The principle is kept.
+   The person is asked about it at the next cycle; if they agree, their
+   agreement, in their own words through the normal relayed-words path,
+   becomes that principle's person-words basis, so a later audit no
+   longer reports it.
+
+## As built (0.21.0, unreleased)
+
+- `compounding.offer_on_iterate` (true or false) in any rules layer;
+  either key of `compounding` may stand alone (`offerOnIterate`,
+  `src/core/compose.ts`).
+- Pending words and the offer: `pendingConvergence`, `offerLines` in
+  `src/core/convergence.ts`; printed by every form of `feel` and by
+  `direction --decided-by person`, named by `next`
+  (`principles_convergence` in `--json`) and `setup status`.
+- `bungo direction --decided-by person --house-rule`: the mark is kept
+  on the direction (`house_rule`, with the source of the words); given
+  again with the mark, it is added to the direction on record; an
+  agent's direction is refused (`house_rule_person_only`).
+- The `principles` task takes `person-directions.json` (ref
+  `direction/<story>/<material name>`), `audit-decisions.json` (ref
+  `audit/<decision id>`) and `principles-scope.json` (the layer or genre
+  that composes each skill); every edit declares `conflicts` and
+  `scope`, checked at collection (`validatePrinciplesProposal`).
+- `principles-review` gives `edits: [{id, verdict}]`; linked edits share
+  the outcome (`editOutcomes`, `linkedGroups`); held-back edits go to
+  the next proposal with their findings, and an update records
+  `held_back` and answers only the words the shown edits, or no edit,
+  rested on.
+- Conflict flags in `story-rules/setup/principle-conflicts.json`,
+  decisions in `principle-conflict-decisions.json`; `setup principles`
+  refuses with `conflicts_undecided` until each is decided; a conflicted
+  or linked edit can only be kept or dropped (`edit_locked`,
+  `linked_edits_split`).
+- `setup principles --edit-text "<the edit's text>=<their wording>"`, and
+  `[e]` at a terminal: the edit is stored with `edited` and
+  `proposed_text`, and the person's wording is what the host writes.
+- `bungo setup assist principles-audit`: findings in
+  `principles-audit.json`, decisions in
+  `principles-audit-decisions.json`; `setup decide --agree` records
+  agreement with a principle that rests on no person-words as its
+  basis.
+- Tests: `tests/core/convergence.test.ts`,
+  `tests/host/convergence.test.ts`, with the existing compounding,
+  feedback and relayed-setup tests moved to the new schema.
