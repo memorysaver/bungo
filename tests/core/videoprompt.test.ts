@@ -1156,3 +1156,93 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     expect(built.markdown.split("\n").filter((l) => l.startsWith("## "))).toHaveLength(8);
   });
 });
+
+// Review 3 (D-70). Every fixture is invented.
+describe("review 3 of the single-shot video prompt (D-70)", () => {
+  const problems = (doc: Record<string, unknown>): string[] =>
+    validateScript(doc, "goal-1", { videoPrompt: MODE });
+
+  test("dialogue is resolved before narration, whatever the order of the lock", () => {
+    for (const order of [
+      ["Pip", "Narrator"],
+      ["Narrator", "Pip"],
+    ]) {
+      const doc = edit((doc) => {
+        doc.piece.dialogue_lock.no_narration = false;
+        doc.piece.dialogue_lock.lines = order.map((speaker) => ({ speaker, line: "Yes." }));
+        doc.scenes[1].voiceover = "Yes.";
+        doc.scenes[1].dialogue = [{ speaker: "Pip", line: "Yes." }];
+      });
+      expect(problems(doc), order.join(", ")).toEqual([]);
+      const built = buildVideoPrompt({
+        story: "a-story",
+        rewrite: { id: "rewrite-1", style: "short-gag" },
+        script: doc,
+        slots: slots(),
+        label: null,
+      });
+      if (!built.ok) throw new Error(built.problems.join("; "));
+      expect(built.warnings).toEqual([]);
+    }
+  });
+
+  test("in the mode, and so at assembly, a scene id is used once; an ordinary script is not checked for it", () => {
+    const twice = edit((doc) => {
+      doc.scenes[1].id = "scene-1";
+    });
+    expect(problems(twice)).toContain(
+      'scenes[1].id "scene-1" is used by an earlier scene; each scene has its own id',
+    );
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: twice,
+      slots: slots(),
+      label: null,
+    });
+    expect(built.ok).toBe(false);
+    const ordinary = {
+      schema: "bungo-script/v1",
+      goal_ref: "goal-1",
+      scenes: [
+        { id: "s", picture: "A cup", voiceover: "Tea.", timing_seconds: "2" },
+        { id: "s", picture: "A saucer", voiceover: "More tea.", timing_seconds: "2" },
+      ],
+    };
+    expect(validateScript(ordinary, "goal-1")).toEqual([]);
+  });
+
+  test("outside the mode, a script with piece that places a line or a punchline in time needs numeric seconds", () => {
+    const loose = {
+      schema: "bungo-script/v1",
+      goal_ref: "goal-1",
+      piece: {
+        dialogue_lock: {
+          no_narration: false,
+          lines: [{ speaker: "Pip", line: "Late.", at_seconds: 50 }],
+        },
+        punchline: { seconds: [70, 80], setup: "Waiting.", beat: "Toast.", reaction: "Stare." },
+      },
+      scenes: [
+        { id: "scene-1", picture: "A counter", voiceover: null, timing_seconds: "about 4 s" },
+        { id: "scene-2", picture: "A toaster", voiceover: null, timing_seconds: 3 },
+      ],
+    };
+    expect(validateScript(loose, "goal-1")).toContain(
+      "scenes[0].timing_seconds must be a number of seconds when the piece places a locked line or a punchline in time",
+    );
+    // With numbers, the windows are checked.
+    const numeric = {
+      ...loose,
+      scenes: [{ ...loose.scenes[0], timing_seconds: 4 }, loose.scenes[1]],
+    };
+    const found = validateScript(numeric, "goal-1");
+    expect(found).toContain(
+      "piece.dialogue_lock.lines[0].at_seconds 50 is outside the piece's 7 seconds",
+    );
+    expect(found).toContain("piece.punchline.seconds end at 80 s; the piece lasts 7");
+    // A legacy script without piece is not affected.
+    const legacy = { schema: "bungo-script/v1", goal_ref: "goal-1", scenes: [loose.scenes[0]] };
+    expect(validateScript(legacy, "goal-1")).toEqual([]);
+  });
+});

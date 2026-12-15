@@ -463,7 +463,7 @@ export function resolveSpoken(raw: Record<string, unknown>): {
 
   // Every spoken thing, in scene order; resolved with the lines that give
   // their own second first, so an exact second is never taken by a line
-  // that gives none.
+  // that gives none, and dialogue before narration.
   interface Spoken {
     item: SpokenItem;
     where: string;
@@ -531,9 +531,13 @@ export function resolveSpoken(raw: Record<string, unknown>): {
     }
   }
   if (lock !== null)
+    // Lines with their own second first, then untimed dialogue, which
+    // names its speaker, then narration, which fits any speaker's line
+    // (D-70): what is resolved never depends on the order of the lock.
     for (const s of [
       ...spoken.filter((s) => s.own !== null),
-      ...spoken.filter((s) => s.own === null),
+      ...spoken.filter((s) => s.own === null && s.item.kind === "dialogue"),
+      ...spoken.filter((s) => s.own === null && s.item.kind === "narration"),
     ]) {
       if (s.item.kind === "narration" && lock.no_narration) continue;
       const k = pick(s.where, s.quoted, s.matches, s.own, s.span, s.problems);
@@ -630,19 +634,38 @@ export function videoScriptProblems(
           );
   }
 
-  // Scenes: numeric seconds where they are needed, beats, dialogue, camera, sound.
+  // A locked second or a punchline is placed in the piece's time, which
+  // only numeric scene seconds give (D-70): without them its window could
+  // not be checked, so a script that carries one needs them.
+  const lockLines =
+    piece !== null && isRecord(piece["dialogue_lock"]) ? piece["dialogue_lock"]["lines"] : null;
+  const placedInTime =
+    piece !== null &&
+    (present(piece["punchline"]) ||
+      (Array.isArray(lockLines) && lockLines.some((line) => atOf(line) !== null)));
+
+  // Scenes: numeric seconds where they are needed, ids once, beats, dialogue, camera, sound.
   let sum = 0;
   let allNumeric = true;
   let anyPerformance = false;
+  const ids = new Set<string>();
   for (const [i, scene] of scenes.entries()) {
     if (!isRecord(scene)) continue;
+    // Every part of the prompt names its scene: in the mode a scene id is used once (D-70).
+    if (inMode && typeof scene["id"] === "string") {
+      if (ids.has(scene["id"]))
+        problems.push(
+          `scenes[${i}].id "${scene["id"]}" is used by an earlier scene; each scene has its own id`,
+        );
+      ids.add(scene["id"]);
+    }
     const secs = secondsOf(scene["timing_seconds"]);
     if (secs === null) allNumeric = false;
     else sum += secs;
     const beats = present(scene["beats"]) ? scene["beats"] : undefined;
-    if (secs === null && (beats !== undefined || total !== null || inMode))
+    if (secs === null && (beats !== undefined || total !== null || inMode || placedInTime))
       problems.push(
-        `scenes[${i}].timing_seconds must be a number of seconds ${beats !== undefined ? "when the scene has beats" : total !== null ? "when the piece has a total" : "in a single-shot video prompt"}`,
+        `scenes[${i}].timing_seconds must be a number of seconds ${beats !== undefined ? "when the scene has beats" : total !== null ? "when the piece has a total" : inMode ? "in a single-shot video prompt" : "when the piece places a locked line or a punchline in time"}`,
       );
     if (beats === undefined) {
       if (inMode) problems.push(`scenes[${i}] needs beats: what happens, second by second`);

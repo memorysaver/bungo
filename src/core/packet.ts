@@ -343,7 +343,7 @@ function videoPromptSection(
       "Hand back the writer's piece section, beats and dialogue exactly as written; the host checks. Design each scene's camera with the camera-move vocabulary by name, so that your camera section and the beats' moves agree. " +
         "A scene with no voiceover has no span to quote: time its sound cues with at, in seconds from the scene's start. " +
         (v.shot_book
-          ? "A sound that crosses a handover goes on that seam's sound; the prompt places it in its sound section at the handover's second."
+          ? "A cue's on quotes the scene's voiceover only, never a dialogue line: time a cue on a spoken line with at. A sound that crosses a handover goes on that seam's sound; the prompt places it in its sound section at the handover's second."
           : ""),
       "",
     );

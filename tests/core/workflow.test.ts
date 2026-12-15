@@ -1,11 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
 import type { LedgerRecord, Story } from "../../src/core/next.ts";
 import {
   applyEdits,
+  arg,
   buildRecord,
   checkChange,
   derive,
+  flag,
   observePiece,
   parseStage,
   staleFor,
@@ -1129,5 +1132,31 @@ describe("the single-shot video prompt is a recordable stage (D-67)", () => {
       });
       expect(view.outside_before_next).toEqual([]);
     }
+  });
+});
+
+describe("a word on a printed command reads back as itself in a shell (D-70)", () => {
+  test("plain, spaced, dollar, quote, backslash, newline and a leading dash", () => {
+    const words = [
+      "storyboard",
+      "short gag",
+      "under $5",
+      "it's",
+      'say "hi"',
+      "a\\b",
+      "two\nlines",
+      "--label",
+    ];
+    const line = words.map((word) => flag("style", word)).join(" ");
+    const out = execFileSync("sh", ["-c", `printf '%s\\0' ${line}`], { encoding: "utf8" });
+    const argv = out.split("\0").slice(0, -1);
+    const read: string[] = [];
+    for (let i = 0; i < argv.length; i++)
+      read.push(
+        argv[i] === "--style" ? (argv[++i] ?? "") : (argv[i] ?? "").slice("--style=".length),
+      );
+    expect(read).toEqual(words);
+    expect(arg("under $5")).toBe("'under $5'");
+    expect(flag("style", "--label")).toBe("--style=--label");
   });
 });
