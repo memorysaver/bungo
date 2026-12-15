@@ -23,6 +23,10 @@
   - **Stale proposals:** a stale proposal's conflicts are not raised in `setup status`. Deciding one points to a new proposal.
   - **House-rule mark:** a principles update records when its proposal was made (`proposed_at`). A house-rule mark added after that stays pending once the proposal is kept.
   - **Linked edits:** a conflict changed through a linked edit shows that edit's passage and new text in full.
+- Review fixes on the above (review 3):
+  - **Stale proposals:** a stale proposal with none of the person's words pending names no command in `setup status` or `setup decide` either. Both say there is nothing to propose until the person says more.
+  - **Linked edits:** the linked edit is shown after the new edit's words, with the person's own words behind it (`linked.because`). Its change, passage and new text are part of the conflict's id, so a decided conflict is asked again when only the linked edit changes.
+  - **JSON reference:** it names `proposed_at` on a principles update and `linked` on a conflict.
 - Help (`bungo --help`, `next`, `setup`, `feel`, `direction`), the main skill (`bungo --skill`, new section "When their words should change a principle"), the procedures `setup` and `feel`, and the references `settings` (`compounding`) and `json` say the above. Tests: tests/core/convergence.test.ts, tests/host/convergence.test.ts; the compounding, feedback and relayed-setup tests use the new proposal and review shapes.
 
 ## Unreleased (0.20.1)
