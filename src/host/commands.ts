@@ -10450,6 +10450,9 @@ function draftCollectSpec(
             shotBook: run.shot_book !== undefined,
             ...videoMode(run),
           });
+          // A file that is not a JSON object has nothing more to check
+          // against (D-68): its problems are named, never a crash.
+          if (typeof doc !== "object" || doc === null || Array.isArray(doc)) return problems;
           // The copy is the writer's (D-43): checked against the host's own
           // copy of the writer's script, and every effect against the
           // configured techniques (D-46).
@@ -10742,13 +10745,7 @@ interface StepPlan {
       };
     };
     /** The single-shot video prompt mode (D-67), when the style turns it on. */
-    video_prompt?: {
-      label: string | null;
-      anchor: string | null;
-      cards: { id: string; names: string }[];
-      references: string[];
-      cinematographer: boolean;
-    };
+    video_prompt?: NonNullable<NonNullable<PacketDraft["rewrite"]>["video_prompt"]>;
   };
   /** The series and series-review steps: the base copy the bible is drafted from. */
   series?: {
@@ -10966,14 +10963,34 @@ function planStep(
       references.push(name);
     }
     const slots = asm.rewrite.video_prompt.slots;
+    // The cards in force, whole, as a hashed input (D-68): the writer, the
+    // cinematographer and the reviewer read the same text the prompt will
+    // place, with where each card came from.
+    let cardsInput: string | null = null;
+    if (slots.cards.length > 0) {
+      const name = "video-prompt/cards.json";
+      const to = `packet/inputs/${name}`;
+      const text = `${JSON.stringify({ cards: slots.cards }, null, 2)}\n`;
+      texts.push({ to, text });
+      inputs.push({ name, path: to, sha256: sha256(text) });
+      cardsInput = name;
+    }
     rewrite = {
       ...rewrite,
       video_prompt: {
         label: asm.rewrite.video_prompt.label,
         anchor: slots.art_direction?.text ?? null,
-        cards: slots.cards.map((card) => ({ id: card.id, names: card.names })),
+        cards: slots.cards.map((card) => ({
+          id: card.id,
+          ...(card.kind !== undefined ? { kind: card.kind } : {}),
+          names: card.names,
+          text: card.text,
+          ...(card.expressions !== undefined ? { expressions: card.expressions } : {}),
+        })),
+        cards_input: cardsInput,
         references,
         cinematographer: asm.rewrite.cinematography !== null,
+        shot_book: asm.rewrite.cinematography?.shot_book != null,
       },
     };
   }
@@ -18143,12 +18160,20 @@ export async function cmdVideoPrompt(
     slots,
     label,
   });
-  if (!built.ok)
+  if (!built.ok) {
+    // A command that runs from here (D-68): a new rewrite from the copy in
+    // force, in a style whose script type turns the mode on. Starting from
+    // this rewrite instead needs a reaction to it first.
+    const inMode = pairing?.video_prompt !== undefined;
+    const again = inMode
+      ? `Write it again in style "${rewrite.style}", whose script type turns the mode on, so the writer fills these fields: bungo rewrite --story ${storyId} --style ${rewrite.style}`
+      : `Style "${rewrite.style}" does not turn the mode on. Set script_types.<style>.video_prompt in a rules layer (bungo --skill video-prompt), then write it again in that style: bungo rewrite --story ${storyId} --style <style>`;
     throw checkFailed(
       "video_prompt_invalid",
-      `The script of rewrite ${rewrite.id} does not hold as a single-shot video prompt; nothing was written or recorded:\n${built.problems.map((p) => `  - ${p}`).join("\n")}\nRewrite it in a style whose script type sets video_prompt, so the writer fills these fields: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${rewrite.id}`,
+      `The script of rewrite ${rewrite.id} does not hold as a single-shot video prompt; nothing was written or recorded:\n${built.problems.map((p) => `  - ${p}`).join("\n")}\n${again}\nTo start from this rewrite instead, say how it reads first (bungo feel --story ${storyId} --rewrite ${rewrite.id}), then add --from-rewrite ${rewrite.id}.`,
       built.problems,
     );
+  }
   const { prompt, markdown, warnings } = built;
   const json = `${JSON.stringify(prompt, null, 2)}\n`;
   const notInMode =
@@ -19371,6 +19396,8 @@ export async function cmdWorkflow(
           stage: parseStage(stageGiven).id,
           ...(options.after !== undefined ? { after: parseStage(options.after).id } : {}),
           ...(options.before !== undefined ? { before: parseStage(options.before).id } : {}),
+          // The kind as it is now, so a later release never reclassifies it (D-68).
+          kind: parseStage(stageGiven).kind,
         }
       : { op, stage: parseStage(stageGiven).id, ...(story ? { story: story.id } : {}) };
   checkChange(record, change, scopeStoriesOf(loadStories(project)));

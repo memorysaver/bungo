@@ -237,9 +237,20 @@ export interface PacketDraft {
     video_prompt?: {
       label: string | null;
       anchor: string | null;
-      cards: { id: string; names: string }[];
+      /** The cards in force, whole: kind, names, text and expressions (D-68). */
+      cards: {
+        id: string;
+        kind?: string;
+        names: string;
+        text: string;
+        expressions?: { name: string; text: string }[];
+      }[];
+      /** The packet input that holds the same cards, hashed, with where each came from. */
+      cards_input: string | null;
       references: string[];
       cinematographer: boolean;
+      /** The rewrite also runs under a shot book (D-52): the scene look, sound, seams and frames are the cinematographer's. */
+      shot_book: boolean;
     };
   };
   /**
@@ -292,31 +303,56 @@ function videoPromptSection(
       : "No art-direction anchor is set in the rules layers: piece.art_direction holds the whole piece's look.",
     ...(v.anchor !== null ? ["", ...quoted(v.anchor)] : []),
     "",
-    v.cards.length > 0
-      ? `Cards of the rules layers, cited by id in piece.cards and placed in the prompt word for word: ${v.cards.map((card) => `\`${card.id}\` (${card.names})`).join(", ")}. Never retype a card; name a subject the way its card does.`
-      : "No cards are set in the rules layers: a character or prop that must hold across shots goes in piece.extra_cards, once.",
+    ...(v.cards.length > 0
+      ? [
+          `Cards of the rules layers, written by a person, cited by id in piece.cards and placed in the prompt word for word${v.cards_input !== null ? ` (the same cards, with where each came from, are the input \`${v.cards_input}\`)` : ""}. Never retype a card; name a subject the way its card does, and use its expressions by name in a beat's performance:`,
+          "",
+          ...v.cards.flatMap((card) => [
+            `- \`${card.id}\`${card.kind !== undefined ? ` (${card.kind})` : ""}: ${card.names} — ${card.text}`,
+            ...(card.expressions ?? []).map(
+              (expression) => `  - expression \`${expression.name}\`: ${expression.text}`,
+            ),
+          ]),
+        ]
+      : [
+          "No cards are set in the rules layers: a character or prop that must hold across shots goes in piece.extra_cards, once.",
+        ]),
     "",
   ];
+  // Where this mode asks for something the general task above does not,
+  // the mode wins (D-68): a piece may be silent or have dialogue only.
   if (step === "rewrite")
     lines.push(
       "Write the script in the shape below. Put the whole piece once in `piece` — total_seconds, art_direction, the cards it uses, performance, sound, negatives and the punchline — and never put a global setting into scene 1 or any scene. " +
         "Split every scene into beats: seconds from the scene's start, or a duration, from 0 to the scene's seconds with no gap or overlap; the scenes add up to total_seconds. The host checks both and names the numbers when they do not add up. " +
         "Give each beat its action, and where it matters its camera move by name, its performance timing and expression, and its sound. " +
-        "Spoken lines go in each scene's dialogue. When the piece has fixed lines, lock them in piece.dialogue_lock: every spoken line is one of them, word for word, by the same speaker, in its second when the lock gives one; with no_narration true, voiceover is null in every scene. The host checks the lock. " +
+        "Spoken lines go in each scene's dialogue, each with the second of its scene it starts at (at_seconds, before the scene's end). When the piece has fixed lines, lock them in piece.dialogue_lock: every spoken line is one of them, word for word, by the same speaker, spoken once, in its locked second when the lock gives one; with no_narration true, voiceover is null in every scene. When two locked lines have the same words, give each its second. The host checks the lock. " +
         "Negatives are concrete things that must not appear. The punchline gives its seconds, its setup, the beat and the reaction held after it.",
-      v.cinematographer
-        ? "A cinematographer designs each scene's camera section after you; a beat's camera may name the move that beat needs."
-        : "No cinematographer follows: every scene needs its camera, on its beats.",
+      "In this mode the general task above reads this way: a scene's voiceover is null when nothing is narrated there, and a piece may have no narration at all. " +
+        "On-screen text counts as spoken when it is spoken in that scene's voiceover or dialogue; only text spoken in neither is flagged screen-only (the marker is for the reviewer: bungo leaves it out of the prompt). " +
+        "The rule for narration that flows applies to every spoken line, voiceover and dialogue, in time order; in a piece with no spoken words, the picture and sound carry each scene into the next.",
+      v.shot_book
+        ? "This rewrite also has a shot book: each scene's look, colour, sound section, the seams and the frames are the cinematographer's, as the shot book section says. The piece section is still yours, written once: piece.art_direction (only what this piece adds to the anchors), piece.sound (the whole piece's sound plan; the cinematographer places the cues), piece.negatives and the rest. A beat's camera may name the move that beat needs."
+        : v.cinematographer
+          ? "A cinematographer designs each scene's camera section after you; a beat's camera may name the move that beat needs."
+          : "No cinematographer follows: every scene needs its camera, on its beats.",
       "",
     );
   else if (step === "cinematography")
     lines.push(
-      "Hand back the writer's piece section, beats and dialogue exactly as written; the host checks. Design each scene's camera with the camera-move vocabulary by name, so that your camera section and the beats' moves agree.",
+      "Hand back the writer's piece section, beats and dialogue exactly as written; the host checks. Design each scene's camera with the camera-move vocabulary by name, so that your camera section and the beats' moves agree. " +
+        "A scene with no voiceover has no span to quote: time its sound cues with at, in seconds from the scene's start. " +
+        (v.shot_book
+          ? "A sound that crosses a handover goes on that seam's sound; the prompt places it in its sound section at the handover's second."
+          : ""),
       "",
     );
   else
     lines.push(
       "Check the video prompt into the alignment's video_prompt section, after the visuals: every beat says what happens and fits its seconds; camera moves are named from the vocabulary and motivated; performance has timing and a readable expression; every spoken line stays inside the dialogue lock, with no narration where it says so; negatives are concrete; the punchline sets up, lands in the last seconds and holds the reaction; no global setting is written into a scene. Quote each break exactly, as a plain string in video_prompt.breaks.",
+      "In this mode fluency reads what is spoken, in time order: the voiceover where there is narration, and the dialogue lines with it or in its place. " +
+        "In a piece with no spoken words, give each transition its verdict on picture and sound: does the viewer carry subject, place, time and logic across without inventing a bridge. " +
+        "On-screen text spoken in its scene's dialogue counts as spoken, not as a mismatch.",
       "",
     );
   return lines;
@@ -1772,7 +1808,9 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
           ? `A seam's kind may only be one of these configured transition kinds: ${book.transition_kinds.map((kind) => `\`${kind}\``).join(", ")}.`
           : "No transition kinds are configured: name each seam's kind in the production's own words.",
         draft.step === "rewrite"
-          ? "Name a subject the way its card does, and leave the look, colour, sound, seams and frames to the cinematographer."
+          ? draft.rewrite?.video_prompt
+            ? "Name a subject the way its card does, and leave each scene's look, colour, sound section, the seams and the frames to the cinematographer; the single-shot video prompt's piece section below is still yours."
+            : "Name a subject the way its card does, and leave the look, colour, sound, seams and frames to the cinematographer."
           : "",
         "",
       );

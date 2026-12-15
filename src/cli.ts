@@ -325,12 +325,34 @@ function parseArgs(argv: readonly string[]): Parsed {
       } else if (VALUE_FLAGS.has(name) || name === "skill") {
         const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
         if (value === undefined) throw configError("missing_value", `--${name} needs a value.`);
+        // A flag where the value should be is the value left out (D-68):
+        // \`--label --dry-run\` never takes "--dry-run" as the label and runs.
+        if (eq === -1 && isOption(value))
+          throw configError(
+            "missing_value",
+            `--${name} needs a value; "${value}" is an option. To give a value that starts with --, write --${name}=<value>. Nothing was read or recorded.`,
+          );
         push(name === "skill" ? "skill-id" : name, value);
       } else if (RETIRED_FLAGS[name] !== undefined) throw retiredFlag(name, positional[0] ?? "");
       else throw configError("unknown_option", `Unknown option --${name}. See bungo --help.`);
     } else positional.push(arg);
   }
   return { positional, flags };
+}
+
+/** Whether a token is one of bungo's options, as parseArgs reads them. */
+function isOption(token: string): boolean {
+  if (token === "-h" || token === "-V") return true;
+  if (!token.startsWith("--")) return false;
+  const eq = token.indexOf("=");
+  const name = eq === -1 ? token.slice(2) : token.slice(2, eq);
+  return (
+    BOOLEAN_FLAGS.has(name) ||
+    VALUE_FLAGS.has(name) ||
+    name === "skill" ||
+    name === "skills" ||
+    RETIRED_FLAGS[name] !== undefined
+  );
 }
 
 function one(parsed: Parsed, name: string): string | undefined {

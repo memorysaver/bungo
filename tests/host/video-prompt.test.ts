@@ -3,9 +3,11 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { main } from "../../src/cli.ts";
 import { BungoError } from "../../src/core/errors.ts";
+import { createHash } from "node:crypto";
 import {
   cmdAccept,
   cmdDraft,
+  cmdFeel,
   cmdNext,
   cmdRewrite,
   cmdVideoPrompt,
@@ -172,6 +174,8 @@ function gagScript(goalRef: string | null): Script {
 interface Seen {
   inputs: Record<string, string[]>;
   prompts: Record<string, string>;
+  /** The cards input of each step, as the packet listed it and as the file held it. */
+  cards: Record<string, { sha256: string; text: string }>;
 }
 
 /** Stand in for the writer and the reviewer of a single-shot rewrite. */
@@ -180,7 +184,7 @@ function gagAgent(
   change: (script: Script) => void = () => {},
   cinematography: (script: Script) => void = () => {},
 ): Seen {
-  const seen: Seen = { inputs: {}, prompts: {} };
+  const seen: Seen = { inputs: {}, prompts: {}, cards: {} };
   world.hc.onRun = (params, terminal) => {
     const packet = JSON.parse(
       fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
@@ -188,7 +192,7 @@ function gagAgent(
       draft?: { step: string };
       output: { dir: string };
       goal: { id: string } | null;
-      inputs: { name: string; path: string }[];
+      inputs: { name: string; path: string; sha256: string }[];
     };
     const step = packet.draft?.step;
     if (step !== "rewrite" && step !== "align" && step !== "cinematography") {
@@ -196,6 +200,12 @@ function gagAgent(
       return;
     }
     seen.inputs[step] = packet.inputs.map((i) => i.name);
+    const cards = packet.inputs.find((i) => i.name === "video-prompt/cards.json");
+    if (cards)
+      seen.cards[step] = {
+        sha256: cards.sha256,
+        text: fs.readFileSync(path.join(params.cwd, ...cards.path.split("/")), "utf8"),
+      };
     seen.prompts[step] = fs.readFileSync(path.join(params.cwd, "packet", "prompt.md"), "utf8");
     const dir = path.join(params.cwd, ...packet.output.dir.split("/"));
     const goalRef = packet.goal?.id ?? null;
@@ -210,7 +220,12 @@ function gagAgent(
       ) as Script;
       script["scenes"] = script["scenes"].map((scene: Script) => ({ ...scene, camera: CAMERA }));
       cinematography(script);
-      fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify(script, null, 2));
+      // A stand-in may hand in a file that is not JSON at all.
+      const raw = script["__raw"];
+      fs.writeFileSync(
+        path.join(dir, "script.json"),
+        typeof raw === "string" ? raw : JSON.stringify(script, null, 2),
+      );
     } else {
       fs.writeFileSync(
         path.join(dir, "alignment.json"),
@@ -265,7 +280,9 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       expect(seen.prompts[step]).toContain("## Single-shot video prompt");
     }
     expect(seen.prompts["rewrite"]).toContain("Flat colour, thick ink outlines, a cream palette.");
-    expect(seen.prompts["rewrite"]).toContain("`pip` (Pip, a small grey cat)");
+    expect(seen.prompts["rewrite"]).toContain(
+      "- `pip` (character): Pip, a small grey cat — round, short-legged, one white sock on the left forepaw",
+    );
     const text = rewrite.text.join("\n");
     expect(text).toContain("Video prompt: yes — The beat lands in the last seconds.");
     expect(text).toContain(`bungo video-prompt --story ${QUICK} --rewrite`);
@@ -453,6 +470,420 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(help.out).toContain("bungo --skill video-prompt");
     const next = cmdNext(world.deps, world.root, QUICK);
     expect(next.exit).toBe(0);
+  });
+});
+
+/** Every file under the project's story evidence, so a test can see that nothing was written. */
+function evidenceFiles(): string[] {
+  const root = path.join(world.root, "story-roadmap");
+  if (!fs.existsSync(root)) return [];
+  return (fs.readdirSync(root, { recursive: true }) as string[]).sort();
+}
+
+async function rejection(fn: () => Promise<unknown>): Promise<BungoError> {
+  try {
+    await fn();
+  } catch (error) {
+    if (error instanceof BungoError) return error;
+    throw error;
+  }
+  throw new Error("no error");
+}
+
+describe("review 1 of the single-shot video prompt (D-68)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+  });
+
+  test("the writer, the cinematographer and the reviewer get the whole cards, as a hashed input and in the packet", async () => {
+    configure();
+    withCinematographer();
+    // withCinematographer replaces the style; the label is not needed here.
+    const seen = gagAgent(world);
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(result.exit).toBe(0);
+    for (const step of ["rewrite", "cinematography", "align"]) {
+      const input = seen.cards[step];
+      expect(input, step).toBeDefined();
+      if (!input) continue;
+      expect(createHash("sha256").update(input.text).digest("hex")).toBe(input.sha256);
+      const held = JSON.parse(input.text) as { cards: Record<string, any>[] };
+      expect(held.cards[0]).toMatchObject({
+        id: "pip",
+        kind: "character",
+        names: "Pip, a small grey cat",
+        text: "round, short-legged, one white sock on the left forepaw",
+        expressions: [{ name: "deadpan", text: "half-closed eyes, flat mouth" }],
+        from: { layer: "series", scope: "video_prompt.cards.pip" },
+      });
+      expect(seen.prompts[step]).toContain(
+        "- `pip` (character): Pip, a small grey cat — round, short-legged, one white sock on the left forepaw",
+      );
+      expect(seen.prompts[step]).toContain(
+        "  - expression `deadpan`: half-closed eyes, flat mouth",
+      );
+      expect(seen.prompts[step]).toContain("`video-prompt/cards.json`");
+    }
+  });
+
+  test("the mode's instructions say how a silent or dialogue-only piece is written, shot and read", async () => {
+    configure();
+    withCinematographer();
+    const seen = gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const writer = seen.prompts["rewrite"] ?? "";
+    expect(writer).toContain(
+      "In this mode the general task above reads this way: a scene's voiceover is null when nothing is narrated there",
+    );
+    expect(writer).toContain(
+      "On-screen text counts as spoken when it is spoken in that scene's voiceover or dialogue",
+    );
+    expect(writer).toContain("The rule for narration that flows applies to every spoken line");
+    expect(seen.prompts["cinematography"]).toContain(
+      "A scene with no voiceover has no span to quote: time its sound cues with at",
+    );
+    const reviewer = seen.prompts["align"] ?? "";
+    expect(reviewer).toContain("In this mode fluency reads what is spoken, in time order");
+    expect(reviewer).toContain(
+      "In a piece with no spoken words, give each transition its verdict on picture and sound",
+    );
+  });
+
+  test("a cinematographer that hands in a file that is not JSON is rejected with the problem named, never a crash", async () => {
+    configure();
+    withCinematographer();
+    gagAgent(
+      world,
+      () => {},
+      (script) => {
+        script["__raw"] = "{ this is not json";
+      },
+    );
+    const error = await rejection(() => cmdRewrite(world.deps, world.root, QUICK, "short-gag", {}));
+    expect(error.code).toBe("draft_step_rejected");
+    expect(error.message).toContain("What the cinematography step handed in was rejected");
+    expect(readStoryOf(world, QUICK).records.some((r) => r["type"] === "rewrite")).toBe(false);
+  });
+
+  test("a scene sound that does not read is a problem in the mode, named by the host", async () => {
+    configure();
+    gagAgent(world, (script) => {
+      script["scenes"][0]["sound"] = { cues: "silence" };
+    });
+    const error = await rejection(() => cmdRewrite(world.deps, world.root, QUICK, "short-gag", {}));
+    expect(error.message).toContain(
+      "scenes[0].sound must have a bed, and cues each with a sound, what it serves and at (a second) or on (a quoted span)",
+    );
+  });
+
+  test("a style outside the mode files a script with old-shaped fields, and it reads back everywhere", async () => {
+    configure({ mode: false });
+    gagAgent(world, (script) => {
+      delete script["piece"];
+      script["scenes"][0]["voiceover"] = "Pip again.";
+      script["scenes"][0]["beats"] = ["one", "two"];
+      script["scenes"][1]["dialogue"] = "Pip: hi";
+      script["scenes"][1]["sound"] = { cues: "silence" };
+    });
+    const rewrite = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(rewrite.exit).toBe(0);
+    const id = String((readStoryOf(world, QUICK).records.at(-1) as Record<string, unknown>)["id"]);
+    // Read back for a reaction: never evidence_changed.
+    const feel = await cmdFeel(world.deps, world.root, QUICK, {
+      rewrite: id,
+      relayedFrom: "chat",
+      verbatim: "the cat should talk more",
+    });
+    expect(feel.exit).toBe(0);
+    // Read back for the prompt: refused as not a video prompt, not as changed evidence.
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    const data = JSON.parse(result.out) as { error: { code: string; message: string } };
+    expect(data.error.code).toBe("video_prompt_invalid");
+    expect(data.error.message).toContain('Style "short-gag" does not turn the mode on');
+    expect(data.error.message).toContain(`then add --from-rewrite ${id}`);
+    // A rewrite from that one, after the reaction, reads it back too.
+    const again = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", { fromRewrite: id });
+    expect(again.exit).toBe(0);
+  });
+
+  test("the recovery command of an invalid prompt runs as given", async () => {
+    configure();
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    // The series card the script cites is gone from the layers since.
+    editLayer(world, `series/${SERIES}.json`, (layer) => {
+      delete layer["video_prompt"];
+    });
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    const data = JSON.parse(result.out) as { error: { code: string; message: string } };
+    expect(data.error.code).toBe("video_prompt_invalid");
+    const command = `bungo rewrite --story ${QUICK} --style short-gag`;
+    expect(data.error.message).toContain(command);
+    gagAgent(world, (script) => {
+      delete script["piece"]["cards"];
+    });
+    const again = await cli(command.split(" ").slice(1));
+    expect(again.code).toBe(0);
+    const prompt = await cli(["video-prompt", "--story", QUICK]);
+    expect(prompt.code).toBe(0);
+  });
+
+  test("an option left without its value is refused before anything runs, and nothing is written", async () => {
+    configure();
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const records = readStoryOf(world, QUICK).records.length;
+    const files = evidenceFiles();
+    const result = await cli(["video-prompt", "--story", QUICK, "--label", "--dry-run", "--json"]);
+    expect(result.code).toBe(2);
+    const data = JSON.parse(result.out) as { error: { code: string; message: string } };
+    expect(data.error.code).toBe("missing_value");
+    expect(data.error.message).toContain('--label needs a value; "--dry-run" is an option');
+    expect(readStoryOf(world, QUICK).records.length).toBe(records);
+    expect(evidenceFiles()).toEqual(files);
+    // A value that starts with -- is given with =.
+    const dry = await cli(["video-prompt", "--story", QUICK, "--label=--any model", "--dry-run"]);
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain("For: --any model");
+  });
+});
+
+describe("the single-shot video prompt with a shot book (D-68)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+  });
+
+  test("the writer keeps the piece section, the cinematographer the seams, and a seam's sound reaches the prompt", async () => {
+    configure();
+    fs.mkdirSync(path.join(world.root, "refs"), { recursive: true });
+    fs.writeFileSync(
+      path.join(world.root, "refs", "kitchen.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    fs.writeFileSync(
+      path.join(world.root, "lock-cards.json"),
+      JSON.stringify({
+        schema: "bungo-lock-cards/v1",
+        anchor: {
+          format: "vertical frame",
+          light: "soft window light",
+          colour: {
+            dominant: "cream owns the frame",
+            accents: "chrome only punctuates",
+            saturation: "low",
+            contrast: "soft",
+            blacks: "warm dark",
+            highlights: "the window blooms",
+          },
+          texture: "flat colour, thick ink outlines",
+          sound: "room tone",
+          negatives: ["no printed text"],
+        },
+        cards: [
+          {
+            id: "pip-look",
+            names: "Pip",
+            text: "a small grey cat with one white sock",
+            reference_images: ["refs/kitchen.png"],
+          },
+        ],
+      }),
+    );
+    editShared(world, (layer) => {
+      layer["script_types"] = {
+        "short-gag": {
+          writer: { kind: "agy", model: "writer-model", effort: "model-encoded" },
+          cinematographer: { kind: "claude", model: "camera-model", effort: "high" },
+          reviewer: { kind: "claude", model: "review-model", effort: "high" },
+          reference_images: ["refs/kitchen.png"],
+          shot_book: { lock_cards: "lock-cards.json", transition_kinds: ["hard-cut"] },
+          video_prompt: {},
+        },
+      };
+    });
+    const prompts: Record<string, string> = {};
+    world.hc.onRun = (params, terminal) => {
+      const packet = JSON.parse(
+        fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
+      ) as {
+        draft?: { step: string };
+        output: { dir: string };
+        goal: { id: string } | null;
+        inputs: { name: string; path: string }[];
+      };
+      const step = packet.draft?.step;
+      if (step !== "rewrite" && step !== "cinematography" && step !== "align") {
+        if (playDraftStep(params.cwd)) terminal.status = "done";
+        return;
+      }
+      prompts[step] = fs.readFileSync(path.join(params.cwd, "packet", "prompt.md"), "utf8");
+      const dir = path.join(params.cwd, ...packet.output.dir.split("/"));
+      const goalRef = packet.goal?.id ?? null;
+      const input = (name: string): string => {
+        const found = packet.inputs.find((i) => i.name === name);
+        return found
+          ? fs.readFileSync(path.join(params.cwd, ...found.path.split("/")), "utf8")
+          : "";
+      };
+      if (step === "rewrite") {
+        // The writer of a shot book writes a v1 script, the piece section with it.
+        fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify(gagScript(goalRef)));
+      } else if (step === "cinematography") {
+        const script = JSON.parse(input("rewrite/script.json")) as Script;
+        const { transition_in: _in, transition_out: _out, ...camera } = CAMERA;
+        const ids = (script["scenes"] as Script[]).map((scene) => scene["id"] as string);
+        fs.writeFileSync(
+          path.join(dir, "script.json"),
+          JSON.stringify({
+            ...script,
+            schema: "bungo-script/v2",
+            sound: { bed: "room tone under the whole piece", music: null },
+            seams: [
+              {
+                from: null,
+                to: "scene-1",
+                kind: "hard-cut",
+                carries: "the stare",
+                state: "Pip small on the counter",
+                sound: null,
+              },
+              {
+                from: "scene-1",
+                to: "scene-2",
+                kind: "hard-cut",
+                carries: "the lever's click",
+                state: "the toaster centred, lever down",
+                sound: "the lever's click rings across the cut",
+              },
+              {
+                from: "scene-2",
+                to: null,
+                kind: "hard-cut",
+                carries: "the stare held",
+                state: "Pip's face filling the frame",
+                sound: null,
+              },
+            ],
+            scenes: (script["scenes"] as Script[]).map((scene) => ({
+              ...scene,
+              sound: {
+                bed: "kitchen hum",
+                cues: [{ at: 1, sound: "a spring creaks", serves: "the wait" }],
+                music: null,
+              },
+              camera: {
+                ...camera,
+                colour: { dominant: "cream", accent: "chrome", rest: "grey", departures: [] },
+              },
+            })),
+          }),
+        );
+        const frame = (scene: string, moment: string, at: number) => ({
+          id: `${scene}.${moment}`,
+          scene,
+          moment,
+          at_seconds: at,
+          same_as: null,
+          cards: ["pip-look"],
+          reference_images: ["reference-images/1-kitchen.png"],
+          composition: "Pip on the right third, the toaster on the left",
+          content: "the counter with Pip and the toaster",
+          depth: "toaster in front, the window behind",
+          light: "soft window light from frame right",
+          colour: { dominant: "cream", accent: "chrome", rest: "grey" },
+          keep_clear: "the top of frame",
+          negatives: ["no second cat"],
+        });
+        fs.writeFileSync(
+          path.join(dir, "frames.json"),
+          JSON.stringify({
+            schema: "bungo-frames/v1",
+            goal_ref: goalRef,
+            frames: ids.flatMap((id) => [
+              frame(id, "start", 0),
+              frame(id, "end", id === "scene-1" ? 4 : 6),
+            ]),
+          }),
+        );
+      } else {
+        fs.writeFileSync(
+          path.join(dir, "alignment.json"),
+          JSON.stringify({
+            schema: "bungo-alignment/v1",
+            goal_ref: goalRef,
+            voice: { fit: "yes", notes: "Plain.", markers: [] },
+            goal: { fit: "yes", notes: "One gag." },
+            facts: { kept: [], missing: [], invented: [] },
+            camera: {
+              fit: "yes",
+              notes: "Motivated.",
+              breaks: [],
+              pairs: [
+                { from: null, to: "scene-1", holds: "yes", note: "Opens held." },
+                { from: "scene-1", to: "scene-2", holds: "yes", note: "Cuts on the click." },
+                { from: "scene-2", to: null, holds: "yes", note: "Rests held." },
+              ],
+            },
+            sound: { fit: "yes", notes: "One bed.", breaks: [] },
+            frames: { fit: "yes", notes: "Stills agree.", breaks: [] },
+            visuals: { mismatches: [] },
+            left_out: [],
+            fluency: {
+              fit: "yes",
+              notes: "The one line lands.",
+              breaks: [],
+              transitions: [
+                { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+                { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+              ],
+            },
+            video_prompt: { fit: "yes", notes: "The beat lands.", breaks: [] },
+          }),
+        );
+      }
+      fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(BARE_RESULT));
+      terminal.status = "done";
+    };
+    const rewrite = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(rewrite.exit).toBe(0);
+    // The writer is told the piece section is still theirs under the shot book.
+    expect(prompts["rewrite"]).toContain(
+      "the single-shot video prompt's piece section below is still yours",
+    );
+    expect(prompts["rewrite"]).toContain(
+      "This rewrite also has a shot book: each scene's look, colour, sound section, the seams and the frames are the cinematographer's",
+    );
+    expect(prompts["cinematography"]).toContain(
+      "A sound that crosses a handover goes on that seam's sound",
+    );
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    expect(result.code).toBe(0);
+    const data = JSON.parse(result.out) as {
+      markdown: string;
+      prompt: { sections: { key: string; parts: { from: string; text: string }[] }[] };
+    };
+    const sound = data.prompt.sections.find((section) => section.key === "sound-dialogue");
+    expect(sound?.parts).toContainEqual({
+      from: "seams[1].sound",
+      text: "4 s · handover scene-1 to scene-2: the lever's click rings across the cut",
+    });
+    expect(sound?.parts).toContainEqual({
+      from: "sound.bed",
+      text: "Bed: room tone under the whole piece",
+    });
+    expect(data.markdown).toContain("- 4–10 s · scene-2: bed kitchen hum; 5 s a spring creaks");
   });
 });
 
