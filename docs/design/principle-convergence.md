@@ -401,8 +401,18 @@ answers, paraphrased:
   (`principles_convergence` in `--json`) and `setup status`.
 - `bungo direction --decided-by person --house-rule`: the mark is kept
   on the direction (`house_rule`, with the source of the words); given
-  again with the mark, it is added to the direction on record; an
-  agent's direction is refused (`house_rule_person_only`).
+  again with the mark, it is added to the direction on record, and a
+  direction an update already answered is pending again; an agent's
+  direction is refused (`house_rule_person_only`). The mark lifts the
+  between-pieces boundary only on its own story and only for a proposal
+  made from that direction after the mark.
+- `bungo accept` prints no offer; `next` after it offers a waiting
+  proposal, and the main skill says to run it.
+- The keep/drop list is held back by the conflicts derived from the
+  reviewed proposal itself; the copy in the setup dir is for the person
+  and `setup decide`. A proposal whose principle skills or person-words
+  changed since is stale (`principles_changed`,
+  `principles_inputs_changed`) and a new one is offered.
 - The `principles` task takes `person-directions.json` (ref
   `direction/<story>/<material name>`), `audit-decisions.json` (ref
   `audit/<decision id>`) and `principles-scope.json` (the layer or genre
