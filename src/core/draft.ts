@@ -298,7 +298,7 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     task:
       "Check every factual sentence of every variant against the attached material and the research. You run in your own context and you wrote none of it. " +
       "For each claim say whether a source supports it and which one. Report; do not edit the variants. " +
-      "The person's own stance or opinion, listed as theirs in the material check, is not a factual claim: it needs no source and is never unsupported. A fact they state still needs one.",
+      "The person's own stance or opinion, listed under \"The person's own stance\" when there is any, is not a factual claim: it needs no source and is never unsupported. A fact they state still needs one.",
     required: ["fact-check.json"],
     optional: ["notes.md"],
     shape: `{"claims":[{"variant":"<variant id>","sentence":"<the sentence, as written>","status":"supported|unsupported|unclear","source":"<the material file or research ref that supports it, or null>","note":"..."}]}`,

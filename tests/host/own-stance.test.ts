@@ -156,6 +156,49 @@ describe("the person's own stance is never a gap (D-60)", () => {
     );
   });
 
+  test("the fact check is told which views are the person's, and is still not handed the brief", async () => {
+    fs.mkdirSync(path.join(world.root, "story-rules", "layers", "story"), { recursive: true });
+    fs.writeFileSync(
+      path.join(world.root, "story-rules", "layers", "story", `${QUICK}.json`),
+      JSON.stringify({
+        schema: "bungo-layer/v1",
+        layer: "story",
+        id: QUICK,
+        modules: { fact_check: true },
+      }),
+    );
+    attach("closing-reflection.md", REFLECTION, "verbatim");
+    const verbatim = nameOf("verbatim");
+    draftAgent(world, {
+      claims: [
+        {
+          id: "own-step",
+          claim: "The smallest honest step is the only one worth keeping",
+          who: "the person",
+          status: "stance",
+          material: verbatim,
+          quote: "the smallest honest step is the only one I ever kept doing",
+          looked_in: [verbatim],
+        },
+      ],
+    });
+    const result = await draft();
+    expect(result.exit).toBe(0);
+    const run = runOf("fact-check");
+    expect(run).toBeDefined();
+    const checker = promptOf(world, run?.run_id as string);
+    expect(checker).toContain("## The person's own stance");
+    expect(checker).toContain(
+      "The person's own stance (1). The host found each in the person's own words; it is theirs to say, needs no source and is never a gap:",
+    );
+    expect(checker).toContain(
+      "- `own-step` the person: The smallest honest step is the only one worth keeping",
+    );
+    expect(checker).toContain("never mark it unsupported");
+    // Only the stance: the fact check looks things up itself and gets no reader card.
+    expect(checker).not.toContain("## The reader");
+  });
+
   test("a stance read out of someone else's text, or out of a direction an agent decided, is a gap", async () => {
     await cmdDirection(world.deps, world.root, QUICK, {
       decidedBy: "helper-agent",

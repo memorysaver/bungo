@@ -154,6 +154,13 @@ export interface PacketDraft {
   feedback?: PacketFeedback;
   /** The reader card and the material check of this round, for the steps that come after the brief. */
   brief?: PacketBrief;
+  /**
+   * The fact-check step only: the person's own stance from this round's
+   * checked brief (D-60). The fact check is not handed the brief; it is
+   * told only which views are the person's, so it never calls one
+   * unsupported.
+   */
+  stances?: CheckedClaim[];
   /** How the person read the material of similar pieces, offered as a start. */
   seeds?: { input: string; from: Pick<Seed, "story" | "because">[] };
   /** The fill step only: the gaps it is sent to the sources for. */
@@ -983,6 +990,22 @@ function claimLine(claim: CheckedClaim): string {
   return `- \`${claim.id}\` ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
 }
 
+/** The person's own stance, as the fact check is shown it (D-60). */
+function stanceSection(stances: readonly CheckedClaim[]): string[] {
+  return [
+    "## The person's own stance",
+    "",
+    `The person's own stance (${stances.length}). The host found each in the person's own words; it is theirs to say, needs no source and is never a gap:`,
+    ...stances.flatMap((claim) => [
+      claimLine(claim),
+      `  ${claim.material ?? ""}: "${claim.quote ?? ""}"`,
+    ]),
+    "",
+    "A sentence of the copy that says one of these, in its sense, is the person's view: check it as theirs, never mark it unsupported. A fact, a number or an event in the same sentence is still checked.",
+    "",
+  ];
+}
+
 /** The reader card and the material check, as the steps after the brief are shown them. */
 function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
   const reader = brief.reader;
@@ -1714,6 +1737,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "",
     );
   if (draft?.brief) lines.push(...briefSection(draft.brief, draft.step));
+  if (draft?.stances && draft.stances.length > 0) lines.push(...stanceSection(draft.stances));
   if (draft?.fill) lines.push(...fillSection(draft.fill));
   if (draft?.recheck) lines.push(...recheckSection(draft.recheck));
   if (draft?.fetched) lines.push(...fetchedSection(draft.fetched, draft.step));

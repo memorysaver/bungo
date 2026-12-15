@@ -71,6 +71,7 @@ import {
   gapReason,
   readerOf,
   readerValueOf,
+  type CheckedClaim,
   type RoundBrief,
   TERM_PROBLEM_TEXT,
   validateBrief,
@@ -9012,6 +9013,8 @@ function checkedFill(done: HeldStep, asked: readonly FillGap[]): FillOutcome[] {
 
 interface StepPlan {
   brief?: PacketBrief;
+  /** The fact check only: the person's own stance from the checked brief (D-60). */
+  stances?: CheckedClaim[];
   inputs: PacketInput[];
   texts: RunDirPlan["texts"];
   copies: RunDirPlan["copies"];
@@ -9325,6 +9328,12 @@ function planStep(
     addText("brief", "packet/inputs/brief.json", briefView(made, asm.round));
     given = { input: "brief", reader: made.reader, claims: made.claims };
   }
+  // The fact check looks things up and is not handed the brief, only the
+  // person's own stance in it, so it never calls their view unsupported (D-60).
+  const stances =
+    step.def.id === "fact-check"
+      ? (heldBrief(asm, held)?.claims ?? []).filter((c) => c.status === "stance")
+      : [];
   let fill: StepPlan["fill"];
   if (step.def.id === "fill") {
     const gaps = gapsToFill(firstBrief(asm, held)?.claims ?? []).slice(0, asm.fill?.max_gaps ?? 0);
@@ -9556,9 +9565,12 @@ function planStep(
     topic: asm.topic,
     genre: packetGenre(asm.genre),
     review_targets: reviewTargets.map(stripRun),
+    // Only when there is one, so a fact check without a stance keeps its digest.
+    ...(stances.length > 0 ? { stances } : {}),
   });
   return {
     ...(given ? { brief: given } : {}),
+    ...(stances.length > 0 ? { stances } : {}),
     inputs,
     texts,
     copies,
@@ -9620,6 +9632,7 @@ function buildStep(
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
     ...(plan.brief ? { brief: plan.brief } : {}),
+    ...(plan.stances ? { stances: plan.stances } : {}),
     ...(plan.fill ? { fill: { ...plan.fill, today: now.slice(0, 10) } } : {}),
     ...(plan.recheck ? { recheck: plan.recheck } : {}),
     ...(plan.fetched ? { fetched: plan.fetched } : {}),
