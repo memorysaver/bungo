@@ -124,6 +124,14 @@ draft round's packet lists them. The outline is not bound to them: an
 outline adopted before keeps counting (the staleness binding of PR #34
 is left out).
 
+The person's words before any round (the need of PR #36) are met by
+`bungo direction --decided-by person` since 0.19.0 (D-58). `bungo feel`
+before any round says so: there is no round to react to yet, and it
+names `bungo direction` for what the person said about the piece. PR #35
+(hold `bungo draft` after the outline) is not ported: it would make a
+module a precondition of the draft (AGENTS.md rule 3), and the staged
+`outline-approved` gate already holds an outline for approval.
+
 Nothing here adds a gate, a default route, a scoring bar or a way for an
 agent to speak for the person. The round cap still has no built-in
 number.
