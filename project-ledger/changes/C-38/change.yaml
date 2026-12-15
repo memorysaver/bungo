@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-38
 title: 'The single-shot video prompt, as corrected by reviews 1 to 9, a blind test and video-model readings: the mode, its fields and checks, the layer slots, the bundled craft references, camera rounds, bungo video-prompt and its workflow stage'
-status: accepted
+status: cancelled
 description: 'The contract of C-37 with the corrections of D-76: a rejected, stopped or erroring run of a camera round keeps a terminal it could not end, and the round names it in still_running; a denying or ending word counts only right before a continuous take''s name; truck, rise, sink and leading are moves; a beat runs from where the beat before it ends, in the check and in the prompt, and the minimum allows for floating-point subtraction; a punchline starts before the piece''s end and prints inside it. Spec: project-ledger/changes/C-38/specs/video-prompt/spec.md.'
 refs:
 - D-67
@@ -38,11 +38,13 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-15T20:58:34.779Z
-updated_at: 2026-12-15T20:58:35.055Z
+updated_at: 2026-12-15T21:14:25.546Z
 data:
   acceptance_class: attributed_decision
   accepted_by: memorysaver
+  cancelled_by: memorysaver
   released_in: 0.23.0
+  replaced_by: C-39
   replaces: C-37
   specs:
   - baseline: null
