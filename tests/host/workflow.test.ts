@@ -859,3 +859,126 @@ describe("review 3: what next and show say stay true", () => {
     expect(notJson.split("bungo workflow derive")).toHaveLength(2);
   });
 });
+
+describe("a record stored before 0.23.0 is read as this release reads it (D-70)", () => {
+  /** A step the person added as video-prompt under 0.22.x, stored as 0.22.1 wrote it: no kind. */
+  async function legacyRecord(): Promise<void> {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    const added = await cli([
+      "workflow",
+      "edit",
+      "--series",
+      SERIES,
+      "--add",
+      "video-prompt",
+      "--before",
+      "production-handoff",
+      "--relayed-from",
+      "chat",
+      "--verbatim",
+      "We paste the prompt into the video tool by hand.",
+    ]);
+    expect(added.code).toBe(0);
+    const record = JSON.parse(fs.readFileSync(WORKFLOW(), "utf8")) as {
+      edits: { change: Record<string, unknown> }[];
+      process: Record<string, unknown>[];
+    };
+    for (const edit of record.edits) delete edit.change["kind"];
+    for (const stage of record.process)
+      if (stage["id"] === "video-prompt") stage["kind"] = "outside-bungo";
+    fs.writeFileSync(WORKFLOW(), JSON.stringify(record, null, 2));
+  }
+  const ours = "video-prompt (outside bungo)";
+  const relay = (words: string): string[] => ["--relayed-from", "chat", "--verbatim", words];
+  const stored = (): { process: Record<string, any>[]; dormant_edits: string[] } =>
+    JSON.parse(fs.readFileSync(WORKFLOW(), "utf8"));
+
+  test("show, skip, restore and add with an anchor name the person's step before any derive", async () => {
+    await legacyRecord();
+    const show = await cli(["workflow", "show", "--series", SERIES]);
+    expect(show.code).toBe(0);
+    expect(show.out).toContain(`${ours}  a step outside bungo`);
+    // bungo's own stage is not in this process: a skip of it is refused, never put on the person's step.
+    expect(
+      await json(["workflow", "edit", "--series", SERIES, "--skip", "video-prompt", ...relay("x")]),
+    ).toMatchObject({ ok: false, error: { code: "unknown_stage" } });
+
+    const skip = await json([
+      "workflow",
+      "edit",
+      "--series",
+      SERIES,
+      "--skip",
+      ours,
+      ...relay("Not this month."),
+    ]);
+    expect(skip["ok"]).toBe(true);
+    expect(stored().dormant_edits).toEqual([]);
+    expect(stored().process.find((s) => s["id"] === ours)?.["skipped"]).toMatchObject({
+      words: "Not this month.",
+    });
+
+    const add = await json([
+      "workflow",
+      "edit",
+      "--series",
+      SERIES,
+      "--add",
+      "upload",
+      "--after",
+      ours,
+      ...relay("Then we upload what comes back."),
+    ]);
+    expect(add["ok"]).toBe(true);
+    const ids = stored().process.map((s) => s["id"]);
+    expect(ids.indexOf("upload")).toBe(ids.indexOf(ours) + 1);
+    expect(stored().process.find((s) => s["id"] === "upload")?.["added"]).not.toHaveProperty(
+      "anchor_missing",
+    );
+
+    // Pieces with bungo's own prompts: derived again, the skip stays on the person's step.
+    for (const id of ["ep-1", "ep-2", "ep-3"]) {
+      const file = path.join(world.root, "story-ledger", "stories", `${id}.json`);
+      const story = JSON.parse(fs.readFileSync(file, "utf8")) as { records: unknown[] };
+      story.records.splice(2, 0, {
+        type: "video-prompt",
+        id: `video-prompt-${id}`,
+        rewrite: `rewrite-${id}`,
+        style: "storyboard",
+        label: null,
+        total_seconds: 10,
+        sections: [],
+        cards: [],
+        art_direction: null,
+        script_sha256: "s".repeat(64),
+        prompt_sha256: "p".repeat(64),
+        json_sha256: "j".repeat(64),
+        evidence: `story-roadmap/stories/${id}/evidence/video-prompts/video-prompt-${id}`,
+        recorded_at: "2026-01-01T00:00:00.000Z",
+      });
+      fs.writeFileSync(file, JSON.stringify(story, null, 2));
+    }
+    expect((await cli(["workflow", "derive", "--series", SERIES])).code).toBe(0);
+    const derived = stored();
+    expect(derived.process.find((s) => s["id"] === "video-prompt")).toMatchObject({
+      kind: "video-prompt",
+    });
+    expect(derived.process.find((s) => s["id"] === "video-prompt")?.["skipped"]).toBeUndefined();
+    expect(derived.process.find((s) => s["id"] === ours)?.["skipped"]).toMatchObject({
+      words: "Not this month.",
+    });
+
+    const restore = await json([
+      "workflow",
+      "edit",
+      "--series",
+      SERIES,
+      "--restore",
+      ours,
+      ...relay("Back on."),
+    ]);
+    expect(restore["ok"]).toBe(true);
+    expect(stored().process.find((s) => s["id"] === ours)?.["skipped"]).toBeUndefined();
+  });
+});

@@ -694,6 +694,21 @@ export function buildRecord(
   };
 }
 
+/**
+ * A record read from disk as this release reads it (D-70): a record that
+ * holds an edit recorded before 0.23.0 naming a stage that is a kind of
+ * bungo's only since then has its process rebuilt from its own derivation
+ * and edits, so the person's step carries the id every reader and every
+ * new edit uses (`video-prompt (outside bungo)`) before anything is shown
+ * or checked. Any other record is returned as it is.
+ */
+export function currentRecord(record: WorkflowRecord): WorkflowRecord {
+  const legacy = record.edits.some(
+    (edit) => digestJson(recordedChange(edit.change)) !== digestJson(edit.change),
+  );
+  return legacy ? buildRecord(record.scope, record.derived, record.edits, record.revision) : record;
+}
+
 /** What is wrong with a file that is not a workflow record, without what mends it. */
 export function notWorkflowRecord(where: string): string {
   return `${where} is not a bungo workflow record (schema "${WORKFLOW_SCHEMA}")`;
@@ -1053,7 +1068,7 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
       went_next: 0,
       added_by_person: stage?.added !== undefined,
       answers_reaction: { rewrite: rewrite.id, reaction },
-      command: `bungo rewrite --story ${story.id} --style ${arg(rewrite.style)} --from-rewrite ${rewrite.id}`,
+      command: `bungo rewrite --story ${story.id} ${flag("style", rewrite.style)} --from-rewrite ${rewrite.id}`,
     };
   } else if (chosen) {
     const lacks = chainLacks(chosen.kind, chain);
@@ -1169,9 +1184,26 @@ function wentNext(
   return votes;
 }
 
-/** A word on a command line, quoted when it needs to be. */
+/**
+ * A word on a command line, quoted when it needs to be, so a shell reads
+ * it back as the same one word (D-70): in double quotes when nothing in it
+ * means anything inside them, else in single quotes.
+ */
 export function arg(word: string): string {
-  return /^[A-Za-z0-9._:/-]+$/.test(word) ? word : JSON.stringify(word);
+  if (/^[A-Za-z0-9._:/-]+$/.test(word)) return word;
+  // A control character, or one a shell reads inside double quotes, sends it to single quotes.
+  const special = /["$`\\!]/.test(word) || Array.from(word).some((c) => c < " " || c === "\x7f");
+  if (!special) return `"${word}"`;
+  return `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * An option and its value on a command line (D-70): `--name <value>`, or
+ * `--name=<value>` when the value starts with a dash, which bungo would
+ * otherwise read as an option of its own.
+ */
+export function flag(name: string, value: string): string {
+  return value.startsWith("-") ? `--${name}=${arg(value)}` : `--${name} ${arg(value)}`;
 }
 
 /** The most common style in a count, ties by name; null when there is none. */
@@ -1201,11 +1233,11 @@ export function stageCommand(
     case "series-bible":
       return `bungo series draft --story ${id}`;
     case "rewrite":
-      return `bungo rewrite --story ${id} --style ${stage.style ? arg(stage.style) : "<style>"}`;
+      return `bungo rewrite --story ${id} ${stage.style ? flag("style", stage.style) : "--style <style>"}`;
     case "cinematography":
     case "frame-sheet": {
       const style = usualStyle(stage.styles);
-      return `bungo rewrite --story ${id} --style ${style !== null ? arg(style) : "<style>"}`;
+      return `bungo rewrite --story ${id} ${style !== null ? flag("style", style) : "--style <style>"}`;
     }
     case "video-prompt":
       return `bungo video-prompt --story ${id} --rewrite ${rewrite}`;

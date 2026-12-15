@@ -14,7 +14,12 @@ import { type LayerRules, parseLayer } from "../core/compose.ts";
 import { conflict, configError } from "../core/errors.ts";
 import { parseLock, type SkillsLock } from "../core/lock.ts";
 import type { LedgerRecord, Story } from "../core/next.ts";
-import { parseWorkflow, type WorkflowRecord, type WorkflowScope } from "../core/workflow.ts";
+import {
+  currentRecord,
+  parseWorkflow,
+  type WorkflowRecord,
+  type WorkflowScope,
+} from "../core/workflow.ts";
 import { exists, readJson, readJsonIfExists, writeJson } from "./fsio.ts";
 
 export const RULES_DIR = "story-rules";
@@ -272,7 +277,8 @@ export function workflowRel(scope: WorkflowScope): string {
 export function loadWorkflow(project: Project, scope: WorkflowScope): WorkflowRecord | null {
   const rel = workflowRel(scope);
   const value = readJsonIfExists(path.join(project.root, ...rel.split("/")));
-  return value === null || value === undefined ? null : parseWorkflow(value, rel);
+  // A record from before 0.23.0 is read as this release reads it (D-70).
+  return value === null || value === undefined ? null : currentRecord(parseWorkflow(value, rel));
 }
 
 /** Every story of the project, loaded. */
