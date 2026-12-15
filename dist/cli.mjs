@@ -7909,9 +7909,19 @@ function scriptOf(raw) {
 		...piece ? { piece } : {}
 	};
 }
-/** The voiceover of a script, one scene after another, for looking quotes up in. */
+/**
+* The voiceover of a script, one scene after another, for looking quotes
+* up in. On a script that carries piece, a scene's narration and lines
+* stand in the order they are spoken (D-80), so a quote follows the lock:
+* the picture, the spoken things, then the on-screen text. Any other
+* script reads as before.
+*/
 function scriptText(script) {
-	return script.scenes.map((scene) => `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}` + linesIn(script, scene).map((entry) => `\n${entry.line}`).join("")).join("\n");
+	return script.scenes.map((scene, index) => script.piece !== void 0 ? [
+		scene.picture,
+		...spokenIn(script, index).map((said) => said.kind === "narration" ? said.line : said.entry.line),
+		scene.on_screen ?? ""
+	].join("\n") : `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}` + linesIn(script, scene).map((entry) => `\n${entry.line}`).join("")).join("\n");
 }
 /** The markers of an alignment, as the host holds them. */
 function markersOf(raw) {
@@ -11330,17 +11340,26 @@ function feasibilityOf(script, placed, items, digits) {
 	return found;
 }
 /**
+* Text with every HTML heading tag's "<" written as "&lt;" (D-80), so no
+* tag makes a heading, inside a raw HTML block too, where a backslash is
+* no escape; also a bare "<h2" at the end of a line, its attributes on
+* the next.
+*/
+function noHtmlHeading(text) {
+	return text.replace(/<(?=\/?h[1-6](?:[\s>/]|$))/gim, "&lt;");
+}
+/**
 * A line of a field's text that can never make a heading of the prompt
 * (D-79). A heading marker ("## ") at the line's start, also after the
-* markers of a quote or a list, a setext underline ("===", "---") and an
-* HTML heading tag are escaped with a backslash; any other text is left
-* as written.
+* markers of a quote or a list, and a setext underline ("===", "---") are
+* escaped with a backslash, an HTML heading tag with an entity (D-80);
+* any other text is left as written.
 */
 function noHeading(line) {
 	const prefix = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*/.exec(line)?.[0] ?? "";
 	const rest = line.slice(prefix.length);
 	const quoted = /^[ \t]*(?:>[ \t]*)*/.exec(line)?.[0] ?? "";
-	return (/^#{1,6}(?:[ \t]|$)/.test(rest) ? `${prefix}\\${rest}` : /^(?:=+|-+)[ \t]*$/.test(line.slice(quoted.length)) ? `${quoted}\\${line.slice(quoted.length)}` : line).replace(/<(?=\/?h[1-6][\s>/])/gi, "\\<");
+	return noHtmlHeading(/^#{1,6}(?:[ \t]|$)/.test(rest) ? `${prefix}\\${rest}` : /^(?:=+|-+)[ \t]*$/.test(line.slice(quoted.length)) ? `${quoted}\\${line.slice(quoted.length)}` : line);
 }
 /**
 * The prompt as paste-ready Markdown: a title line, then the eight sections
@@ -11354,7 +11373,7 @@ function videoPromptMarkdown(prompt, digits = 6) {
 		"",
 		headerSentence(prompt, digits)
 	];
-	if (prompt.label !== null) lines.push("", `For: ${prompt.label.replace(/\s+/g, " ").trim()}`);
+	if (prompt.label !== null) lines.push("", `For: ${noHtmlHeading(prompt.label.replace(/\s+/g, " ").trim())}`);
 	for (const [i, section] of prompt.sections.entries()) {
 		lines.push("", `## ${i + 1}. ${section.title}`, "");
 		for (const part of section.parts) {
