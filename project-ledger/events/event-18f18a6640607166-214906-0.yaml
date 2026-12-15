@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18f18a6640607166-214906-0
+title: Records updated
+status: recorded
+description: 'review 11: D-78 corrects D-77; C-40 replaces C-39'
+refs:
+- D-78
+- C-40
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T21:24:58.068Z
+updated_at: 2026-12-15T21:24:58.068Z
+data:
+  recorded_at: 2026-12-15T21:24:58.068Z
+  revisions:
+    C-40: da14ad22bc8c07fdb896b3afb13237ee0e9a23511af76fd98e7c5f1d760da48f
+    D-78: 3fde5f1d3f3eafae062deba2e35f67acd6698b065d3067a2e1dd7441e485d7c5
+  transitions:
+  - after_revision: 3fde5f1d3f3eafae062deba2e35f67acd6698b065d3067a2e1dd7441e485d7c5
+    before_revision: null
+    from: null
+    id: D-78
+    kind: decision
+    to: draft
+  - after_revision: da14ad22bc8c07fdb896b3afb13237ee0e9a23511af76fd98e7c5f1d760da48f
+    before_revision: null
+    from: null
+    id: C-40
+    kind: change
+    to: draft
