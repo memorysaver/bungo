@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f151b7375e6ac0-147a6e-0
+title: Records updated
+status: recorded
+description: 'PR62 review 2: conflict path resumes the frozen proposal, per-edit answering, house-rule mark'
+refs:
+- D-59
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T04:06:13.647Z
+updated_at: 2026-12-15T04:06:13.647Z
+data:
+  recorded_at: 2026-12-15T04:06:13.647Z
+  revisions:
+    D-59: 43c273a6ce172c8b8557c2e29ccaa2cee1a5a7b6934434bd2df6abad7cd75ad5
+  transitions:
+  - after_revision: 43c273a6ce172c8b8557c2e29ccaa2cee1a5a7b6934434bd2df6abad7cd75ad5
+    before_revision: 32556f4b82660a14b001eed3c7e59ebb5ef46524bae0562a35bbfc72f4be1901
+    from: pending
+    id: D-59
+    kind: decision
+    to: pending
