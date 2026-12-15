@@ -16,8 +16,13 @@ import { quotedInMaterial } from "./feedback.ts";
 import { fromPerson, type Story } from "./next.ts";
 import {
   type Beat,
+  beatsOf,
+  colourOk,
   type DialogueLine,
+  dialogueOf,
   type PieceSection,
+  pieceOf,
+  sceneSoundOf,
   type VideoModeOptions,
   videoScriptProblems,
 } from "./videoscript.ts";
@@ -695,8 +700,13 @@ export function validateScript(
       problems.push(...cameraProblems(scene["camera"], i, shotBook));
   }
   if (shotBook) problems.push(...shotBookScriptProblems(raw, scenes));
-  // The video fields (D-67): checked whenever present, required in the mode.
-  problems.push(...videoScriptProblems(raw, options.videoPrompt));
+  // The video fields (D-67, D-68): required in the mode; outside it checked
+  // only on a script that carries a whole-piece section. A script read back
+  // outside the mode is never refused for them: it was filed before they
+  // were checked, or by a style outside the mode, and scenesOf leaves out
+  // what does not read.
+  if (!readingBack || options.videoPrompt !== undefined)
+    problems.push(...videoScriptProblems(raw, options.videoPrompt));
   return problems;
 }
 
@@ -956,45 +966,89 @@ export function scenesOf(raw: unknown): ScriptScene[] {
           typeof scene["timing_seconds"] === "number"),
     )
     .map((scene) => {
-      const { camera, sound, ...rest } = scene as ScriptScene;
+      const {
+        camera,
+        sound: rawSound,
+        beats: rawBeats,
+        dialogue: rawDialogue,
+        ...rest
+      } = scene as ScriptScene & Record<string, unknown>;
+      // A sound section, beats or lines whose shape does not read are left
+      // out, as a camera that does not read is (D-68): a script filed before
+      // they were checked, or by a style outside the mode, reads as before.
+      const sound = sceneSoundOf(rawSound);
+      const beats = beatsOf(rawBeats);
+      const dialogue = dialogueOf(rawDialogue);
       // A cue timed to words under at is read as on (the D-48 pattern:
       // normalise the common wrong shape, never discard the design).
       const heldSound = sound
         ? {
             ...sound,
-            cues: (sound.cues ?? []).map((cue) =>
+            cues: sound.cues.map((cue) =>
               typeof cue.at === "string"
                 ? { on: cue.at, sound: cue.sound, serves: cue.serves }
                 : cue,
             ),
           }
         : undefined;
+      const readable =
+        camera !== undefined &&
+        camera !== null &&
+        (cameraProblems(camera, 0).length === 0 || cameraProblems(camera, 0, true).length === 0);
+      // A colour whose shape does not read is left out of the camera it is in.
+      const heldCamera =
+        readable && camera.colour !== undefined && !colourOk(camera.colour)
+          ? (({ colour: _colour, ...kept }) => kept)(camera)
+          : camera;
       return {
-        ...rest,
+        ...(rest as Omit<ScriptScene, "camera" | "sound" | "beats" | "dialogue">),
         // Nothing narrated (D-67) reads as an empty voiceover.
         voiceover: typeof rest.voiceover === "string" ? rest.voiceover : "",
-        ...(heldSound ? { sound: heldSound } : {}),
+        ...(heldSound ? { sound: heldSound as SceneSound } : {}),
+        ...(beats ? { beats } : {}),
+        ...(dialogue ? { dialogue } : {}),
         timing_seconds: String(scene["timing_seconds"]),
-        ...(camera !== undefined &&
-        (cameraProblems(camera, 0).length === 0 || cameraProblems(camera, 0, true).length === 0)
-          ? { camera }
-          : {}),
+        ...(readable ? { camera: heldCamera as SceneCamera } : {}),
       };
     });
+}
+
+/** Whether a v2 script's own sound reads: a bed and music, each text or null. */
+function scriptSoundOk(raw: unknown): boolean {
+  return isRecord(raw) && nullableText(raw["bed"]) && nullableText(raw["music"]);
+}
+
+/** Whether a v2 script's seams read: each names its scenes, kind, state and what it carries. */
+function seamsOk(raw: unknown): boolean {
+  return (
+    Array.isArray(raw) &&
+    raw.every(
+      (seam) =>
+        isRecord(seam) &&
+        (seam["from"] === null || typeof seam["from"] === "string") &&
+        (seam["to"] === null || typeof seam["to"] === "string") &&
+        nonEmpty(seam["kind"]) &&
+        nonEmpty(seam["state"]) &&
+        nonEmpty(seam["carries"]) &&
+        (seam["sound"] === undefined || nullableText(seam["sound"])),
+    )
+  );
 }
 
 /** A script as the host holds it, either version (D-55 compatibility). */
 export function scriptOf(raw: unknown): Script {
   const scenes = scenesOf(raw);
+  // A whole-piece section that does not read is left out (D-68).
+  const piece = isRecord(raw) ? pieceOf(raw["piece"]) : undefined;
   if (!isRecord(raw)) return { schema: "bungo-script/v1", goal_ref: null, scenes };
   const v2 = raw["schema"] === "bungo-script/v2";
   return {
     schema: v2 ? "bungo-script/v2" : "bungo-script/v1",
     goal_ref: typeof raw["goal_ref"] === "string" ? raw["goal_ref"] : null,
     scenes,
-    ...(v2 && isRecord(raw["sound"]) ? { sound: raw["sound"] as unknown as ScriptSound } : {}),
-    ...(v2 && Array.isArray(raw["seams"]) ? { seams: raw["seams"] as Seam[] } : {}),
-    ...(isRecord(raw["piece"]) ? { piece: raw["piece"] as PieceSection } : {}),
+    ...(v2 && scriptSoundOk(raw["sound"]) ? { sound: raw["sound"] as unknown as ScriptSound } : {}),
+    ...(v2 && seamsOk(raw["seams"]) ? { seams: raw["seams"] as Seam[] } : {}),
+    ...(piece ? { piece } : {}),
   };
 }
 

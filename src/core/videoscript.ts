@@ -1,9 +1,11 @@
 /**
- * The fields a script carries for a single-shot video prompt (D-67), and the
- * host's checks of them: a whole-piece section, beats inside a scene, spoken
- * dialogue, and a dialogue lock. Every field is optional outside the mode,
- * so a script without them reads and validates as before; in the mode the
- * whole-piece fields, beats and a stated camera are required.
+ * The fields a script carries for a single-shot video prompt (D-67, D-68),
+ * and the host's checks of them: a whole-piece section, beats inside a
+ * scene, spoken dialogue, and a dialogue lock. In the mode the whole-piece
+ * fields, beats and a stated camera are required. Outside it the fields are
+ * checked only on a script that carries a whole-piece section, so a script
+ * of a style outside the mode, and a script filed before them, reads and
+ * validates as before; null is absent everywhere.
  *
  * Nothing here is a threshold of bungo's own (rule 13): seconds that add up
  * and lines that match are lookups, the way a quoted span is. bungo knows no
@@ -79,12 +81,21 @@ export interface VideoModeOptions {
 
 const EPS = 1e-6;
 
+/** The keys a card may have, and an expression; any other key is refused, never dropped silently. */
+const CARD_KEYS = ["id", "kind", "names", "text", "expressions"];
+const EXPRESSION_KEYS = ["name", "text"];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function nonEmpty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+/** A field is there when it is neither absent nor null (D-68): null reads as absent. */
+function present(value: unknown): boolean {
+  return value !== undefined && value !== null;
 }
 
 /** Optional text: absent, null, or text that is not empty. */
@@ -119,10 +130,15 @@ export function sameLine(a: string, b: string): boolean {
   return a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 }
 
-/** The shape problems of one card (D-67), at `where`. */
+/** The shape problems of one card (D-67), at `where`. A key the card does not have is refused. */
 export function videoCardProblems(raw: unknown, where: string): string[] {
   if (!isRecord(raw)) return [`${where} is not an object`];
   const problems: string[] = [];
+  for (const key of Object.keys(raw))
+    if (!CARD_KEYS.includes(key))
+      problems.push(
+        `${where} has "${key}", which is not a card field (${CARD_KEYS.join(", ")}); it would be left out of the prompt`,
+      );
   for (const field of ["id", "names", "text"] as const)
     if (!nonEmpty(raw[field])) problems.push(`${where} needs ${field}`);
   if (raw["kind"] !== undefined && !nonEmpty(raw["kind"]))
@@ -135,6 +151,8 @@ export function videoCardProblems(raw: unknown, where: string): string[] {
       for (const [i, expression] of expressions.entries()) {
         if (!isRecord(expression) || !nonEmpty(expression["name"]) || !nonEmpty(expression["text"]))
           problems.push(`${where}.expressions[${i}] needs a name and text`);
+        else if (Object.keys(expression).some((key) => !EXPRESSION_KEYS.includes(key)))
+          problems.push(`${where}.expressions[${i}] may have only a name and text`);
         else if (names.has(expression["name"] as string))
           problems.push(`${where}.expressions[${i}] name "${expression["name"]}" is used twice`);
         else names.add(expression["name"] as string);
@@ -163,12 +181,13 @@ function lineProblems(raw: unknown, where: string): string[] {
   if (!isRecord(raw) || !nonEmpty(raw["speaker"]) || !nonEmpty(raw["line"]))
     return [`${where} needs a speaker and a line`];
   const at = raw["at_seconds"];
-  if (at !== undefined && at !== null && !(finite(at) && at >= 0))
+  if (present(at) && !(finite(at) && at >= 0))
     return [`${where}.at_seconds must be a number of seconds, or left out`];
   return [];
 }
 
-function atOf(raw: Record<string, unknown>): number | null {
+function atOf(raw: unknown): number | null {
+  if (!isRecord(raw)) return null;
   const at = raw["at_seconds"];
   return finite(at) && at >= 0 ? at : null;
 }
@@ -197,12 +216,290 @@ export function sceneSpans(scenes: readonly unknown[]): ({ start: number; end: n
   });
 }
 
+/** Whether a scene's sound section has a shape the host can read: a bed, cues and optional music. */
+function sceneSoundOk(raw: unknown): boolean {
+  if (!isRecord(raw) || !nonEmpty(raw["bed"])) return false;
+  if (present(raw["music"]) && !nonEmpty(raw["music"])) return false;
+  const cues = raw["cues"];
+  if (!present(cues)) return true;
+  if (!Array.isArray(cues)) return false;
+  return cues.every((cue) => {
+    if (!isRecord(cue) || !nonEmpty(cue["sound"]) || !nonEmpty(cue["serves"])) return false;
+    const at = cue["at"];
+    const on = cue["on"];
+    return present(at) !== present(on) && (present(at) ? finite(at) || nonEmpty(at) : nonEmpty(on));
+  });
+}
+
+/** Whether a camera section's colour has the shape the host reads (D-52): three owners and departures. */
+export function colourOk(raw: unknown): boolean {
+  if (!isRecord(raw)) return false;
+  if (!["dominant", "accent", "rest"].every((field) => nonEmpty(raw[field]))) return false;
+  const departures = raw["departures"];
+  return (
+    Array.isArray(departures) &&
+    departures.every(
+      (d) => isRecord(d) && nonEmpty(d["knob"]) && nonEmpty(d["to"]) && nonEmpty(d["why"]),
+    )
+  );
+}
+
+/** A scene's sound as the host holds it: the section when its shape reads, else nothing (D-68). */
+export function sceneSoundOf(raw: unknown):
+  | {
+      bed: string;
+      cues: { at?: number | string; on?: string; sound: string; serves: string }[];
+      music?: string | null;
+    }
+  | undefined {
+  if (!sceneSoundOk(raw)) return undefined;
+  const sound = raw as Record<string, unknown>;
+  return {
+    ...(sound as object),
+    bed: sound["bed"] as string,
+    cues: (Array.isArray(sound["cues"]) ? sound["cues"] : []) as {
+      at?: number | string;
+      on?: string;
+      sound: string;
+      serves: string;
+    }[],
+  };
+}
+
+/** A scene's beats as the host holds them: the list when every beat reads, else nothing (D-68). */
+export function beatsOf(raw: unknown): Beat[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const beats: Beat[] = [];
+  for (const beat of raw) {
+    if (!isRecord(beat) || !nonEmpty(beat["action"])) return undefined;
+    if (!["camera", "performance", "sound"].every((field) => optionalText(beat[field])))
+      return undefined;
+    const range = present(beat["seconds"]) ? rangeOf(beat["seconds"]) : null;
+    const duration = present(beat["duration"]) ? beat["duration"] : null;
+    if (present(beat["seconds"]) === present(beat["duration"])) return undefined;
+    if (present(beat["seconds"]) && range === null) return undefined;
+    if (duration !== null && !(finite(duration) && duration > 0)) return undefined;
+    const { seconds: _s, duration: _d, ...rest } = beat;
+    beats.push({
+      ...(rest as Omit<Beat, "seconds" | "duration">),
+      ...(range !== null ? { seconds: range } : { duration: duration as number }),
+    });
+  }
+  return beats;
+}
+
+/** A scene's spoken lines as the host holds them: the list when every line reads, else nothing (D-68). */
+export function dialogueOf(raw: unknown): DialogueLine[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  if (raw.some((entry) => lineProblems(entry, "").length > 0)) return undefined;
+  return raw.map((entry) => {
+    const { at_seconds: _at, ...rest } = entry as Record<string, unknown>;
+    const at = atOf(entry);
+    return {
+      ...(rest as { speaker: string; line: string }),
+      ...(at !== null ? { at_seconds: at } : {}),
+    };
+  });
+}
+
 /**
- * The problems of a script's video fields (D-67). Outside the mode
- * (`mode` undefined) only the fields present are checked; in the mode the
+ * A script's whole-piece section as the host holds it: the section, with
+ * its null fields left out, when it reads; else nothing (D-68).
+ */
+export function pieceOf(raw: unknown): PieceSection | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (videoScriptProblems({ piece: raw, scenes: [] }).length > 0) return undefined;
+  const held: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) if (present(value)) held[key] = value;
+  if (isRecord(held["dialogue_lock"])) {
+    const lock = held["dialogue_lock"];
+    held["dialogue_lock"] = {
+      ...lock,
+      lines: (lock["lines"] as unknown[]).map((line) => {
+        const { at_seconds: _at, ...rest } = line as Record<string, unknown>;
+        const at = atOf(line);
+        return { ...rest, ...(at !== null ? { at_seconds: at } : {}) };
+      }),
+    };
+  }
+  return held as PieceSection;
+}
+
+/** One spoken thing in a script (D-68): a line of dialogue or a scene's narration, placed in the piece. */
+export interface SpokenItem {
+  /** The scene's index. */
+  scene: number;
+  kind: "dialogue" | "narration";
+  /** The dialogue entry's index; null for narration. */
+  entry: number | null;
+  /** Null for narration. */
+  speaker: string | null;
+  line: string;
+  /** The second of the piece it is spoken at; null when only its scene is known. */
+  at: number | null;
+  /** The index of the lock line it speaks; null without a lock. */
+  lock: number | null;
+}
+
+/** A dialogue lock whose shape reads; null otherwise. */
+function lockOf(raw: Record<string, unknown>): DialogueLock | null {
+  const piece = raw["piece"];
+  if (!isRecord(piece)) return null;
+  const lock = piece["dialogue_lock"];
+  if (!isRecord(lock) || typeof lock["no_narration"] !== "boolean") return null;
+  const lines = lock["lines"];
+  if (!Array.isArray(lines) || lines.some((line) => lineProblems(line, "").length > 0)) return null;
+  return { no_narration: lock["no_narration"], lines: lines as DialogueLine[] };
+}
+
+/**
+ * Where every spoken thing of a script falls, and which lock line it speaks
+ * (D-68): one resolution, used to check the lock, to place the lines in
+ * the prompt and to warn of lock lines nobody speaks.
+ *
+ * - A line of dialogue speaks a lock line with the same speaker and words;
+ *   narration one with the same words. A locked second must fall inside
+ *   the scene (and in the line's own second, when the line gives one).
+ * - Each lock line is spoken once. A spoken thing that fits two lock lines
+ *   at different seconds is ambiguous and refused, so it is never placed
+ *   at one second and checked at another.
+ * - A line is placed at its own second, else at its lock line's, else in
+ *   its scene.
+ */
+export function resolveSpoken(raw: Record<string, unknown>): {
+  items: SpokenItem[];
+  problems: string[];
+  unspoken: DialogueLine[];
+} {
+  const scenes = Array.isArray(raw["scenes"]) ? (raw["scenes"] as unknown[]) : [];
+  const spans = sceneSpans(scenes);
+  const lock = lockOf(raw);
+  const lines = lock?.lines ?? [];
+  const used = new Set<number>();
+  const items: SpokenItem[] = [];
+  const problems: string[] = [];
+  const at = (k: number): number | null => atOf(lines[k]);
+  const secondsText = (ks: readonly number[]): string =>
+    ks.map((k) => (at(k) === null ? "no second" : `${fmtSeconds(at(k) as number)} s`)).join(", ");
+
+  /** The lock line a spoken thing speaks, or a problem. */
+  const pick = (
+    where: string,
+    quoted: string,
+    matches: number[],
+    own: number | null,
+    span: { start: number; end: number } | null,
+  ): number | null => {
+    if (matches.length === 0) {
+      problems.push(`${where} ${quoted} is not one of the dialogue lock's lines`);
+      return null;
+    }
+    const open = matches.filter((k) => !used.has(k));
+    if (open.length === 0) {
+      problems.push(
+        `${where} ${quoted} is spoken more often than the dialogue lock lists it (${matches.length} time${matches.length > 1 ? "s" : ""})`,
+      );
+      return null;
+    }
+    const fits = open.filter((k) => {
+      const locked = at(k);
+      if (locked === null) return true;
+      if (own !== null) return Math.floor(own + EPS) === Math.floor(locked + EPS);
+      if (span !== null) return locked >= span.start - EPS && locked < span.end - EPS;
+      return true;
+    });
+    if (fits.length === 0) {
+      const lockedAt = secondsText(open);
+      problems.push(
+        own !== null
+          ? `${where} speaks the locked line ${quoted} at ${fmtSeconds(own)} s; the lock puts it at ${lockedAt}`
+          : `${where} speaks the locked line ${quoted} in ${fmtSeconds(span?.start ?? 0)}-${fmtSeconds(span?.end ?? 0)} s; the lock puts it at ${lockedAt}`,
+      );
+      return null;
+    }
+    const seconds = new Set(fits.map((k) => at(k)));
+    if (seconds.size > 1) {
+      problems.push(
+        `${where} ${quoted} fits ${fits.length} of the dialogue lock's lines (${secondsText(fits)}); give it its at_seconds, or give the lock's lines seconds that tell them apart`,
+      );
+      return null;
+    }
+    const chosen = fits[0] as number;
+    used.add(chosen);
+    return chosen;
+  };
+
+  for (const [i, scene] of scenes.entries()) {
+    if (!isRecord(scene)) continue;
+    const span = spans[i] ?? null;
+    const voiceover = scene["voiceover"];
+    if (nonEmpty(voiceover)) {
+      let k: number | null = null;
+      if (lock !== null) {
+        if (lock.no_narration)
+          problems.push(`scenes[${i}].voiceover narrates, and the dialogue lock says no narration`);
+        else
+          k = pick(
+            `scenes[${i}].voiceover`,
+            `"${voiceover}"`,
+            lines.flatMap((line, n) => (sameLine(line.line, voiceover) ? [n] : [])),
+            null,
+            span,
+          );
+      }
+      items.push({
+        scene: i,
+        kind: "narration",
+        entry: null,
+        speaker: null,
+        line: voiceover,
+        at: k === null ? null : at(k),
+        lock: k,
+      });
+    }
+    const dialogue = scene["dialogue"];
+    if (!Array.isArray(dialogue)) continue;
+    for (const [j, entry] of dialogue.entries()) {
+      if (lineProblems(entry, "").length > 0) continue;
+      const spoken = entry as DialogueLine;
+      const ownAt = atOf(entry);
+      const own = ownAt !== null && span !== null ? span.start + ownAt : null;
+      let k: number | null = null;
+      if (lock !== null)
+        k = pick(
+          `scenes[${i}].dialogue[${j}]`,
+          `"${spoken.speaker}: ${spoken.line}"`,
+          lines.flatMap((line, n) =>
+            sameLine(line.speaker, spoken.speaker) && sameLine(line.line, spoken.line) ? [n] : [],
+          ),
+          own,
+          span,
+        );
+      items.push({
+        scene: i,
+        kind: "dialogue",
+        entry: j,
+        speaker: spoken.speaker,
+        line: spoken.line,
+        at: own ?? (k === null ? null : at(k)),
+        lock: k,
+      });
+    }
+  }
+  return {
+    items,
+    problems,
+    unspoken: lock === null ? [] : lines.filter((_, k) => !used.has(k)),
+  };
+}
+
+/**
+ * The problems of a script's video fields (D-67, D-68). In the mode the
  * whole-piece fields, numeric seconds, beats on every scene, performance on
  * at least one beat and, with `requireCamera`, a camera on every scene are
- * required too. `voiceover` is never required.
+ * required. Outside it (`mode` undefined) a script is checked only when it
+ * carries a whole-piece section, and then only the fields present. Null is
+ * absent. `voiceover` is never required.
  */
 export function videoScriptProblems(
   raw: Record<string, unknown>,
@@ -210,13 +507,13 @@ export function videoScriptProblems(
 ): string[] {
   const problems: string[] = [];
   const inMode = mode !== undefined;
+  if (!inMode && !present(raw["piece"])) return problems;
   const scenes = Array.isArray(raw["scenes"]) ? (raw["scenes"] as unknown[]) : [];
   let piece: Record<string, unknown> | null = null;
-  if (raw["piece"] !== undefined) {
+  if (present(raw["piece"])) {
     if (isRecord(raw["piece"])) piece = raw["piece"];
     else problems.push("piece must be an object: the whole-piece section");
-  }
-  if (inMode && piece === null && raw["piece"] === undefined)
+  } else
     problems.push(
       "script needs a piece section: a single-shot video prompt states the whole piece once (total_seconds, art_direction, sound, negatives, punchline), never in scene 1",
     );
@@ -225,7 +522,7 @@ export function videoScriptProblems(
   let total: number | null = null;
   if (piece !== null) {
     const given = piece["total_seconds"];
-    if (given !== undefined) {
+    if (present(given)) {
       if (finite(given) && given > 0) total = given;
       else problems.push("piece.total_seconds must be a number of seconds");
     } else if (inMode) problems.push("piece needs total_seconds");
@@ -235,7 +532,7 @@ export function videoScriptProblems(
       for (const field of ["art_direction", "sound"] as const)
         if (!nonEmpty(piece[field])) problems.push(`piece needs ${field}`);
     const negatives = piece["negatives"];
-    if (negatives === undefined) {
+    if (!present(negatives)) {
       if (inMode) problems.push("piece needs negatives: at least one thing that appears nowhere");
     } else if (!Array.isArray(negatives) || negatives.some((n) => !nonEmpty(n)))
       problems.push("piece.negatives must be a list of text");
@@ -244,13 +541,13 @@ export function videoScriptProblems(
     const cards = piece["cards"];
     const extra = piece["extra_cards"];
     const extraIds = new Set<string>();
-    if (extra !== undefined) {
+    if (present(extra)) {
       problems.push(...videoCardsProblems(extra, "piece.extra_cards"));
       if (Array.isArray(extra))
         for (const card of extra)
           if (isRecord(card) && nonEmpty(card["id"])) extraIds.add(card["id"]);
     }
-    if (cards !== undefined) {
+    if (present(cards)) {
       if (
         !Array.isArray(cards) ||
         cards.some((id) => !nonEmpty(id)) ||
@@ -277,8 +574,7 @@ export function videoScriptProblems(
           );
   }
 
-  // Scenes: numeric seconds where they are needed, beats, dialogue, camera.
-  const spans = sceneSpans(scenes);
+  // Scenes: numeric seconds where they are needed, beats, dialogue, camera, sound.
   let sum = 0;
   let allNumeric = true;
   let anyPerformance = false;
@@ -287,7 +583,7 @@ export function videoScriptProblems(
     const secs = secondsOf(scene["timing_seconds"]);
     if (secs === null) allNumeric = false;
     else sum += secs;
-    const beats = scene["beats"];
+    const beats = present(scene["beats"]) ? scene["beats"] : undefined;
     if (secs === null && (beats !== undefined || total !== null || inMode))
       problems.push(
         `scenes[${i}].timing_seconds must be a number of seconds ${beats !== undefined ? "when the scene has beats" : total !== null ? "when the piece has a total" : "in a single-shot video prompt"}`,
@@ -310,8 +606,8 @@ export function videoScriptProblems(
         for (const field of ["camera", "performance", "sound"] as const)
           if (!optionalText(beat[field])) problems.push(`${where}.${field} must be text or null`);
         if (nonEmpty(beat["performance"])) anyPerformance = true;
-        const hasRange = beat["seconds"] !== undefined;
-        const hasDuration = beat["duration"] !== undefined;
+        const hasRange = present(beat["seconds"]);
+        const hasDuration = present(beat["duration"]);
         if (hasRange === hasDuration) {
           problems.push(
             `${where} needs seconds (a range from the scene's start) or a duration, never both`,
@@ -350,7 +646,7 @@ export function videoScriptProblems(
           `scenes[${i}].beats add up to ${fmtSeconds(cursor)} seconds; the scene lasts ${fmtSeconds(secs)}`,
         );
     }
-    const dialogue = scene["dialogue"];
+    const dialogue = present(scene["dialogue"]) ? scene["dialogue"] : undefined;
     if (dialogue !== undefined) {
       if (!Array.isArray(dialogue)) problems.push(`scenes[${i}].dialogue must be a list of lines`);
       else
@@ -359,18 +655,30 @@ export function videoScriptProblems(
           const shape = lineProblems(entry, where);
           problems.push(...shape);
           if (shape.length === 0 && secs !== null) {
-            const at = atOf(entry as Record<string, unknown>);
-            if (at !== null && at > secs + EPS)
+            // A line at the scene's last second is the next scene's: inside means before the end.
+            const at = atOf(entry);
+            if (at !== null && at >= secs - EPS)
               problems.push(
-                `${where}.at_seconds ${fmtSeconds(at)} is outside the scene's ${fmtSeconds(secs)} seconds`,
+                `${where}.at_seconds ${fmtSeconds(at)} is outside the scene's ${fmtSeconds(secs)} seconds (from 0, before ${fmtSeconds(secs)})`,
               );
           }
         }
     }
+    // A sound or colour section the host cannot read is a problem here,
+    // never a crash later (D-68).
+    if (present(scene["sound"]) && !sceneSoundOk(scene["sound"]))
+      problems.push(
+        `scenes[${i}].sound must have a bed, and cues each with a sound, what it serves and at (a second) or on (a quoted span)`,
+      );
+    const camera = scene["camera"];
+    if (isRecord(camera) && present(camera["colour"]) && !colourOk(camera["colour"]))
+      problems.push(
+        `scenes[${i}].camera.colour must have dominant, accent and rest, and departures each with a knob, to and why`,
+      );
     if (inMode && mode?.requireCamera === true) {
       const beatCamera =
         Array.isArray(beats) && beats.some((b) => isRecord(b) && nonEmpty(b["camera"]));
-      if (scene["camera"] === undefined && !beatCamera)
+      if (!present(camera) && !beatCamera)
         problems.push(`scenes[${i}] needs a camera: a camera section, or camera on a beat`);
     }
   }
@@ -385,7 +693,7 @@ export function videoScriptProblems(
   if (piece !== null) {
     // The punchline: how the last seconds land, inside the piece.
     const punchline = piece["punchline"];
-    if (punchline === undefined) {
+    if (!present(punchline)) {
       if (inMode) problems.push("piece needs a punchline: how the last seconds land");
     } else if (!isRecord(punchline))
       problems.push("piece.punchline must be an object with seconds, setup, beat and reaction");
@@ -408,7 +716,7 @@ export function videoScriptProblems(
 
     // The dialogue lock: only these lines are spoken.
     const lock = piece["dialogue_lock"];
-    if (lock !== undefined) {
+    if (present(lock)) {
       if (
         !isRecord(lock) ||
         typeof lock["no_narration"] !== "boolean" ||
@@ -425,74 +733,15 @@ export function videoScriptProblems(
           if (shape.length > 0) linesOk = false;
           problems.push(...shape);
           if (shape.length === 0 && length !== null) {
-            const at = atOf(line as Record<string, unknown>);
+            const at = atOf(line);
             if (at !== null && at >= length - EPS)
               problems.push(
                 `piece.dialogue_lock.lines[${k}].at_seconds ${fmtSeconds(at)} is outside the piece's ${fmtSeconds(length)} seconds`,
               );
           }
         }
-        if (linesOk)
-          problems.push(
-            ...lockProblems(scenes, spans, lines as DialogueLine[], lock["no_narration"]),
-          );
+        if (linesOk) problems.push(...resolveSpoken(raw).problems);
       }
-    }
-  }
-  return problems;
-}
-
-/** Whether the script's spoken text stays inside a well-shaped lock. */
-function lockProblems(
-  scenes: readonly unknown[],
-  spans: readonly ({ start: number; end: number } | null)[],
-  lines: readonly DialogueLine[],
-  noNarration: boolean,
-): string[] {
-  const problems: string[] = [];
-  for (const [i, scene] of scenes.entries()) {
-    if (!isRecord(scene)) continue;
-    const voiceover = scene["voiceover"];
-    if (nonEmpty(voiceover)) {
-      if (noNarration)
-        problems.push(`scenes[${i}].voiceover narrates, and the dialogue lock says no narration`);
-      else if (!lines.some((line) => sameLine(line.line, voiceover)))
-        problems.push(
-          `scenes[${i}].voiceover "${voiceover}" is not one of the dialogue lock's lines`,
-        );
-    }
-    const dialogue = scene["dialogue"];
-    if (!Array.isArray(dialogue)) continue;
-    const span = spans[i] ?? null;
-    for (const [j, entry] of dialogue.entries()) {
-      if (lineProblems(entry, "").length > 0) continue;
-      const spoken = entry as DialogueLine;
-      const where = `scenes[${i}].dialogue[${j}]`;
-      const locked = lines.filter(
-        (line) => sameLine(line.speaker, spoken.speaker) && sameLine(line.line, spoken.line),
-      );
-      if (locked.length === 0) {
-        problems.push(
-          `${where} "${spoken.speaker}: ${spoken.line}" is not one of the dialogue lock's lines`,
-        );
-        continue;
-      }
-      // A locked second: the line is spoken in that second of the piece.
-      const seconds = locked
-        .map((line) => atOf(line as unknown as Record<string, unknown>))
-        .filter((at): at is number => at !== null);
-      if (seconds.length === 0 || span === null) continue;
-      const at = atOf(entry as Record<string, unknown>);
-      if (at !== null) {
-        const abs = span.start + at;
-        if (!seconds.some((s) => Math.floor(abs + EPS) === Math.floor(s + EPS)))
-          problems.push(
-            `${where} speaks the locked line "${spoken.line}" at ${fmtSeconds(abs)} s; the lock puts it at ${seconds.map(fmtSeconds).join(" or ")} s`,
-          );
-      } else if (!seconds.some((s) => s >= span.start - EPS && s < span.end - EPS))
-        problems.push(
-          `${where} speaks the locked line "${spoken.line}" in ${fmtSeconds(span.start)}-${fmtSeconds(span.end)} s; the lock puts it at ${seconds.map(fmtSeconds).join(" or ")} s`,
-        );
     }
   }
   return problems;
@@ -500,26 +749,5 @@ function lockProblems(
 
 /** The lock's lines nobody speaks: a warning of the assembly, never a refusal. */
 export function unspokenLockLines(raw: Record<string, unknown>): DialogueLine[] {
-  const piece = raw["piece"];
-  if (!isRecord(piece) || !isRecord(piece["dialogue_lock"])) return [];
-  const lines = piece["dialogue_lock"]["lines"];
-  if (!Array.isArray(lines)) return [];
-  const scenes = Array.isArray(raw["scenes"]) ? raw["scenes"] : [];
-  const spoken: DialogueLine[] = [];
-  for (const scene of scenes) {
-    if (!isRecord(scene)) continue;
-    if (Array.isArray(scene["dialogue"]))
-      for (const entry of scene["dialogue"])
-        if (isRecord(entry) && nonEmpty(entry["speaker"]) && nonEmpty(entry["line"]))
-          spoken.push(entry as unknown as DialogueLine);
-    if (nonEmpty(scene["voiceover"])) spoken.push({ speaker: "", line: scene["voiceover"] });
-  }
-  return (lines as DialogueLine[]).filter(
-    (line) =>
-      isRecord(line) &&
-      !spoken.some(
-        (s) =>
-          sameLine(s.line, line.line) && (s.speaker === "" || sameLine(s.speaker, line.speaker)),
-      ),
-  );
+  return resolveSpoken(raw).unspoken;
 }

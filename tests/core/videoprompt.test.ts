@@ -224,7 +224,7 @@ describe("the script of a single-shot video prompt (D-67)", () => {
       doc.scenes[1].dialogue[0].at_seconds = 3;
     });
     expect(validateScript(late, "goal-1", { videoPrompt: MODE })).toContain(
-      'scenes[1].dialogue[0] speaks the locked line "Not today, toaster." at 10 s; the lock puts it at 8 s',
+      'scenes[1].dialogue[0] speaks the locked line "Pip: Not today, toaster." at 10 s; the lock puts it at 8 s',
     );
   });
 
@@ -367,6 +367,24 @@ describe("the layer slots and the mode's switch (D-67)", () => {
     expect(bad({ look: "x" })).toBe("invalid_layer");
     expect(bad({ cards: [{ id: "pip", names: "Pip" }] })).toBe("invalid_layer");
     expect(bad({ art_direction: "" })).toBe("invalid_layer");
+    // A key a card does not have is refused, never dropped silently (D-68).
+    expect(
+      bad({
+        cards: [{ id: "pip", names: "Pip", text: "a grey cat", expression: "deadpan" }],
+      }),
+    ).toBe("invalid_layer");
+    expect(
+      bad({
+        cards: [
+          {
+            id: "pip",
+            names: "Pip",
+            text: "a grey cat",
+            expressions: [{ name: "deadpan", text: "flat", when: "always" }],
+          },
+        ],
+      }),
+    ).toBe("invalid_layer");
   });
 
   test("a script type turns the mode on, with a free-text label", () => {
@@ -653,5 +671,262 @@ describe("the scenarios of change C-29", () => {
     expect(built.problems).toContain(
       'piece.cards names "lighthouse", which is no video_prompt card of the story\'s rules layers',
     );
+  });
+});
+
+// Review 1 (D-68): legacy scripts and styles outside the mode, the lock
+// resolved once, malformed sections, and the assembly's rendering fixes.
+// Every fixture is invented.
+describe("scripts filed before the video fields, and styles outside the mode (D-68)", () => {
+  const legacy = (scene: Record<string, unknown>): Record<string, unknown> => ({
+    schema: "bungo-script/v1",
+    goal_ref: "goal-1",
+    scenes: [
+      {
+        id: "scene-1",
+        picture: "A kettle",
+        voiceover: "Water.",
+        timing_seconds: "about 4",
+        ...scene,
+      },
+    ],
+  });
+  const shapes: Record<string, unknown>[] = [
+    { dialogue: "A: hi" },
+    { dialogue: [{ character: "A", line: "hi" }] },
+    { beats: ["one", "two"] },
+    { beats: null, dialogue: null },
+    { sound: { cues: "silence" } },
+    {
+      camera: {
+        shot_size: "wide",
+        camera_move: "still",
+        motivation: "calm",
+        lens: "35mm",
+        focus: "deep",
+        transition_in: "cut",
+        transition_out: "cut",
+        vfx: null,
+        light: "window",
+        colour: "warm",
+      },
+    },
+  ];
+
+  test("outside the mode a script without a piece section is never refused for the new fields", () => {
+    for (const shape of shapes) {
+      const raw = legacy(shape);
+      expect(videoScriptProblems(raw)).toEqual([]);
+      expect(validateScript(raw, "goal-1", { readBack: true })).toEqual([]);
+    }
+  });
+
+  test("read back, what does not read is left out and the rest reads as before", () => {
+    for (const shape of shapes) {
+      const scene = scriptOf(legacy(shape)).scenes[0];
+      expect(scene?.voiceover).toBe("Water.");
+      expect(scene?.beats).toBeUndefined();
+      expect(scene?.dialogue).toBeUndefined();
+      expect(scene?.sound).toBeUndefined();
+      expect((scene?.camera as Record<string, unknown> | undefined)?.["colour"]).toBeUndefined();
+    }
+    // A whole-piece section that does not read is left out too.
+    const odd = { ...legacy({}), piece: { total_seconds: "soon", negatives: "none" } };
+    expect(validateScript(odd, "goal-1", { readBack: true })).toEqual([]);
+    expect(scriptOf(odd).piece).toBeUndefined();
+  });
+
+  test("null is absent: a null piece, null beats and null lock fields pass", () => {
+    const raw = { ...legacy({ beats: null, dialogue: null }), piece: null };
+    expect(validateScript(raw, "goal-1")).toEqual([]);
+    const nulls = edit((doc) => {
+      doc.piece.extra_cards = null;
+      doc.piece.performance = null;
+      doc.piece.punchline.escalation = null;
+      doc.scenes[1].dialogue[0].at_seconds = null;
+    });
+    expect(validateScript(nulls, "goal-1", { videoPrompt: MODE })).toEqual([]);
+    expect(scriptOf(nulls).piece?.extra_cards).toBeUndefined();
+  });
+
+  test("outside the mode a script that carries a piece section is checked, only for what it has", () => {
+    const raw = { ...legacy({}), piece: { negatives: ["a second kettle"], total_seconds: 9 } };
+    expect(validateScript(raw, "goal-1").join(" ")).toContain(
+      "scenes[0].timing_seconds must be a number of seconds when the piece has a total",
+    );
+    const fine = {
+      ...legacy({ timing_seconds: 9 }),
+      piece: { negatives: ["a second kettle"], total_seconds: 9 },
+    };
+    expect(validateScript(fine, "goal-1")).toEqual([]);
+  });
+
+  test("in the mode a sound or colour that does not read is a structured problem", () => {
+    const sound = edit((doc) => {
+      doc.scenes[0].sound = { cues: "silence" };
+    });
+    expect(validateScript(sound, "goal-1", { videoPrompt: MODE })).toContain(
+      "scenes[0].sound must have a bed, and cues each with a sound, what it serves and at (a second) or on (a quoted span)",
+    );
+    const colour = edit((doc) => {
+      doc.scenes[0].camera.colour = { dominant: "cream" };
+    });
+    expect(validateScript(colour, "goal-1", { videoPrompt: MODE })).toContain(
+      "scenes[0].camera.colour must have dominant, accent and rest, and departures each with a knob, to and why",
+    );
+  });
+
+  test("a line at the scene's last second is outside it", () => {
+    const end = edit((doc) => {
+      doc.scenes[1].dialogue[0].at_seconds = 5;
+    });
+    expect(validateScript(end, "goal-1", { videoPrompt: MODE })).toContain(
+      "scenes[1].dialogue[0].at_seconds 5 is outside the scene's 5 seconds (from 0, before 5)",
+    );
+  });
+});
+
+describe("the dialogue lock is resolved once, for checking and for placing (D-68)", () => {
+  const build = (script: unknown) =>
+    buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: slots(),
+      label: null,
+    });
+
+  test("narration is held to the locked second: a line locked at 8 s is not narrated in 0-7 s", () => {
+    const early = edit((doc) => {
+      doc.piece.dialogue_lock.no_narration = false;
+      doc.piece.dialogue_lock.lines = [
+        { speaker: "Pip", line: "Not today, toaster.", at_seconds: 8 },
+      ];
+      doc.scenes[0].voiceover = "Not today, toaster.";
+      doc.scenes[1].dialogue = [];
+    });
+    expect(validateScript(early, "goal-1", { videoPrompt: MODE })).toContain(
+      'scenes[0].voiceover speaks the locked line "Not today, toaster." in 0-7 s; the lock puts it at 8 s',
+    );
+  });
+
+  test("an untimed line is placed at its lock line's second in the prompt", () => {
+    const untimed = edit((doc) => {
+      doc.scenes[1].dialogue = [{ speaker: "Pip", line: "Not today, toaster." }];
+    });
+    expect(validateScript(untimed, "goal-1", { videoPrompt: MODE })).toEqual([]);
+    const built = build(untimed);
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown).toContain('  - 8 s · Pip: "Not today, toaster."');
+    expect(built.markdown).not.toContain('7–12 s · Pip: "Not today, toaster."');
+  });
+
+  test("an untimed line outside its lock line's window is refused", () => {
+    const wrongScene = edit((doc) => {
+      doc.scenes[1].dialogue = [];
+      doc.scenes[0].dialogue = [{ speaker: "Pip", line: "Not today, toaster." }];
+    });
+    expect(validateScript(wrongScene, "goal-1", { videoPrompt: MODE })).toContain(
+      'scenes[0].dialogue[0] speaks the locked line "Pip: Not today, toaster." in 0-7 s; the lock puts it at 8 s',
+    );
+  });
+
+  test("a line that fits two lock lines at different seconds is ambiguous and refused", () => {
+    const twice = edit((doc) => {
+      doc.piece.dialogue_lock.lines = [
+        { speaker: "Pip", line: "Mrrp.", at_seconds: 8 },
+        { speaker: "Pip", line: "Mrrp.", at_seconds: 10 },
+      ];
+      doc.scenes[1].dialogue = [{ speaker: "Pip", line: "Mrrp." }];
+    });
+    expect(validateScript(twice, "goal-1", { videoPrompt: MODE })).toContain(
+      "scenes[1].dialogue[0] \"Pip: Mrrp.\" fits 2 of the dialogue lock's lines (8 s, 10 s); give it its at_seconds, or give the lock's lines seconds that tell them apart",
+    );
+    // Given its second, it is no longer ambiguous; the other line is unspoken.
+    const timed = edit((doc) => {
+      doc.piece.dialogue_lock.lines = [
+        { speaker: "Pip", line: "Mrrp.", at_seconds: 8 },
+        { speaker: "Pip", line: "Mrrp.", at_seconds: 10 },
+      ];
+      doc.scenes[1].dialogue = [{ speaker: "Pip", line: "Mrrp.", at_seconds: 3 }];
+    });
+    expect(validateScript(timed, "goal-1", { videoPrompt: MODE })).toEqual([]);
+    const built = build(timed);
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.warnings).toEqual([
+      'The dialogue lock\'s line "Pip: Mrrp." is spoken in no scene.',
+    ]);
+  });
+
+  test("a locked line is spoken once", () => {
+    const again = edit((doc) => {
+      doc.scenes[1].dialogue.push({ speaker: "Pip", line: "Not today, toaster.", at_seconds: 1.5 });
+    });
+    expect(validateScript(again, "goal-1", { videoPrompt: MODE })).toContain(
+      'scenes[1].dialogue[1] "Pip: Not today, toaster." is spoken more often than the dialogue lock lists it (1 time)',
+    );
+  });
+});
+
+describe("the assembly's rendering (D-68)", () => {
+  const build = (script: unknown, given: ResolvedVideoPromptSlots = slots()) =>
+    buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: given,
+      label: null,
+    });
+  const soundSection = (md: string): string =>
+    md.slice(md.indexOf("## 6. Sound and dialogue"), md.indexOf("## 7. Negatives"));
+
+  test("the screen-only marker is left out of the prompt", () => {
+    const built = build(
+      edit((doc) => {
+        doc.scenes[0].on_screen = "BREAKFAST, DAY 40 (screen-only)";
+      }),
+    );
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown).toContain("On screen: BREAKFAST, DAY 40");
+    expect(built.markdown).not.toContain("screen-only");
+  });
+
+  test("no narration comes first, the lock's lines nest under the lock", () => {
+    const built = build(piece());
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    const section = soundSection(built.markdown);
+    const lines = section.split("\n");
+    const noNarration = lines.indexOf("- No narration.");
+    const lock = lines.indexOf(
+      "- Only these lines are spoken, word for word; nothing else is said.",
+    );
+    expect(noNarration).toBeGreaterThan(-1);
+    expect(lock).toBe(noNarration + 1);
+    expect(lines[lock + 1]).toBe('  - 8 s · Pip: "Not today, toaster."');
+  });
+
+  test("an empty lock, or nothing spoken, reads as no spoken words", () => {
+    const silent = edit((doc) => {
+      doc.piece.dialogue_lock.lines = [];
+      doc.scenes[1].dialogue = [];
+    });
+    const built = build(silent);
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    const section = soundSection(built.markdown);
+    expect(section).toContain("- No narration.\n- No spoken words.");
+    expect(section).not.toContain("Only these lines");
+  });
+
+  test("text of several lines stays inside its bullet", () => {
+    const given = slots();
+    const built = build(piece(), {
+      ...given,
+      art_direction: given.art_direction
+        ? { ...given.art_direction, text: "Flat colour.\n## Not a heading\nThick ink outlines." }
+        : null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown).toContain("- Flat colour.\n  ## Not a heading\n  Thick ink outlines.");
+    expect(built.markdown).not.toMatch(/^## Not a heading/m);
   });
 });

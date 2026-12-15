@@ -18,10 +18,17 @@ import {
   type DialogueLine,
   fmtSeconds,
   type PieceSection,
+  resolveSpoken,
   secondsOf,
-  unspokenLockLines,
   type VideoCard,
 } from "./videoscript.ts";
+
+/**
+ * The marker a writer ends unspoken on-screen text with (the rewrite's
+ * screen-only rule). It is an instruction to the reviewer, never text to
+ * draw: the assembly leaves it out (D-68).
+ */
+const SCREEN_ONLY = /\s*\(screen-only\)\s*$/i;
 
 /** The paste-ready prompt, as Markdown. */
 export const VIDEO_PROMPT_FILE = "video-prompt.md";
@@ -154,7 +161,8 @@ export function buildVideoPrompt(input: {
   if (problems.length > 0) return { ok: false, problems };
 
   const script = scriptOf(raw);
-  const piece = (raw["piece"] ?? {}) as PieceSection;
+  // The section as the host holds it: null fields left out (D-68).
+  const piece: PieceSection = script.piece ?? {};
   const total = piece.total_seconds as number;
   // Where each scene sits in the piece: every scene's seconds are numbers here.
   let cursor = 0;
@@ -206,10 +214,11 @@ export function buildVideoPrompt(input: {
       from: sceneFrom(scene.id, "picture"),
       text: `${range(start, end)} · ${scene.id}: ${scene.picture}`,
     });
-    if (scene.on_screen)
+    const onScreen = (scene.on_screen ?? "").replace(SCREEN_ONLY, "");
+    if (onScreen.trim() !== "")
       push("beats", {
         from: sceneFrom(scene.id, "on_screen"),
-        text: `On screen: ${scene.on_screen}`,
+        text: `On screen: ${onScreen}`,
         level: 1,
       });
     for (const { at, index } of beats)
@@ -256,13 +265,15 @@ export function buildVideoPrompt(input: {
         });
     }
 
-  // 6. Sound and dialogue: the piece's sound, each scene's and beat's, then
-  // every spoken line in time order, inside the lock when there is one.
+  // 6. Sound and dialogue: the piece's sound, each scene's and beat's, the
+  // handover sounds of the seams, then every spoken line in time order,
+  // under the lock when there is one.
   if (nonEmpty(piece.sound)) push("sound-dialogue", { from: "piece.sound", text: piece.sound });
   if (script.sound?.bed)
     push("sound-dialogue", { from: "sound.bed", text: `Bed: ${script.sound.bed}` });
   if (script.sound?.music)
     push("sound-dialogue", { from: "sound.music", text: `Music: ${script.sound.music}` });
+  const sceneAt = new Map(placed.map((p) => [p.scene.id, p]));
   for (const { scene, start, end, beats } of placed) {
     if (scene.sound) {
       const cues = scene.sound.cues
@@ -286,42 +297,59 @@ export function buildVideoPrompt(input: {
         });
     }
   }
-  const lock = piece.dialogue_lock;
-  if (lock) {
+  // A sound that crosses a handover is written on its seam (D-52): placed
+  // at the second the next scene starts (0 for the opening, the end for
+  // the ending).
+  for (const [k, seam] of (script.seams ?? []).entries()) {
+    if (!nonEmpty(seam.sound)) continue;
+    const second =
+      seam.to !== null
+        ? (sceneAt.get(seam.to)?.start ?? 0)
+        : seam.from !== null
+          ? (sceneAt.get(seam.from)?.end ?? total)
+          : 0;
     push("sound-dialogue", {
-      from: "piece.dialogue_lock",
-      text: "Only these lines are spoken, word for word; nothing else is said.",
+      from: `seams[${k}].sound`,
+      text: `${fmtSeconds(second)} s · handover ${seam.from ?? "opening"} to ${seam.to ?? "ending"}: ${seam.sound}`,
     });
-    if (lock.no_narration)
-      push("sound-dialogue", { from: "piece.dialogue_lock.no_narration", text: "No narration." });
   }
-  const spoken: { at: number; part: PromptPart }[] = [];
-  for (const { scene, start, end } of placed) {
-    if (nonEmpty(scene.voiceover))
-      spoken.push({
-        at: start,
+  // Where each line is spoken comes from the same resolution the lock was
+  // checked with (D-68): its own second, else its lock line's, else its scene.
+  const lock = piece.dialogue_lock;
+  const resolved = resolveSpoken(raw);
+  const spoken = resolved.items
+    .map((item) => {
+      const placedScene = placed[item.scene];
+      const window = placedScene ? range(placedScene.start, placedScene.end) : "";
+      const when = item.at !== null ? `${fmtSeconds(item.at)} s` : window;
+      const sceneId = placedScene?.scene.id ?? `${item.scene}`;
+      return {
+        at: item.at ?? placedScene?.start ?? 0,
         part: {
-          from: sceneFrom(scene.id, "voiceover"),
-          text: `${range(start, end)} · narration: "${scene.voiceover}"`,
+          from:
+            item.kind === "narration"
+              ? sceneFrom(sceneId, "voiceover")
+              : sceneFrom(sceneId, `dialogue[${item.entry ?? 0}]`),
+          text:
+            item.kind === "narration"
+              ? `${when} · narration: "${item.line}"`
+              : `${when} · ${item.speaker ?? ""}: "${item.line}"`,
           ...(lock ? { level: 1 as const } : {}),
         },
+      };
+    })
+    .sort((a, b) => a.at - b.at);
+  if (lock?.no_narration)
+    push("sound-dialogue", { from: "piece.dialogue_lock.no_narration", text: "No narration." });
+  if (spoken.length === 0) push("sound-dialogue", { from: "scenes", text: "No spoken words." });
+  else {
+    if (lock)
+      push("sound-dialogue", {
+        from: "piece.dialogue_lock",
+        text: "Only these lines are spoken, word for word; nothing else is said.",
       });
-    for (const [j, entry] of (scene.dialogue ?? []).entries()) {
-      const at = typeof entry.at_seconds === "number" ? start + entry.at_seconds : null;
-      spoken.push({
-        at: at ?? start,
-        part: {
-          from: sceneFrom(scene.id, `dialogue[${j}]`),
-          text: `${at !== null ? `${fmtSeconds(at)} s` : range(start, end)} · ${entry.speaker}: "${entry.line}"`,
-          ...(lock ? { level: 1 as const } : {}),
-        },
-      });
-    }
+    for (const { part } of spoken) push("sound-dialogue", part);
   }
-  spoken.sort((a, b) => a.at - b.at);
-  for (const { part } of spoken) push("sound-dialogue", part);
-  if (spoken.length === 0 && !lock)
-    push("sound-dialogue", { from: "scenes", text: "No spoken words." });
 
   // 7. Negatives: the piece's, as written.
   for (const [k, negative] of (piece.negatives ?? []).entries())
@@ -376,7 +404,7 @@ export function buildVideoPrompt(input: {
       parts: sections.get(section.key) ?? [],
     })),
   };
-  const warnings = unspokenLockLines(raw).map(
+  const warnings = resolved.unspoken.map(
     (line: DialogueLine) =>
       `The dialogue lock's line "${line.speaker}: ${line.line}" is spoken in no scene.`,
   );
@@ -389,7 +417,14 @@ export function videoPromptMarkdown(prompt: VideoPrompt): string {
   if (prompt.label !== null) lines.push("", `For: ${prompt.label}`);
   for (const [i, section] of prompt.sections.entries()) {
     lines.push("", `## ${i + 1}. ${section.title}`, "");
-    for (const part of section.parts) lines.push(`${part.level === 1 ? "  " : ""}- ${part.text}`);
+    for (const part of section.parts) {
+      // A text of several lines stays inside its bullet (D-68): every
+      // continuation line is indented to the bullet's text.
+      const indent = part.level === 1 ? "  " : "";
+      const [first, ...rest] = part.text.split(/\r?\n/);
+      lines.push(`${indent}- ${first ?? ""}`);
+      for (const line of rest) lines.push(line.trim() === "" ? "" : `${indent}  ${line}`);
+    }
   }
   return `${lines.join("\n")}\n`;
 }
