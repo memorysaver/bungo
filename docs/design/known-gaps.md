@@ -74,9 +74,12 @@ Agents that ran 0.19.0 drafts for a channel hit four gaps:
   too, seen while waiting, and is started once more the same way.
 - It is started again only when nothing of the first start is left: hc
   ended its terminal (or no longer knows it) and its candidate dir is
-  empty. Otherwise the run fails at once (`start_not_retried`), naming the
-  terminal that may still be running (`hc kill <terminal>`) or the files,
-  so two agents never work in one run dir. Each failed
+  empty. A program that was seen to exit counts as gone, whatever hc
+  answers to the kill. Otherwise the run fails at once
+  (`start_not_retried`), naming the terminal that may still be running
+  (`hc kill <terminal>`, `left_running`) or the files, so two agents never
+  work in one run dir. A run that never started, also one seen to exit
+  after its screen changed, spends no attempt of the fill module's cap. Each failed
   start is kept on the run (`start_failures`: when, which terminal,
   which kind, what was waited, the screen) and in its history; progress
   says that the start is tried again.
