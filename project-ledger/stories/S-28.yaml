@@ -69,7 +69,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T20:40:04.029Z
+updated_at: 2026-12-15T20:40:39.049Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
@@ -81,6 +81,7 @@ data:
   fix5_commits_through: c20b7de
   fix6_commits_through: df27f2a
   fix7_commits_through: 946317b
+  fix8_commits_through: 333b801
   released_in: 0.23.0
   verification:
     adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
@@ -233,6 +234,17 @@ data:
       checks: 'npm run check pass; npm test -- --maxWorkers=4: 69 files, 1226 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
       commits: 1df232d..946317b
       scratch_rewrites_from_ef2c121: 'no migration: at ef2c121 record.runs was built from the held steps after the round loop, so it already names the kept cinematography run; rewriteRunOf reads that run'
+    fix8:
+      bdd_coverage_c37:
+      - 'named-runs-only: tests/host/video-prompt.test.ts ''a rewrite whose named run is gone, or that names a replaced camera only, is not read (Astra 8.1)'''
+      - 'round-ends-what-it-started: tests/host/video-prompt.test.ts ''a round whose uncertain start…'', ''a round whose uncertain terminal cannot be looked up…'', ''a round whose agent did not start and whose terminal could not be ended…'', ''a connection lost while the round''s agent works…'', ''a connection lost with no new one to be had…'', ''a round whose connection drops while its agent starts…'''
+      - 'malformed-cue-in-round: tests/host/video-prompt.test.ts ''a round whose camera pass carries a cue that quotes nothing…'' and tests/core/shotbook.test.ts ''a cue whose quote is not text is never looked up'''
+      - 'no-zero-length-beat / fine-line-second: tests/core/videoprompt.test.ts ''a beat too short to have a printable length is refused…'' and ''the shortest beat allowed prints with a length…'''
+      - 'one-start: tests/core/videoprompt.test.ts ''two lines at one second, one of them reached by arithmetic…'' and ''lines that start together and do not fit are still one warning…'''
+      - 'still-camera: tests/core/videoprompt.test.ts ''a locked-off camera held to the end is no move…'' and ''a camera that moves, or says it is still and then moves…'''
+      - 'denied-take-and-seam-kind: tests/core/videoprompt.test.ts ''a handover that denies or ends a continuous take…'' and ''a seam whose kind names a continuous take, hyphenated or underscored…'''
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1241 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
+      commits: 5be18c8..333b801
     manual_run_2026-12-16:
       aep_check: PASS (725 records)
       aep_spec_check: PASS
