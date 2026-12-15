@@ -158,7 +158,9 @@ bungo rewrite --story <id> --style <word> --series <series-id> --episode <n> [--
   and `--from-rewrite` keep their existing meanings and stay refused
   together, and `--series` with `--from-rewrite` is refused too: an
   episode starts from the accepted base and the bible, not from another
-  episode's script.
+  episode's script. Since 0.19.0 (D-58) the pair is accepted when the
+  rewrite is already that episode and refused otherwise
+  (`series_with_from_rewrite`).
 - `bungo feel --story <id> --rewrite <rewrite-id>` keeps working for an
   episode rewrite: the reaction is about that episode's script, and the
   next rewrite of that episode answers it (D-36, D-37). A reaction to
@@ -218,8 +220,9 @@ bungo rewrite --story <id> --style <word> --series <series-id> --episode <n> [--
 - A bible re-accepted with a new digest marks episodes written against
   the old digest as stale in `bungo series show`; nothing is rewritten
   for them.
-- `--series` with `--from-rewrite` together is refused before anything
-  is read.
+- Until 0.18.0, `--series` with `--from-rewrite` was refused. Since
+  0.19.0 (D-58) it is accepted when the rewrite is already that episode
+  and refused otherwise.
 - The writer of an episode never reviews it: the align run is the
   reviewer's role, in its own run.
 
