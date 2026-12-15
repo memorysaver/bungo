@@ -76,7 +76,7 @@ does not.
 
 | Term                       | What it is                                                                         | Use it when                                                      |
 | -------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Hard cut                   | One shot simply replaces the next.                                                 | The default; keep the eye-line and screen direction.             |
+| Hard cut                   | The next shot simply replaces this one.                                            | The default; keep the eye-line and screen direction.             |
 | Smash cut                  | An abrupt cut from one mood or volume to its opposite.                             | Comic contrast: from calm to chaos, from a boast to its failure. |
 | Whip pan                   | A pan so fast the image blurs into streaks.                                        | Switching attention to something beside the subject with energy. |
 | Whip cut (whip transition) | Two whip pans joined in the blur, so one shot hands over to another place or time. | Fast movement between places while keeping momentum.             |

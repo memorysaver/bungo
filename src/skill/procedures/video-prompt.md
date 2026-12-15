@@ -65,9 +65,13 @@ series keeps goes in the series layer
 }
 ```
 
-Both are optional. bungo ships no anchor and no card. The anchor and the
-cards are placed in the prompt word for word; the writer cites cards by
-id and never retypes them.
+Both are optional. bungo ships no anchor and no card. A card takes only
+these keys (and an expression only `name` and `text`); any other key
+refuses the layer, so nothing is dropped silently. The anchor and the
+cards are placed in the prompt word for word; the writer, the
+cinematographer and the reviewer are handed the cards whole (kind, text,
+expressions) in their packet and as the input `video-prompt/cards.json`,
+and the writer cites cards by id and never retypes them.
 
 ## 2. The rewrite (the routed writer fills the fields)
 
@@ -89,19 +93,33 @@ the whole piece once in `piece` and splits every scene into beats:
 - Each scene: `timing_seconds` as a number, `beats` (each with `seconds`
   from the scene's start, or a `duration`, and an `action`, with
   optional `camera`, `performance` and `sound`), and `dialogue` for the
-  lines spoken in it. `voiceover` is optional: null when nothing is
-  narrated.
+  lines spoken in it (`speaker`, `line`, optionally `at_seconds` from
+  the scene's start, before its end). `voiceover` is optional: null when
+  nothing is narrated. A piece may have no narration, or no spoken words
+  at all; in the mode, text spoken in a scene's dialogue counts as
+  spoken, and only text spoken nowhere is flagged ` (screen-only)` (the
+  marker is for the reviewer; the prompt leaves it out).
 - `dialogue_lock`: the only lines spoken (`speaker`, `line`, optionally
   `at_seconds` from the piece's start) and `no_narration`.
+- Null is the same as leaving a field out.
 
 The host checks it before the rewrite goes on: beats run from 0 and add
 up to their scene's seconds, scenes add up to `total_seconds`, every
-spoken line is one of the lock's lines (and in its second, when the lock
-gives one), nothing is narrated under `no_narration`, the punchline sits
-inside the piece, and the whole-piece fields, a camera on every scene
-and a performance on at least one beat are there. A writer whose script
-misses is asked again, with the problems. The reviewer adds a
+spoken line (dialogue, and narration when the lock allows it) is one of
+the lock's lines, spoken once, and inside its scene at the lock's second
+when the lock gives one; a line that fits two lock lines at different
+seconds must give its own `at_seconds`. Nothing is narrated under
+`no_narration`, the punchline sits inside the piece, a scene's sound and
+colour have the shape the host reads, and the whole-piece fields, a
+camera on every scene and a performance on at least one beat are there.
+A script that misses is rejected: the command stops and names every
+problem. Run the same `bungo rewrite` again for another attempt; it
+starts a new rewrite from the copy in force. The reviewer adds a
 `video_prompt` section to the alignment: a note, never a refusal.
+
+A style outside the mode is never refused for these fields unless its
+script carries a `piece` section, and a script filed before them reads
+back as before: what does not read is left out.
 
 Read the round's script and the alignment to your person as for any
 rewrite (procedure `rewrite`). Their reaction to it is `bungo feel
@@ -119,11 +137,21 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   at the top and never reads it.
 - It checks the script in the mode and every card id against the layers.
   Any problem exits 1 (`video_prompt_invalid`), lists every problem, and
-  records nothing. Fix it by rewriting, never by editing the evidence.
+  records nothing. Fix it by rewriting, never by editing the evidence:
+  the message gives the command, `bungo rewrite --story <id> --style
+  <style word>` in a style that turns the mode on. To start from that
+  rewrite instead, record your person's reaction to it first (`bungo
+  feel --story <id> --rewrite <rewrite id>`), then add `--from-rewrite
+  <rewrite id>`.
+- A label that starts with two dashes is given with `=`
+  (`--label="<text>"`); an option where a value should be is refused
+  before anything runs.
 - Otherwise it prints the paste-ready prompt and writes
   `video-prompt.md` and `video-prompt.json` under
   `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,
-  with a `video-prompt` record on the ledger. A lock line nobody speaks
+  with a `video-prompt` record on the ledger. Spoken lines are placed at
+  the second the lock check resolved for them; a sound on a seam is
+  placed in the sound section at its handover. A lock line nobody speaks
   is a warning.
 - `--dry-run` checks and prints, and writes nothing.
 

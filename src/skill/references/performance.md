@@ -31,7 +31,7 @@ settles into a hold" holds; "she jumps energetically" does not.
 | Moving hold                            | Almost still, with a breath, a blink or a sway.                                                                  | A long hold that should not look frozen.                                     |
 | Squash and stretch                     | A body flattens on impact and lengthens in speed, keeping its volume.                                            | Cartoon physics; bounces, impacts, sudden starts. Match the style's realism. |
 | Smear frame                            | One frame where a fast-moving part is drawn stretched or doubled across its path.                                | Very fast actions in a drawn style; sells speed in a single frame.           |
-| Impact frame                           | A held, graphic frame at the instant of a hit: high contrast, simplified, sometimes inverted.                    | The peak of a punch, a crash or a revelation, for a beat or two.             |
+| Impact frame                           | A held, graphic frame at the instant of a hit: high contrast, simplified, sometimes inverted.                    | The peak of a punch, a crash or a revelation, for a few frames.              |
 | Timing on ones / on twos               | A new drawing every frame, or every second frame.                                                                | Twos for a hand-drawn feel; ones for fast, smooth action.                    |
 | Weight                                 | How heavy a thing reads, from its anticipation, speed and settle.                                                | Always; a heavy thing starts slow and stops hard, a light thing floats.      |
 
