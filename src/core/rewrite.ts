@@ -1072,16 +1072,20 @@ export function scenesOf(raw: unknown): ScriptScene[] {
         ? typedSound
           ? { ...typedSound, cues: typedSound.cues.map(asOn) }
           : undefined
-        : rawSound === undefined || rawSound === null
+        : // As 0.22.1 normalised it (D-74): a missing or empty sound is
+          // none; any other value is spread into an object with its cues,
+          // so a sound given as text or a list keeps the shape it had.
+          !rawSound
           ? undefined
-          : isRecord(rawSound)
-            ? {
-                ...rawSound,
-                cues: Array.isArray(rawSound["cues"])
+          : {
+              ...(rawSound as object),
+              cues:
+                isRecord(rawSound) && Array.isArray(rawSound["cues"])
                   ? rawSound["cues"].map(asOn)
-                  : (rawSound["cues"] ?? []),
-              }
-            : rawSound;
+                  : isRecord(rawSound)
+                    ? (rawSound["cues"] ?? [])
+                    : [],
+            };
       const readable =
         camera !== undefined &&
         camera !== null &&

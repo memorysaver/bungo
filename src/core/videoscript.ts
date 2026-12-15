@@ -147,7 +147,15 @@ export function stateOf(raw: unknown): SceneState | undefined {
 export function negativeOf(raw: string | ScopedNegative): ScopedNegative {
   return typeof raw === "string"
     ? { text: raw }
-    : { text: raw.text, ...(nonEmpty(raw.except) ? { except: raw.except } : {}) };
+    : {
+        text: raw.text,
+        // An exception that says nothing ("none", "n/a", "except none") is
+        // no exception (D-74): the negative holds everywhere.
+        ...(typeof raw.except === "string" &&
+        meaningful(raw.except.trim().replace(/^except\s+/i, ""))
+          ? { except: raw.except }
+          : {}),
+      };
 }
 
 /** How the host checks a script for the mode; absent outside it. */
@@ -238,8 +246,8 @@ export function secondsOf(value: unknown): number | null {
  * as fine as the checks' tolerance (D-73), so two seconds the checks tell
  * apart never print as one.
  */
-export function fmtSeconds(n: number): string {
-  return String(Math.round(n * 1e6) / 1e6);
+export function fmtSeconds(n: number, digits = 6): string {
+  return digits === 6 ? String(Math.round(n * 1e6) / 1e6) : String(Number(n.toFixed(digits)));
 }
 
 /** Two spoken lines are the same when their words are, whitespace normalised, and nothing else. */

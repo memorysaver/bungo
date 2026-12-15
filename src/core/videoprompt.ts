@@ -81,10 +81,15 @@ export interface VideoPrompt {
   total_seconds: number;
   /**
    * How many shots the one generation request holds (D-73): the script's
-   * scenes, joined by the transitions of the camera section. Absent in a
-   * prompt filed before; read it as the number of scenes.
+   * scenes, joined by the transitions of the camera section.
    */
-  shots?: number;
+  shots: number;
+  /**
+   * Whether a handover between two shots carries the take on without a
+   * cut (a continuous take, a oner), so the header never says there is
+   * none (D-74).
+   */
+  takes_on: boolean;
   locks: {
     script_sha256: string;
     art_direction: { from: string; sha256: string } | null;
@@ -180,8 +185,24 @@ function nonEmpty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function range(from: number, to: number): string {
-  return `${fmtSeconds(from)}–${fmtSeconds(to)} s`;
+/**
+ * The fewest decimals, six or more, that keep every distinct second of the
+ * list apart when printed (D-74); at most 15.
+ */
+export function secondsDigits(seconds: readonly number[]): number {
+  const sorted = [...seconds].sort((a, b) => a - b);
+  for (let digits = 6; digits < 15; digits += 1) {
+    const apart = sorted.every((n, i) => {
+      const next = sorted[i + 1];
+      return (
+        next === undefined ||
+        next - n <= 1e-12 ||
+        fmtSeconds(n, digits) !== fmtSeconds(next, digits)
+      );
+    });
+    if (apart) return digits;
+  }
+  return 15;
 }
 
 function provenance(from: { layer: string; layer_id: string; scope: string }): string {
@@ -451,6 +472,16 @@ export function buildVideoPrompt(input: {
     return { scene, start, end: start + seconds, beats };
   });
   const sceneFrom = (id: string, field: string): string => `scenes.${id}.${field}`;
+  const resolved = resolveSpoken(raw);
+  // Seconds are printed as finely as it takes to keep apart every edge the
+  // checks keep apart (D-74): six decimals, more only where rounding would
+  // make two different seconds one, so no beat prints with no length.
+  const digits = secondsDigits([
+    ...placed.flatMap((p) => [p.start, p.end, ...p.beats.flatMap((b) => b.at)]),
+    ...resolved.items.flatMap((item) => (item.at !== null ? [item.at] : [])),
+  ]);
+  const sec = (n: number): string => fmtSeconds(n, digits);
+  const range = (from: number, to: number): string => `${sec(from)}–${sec(to)} s`;
 
   const sections = new Map<VideoPromptSectionKey, PromptPart[]>(
     VIDEO_PROMPT_SECTIONS.map((section) => [section.key, []]),
@@ -590,7 +621,7 @@ export function buildVideoPrompt(input: {
     if (kind === "" && tail === "") continue;
     push("camera", {
       from: `seams[${k}]`,
-      text: `${fmtSeconds(second)} s: ${sentence(tail === "" ? head : head === "" ? tail : `${head} — ${tail}`)}`,
+      text: `${sec(second)} s: ${sentence(tail === "" ? head : head === "" ? tail : `${head} — ${tail}`)}`,
     });
   }
   // A scene with nothing a model can shoot from is refused by the script
@@ -623,7 +654,7 @@ export function buildVideoPrompt(input: {
       const cues = sound.cues
         .map((cue) =>
           typeof cue.at === "number"
-            ? `${fmtSeconds(start + cue.at)} s ${cue.sound}`
+            ? `${sec(start + cue.at)} s ${cue.sound}`
             : `on "${cue.on ?? ""}" ${cue.sound}`,
         )
         .join("; ");
@@ -654,13 +685,12 @@ export function buildVideoPrompt(input: {
           : 0;
     push("sound-dialogue", {
       from: `seams[${k}].sound`,
-      text: `${fmtSeconds(second)} s · handover ${seam.from ?? "opening"} to ${seam.to ?? "ending"}: ${seam.sound}`,
+      text: `${sec(second)} s · handover ${seam.from ?? "opening"} to ${seam.to ?? "ending"}: ${seam.sound}`,
     });
   }
   // Where each line is spoken comes from the same resolution the lock was
   // checked with (D-68): its own second, else its lock line's, else its scene.
   const lock = piece.dialogue_lock;
-  const resolved = resolveSpoken(raw);
   const spoken = resolved.items
     .map((item) => {
       const placedScene = placed[item.scene];
@@ -670,7 +700,7 @@ export function buildVideoPrompt(input: {
         item.at !== null && placedScene
           ? Math.min(Math.max(item.at, placedScene.start), placedScene.end)
           : item.at;
-      const when = at !== null ? `${fmtSeconds(at)} s` : window;
+      const when = at !== null ? `${sec(at)} s` : window;
       const sceneId = placedScene?.scene.id ?? `${item.scene}`;
       return {
         at: item.at ?? placedScene?.start ?? 0,
@@ -751,6 +781,7 @@ export function buildVideoPrompt(input: {
     label: input.label,
     total_seconds: total,
     shots: script.scenes.length,
+    takes_on: takesOn(script),
     locks: {
       script_sha256: digestJson(raw),
       art_direction: anchor ? { from: provenance(anchor.from), sha256: sha256(anchor.text) } : null,
@@ -776,9 +807,9 @@ export function buildVideoPrompt(input: {
   // told, never refused (D-71).
   if (punchline && Math.abs(punchline.seconds[1] - total) > 1e-6)
     warnings.push(
-      `The punchline ends at ${fmtSeconds(punchline.seconds[1])} s; the piece runs ${fmtSeconds(total)} s. A punchline usually lands in the last seconds: check that the time after it is the reaction held, not a new beat.`,
+      `The punchline ends at ${sec(punchline.seconds[1])} s; the piece runs ${sec(total)} s. A punchline usually lands in the last seconds: check that the time after it is the reaction held, not a new beat.`,
     );
-  const feasibility = feasibilityOf(script, placed, resolved.items);
+  const feasibility = feasibilityOf(script, placed, resolved.items, digits);
   warnings.push(...feasibility);
   const markdown = videoPromptMarkdown(prompt);
   return {
@@ -813,10 +844,14 @@ export function speakingSeconds(line: string): number {
 export const CROWDED_BEAT_SECONDS = 1;
 
 /**
- * What may not fit in its seconds (D-73), as warnings, never refusals: a
- * spoken line that needs more time than it has before the next line of
- * its scene or the scene's end, and a beat shorter than about a second
- * that carries an action, a camera move and a performance at once.
+ * What may not fit in its seconds (D-73), as warnings, never refusals.
+ * Lines placed at a second (their own, or the lock's) are measured to the
+ * next later start in their scene or the scene's end, and lines that start
+ * together share that time. A line with no second is measured against its
+ * whole scene, and every line of a scene together against the scene. A
+ * beat shorter than about a second is crowded when it carries three of: an
+ * action, a camera move (its own, or one that runs through it with
+ * camera_through), a performance, and the start of a spoken line.
  */
 function feasibilityOf(
   script: Script,
@@ -827,37 +862,92 @@ function feasibilityOf(
     beats: { at: [number, number]; index: number }[];
   }[],
   items: readonly SpokenItem[],
+  digits: number,
 ): string[] {
   const found: string[] = [];
+  const sec = (n: number): string => fmtSeconds(n, digits);
+  const range = (from: number, to: number): string => `${sec(from)}–${sec(to)} s`;
+  const who = (item: SpokenItem): string =>
+    item.kind === "narration" ? "The narration" : `${item.speaker ?? "A"}'s line`;
+  const pace = `even said quickly (about ${SPEECH_PACE.characters} characters or ${SPEECH_PACE.words} words a second)`;
+  const tenths = (n: number): string => fmtSeconds(Math.round(n * 10) / 10);
   for (const [i, place] of placed.entries()) {
-    const spoken = items
-      .filter((item) => item.scene === i)
-      .map((item) => ({ item, from: item.at ?? place.start }))
+    const spoken = items.filter((item) => item.scene === i);
+    const timed = spoken
+      .filter((item) => item.at !== null)
+      .map((item) => ({ item, from: item.at as number }))
       .sort((a, b) => a.from - b.from);
-    for (const [k, { item, from }] of spoken.entries()) {
-      const next = spoken.slice(k + 1).find((later) => later.from > from + 1e-6);
-      const until = next?.from ?? place.end;
+    const untimed = spoken.filter((item) => item.at === null);
+    const sceneLength = place.end - place.start;
+    let warned = false;
+    // Lines that start together share the time to the next start.
+    const starts = [...new Set(timed.map((t) => t.from))];
+    for (const [k, from] of starts.entries()) {
+      const group = timed.filter((t) => Math.abs(t.from - from) <= 1e-6);
+      const next = starts[k + 1];
+      const until = next ?? place.end;
       const has = until - from;
-      const needs = speakingSeconds(item.line);
-      if (needs > has + 1e-6)
-        found.push(
-          `${item.kind === "narration" ? "The narration" : `${item.speaker ?? "A"}'s line`} "${item.line}" in scene ${place.scene.id} needs at least ${fmtSeconds(Math.round(needs * 10) / 10)} s even said quickly (about ${SPEECH_PACE.characters} characters or ${SPEECH_PACE.words} words a second), and has ${fmtSeconds(has)} s from ${fmtSeconds(from)} s${next ? " to the next line" : " to the end of its scene"}. Shorten the line or give it more time.`,
-        );
+      const needs = group.reduce((sum, t) => sum + speakingSeconds(t.item.line), 0);
+      if (needs <= has + 1e-6) continue;
+      warned = true;
+      const to = next !== undefined ? "to the next line" : "to the end of its scene";
+      found.push(
+        group.length === 1
+          ? `${who(group[0]?.item as SpokenItem)} "${group[0]?.item.line}" in scene ${place.scene.id} needs at least ${tenths(needs)} s ${pace}, and has ${sec(has)} s from ${sec(from)} s ${to}. Shorten the line or give it more time.`
+          : `${group.length} lines start together at ${sec(from)} s in scene ${place.scene.id} (${group.map((t) => `"${t.item.line}"`).join(", ")}); said one after another they need at least ${tenths(needs)} s ${pace}, and have ${sec(has)} s ${to}. Give each its own second, shorten them, or give them more time.`,
+      );
     }
+    for (const item of untimed) {
+      const needs = speakingSeconds(item.line);
+      if (needs <= sceneLength + 1e-6) continue;
+      warned = true;
+      found.push(
+        `${who(item)} "${item.line}" in scene ${place.scene.id} has no second of its own and needs at least ${tenths(needs)} s ${pace}; the whole scene is ${sec(sceneLength)} s. Shorten the line or give the scene more time.`,
+      );
+    }
+    // Every line of the scene together, when none alone was warned of.
+    const total = spoken.reduce((sum, item) => sum + speakingSeconds(item.line), 0);
+    if (!warned && spoken.length > 1 && total > sceneLength + 1e-6)
+      found.push(
+        `The ${spoken.length} spoken lines of scene ${place.scene.id} need at least ${tenths(total)} s together ${pace}, and the scene is ${sec(sceneLength)} s. Shorten them, drop one, or give the scene more time.`,
+      );
+    // Crowded beats: a move that runs on through a beat counts there too.
     const beats = beatsIn(script, place.scene);
+    const moving = new Set<number>();
+    for (const [index, beat] of beats.entries()) {
+      if (!said(beat.camera)) continue;
+      const through = beat.camera_through;
+      const last = through === "end" ? beats.length - 1 : (through ?? index);
+      for (let j = index; j <= last; j += 1) moving.add(j);
+    }
     for (const { at, index } of place.beats) {
       const beat = beats[index];
       if (beat === undefined) continue;
       const length = at[1] - at[0];
-      if (
-        length < CROWDED_BEAT_SECONDS - 1e-6 &&
-        said(beat.action) &&
-        said(beat.camera) &&
-        said(beat.performance)
-      )
-        found.push(
-          `Beat ${index} (counting from 0) of scene ${place.scene.id} (${range(at[0], at[1])}) is shorter than a second and carries an action, a camera move and a performance at once; a video model rarely shows all three in that time. Give it more time, or move one of them to the next beat.`,
-        );
+      if (length >= CROWDED_BEAT_SECONDS - 1e-6) continue;
+      const lineStarts = timed.filter(
+        (t) => t.from >= at[0] - 1e-6 && t.from < at[1] - 1e-6,
+      ).length;
+      const things = [
+        ...(said(beat.action) ? ["an action"] : []),
+        ...(said(beat.camera)
+          ? ["a camera move"]
+          : moving.has(index)
+            ? ["a camera move that runs through it"]
+            : []),
+        ...(said(beat.performance) ? ["a performance"] : []),
+        ...(lineStarts > 0
+          ? [
+              lineStarts === 1
+                ? "the start of a spoken line"
+                : `the start of ${lineStarts} spoken lines`,
+            ]
+          : []),
+      ];
+      if (things.length < 3) continue;
+      found.push(
+        `Beat ${index} (counting from 0) of scene ${place.scene.id} (${range(at[0], at[1])}) is shorter than a second and carries ${things.slice(0, -1).join(", ")} and ${things.at(-1)} at once; a video model rarely shows them all in that time. Give it more time, or move one of them to the next beat.`,
+      );
     }
   }
   return found;
@@ -890,13 +980,41 @@ export function videoPromptMarkdown(prompt: VideoPrompt): string {
 }
 
 /** The fixed sentence under the title (D-71, D-73). */
+/** Words that say a handover carries the take on without a cut (D-74). */
+const TAKE_ON =
+  /\b(continuous (take|shot|move)|one take|single take|oner|no cut|without a cut|unbroken (take|shot))\b/i;
+
+/**
+ * Whether a handover between two of the script's shots carries the take on
+ * (D-74): a seam between two scenes, or a scene's handover to or from a
+ * neighbour, that names a continuous take. The first shot's way in and the
+ * last one's way out join no two shots.
+ */
+function takesOn(script: Script): boolean {
+  const last = script.scenes.length - 1;
+  const fromCamera = script.scenes.some(
+    (scene, i) =>
+      (i > 0 && TAKE_ON.test(scene.camera?.transition_in ?? "")) ||
+      (i < last && TAKE_ON.test(scene.camera?.transition_out ?? "")),
+  );
+  const fromSeams = (script.seams ?? []).some(
+    (seam) =>
+      seam.from !== null &&
+      seam.to !== null &&
+      (TAKE_ON.test(seam.kind) || TAKE_ON.test(seam.carries)),
+  );
+  return fromCamera || fromSeams;
+}
+
 function headerSentence(prompt: VideoPrompt): string {
   const seconds = fmtSeconds(prompt.total_seconds);
-  const shots = prompt.shots ?? prompt.sections.length;
+  const shots = prompt.shots;
   const shape =
     shots === 1
       ? `One continuous take of ${seconds} seconds, with no cut.`
-      : `${shots} shots over ${seconds} seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take.`;
+      : prompt.takes_on
+        ? `${shots} shots over ${seconds} seconds, generated together as one video and joined as the camera section gives, some handovers carrying the take on without a cut.`
+        : `${shots} shots over ${seconds} seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take.`;
   return `${shape} Every second below counts from the start of the video.`;
 }
 

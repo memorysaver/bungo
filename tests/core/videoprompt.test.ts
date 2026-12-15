@@ -2032,3 +2032,306 @@ describe("what a video model needs in the prompt (D-73)", () => {
       ).toBe("invalid_layer");
   });
 });
+
+// Review 7 (D-74): what the feasibility warnings measure. Invented lines.
+describe("feasibility measures each line against its own window (D-74)", () => {
+  const words = (n: number): string =>
+    `${Array.from({ length: n }, (_, i) => ["toast", "again", "never", "morning", "lever"][i % 5]).join(" ")}.`;
+  const oneScene = (scene: Record<string, unknown>, seconds = 10) =>
+    edit((doc) => {
+      delete doc["piece"]["dialogue_lock"];
+      doc["piece"]["total_seconds"] = seconds;
+      doc["piece"]["punchline"]["seconds"] = [1, seconds];
+      doc["scenes"] = [
+        {
+          id: "scene-1",
+          picture: "Pip at the counter",
+          voiceover: null,
+          timing_seconds: seconds,
+          on_screen: null,
+          beats: [
+            {
+              seconds: [0, seconds],
+              action: "Pip waits.",
+              camera: "Locked off wide",
+              performance: "Deadpan.",
+            },
+          ],
+          ...scene,
+        },
+      ];
+    });
+  const feasibility = (script: Record<string, unknown>): string[] => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: slots(),
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built.feasibility;
+  };
+
+  test("an untimed line after a short timed one is measured against its scene, not the gap", () => {
+    expect(
+      feasibility(
+        oneScene({
+          dialogue: [
+            { speaker: "Pip", line: "Hey.", at_seconds: 0.5 },
+            { speaker: "Pip", line: words(8) },
+          ],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a four-second narration and one line at two seconds fit a ten-second scene", () => {
+    expect(
+      feasibility(
+        oneScene({
+          voiceover: words(12),
+          dialogue: [{ speaker: "Pip", line: "Not today.", at_seconds: 2 }],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("four untimed lines that each fit but together do not are a warning for the scene", () => {
+    const found = feasibility(
+      oneScene({ dialogue: [1, 2, 3, 4].map(() => ({ speaker: "Pip", line: words(20) })) }),
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("The 4 spoken lines of scene scene-1 need at least");
+    expect(found[0]).toContain("the scene is 10 s");
+  });
+
+  test("two untimed ten-word lines in a four-second scene are a warning", () => {
+    const found = feasibility(
+      oneScene(
+        {
+          dialogue: [
+            { speaker: "Pip", line: words(10) },
+            { speaker: "Pip", line: words(10) },
+          ],
+        },
+        4,
+      ),
+    );
+    expect(found).toEqual([expect.stringContaining("The 2 spoken lines of scene scene-1")]);
+  });
+
+  test("two lines that start at the same second share its time", () => {
+    const found = feasibility(
+      oneScene({
+        dialogue: [
+          { speaker: "Pip", line: words(20), at_seconds: 1 },
+          { speaker: "Pip", line: `${words(19)} Again.`, at_seconds: 1 },
+        ],
+      }),
+    );
+    expect(found).toEqual([
+      expect.stringContaining("2 lines start together at 1 s in scene scene-1"),
+    ]);
+  });
+
+  test("an untimed line longer than its whole scene is named", () => {
+    expect(feasibility(oneScene({ dialogue: [{ speaker: "Pip", line: words(40) }] }))).toEqual([
+      expect.stringContaining("has no second of its own"),
+    ]);
+  });
+
+  const underAMove = (extra: Record<string, unknown> = {}) =>
+    oneScene(
+      {
+        beats: [
+          {
+            seconds: [0, 3],
+            action: "Pip stares.",
+            camera: "Slow push in",
+            camera_through: "end",
+            performance: "Deadpan.",
+          },
+          { seconds: [3, 3.5], action: "The lever snaps.", performance: "Pip flinches." },
+          { seconds: [3.5, 4], action: "Toast rises." },
+        ],
+        ...extra,
+      },
+      4,
+    );
+
+  test("a half-second beat under a move that runs through it is crowded by that move", () => {
+    expect(feasibility(underAMove())).toEqual([
+      expect.stringContaining(
+        "Beat 1 (counting from 0) of scene scene-1 (3–3.5 s) is shorter than a second and carries an action, a camera move that runs through it and a performance at once",
+      ),
+    ]);
+  });
+
+  test("a line that starts in that beat is one more thing in it, and is measured to the scene's end", () => {
+    const found = feasibility(
+      underAMove({
+        dialogue: [{ speaker: "Pip", line: "Not today, toaster, please.", at_seconds: 3 }],
+      }),
+    );
+    expect(found).toEqual([
+      expect.stringContaining("has 1 s from 3 s to the end of its scene"),
+      expect.stringContaining("a performance and the start of a spoken line at once"),
+    ]);
+  });
+
+  test("a short beat with an action and a line's start only is not crowded", () => {
+    const found = feasibility(
+      oneScene(
+        {
+          beats: [
+            {
+              seconds: [0, 3],
+              action: "Pip stares.",
+              camera: "Locked off wide",
+              performance: "Deadpan.",
+            },
+            { seconds: [3, 3.5], action: "The lever snaps." },
+            { seconds: [3.5, 4], action: "Toast rises." },
+          ],
+          dialogue: [{ speaker: "Pip", line: "No.", at_seconds: 3 }],
+        },
+        4,
+      ),
+    );
+    expect(found).toEqual([]);
+  });
+});
+
+describe("an ordinary script's sound reads back as 0.22.1 read it (D-74)", () => {
+  const legacy = (sound: unknown) =>
+    scriptOf({
+      schema: "bungo-script/v1",
+      goal_ref: "goal-1",
+      scenes: [
+        {
+          id: "scene-1",
+          picture: "A kettle",
+          voiceover: "Water.",
+          timing_seconds: "4",
+          sound,
+        },
+      ],
+    }).scenes[0];
+
+  test("text cues are kept as filed, and the renderers find no sound in them", () => {
+    const scene = legacy({ bed: "Rain", cues: ["a click"] });
+    expect(scene?.sound).toEqual({ bed: "Rain", cues: ["a click"] });
+    if (scene) expect(soundIn(scene)).toBeUndefined();
+  });
+
+  test("a sound given as text or as a list is spread into an object with no cues, as before", () => {
+    expect(legacy("Rain")?.sound).toEqual({ 0: "R", 1: "a", 2: "i", 3: "n", cues: [] });
+    expect(legacy(["Rain"])?.sound).toEqual({ 0: "Rain", cues: [] });
+    const scene = legacy("Rain");
+    if (scene) expect(soundIn(scene)).toBeUndefined();
+  });
+
+  test("an empty or null sound is none", () => {
+    expect(legacy("")).not.toHaveProperty("sound");
+    expect(legacy(null)).not.toHaveProperty("sound");
+  });
+});
+
+describe("no printed beat has no length (D-74)", () => {
+  test("a beat a few ten-millionths of a second long is printed with the decimals that keep it apart", () => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit((doc) => {
+        doc["scenes"][0]["beats"] = [
+          {
+            duration: 6.9999996,
+            action: "Pip stares at the toaster.",
+            camera: "Locked off wide",
+            performance: "Deadpan.",
+          },
+          { duration: 0.0000004, action: "The lever clicks." },
+        ];
+      }),
+      slots: slots(),
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    const beats = built.markdown.slice(
+      built.markdown.indexOf("## 3."),
+      built.markdown.indexOf("## 4."),
+    );
+    expect(beats).toContain("- 0–6.9999996 s: Pip stares at the toaster.");
+    expect(beats).toContain("- 6.9999996–7 s: The lever clicks.");
+    for (const [, from, to] of beats.matchAll(/(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?) s/g))
+      expect(Number(to)).toBeGreaterThan(Number(from));
+  });
+
+  test("ordinary seconds print as before", () => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: piece(),
+      slots: slots(),
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown).toContain("- 0–3 s: Pip stares at the toaster.");
+    expect(built.markdown).not.toMatch(/\d\.\d{7,} s/);
+  });
+});
+
+describe("the header and exceptions say only what the script says (D-74)", () => {
+  const md = (change: (doc: Record<string, any>) => void): string => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit(change),
+      slots: slots(),
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built.markdown;
+  };
+
+  test("an exception that says nothing is left out, and the negative holds everywhere", () => {
+    for (const except of ["none", "N/A", "except none", null]) {
+      const text = md((doc) => {
+        doc["piece"]["negatives"] = [{ text: "mouths moving", except }];
+      });
+      expect(text, String(except)).toContain("- mouths moving\n");
+      expect(text, String(except)).not.toContain("mouths moving, except");
+    }
+  });
+
+  test("a handover that carries the take on is never contradicted by the header", () => {
+    const text = md((doc) => {
+      doc["scenes"][0]["camera"]["transition_out"] = "continuous take into the next shot";
+    });
+    expect(text).toContain(
+      "2 shots over 12 seconds, generated together as one video and joined as the camera section gives, some handovers carrying the take on without a cut.",
+    );
+    expect(text).not.toContain("not one continuous take");
+  });
+
+  test("the first shot's way in names no handover between shots", () => {
+    const text = md((doc) => {
+      doc["scenes"][0]["camera"]["transition_in"] = "one take from black";
+    });
+    expect(text).toContain("not one continuous take");
+  });
+
+  test("the prompt always counts its shots from the scenes", () => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: piece(),
+      slots: slots(),
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.prompt.shots).toBe(2);
+    expect(built.prompt.takes_on).toBe(false);
+  });
+});
