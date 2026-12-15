@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77, D-78)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77, D-78, D-79)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -84,9 +84,14 @@ review 11's (a push that "ends in one continuous take" names one;
 clause's start or after "then" or the camera; a lone carriage return
 stays inside its bullet; cue seconds print apart; a scene's narration
 and lines are shown in the order they are spoken, in the rewrite's
-output, `feel --rewrite` and the accepted copy). Change C-40 carries the
-corrected contract and replaces C-39, which replaced C-38, C-37, C-36,
-C-35, C-34, C-33, C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
+output, `feel --rewrite` and the accepted copy). D-79 records review
+12's (no line of a field's text makes a heading, however it is indented
+or nested: its heading marker is escaped; the title and the header give
+the length with the sections' precision; a voiceover of only spaces
+narrates nothing; a rewrite not yet aligned shows its lines in the
+order they are spoken too). Change C-41 carries the corrected contract
+and replaces C-40, which replaced C-39, C-38, C-37, C-36, C-35, C-34,
+C-33, C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
 
 "Single-shot" names the mode: one generation request for the whole
 piece. It never means one camera take; a piece may have several shots
@@ -542,7 +547,14 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   every continuation line is indented, so a line starting `## ` stays
   inside the list item and never starts a section of its own (D-68). A
   line ends at a line feed, a carriage return and line feed, or a lone
-  carriage return (D-78).
+  carriage return (D-78). Indented inside a list item, `## ` is still a
+  heading in Markdown, so no line of a field's text is left able to make
+  one (D-79): a heading marker at the line's start, also after the
+  markers of a quote or a list, a setext underline (`===`, `---`) and an
+  HTML heading tag are escaped with a backslash. Other text, "Shot #2"
+  or "C# and F#", is left as written. A test parses the prompt with the
+  formatter's bundled Markdown parser and finds the title and the eight
+  section headings only.
 - It writes `video-prompt.md` (the paste-ready prompt) and
   `video-prompt.json` (`bungo-video-prompt/v1`: the sections and their
   parts, the label, the total, and digests of the script, the anchor and
@@ -606,8 +618,9 @@ instruction; none is a new refusal outside the mode's shape checks.
   unless that would make two different seconds of the piece one (a line
   placed a ten-millionth of a second after a beat's edge, or two sound
   cues, D-78): then with as
-  many more as keep them apart, the same for the whole prompt, so no
-  line prints outside its scene. A beat is never shorter than
+  many more as keep them apart, the same for the whole prompt, the
+  title and the header sentence included (D-79), so no line prints
+  outside its scene. A beat is never shorter than
   0.00001 s (D-75), so a beat always prints with a length. A beat runs
   from where the beat before it ends to its own end — a range's declared
   end, or a duration after the beat before — in the check and in the
@@ -737,7 +750,7 @@ person's step by the same id, and is never checked against the stored
 
 ## BDD scenarios
 
-The contract is change C-40 (`project-ledger/changes/C-40/specs/video-prompt/spec.md`), which replaces C-39, which replaced C-38, C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
+The contract is change C-41 (`project-ledger/changes/C-41/specs/video-prompt/spec.md`), which replaces C-40, which replaced C-39, C-38, C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -898,6 +911,17 @@ The contract is change C-40 (`project-ledger/changes/C-40/specs/video-prompt/spe
 - lone-carriage-return (D-78): an anchor with lone carriage returns, one
   starting `## `, gives a prompt of eight headings.
 - cue-seconds-apart (D-78): cues at 1 s and 1.0000004 s print apart.
+- no-field-heading (D-79): an anchor or a beat's action with `## ` at a
+  line's start, indented, in a nested list, in a quote, as a setext
+  underline or as an HTML heading tag leaves the prompt with its title
+  and eight section headings only, as the bundled Markdown parser reads
+  it.
+- header-precision (D-79): a 5.0000004-second piece prints
+  "5.0000004 seconds" in its title and header, as its sections do.
+- blank-voiceover-order (D-79): under `no_narration`, a voiceover of only
+  spaces adds no narration, and the lines show in the lock's order.
+- not-yet-aligned-lines (D-79): a dialogue-only rewrite whose alignment
+  fails prints its lines in the order they are spoken.
 - round-ends-what-it-started (D-75, D-76): an uncertain start's terminal
   is found by label and ended; a connection lost while the agent works
   is ended over a new connection; a terminal that cannot be ended or
