@@ -1,13 +1,15 @@
-# The recorded process: a workflow derived from the ledger (D-63, D-64, D-65)
+# The recorded process: a workflow derived from the ledger (D-63, D-64, D-65, D-66)
 
-Status: implemented for 0.22.0 (unreleased), on branch feat/workflow.
+Status: released in 0.22.0; review 3's corrections (D-66) are for 0.22.1.
 D-64 records review 1's corrections (the piece's live chain, the next
 stage ranked by count, an open reaction to the current rewrite first,
 derive mending an unreadable record); D-65 records review 2's (the
 chain starts at the copy or rewrite in force, the person's added stage
 comes first, a handoff answers a reaction, a skipped rewrite skips its
-frame sheet). Change C-27 carries the corrected contract and replaces
-C-26, which replaced C-25.
+frame sheet); D-66 records review 3's (no command with an id the piece
+does not have, no warning about copy after an accepted rewrite, counts
+without the styles the person skipped). Change C-28 carries the
+corrected contract and replaces C-27, which replaced C-26 and C-25.
 
 ## Where things stand
 
@@ -96,7 +98,13 @@ project, nowhere else.
   process for the piece, with the piece's own ids filled in (`bungo
   rewrite --story <id> --style <the style the past pieces used>`, a
   handoff naming the piece's current rewrite), and the line says how many
-  past pieces went through it. Of the stages after the one the piece is
+  past pieces went through it. A stage whose command names a rewrite, a
+  handoff or a build the piece's live chain does not have (the person
+  skipped the only rewrite, or the build) has no command: `next.command`
+  is null, so `recommended` stays null, and `next.missing` names the
+  record (`rewrite`, `production-handoff` or `production-build`, the
+  earliest one lacking) and the stages of its kind the person skipped;
+  the line says so. A placeholder id is never printed. Of the stages after the one the piece is
   at, not reached and not skipped by the person, the next is the one most
   of the other pieces that reached the same stage went on to first
   (`went_next`), counted over every stage left, ties in process order;
@@ -104,13 +112,16 @@ project, nowhere else.
   taken first, whatever its count, also once pieces went through it.
   Counts rank and never filter: a stage one piece went through is still
   listed and still warned about. A cinematography or frame-sheet stage
-  is skipped with the rewrites it came in: when the person skipped the
-  rewrite of every style it was seen with (for the scope or the piece),
-  it is neither recommended nor warned about, and its command names only
-  a style whose rewrite is not skipped. A stage the piece went on past without — earlier in the
-  process than the latest stage it reached, not skipped by the person —
-  is a warning that names the stage and how many past pieces went
-  through it, with the relayed skip command. `Run:` is printed only where
+  is skipped with the rewrites it came in: it counts only the other
+  pieces whose rewrite style (the `style` on its observed stage) the
+  person did not skip (for the scope or the piece), in its count, its
+  styles, the votes and the style its command names; with no such piece
+  left it is neither recommended nor warned about. A stage the piece
+  went on past without — earlier in the process than the latest stage it
+  reached, not skipped by the person — is a warning that names the stage
+  and how many past pieces went through it, with the relayed skip
+  command. Copy is not such a stage when the chain starts at a rewrite
+  the person accepted without accepting the copy (D-58). `Run:` is printed only where
   the workflow supplies `recommended`; otherwise the line names the stage
   and `next`'s own recommendation. No command refuses anything because of
   the record; `production handoff` still needs a rewrite on the story's
@@ -228,7 +239,8 @@ bungo workflow edit [--series <id>] --add <stage> --after <stage> | --before <st
 - `derive` writes the record and nothing else; it reads only the
   ledger. Without `--series` it is the project's.
 - `show` prints the process, the edits with their words, and whether the
-  pieces' records changed since the derive (`stale`); with `--story`,
+  pieces' records changed since the derive (`stale`; when a story could
+  not be read to tell, it prints the line `next` prints); with `--story`,
   where that piece stands. Without `--series`, `--story` selects the
   record `next` reads for that story.
 - `edit` takes one change per call and the person's words; each action
@@ -237,7 +249,8 @@ bungo workflow edit [--series <id>] --add <stage> --after <stage> | --before <st
   `{recorded: false, derive}`; with one, `scope`, `file`, `revision`,
   `stale`, `recommends`, `of`, `at`, `reached`, `not_in_process`, `next`,
   `outside_before_next`, `passed_without` and `skipped_by_person`. Its
-  other keys are unchanged.
+  other keys are unchanged. `next.missing` is there only when the stage
+  has no command because the piece lacks the record it names.
 
 ## Compatibility
 
@@ -319,6 +332,17 @@ bungo workflow edit [--series <id>] --add <stage> --after <stage> | --before <st
   added is taken before the stage most pieces went on to, also once one
   piece went through it; a storyboard rewrite skipped for a piece is
   never recommended through its cinematography or frame sheet.
+- Review 3: the only rewrite skipped for a piece with accepted copy:
+  next's stage is the handoff, with no command (never `<rewrite id>`),
+  `missing` naming the rewrite and the skip; the same for an accepted
+  rewrite, and for a release with the production build skipped. A
+  rewrite accepted without accepted copy, then handed off: no warning
+  about copy. With storyboard skipped and a one-off style that ran a
+  cinematographer, the storyboard pieces' camera no longer counts or
+  votes: next is the plain style most pieces left used; the piece's own
+  earlier style is not counted either. `workflow show` prints the
+  stale-unknown line; the warning for a file that is not a workflow
+  record ends with one full stop and names the derive once.
 
 Tests: tests/core/workflow.test.ts, tests/host/workflow.test.ts.
 
