@@ -26,7 +26,7 @@ import {
   resolveSpoken,
   type SceneState,
   sceneSoundOf,
-  sceneSpans,
+  spokenOrder,
   secondsOf,
   stateOf,
   type VideoModeOptions,
@@ -394,24 +394,19 @@ export function spokenIn(script: Script, index: number): SpokenLine[] {
     ...lines.map((entry) => ({ kind: "dialogue" as const, entry })),
   ];
   if (script.piece === undefined || asWritten.length < 2) return asWritten;
-  const items = resolveSpoken(script as unknown as Record<string, unknown>).items.filter(
-    (item) => item.scene === index,
-  );
+  // In the one order the prompt and every reader use (D-81).
+  const items = spokenOrder(
+    resolveSpoken(script as unknown as Record<string, unknown>).items,
+  ).filter((item) => item.scene === index);
   if (items.length !== asWritten.length) return asWritten;
-  const start = sceneSpans(script.scenes)[index]?.start ?? 0;
-  const at = (k: number): number => {
-    const spoken = asWritten[k] as SpokenLine;
-    const item = items.find((i) =>
-      spoken.kind === "narration"
-        ? i.kind === "narration"
-        : i.kind === "dialogue" && lines[i.entry ?? -1] === spoken.entry,
-    );
-    return item?.at ?? start;
-  };
-  return asWritten
-    .map((spoken, k) => ({ spoken, k, at: at(k) }))
-    .sort((a, b) => a.at - b.at || a.k - b.k)
-    .map(({ spoken }) => spoken);
+  const ordered = items.map((item) =>
+    asWritten.find((spoken) =>
+      item.kind === "narration"
+        ? spoken.kind === "narration"
+        : spoken.kind === "dialogue" && lines[item.entry ?? -1] === spoken.entry,
+    ),
+  );
+  return ordered.every((spoken) => spoken !== undefined) ? (ordered as SpokenLine[]) : asWritten;
 }
 
 /** A rewritten script: scenes, picture, voiceover, timing, on-screen text. */

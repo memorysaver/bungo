@@ -32,7 +32,12 @@ import {
   VIDEO_PROMPT_SECTIONS,
   videoPromptMarkdown,
 } from "../../src/core/videoprompt.ts";
-import { resolveSpoken, secondsOf, videoScriptProblems } from "../../src/core/videoscript.ts";
+import {
+  asOneSecond,
+  resolveSpoken,
+  secondsOf,
+  videoScriptProblems,
+} from "../../src/core/videoscript.ts";
 
 // An invented piece: a small grey cat, a toaster that pops too early, and
 // one line. Nothing here comes from any real piece or channel.
@@ -3211,5 +3216,120 @@ describe("quotes follow the order things are spoken (Astra 13.2, D-80)", () => {
         .map((scene) => `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}`)
         .join("\n"),
     );
+  });
+});
+
+describe("one spoken order for every reader (Astra 14, D-81)", () => {
+  const marker = (found: string) => ({ marker: "m", found }) as VoiceMarker;
+  const order = (doc: Record<string, unknown>, scene: number): string[] =>
+    spokenIn(scriptOf(doc), scene).map((s) =>
+      s.kind === "narration" ? `narration: ${s.line}` : `${s.entry.speaker}: ${s.entry.line}`,
+    );
+
+  test("an earlier scene's descriptive timing: lines keep their order within the scene (Astra 14.1)", () => {
+    const doc = edit((d) => {
+      d["scenes"][0]["timing_seconds"] = "about 7 s";
+      // Outside the mode a scene may go without beats, and a piece without a
+      // total; then a scene's timing may be words.
+      delete d["scenes"][0]["beats"];
+      delete d["piece"]["total_seconds"];
+      delete d["piece"]["punchline"];
+      d["piece"]["dialogue_lock"]["lines"] = [
+        { speaker: "Pip", line: "Fine." },
+        { speaker: "Pip", line: "Not today, toaster." },
+      ];
+      // Written at 3 s then 1 s within the scene.
+      d["scenes"][1]["dialogue"] = [
+        { speaker: "Pip", line: "Fine.", at_seconds: 3 },
+        { speaker: "Pip", line: "Not today, toaster.", at_seconds: 1 },
+      ];
+    });
+    expect(validateScript(doc, "goal-1")).toEqual([]);
+    expect(order(doc, 1)).toEqual(["Pip: Not today, toaster.", "Pip: Fine."]);
+    const checked = checkVoiceMarkers({
+      script: scriptText(scriptOf(doc)),
+      markers: [marker("Not today, toaster. Fine."), marker("Fine. Not today, toaster.")],
+    });
+    expect(checked.found.map((m) => m.found)).toEqual(["Not today, toaster. Fine."]);
+    expect(checked.missing.map((m) => m.found)).toEqual(["Fine. Not today, toaster."]);
+  });
+
+  // The second scene starts at 0.3 s; Pip speaks 0.6 s into it, which is
+  // 0.8999999999999999 by arithmetic, and the narration is locked at 0.9 s.
+  const tie = () =>
+    edit((d) => {
+      d["piece"]["total_seconds"] = 5.3;
+      d["piece"]["punchline"]["seconds"] = [4, 5.3];
+      d["piece"]["dialogue_lock"] = {
+        no_narration: false,
+        lines: [
+          { speaker: "Narrator", line: "The toaster has plans.", at_seconds: 0.9 },
+          { speaker: "Pip", line: "Not today, toaster.", at_seconds: 0.9 },
+        ],
+      };
+      d["scenes"][0]["timing_seconds"] = 0.3;
+      d["scenes"][0]["beats"] = [
+        {
+          seconds: [0, 0.3],
+          action: "Pip stares at the toaster.",
+          performance: "Deadpan.",
+        },
+      ];
+      d["scenes"][1]["voiceover"] = "The toaster has plans.";
+      d["scenes"][1]["dialogue"] = [
+        { speaker: "Pip", line: "Not today, toaster.", at_seconds: 0.6 },
+      ];
+    });
+
+  test("seconds that print as one are one: the narration first in the prompt, the display and the quoted text (Astra 14.2)", () => {
+    const doc = tie();
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: doc,
+      slots: slots(),
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    // The prompt.
+    const narration = built.markdown.indexOf('0.9 s · narration: "The toaster has plans."');
+    const line = built.markdown.indexOf('0.9 s · Pip: "Not today, toaster."');
+    expect(narration).toBeGreaterThan(-1);
+    expect(line).toBeGreaterThan(narration);
+    // The spoken display.
+    expect(order(doc, 1)).toEqual([
+      "narration: The toaster has plans.",
+      "Pip: Not today, toaster.",
+    ]);
+    // The quoted text.
+    const checked = checkVoiceMarkers({
+      script: scriptText(scriptOf(doc)),
+      markers: [
+        marker("The toaster has plans. Not today, toaster."),
+        marker("Not today, toaster. The toaster has plans."),
+      ],
+    });
+    expect(checked.found.map((m) => m.found)).toEqual([
+      "The toaster has plans. Not today, toaster.",
+    ]);
+    expect(checked.missing.map((m) => m.found)).toEqual([
+      "Not today, toaster. The toaster has plans.",
+    ]);
+  });
+
+  test("seconds a printed digit apart still order by their value", () => {
+    const doc = tie();
+    (doc as any)["piece"]["dialogue_lock"]["lines"][0]["at_seconds"] = 0.9000004;
+    expect(order(doc, 1)).toEqual([
+      "Pip: Not today, toaster.",
+      "narration: The toaster has plans.",
+    ]);
+  });
+
+  test("asOneSecond takes a run of seconds within 1e-12 as one, and no more", () => {
+    const key = asOneSecond([0.9, 0.3 + 0.6, 0.9000004, 1]);
+    expect(key(0.3 + 0.6)).toBe(key(0.9));
+    expect(key(0.9000004)).toBeGreaterThan(key(0.9));
+    expect(key(1)).toBeGreaterThan(key(0.9000004));
   });
 });

@@ -511,8 +511,52 @@ export interface SpokenItem {
   line: string;
   /** The second of the piece it is spoken at; null when only its scene is known. */
   at: number | null;
+  /**
+   * The second within its scene it is spoken at (D-81): a line's own
+   * `at_seconds`, else its lock line's second less the scene's start;
+   * null when neither is known.
+   */
+  within: number | null;
   /** The index of the lock line it speaks; null without a lock. */
   lock: number | null;
+}
+
+/**
+ * How seconds compare when they order spoken things (D-81): seconds within
+ * 1e-12 of each other are one second, as `secondsDigits` takes them, so
+ * seconds that differ only by arithmetic (0.3 + 0.6 and 0.9) print as one
+ * and never order as two. A run of such seconds is one second, its first,
+ * so the comparison is transitive. Returns a key for every second given.
+ */
+export function asOneSecond(seconds: readonly number[]): (n: number) => number {
+  const key = new Map<number, number>();
+  let first: number | null = null;
+  let last: number | null = null;
+  for (const n of [...new Set(seconds)].sort((a, b) => a - b)) {
+    if (first === null || last === null || n - last > 1e-12) first = n;
+    key.set(n, first);
+    last = n;
+  }
+  return (n) => key.get(n) ?? n;
+}
+
+/**
+ * The order a script's spoken things are heard in (D-81), the one order
+ * the prompt, every display and the quoted text use: by scene, then by
+ * the second within the scene (`within`, else `at` where the scene's
+ * start is unknown, else the scene's start), seconds compared with
+ * `asOneSecond`; at one second, as written: the narration first, then the
+ * lines in the scene's order.
+ */
+export function spokenOrder<T extends SpokenItem>(items: readonly T[]): T[] {
+  const when = (item: SpokenItem): number => item.within ?? item.at ?? 0;
+  const key = asOneSecond(items.map(when));
+  return items
+    .map((item, k) => ({ item, k }))
+    .sort(
+      (a, b) => a.item.scene - b.item.scene || key(when(a.item)) - key(when(b.item)) || a.k - b.k,
+    )
+    .map(({ item }) => item);
 }
 
 /** A dialogue lock whose shape reads; null otherwise. */
@@ -556,6 +600,8 @@ export function resolveSpoken(raw: Record<string, unknown>): {
   const at = (k: number): number | null => atOf(lines[k]);
   const secondsText = (ks: readonly number[]): string =>
     ks.map((k) => (at(k) === null ? "no second" : `${fmtSeconds(at(k) as number)} s`)).join(", ");
+  // Lock seconds compare as the prompt prints them (D-81).
+  const second = asOneSecond(lines.flatMap((_, k) => (at(k) === null ? [] : [at(k) as number])));
 
   // Lock lines that fit equally well are told apart by what they hold,
   // never by where they stand in the lock (D-71): the earlier second, an
@@ -563,8 +609,8 @@ export function resolveSpoken(raw: Record<string, unknown>): {
   // are the same in all of these fall back to the lock's order, and they
   // are interchangeable.
   const byContent = (a: number, b: number): number => {
-    const ta = at(a) ?? Number.POSITIVE_INFINITY;
-    const tb = at(b) ?? Number.POSITIVE_INFINITY;
+    const ta = at(a) === null ? Number.POSITIVE_INFINITY : second(at(a) as number);
+    const tb = at(b) === null ? Number.POSITIVE_INFINITY : second(at(b) as number);
     if (ta !== tb) return ta - tb;
     const la = lines[a];
     const lb = lines[b];
@@ -627,7 +673,7 @@ export function resolveSpoken(raw: Record<string, unknown>): {
       chosen = exact ?? nearest ?? untimed[0];
     } else {
       const fits = [...timed, ...untimed].sort(byContent);
-      const seconds = new Set(fits.map((k) => at(k)));
+      const seconds = new Set(fits.map((k) => (at(k) === null ? null : second(at(k) as number))));
       if (seconds.size > 1) {
         out.push(
           `${where} ${quoted} fits ${fits.length} of the dialogue lock's lines (${secondsText(fits)}); give it its at_seconds, or give the lock's lines seconds that tell them apart`,
@@ -675,6 +721,7 @@ export function resolveSpoken(raw: Record<string, unknown>): {
           speaker: null,
           line: voiceover,
           at: null,
+          within: null,
           lock: null,
         },
         where: `scenes[${i}].voiceover`,
@@ -705,6 +752,7 @@ export function resolveSpoken(raw: Record<string, unknown>): {
           speaker: line.speaker,
           line: line.line,
           at: own,
+          within: ownAt,
           lock: null,
         },
         where: `scenes[${i}].dialogue[${j}]`,
@@ -731,6 +779,8 @@ export function resolveSpoken(raw: Record<string, unknown>): {
       const k = pick(s.where, s.quoted, s.matches, s.own, s.span, s.problems);
       s.item.lock = k;
       if (s.item.at === null && k !== null) s.item.at = at(k);
+      if (s.item.within === null && s.item.at !== null && s.span !== null)
+        s.item.within = s.item.at - s.span.start;
     }
   const items = spoken.map((s) => s.item);
   for (const s of spoken) problems.push(...s.problems);

@@ -31,6 +31,7 @@ import {
   negativeOf,
   type PieceSection,
   resolveSpoken,
+  spokenOrder,
   secondsOf,
   SPEECH_PACE,
   type SpokenItem,
@@ -734,33 +735,31 @@ export function buildVideoPrompt(input: {
   // Where each line is spoken comes from the same resolution the lock was
   // checked with (D-68): its own second, else its lock line's, else its scene.
   const lock = piece.dialogue_lock;
-  const spoken = resolved.items
-    .map((item) => {
-      const placedScene = placed[item.scene];
-      const window = placedScene ? range(placedScene.start, placedScene.end) : "";
-      // A line is shown inside the scene that speaks it (D-73).
-      const at =
-        item.at !== null && placedScene
-          ? Math.min(Math.max(item.at, placedScene.start), placedScene.end)
-          : item.at;
-      const when = at !== null ? `${sec(at)} s` : window;
-      const sceneId = placedScene?.scene.id ?? `${item.scene}`;
-      return {
-        at: item.at ?? placedScene?.start ?? 0,
-        part: {
-          from:
-            item.kind === "narration"
-              ? sceneFrom(sceneId, "voiceover")
-              : sceneFrom(sceneId, `dialogue[${item.entry ?? 0}]`),
-          text:
-            item.kind === "narration"
-              ? `${when} · narration: "${item.line}"`
-              : `${when} · ${item.speaker ?? ""}: "${item.line}"`,
-          ...(lock ? { level: 1 as const } : {}),
-        },
-      };
-    })
-    .sort((a, b) => a.at - b.at);
+  // In the one order every reader uses (D-81).
+  const spoken = spokenOrder(resolved.items).map((item) => {
+    const placedScene = placed[item.scene];
+    const window = placedScene ? range(placedScene.start, placedScene.end) : "";
+    // A line is shown inside the scene that speaks it (D-73).
+    const at =
+      item.at !== null && placedScene
+        ? Math.min(Math.max(item.at, placedScene.start), placedScene.end)
+        : item.at;
+    const when = at !== null ? `${sec(at)} s` : window;
+    const sceneId = placedScene?.scene.id ?? `${item.scene}`;
+    return {
+      part: {
+        from:
+          item.kind === "narration"
+            ? sceneFrom(sceneId, "voiceover")
+            : sceneFrom(sceneId, `dialogue[${item.entry ?? 0}]`),
+        text:
+          item.kind === "narration"
+            ? `${when} · narration: "${item.line}"`
+            : `${when} · ${item.speaker ?? ""}: "${item.line}"`,
+        ...(lock ? { level: 1 as const } : {}),
+      },
+    };
+  });
   if (lock?.no_narration)
     push("sound-dialogue", { from: "piece.dialogue_lock.no_narration", text: "No narration." });
   if (spoken.length === 0) push("sound-dialogue", { from: "scenes", text: "No spoken words." });
@@ -916,10 +915,10 @@ function feasibilityOf(
   const tenths = (n: number): string => fmtSeconds(Math.round(n * 10) / 10);
   for (const [i, place] of placed.entries()) {
     const spoken = items.filter((item) => item.scene === i);
-    const timed = spoken
+    // In the one order every reader uses (D-81).
+    const timed = spokenOrder(spoken)
       .filter((item) => item.at !== null)
-      .map((item) => ({ item, from: item.at as number }))
-      .sort((a, b) => a.from - b.from);
+      .map((item) => ({ item, from: item.at as number }));
     const untimed = spoken.filter((item) => item.at === null);
     const sceneLength = place.end - place.start;
     let warned = false;
