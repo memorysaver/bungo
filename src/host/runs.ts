@@ -228,7 +228,7 @@ export interface DraftRunFile extends RunCore {
    * prompt (D-67): the ids of the cards in force, and whether the script
    * must state a camera on every scene. Its presence marks the mode.
    */
-  video_prompt?: { card_ids: string[]; require_camera: boolean };
+  video_prompt?: { card_ids: string[]; require_camera: boolean; standing_negatives?: boolean };
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */

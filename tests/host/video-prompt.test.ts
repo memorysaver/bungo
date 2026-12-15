@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cmdAccept,
+  cmdDirection,
   cmdDraft,
   cmdFeel,
   cmdNext,
@@ -95,7 +96,7 @@ type Script = Record<string, any>;
 const CAMERA = {
   shot_size: "wide",
   camera_move: "locked off",
-  motivation: "the stillness is the joke",
+  motivation: "Pip and the toaster facing off, neither moving",
   lens: "35mm, the whole counter in frame",
   focus: "deep; Pip and the toaster both sharp",
   transition_in: "cut in from black",
@@ -355,7 +356,9 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(prompt.code).toBe(0);
     // No label on the style: no "For:" line.
     expect(prompt.out).not.toContain("For:");
-    expect(prompt.out).toContain("- 0–4 s: Wide shot, locked off — the stillness is the joke.");
+    expect(prompt.out).toContain(
+      "- 0–4 s: Wide shot, locked off — Pip and the toaster facing off, neither moving.",
+    );
   });
 
   test("a cinematographer that rewrites the piece section is rejected", async () => {
@@ -718,6 +721,11 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
         (script["scenes"] as Script[])[1]["dialogue"] = [
           { speaker: "Pip", line: "The gold toaster is half price today." },
         ];
+        // Shapes 0.22.1 held as filed (D-72): a sound with an empty music,
+        // a camera with a null colour.
+        const first = (script["scenes"] as Script[])[0] as Script;
+        first["sound"] = { bed: "Rain", music: "", cues: [] };
+        first["camera"] = { ...(first["camera"] as Script), colour: null };
       },
       (doc) => {
         doc["video_prompt"] = null;
@@ -728,6 +736,8 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     const data = result.data as { script: { scenes: Record<string, unknown>[] } };
     expect(data.script.scenes[0]?.["dialogue"]).toBe("PIP: (hums)");
     expect(data.script.scenes[0]?.["beats"]).toBe("slow, then fast");
+    expect(data.script.scenes[0]?.["sound"]).toEqual({ bed: "Rain", music: "", cues: [] });
+    expect(data.script.scenes[0]?.["camera"]).toMatchObject({ colour: null });
     expect(result.text.join("\n")).not.toContain("half price");
     expect(result.text.join("\n")).not.toContain("PIP: (hums)");
   });
@@ -1254,5 +1264,170 @@ describe("what bungo video-prompt tells the agent (D-71)", () => {
       from: "brand/demo-channel: video_prompt.negatives[0]",
       text: "a watermark or logo",
     });
+  });
+});
+
+// Review 5 (D-72). Every fixture is invented.
+describe("a mode script's spoken lines are checked as copy (D-72)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world, {
+      texts: ["The kettle sings.", "Pip's toaster browns bread in 40% less time."],
+    });
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+    // The number is locked: in the base and in the person's direction.
+    await cmdDirection(world.deps, world.root, QUICK, {
+      decidedBy: "person",
+      relayedFrom: "chat",
+      verbatim: "Say it is 40% less time, nothing more.",
+    });
+  });
+
+  test("a number spoken only in dialogue is kept or invented, and a marker quoted from dialogue is found", async () => {
+    configure();
+    const line = "Not today, toaster: 40% less time, done in 95 seconds.";
+    gagAgent(
+      world,
+      (script) => {
+        script["piece"]["dialogue_lock"]["lines"][0]["line"] = line;
+        script["scenes"][1]["dialogue"][0]["line"] = line;
+      },
+      () => {},
+      (doc) => {
+        doc["voice"] = {
+          fit: "yes",
+          notes: "Plain.",
+          markers: [{ marker: "dry list", found: "40% less time, done in", note: "Pip's voice." }],
+        };
+      },
+    );
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(result.exit).toBe(0);
+    const data = result.data as {
+      facts: { kept: string[]; missing: string[]; invented: string[] };
+      voice_markers_found: string[];
+      voice_markers_missing: string[];
+    };
+    expect(data.facts.kept).toContain("40%");
+    expect(data.facts.missing).not.toContain("40%");
+    expect(data.facts.invented).toContain("95 seconds");
+    expect(data.voice_markers_found).toEqual(["dry list"]);
+    expect(data.voice_markers_missing).toEqual([]);
+    const record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(record["alignment"]["facts_invented"]).toContain("95 seconds");
+  });
+});
+
+describe("review 5: what the prompt rests on is kept and told (D-72)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+  });
+
+  test("without a cinematographer, a reviewer's camera 'no' beside a video prompt 'yes' is kept and warned about", async () => {
+    configure();
+    gagAgent(
+      world,
+      () => {},
+      () => {},
+      (doc) => {
+        doc["camera"] = {
+          fit: "no",
+          notes: "The camera fights the gag.",
+          breaks: ["scene-2 cuts away from Pip's face on the beat"],
+        };
+        doc["sound"] = { fit: "partly", notes: "The click is buried.", breaks: [] };
+        doc["video_prompt"] = { fit: "yes", notes: "The beat lands.", breaks: [] };
+      },
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const rewrite = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(rewrite["alignment"]["camera"]).toMatchObject({ fit: "no" });
+    expect(rewrite["alignment"]["sound"]).toMatchObject({ fit: "partly" });
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    expect(result.code).toBe(0);
+    const data = JSON.parse(result.out) as {
+      review: { fit: string; checks: { check: string }[] };
+      warnings: string[];
+      video_prompt: { review: unknown };
+    };
+    expect(data.review.fit).toBe("no");
+    expect(data.review.checks.map((c) => c.check)).toEqual(["camera", "sound"]);
+    expect(data.warnings).toContain(
+      "The rewrite's reviewer did not pass its camera check (no): \"scene-2 cuts away from Pip's face on the beat\".",
+    );
+    expect(data.warnings).toContain(
+      "The rewrite's reviewer did not pass its sound check (partly): The click is buried.",
+    );
+    expect(data.video_prompt.review).toEqual(data.review);
+    expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({
+      type: "video-prompt",
+      review: data.review,
+    });
+  });
+
+  test("the next-step lines after a rewrite and after a reaction to it quote the style for a shell", async () => {
+    configure();
+    editShared(world, (layer) => {
+      layer["script_types"] = { "under $5": { video_prompt: {} } };
+    });
+    gagAgent(world);
+    const rewrite = await cmdRewrite(world.deps, world.root, QUICK, "under $5", {});
+    expect(rewrite.exit).toBe(0);
+    const id = (rewrite.data as { rewrite: { id: string } }).rewrite.id;
+    expect(rewrite.text.join("\n")).toContain(
+      `bungo rewrite --story ${QUICK} --style 'under $5' --from-rewrite ${id}`,
+    );
+    const feel = await cmdFeel(world.deps, world.root, QUICK, {
+      rewrite: id,
+      relayedFrom: "chat",
+      verbatim: "the cat should talk more",
+    });
+    expect(feel.exit).toBe(0);
+    expect(feel.text.join("\n")).toContain(
+      `Next: rewrite it again from this script: bungo rewrite --story ${QUICK} --style 'under $5' --from-rewrite ${id}`,
+    );
+  });
+
+  test("the writer is told the person's 'no narration' or 'only these lines' needs a lock, and that camera_through counts from 0", async () => {
+    configure();
+    const seen = gagAgent(world);
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const writer = seen.prompts["rewrite"] ?? "";
+    expect(writer).toContain(
+      'when the person\'s words or a direction in the material say "only these lines", "nothing else is said", "no narration" or "no voiceover", the piece has fixed lines and needs the lock (with no_narration true for the last two)',
+    );
+    expect(writer).toContain("counting the scene's beats from 0");
+    expect(writer).toContain(
+      "a camera's motivation names the visible thing the move follows or reveals",
+    );
+  });
+
+  test("with the layers' standing negatives, a piece that adds none of its own is assembled", async () => {
+    configure();
+    editLayer(world, "brand/demo-channel.json", (layer) => {
+      layer["video_prompt"] = {
+        art_direction: "Flat colour, thick ink outlines, a cream palette.",
+        negatives: ["a watermark or logo"],
+      };
+    });
+    const seen = gagAgent(world, (script) => {
+      script["piece"]["negatives"] = [];
+    });
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    expect(seen.prompts["rewrite"] ?? "").toContain("and may be empty:");
+    const built = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    expect(built.code).toBe(0);
+    const data = JSON.parse(built.out) as {
+      prompt: { sections: { key: string; parts: { from: string; text: string }[] }[] };
+    };
+    expect(data.prompt.sections.find((s) => s.key === "negatives")?.parts).toEqual([
+      { from: "brand/demo-channel: video_prompt.negatives[0]", text: "a watermark or logo" },
+    ]);
   });
 });

@@ -10578,13 +10578,14 @@ function draftCollectSpec(
 
 /** The script check of a step of the single-shot video prompt mode (D-67); nothing outside it. */
 function videoMode(run: DraftRunFile): {
-  videoPrompt?: { requireCamera: boolean; cardIds: string[] };
+  videoPrompt?: { requireCamera: boolean; cardIds: string[]; standingNegatives: boolean };
 } {
   return run.video_prompt
     ? {
         videoPrompt: {
           requireCamera: run.video_prompt.require_camera,
           cardIds: run.video_prompt.card_ids,
+          standingNegatives: run.video_prompt.standing_negatives === true,
         },
       }
     : {};
@@ -11911,6 +11912,9 @@ async function runStep(
         ? {
             video_prompt: {
               card_ids: asm.rewrite.video_prompt.slots.cards.map((card) => card.id),
+              ...(asm.rewrite.video_prompt.slots.negatives.length > 0
+                ? { standing_negatives: true }
+                : {}),
               // The writer states a camera only when no cinematographer follows it.
               require_camera: name !== "rewrite" || asm.rewrite.cinematography === null,
             },
@@ -14356,6 +14360,7 @@ export async function cmdRewrite(
     ALIGNMENT_FILE,
   ) as Alignment;
   const scenes = scenesOf(scriptDoc);
+  const heldScript = scriptOf(scriptDoc);
   // The frame sheet (D-54): built and filed by the host, never the agent.
   const shotBook = rewrite.cinematography?.shot_book ?? null;
   const frameSheet = shotBook
@@ -14391,7 +14396,9 @@ export async function cmdRewrite(
     fs.mkdirSync(evidenceDir, { recursive: true });
     fs.writeFileSync(path.join(evidenceDir, FRAME_SHEET_FILE), frameSheetText);
   }
-  const text = scriptText({ schema: "bungo-script/v1", goal_ref: asm.goal.id, scenes });
+  // The script as the host holds it, piece included (D-72): a mode
+  // script's spoken lines are copy, checked like the voiceover.
+  const text = scriptText(heldScript);
   const materialText = materialTexts(asm)
     .map((m) => m.text)
     .join("\n");
@@ -14468,7 +14475,12 @@ export async function cmdRewrite(
               breaks: [],
             },
           }
-        : {}),
+        : // In the mode a reviewer's camera verdict is kept even without a
+          // cinematographer (D-72): the camera is the writer's then, and
+          // bungo video-prompt reports what the reviewer said of it.
+          rewrite.video_prompt && cameraCheckOf(alignmentDoc)
+          ? { camera: cameraCheckOf(alignmentDoc) as NonNullable<ReturnType<typeof cameraCheckOf>> }
+          : {}),
       ...(shotBook
         ? {
             sound: soundCheckOf(alignmentDoc) ?? {
@@ -14482,7 +14494,24 @@ export async function cmdRewrite(
               breaks: [],
             },
           }
-        : {}),
+        : rewrite.video_prompt
+          ? {
+              ...(soundCheckOf(alignmentDoc)
+                ? {
+                    sound: soundCheckOf(alignmentDoc) as NonNullable<
+                      ReturnType<typeof soundCheckOf>
+                    >,
+                  }
+                : {}),
+              ...(framesCheckOf(alignmentDoc)
+                ? {
+                    frames: framesCheckOf(alignmentDoc) as NonNullable<
+                      ReturnType<typeof framesCheckOf>
+                    >,
+                  }
+                : {}),
+            }
+          : {}),
       ...(rewrite.video_prompt
         ? {
             video_prompt: videoPromptCheckOf(alignmentDoc) ?? {
@@ -14546,7 +14575,6 @@ export async function cmdRewrite(
       at,
     );
   }
-  const heldScript = scriptOf(scriptDoc);
   const sceneLines = scenes.flatMap((scene) => {
     const camera = cameraLine(scene);
     return [
@@ -14700,7 +14728,7 @@ export async function cmdRewrite(
       "",
       ...asm.hints.map((h) => `Hint: ${h}`),
       `Next: read the script above. To say how it reads: bungo feel --story ${storyId} --rewrite ${record.id}`,
-      `  To rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
+      `  To rewrite it again from this script: bungo rewrite --story ${storyId} ${flag("style", rewrite.style)} --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
       ...(rewrite.video_prompt
         ? [
             `  To assemble the single-shot video prompt from it: bungo video-prompt --story ${storyId} --rewrite ${record.id}`,
@@ -15465,7 +15493,7 @@ async function feelRewrite(
       compoundingLine(project, loadLayers(project, next)),
       ...convergenceLines(project, loadLayers(project, next), next),
       ...recurrenceLines(project),
-      `Next: rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}`,
+      `Next: rewrite it again from this script: bungo rewrite --story ${storyId} ${flag("style", record.style)} --from-rewrite ${record.id}`,
     ],
   };
 }
@@ -18198,7 +18226,7 @@ export async function cmdVideoPrompt(
   const review = promptReviewOf(rewrite.alignment);
   for (const check of review.checks)
     warnings.push(
-      `The rewrite's reviewer did not pass its ${check.check.replace("_", " ")} check (${check.fit})${check.breaks.length > 0 ? `: ${check.breaks.map((b) => `"${b}"`).join("; ")}` : check.notes !== "" ? `: ${check.notes}` : ""}.`,
+      `The rewrite's reviewer did not pass its ${check.check.replace("_", " ")} check (${check.fit})${check.breaks.length > 0 ? `: ${check.breaks.map((b) => `"${b}"`).join("; ")}` : check.notes.trim() !== "" ? `: ${check.notes.trim().replace(/[.!?。！？]+$/u, "")}` : ""}.`,
     );
   if (review.checks.length > 0)
     warnings.push(
