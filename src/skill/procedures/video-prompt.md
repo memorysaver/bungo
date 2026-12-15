@@ -47,7 +47,7 @@ review.
 
 The look every piece of a brand shares goes in the brand layer
 (`story-rules/layers/brand/<id>.json`); the characters and props a
-series keeps goes in the series layer
+series keeps go in the series layer
 (`story-rules/layers/series/<id>.json`):
 
 ```json
