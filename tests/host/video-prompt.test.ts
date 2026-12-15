@@ -694,6 +694,44 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     expect(record["alignment"]).not.toHaveProperty("video_prompt");
   });
 
+  test("outside the mode a line the cinematographer adds is never copy, and legacy fields pass through as filed (D-71)", async () => {
+    configure();
+    withCinematographer();
+    editShared(world, (layer) => {
+      const types = layer["script_types"] as Record<string, Record<string, unknown>>;
+      delete (types["short-gag"] as Record<string, unknown>)["video_prompt"];
+    });
+    gagAgent(
+      world,
+      (script) => {
+        delete script["piece"];
+        script["scenes"][0]["voiceover"] = "Pip waits.";
+        script["scenes"][1]["voiceover"] = "Not today, toaster.";
+        // Fields an older script carried in shapes of its own.
+        script["scenes"][0]["dialogue"] = "PIP: (hums)";
+        script["scenes"][0]["beats"] = "slow, then fast";
+        delete script["scenes"][1]["dialogue"];
+        delete script["scenes"][1]["beats"];
+      },
+      (script) => {
+        // A line nobody checked, added by the cinematographer.
+        (script["scenes"] as Script[])[1]["dialogue"] = [
+          { speaker: "Pip", line: "The gold toaster is half price today." },
+        ];
+      },
+      (doc) => {
+        doc["video_prompt"] = null;
+      },
+    );
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(result.exit).toBe(0);
+    const data = result.data as { script: { scenes: Record<string, unknown>[] } };
+    expect(data.script.scenes[0]?.["dialogue"]).toBe("PIP: (hums)");
+    expect(data.script.scenes[0]?.["beats"]).toBe("slow, then fast");
+    expect(result.text.join("\n")).not.toContain("half price");
+    expect(result.text.join("\n")).not.toContain("PIP: (hums)");
+  });
+
   test("an empty, blank or several-line value is refused before anything runs, and nothing is written", async () => {
     configure();
     gagAgent(world);
@@ -715,43 +753,55 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     expect(evidenceFiles()).toEqual(files);
   });
 
-  test("the recovery command survives a shell, for a style with a space, a dollar or a leading dash (D-69, D-70)", async () => {
-    for (const style of ["short gag", "under $5", "--label"]) {
-      configure();
-      editShared(world, (layer) => {
-        layer["script_types"] = { [style]: { video_prompt: {} } };
-      });
-      editLayer(world, `series/${SERIES}.json`, (layer) => {
-        layer["video_prompt"] = {
-          cards: [{ id: "pip", names: "Pip, a small grey cat", text: "round, short-legged" }],
-        };
-      });
-      gagAgent(world);
-      expect((await cmdRewrite(world.deps, world.root, QUICK, style, {})).exit).toBe(0);
-      editLayer(world, `series/${SERIES}.json`, (layer) => {
-        delete layer["video_prompt"];
-      });
-      const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
-      const data = JSON.parse(result.out) as { error: { code: string; message: string } };
-      expect(data.error.code).toBe("video_prompt_invalid");
-      const line = /so the writer fills these fields: (bungo rewrite [^\n]*)/.exec(
-        data.error.message,
-      )?.[1];
-      expect(line, style).toBeDefined();
-      // The rendered command, split as a shell splits it.
-      const argv = execFileSync("sh", ["-c", `printf '%s\\n' ${line ?? ""}`], { encoding: "utf8" })
-        .split("\n")
-        .filter((word) => word !== "");
-      expect(argv.slice(0, 2)).toEqual(["bungo", "rewrite"]);
-      gagAgent(world, (script) => {
-        delete script["piece"]["cards"];
-      });
-      const again = await cli(argv.slice(1));
-      expect(again.code, `${style}: ${again.err}`).toBe(0);
-      const story = readStoryOf(world, QUICK);
-      expect(story.records.at(-1)).toMatchObject({ type: "rewrite", style });
-      expect((await cli(["video-prompt", "--story", QUICK])).code).toBe(0);
-    }
+  test("the recovery command survives a shell, for a style with a space, a dollar or a leading dash, in the mode or not yet (D-69, D-70, D-71)", async () => {
+    for (const style of ["short gag", "under $5", "--label"])
+      for (const inMode of [true, false]) {
+        configure();
+        editShared(world, (layer) => {
+          layer["script_types"] = { [style]: inMode ? { video_prompt: {} } : {} };
+        });
+        editLayer(world, `series/${SERIES}.json`, (layer) => {
+          layer["video_prompt"] = {
+            cards: [{ id: "pip", names: "Pip, a small grey cat", text: "round, short-legged" }],
+          };
+        });
+        // Outside the mode the writer writes an ordinary script.
+        gagAgent(world, (script) => {
+          if (!inMode) delete script["piece"];
+        });
+        expect((await cmdRewrite(world.deps, world.root, QUICK, style, {})).exit).toBe(0);
+        if (inMode)
+          editLayer(world, `series/${SERIES}.json`, (layer) => {
+            delete layer["video_prompt"];
+          });
+        const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+        const data = JSON.parse(result.out) as { error: { code: string; message: string } };
+        expect(data.error.code).toBe("video_prompt_invalid");
+        const line = /so the writer fills these fields: (bungo rewrite [^\n]*)/.exec(
+          data.error.message,
+        )?.[1];
+        expect(line, style).toBeDefined();
+        // The rendered command, split as a shell splits it.
+        const argv = execFileSync("sh", ["-c", `printf '%s\\n' ${line ?? ""}`], {
+          encoding: "utf8",
+        })
+          .split("\n")
+          .filter((word) => word !== "");
+        expect(argv.slice(0, 2)).toEqual(["bungo", "rewrite"]);
+        // The person turns the mode on for the style, as the message says.
+        if (!inMode)
+          editShared(world, (layer) => {
+            layer["script_types"] = { [style]: { video_prompt: {} } };
+          });
+        gagAgent(world, (script) => {
+          if (inMode) delete script["piece"]["cards"];
+        });
+        const again = await cli(argv.slice(1));
+        expect(again.code, `${style}: ${again.err}`).toBe(0);
+        const story = readStoryOf(world, QUICK);
+        expect(story.records.at(-1)).toMatchObject({ type: "rewrite", style });
+        expect((await cli(["video-prompt", "--story", QUICK])).code).toBe(0);
+      }
   });
 });
 
@@ -882,7 +932,12 @@ describe("the single-shot video prompt with a shot book (D-68)", () => {
               ...scene,
               sound: {
                 bed: "kitchen hum",
-                cues: [{ at: 1, sound: "a spring creaks", serves: "the wait" }],
+                // Scene 2 speaks only a dialogue line: its cue on that line is timed with at.
+                cues: [
+                  scene["id"] === "scene-2"
+                    ? { at: 1, sound: "a dry sniff under Pip's line", serves: "the line" }
+                    : { at: 1, sound: "a spring creaks", serves: "the wait" },
+                ],
                 music: null,
               },
               camera: {
@@ -971,6 +1026,10 @@ describe("the single-shot video prompt with a shot book (D-68)", () => {
     expect(prompts["cinematography"]).toContain(
       "A sound that crosses a handover goes on that seam's sound",
     );
+    // Under a shot book a cue's on quotes the voiceover only (D-52, D-70).
+    expect(prompts["cinematography"]).toContain(
+      "A cue's on quotes the scene's voiceover only, never a dialogue line: time a cue on a spoken line with at.",
+    );
     const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
     expect(result.code).toBe(0);
     const data = JSON.parse(result.out) as {
@@ -986,7 +1045,9 @@ describe("the single-shot video prompt with a shot book (D-68)", () => {
       from: "sound.bed",
       text: "Bed: room tone under the whole piece",
     });
-    expect(data.markdown).toContain("- 4–10 s · scene-2: bed kitchen hum; 5 s a spring creaks");
+    expect(data.markdown).toContain(
+      "- 4–10 s · scene-2: bed kitchen hum; 5 s a dry sniff under Pip's line",
+    );
   });
 });
 

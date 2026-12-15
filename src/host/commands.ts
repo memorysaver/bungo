@@ -260,6 +260,8 @@ import {
   rewriteStep,
   type RewriteRecord,
   scenesOf,
+  beatsIn,
+  linesIn,
   SCRIPT_FILE,
   type Script,
   scriptOf,
@@ -608,6 +610,7 @@ import {
   buildRecord,
   arg,
   flag,
+  recordedChange,
   checkChange,
   derive as deriveWorkflow,
   inScope,
@@ -9889,7 +9892,7 @@ function assembleRewrite(
     );
     if (outdated)
       warnings.push(
-        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} --style ${style} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}${alignTo !== null ? ` --align-to ${alignTo}` : ""}`,
+        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} ${flag("style", style)} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}${alignTo !== null ? ` --align-to ${alignTo}` : ""}`,
       );
   } else if (binding === null && rewrites.some((r) => r.series !== undefined))
     hints.push(
@@ -11768,7 +11771,7 @@ async function runStep(
     again: asm.series
       ? `bungo series draft --story ${asm.story.id}`
       : asm.rewrite
-        ? `bungo rewrite --story ${asm.story.id} --style ${asm.rewrite.style}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}`
+        ? `bungo rewrite --story ${asm.story.id} ${flag("style", asm.rewrite.style)}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}`
         : `bungo draft --story ${asm.story.id}`,
     kept: "steps that are already done are kept",
     rejected: "draft_step_rejected",
@@ -14302,7 +14305,7 @@ export async function cmdRewrite(
     if (error instanceof HcTransportError || error instanceof HcRpcError) {
       throw notReady(
         "hc_lost",
-        `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`bungo rewrite --story ${storyId} --style ${style}\` again and it picks up where it stopped.`,
+        `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again and it picks up where it stopped.`,
       );
     }
     throw error;
@@ -14315,7 +14318,7 @@ export async function cmdRewrite(
   if (current.revision !== asm.story.revision) {
     throw conflict(
       "story_moved",
-      `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`bungo rewrite --story ${storyId} --style ${style}\` again.`,
+      `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again.`,
     );
   }
   const finalStep = (held.get("cinematography") ?? held.get("rewrite")) as HeldStep;
@@ -14325,7 +14328,7 @@ export async function cmdRewrite(
       if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) {
         throw conflict(
           "review_of_other_bytes",
-          `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`bungo rewrite --story ${storyId} --style ${style}\` again.`,
+          `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again.`,
         );
       }
     }
@@ -14539,6 +14542,7 @@ export async function cmdRewrite(
       at,
     );
   }
+  const heldScript = scriptOf(scriptDoc);
   const sceneLines = scenes.flatMap((scene) => {
     const camera = cameraLine(scene);
     return [
@@ -14553,18 +14557,17 @@ export async function cmdRewrite(
       ...(scene.voiceover !== "" ? [`Voiceover: ${scene.voiceover}`] : []),
       ...(scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : []),
       // The beats and the spoken lines of a single-shot video prompt (D-67).
-      ...(scene.beats ?? []).map(
+      ...beatsIn(heldScript, scene).map(
         (beat) =>
           `Beat ${beat.seconds ? `${beat.seconds[0]}-${beat.seconds[1]} s` : `${beat.duration} s`}: ${beat.action}${beat.camera ? ` Camera: ${beat.camera}.` : ""}${beat.performance ? ` Performance: ${beat.performance}.` : ""}${beat.sound ? ` Sound: ${beat.sound}.` : ""}`,
       ),
-      ...(scene.dialogue ?? []).map(
+      ...linesIn(heldScript, scene).map(
         (entry) =>
           `Line${typeof entry.at_seconds === "number" ? ` at ${entry.at_seconds} s` : ""}: ${entry.speaker}: "${entry.line}"`,
       ),
       "",
     ];
   });
-  const heldScript = scriptOf(scriptDoc);
   const seamLines = (heldScript.seams ?? []).map((seam) => {
     const pair = record.alignment?.camera?.pairs?.find(
       (entry) => entry.from === seam.from && entry.to === seam.to,
@@ -15376,7 +15379,7 @@ async function feelRewrite(
       deps.human.say(`── Scene ${scene.id} (${scene.timing_seconds}s) ──`);
       deps.human.say(`Picture: ${scene.picture}`);
       if (scene.voiceover !== "") deps.human.say(`Voiceover: ${scene.voiceover}`);
-      for (const entry of scene.dialogue ?? [])
+      for (const entry of linesIn(script, scene))
         deps.human.say(`Line: ${entry.speaker}: "${entry.line}"`);
       if (scene.on_screen !== null) deps.human.say(`On screen: ${scene.on_screen}`);
       deps.human.say("");
@@ -18175,10 +18178,10 @@ export async function cmdVideoPrompt(
     const inMode = pairing?.video_prompt !== undefined;
     const again = inMode
       ? `Write it again in style "${rewrite.style}", whose script type turns the mode on, so the writer fills these fields: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)}`
-      : `Style "${rewrite.style}" does not turn the mode on. Set script_types.<style>.video_prompt in a rules layer (bungo --skill video-prompt), then write it again in that style: bungo rewrite --story ${storyId} --style <style>`;
+      : `Style "${rewrite.style}" does not turn the mode on. Give its script type a video_prompt object in a rules layer (script_types.${JSON.stringify(rewrite.style)}.video_prompt; bungo --skill video-prompt), then write it again, so the writer fills these fields: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)}`;
     throw checkFailed(
       "video_prompt_invalid",
-      `The script of rewrite ${rewrite.id} does not hold as a single-shot video prompt; nothing was written or recorded:\n${built.problems.map((p) => `  - ${p}`).join("\n")}\n${again}\nTo start from this rewrite instead, say how it reads first (bungo feel --story ${storyId} --rewrite ${rewrite.id}), then add --from-rewrite ${rewrite.id}.`,
+      `The script of rewrite ${rewrite.id} does not hold as a single-shot video prompt; nothing was written or recorded:\n${built.problems.map((p) => `  - ${p}`).join("\n")}\n${again}\nTo start from this rewrite instead, say how it reads first (bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}), then add ${flag("from-rewrite", rewrite.id)}.`,
       built.problems,
     );
   }
@@ -18336,7 +18339,7 @@ function scriptMarkdown(script: Script): string {
         `Picture: ${scene.picture}`,
         // Nothing narrated (D-67): no voiceover line; spoken lines instead.
         ...(scene.voiceover !== "" ? ["", `Voiceover: ${scene.voiceover}`] : []),
-        ...(scene.dialogue ?? []).map((entry) => `\nLine: ${entry.speaker}: "${entry.line}"`),
+        ...linesIn(script, scene).map((entry) => `\nLine: ${entry.speaker}: "${entry.line}"`),
         ...(scene.on_screen ? ["", `On screen: ${scene.on_screen}`] : []),
         "",
         `Timing: ${scene.timing_seconds} s`,
@@ -19248,7 +19251,8 @@ function workflowLines(record: WorkflowRecord): string[] {
   if (record.edits.length > 0) {
     lines.push("The person's edits, oldest first (kept by every derive):");
     for (const edit of record.edits) {
-      const c = edit.change;
+      // As the edit reads now (D-71): a pre-0.23.0 edit names the person's step by its id.
+      const c = recordedChange(edit.change);
       const what =
         c.op === "add"
           ? `add ${c.stage} ${c.after !== undefined ? `after ${c.after}` : `before ${c.before ?? ""}`}`
