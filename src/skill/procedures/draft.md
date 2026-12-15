@@ -52,7 +52,9 @@ is picked up, and nothing is started twice.
   limits --story <id> --start-timeout <seconds>` for the story (your
   person's decision), `"timeouts": {"start_seconds": <n>}` in a rules
   layer. A boot error is the agent's own: fix what its screen shows, then
-  run it again.
+  run it again. When the first terminal could not be ended, bungo does not
+  start a second agent next to it: the message names the terminal; end it
+  (`hc kill <terminal>`), then run the command again.
 - exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission
   dialog that bungo has no safe answer for, or that stayed open after bungo
   answered it, so bungo ended it at once. bungo answers only the folder-trust
