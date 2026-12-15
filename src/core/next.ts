@@ -29,6 +29,7 @@ import {
 import type { BarResult } from "./standard.ts";
 import type { ReframeRecord } from "./reframe.ts";
 import type { TechniqueChoiceRecord } from "./technique.ts";
+import type { ProductionRecord } from "./production.ts";
 
 /** What a person typed at a terminal carries this source. Workers cannot produce it. */
 export interface HumanSource {
@@ -195,7 +196,41 @@ export type LedgerRecord =
   | AcceptanceRecord
   | MaterialRemovalRecord
   | TechniqueChoiceRecord
-  | ReframeRecord;
+  | ReframeRecord
+  | ProductionRecord
+  | LimitsRecord;
+
+/**
+ * Limits set for one story with `bungo story limits` (D-60): the round cap
+ * and the agent timeouts written into the story's own rules layer, what was
+ * in force before, and who decided it, recorded the way a direction is
+ * (D-58). The layer is what is read; this record says who changed it.
+ */
+export interface LimitsRecord {
+  type: "limits";
+  id: string;
+  /** What was set; only the keys given. */
+  set: { max_rounds?: number; start_seconds?: number; wait_seconds?: number };
+  /** What was in force before, over every layer of the story, with where it came from. */
+  before: {
+    max_rounds: number | null;
+    start_seconds: number;
+    wait_seconds: number;
+    from: { max_rounds: string | null; start: string; wait: string };
+  };
+  /** The story layer, relative to the project root, and its digest after the write. */
+  layer: string;
+  layer_sha256: string;
+  /**
+   * The person (their words, typed or relayed), or an agent the person left
+   * it to, with the words in which they did.
+   */
+  decided_by: DirectionDecider;
+  /** The person's words, relayed word for word, when the person decided it; null when they typed the command at a terminal or an agent decided it. */
+  words: string | null;
+  revision: number;
+  recorded_at: string;
+}
 
 /**
  * Material taken out of a story with `bungo story remove-material`. The story's
@@ -237,6 +272,39 @@ export interface StoryMaterial {
    * never has it.
    */
   fetched?: FetchedProvenance;
+  /**
+   * Set on direction recorded with `bungo direction` (D-58): who decided it.
+   * Direction attached as a file with `--kind direction` has none, and reads
+   * as a note of the person's, as before.
+   */
+  decided_by?: DirectionDecider;
+  /**
+   * Set on a direction of the person's that they marked as a request for the
+   * rule itself to change, not only this piece (`--house-rule`, D-59): when,
+   * and the source of the words it was marked with, typed or relayed.
+   */
+  house_rule?: { marked_at: string; source: PersonSource };
+}
+
+/**
+ * Who decided a direction (D-58).
+ *   person  the person's own instruction: the direction is their words,
+ *           typed or relayed word for word, with that source
+ *   agent   an agent decided it, named; when the person left it to the
+ *           agent, `delegation` holds the words in which they did, relayed
+ *           word for word with their source. An agent's direction is never
+ *           the person's words.
+ */
+export type DirectionDecider =
+  | { by: "person"; source: PersonSource }
+  | { by: "agent"; agent: string; delegation?: { words: string; source: PersonSource } };
+
+/** Who decided a direction, in a few words for a packet or a line. */
+export function deciderText(decider: DirectionDecider): string {
+  if (decider.by === "person") return "decided by the person; these are their own words";
+  return decider.delegation
+    ? `decided by the agent ${decider.agent}, which the person left it to ("${decider.delegation.words.length > 120 ? `${decider.delegation.words.slice(0, 119)}…` : decider.delegation.words}"); the direction is the agent's wording, not the person's words`
+    : `decided by the agent ${decider.agent}; the direction is the agent's, not the person's words`;
 }
 
 /** Where a fetched material file comes from: the run that fetched it, and every source a passage in it is from. */

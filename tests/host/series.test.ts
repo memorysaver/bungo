@@ -169,6 +169,21 @@ function seriesAgent(world: World): void {
         facts: { kept: [], missing: [], invented: [] },
         visuals: { mismatches: [] },
         left_out: [],
+        fluency: {
+          fit: "yes",
+          notes: "Reads aloud in order.",
+          breaks: [],
+          transitions: previous
+            ? [
+                { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                { from: "scene-1", to: null, holds: "yes", note: "Carries." },
+              ]
+            : [
+                { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+                { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+              ],
+        },
         continuity: previous
           ? {
               fit: "partly",
@@ -257,6 +272,14 @@ describe("series: one command drafts a bible from the accepted copy", () => {
   test("the packet names the base, and the prompt says to draft the bible", async () => {
     const dry = await cmdSeries(world.deps, world.root, QUICK, "draft", { dryRun: true });
     expect(dry.exit).toBe(0);
+    // The agent timeouts in force, as every assembly shows them (D-60).
+    expect(all(dry)).toContain(
+      "  timeouts:    start 3 minutes (built-in default), wait 30 minutes (built-in default)",
+    );
+    expect((dry.data["assembly"] as Record<string, unknown>)["limits"]).toMatchObject({
+      start_seconds: 180,
+      wait_seconds: 1800,
+    });
     const packet = dry.data["packet"] as Record<string, unknown>;
     const draft = packet["draft"] as Record<string, unknown>;
     expect(draft["series"]).toMatchObject({
@@ -279,6 +302,8 @@ describe("series: one command drafts a bible from the accepted copy", () => {
     });
     expect(felt.exit).toBe(0);
     expect(all(felt)).toContain(`the person's reaction to bible ${id}`);
+    // D-59: the person's words on a bible are offered for convergence.
+    expect(all(felt)).toContain("Principle convergence pending");
     const story = readStoryOf(world, QUICK);
     const reaction = story.records.at(-1) as Record<string, unknown>;
     expect(reaction).toMatchObject({

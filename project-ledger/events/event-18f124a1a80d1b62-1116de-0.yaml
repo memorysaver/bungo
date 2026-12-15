@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f124a1a80d1b62-1116de-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-14: "所以文件都沒收 那你幫我確認是否都有實作 該收收掉". Implemented in 0.10.0: src/core/reframe.ts, src/core/terms.ts, tests/host/reframe.test.ts.'
+refs:
+- RM-74
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:20:03.025Z
+updated_at: 2026-12-14T14:20:03.025Z
+data:
+  recorded_at: 2026-12-14T14:20:03.025Z
+  revisions:
+    RM-74: 5487d0b217f4eccef643efcf0a90d880a06ea1904c1df414dcc1ee0699c4d6d4
+  transitions:
+  - after_revision: 5487d0b217f4eccef643efcf0a90d880a06ea1904c1df414dcc1ee0699c4d6d4
+    before_revision: 751e93c5d7985582296318ca8ce846f8d98bae5a29f89d1c744c7e67450dc912
+    from: pending
+    id: RM-74
+    kind: roadmap
+    to: accepted

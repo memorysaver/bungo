@@ -191,6 +191,8 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
       "Do not list the goal, a restatement of it or an inference from it, and never put the goal in `who`. " +
       "For each, find the passage of the material that says concretely how it works or gives an example, and quote it exactly; " +
       "when the material only names it, mark it a gap, say what is missing and what someone would have to go and get. " +
+      "The person's own stance is not a gap either: a view, an opinion or a reflection they state in their own words, in material of the kind `direction` that they gave or of the kind `verbatim`, is theirs to hold and needs no source. " +
+      "List it with status `stance`, the file and their words quoted exactly. Only what is said about how something works, a number, an event or what someone else said needs a source, also when the person says it. " +
       "Do not fill a gap yourself and do not look anything up: a gap is shown to the person as a gap, and fetching a source is another step's work. " +
       "Apply the principle skills below for what a reader card holds and for when something counts as explained. " +
       "Keep it short: the person reads it before the drafts.",
@@ -295,7 +297,8 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
     kind: "review",
     task:
       "Check every factual sentence of every variant against the attached material and the research. You run in your own context and you wrote none of it. " +
-      "For each claim say whether a source supports it and which one. Report; do not edit the variants.",
+      "For each claim say whether a source supports it and which one. Report; do not edit the variants. " +
+      "The person's own stance or opinion, listed under \"The person's own stance\" when there is any, is not a factual claim: it needs no source and is never unsupported. A fact they state still needs one.",
     required: ["fact-check.json"],
     optional: ["notes.md"],
     shape: `{"claims":[{"variant":"<variant id>","sentence":"<the sentence, as written>","status":"supported|unsupported|unclear","source":"<the material file or research ref that supports it, or null>","note":"..."}]}`,
@@ -312,6 +315,7 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
       "(a) Principles: are the aesthetic principles the right ones for this genre, and are they combined well in these drafts? " +
       "(b) Goal: is the content right for the goal the person set? " +
       "(c) Reader: paragraph by paragraph, what does the reader on the reader card gain, and does the copy use a term, a name or a stance it never explains? " +
+      "The person's own stance, listed as theirs in the material check, is theirs to say: never reject it for having no source. " +
       "Give short notes, not a verdict: the person reads the drafts either way and decides by how they read. " +
       "Then offer three or four directions the next round could take. Each direction is about these drafts: say what would change and how it would read. " +
       "No general advice and no fixed list. Do not edit the drafts.",
@@ -896,14 +900,50 @@ export type ChosenDirection =
   | { from: "person"; words: string }
   | { from: "none" };
 
-/** The person's decision that one variant of a round is the piece. Not a publication. */
+/**
+ * What a person accepted as the piece (D-58). A record without one accepted
+ * a variant, as every record before 0.19.0 did.
+ *   variant   a variant of a draft round (the record's draft and variant)
+ *   own-text  text the person wrote or settled themself, named by its file:
+ *             the host's copy, its digest and size, and the path it was
+ *             given as. It is theirs, not a variant.
+ *   rewrite   a rewrite's script, named by its id, with script_sha256, the
+ *             canonical-JSON digest (digestJson) of the script as the host
+ *             read it (neither the bytes of accepted/script.json nor of
+ *             copy.md), and the tree digest of the evidence it was read from
+ * Records before 0.19.0 carry no piece; new variant acceptances carry
+ * { kind: "variant" }.
+ */
+export type AcceptedPiece =
+  | { kind: "variant" }
+  | { kind: "own-text"; sha256: string; bytes: number; from: string; copy: string }
+  | { kind: "rewrite"; rewrite: string; script_sha256: string; tree_sha256: string };
+
+/**
+ * The word a rewrite's or a bible's base names in place of a variant when
+ * the base copy is the person's own text, accepted as the piece (D-58).
+ */
+export const OWN_TEXT_VARIANT = "own-text";
+
+/** The kind of what an acceptance accepted: a variant unless it says otherwise. */
+export function acceptedKind(record: Pick<AcceptanceRecord, "piece">): AcceptedPiece["kind"] {
+  return record.piece?.kind ?? "variant";
+}
+
+/** The person's decision that a piece is final: a variant, their own text or a rewrite. Not a publication. */
 export interface AcceptanceRecord {
   type: "acceptance";
   id: string;
-  stage: "copy";
+  /** copy for a variant or the person's own text; script for a rewrite. */
+  stage: "copy" | "script";
+  /** The draft round it is bound to; "" when the person's own text was accepted before any round. */
   draft: string;
+  /** That round's number; 0 with no round. */
   round: number;
+  /** The variant accepted; "" when the piece is not a variant. */
   variant: string;
+  /** What was accepted; absent on a variant acceptance from before 0.19.0. */
+  piece?: AcceptedPiece;
   /** What the person said about it, unedited. May be empty: the decision is the confirmation. */
   verbatim: string;
   /** Tree digest of the writer's candidate the variant is in. */
@@ -938,10 +978,19 @@ export interface DraftState {
 export function draftState(story: Pick<Story, "records">, maxRounds: number | null): DraftState {
   const rounds = story.records.filter((r): r is DraftRecord => r.type === "draft");
   const latest = rounds[rounds.length - 1] ?? null;
-  if (!latest) return { rounds, latest, reaction: null, acceptance: null, next: "draft" };
-  const after = story.records.slice(story.records.indexOf(latest) + 1);
   // Typed at a terminal or relayed word for word: both are the person's own.
   const human = (r: { source?: WordsSource }): boolean => fromPerson(r.source);
+  if (!latest) {
+    // The person's own text can be accepted before any round is written (D-58).
+    const own = story.records.findLast(
+      (r): r is AcceptanceRecord =>
+        r.type === "acceptance" && r.stage === "copy" && r.draft === "" && human(r),
+    );
+    return own
+      ? { rounds, latest, reaction: null, acceptance: own, next: "accepted" }
+      : { rounds, latest, reaction: null, acceptance: null, next: "draft" };
+  }
+  const after = story.records.slice(story.records.indexOf(latest) + 1);
   // A replayed reaction moves the loop on like a typed one: the next round
   // may be written from it, marked as replayed. It confirms nothing.
   const said = (r: { source?: WordsSource }): boolean => human(r) || r.source?.kind === "replay";
@@ -954,8 +1003,10 @@ export function draftState(story: Pick<Story, "records">, maxRounds: number | nu
       said(r) &&
       !disowned(story, r.id),
   );
+  // An accepted rewrite is a script; it does not settle the draft loop (D-58).
   const acceptances = after.filter(
-    (r): r is AcceptanceRecord => r.type === "acceptance" && r.draft === latest.id && human(r),
+    (r): r is AcceptanceRecord =>
+      r.type === "acceptance" && r.stage !== "script" && r.draft === latest.id && human(r),
   );
   const reaction = reactions[reactions.length - 1] ?? null;
   const acceptance = acceptances[acceptances.length - 1] ?? null;

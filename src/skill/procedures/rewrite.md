@@ -35,8 +35,11 @@ person says so.
 The base is the variant the person accepted. `--from <variant>` names
 another variant of any round instead, and with no acceptance the latest
 round's `v1`. The base text is read from the round's own evidence, as the
-host holds it — never from a file handed in now. A story with no draft
-round has nothing to rewrite: write one first.
+host holds it — never from a file handed in now. When the person accepted
+their own text (`bungo accept --text-file`), that text is the base: the
+host's copy of it, checked against the digest the acceptance recorded. A
+story with no draft round and no accepted text of the person's has nothing
+to rewrite: write one first.
 
 ## Iterating a rewrite
 
@@ -77,10 +80,18 @@ bungo rewrite --story <id> --style <word> --series <series id> --episode <n>
 ```
 
 - `--series` names the accepted bible; `--episode` names which episode of
-  it. Both are required together. `--series` with `--from-rewrite` is
-  refused: an episode starts from the accepted base and the bible, not
-  from another episode's script. A rewrite bound to a bible that is not
+  it. Both are required together. A rewrite bound to a bible that is not
   accepted is refused, naming `bungo series accept`.
+- To rewrite an episode again, use `--from-rewrite <its rewrite id>` alone:
+  the new rewrite is the same episode of the same bible, and it carries
+  that bible and the previous episode's script again. It is not moved to a
+  newer bible on its own: when one was accepted since, the rewrite warns,
+  naming it and the command that rebinds. Every iteration records the episode and the bible digest, so
+  `bungo series show` lists it and marks it stale like any episode.
+  Naming `--series <id> --episode <n>` with it is allowed only for the same
+  episode (to bind it to a bible accepted since); another episode, or an
+  episode for a rewrite that is none, is refused: an episode starts from
+  the accepted base and the bible, not from another episode's script.
 - The writer receives the bible as an input and writes only that episode
   — one minute, one concept — starting where the previous episode ended
   and ending where the next one starts. The align step checks continuity
@@ -118,7 +129,17 @@ The alignment step checks, in this order:
    as written; a claim the material says is wrong must not reappear; a
    claim the material does not source is invented. Gaps are listed by claim
    id and never filled — by the writer, the reviewer or the host.
-4. **Visuals, secondary.** Each scene's visual direction must agree with
+4. **Fluency and transitions.** The reviewer reads the whole
+   voiceover aloud in scene order as one piece of speech: fragment
+   sentences that leave the ear hanging, missing logic bridges,
+   pronouns or negations whose target is unclear, tense or modality
+   that overstates, verbs that exaggerate the sourced process, and
+   repetitions that do no work are breaks, quoted exactly. One verdict
+   per narration transition — opening, each adjacent pair, ending —
+   holds only when a listener hearing it once can carry subject, place,
+   time and logic across without inventing a bridge; the host refuses
+   an alignment that skips a transition.
+5. **Visuals, secondary.** Each scene's visual direction must agree with
    its words. Every on-screen text that is not spoken in its scene and
    not flagged screen-only (the writer flags it by ending the text with
    ` (screen-only)`) is named as a mismatch, every time, scene by
@@ -129,8 +150,8 @@ goal, the fact gate and visual consistency, and says so.
 
 The alignment file's lists are lists of plain strings, never lists of
 objects: `facts.kept`, `facts.missing`, `facts.invented`,
-`visuals.mismatches`, `left_out`, `continuity.breaks` and
-`camera.breaks` all take the same shape:
+`visuals.mismatches`, `left_out`, `fluency.breaks`, `continuity.breaks`
+and `camera.breaks` all take the same shape:
 
 ```json
 "breaks": ["scene 2 leaves the continuous space"]
@@ -218,9 +239,9 @@ a card; frames cite cards by id and the host resolves their words.
   prompt; the locked words arrive byte-identical.
 - The reviewer gives one verdict per seam in `camera.pairs` (the host
   refuses an alignment that skips a pair), colour findings in
-  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs` is
-  the alignment's only list of objects; every breaks list stays plain
-  strings.
+  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs`
+  and `fluency.transitions` are the alignment's only lists of objects;
+  every breaks list stays plain strings.
 - The record carries the lock-cards digest and the frame sheet's;
   drift is reported (`bungo series show` marks episodes shot against
   other lock cards), never re-shot and never blocking.
@@ -241,7 +262,8 @@ The command prints the script scene by scene, then the alignment: the
 voice fit and its notes, the goal fit, the facts the host found kept,
 dropped or invented, any voice markers whose span the host could not find
 (rejected), any markers that stay unconfirmed for want of a voice skill,
-camera breaks when the rewrite was cinematographed, seam verdicts,
+fluency breaks and failed transitions, camera breaks when the rewrite
+was cinematographed, seam verdicts,
 sound and frames findings under a shot book, the frames with their
 joined parts, visual mismatches,
 and gaps left out. Each scene prints its camera line when it has one. `--json` carries the same, plus the

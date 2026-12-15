@@ -12,6 +12,7 @@ import {
   DIRECTIONS,
   type DraftStepDef,
   type DraftStepId,
+  OWN_TEXT_VARIANT,
   VARIANTS,
 } from "./draft.ts";
 import {
@@ -126,7 +127,8 @@ export interface PacketDraft {
   directions: { min: number; max: number };
   modules: ModuleSwitches;
   /** The files the piece is written from: packet inputs, by name. */
-  material: { input: string; kind: string }[];
+  /** `decided_by` says who decided a direction recorded with `bungo direction` (D-58). */
+  material: { input: string; kind: string; decided_by?: string }[];
   /** From the second round on: what the person said about the previous one. */
   reaction?: {
     /** Name of the packet input that holds it. */
@@ -142,10 +144,23 @@ export interface PacketDraft {
     /** The brief step only: the packet input that holds the previous round's reader card and material check. */
     brief?: string;
   };
+  /**
+   * The person's own text, which they accepted as the piece (D-58), for the
+   * brief, write and review steps of a round written after it: the input
+   * that holds the host's copy, and its digest.
+   */
+  own_text?: { input: string; sha256: string };
   /** What that reaction comes down to, entry by entry, when it was taken apart. */
   feedback?: PacketFeedback;
   /** The reader card and the material check of this round, for the steps that come after the brief. */
   brief?: PacketBrief;
+  /**
+   * The fact-check step only: the person's own stance from this round's
+   * checked brief (D-60). The fact check is not handed the brief; it is
+   * told only which views are the person's, so it never calls one
+   * unsupported.
+   */
+  stances?: CheckedClaim[];
   /** How the person read the material of similar pieces, offered as a start. */
   seeds?: { input: string; from: Pick<Seed, "story" | "because">[] };
   /** The fill step only: the gaps it is sent to the sources for. */
@@ -187,6 +202,11 @@ export interface PacketDraft {
       id: string;
       episode: number;
       previous_episode?: string;
+      /**
+       * Set when the previous episode was written against another bible of
+       * the story than this one (D-58): that bible's id and digest.
+       */
+      previous_episode_bible?: { id: string; digest: string };
     };
     /**
      * The cinematography this rewrite is shot under (D-43 to D-47), when
@@ -349,6 +369,12 @@ export interface WorkPacket {
    * For setup work: the project's default goal.
    */
   goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null;
+  /**
+   * The story's material as a staged stage that writes from it is given it
+   * (the outline, D-60): each file's input and kind, and for a direction who
+   * decided it. A draft round lists its material in `draft` instead.
+   */
+  material?: { input: string; kind: string; decided_by?: string }[];
   /** What the piece is about, when the story says. A stage that needs a topic is not dispatched without one. */
   topic?: string | null;
   /** The genre the piece is written in; null when the project names none. */
@@ -396,7 +422,9 @@ export interface BuildPacketInput {
   route: RouteSpec;
   composition: Composition;
   skills: PacketSkill[];
-  goal: GoalRecord | null;
+  goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null;
+  /** The story's material, for a staged stage that writes from it (D-60). */
+  material?: { input: string; kind: string; decided_by?: string }[];
   inputs: PacketInput[];
   inputsSha256: string;
   reviewTargets: ReviewTarget[];
@@ -448,6 +476,9 @@ export function buildPacket(input: BuildPacketInput): {
       : null,
     ...(input.topic !== undefined ? { topic: input.topic } : {}),
     ...(input.genre !== undefined ? { genre: input.genre } : {}),
+    ...(input.material !== undefined && input.material.length > 0
+      ? { material: input.material }
+      : {}),
     inputs: input.inputs,
     inputs_sha256: input.inputsSha256,
     review_targets: input.reviewTargets,
@@ -959,6 +990,22 @@ function claimLine(claim: CheckedClaim): string {
   return `- \`${claim.id}\` ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
 }
 
+/** The person's own stance, as the fact check is shown it (D-60). */
+function stanceSection(stances: readonly CheckedClaim[]): string[] {
+  return [
+    "## The person's own stance",
+    "",
+    `The person's own stance (${stances.length}). The host found each in the person's own words; it is theirs to say, needs no source and is never a gap:`,
+    ...stances.flatMap((claim) => [
+      claimLine(claim),
+      `  ${claim.material ?? ""}: "${claim.quote ?? ""}"`,
+    ]),
+    "",
+    "A sentence of the copy that says one of these, in its sense, is the person's view: check it as theirs, never mark it unsupported. A fact, a number or an event in the same sentence is still checked.",
+    "",
+  ];
+}
+
 /** The reader card and the material check, as the steps after the brief are shown them. */
 function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
   const reader = brief.reader;
@@ -989,9 +1036,18 @@ function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
     );
   const explained = brief.claims.filter((c) => c.status === "explained");
   const gaps = brief.claims.filter((c) => c.status === "gap");
+  const stances = brief.claims.filter((c) => c.status === "stance");
   lines.push("## What the material explains, and what it only names", "");
   if (brief.claims.length === 0)
     lines.push("The brief lists no stance, claim or term the piece leans on.", "");
+  if (stances.length > 0) {
+    lines.push(
+      `The person's own stance (${stances.length}). The host found each in the person's own words; it is theirs to say, needs no source and is never a gap:`,
+    );
+    for (const claim of stances)
+      lines.push(claimLine(claim), `  ${claim.material ?? ""}: "${claim.quote ?? ""}"`);
+    lines.push("");
+  }
   if (explained.length > 0) {
     lines.push(
       `Explained in the material (${explained.length}). The host found each passage in its own copy of the file:`,
@@ -1012,6 +1068,11 @@ function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
     lines.push(
       'This list is where the brief looked; it is not a list of what you may say. The rule under "Hard rules" holds for everything you name.',
       "The person is shown the gaps. Nobody expects you to close them: a piece that leaves a gap out is right, and a piece that explains one made the explanation up.",
+      ...(stances.length > 0
+        ? [
+            "Keep the person's own stance listed above: it is theirs, and leaving it out drops what they think. Say it as theirs, in their sense; do not dress it up as a fact.",
+          ]
+        : []),
       "",
     );
   if (step === "review")
@@ -1022,6 +1083,7 @@ function briefSection(brief: PacketBrief, step: DraftStepId): string[] {
       "In `reader_value`, name each paragraph by its first words, copied exactly, and say whether the reader on the card gains something from it: `yes`, `partly` or `no`, with a short note that names the gain or what is missing.",
       `In \`rejected\`, list every term, name or stance a paragraph uses that this reader could not explain to someone else after reading the piece: \`${TERM_PROBLEMS[0]}\` when the piece never says concretely what it means or how it works, \`${TERM_PROBLEMS[1]}\` when the piece does explain it and the explanation is not in the material. The gaps above are the first place to look. Copy the term exactly as the variant has it. An empty list means you found none.`,
       "What counts as a gain, and how an idea has to be explained to count, is for the principle skills to say, not for this packet. Judge each paragraph by them, and say in the note which of their points it meets or misses.",
+      "The person's own stance, listed as theirs above, is theirs to say: never reject it for having no source. A fact, a number or an event said with it still needs one.",
       "The host checks that every paragraph and every term you name is in the variant as written. These are notes like your others: the person reads the drafts either way, and sees what you rejected marked as rejected.",
       "",
     );
@@ -1145,10 +1207,73 @@ function reviewParts(draft: PacketDraft): LimitPart[] {
 }
 
 /**
+ * The story's material as a staged stage that writes from it is shown it
+ * (the outline, D-60): its writer works from the material about the
+ * subject; an earlier draft and a base draft are told apart, as a draft
+ * round tells them apart, and the reviewer is told what the writer was.
+ */
+function stagedMaterialSection(
+  material: NonNullable<WorkPacket["material"]>,
+  role: RoleId,
+): string[] {
+  const lines: string[] = [];
+  const reviewer = role === "reviewer";
+  const subject = material.filter((item) => !isDraftKind(item.kind));
+  const prior = material.filter((item) => item.kind === PRIOR_DRAFT_KIND);
+  const base = material.filter((item) => item.kind === BASE_DRAFT_KIND);
+  if (subject.length > 0) {
+    lines.push("## Material", "");
+    for (const item of subject)
+      lines.push(
+        `- ${item.kind}: input \`${item.input}\`${item.decided_by !== undefined ? ` (${item.decided_by})` : ""}`,
+      );
+    lines.push(
+      "",
+      reviewer
+        ? "This is what the story is written from, as the person attached it. The writer was told to work from it and from the goal, as well as from any adopted research: say where the outline leaves out or contradicts what it holds, and where it starts again from the topic although the material already holds a script or an outline."
+        : "This is what the story is written from, as the person attached it. Work from it and from the goal, as well as from any adopted research: when it already holds a script or an outline, start from that.",
+      "",
+    );
+    if (subject.some((item) => item.kind === FETCHED_KIND))
+      lines.push(
+        `Material of the kind \`${FETCHED_KIND}\` was not attached by the person. An agent fetched its passages from the original sources for gaps a brief found, and the host found each passage in the copy of the source that agent saved. Each passage says where it is from.`,
+        "",
+      );
+  }
+  if (prior.length > 0)
+    lines.push(
+      ...priorDraftSection(
+        prior,
+        "outline",
+        reviewer
+          ? "Judge the outline against the goal and the material, not against this draft. Say in your notes where it copies the draft's wording, structure or order of points instead of following the goal; what it says is not a source."
+          : undefined,
+      ),
+    );
+  if (base.length > 0)
+    lines.push(
+      ...baseDraftSection(
+        base,
+        "outline",
+        undefined,
+        reviewer
+          ? "The writer was told to start from it and keep what the person did not ask to change. Say in your notes where the outline drops or reorders a part of it that nobody asked to change; it is not a source."
+          : "Outline from it: keep its parts and their order where the person did not ask for a change, and change what the goal, the person's words and the direction ask for, and only that. It is not a source: that a fact is in it does not explain it.",
+      ),
+    );
+  return lines;
+}
+
+/**
  * An earlier version of the piece among the material: what each step is told
  * about it. It is never a source of truth and never a template.
  */
-function priorDraftSection(items: PacketDraft["material"], step: DraftStepId): string[] {
+function priorDraftSection(
+  items: PacketDraft["material"],
+  step: DraftStepId,
+  /** What a reader of the staged outline is told instead of the step's own line. */
+  note?: string,
+): string[] {
   const lines = [
     "## An earlier draft of this piece",
     "",
@@ -1156,7 +1281,8 @@ function priorDraftSection(items: PacketDraft["material"], step: DraftStepId): s
     "",
     "This is an earlier version of the piece, attached so you know what was tried before. It is not material about the subject and not a template.",
   ];
-  if (step === "brief" || step === "recheck")
+  if (note !== undefined) lines.push(note);
+  else if (step === "brief" || step === "recheck")
     lines.push(
       "Do not cite it as the passage that explains a claim: what an earlier draft says is what someone once wrote, not evidence. The host turns a claim whose passage is in it into a gap. Do not list its sentences as claims either; list what the subject material says.",
     );
@@ -1182,6 +1308,8 @@ function baseDraftSection(
   items: PacketDraft["material"],
   step: DraftStepId,
   changes: readonly CheckedBaseChange[] | undefined,
+  /** What a reader of the staged outline is told instead of the step's own lines. */
+  note?: string,
 ): string[] {
   const lines = [
     "## The base draft of this piece",
@@ -1190,7 +1318,8 @@ function baseDraftSection(
     "",
     "The person chose this version of the piece as the base: it is to be rewritten, not replaced. The passages the person did not ask to change are ones they keep. What to change comes from the goal, the person's words and the direction they chose. It is the piece's own starting text, not material about the subject and not evidence.",
   ];
-  if (step === "brief" || step === "recheck")
+  if (note !== undefined) lines.push(note);
+  else if (step === "brief" || step === "recheck")
     lines.push(
       "What it says about the subject is likely to stay in the piece: list those claims like any other the copy will state, and look for the passage that explains each one in the material, never in the base draft itself. Do not cite it as the passage that explains a claim: the host turns a claim whose passage is in it into a gap.",
     );
@@ -1380,6 +1509,14 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     );
   }
   if (packet.reframe) lines.push(...reframerSection(packet.reframe));
+  if (draft?.own_text) {
+    lines.push(
+      "## The person's own text",
+      "",
+      `The person wrote their own text and accepted it as the piece: it is the input \`${draft.own_text.input}\` (sha256 ${draft.own_text.sha256.slice(0, 12)}). It is theirs, word for word. ${draft.reaction ? "What they said below is about this text: read it first, and where their words name a part of it (an ending, a line, an opening), that part is in this text." : draft.step === "write" ? "Write this round from it: keep what it says and how it says it, and change only what the brief and the material give you reason to." : "This round is written from it."}`,
+      "",
+    );
+  }
   if (draft?.reaction) {
     const reaction = draft.reaction;
     lines.push("## What the person said about the previous round", "");
@@ -1492,7 +1629,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "",
       r.from_rewrite !== undefined
         ? `Rewrite the previous script (input \`${r.previous_script ?? r.base.input}\`, ${r.from_rewrite}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for. Start from that script: change only what the person asked to change, and keep everything else, including the voiceover where they asked for no change.`
-        : `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.draft} variant ${r.base.variant}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
+        : `Rewrite the base copy (input \`${r.base.input}\`, ${r.base.variant === OWN_TEXT_VARIANT ? "the person's own text, which they accepted as the piece" : `${r.base.draft} variant ${r.base.variant}`}) into a full script in the style \`${r.style}\`. The style is a word, not a fixed type: write for what it asks for.`,
       r.align_to !== null
         ? `Align the rewrite to ${r.align_to}'s writing voice: their diction, rhythm, sentence shape and devices, as the composed voice skill describes them.`
         : "No person to align to is named for this rewrite: judge it by the genre, the goal, the facts and its visuals.",
@@ -1516,8 +1653,10 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
           ? "Design this episode's shots inside the bible's one continuous space: the opening shot starts where the previous episode ended, the closing shot hands over to the next, and no transition teleports the viewer out of that space."
           : "Check continuity after the facts and before the visuals: does the opening follow the previous episode's ending and this episode's hook, does the ending hand off to the next, and does it explain only the details the bible gives this episode? Quote the exact spans in the script each break rests on. " +
             (s.previous_episode !== undefined
-              ? `The previous episode's script is the input \`${s.previous_episode}\`, read from the host's own copy.`
-              : "There is no previous episode: this is the first, so check its opening against the bible's handoffs alone and say so."),
+              ? `The previous episode's script is the input \`${s.previous_episode}\`, read from the host's own copy.${s.previous_episode_bible !== undefined ? ` It was written against another bible of this story, \`${s.previous_episode_bible.id}\` (digest ${s.previous_episode_bible.digest.slice(0, 12)}), not \`${s.id}\`: where the two bibles differ, follow \`${s.id}\`, and say which of its handoff breaks come from that difference.` : ""}`
+              : s.episode > 1
+                ? `No script of episode ${s.episode - 1} is written yet, so there is none to read: check this episode's opening against the bible's handoff into it alone, and say so.`
+                : "There is no previous episode: this is the first, so check its opening against the bible's handoffs alone and say so."),
       "",
     );
   }
@@ -1597,12 +1736,16 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       );
     }
   }
+  if (packet.material && !draft) lines.push(...stagedMaterialSection(packet.material, packet.role));
   const priorDrafts = (draft?.material ?? []).filter((item) => item.kind === PRIOR_DRAFT_KIND);
   const baseDrafts = (draft?.material ?? []).filter((item) => item.kind === BASE_DRAFT_KIND);
   if (draft && draft.material.length > priorDrafts.length + baseDrafts.length) {
     lines.push("## Material", "");
     for (const item of draft.material)
-      if (!isDraftKind(item.kind)) lines.push(`- ${item.kind}: input \`${item.input}\``);
+      if (!isDraftKind(item.kind))
+        lines.push(
+          `- ${item.kind}: input \`${item.input}\`${item.decided_by !== undefined ? ` (${item.decided_by})` : ""}`,
+        );
     lines.push(
       "",
       draft.step === "brief"
@@ -1637,6 +1780,8 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "## What goes into the material check, and what does not",
       "",
       "In: facts, stances, claims, names and terms about the subject that the copy is likely to state, each found in the material (explained) or only named there (a gap). `who` is whose it is in the material: a person, a source, a file.",
+      "The person's own stance is theirs, never a gap: a view, an opinion or a reflection the person states in their own words, in material of the kind `direction` that they gave or of the kind `verbatim` (their own text). List it with `status` `stance`, `material` the file and `quote` their words, copied exactly. It needs no source, is never fetched and is kept in the piece.",
+      "A stance is only a view. How something works, a number, an event, or what someone else said or did is a claim that needs a source, also when the person states it: explained by a passage, or a gap. A stance read out of anyone else's text, or out of a direction an agent decided, is not the person's: the host makes it a gap.",
       "Not in: the goal. What the person wants the reader to understand, feel, remember or do is the effect the piece aims at, and it is already the reader card. It is never a claim, never needs a source and is never a gap. The host rejects a claim whose `who` names the goal or whose text restates one of the goal's answers.",
       "Not in either: how to write the piece (tone, structure, length). That is for the principle and style skills, not for the material check.",
       "",
@@ -1648,10 +1793,21 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       "",
     );
   if (draft?.brief) lines.push(...briefSection(draft.brief, draft.step));
+  if (draft?.stances && draft.stances.length > 0) lines.push(...stanceSection(draft.stances));
   if (draft?.fill) lines.push(...fillSection(draft.fill));
   if (draft?.recheck) lines.push(...recheckSection(draft.recheck));
   if (draft?.fetched) lines.push(...fetchedSection(draft.fetched, draft.step));
-  if (packet.scope) {
+  if (packet.scope && packet.setup_task === "principles-audit") {
+    lines.push("## Scope of this audit", "");
+    lines.push(
+      `The input \`${packet.scope.input}\` lays out exactly what is audited: ${packet.scope.sentences} section(s) of ${packet.scope.skills} principle skill(s), each section with an id. Give every section exactly one verdict, by its id, and nothing else.`,
+      "Quote a passage of the section exactly as it is written. The host looks every quote up and rejects an audit that misses a section or quotes what is not there.",
+      packet.scope.known > 0
+        ? `${packet.scope.known} finding(s) are on record from an earlier audit. A finding the person decided is not raised again while its wording stays the same.`
+        : "No finding is on record yet.",
+      "",
+    );
+  } else if (packet.scope) {
     lines.push("## Scope of this check", "");
     lines.push(
       `The input \`${packet.scope.input}\` lays out exactly what is compared: ${packet.scope.sentences} voice sentence(s), each with an id, against ${packet.scope.skills} skill(s). Go through every voice sentence against every skill, in that order, and nothing else.`,
@@ -1681,7 +1837,11 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     "",
     packet.setup_task === "voice-check"
       ? "Read exactly these copies. Where the voice and another skill disagree is what you report; do not settle it."
-      : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
+      : packet.setup_task === "principles" ||
+          packet.setup_task === "principles-review" ||
+          packet.setup_task === "principles-audit"
+        ? "Read exactly these copies. Where two of them, or an edit and one of them, disagree is what you declare or report; do not settle it: the person decides."
+        : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
     "",
   );
   if (packet.skills.some((skill) => skill.axis === "persona" && skill.why === "selected"))

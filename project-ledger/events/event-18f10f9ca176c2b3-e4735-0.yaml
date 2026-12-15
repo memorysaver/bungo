@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f10f9ca176c2b3-e4735-0
+title: Records updated
+status: recorded
+description: 'review 1: staged goal gate unchanged'
+refs:
+- RM-75
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T07:54:51.695Z
+updated_at: 2026-12-14T07:54:51.695Z
+data:
+  recorded_at: 2026-12-14T07:54:51.695Z
+  revisions:
+    RM-75: 299724b3a39441d850b3279042782d2d2281e6487570e1651d843a5627fe128f
+  transitions:
+  - after_revision: 299724b3a39441d850b3279042782d2d2281e6487570e1651d843a5627fe128f
+    before_revision: 3ffbda80699bbfa34ca9448bdbafa540bdc28652b28cf006caf0ae4b852aa21d
+    from: pending
+    id: RM-75
+    kind: roadmap
+    to: pending

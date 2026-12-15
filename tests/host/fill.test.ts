@@ -808,3 +808,48 @@ describe("a round can be read again", () => {
     expect(world.human.asked).toEqual([]);
   });
 });
+
+describe("a fetch agent that never started spends no attempt (D-60)", () => {
+  test("two starts that redraw their boot screen and exit leave fill.max_attempts untouched: the next draft fetches", async () => {
+    fillOn({ max_attempts: 1, max_gaps: 3 });
+    draftAgent(world, { claims: CLAIMS });
+    const play = world.hc.onRun;
+    let failing = 2;
+    world.hc.onRun = (params, terminal) => {
+      if (terminal.labels["bungo_step"] !== "fill" || failing <= 0) return play?.(params, terminal);
+      failing -= 1;
+      // Its boot screen changes, so it looks started; at the next look it has exited.
+      terminal.status = null;
+      let reads = 0;
+      let looks = 0;
+      const read = world.hc.read.bind(world.hc);
+      const get = world.hc.get.bind(world.hc);
+      world.hc.read = (...args: Parameters<typeof world.hc.read>) => {
+        if ((args as unknown[])[0] !== terminal.address) return read(...args);
+        reads += 1;
+        return Promise.resolve({ text: `booting ${".".repeat(reads)}`, complete: true });
+      };
+      world.hc.get = (address: string) => {
+        if (address === terminal.address && ++looks === 4) {
+          terminal.state = "exited";
+          terminal.exit_code = 1;
+        }
+        return get(address);
+      };
+    };
+    expect(await code(() => draft())).toBe("agent_not_started/1");
+    const fill = runOf("fill");
+    expect(fill?.state).toBe("failed");
+    expect(fill?.start_failures?.map((f) => f.kind)).toEqual(["boot_error", "boot_error"]);
+    expect(fill?.terminal.started_by).toBeUndefined();
+
+    // The cause is fixed; the next draft sends the fetch, not "1 attempt(s) handed in nothing usable".
+    const result = await draft();
+    expect(result.exit).toBe(0);
+    expect(all(result)).not.toContain("handed in nothing usable");
+    expect(runOf("fill")?.state).toBe("adopted");
+    expect((result.data as { fill: { gaps: { status: string }[] } }).fill.gaps[0]?.status).toBe(
+      "filled",
+    );
+  });
+});

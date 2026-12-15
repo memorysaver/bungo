@@ -101,6 +101,10 @@ export function setupFiles(project: Project): {
   decisions: string;
   standard: string;
   principlesUpdates: string;
+  principleConflicts: string;
+  principleConflictDecisions: string;
+  principlesAudit: string;
+  principlesAuditDecisions: string;
 } {
   return {
     goal: path.join(project.setupDir, "goal.json"),
@@ -112,6 +116,13 @@ export function setupFiles(project: Project): {
     decisions: path.join(project.setupDir, "voice-check-decisions.json"),
     standard: path.join(project.setupDir, "standard.json"),
     principlesUpdates: path.join(project.setupDir, "principles-updates.json"),
+    // D-59: conflicts declared by reviewed principle edits, the principles
+    // audit, and the person's decisions on each, apart from the voice check's
+    // decisions, which are read as voice-log material.
+    principleConflicts: path.join(project.setupDir, "principle-conflicts.json"),
+    principleConflictDecisions: path.join(project.setupDir, "principle-conflict-decisions.json"),
+    principlesAudit: path.join(project.setupDir, "principles-audit.json"),
+    principlesAuditDecisions: path.join(project.setupDir, "principles-audit-decisions.json"),
   };
 }
 

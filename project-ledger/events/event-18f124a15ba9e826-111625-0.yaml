@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f124a15ba9e826-111625-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-14: "所以文件都沒收 那你幫我確認是否都有實作 該收收掉". Implemented in 0.8.0: src/core/technique.ts (parseTechnique), tests/core/technique.test.ts, tests/fixtures/sample-project/story-rules/skills/techniques/. Deviation: an unregistered or wrong-axis technique is listed with the reason and not offered, rather than refused.'
+refs:
+- RM-56
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:20:01.743Z
+updated_at: 2026-12-14T14:20:01.743Z
+data:
+  recorded_at: 2026-12-14T14:20:01.743Z
+  revisions:
+    RM-56: 2986d411387a3d095088be46a7e96ea0eb8cff33cbb8c2e93ea1bfc9b9d13a43
+  transitions:
+  - after_revision: 2986d411387a3d095088be46a7e96ea0eb8cff33cbb8c2e93ea1bfc9b9d13a43
+    before_revision: 7bbb597fce41a54f286558d2f011a7e2d16c29b022c20928be36de9c986b4b91
+    from: pending
+    id: RM-56
+    kind: roadmap
+    to: accepted

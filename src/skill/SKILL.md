@@ -34,8 +34,18 @@ goal → draft → (read it to your person) → feel → draft → … → accep
 | no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |
 | `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |
 | `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |
-| `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |
-| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |
+| `cap`             | tell your person the cap is reached | they accept one, or they raise it: `bungo story limits`    |
+| `accepted`        | nothing for the piece               | publishing is your person's to do; bungo publishes nothing |
+
+Follow `recommended` in `bungo next --json`. It is null for a piece your
+person accepted (a variant or their own text, also before any round):
+their words reopen it, and text accepted before any round can also be
+drafted from with `bungo draft`. When an accepted rewrite is the latest of
+the story's rounds, reactions, rewrites and acceptances, it is the
+production handoff unless a handoff of that rewrite is on record (made
+before or after the acceptance); then null. `next_action` is the staged
+path's step, never a recommendation: a step that would dispatch or ask for the
+stage's goal is `runnable: false` where a role of that stage has no route.
 
 When your person wants the piece to have an effect, such as getting the
 click, they name it with their goal (`bungo goal --effect <name>`). bungo
@@ -46,6 +56,28 @@ When your person says how it should feel only in open words ("make it grab
 people"), bungo can propose named terms for those words, from literary
 craft, rhetoric or visual design. Nothing counts until your person keeps a
 term, and their words are never changed: see the procedure `reframe`.
+
+Before a round, attach what the piece is written from, and pick the kind
+by what the file is:
+
+```text
+bungo story add-material --story <id> <path> [--kind <word>]
+```
+
+- `verbatim`: your person's own written text, word for word, such as a
+  reflection or a closing line they wrote:
+  `bungo story add-material --story <id> <path> --kind verbatim`.
+  Their stance in it stays in the piece; a fact in it still needs a source.
+- `direction`: a note of your person's about the piece, their words in a
+  file that says who said it, where and when. A short instruction of theirs
+  is recorded with `bungo direction --decided-by person` instead.
+- `prior-draft`: an earlier version of the piece. The writer does not copy
+  it.
+- `base-draft`: the version your person wants rewritten. The writer starts
+  from it. One per story.
+
+Any other file takes a free word, such as `script`, `outline` or `notes`.
+See the procedure `material` for the rest.
 
 `bungo draft` runs a whole round without anybody watching: a brief (who
 reads the piece, and what the material explains or only names), a fetch of
@@ -80,6 +112,52 @@ designs how each scene is shot — shot size, camera move, lens, focus,
 transitions, effects, light — by a separate model that reads the
 reference images and changes no copy. See the procedure `rewrite`.
 
+When production happens outside bungo — a producer builds the piece from a
+rewrite — record it, do not do it: `bungo production handoff` when the
+rewrite goes to the producer, `bungo production build` for each artifact
+handed back (an exploration build can never be released), `bungo production
+reaction` for how a build reads in your person's words, and `bungo
+production release` once a production build is put somewhere. See the
+procedure `production`.
+
+## When their words should change a principle
+
+After `bungo feel` and after a direction of your person's, bungo names
+pending principle convergence: their words that no principles update has
+answered yet, and the one command that moves it on. `next` names it too.
+It is an offer; nothing converges by itself, and only your person's keep or
+drop changes a principle.
+
+```text
+bungo setup assist principles          # an agent proposes edits; collect it
+bungo setup assist principles-review   # another agent gives each edit a verdict
+bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their words>"
+bungo setup principles --relayed-from chat --keep-text "<the edit's text>"... --verbatim "<their reply>"
+```
+
+- Every edit declares the passages on record it contradicts, narrows,
+  widens, rescopes or duplicates. Before any keep or drop, show your
+  person each conflict that changes a passage (`bungo setup status` shows
+  the old passage, the new one and their words behind each), and record
+  what they decide with `bungo setup decide`. A duplicate needs no
+  decision; it is noted beside the edit.
+- Offer the keep/drop list between pieces: before a round, or after the
+  piece is accepted. `bungo accept` prints no offer: after it, run `bungo
+  next --story <id>`, and if a reviewed proposal waits, offer it then.
+  Inside a piece only when your person asks for the rule itself to change,
+  not only this piece: relay those words of theirs with `bungo direction
+  --decided-by person --house-rule`; a new proposal made from that
+  direction is then offered inside the piece.
+- Show each conflict in full, the old passage and the new one, never a
+  summary: your person decides on those exact words.
+- `bungo setup assist principles-audit` audits every principle section.
+  It changes nothing; your person decides each finding with `bungo setup
+  decide`. A principle that rests on no words of theirs stays: at the next
+  offer, ask whether they agree with it, and if they do, relay their words
+  with `--agree`.
+
+See the procedure `setup`.
+
 ## Your person's words
 
 A goal, how a round reads, and an acceptance are your person's to say. You
@@ -94,19 +172,43 @@ pass them on; you never write them.
   `--verbatim-file <path>` when they are long or have quotes in them.
 - The record says that the words were relayed, where from, and keeps a
   digest of them. They count as your person's own.
+- Only your person's own words go in feel: how the piece reads to them, as
+  they said it. An instruction for the piece, or anything you or another
+  agent decided for them (also when they said "you decide"), goes in
+  direction via `bungo direction --decided-by`, never in feel. See the
+  procedure `feel`.
 
 ```text
 bungo goal   --story <id> --relayed-from chat --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
 bungo feel   --story <id> --relayed-from chat --verbatim "<their words>" [--direction "<a number above, or their words>"]
+bungo direction --story <id> --decided-by person --relayed-from chat --verbatim "<their instruction>"
+bungo direction --story <id> --decided-by <your name> --text "<what you decided>" [--relayed-from chat --verbatim "<their words that left it to you>"]
 bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their words>"
 ```
+
+What your person accepts is named by its flag, never read out of their
+words: a variant (`--variant`), text they wrote or settled themself, saved
+in a file exactly as they settled it (`--text-file`), or a rewrite's script
+(`--rewrite <rewrite id>`). See the procedure `accept`.
 
 ## When to stop and ask your person
 
 - A round was printed. Show it and ask how it reads. Do not answer for them
   and do not start another round: `bungo draft` refuses until they have
   reacted.
-- `next` says `cap`, or `draft` says the round cap is reached.
+- `next` says `cap`, or `draft` says the round cap is reached. If your
+  person wants another round, relay their words with the command the
+  message names: `bungo story limits --story <id> --max-rounds <n>
+  --decided-by person --relayed-from chat --verbatim "<their words>"`. Do
+  not raise it on your own; you set it only when they left it to you, and
+  then with `--decided-by <your name>` and the words in which they did.
+- An agent did not start twice (`agent_not_started`): bungo already started
+  it once more. The message says what happened each time and what was
+  waited. On a busy machine give it longer for this run with
+  `--start-timeout <seconds>`, or ask your person whether to set it for
+  the story with `bungo story limits --start-timeout`. A step that takes
+  longer than the wait (`still_working`) is still at work: run the same
+  command again, or wait longer with `--wait-timeout <seconds>`.
 - A command says a route is missing or still a placeholder, a cap is not
   set, or the lock drifted. Those are project settings and they are your
   person's: say what the message says, and change a setting only when they
@@ -130,6 +232,14 @@ bungo accept --story <id> --variant <id> --relayed-from chat --verbatim "<their 
 - Fill a gap from what you know, or relay it to another agent. The fill step
   does that, from the sources, when the project has it on.
 - Accept for your person, or choose the variant for them.
+- Settle a conflict between two of your person's requirements by choosing
+  one, or keep or reword a principle edit for them.
+- Record an instruction, or a decision you made for your person, with
+  `bungo feel`. That is direction: `bungo direction --decided-by`.
+- Pass your person's own view off as a fact, or a fact off as their view.
+  Their stance, in a direction they gave or in text of theirs attached with
+  `--kind verbatim`, is theirs and stays in the piece; a fact still needs a
+  source.
 
 ## Reading results
 
@@ -154,7 +264,8 @@ Read one with `bungo --skill <name>`.
 - `series`: draft, feel, accept and show a series bible: one arc across episodes.
 - `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.
 - `reframe`: name how your person wants it to feel, in terms they confirm.
-- `accept`: record that your person takes a variant as the piece.
+- `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
+- `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.
 
 ## References
 

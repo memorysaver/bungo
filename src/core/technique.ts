@@ -19,7 +19,12 @@
  * Everything here is pure: the host reads the skills, the layers and the
  * ledger, and passes them in.
  */
-import type { AcceptanceRecord, DraftRecord, ReactionRecord } from "./draft.ts";
+import {
+  acceptedKind,
+  type AcceptanceRecord,
+  type DraftRecord,
+  type ReactionRecord,
+} from "./draft.ts";
 import { fromPerson, type LedgerRecord, type PersonSource } from "./next.ts";
 import { normalizeItemText } from "./picks.ts";
 
@@ -304,7 +309,9 @@ export function techniqueHistories(
       if (record.type === "acceptance") {
         const a = record as AcceptanceRecord;
         const round = roundSkills.get(a.draft);
-        if (!round || !fromPerson(a.source)) continue;
+        // Only a variant the round wrote credits the round's skills; the
+        // person's own text and a rewrite are not that round's work (D-58).
+        if (!round || !fromPerson(a.source) || acceptedKind(a) !== "variant") continue;
         for (const skill of round.skills)
           of(skill).accepted.push({
             story: story.id,

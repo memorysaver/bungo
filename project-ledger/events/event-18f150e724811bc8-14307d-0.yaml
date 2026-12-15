@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f150e724811bc8-14307d-0
+title: Records updated
+status: recorded
+description: 'PR62 review 1: refs D-21/D-25, summary matches the revised design'
+refs:
+- D-59
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T03:51:19.977Z
+updated_at: 2026-12-15T03:51:19.977Z
+data:
+  recorded_at: 2026-12-15T03:51:19.977Z
+  revisions:
+    D-59: 32556f4b82660a14b001eed3c7e59ebb5ef46524bae0562a35bbfc72f4be1901
+  transitions:
+  - after_revision: 32556f4b82660a14b001eed3c7e59ebb5ef46524bae0562a35bbfc72f4be1901
+    before_revision: e81b5000b312f5dc47d3c6fcc11e256ffeb7126302cfc8c47c16c6b64e85d223
+    from: pending
+    id: D-59
+    kind: decision
+    to: pending

@@ -116,9 +116,12 @@ export interface LayerRules extends ScopeRules {
   /**
    * When a principles update is due: after this many reactions in the voice
    * log since the last update. There is no built-in number; without it bungo
-   * only reports the count.
+   * only reports the count. `offer_on_iterate: false` switches off the offer
+   * of principle convergence after `feel` and the person's `direction`
+   * (D-59); the count and the manual command remain. Either key may stand
+   * alone.
    */
-  compounding?: { reactions_before_update: number };
+  compounding?: { reactions_before_update?: number; offer_on_iterate?: boolean };
   hard_rules?: HardRule[];
   /** Extra human gates per stage. Additive only. */
   required_gates?: Partial<Record<StageId, string[]>>;
@@ -143,6 +146,13 @@ export interface LayerRules extends ScopeRules {
    * its own, and no agent is sent to fetch anything while no layer sets one.
    */
   fill?: FillRules;
+  /**
+   * How long the host gives a coding agent to show that it started, and how
+   * long it waits for one step, in seconds (D-60). Each key is optional; the
+   * latest layer that sets one wins for that key. Without either the host
+   * uses the machine's `.bungo/config.json`, then its built-in default.
+   */
+  timeouts?: TimeoutRules;
   stages?: Partial<Record<StageId, StageRules>>;
   /**
    * Technique principles this layer offers, by skill id: skills on the
@@ -191,6 +201,16 @@ export interface ResolvedScriptType {
 export interface ReviewLoopRules {
   max_rounds: number;
 }
+
+export interface TimeoutRules {
+  /** Seconds an agent has to show that it started before the start counts as failed. */
+  start_seconds?: number;
+  /** Seconds the host waits for one step before it stops waiting (the agent keeps working). */
+  wait_seconds?: number;
+}
+
+/** The keys of `timeouts`, in the order they are shown. */
+export const TIMEOUT_KEYS = ["start_seconds", "wait_seconds"] as const;
 
 export interface FillRules {
   /** How many times one round may send an agent to fetch, counting attempts whose result was rejected. */
@@ -252,6 +272,7 @@ const LAYER_KEYS = new Set([
   "script_types",
   "review_loop",
   "fill",
+  "timeouts",
   "stages",
   "genres",
   "genre",
@@ -533,6 +554,24 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
       );
     }
   }
+  const timeouts = layer["timeouts"];
+  if (timeouts !== undefined) {
+    const keys = isRecord(timeouts) ? Object.keys(timeouts) : [];
+    if (
+      !isRecord(timeouts) ||
+      keys.length === 0 ||
+      keys.some((key) => !(TIMEOUT_KEYS as readonly string[]).includes(key)) ||
+      keys.some((key) => {
+        const value = timeouts[key];
+        return typeof value !== "number" || !Number.isInteger(value) || value < 1;
+      })
+    ) {
+      throw configError(
+        "invalid_layer",
+        `${where}.timeouts: takes start_seconds and wait_seconds, either or both, each a whole number of seconds of at least 1, and nothing else.`,
+      );
+    }
+  }
   const genres = layer["genres"];
   if (genres !== undefined) {
     if (!isRecord(genres))
@@ -598,16 +637,20 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
   const compounding = layer["compounding"];
   if (compounding !== undefined) {
     const count = isRecord(compounding) ? compounding["reactions_before_update"] : undefined;
+    const offer = isRecord(compounding) ? compounding["offer_on_iterate"] : undefined;
     if (
       !isRecord(compounding) ||
-      Object.keys(compounding).some((key) => key !== "reactions_before_update") ||
-      typeof count !== "number" ||
-      !Number.isInteger(count) ||
-      count < 1
+      Object.keys(compounding).length === 0 ||
+      Object.keys(compounding).some(
+        (key) => key !== "reactions_before_update" && key !== "offer_on_iterate",
+      ) ||
+      (count !== undefined &&
+        (typeof count !== "number" || !Number.isInteger(count) || count < 1)) ||
+      (offer !== undefined && typeof offer !== "boolean")
     ) {
       throw configError(
         "invalid_layer",
-        `${where}.compounding: needs reactions_before_update, a whole number of at least 1, and nothing else. bungo does not fill it in.`,
+        `${where}.compounding: holds reactions_before_update (a whole number of at least 1), offer_on_iterate (true or false), or both, and nothing else. Either may stand alone. bungo does not fill either in.`,
       );
     }
   }
@@ -784,6 +827,29 @@ export function fillCaps(
   return caps;
 }
 
+/**
+ * The agent timeouts the rules layers set: for each key, the latest layer
+ * that sets it wins. A key no layer sets is absent; the host then falls back
+ * to the machine's config and its built-in default (D-60).
+ */
+export function agentTimeouts(layers: readonly LayerRules[]): {
+  start_seconds?: { value: number; from: Provenance };
+  wait_seconds?: { value: number; from: Provenance };
+} {
+  const out: {
+    start_seconds?: { value: number; from: Provenance };
+    wait_seconds?: { value: number; from: Provenance };
+  } = {};
+  for (const layer of layers) {
+    for (const key of TIMEOUT_KEYS) {
+      const value = layer.timeouts?.[key];
+      if (value === undefined) continue;
+      out[key] = { value, from: { layer: layer.layer, layer_id: layer.id, scope: "timeouts" } };
+    }
+  }
+  return out;
+}
+
 export interface ResolvedGenre {
   id: string;
   kind?: string;
@@ -894,9 +960,25 @@ export function storyBrief(layers: readonly LayerRules[]): {
 export function compoundingThreshold(layers: readonly LayerRules[]): number | undefined {
   let threshold: number | undefined;
   for (const layer of layers) {
-    if (layer.compounding !== undefined) threshold = layer.compounding.reactions_before_update;
+    const count = layer.compounding?.reactions_before_update;
+    if (count !== undefined) threshold = count;
   }
   return threshold;
+}
+
+/**
+ * Whether principle convergence is offered after the steps that add the
+ * person's words (`feel`, `direction --decided-by person`): on unless the
+ * latest layer that says so switches it off (D-59). Switching it off keeps
+ * the count and the manual command.
+ */
+export function offerOnIterate(layers: readonly LayerRules[]): boolean {
+  let offer = true;
+  for (const layer of layers) {
+    const value = layer.compounding?.offer_on_iterate;
+    if (value !== undefined) offer = value;
+  }
+  return offer;
 }
 
 function checkOrder(layers: readonly LayerRules[]): void {

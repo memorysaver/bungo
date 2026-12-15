@@ -51,7 +51,7 @@ function flagsNamed(text: string): string[] {
   return [
     ...new Set(
       code(text).flatMap((c) =>
-        [...c.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map((m) => m[1] ?? ""),
+        [...c.matchAll(/(?<![\w-])--([a-z][a-z0-9-]*)/g)].map((m) => m[1] ?? ""),
       ),
     ),
   ];
@@ -104,12 +104,15 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
     const relaying = COMMANDS.filter((c) => c.usage.some((u) => u.includes("--relayed-from")));
     expect(relaying.map((c) => c.name)).toEqual([
       "setup",
+      "story",
       "goal",
       "technique",
       "series",
       "feel",
+      "direction",
       "reframe",
       "accept",
+      "production",
       "approve",
     ]);
     for (const command of relaying)
@@ -137,9 +140,13 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
             ? `setup ${words[2] ?? "status"}`
             : words[1] === "technique"
               ? `technique ${words[2] ?? "list"}`
-              : words[1] === "reframe" && words[2] === "terms"
-                ? "reframe terms"
-                : (words[1] as string);
+              : words[1] === "production"
+                ? `production ${words[2] ?? "list"}`
+                : words[1] === "reframe" && words[2] === "terms"
+                  ? "reframe terms"
+                  : words[1] === "story" && words[2] === "limits"
+                    ? "story limits"
+                    : (words[1] as string);
         const own = COMMAND_FLAGS[key];
         expect(own, key).toBeDefined();
         for (const typed of flagsNamed(`\`${line}\``)) {
@@ -161,6 +168,37 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
         ).toBe(true);
       }
     }
+  });
+});
+
+describe("feel holds only the person's own words; direction has its own path (D-58)", () => {
+  const feelDoc = (): string => (PROCEDURES.find((d) => d.name === "feel") as SkillDoc).text;
+  const GUARD = "Only the person's own words go in feel";
+
+  test("bungo feel --help, the main skill and the feel procedure say it, and name bungo direction", async () => {
+    const help = await run(["feel", "--help"]);
+    expect(help.code).toBe(0);
+    const flat = (text: string): string => text.replace(/\s+/g, " ");
+    for (const [where, text] of [
+      ["feel --help", help.out],
+      ["SKILL.md", MAIN_SKILL.text],
+      ["feel procedure", feelDoc()],
+    ] as const) {
+      expect(flat(text), where).toMatch(/only (the|your) person's own words go in feel/i);
+      expect(flat(text), where).toContain("bungo direction");
+      expect(flat(text), where).toContain("you decide");
+      expect(flat(text), where).toMatch(/never in feel/);
+    }
+    expect(help.out).toContain(GUARD);
+  });
+
+  test("bungo direction --help says who decided it, and that an agent's direction is never the person's words", async () => {
+    const help = await run(["direction", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.out).toContain("--decided-by person");
+    expect(help.out).toContain("--decided-by <agent name>");
+    expect(help.out).toContain("never in feel");
+    expect(help.out).toContain("direction_not_person");
   });
 });
 
@@ -193,7 +231,7 @@ describe("bungo --skill: the guidance an agent reads straight from the executabl
     const none = await run(["--skill", "frobnicate"]);
     expect(none.code).toBe(2);
     expect(none.err).toContain(
-      "Procedures: setup, material, technique, draft, feel, reframe, rewrite, series, accept",
+      "Procedures: setup, material, technique, draft, feel, reframe, rewrite, series, production, accept",
     );
     const noRef = await run(["--skill", "--ref", "nope"]);
     expect(noRef.code).toBe(2);
@@ -273,5 +311,80 @@ describe("bungo --skill: the guidance an agent reads straight from the executabl
     expect(draftStep("brief").network).toBe(false);
     expect(worker).toContain("look nothing up");
     expect(draftStep("fill").network).toBe(true);
+  });
+});
+
+describe("the stance, the start retry and story limits are in the help and the skills (D-60)", () => {
+  const doc = (name: string): string =>
+    ([...PROCEDURES, ...REFERENCES].find((d) => d.name === name) as SkillDoc).text.replace(
+      /\s+/g,
+      " ",
+    );
+  const flat = (text: string): string => text.replace(/\s+/g, " ");
+
+  test("bungo story --help names story limits, what it writes and who decides", async () => {
+    const help = await run(["story", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.out).toContain("bungo story limits --story <id> [--max-rounds <n>]");
+    expect(help.out).toContain('"review_loop": {"max_rounds": <n>}');
+    expect(help.out).toContain('"timeouts": {"start_seconds", "wait_seconds"}');
+    expect(help.out).toContain("limits_need_delegation");
+    expect(help.out).toContain("The kind `verbatim` marks the person's own text");
+    expect(help.out.replace(/\s+/g, " ")).toContain(
+      "is refused when either kind is verbatim or direction, also when --kind is left out (material_kind_differs",
+    );
+    expect((await run(["--help"])).out).toContain("its round cap and agent timeouts");
+  });
+
+  test("bungo draft --help and rewrite --help name the timeouts, the retry and the command at the cap", async () => {
+    const draft = await run(["draft", "--help"]);
+    expect(draft.out).toContain("[--start-timeout <seconds>] [--wait-timeout <seconds>]");
+    expect(draft.out).toContain("is started once more");
+    expect(draft.out).toContain("bungo story limits --story <id> --max-rounds <n>");
+    expect(draft.out).toContain("never a gap");
+    expect((await run(["rewrite", "--help"])).out).toContain("--start-timeout <seconds>");
+  });
+
+  test("the main skill, the draft and material procedures and the references say the same", () => {
+    expect(flat(MAIN_SKILL.text)).toContain("bungo story limits --story <id> --max-rounds <n>");
+    expect(flat(MAIN_SKILL.text)).toContain("--kind verbatim");
+    expect(doc("draft")).toContain("bungo story limits --story <id> --max-rounds <n>");
+    expect(doc("draft")).toContain("--wait-timeout <seconds>");
+    expect(doc("material")).toContain("`--kind verbatim` is your person's own text");
+    // The refusal is for either kind, in either direction, also with no --kind.
+    expect(doc("material")).toContain(
+      "another kind is refused when either kind is `verbatim` or `direction`, also when `--kind` is left out (`material_kind_differs`",
+    );
+    expect(doc("material")).toContain("is never a gap");
+    expect(doc("settings")).toContain('"timeouts": { "start_seconds": 300, "wait_seconds": 3600 }');
+    expect(doc("json")).toContain("`stance`");
+    expect(doc("worker")).toContain("is a `stance`, never a gap");
+  });
+
+  test("the main flow says how to attach material and names the four kinds a person's file can have", () => {
+    // The loop, before the rules about the person's words and what an agent never does.
+    const loop = MAIN_SKILL.text.slice(
+      MAIN_SKILL.text.indexOf("## The loop"),
+      MAIN_SKILL.text.indexOf("## Your person's words"),
+    );
+    expect(loop).toContain("bungo story add-material --story <id> <path> [--kind <word>]");
+    expect(flat(loop)).toContain("bungo story add-material --story <id> <path> --kind verbatim");
+    expect(loop.indexOf("add-material")).toBeLessThan(loop.indexOf("`bungo draft` runs"));
+    for (const kind of ["verbatim", "direction", "prior-draft", "base-draft"]) {
+      expect(loop).toContain(`- \`${kind}\`: `);
+      expect(doc("material")).toContain(`--kind ${kind}`);
+    }
+    expect(loop).toContain("bungo direction --decided-by person");
+    expect(loop).toContain("See the procedure `material`");
+  });
+  test("the main skill and the accept procedure say to run next after an acceptance, where a waiting proposal is offered", () => {
+    expect(flat(MAIN_SKILL.text)).toContain(
+      "`bungo accept` prints no offer: after it, run `bungo next --story <id>`, and if a reviewed proposal waits, offer it then.",
+    );
+    expect(doc("accept")).toContain(
+      "`bungo accept` prints no offer, so run `bungo next --story <id>` right after it.",
+    );
+    expect(flat(MAIN_SKILL.text)).toContain("Show each conflict in full");
+    expect(doc("json")).toContain("`proposed_at` (when the proposal it answers was made");
   });
 });

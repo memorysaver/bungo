@@ -7,6 +7,7 @@ import {
   checkScriptFacts,
   checkVoiceMarkers,
   continuityOf,
+  fluencyCheckOf,
   latestReactionToRewrite,
   newRewriteRecord,
   numberTokens,
@@ -66,6 +67,16 @@ function alignmentDoc() {
     facts: { kept: ["550 AU"], missing: [], invented: [] },
     visuals: { mismatches: [] },
     left_out: [],
+    fluency: {
+      fit: "yes",
+      notes: "Reads aloud in order.",
+      breaks: [] as string[],
+      transitions: [
+        { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+        { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+        { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+      ],
+    },
   };
 }
 
@@ -158,6 +169,40 @@ describe("rewrite: the script and the alignment", () => {
     const checked = checkVoiceMarkers({ script, markers });
     expect(checked.found.map((m) => m.marker)).toEqual(["short declarative sentences"]);
     expect(checked.missing.map((m) => m.marker)).toEqual(["a question"]);
+  });
+
+  test("fluency catches fragment narration and every transition needs a verdict (D-57)", () => {
+    // Ep1 audit fixtures: "Not the Sun." / "Yet." / "Suddenly, a pale dot resolves."
+    const doc = alignmentDoc();
+    doc.fluency = {
+      fit: "partly",
+      notes: "Fragments leave the ear hanging.",
+      breaks: [
+        'scene-2: "Not the Sun." fragment negation, target unclear, no bridge',
+        'scene-3: "Yet." lone adverb beat',
+        'scene-6: "Suddenly, a pale dot resolves" overstates a pixel-by-pixel process',
+      ],
+      transitions: [
+        { from: null, to: "scene-1", holds: "yes", note: "Hook lands." },
+        { from: "scene-1", to: "scene-2", holds: "no", note: "Einstein arrives without a bridge." },
+        { from: "scene-2", to: null, holds: "yes", note: "Ending rests." },
+      ],
+    };
+    expect(validateAlignment(doc, GOAL, { scenes: ["scene-1", "scene-2"] })).toEqual([]);
+    expect(fluencyCheckOf(doc)?.breaks).toHaveLength(3);
+    const missing = alignmentDoc();
+    missing.fluency.transitions = missing.fluency.transitions.slice(0, 2);
+    expect(validateAlignment(missing, GOAL, { scenes: ["scene-1", "scene-2"] })).toContain(
+      "alignment fluency.transitions has no verdict for scene-2 -> ending",
+    );
+    const absent = alignmentDoc() as Record<string, unknown>;
+    delete absent["fluency"];
+    expect(validateAlignment(absent, GOAL, { scenes: ["scene-1"] })).toContain(
+      "alignment needs a fluency section: narration flow and transitions are checked every rewrite",
+    );
+    // Records filed before D-57 still read: no scenes known, no fluency, no problem.
+    expect(validateAlignment(absent, GOAL)).toEqual([]);
+    expect(fluencyCheckOf(absent)).toBeNull();
   });
 
   test("continuity is optional for a plain rewrite, and validated when present", () => {

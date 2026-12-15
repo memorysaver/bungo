@@ -102,6 +102,28 @@ function loopSnapshot(): unknown {
   };
 }
 
+describe("principle convergence around a held proposal and an acceptance (D-59)", () => {
+  test("accept prints no offer; feel deciding a held run offers it, and next after the acceptance names it", async () => {
+    const said = await feel({ relayedFrom: CHAT, verbatim: WORDS });
+    expect(all(said)).toContain("Principle convergence pending");
+    const runId = feelRuns().find((r) => r.state === "held")?.run_id as string;
+    const accepted = await cmdAccept(world.deps, world.root, QUICK, {
+      variant: "v2",
+      relayedFrom: CHAT,
+      verbatim: "Take the second one.",
+    });
+    expect(all(accepted)).not.toContain("Principle convergence");
+    const decided = await feel({
+      run: runId,
+      relayedFrom: CHAT,
+      verbatim: "Keep the first one.",
+      keepText: ["v1 is boring."],
+    });
+    expect(all(decided)).toContain("Principle convergence pending");
+    expect(all(decided)).toContain("Next for it: bungo setup assist principles");
+  });
+});
+
 describe("a held proposal after the piece was accepted", () => {
   test("without --run nothing can be decided, and the refusal names the held run, --run and --drop", async () => {
     const runId = await heldThenAccepted();

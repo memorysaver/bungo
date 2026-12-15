@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18f10dc3923f45f8-da1e9-0
+title: Records updated
+status: recorded
+description: 'D-58 and RM-75: four gaps from real use of 0.18.0'
+refs:
+- D-58
+- RM-75
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T07:20:59.920Z
+updated_at: 2026-12-14T07:20:59.920Z
+data:
+  recorded_at: 2026-12-14T07:20:59.920Z
+  revisions:
+    D-58: e5f1fe463ede9d8f8a127e483c38794eb61f893edf894e28c294f0dd8410b02d
+    RM-75: 1631d1e21170478b18535189545106f5e2eac4eda3c49bf1f33b4ee711d7e17c
+  transitions:
+  - after_revision: e5f1fe463ede9d8f8a127e483c38794eb61f893edf894e28c294f0dd8410b02d
+    before_revision: null
+    from: null
+    id: D-58
+    kind: decision
+    to: pending
+  - after_revision: 1631d1e21170478b18535189545106f5e2eac4eda3c49bf1f33b4ee711d7e17c
+    before_revision: null
+    from: null
+    id: RM-75
+    kind: roadmap
+    to: pending

@@ -6,6 +6,7 @@ import {
   EXPLAIN_OR_LEAVE_OUT,
   gapReason,
   type MaterialClaim,
+  ownWords,
   readerOf,
   readerValueOf,
   validateBrief,
@@ -130,7 +131,7 @@ describe("the brief: a reader card and a check of the material", () => {
     ).toContain('claims[1].looked_in names "x.md", which is not part of the material');
     expect(
       problems(brief((doc) => ((claims(doc)[1] as Record<string, unknown>)["status"] = "fine"))),
-    ).toContain("claims[1].status must be explained or gap");
+    ).toContain("claims[1].status must be explained, gap or stance");
     expect(
       problems(brief((doc) => ((claims(doc)[1] as Record<string, unknown>)["id"] = "c1"))),
     ).toContain('claims[1]: id "c1" is used twice');
@@ -219,6 +220,84 @@ describe("a passage the brief cites is looked up, not believed", () => {
     expect(step.task).toContain("Do not fill a gap yourself and do not look anything up");
     // The writer's rule is about what may be said at all; it names no style.
     expect(EXPLAIN_OR_LEAVE_OUT.text).toContain("Never make the explanation up.");
+  });
+});
+
+describe("the person's own stance is theirs, never a gap (D-60)", () => {
+  // Invented words of a person, for the test.
+  const OWN = "I think a plan you never start is only a wish with a calendar.";
+  const files = [
+    { name: "notes.md", text: NOTES, kind: "notes", own: false },
+    { name: "mine.md", text: OWN, kind: "verbatim", own: true },
+  ];
+  const stance = (material: string, quote: string): MaterialClaim => ({
+    id: "s1",
+    claim: "A plan you never start is only a wish",
+    who: "the person",
+    status: "stance",
+    material,
+    quote,
+    looked_in: [material],
+  });
+
+  test("only verbatim text and a direction the person gave or attached are their own words", () => {
+    expect(ownWords("verbatim", null)).toBe(true);
+    expect(ownWords("direction", null)).toBe(true);
+    expect(ownWords("direction", "person")).toBe(true);
+    expect(ownWords("direction", "agent")).toBe(false);
+    expect(ownWords("notes", null)).toBe(false);
+    expect(ownWords("prior-draft", null)).toBe(false);
+  });
+
+  test("a stance found in the person's own words stays a stance, with its passage", () => {
+    const [checked] = checkBrief(
+      [stance("mine.md", "a plan you never start is only a wish")],
+      files,
+    );
+    expect(checked?.status).toBe("stance");
+    expect(checked?.material).toBe("mine.md");
+    expect(checked?.why).toBeUndefined();
+  });
+
+  test("a stance cited from other material, or misquoted, is a gap; a fact marked gap stays a gap", () => {
+    const [notMine] = checkBrief(
+      [stance("notes.md", "Dan says to leave the loop entirely")],
+      files,
+    );
+    expect(notMine?.status).toBe("gap");
+    expect(notMine?.why).toBe("not_own_words");
+    expect(gapReason(notMine as never)).toContain("is not their own words");
+    const [misquoted] = checkBrief([stance("mine.md", "a plan is a wish with a deadline")], files);
+    expect(misquoted?.status).toBe("gap");
+    expect(misquoted?.why).toBe("quote_not_found");
+    const fact: MaterialClaim = {
+      id: "f1",
+      claim: "Half of all plans are never started",
+      who: "the person",
+      status: "gap",
+      missing: "Nothing says who counted.",
+      get: "The count.",
+      looked_in: ["mine.md"],
+    };
+    expect(checkBrief([fact], files)[0]?.status).toBe("gap");
+  });
+
+  test("a brief may mark a stance; it needs the file and the words", () => {
+    const ok = validateBrief(
+      brief((doc) => {
+        doc["claims"] = [{ ...stance("notes.md", "Dan says to leave the loop entirely") }];
+      }),
+      { goalId: "goal-1", materialNames: ["notes.md"] },
+    );
+    expect(ok).toEqual([]);
+    const bare = validateBrief(
+      brief((doc) => {
+        doc["claims"] = [{ id: "s1", claim: "x y z", who: null, status: "stance", looked_in: [] }];
+      }),
+      { goalId: "goal-1", materialNames: ["notes.md"] },
+    );
+    expect(bare.join("\n")).toContain("is marked stance and needs material and quote");
+    expect(claimsOf({ claims: [stance("mine.md", "x")] })[0]?.status).toBe("stance");
   });
 });
 

@@ -30,7 +30,8 @@ What holds for every run:
 What each step of a draft round is for (the packet has the details):
 
 - `brief`: the reader card and the material check. Write no copy, quote the
-  material exactly, mark what it only names as a gap, look nothing up.
+  material exactly, mark what it only names as a gap, look nothing up. The
+  person's own stance in their own words is a `stance`, never a gap.
 - `fill`: go to the original sources for the gaps you are given. Save the
   text of each source as you retrieved it, quote it exactly, give its
   address and where in it the words are. What you cannot retrieve is

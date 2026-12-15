@@ -307,7 +307,7 @@ describe("setup decisions relayed: this sentence stays, the voice", () => {
       ["choose", "--keep-text"],
       ["log", "--pick-text"],
       ["choose", "--edit-text"],
-      ["principles", "--edit-text"],
+      ["principles", "--pick-text"],
       ["principles", "--drop-text"],
     ] as const) {
       const refused = await cli(["setup", action, "--relayed-from", CHAT, flag, "1"]);

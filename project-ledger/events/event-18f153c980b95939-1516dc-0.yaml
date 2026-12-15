@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f153c980b95939-1516dc-0
+title: Records updated
+status: recorded
+description: 'review pass 1: never two agents in one run; boot error seen after a screen change'
+refs:
+- D-60
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T04:44:11.210Z
+updated_at: 2026-12-15T04:44:11.210Z
+data:
+  recorded_at: 2026-12-15T04:44:11.210Z
+  revisions:
+    D-60: 0641b2058adb073aff701b3e272ded59e92d8841056c704028405f2a46885a8b
+  transitions:
+  - after_revision: 0641b2058adb073aff701b3e272ded59e92d8841056c704028405f2a46885a8b
+    before_revision: 4c57a32b63549148fb626ba212c0c4d906ebd76ab7f4f636e5ee5b1548cd6084
+    from: pending
+    id: D-60
+    kind: decision
+    to: pending

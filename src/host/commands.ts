@@ -23,6 +23,7 @@ import {
   composeRules,
   compoundingThreshold,
   fillCaps,
+  offerOnIterate,
   invocationLayer,
   type LayerRules,
   offeredTechniques,
@@ -34,6 +35,8 @@ import {
   resolveModules,
   resolveScriptType,
   type ResolvedScriptType,
+  agentTimeouts,
+  parseLayer,
   reviewLoopCap,
   type RouteSpec,
   SETUP_ROUTE_FALLBACK,
@@ -63,11 +66,13 @@ import {
   BRIEF_FILE,
   briefView,
   checkBrief,
+  ownWords,
   claimsOf,
   EXPLAIN_OR_LEAVE_OUT,
   gapReason,
   readerOf,
   readerValueOf,
+  type CheckedClaim,
   type RoundBrief,
   TERM_PROBLEM_TEXT,
   validateBrief,
@@ -94,6 +99,7 @@ import {
 } from "../core/fill.ts";
 import {
   type AcceptanceRecord,
+  OWN_TEXT_VARIANT,
   type Direction,
   directionLabel,
   type DraftRecord,
@@ -183,6 +189,7 @@ import {
   REFRAME_ROLE,
   PRIOR_DRAFT_KIND,
   BASE_DRAFT_KIND,
+  VERBATIM_KIND,
   draftKindProblem,
   isDraftKind,
   GOAL_QUESTION_TEXT,
@@ -221,6 +228,9 @@ import {
   type PersonSource,
   type RelayedSource,
   type StoryMaterial,
+  deciderText,
+  type DirectionDecider,
+  type LimitsRecord,
 } from "../core/next.ts";
 import {
   ALIGNMENT_FILE,
@@ -235,6 +245,7 @@ import {
   checkScriptFacts,
   checkVoiceMarkers,
   continuityOf,
+  fluencyCheckOf,
   FRAME_SHEET_FILE,
   FRAMES_FILE,
   framesCheckOf,
@@ -300,16 +311,43 @@ import {
   type WorkPacket,
 } from "../core/packet.ts";
 import {
+  type AuditDecision,
+  type AuditDecisionFile,
+  type AuditDecisionInput,
+  auditDecisionRef,
+  type AuditFinding,
+  auditFindings,
+  composedBy,
+  conflictFlags,
+  type ConvergenceOffer,
+  directionRef,
+  offerLines,
+  pendingConvergence,
+  type PersonDirection,
+  type PrincipleConflictDecision,
+  type PrincipleConflictDecisionFile,
+  type PrincipleConflictFlag,
+  type PrincipleConflictRecord,
+  type PrinciplesAuditRecord,
+  principleSections,
+  type ProposalStage,
+  validatePrinciplesAudit,
+} from "../core/convergence.ts";
+import {
   applyPrincipleEdit,
   currentDecision,
   decisionId,
   type DecisionState,
   decisionStates,
+  editOutcomes,
+  heldBackFindings,
   editsOf,
+  editVerdictProblems,
   type FlagStatus,
   flagsFromCheck,
   independentReview,
   isSetupTask,
+  linkedGroups,
   mergeFlags,
   openContradictions,
   parseChoice,
@@ -490,9 +528,11 @@ import {
   listSetupRuns,
   loadAnyRun,
   loadRun,
+  type RunLimits,
   type RunStateFile,
   runsRoot,
   saveRun,
+  type StartFailure,
   type SetupRunFile,
   stateFile,
   summarize,
@@ -539,6 +579,15 @@ import {
   type TechniqueChoiceRecord,
   type TechniqueItem,
 } from "../core/technique.ts";
+import {
+  makeBuild,
+  makeHandoff,
+  makeReaction,
+  makeRelease,
+  productionLine,
+  productionRecordsOf,
+  type ProductionRecord,
+} from "../core/production.ts";
 
 export interface Deps {
   cwd: string;
@@ -765,7 +814,9 @@ export function cmdNext(
       ...leftOutNow(ctx.story, loop),
     },
   };
-  // A first round needs a goal. Without one, say how the person's words are recorded.
+  // A first round needs a goal. Without one, say how the person's words are
+  // recorded. Own text accepted before any round asks for nothing: the piece
+  // is accepted, and a round is only an option (D-58).
   let goalLines: string[] = [];
   if (loop.next === "draft" && !loop.latest) {
     let from: DraftGoal["from"] | null = null;
@@ -782,16 +833,69 @@ export function cmdNext(
         `  or for every piece of the project: ${SETUP_GOAL_RELAY}`,
       ];
   }
+  // The staged path is offered only where it can run: every role of the
+  // stage it stands at has a route (D-58). bungo picks no model, so a role
+  // without one is never recommended to `bungo run`.
+  const stagedStage = derivation.stage;
+  const missingRoutes =
+    stagedStage === null
+      ? []
+      : stageDef(stagedStage, applyModules(STAGE_MODEL, ctx.modules.switches))
+          .roles.filter((role) => !ctx.compose(stagedStage, role.id).route)
+          .map((role) => `${stagedStage}.${role.id}`);
+  // Only a step that would start something, or ask the person for the
+  // stage's goal, hangs on those routes: a run already dispatched to a
+  // routed role is waited for, adopted or approved as before.
+  const startsSomething =
+    step.kind === "dispatch" || (step.kind === "human" && step.record === "goal");
+  const stagedSetUp = missingRoutes.length === 0 || !startsSomething;
+  data["staged"] = {
+    stage: stagedStage,
+    set_up: stagedSetUp,
+    missing_routes: missingRoutes,
+  };
+  // The derived step stays as it is, marked as nothing to run.
+  if (!stagedSetUp) data["next_action"] = { ...step, runnable: false };
+  data["recommended"] = recommendedCommand(ctx.story, loop, goalLines.length > 0);
+  // D-59: `next` names pending principle convergence too. It is an offer:
+  // the command it names is the agent's to run with the person.
+  const convergence = offerOnIterate(ctx.layers) ? convergenceOffer(project, ctx.story) : null;
+  data["principles_convergence"] = convergence
+    ? {
+        pending: convergence.pending,
+        stage: convergence.stage,
+        between_pieces: convergence.between_pieces,
+        house_rule: convergence.house_rule,
+        basis_questions: convergence.basis_questions,
+        audit_findings: convergence.audit_findings,
+      }
+    : { offer_on_iterate: false };
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
     ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
+    ...acceptedPieceLines(ctx.story),
+    ...(convergence ? offerLines(convergence) : []),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
-    ...describeStep(step).map((line) => `  ${line}`),
+    ...(stagedSetUp
+      ? describeStep(step).map((line) => `  ${line}`)
+      : [
+          `  not set up for stage ${stagedStage}: no route for ${missingRoutes.join(", ")}. Nothing on it can run, so nothing on it is recommended, and it asks for nothing; the draft loop above is the way on. To use it, a person names those routes in a rules layer; bungo picks no model.`,
+          ...(step.kind === "dispatch" && !ctx.compose(step.stage, step.role).route
+            ? ["  Route: not configured for this role"]
+            : []),
+        ]),
   ];
   const warnings: string[] = [];
-  if (step.kind === "dispatch") {
+  if (!stagedSetUp && step.kind === "dispatch")
+    data["route"] = ctx.compose(step.stage, step.role).route ?? null;
+  if (missingRoutes.length > 0) {
+    warnings.push(
+      `No agent route is configured for ${missingRoutes.map((r) => `"${r}"`).join(", ")}. \`bungo run\` refuses to dispatch a role without one until a rules layer names it; bungo does not pick a model.`,
+    );
+  }
+  if (step.kind === "dispatch" && stagedSetUp) {
     const composition = ctx.compose(step.stage, step.role);
     const ids = composition.skills.map((s) => s.id);
     const lock = lockStatus(project, ctx.lock, ids);
@@ -859,6 +963,70 @@ export function cmdNext(
   return { exit: 0, data, text };
 }
 
+/** What an acceptance accepted, in a few words: a variant of a round, or the person's own text. */
+function acceptedText(acceptance: AcceptanceRecord | null, round: number): string {
+  if (acceptance === null) return "the piece";
+  const piece = acceptance.piece;
+  if (piece?.kind === "own-text")
+    return `the person's own text (sha256 ${piece.sha256.slice(0, 12)})${acceptance.round > 0 ? ` at round ${acceptance.round}` : ""}`;
+  if (piece?.kind === "rewrite") return `rewrite ${piece.rewrite}`;
+  return `variant ${acceptance.variant} of round ${round}`;
+}
+
+/**
+ * The accepted piece when it is not what the draft loop line says: an
+ * accepted rewrite, which never moves the draft loop (D-58).
+ */
+function acceptedPieceLines(story: Story): string[] {
+  const latest = story.records.findLast(
+    (r): r is AcceptanceRecord => r.type === "acceptance" && fromPerson(r.source),
+  );
+  if (!latest || latest.piece?.kind !== "rewrite") return [];
+  return [
+    `Accepted: rewrite ${latest.piece.rewrite} is the piece (${latest.id}); its script is in ${latest.output}.${handedOff(story, latest) ? "" : ` For production: bungo production handoff --story ${story.id} --rewrite ${latest.piece.rewrite} ...`}`,
+  ];
+}
+
+/** Whether the accepted rewrite was handed off to production, before or after it was accepted: a handoff names it once. */
+function handedOff(story: Story, acceptance: AcceptanceRecord): boolean {
+  if (acceptance.piece?.kind !== "rewrite") return false;
+  const rewrite = acceptance.piece.rewrite;
+  return story.records.some(
+    (r) => r.type === "production-handoff" && (r as { rewrite?: string }).rewrite === rewrite,
+  );
+}
+
+/**
+ * The command `next` recommends (D-58). An accepted rewrite that nothing
+ * came after (no round, reaction or rewrite) is the piece: its handoff,
+ * also when the draft loop itself was never accepted, unless a handoff
+ * of that rewrite is on record (before or after the acceptance); then
+ * null. Otherwise the goal the draft loop waits for, else the draft loop's
+ * step; for a piece the person accepted (a variant or their own text, also
+ * before any round) there is nothing to run, so null: their words reopen
+ * it, and text accepted before any round can also be drafted from with
+ * `bungo draft`.
+ */
+function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean): string | null {
+  const latest = story.records.findLast(
+    (r) =>
+      r.type === "draft" ||
+      r.type === "reaction" ||
+      r.type === "rewrite" ||
+      (r.type === "acceptance" && fromPerson((r as AcceptanceRecord).source)),
+  );
+  if (latest?.type === "acceptance") {
+    const acceptance = latest as AcceptanceRecord;
+    const piece = acceptance.piece;
+    if (piece?.kind === "rewrite")
+      return handedOff(story, acceptance)
+        ? null
+        : `bungo production handoff --story ${story.id} --rewrite ${piece.rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
+  }
+  if (needsGoal) return `bungo goal --story ${story.id}`;
+  return loop.next === "accepted" ? null : draftNextCommand(story.id, loop);
+}
+
 function draftNextCommand(storyId: string, loop: DraftState): string {
   switch (loop.next) {
     case "draft":
@@ -868,7 +1036,7 @@ function draftNextCommand(storyId: string, loop: DraftState): string {
     case "cap":
       return `bungo accept --story ${storyId}`;
     case "accepted":
-      return `bungo feel --story ${storyId}`;
+      return loop.latest ? `bungo feel --story ${storyId}` : `bungo draft --story ${storyId}`;
   }
 }
 
@@ -911,11 +1079,13 @@ function loopLines(storyId: string, loop: DraftState, maxRounds: number | null):
       ];
     case "cap":
       return [
-        `Draft loop: ${loop.rounds.length} round(s) written, which is the project's cap. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} in a rules layer.`,
+        `Draft loop: ${loop.rounds.length} round(s) written, which is the project's cap. Accept the current draft: bungo accept --story ${storyId}, or, when your person wants another round, raise this story's cap: ${raiseCapCommand(storyId, loop.rounds.length + 1)}`,
       ];
     case "accepted":
       return [
-        `Draft loop: you accepted variant ${loop.acceptance?.variant ?? ""} of round ${loop.rounds.length}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`,
+        loop.latest
+          ? `Draft loop: you accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. Publishing is still yours to do. To reopen it, say what should change: bungo feel --story ${storyId}`
+          : `Draft loop: you accepted ${acceptedText(loop.acceptance, 0)} before any round. Publishing is still yours to do. To have bungo draft it: bungo draft --story ${storyId}`,
       ];
   }
 }
@@ -1020,7 +1190,16 @@ export async function cmdRun(
   const runId = `${now.slice(0, 10).replaceAll("-", "")}-${stage}-${role}-${deps.randomHex(8)}`;
   const nonce = deps.randomHex(32);
   const candidateDir = candidateRel(step.round, step.attempt);
-  const goal = stageD.before.some((g) => g.kind === "goal") ? ctx.evaluator.goalOf(stage) : null;
+  // The staged outline writes from the story's goal and material, as a draft
+  // round does (D-60, from PR #34): the copy goal, else the project's default.
+  const writesFromStory = stage === "outline";
+  const goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null = stageD.before.some(
+    (g) => g.kind === "goal",
+  )
+    ? ctx.evaluator.goalOf(stage)
+    : writesFromStory
+      ? goalOrNone(ctx.story, project)
+      : null;
 
   // Plan the files that go into the packet. Nothing is written yet.
   const copies: { from: string; to: string }[] = [];
@@ -1087,6 +1266,19 @@ export async function cmdRun(
     inputs.push({ name, path: to, sha256: sha256(text) });
   };
   if (goalJson !== null) addText("goal", "packet/inputs/goal.json", goalJson);
+  const material: { input: string; kind: string; decided_by?: string }[] = [];
+  if (writesFromStory) {
+    for (const item of resolveMaterial(project, ctx.story, ctx.layers, !options.dryRun)) {
+      const to = `packet/inputs/${MATERIAL_INPUT}${item.name}`;
+      copies.push({ from: item.file, to });
+      inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
+      material.push({
+        input: `${MATERIAL_INPUT}${item.name}`,
+        kind: item.kind,
+        ...(item.decided_by !== undefined ? { decided_by: item.decided_by } : {}),
+      });
+    }
+  }
   const view = standard ? standardView(standard) : null;
   const standardSha = standard ? standardDigest(standard) : undefined;
   if (view) addText("standard", "packet/inputs/standard.json", view);
@@ -1148,6 +1340,7 @@ export async function cmdRun(
     ...(revision ? { revision } : {}),
     topic: ctx.topic,
     genre: packetGenre(ctx.genre),
+    ...(material.length > 0 ? { material } : {}),
   });
   const identity = { run_id: runId, round: step.round, attempt: step.attempt };
   const prompt = renderPrompt(packet, scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract]);
@@ -1414,35 +1607,213 @@ function bindingProblems(run: AnyRun, candidateDir: string): string[] {
   return problems;
 }
 
-function watchOptions(project: Project): {
+/** How long the host gives an agent to start and waits for it, and where each number comes from (D-60). */
+interface WatchOptions {
   startTimeoutMs: number;
   waitTimeoutMs: number;
   pollMs: number;
-} {
+  from: { start: string; wait: string };
+}
+
+/** Agent timeouts given for one run, in seconds (`--start-timeout`, `--wait-timeout`). */
+export interface LimitOverride {
+  startSeconds?: number;
+  waitSeconds?: number;
+}
+
+/**
+ * The agent timeouts in force (D-60). For each of the two, the first that
+ * says one: the run's own flag, the rules layers (the latest layer that sets
+ * it), the machine's `.bungo/config.json`, then the built-in default.
+ */
+function watchOptions(
+  project: Project,
+  layers: readonly LayerRules[] = [],
+  override: LimitOverride = {},
+): WatchOptions {
   const hc = hcConfig(project);
   const ms = (seconds: number | undefined, fallback: number): number =>
     seconds !== undefined ? Math.round(seconds * 1000) : fallback;
+  const layered = agentTimeouts(layers);
+  const pick = (
+    flag: number | undefined,
+    flagName: string,
+    layer: { value: number; from: { layer: string; layer_id: string } } | undefined,
+    key: string,
+    config: number | undefined,
+    configKey: string,
+    fallback: number,
+  ): { ms: number; from: string } => {
+    if (flag !== undefined) return { ms: flag * 1000, from: `${flagName} for this run` };
+    if (layer !== undefined)
+      return {
+        ms: layer.value * 1000,
+        from: `rules layer ${layer.from.layer}:${layer.from.layer_id} (timeouts.${key})`,
+      };
+    if (config !== undefined)
+      return { ms: ms(config, fallback), from: `${STATE_DIR}/config.json (hc.${configKey})` };
+    return { ms: fallback, from: "built-in default" };
+  };
+  const start = pick(
+    override.startSeconds,
+    "--start-timeout",
+    layered.start_seconds,
+    "start_seconds",
+    hc.start_timeout_seconds,
+    "start_timeout_seconds",
+    WATCH_DEFAULTS.startTimeoutMs,
+  );
+  const wait = pick(
+    override.waitSeconds,
+    "--wait-timeout",
+    layered.wait_seconds,
+    "wait_seconds",
+    hc.wait_timeout_seconds,
+    "wait_timeout_seconds",
+    WATCH_DEFAULTS.waitTimeoutMs,
+  );
   return {
-    startTimeoutMs: ms(hc.start_timeout_seconds, WATCH_DEFAULTS.startTimeoutMs),
-    waitTimeoutMs: ms(hc.wait_timeout_seconds, WATCH_DEFAULTS.waitTimeoutMs),
+    startTimeoutMs: start.ms,
+    waitTimeoutMs: wait.ms,
     pollMs: ms(hc.poll_seconds, WATCH_DEFAULTS.pollMs),
+    from: { start: start.from, wait: wait.from },
+  };
+}
+
+/** The limits as a run records them. */
+function runLimits(watch: WatchOptions): RunLimits {
+  return {
+    start_seconds: Math.round(watch.startTimeoutMs / 1000),
+    wait_seconds: Math.round(watch.waitTimeoutMs / 1000),
+    from: watch.from,
   };
 }
 
 /**
+ * The agent timeouts for a run that was not handed any: those of its
+ * story's rules layers when it works on a story, else the machine's config
+ * and the defaults. A story whose layers cannot be read gets the latter; the
+ * command that reads them says what is wrong with them.
+ */
+function watchFor(project: Project, run: AnyRun): WatchOptions {
+  const storyId = "story" in run && typeof run.story === "string" ? run.story : null;
+  try {
+    // Work that belongs to no story (project setup) reads the shared layer.
+    const layers =
+      storyId === null
+        ? [loadSharedLayer(project)]
+        : loadLayers(project, loadStory(project, storyId));
+    return watchOptions(project, layers);
+  } catch {
+    return watchOptions(project);
+  }
+}
+
+/** The command whose flags set this run's timeouts, or null when none does: only draft and rewrite take them. */
+function timeoutCommandOf(run: AnyRun): string | null {
+  if (!isDraftRun(run)) return null;
+  if (run.step === "rewrite" || run.step === "cinematography" || run.step === "align")
+    return "bungo rewrite";
+  if (run.step === "series" || run.step === "series-review") return null;
+  return "bungo draft";
+}
+
+/** A number of seconds as a person reads it. */
+function secondsText(seconds: number): string {
+  if (seconds < 120 || seconds % 60 !== 0) return `${seconds} seconds`;
+  return `${seconds / 60} minutes`;
+}
+
+/** One failed start, in a few words: what happened and how long was waited. */
+function startFailureText(failure: StartFailure): string {
+  return failure.kind === "start_timeout"
+    ? `start timeout: ${failure.reason}`
+    : `boot error: ${failure.reason}, after ${secondsText(failure.waited_seconds)}`;
+}
+
+/** The labels that find this start of a run's agent: its attempt, and which start it is when it is not the first. */
+function startLabels(run: AnyRun): Record<string, string> {
+  const start = run.terminal.labels["bungo_start"];
+  return { bungo_attempt: attemptId(run), ...(start !== undefined ? { bungo_start: start } : {}) };
+}
+
+/**
  * End a terminal the host started, tried again while hc answers
- * `unavailable` (hc 0.1.23 lists that kind for terminal.kill). A kill that
- * still fails is left as it is: the run's state says what happened.
+ * `unavailable` (hc 0.1.23 lists that kind for terminal.kill). Null when
+ * it is gone: ended now, or no longer known to hc. Otherwise why it could
+ * not be ended; callers say so, and do not start another agent beside a
+ * program that may still be running.
  */
 async function endTerminal(
   deps: Deps,
   project: Project,
   hc: HcClient,
   address: string,
-): Promise<void> {
-  await retryUnavailable(() => hc.kill(address), deps, watchOptions(project).pollMs).catch(
-    () => undefined,
+): Promise<string | null> {
+  try {
+    await retryUnavailable(() => hc.kill(address), deps, watchOptions(project).pollMs);
+    return null;
+  } catch (error) {
+    if (error instanceof HcRpcError && error.kind === "not_found") return null;
+    return error instanceof HcRpcError
+      ? `${error.kind} — ${error.message}`
+      : error instanceof Error
+        ? error.message
+        : String(error);
+  }
+}
+
+/**
+ * The same run, made ready to start again in a terminal of its own after
+ * its first start failed (D-60): its name and a start label tell it from the
+ * first, so a lookup by label never takes the ended terminal for this one.
+ */
+function prepareStartAgain<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  run: T,
+  failure: StartFailure,
+  ended: string,
+): T {
+  const again = saveRun(
+    project,
+    {
+      ...run,
+      terminal: {
+        name: `${run.terminal.name.slice(0, 29).replace(/-+$/, "")}-s2`,
+        labels: { ...run.terminal.labels, bungo_start: "2" },
+      },
+    },
+    "prepared",
+    `the agent did not start (${startFailureText(failure)}); ${ended}; starting it once more`,
+    failure.at,
   );
+  say(
+    deps,
+    `${run.route.kind} agent did not start (${startFailureText(failure)}); starting it once more`,
+  );
+  return again;
+}
+
+/**
+ * What became of a terminal bungo ended, as `endTerminal` said, for a run's
+ * history. `exited` says the program was already seen to have ended: then a
+ * kill hc refused leaves nothing running.
+ */
+function endedText(address: string, notEnded: string | null, exited = false): string {
+  if (notEnded === null) return `its terminal ${address} was ended`;
+  return exited
+    ? `its program had already ended; hc did not close its terminal ${address} (${notEnded})`
+    : `its terminal ${address} could not be ended (${notEnded}) and may still be running: end it with \`hc kill ${address}\``;
+}
+
+/** The files an agent left in a candidate dir, by name; none when it is missing. */
+function filesIn(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir).sort();
+  } catch {
+    return [];
+  }
 }
 
 /** One progress line, with the local time and its zone in front. */
@@ -1462,6 +1833,7 @@ async function launchRun<T extends AnyRun>(
   project: Project,
   hc: HcClient,
   prepared: T,
+  given?: WatchOptions,
 ): Promise<T> {
   let run = prepared;
   const env: Record<string, string> = { [RUN_ENV]: run.run_id };
@@ -1490,105 +1862,160 @@ async function launchRun<T extends AnyRun>(
     if (tooOld !== null && !run.warnings.includes(tooOld))
       run = { ...run, warnings: [...run.warnings, tooOld] };
     sent = true;
-    const watch = watchOptions(project);
-    let started: HcRunResult;
-    let startNote: string | null = null;
-    try {
-      started = await hc.run({
-        argv: run.argv,
-        cwd: run.run_dir,
-        name: run.terminal.name,
-        labels: run.terminal.labels,
-        env,
-      });
-    } catch (error) {
-      if (!(error instanceof HcRpcError)) throw error;
-      // hc can answer terminal.run with an error although the program
-      // started (since 0.1.23, when saving its registry fails). Look for this
-      // attempt's terminal before deciding anything; never start it again.
-      let found: HcTerminal[];
+    const watch = given ?? watchFor(project, run);
+    run = { ...run, limits: runLimits(watch) };
+    // An agent that does not start is started once more (D-60): on a busy
+    // machine a boot that is only slow, or that failed once, usually works
+    // the second time. A dialog that asks a person is not: it comes back.
+    // A run whose first start already failed (seen after it, while waiting:
+    // D-60) is at its second start.
+    for (let start = (run.start_failures?.length ?? 0) + 1; ; start += 1) {
+      let started: HcRunResult;
+      let startNote: string | null = null;
       try {
-        found = await retryUnavailable(
-          () => hc.list({ bungo_attempt: attemptId(run) }),
-          deps,
-          watch.pollMs,
-        );
-      } catch (listError) {
-        return saveRun(
-          project,
-          run,
-          "delivery_uncertain",
-          `hc refused the start (${error.kind} — ${error.message}) and its terminals could not be listed (${listError instanceof Error ? listError.message : String(listError)}); it may or may not be running`,
-          deps.now().toISOString(),
-        );
+        started = await hc.run({
+          argv: run.argv,
+          cwd: run.run_dir,
+          name: run.terminal.name,
+          labels: run.terminal.labels,
+          env,
+        });
+      } catch (error) {
+        if (!(error instanceof HcRpcError)) throw error;
+        // hc can answer terminal.run with an error although the program
+        // started (since 0.1.23, when saving its registry fails). Look for this
+        // attempt's terminal before deciding anything; never start it again.
+        let found: HcTerminal[];
+        try {
+          found = await retryUnavailable(() => hc.list(startLabels(run)), deps, watch.pollMs);
+        } catch (listError) {
+          return saveRun(
+            project,
+            run,
+            "delivery_uncertain",
+            `hc refused the start (${error.kind} — ${error.message}) and its terminals could not be listed (${listError instanceof Error ? listError.message : String(listError)}); it may or may not be running`,
+            deps.now().toISOString(),
+          );
+        }
+        const match = found[0];
+        if (!match)
+          throw new HcRpcError(
+            error.kind,
+            error.rpcCode,
+            `${error.message}; hc lists no terminal for this attempt`,
+          );
+        started = { ...match, first_message: null };
+        startNote = `hc answered the start with ${error.kind} (${error.message}), but lists terminal ${match.address} for this attempt (${match.state}); that terminal is this run's, and nothing was started again`;
       }
-      const match = found[0];
-      if (!match)
-        throw new HcRpcError(
-          error.kind,
-          error.rpcCode,
-          `${error.message}; hc lists no terminal for this attempt`,
-        );
-      started = { ...match, first_message: null };
-      startNote = `hc answered the start with ${error.kind} (${error.message}), but lists terminal ${match.address} for this attempt (${match.state}); that terminal is this run's, and nothing was started again`;
-    }
-    run = {
-      ...run,
-      terminal: {
-        ...run.terminal,
-        address: started.address,
-        delivered_turn: started.first_message?.turn ?? started.turn,
-        ...(started.first_message ? { first_message_sent: started.first_message.sent } : {}),
-      },
-    };
-    run = saveRun(
-      project,
-      run,
-      "dispatched",
-      startNote ?? `hc terminal ${started.address}`,
-      deps.now().toISOString(),
-    );
-    // A terminal that exists is not an agent at work. Look before waiting.
-    const check = await confirmStarted(
-      hc,
-      {
-        address: started.address,
-        runId: run.run_id,
-        candidateDir: path.join(run.run_dir, ...run.candidate_dir.split("/")),
-      },
-      adapterFor(run.route.kind),
-      deps,
-      { timeoutMs: watch.startTimeoutMs, pollMs: watch.pollMs },
-    );
-    if (check.started) {
       run = {
         ...run,
         terminal: {
           ...run.terminal,
-          ...(check.by !== null ? { started_by: check.by } : {}),
-          ...(check.trustConfirmed ? { trust_confirmed: true } : {}),
+          address: started.address,
+          delivered_turn: started.first_message?.turn ?? started.turn,
+          ...(started.first_message ? { first_message_sent: started.first_message.sent } : {}),
         },
       };
       run = saveRun(
         project,
         run,
         "dispatched",
-        `the agent started (seen by its ${check.by})${check.trustConfirmed ? "; the host confirmed its folder-trust dialog for this run dir" : ""}`,
+        startNote ?? `hc terminal ${started.address}`,
         deps.now().toISOString(),
       );
-    } else {
-      await endTerminal(deps, project, hc, started.address);
+      // A terminal that exists is not an agent at work. Look before waiting.
+      const began = deps.now().getTime();
+      const check = await confirmStarted(
+        hc,
+        {
+          address: started.address,
+          runId: run.run_id,
+          candidateDir: path.join(run.run_dir, ...run.candidate_dir.split("/")),
+        },
+        adapterFor(run.route.kind),
+        deps,
+        { timeoutMs: watch.startTimeoutMs, pollMs: watch.pollMs },
+      );
+      if (check.started) {
+        run = {
+          ...run,
+          terminal: {
+            ...run.terminal,
+            ...(check.by !== null ? { started_by: check.by } : {}),
+            ...(check.trustConfirmed ? { trust_confirmed: true } : {}),
+          },
+        };
+        run = saveRun(
+          project,
+          run,
+          "dispatched",
+          `the agent started (seen by its ${check.by})${check.trustConfirmed ? "; the host confirmed its folder-trust dialog for this run dir" : ""}${start > 1 ? `, at start ${start}` : ""}`,
+          deps.now().toISOString(),
+        );
+        break;
+      }
+      const notEnded = await endTerminal(deps, project, hc, started.address);
+      // A program seen to have ended is not running, whatever hc said to the kill.
+      const exited = check.ended === true;
+      const ended = endedText(started.address, notEnded, exited);
+      // A terminal that may still be running is named in the message, not only in the history.
+      const left = notEnded !== null && !exited ? { left_running: started.address } : {};
+      const at = deps.now().toISOString();
+      const screen = screenTail(check.screen);
+      if (check.prompt !== undefined) {
+        run = saveRun(
+          project,
+          { ...run, ...left, start_screen: screen, start_prompt: check.prompt },
+          "failed",
+          `the agent did not start: ${check.reason ?? "unknown"}; ${ended}`,
+          at,
+        );
+        break;
+      }
+      const failure: StartFailure = {
+        at,
+        terminal: started.address,
+        kind: check.timedOut === true ? "start_timeout" : "boot_error",
+        reason: check.reason ?? "unknown",
+        waited_seconds:
+          check.timedOut === true
+            ? Math.round(watch.startTimeoutMs / 1000)
+            : Math.max(0, Math.round((new Date(at).getTime() - began) / 1000)),
+        screen,
+      };
+      run = { ...run, start_failures: [...(run.start_failures ?? []), failure] };
+      // Started again only when nothing of the first start is left: a
+      // terminal that could not be ended, or files in the candidate dir,
+      // would mean two agents at one candidate dir.
+      const files = filesIn(path.join(run.run_dir, ...run.candidate_dir.split("/")));
+      const notAgain =
+        notEnded !== null && !exited
+          ? `bungo did not start it again, so that two agents never work in one run dir`
+          : files.length > 0
+            ? `bungo did not start it again, because its candidate dir already holds ${files.join(", ")}, so that two agents never write one candidate dir`
+            : null;
+      if (start === 1 && notAgain !== null) {
+        run = saveRun(
+          project,
+          { ...run, ...left, start_screen: screen, start_not_retried: notAgain },
+          "failed",
+          `the agent did not start (${startFailureText(failure)}); ${ended}; ${notAgain}`,
+          at,
+        );
+        break;
+      }
+      if (start === 1) {
+        run = prepareStartAgain(deps, project, run, failure, ended);
+        continue;
+      }
       run = saveRun(
         project,
-        {
-          ...run,
-          start_screen: screenTail(check.screen),
-          ...(check.prompt !== undefined ? { start_prompt: check.prompt } : {}),
-        },
+        { ...run, ...left, start_screen: screen },
         "failed",
-        `the agent did not start: ${check.reason ?? "unknown"}; its terminal ${started.address} was ended`,
-        deps.now().toISOString(),
+        `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; ${ended}`,
+        at,
       );
+      break;
     }
   } catch (error) {
     if (error instanceof BungoError) throw error;
@@ -1611,12 +2038,12 @@ async function launchRun<T extends AnyRun>(
         run = saveRun(project, run, "failed", `${note}; nothing was started`, at);
       } else {
         // The terminal exists. A run that is given up on does not leave its agent behind.
-        await endTerminal(deps, project, hc, address);
+        const notEnded = await endTerminal(deps, project, hc, address);
         run = saveRun(
           project,
           run,
           "failed",
-          `${note}, after terminal ${address} had started; the terminal was ended`,
+          `${note}, after terminal ${address} had started; ${endedText(address, notEnded)}`,
           at,
         );
       }
@@ -1652,6 +2079,8 @@ async function startTerminal<T extends AnyRun>(
 
 /** Why a run that was not started was not, with the agent's screen when the host saw one. */
 function notStartedLines(run: AnyRun): string[] {
+  const failures = run.start_failures ?? [];
+  if (failures.length > 1 && run.start_prompt === undefined) return startFailureLines(run);
   const screen = run.start_screen ?? [];
   return [
     `Run ${run.run_id} was not started: ${run.history[run.history.length - 1]?.note}`,
@@ -1659,7 +2088,81 @@ function notStartedLines(run: AnyRun): string[] {
       ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
       : []),
     ...(run.start_prompt !== undefined ? trustPromptLines(run) : []),
+    ...leftRunningLines(run),
+    // A start timeout that was not tried again: how to give the next start longer.
+    ...(run.start_prompt === undefined && failures.some((f) => f.kind === "start_timeout")
+      ? raiseStartLines(
+          run,
+          "On a busy machine an agent can need longer to boot. To give it longer:",
+        )
+      : []),
   ];
+}
+
+/** A terminal bungo could not end, named so the person ends it before anything runs again. */
+function leftRunningLines(run: AnyRun): string[] {
+  return run.left_running !== undefined
+    ? [
+        `Terminal ${run.left_running} could not be ended and may still be running. End it first: hc kill ${run.left_running}`,
+      ]
+    : [];
+}
+
+/** The start timeout in force, and every place it can be raised that applies to this run. */
+function raiseStartLines(run: AnyRun, intro: string): string[] {
+  const story = "story" in run && typeof run.story === "string" ? run.story : null;
+  const command = timeoutCommandOf(run);
+  return [
+    ...(run.limits !== undefined
+      ? [
+          `Start timeout in force: ${secondsText(run.limits.start_seconds)} (${run.limits.from.start}).`,
+        ]
+      : []),
+    intro,
+    ...(command !== null
+      ? [`  for this run:        ${command} ... --start-timeout <seconds>`]
+      : []),
+    ...(story !== null
+      ? [
+          `  for this story:      bungo story limits --story ${story} --start-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"`,
+        ]
+      : []),
+    story !== null
+      ? `  for the project:     "timeouts": {"start_seconds": <seconds>} in a rules layer`
+      : `  for the project:     "timeouts": {"start_seconds": <seconds>} in ${RULES_DIR}/layers/shared.json`,
+    `  for this machine:    "hc": {"start_timeout_seconds": <seconds>} in ${STATE_DIR}/config.json`,
+  ];
+}
+
+/**
+ * An agent that did not start twice (D-60): what happened at each start,
+ * how long was waited, what was on its screen, and how to give it longer.
+ */
+function startFailureLines(run: AnyRun): string[] {
+  const failures = run.start_failures ?? [];
+  const start = run.limits?.start_seconds;
+  const lines = [
+    `Run ${run.run_id}: the ${run.route.kind} agent did not start, and bungo started it once more; that did not start either.`,
+  ];
+  for (const [i, failure] of failures.entries()) {
+    lines.push(
+      failure.kind === "start_timeout"
+        ? `  start ${i + 1} (terminal ${failure.terminal}): start timeout: ${failure.reason}. The agent showed no sign of work within the start timeout${start !== undefined ? ` of ${secondsText(start)}` : ""}.`
+        : `  start ${i + 1} (terminal ${failure.terminal}): boot error: ${failure.reason}, after ${secondsText(failure.waited_seconds)}. The agent failed while booting, before it produced anything.`,
+    );
+    if (failure.screen.length > 0)
+      lines.push("  What was on its screen:", ...failure.screen.map((line) => `    | ${line}`));
+  }
+  lines.push(
+    ...leftRunningLines(run),
+    ...raiseStartLines(
+      run,
+      failures.some((f) => f.kind === "start_timeout")
+        ? "On a busy machine an agent can need longer to boot. To give it longer:"
+        : "A boot error is the agent's own (its login, its network, its config): check it in a terminal of your own. To give a slow boot longer:",
+    ),
+  );
+  return lines;
 }
 
 /** What to do about an agent that sat at a folder-trust or permission dialog. */
@@ -1977,7 +2480,7 @@ async function collectRun<T extends AnyRun>(
       if (run.terminal.address === undefined) {
         // The start was never confirmed. Look for it before deciding anything.
         const found = await retryUnavailable(
-          () => client.list({ bungo_attempt: attemptId(run) }),
+          () => client.list(startLabels(run)),
           deps,
           watchOptions(project).pollMs,
         );
@@ -3515,12 +4018,19 @@ function proposalLines(proposals: readonly VoiceUpdateProposal[]): string[] {
   );
 }
 
-/** The latest setup run of a task whose candidate is held and not yet taken up by a person. */
+/**
+ * The latest setup run of a task whose candidate is held and not yet taken up
+ * by a person. For principles, a proposal the person answered closes the ones
+ * before it (D-59): an older proposal left held is not offered again.
+ */
 function latestHeld(project: Project, task: SetupTaskId): SetupRunFile | null {
   const held = listSetupRuns(project, task).filter(
-    (r) => r.state === "held" && r.tree_sha256 !== undefined,
+    (r) =>
+      (r.state === "held" || (task === "principles" && r.state === "adopted")) &&
+      r.tree_sha256 !== undefined,
   );
-  return held[held.length - 1] ?? null;
+  const last = held[held.length - 1];
+  return last && last.state === "held" ? last : null;
 }
 
 /** Read a held setup candidate from host-owned storage, refusing one that changed since it was frozen. */
@@ -3614,10 +4124,27 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
         case "samples-review":
         case "standard-review":
         case "principles-review":
-          return validateReview(
-            doc,
-            loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest),
-          );
+          return [
+            ...validateReview(
+              doc,
+              loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest),
+            ),
+            // D-59: one verdict per edit, so one edit can be held back on its own.
+            ...(loaded.context.edit_ids !== undefined
+              ? editVerdictProblems(doc, loaded.context.edit_ids)
+              : []),
+          ];
+        case "principles-audit": {
+          const skills = principleTexts(project, loaded);
+          return skills
+            ? validatePrinciplesAudit(doc, {
+                sections: skills.flatMap((t) => principleSections(t.id, t.texts)),
+                skills,
+              })
+            : [
+                "a principle skill changed since this audit was dispatched; run `bungo setup assist principles-audit` again",
+              ];
+        }
         case "voice-log":
           return validateVoiceLogProposal(doc, loaded.context.refs ?? []);
         case "principles": {
@@ -3627,6 +4154,7 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
                 skills,
                 entryIds: loaded.context.entries ?? [],
                 points: loaded.context.points ?? [],
+                declarations: loaded.context.declarations === true,
               })
             : [
                 "a principle skill changed since this proposal was dispatched; run `bungo setup assist principles` again",
@@ -3675,9 +4203,12 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
             ],
             data: {},
           };
+        case "principles-review":
+          return principlesReviewHeld(project, run, readCandidateJson(frozen, main), at);
+        case "principles-audit":
+          return principlesAuditHeld(project, run, readCandidateJson(frozen, main), at);
         case "samples-review":
-        case "standard-review":
-        case "principles-review": {
+        case "standard-review": {
           const review = readCandidateJson(frozen, main) as {
             verdict: "pass" | "fail";
             findings: { target?: string; problem?: string }[];
@@ -3685,17 +4216,11 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
           const words =
             run.task === "samples-review"
               ? { what: "the sample lines", choose: "choose", again: "samples (a new set)" }
-              : run.task === "principles-review"
-                ? {
-                    what: "the proposed principle edits",
-                    choose: "principles",
-                    again: "principles (a new proposal; it is given these findings)",
-                  }
-                : {
-                    what: "the proposed scoring standards",
-                    choose: "standard",
-                    again: "standard (a new proposal; it is given these findings)",
-                  };
+              : {
+                  what: "the proposed scoring standards",
+                  choose: "standard",
+                  again: "standard (a new proposal; it is given these findings)",
+                };
           return {
             run,
             lines:
@@ -3786,6 +4311,543 @@ function setupCollectSpec(project: Project, loaded: SetupRunFile): CollectSpec<S
   };
 }
 
+/**
+ * A principles review is collected (D-59). It gives a verdict per edit:
+ * the edits that pass are offered and those that fail are not, with the
+ * findings. Linked edits share the outcome. The conflicts the edits that
+ * passed declare are copied into the setup dir, so `setup decide` can find
+ * them; the ones the person discusses hold back the keep/drop list until
+ * each has a decision, and a duplicate is only noted.
+ */
+function principlesReviewHeld(
+  project: Project,
+  run: SetupRunFile,
+  doc: unknown,
+  at: string,
+): { run: SetupRunFile; lines: string[]; data: Record<string, unknown> } {
+  const review = doc as {
+    verdict: "pass" | "fail";
+    findings: { target?: string; problem?: string }[];
+  };
+  const target = run.review_targets[0];
+  const proposalRun = listSetupRuns(project, "principles").find((r) => r.run_id === target?.run_id);
+  const edits = proposalRun ? editsOf(frozenDoc(project, proposalRun)) : [];
+  const outcomes = editOutcomes(edits, doc);
+  const passed = edits.filter((e) => outcomes.get(e.id) === "pass");
+  const failed = edits.filter((e) => outcomes.get(e.id) === "fail");
+  const findingLines = (ids: ReadonlySet<string> | null): string[] =>
+    review.findings
+      .filter((f) => ids === null || f.target === undefined || ids.has(f.target))
+      .map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`);
+  if (passed.length === 0 && (edits.length > 0 || review.verdict !== "pass"))
+    return {
+      run,
+      lines: [
+        "The independent review of the proposed principle edits passed none of them; they will not be shown:",
+        ...findingLines(null),
+        "Next: bungo setup assist principles (a new proposal; it is given these findings)",
+      ],
+      data: { verdict: "fail", passed: [], failed: failed.map((e) => e.id) },
+    };
+  const fresh = conflictFlags(edits, outcomes, {
+    run_id: proposalRun?.run_id ?? "",
+    review_run_id: run.run_id,
+    recorded_at: at,
+  });
+  const record = loadConflictRecord(project);
+  const added = fresh.filter(
+    (f) => !record.flags.some((k) => k.id === f.id && k.run_id === f.run_id),
+  );
+  if (added.length > 0)
+    writeJson(setupFiles(project).principleConflicts, {
+      schema: "bungo-principle-conflicts/v1",
+      flags: [...record.flags, ...added],
+    } satisfies PrincipleConflictRecord);
+  const decisions = loadConflictDecisions(project);
+  const discuss = fresh.filter((f) => f.discuss && !currentDecision(decisions, f.id));
+  const noted = fresh.filter((f) => !f.discuss);
+  return {
+    run,
+    lines: [
+      `The independent review of the proposed principle edits passed ${passed.length} of ${edits.length}: ${passed.map((e) => e.id).join(", ") || "none"}.`,
+      ...(failed.length > 0
+        ? [
+            `Held back, not shown to the person (${failed.map((e) => e.id).join(", ")}); the next proposal is given them with the findings:`,
+            ...heldBackFindings(edits, doc).map((f) => `  - ${f.target}: ${f.problem}`),
+          ]
+        : []),
+      ...(noted.length > 0
+        ? [
+            `${noted.length} declared duplicate(s) of a passage on record: noted beside the edit and settled without discussion; the person still keeps or drops the edit.`,
+          ]
+        : []),
+      ...(discuss.length > 0
+        ? [
+            `${discuss.length} declared conflict(s) with principles on record go to the person first. The keep/drop list is held back until each has the person's decision:`,
+            ...discuss.map(
+              (f) =>
+                `  ${f.id.slice(0, 12)}  ${f.kind}: ${f.edit_id} against ${f.skill}: "${brief(f.quote, 200)}"`,
+            ),
+            "Show the person each conflict (bungo setup status shows the old passage, the new requirement and their words behind each) and record what they decide, in their words: bungo setup decide --flag <id prefix>",
+          ]
+        : [
+            "Next, the person decides: bungo setup principles (at a terminal; without one it prints what to show them and the relayed form)",
+          ]),
+    ],
+    data: {
+      verdict: "pass",
+      passed: passed.map((e) => e.id),
+      failed: failed.map((e) => e.id),
+      conflicts: fresh,
+      undecided_conflicts: discuss.map((f) => f.id),
+    },
+  };
+}
+
+/**
+ * What the person is shown about a declared conflict before any keep or
+ * drop (D-59): the old passage and the person's words on record behind it,
+ * the new requirement and the person's words behind it.
+ */
+function conflictDiscussionLines(
+  project: Project,
+  setup: Setup,
+  flag: PrincipleConflictFlag,
+  words: ReadonlyMap<string, string> = wordsByRef(project, setup),
+): string[] {
+  const behindOld = loadPrinciplesUpdates(project).flatMap((u) =>
+    u.edits
+      .filter(
+        (e) =>
+          e.skill === flag.skill && e.confirmed && e.applied && (e.text ?? "").includes(flag.quote),
+      )
+      .flatMap((e) =>
+        e.because.map((ref) => words.get(ref)).filter((w): w is string => w !== undefined),
+      ),
+  );
+  const decisions = loadAuditDecisions(project);
+  const agreed = decisions.filter(
+    (d) =>
+      d.agrees === true &&
+      d.skill === flag.skill &&
+      d.section.includes(flag.quote) &&
+      currentDecision(decisions, d.flag_id) === d,
+  );
+  const behindNew = flag.edit.because
+    .map((ref) => words.get(ref))
+    .filter((w): w is string => w !== undefined);
+  // Shown in full: the person decides on exactly these words (D-59).
+  const quoted = (text: string, indent: string): string[] =>
+    text.split(/\r?\n/).map((line, i) => `${indent}${i === 0 ? '"' : " "}${line}`);
+  const close = (lines: string[]): string[] =>
+    lines.length === 0 ? lines : [...lines.slice(0, -1), `${lines[lines.length - 1] ?? ""}"`];
+  const said = (list: readonly string[]): string[] =>
+    list.flatMap((w) => close(quoted(w, "        ")));
+  const newRequirement =
+    flag.edit.change === "add"
+      ? [
+          `      the new requirement: add to ${flag.edit.skill}:`,
+          ...close(quoted(flag.edit.text ?? "", "        ")),
+        ]
+      : flag.edit.change === "remove"
+        ? [
+            `      the new requirement: remove from ${flag.edit.skill}:`,
+            ...close(quoted(flag.edit.find ?? "", "        ")),
+          ]
+        : [
+            `      the new requirement: replace in ${flag.edit.skill}`,
+            "        this passage:",
+            ...close(quoted(flag.edit.find ?? "", "          ")),
+            "        with:",
+            ...close(quoted(flag.edit.text ?? "", "          ")),
+          ];
+  const linked = flag.linked;
+  const linkedChange =
+    flag.linked_edit === undefined || linked === undefined
+      ? []
+      : linked.change === "add"
+        ? [
+            `      the linked edit ${flag.linked_edit}, kept or dropped together with it: add to ${linked.skill}:`,
+            ...close(quoted(linked.text ?? "", "        ")),
+          ]
+        : linked.change === "remove"
+          ? [
+              `      the linked edit ${flag.linked_edit}, kept or dropped together with it: remove from ${linked.skill}:`,
+              ...close(quoted(linked.find ?? "", "        ")),
+            ]
+          : [
+              `      the linked edit ${flag.linked_edit}, kept or dropped together with it: replace in ${linked.skill}`,
+              "        this passage:",
+              ...close(quoted(linked.find ?? "", "          ")),
+              "        with:",
+              ...close(quoted(linked.text ?? "", "          ")),
+            ];
+  return [
+    `  ${flag.id.slice(0, 12)}  the new edit ${flag.kind} a principle on record (edit ${flag.edit_id}${flag.linked_edit !== undefined ? `, together with ${flag.linked_edit}` : ""})`,
+    `      on record, ${flag.skill}:`,
+    ...close(quoted(flag.quote, "        ")),
+    ...(behindOld.length + agreed.length > 0
+      ? [
+          "      the person's words behind it:",
+          ...said([...behindOld, ...agreed.map((d) => d.verbatim)]),
+        ]
+      : ["      no words of the person's are on record behind it"]),
+    ...newRequirement,
+    "      the person's words behind it:",
+    ...said(behindNew),
+    ...(linkedChange.length > 0
+      ? [
+          ...linkedChange,
+          "      the person's words behind the linked edit:",
+          ...said(
+            (linked?.because ?? [])
+              .map((ref) => words.get(ref))
+              .filter((w): w is string => w !== undefined),
+          ),
+        ]
+      : []),
+  ];
+}
+
+type PrincipleFlagHit =
+  | { kind: "conflict"; id: string; flag: PrincipleConflictFlag; decided: boolean }
+  | {
+      kind: "audit";
+      id: string;
+      finding: AuditFinding | null;
+      decision: AuditDecision | null;
+      decided: boolean;
+    };
+
+/**
+ * The principle conflicts and audit findings whose id starts with the prefix,
+ * on record or decided before (a finding a later audit did not raise again
+ * is found by its decision).
+ */
+function principleFlagsMatching(project: Project, prefix: string): PrincipleFlagHit[] {
+  const out: PrincipleFlagHit[] = [];
+  const conflictDecisions = loadConflictDecisions(project);
+  // The proposal waiting now comes first: its conflicts are derived from its
+  // reviewed edits, so a missing copy in the setup dir does not hide one, and
+  // an older proposal raising the same conflict does not stand in for it.
+  const current = latestHeld(project, "principles");
+  let derived: PrincipleConflictFlag[] = [];
+  if (current)
+    try {
+      derived = proposalConflicts(project, current);
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+    }
+  const newestFirst = [...loadConflictRecord(project).flags].reverse();
+  for (const flag of [...derived, ...newestFirst]) {
+    // A declared duplicate is settled without discussion: never a question.
+    if (!flag.discuss || !flag.id.startsWith(prefix) || out.some((h) => h.id === flag.id)) continue;
+    out.push({
+      kind: "conflict",
+      id: flag.id,
+      flag,
+      decided: currentDecision(conflictDecisions, flag.id) !== undefined,
+    });
+  }
+  const auditDecisions = loadAuditDecisions(project);
+  for (const finding of loadAuditRecord(project)?.findings ?? []) {
+    if (!finding.id.startsWith(prefix)) continue;
+    const decision = currentDecision(auditDecisions, finding.id) ?? null;
+    out.push({ kind: "audit", id: finding.id, finding, decision, decided: decision !== null });
+  }
+  for (const decision of auditDecisions) {
+    if (!decision.flag_id.startsWith(prefix) || out.some((h) => h.id === decision.flag_id))
+      continue;
+    out.push({
+      kind: "audit",
+      id: decision.flag_id,
+      finding: null,
+      decision: currentDecision(auditDecisions, decision.flag_id) ?? decision,
+      decided: true,
+    });
+  }
+  return out;
+}
+
+/**
+ * `bungo setup decide` on a principle conflict or an audit finding (D-59):
+ * the person's decision, in their own words, typed or relayed, in its own
+ * decisions file. A decided flag is not raised again (`flag_decided`);
+ * `--supersede` revises the person's earlier decision, as in D-25.
+ */
+async function decidePrincipleFlag(
+  deps: Deps,
+  project: Project,
+  setup: Setup,
+  hits: readonly PrincipleFlagHit[],
+  relay: { from: string; words: string } | null,
+  options: SetupOptions,
+  at: string,
+): Promise<CommandResult> {
+  const supersede = options.supersede === true;
+  const undecided = hits.filter((h) => !h.decided);
+  const decidedHits = hits.filter((h) => h.decided);
+  const what = (h: PrincipleFlagHit): string =>
+    h.kind === "conflict" ? "Principle conflict" : "Audit finding";
+  let hit: PrincipleFlagHit;
+  if (!supersede) {
+    if (undecided.length === 1) hit = undecided[0] as PrincipleFlagHit;
+    else if (undecided.length === 0 && decidedHits.length === 1) {
+      const old = decidedHits[0] as PrincipleFlagHit;
+      const short = old.id.slice(0, 12);
+      const decision =
+        old.kind === "conflict"
+          ? currentDecision(loadConflictDecisions(project), old.id)
+          : old.decision;
+      throw configError(
+        "flag_decided",
+        `${what(old)} ${short} is already decided${decision ? `, ${sourceText(decision.source)}, recorded ${stamp(decision.recorded_at, deps.timeZone)}: "${brief(decision.verbatim, 200)}"` : ""}. Nothing was recorded. If the person changed their mind, record their new words as a revision; the earlier decision stays on record as superseded:\n  bungo setup decide --flag ${short} --supersede ${RELAY_HINT}`,
+        {
+          flag_id: old.id,
+          ...(decision ? { decision: decisionId(decision) } : {}),
+          command: `bungo setup decide --flag ${short} --supersede ${RELAY_HINT}`,
+        },
+      );
+    } else
+      throw configError(
+        "flag_not_found",
+        `"${options.flag ?? ""}" does not name exactly one undecided flag. See \`bungo setup status\`.`,
+      );
+  } else {
+    if (decidedHits.length === 1) hit = decidedHits[0] as PrincipleFlagHit;
+    else if (decidedHits.length === 0 && undecided.length === 1) {
+      const short = (undecided[0] as PrincipleFlagHit).id.slice(0, 12);
+      throw configError(
+        "flag_not_decided",
+        `${what(undecided[0] as PrincipleFlagHit)} ${short} has no decision yet, so there is nothing to supersede. Nothing was recorded. Record the person's first decision without --supersede:\n  bungo setup decide --flag ${short} ${RELAY_HINT}`,
+        { flag_id: (undecided[0] as PrincipleFlagHit).id },
+      );
+    } else
+      throw configError(
+        "flag_not_found",
+        `"${options.flag ?? ""}" does not name exactly one decided flag to revise. See \`bungo setup status\`.`,
+      );
+  }
+  const basisQuestion =
+    hit.kind === "audit" && (hit.finding?.verdict ?? hit.decision?.verdict) === "no_person_words";
+  if (options.agree === true && !basisQuestion)
+    throw configError(
+      "agree_not_basis",
+      "--agree is only for a finding of the principles audit that a principle rests on no words of the person's. Nothing was recorded.",
+    );
+  const earlier =
+    supersede && hit.kind === "conflict"
+      ? currentDecision(loadConflictDecisions(project), hit.id)
+      : supersede && hit.kind === "audit"
+        ? (hit.decision ?? undefined)
+        : undefined;
+  let verbatim: string;
+  let source: PersonSource = HUMAN_SOURCE;
+  let agrees = options.agree === true;
+  if (relay) {
+    verbatim = relay.words;
+    source = relayedSource(relay.from, relay.words);
+  } else {
+    const shown =
+      hit.kind === "conflict"
+        ? conflictDiscussionLines(project, setup, hit.flag)
+        : auditFindingLines(hit.finding ? [hit.finding] : []);
+    heading(
+      deps.human,
+      hit.kind === "conflict"
+        ? "Project setup: a proposed principle edit conflicts with one on record"
+        : "Project setup: a finding of the principles audit",
+      [
+        ...shown,
+        ...(earlier
+          ? [
+              `You decided before (${decisionId(earlier).slice(0, 12)}, ${sourceText(earlier.source)}): "${brief(earlier.verbatim, 200)}". Your new decision supersedes it; it stays on record as superseded.`,
+            ]
+          : []),
+      ],
+    );
+    if (basisQuestion) {
+      const answer = await deps.human.ask(
+        "This principle rests on no words of yours on record. It stays as it is either way. Do you agree with it as it stands? [y] yes, it stays as mine  ·  [n] no",
+      );
+      agrees = ["y", "yes"].includes(answer.trim().toLowerCase());
+    }
+    verbatim = await deps.human.ask(
+      hit.kind === "conflict"
+        ? "What do you decide? Answer in your own words: which one should stand, or how the two go together."
+        : basisQuestion && agrees
+          ? "In your own words, why does it stay? Your words become its basis."
+          : "What should happen to this principle? Answer in your own words.",
+    );
+    if (verbatim.trim() === "")
+      throw notReady("decision_empty", "No answer was typed. Nothing was recorded.");
+    await confirm(
+      deps.human,
+      [
+        `your decision about this ${hit.kind === "conflict" ? "conflict" : "finding"}: "${brief(verbatim, 200)}"${agrees ? " (you agree with the principle as it stands)" : ""}`,
+      ],
+      "decision_declined",
+    );
+  }
+  const supersedes = earlier ? { supersedes: decisionId(earlier) } : {};
+  let id: string;
+  if (hit.kind === "conflict") {
+    const flag = hit.flag;
+    const decision: PrincipleConflictDecision = {
+      flag_id: flag.id,
+      skill: flag.skill,
+      quote: flag.quote,
+      kind: flag.kind,
+      new: flag.edit.text ?? `${flag.edit.change}: ${flag.edit.find ?? ""}`,
+      verbatim,
+      source,
+      recorded_at: at,
+      ...supersedes,
+    };
+    writeJson(setupFiles(project).principleConflictDecisions, {
+      schema: "bungo-principle-conflict-decisions/v1",
+      decisions: [...loadConflictDecisions(project), decision],
+    } satisfies PrincipleConflictDecisionFile);
+    id = decisionId(decision);
+  } else {
+    const base = hit.finding ?? hit.decision;
+    const decision: AuditDecision = {
+      flag_id: hit.id,
+      skill: base?.skill ?? "",
+      section: hit.finding?.section ?? (hit.decision ? hit.decision.section : ""),
+      verdict: (hit.finding?.verdict ?? hit.decision?.verdict) as AuditDecision["verdict"],
+      verbatim,
+      source,
+      recorded_at: at,
+      ...supersedes,
+      ...(agrees ? { agrees: true as const } : {}),
+    };
+    writeJson(setupFiles(project).principlesAuditDecisions, {
+      schema: "bungo-principles-audit-decisions/v1",
+      decisions: [...loadAuditDecisions(project), decision],
+    } satisfies AuditDecisionFile);
+    id = decisionId(decision);
+  }
+  const who = relay
+    ? `the person's decision, ${sourceText(source)}: "${brief(verbatim, 200)}"`
+    : "your decision";
+  const lines: string[] = [];
+  const next: string[] = [];
+  if (hit.kind === "conflict") {
+    const proposal = latestHeld(project, "principles");
+    const left =
+      proposal && proposal.run_id === hit.flag.run_id ? undecidedConflicts(project, proposal) : [];
+    lines.push(
+      `${who} ${id.slice(0, 12)} about conflict ${hit.id.slice(0, 12)} (${hit.flag.kind} ${hit.flag.skill}), in ${SETUP_REL}/principle-conflict-decisions.json. It is not raised again unless the wording of the passage or of the edit changes.${earlier ? ` It supersedes ${decisionId(earlier).slice(0, 12)}, which stays on record as superseded.` : ""}`,
+    );
+    if (!proposal || proposal.run_id !== hit.flag.run_id)
+      next.push(
+        "this conflict was declared by an earlier proposal, not the one waiting now: bungo setup status",
+      );
+    else if (proposalStale(project, proposal))
+      next.push(
+        pendingNow(project, setup).total > 0
+          ? "the proposal that declared it was made against principle skills, or words of the person's, that changed since, so it can no longer be kept; their decision is on record for a new one: bungo setup assist principles (a new proposal)"
+          : "the proposal that declared it was made against principle skills, or words of the person's, that changed since, so it can no longer be kept; their decision is on record, and none of their words is pending, so there is nothing to propose until they say more: bungo setup status",
+      );
+    else if (left.length > 0)
+      next.push(
+        `${left.length} more conflict(s) of the proposal wait for the person: bungo setup decide --flag <id prefix> (bungo setup status lists them)`,
+      );
+    else
+      next.push(
+        "the same proposal resumes: the person keeps or drops each edit, a conflicted edit next to their decision: bungo setup principles",
+      );
+  } else if (agrees) {
+    lines.push(
+      `${who} ${id.slice(0, 12)}: the person agrees with the principle as it stands; their words are recorded as its basis in ${SETUP_REL}/principles-audit-decisions.json, and a later audit is shown them.${earlier ? ` It supersedes ${decisionId(earlier).slice(0, 12)}.` : ""}`,
+    );
+    next.push("bungo setup status");
+  } else {
+    lines.push(
+      `${who} ${id.slice(0, 12)} about audit finding ${hit.id.slice(0, 12)}, in ${SETUP_REL}/principles-audit-decisions.json. It is pending for the next principles proposal, which may rest an edit on it.${earlier ? ` It supersedes ${decisionId(earlier).slice(0, 12)}, which stays on record as superseded.` : ""}`,
+    );
+    next.push("bungo setup assist principles");
+  }
+  return {
+    exit: 0,
+    data: {
+      kind: hit.kind === "conflict" ? "principle-conflict" : "audit-finding",
+      flag_id: hit.id,
+      decision: id,
+      source,
+      ...(earlier ? { supersedes: decisionId(earlier) } : {}),
+      ...(agrees ? { agrees: true } : {}),
+    },
+    text: recorded(lines, next),
+  };
+}
+
+/**
+ * A principles audit is collected (D-59). The host checked that it gives one
+ * verdict per section and that every quote is where it says. Its findings
+ * are recorded as flags right away, as the voice check's are: raising one
+ * needs no confirmation, deciding one does. A finding the person already
+ * decided is not raised again.
+ */
+function principlesAuditHeld(
+  project: Project,
+  run: SetupRunFile,
+  doc: unknown,
+  at: string,
+): { run: SetupRunFile; lines: string[]; data: Record<string, unknown> } {
+  const texts = principleTexts(project, run) ?? [];
+  const sections = texts.flatMap((t) => principleSections(t.id, t.texts));
+  const previous = loadAuditRecord(project);
+  const findings = auditFindings(
+    doc,
+    sections,
+    (skill) => composingLayers(project, skill),
+    run.run_id,
+    previous?.findings ?? [],
+  );
+  const record: PrinciplesAuditRecord = {
+    schema: "bungo-principles-audit-record/v1",
+    run_id: run.run_id,
+    attempt_id: attemptId(run),
+    recorded_at: at,
+    skills: run.context.principles ?? [],
+    sections: sections.length,
+    findings,
+  };
+  writeJson(setupFiles(project).principlesAudit, record);
+  const recorded = saveRun(
+    project,
+    run,
+    "adopted",
+    `${findings.length} finding(s) recorded in ${SETUP_REL}/principles-audit.json`,
+    at,
+  );
+  const decisions = loadAuditDecisions(project);
+  const open = findings.filter((f) => !currentDecision(decisions, f.id));
+  const decided = findings.length - open.length;
+  return {
+    run: recorded,
+    lines: [
+      `Recorded the principles audit: ${sections.length} section(s) of ${texts.length} principle skill(s), one verdict each; ${findings.length} finding(s), ${open.length} not decided yet${decided > 0 ? ` (${decided} the person decided before are not raised again)` : ""}.`,
+      ...auditFindingLines(open),
+      ...(open.length > 0
+        ? [
+            "Nothing is changed by an audit. The person decides each finding in their own words: bungo setup decide --flag <id prefix>. A principle that rests on no words of theirs stays as it is; ask whether they agree with it (--agree records their agreement as its basis).",
+          ]
+        : []),
+    ],
+    data: { findings, undecided: open.length, sections: sections.length },
+  };
+}
+
+function auditFindingLines(findings: readonly AuditFinding[]): string[] {
+  return findings.map(
+    (f) =>
+      `  ${f.id.slice(0, 12)}  ${f.verdict} in ${f.skill}${f.heading !== "" ? ` (${f.heading})` : ""}: "${brief(f.quote, 200)}"${f.other_quote !== undefined ? `\n      the other passage, ${f.other_skill ?? ""}: "${brief(f.other_quote, 200)}"` : ""}${f.layers !== undefined ? `\n      composed by: ${f.layers.join(", ") || "no layer"}` : ""}\n      the auditor's note: ${f.note}`,
+  );
+}
+
 function lockedSkill(lock: SkillsLock, id: string): PacketSkill {
   const item = lock.skills[id] as SkillsLock["skills"][string];
   return {
@@ -3841,15 +4903,473 @@ function earlierFailed(
     const frozen = frozenDir(project, run.run_id);
     if (candidateDigest(scanDir(frozen)) !== run.tree_sha256) continue;
     const review = samplesReview(project, run);
-    if (!review || review.verdict !== "fail") continue;
+    if (!review) continue;
+    const proposal = readCandidateJson(frozen, setupTaskDef(task).required[0] ?? "");
+    if (review.verdict === "fail") {
+      out.push({ run_id: run.run_id, round: run.round, proposal, findings: review.findings });
+      continue;
+    }
+    // D-59: a principles review gives a verdict per edit. The edits it held
+    // back from a proposal it otherwise passed go to the next proposal, with
+    // the findings about them.
+    if (task !== "principles") continue;
+    const state = principlesReviewState(project, run);
+    if (!state || state.failed.length === 0) continue;
+    const failed = new Set(state.failed.map((e) => e.id));
+    const doc = proposal as { edits?: { id?: string }[] };
     out.push({
       run_id: run.run_id,
       round: run.round,
-      proposal: readCandidateJson(frozen, setupTaskDef(task).required[0] ?? ""),
-      findings: review.findings,
+      proposal: {
+        ...doc,
+        edits: (doc.edits ?? []).filter((e) => e.id !== undefined && failed.has(e.id)),
+      },
+      findings: [
+        ...review.findings.filter((f) => f.target === undefined),
+        ...heldBackFindings(state.edits, frozenDocOf(project, state.review.run_id)),
+      ],
     });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Principle convergence (D-59): pending words, where a proposal stands, the offer
+// ---------------------------------------------------------------------------
+
+/**
+ * The person's own directions on every story, with their words read from the
+ * host's copy. A copy whose digest no longer matches is left out. An agent's
+ * direction is never one of them (D-58).
+ */
+function personDirections(project: Project): PersonDirection[] {
+  const out: PersonDirection[] = [];
+  for (const id of listStoryIds(project)) {
+    let story: Story;
+    try {
+      story = loadStory(project, id);
+    } catch (error) {
+      if (error instanceof BungoError) continue;
+      throw error;
+    }
+    for (const m of story.material ?? []) {
+      if (m.kind !== DIRECTION_KIND || m.decided_by?.by !== "person") continue;
+      const file = path.join(project.root, ...m.path.split("/"));
+      if (!exists(file)) continue;
+      const words = fs.readFileSync(file, "utf8");
+      if (sha256(words) !== m.sha256) continue;
+      out.push({
+        ref: directionRef(story.id, m.name),
+        story: story.id,
+        name: m.name,
+        sha256: m.sha256,
+        words,
+        source: m.decided_by.source,
+        added_at: m.added_at,
+        house_rule: m.house_rule !== undefined,
+        ...(m.house_rule !== undefined ? { house_rule_marked_at: m.house_rule.marked_at } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+function loadConflictRecord(project: Project): PrincipleConflictRecord {
+  const raw = readJsonIfExists(setupFiles(project).principleConflicts) as
+    | PrincipleConflictRecord
+    | undefined;
+  return raw ?? { schema: "bungo-principle-conflicts/v1", flags: [] };
+}
+
+function loadConflictDecisions(project: Project): PrincipleConflictDecision[] {
+  const raw = readJsonIfExists(setupFiles(project).principleConflictDecisions) as
+    | PrincipleConflictDecisionFile
+    | undefined;
+  return raw?.decisions ?? [];
+}
+
+function loadAuditRecord(project: Project): PrinciplesAuditRecord | null {
+  return (readJsonIfExists(setupFiles(project).principlesAudit) ??
+    null) as PrinciplesAuditRecord | null;
+}
+
+function loadAuditDecisions(project: Project): AuditDecision[] {
+  const raw = readJsonIfExists(setupFiles(project).principlesAuditDecisions) as
+    | AuditDecisionFile
+    | undefined;
+  return raw?.decisions ?? [];
+}
+
+/** The person's current decisions on audit findings that ask for something: inputs of the `principles` task. */
+function auditDecisionInputs(project: Project): AuditDecisionInput[] {
+  const decisions = loadAuditDecisions(project);
+  const out: AuditDecisionInput[] = [];
+  for (const state of decisionStates(decisions)) {
+    if (state.state !== "current") continue;
+    const d = decisions.find((x) => decisionId(x) === state.id);
+    if (!d || d.agrees === true) continue;
+    out.push({
+      ref: auditDecisionRef(state.id),
+      flag_id: d.flag_id,
+      skill: d.skill,
+      section: d.section,
+      verdict: d.verdict,
+      words: d.verbatim,
+      source: d.source,
+      recorded_at: d.recorded_at,
+    });
+  }
+  return out;
+}
+
+/** Audit findings on record that the person has not decided. */
+function openAuditFindings(project: Project): AuditFinding[] {
+  const record = loadAuditRecord(project);
+  if (!record) return [];
+  const decisions = loadAuditDecisions(project);
+  return record.findings.filter((f) => !currentDecision(decisions, f.id));
+}
+
+function pendingNow(project: Project, setup: Setup = loadSetup(project)) {
+  return pendingConvergence({
+    voiceLog: setup.voiceLog,
+    updates: loadPrinciplesUpdates(project),
+    directions: personDirections(project),
+    auditDecisions: auditDecisionInputs(project),
+  });
+}
+
+/**
+ * The person's words a principles proposal was given that are gone or changed
+ * since: a direction removed or with other words than the digest kept with
+ * the proposal, or a decision on an audit finding the person since revised.
+ */
+function goneInputs(project: Project, run: SetupRunFile): string[] {
+  const directions = personDirections(project);
+  const gone = (run.context.directions ?? [])
+    .filter((d) => !directions.some((now) => now.ref === d.ref && now.sha256 === d.sha256))
+    .map((d) => d.ref);
+  const current = new Set(auditDecisionInputs(project).map((d) => d.ref));
+  for (const ref of run.context.entries ?? [])
+    if (ref.startsWith("audit/") && !current.has(ref)) gone.push(ref);
+  return gone;
+}
+
+/**
+ * A proposal that can no longer be reviewed or kept: its principle skills
+ * changed since, or some of the person's words it was given are gone.
+ */
+function proposalStale(project: Project, run: SetupRunFile): boolean {
+  return principleTexts(project, run) === null || goneInputs(project, run).length > 0;
+}
+
+/** Refuses a principles proposal some of whose person-words are gone or changed since it was made. */
+function refuseGoneInputs(project: Project, run: SetupRunFile): void {
+  const gone = goneInputs(project, run);
+  if (gone.length > 0)
+    throw conflict(
+      "principles_inputs_changed",
+      `Some of the person's words the proposed principle edits were made from are gone or changed since (${gone.join(", ")}), so the edits may rest on words that are no longer on record. Run \`bungo setup assist principles\` for a new proposal.`,
+      { gone },
+    );
+}
+
+/** The frozen document of a held or adopted setup run, by its id; null when there is none. */
+function frozenDocOf(project: Project, runId: string): unknown {
+  const run = listSetupRuns(project).find((r) => r.run_id === runId);
+  return run ? frozenDoc(project, run) : null;
+}
+
+/** A principles proposal's review, with what it says about each edit (D-59). Null when it is not reviewed. */
+function principlesReviewState(
+  project: Project,
+  proposal: SetupRunFile,
+): {
+  review: SamplesReview;
+  edits: PrincipleEdit[];
+  outcomes: Map<string, "pass" | "fail">;
+  passed: PrincipleEdit[];
+  failed: PrincipleEdit[];
+} | null {
+  const review = samplesReview(project, proposal);
+  if (!review) return null;
+  const edits = editsOf(frozenDoc(project, proposal));
+  const outcomes = editOutcomes(edits, frozenDocOf(project, review.run_id));
+  return {
+    review,
+    edits,
+    outcomes,
+    passed: edits.filter((e) => outcomes.get(e.id) === "pass"),
+    failed: edits.filter((e) => outcomes.get(e.id) === "fail"),
+  };
+}
+
+/**
+ * The conflicts declared by the edits of a proposal that passed review,
+ * derived from the frozen proposal and its review. The record in the setup
+ * dir is a copy for the person and `setup decide`: a missing or reverted copy
+ * never lets the keep/drop list skip the discussion.
+ */
+function proposalConflicts(
+  project: Project,
+  proposal: SetupRunFile,
+  state: ReturnType<typeof principlesReviewState> = principlesReviewState(project, proposal),
+): PrincipleConflictFlag[] {
+  if (!state) return [];
+  const record = loadConflictRecord(project).flags.filter((f) => f.run_id === proposal.run_id);
+  return conflictFlags(state.edits, state.outcomes, {
+    run_id: proposal.run_id,
+    review_run_id: state.review.run_id,
+    recorded_at: "",
+  }).map((f) => {
+    const copy = record.find((k) => k.id === f.id);
+    return copy ? { ...f, recorded_at: copy.recorded_at } : f;
+  });
+}
+
+/** Conflicts of a proposal's reviewed edits that the person discusses and has not decided yet. */
+function undecidedConflicts(
+  project: Project,
+  proposal: SetupRunFile,
+  state?: ReturnType<typeof principlesReviewState>,
+): PrincipleConflictFlag[] {
+  const decisions = loadConflictDecisions(project);
+  return proposalConflicts(project, proposal, state).filter(
+    (f) => f.discuss && !currentDecision(decisions, f.id),
+  );
+}
+
+function convergenceStage(project: Project): ProposalStage {
+  const flying = listSetupRuns(project).find(
+    (r) =>
+      IN_FLIGHT.includes(r.state) && (r.task === "principles" || r.task === "principles-review"),
+  );
+  if (flying) return { kind: "in_flight", run_id: flying.run_id, task: flying.task };
+  const proposal = latestHeld(project, "principles");
+  if (!proposal) return { kind: "none" };
+  let state: ReturnType<typeof principlesReviewState>;
+  try {
+    state = principlesReviewState(project, proposal);
+  } catch (error) {
+    if (error instanceof BungoError) return { kind: "held" };
+    throw error;
+  }
+  // A proposal made against principles that changed since is refused by the
+  // review and by `setup principles`: offer a new one instead.
+  if (proposalStale(project, proposal)) return { kind: "stale" };
+  if (!state) return { kind: "held" };
+  if (state.edits.length === 0 ? state.review.verdict !== "pass" : state.passed.length === 0)
+    return { kind: "review_failed" };
+  const open = undecidedConflicts(project, proposal, state);
+  if (open.length > 0) return { kind: "conflicts_undecided", flags: open.map((f) => f.id) };
+  return { kind: "ready" };
+}
+
+/**
+ * A story stands between pieces when nothing was written for it yet, or when
+ * the person accepted a piece after the last round, rewrite or reaction.
+ */
+function betweenPieces(story: Story): boolean {
+  let lastWork = -1;
+  let lastAccept = -1;
+  story.records.forEach((r, i) => {
+    if (r.type === "draft" || r.type === "rewrite" || r.type === "reaction") lastWork = i;
+    if (r.type === "acceptance" && fromPerson((r as AcceptanceRecord).source)) lastAccept = i;
+  });
+  return lastWork === -1 || lastAccept > lastWork;
+}
+
+function convergenceOffer(project: Project, story: Story | null): ConvergenceOffer {
+  const open = openAuditFindings(project);
+  const pending = pendingNow(project);
+  // D-21's boundary is lifted only for the story whose person-direction asks
+  // for the rule to change, and only for a proposal drafted from it after the mark.
+  const proposal = latestHeld(project, "principles");
+  const marks = personDirections(project).filter(
+    (d) => pending.house_rule.includes(d.ref) && (story === null || d.story === story.id),
+  );
+  const given = (d: PersonDirection): boolean =>
+    proposal !== null &&
+    (proposal.context.entries ?? []).includes(d.ref) &&
+    proposal.created_at >= (d.house_rule_marked_at ?? "");
+  return {
+    pending,
+    stage: convergenceStage(project),
+    between_pieces: story ? betweenPieces(story) : null,
+    house_rule: {
+      in_proposal: marks.filter(given).map((d) => d.ref),
+      not_in_proposal: marks.filter((d) => !given(d)).map((d) => d.ref),
+    },
+    basis_questions: open.filter((f) => f.verdict === "no_person_words").map((f) => f.id),
+    audit_findings: open.filter((f) => f.verdict !== "no_person_words").map((f) => f.id),
+  };
+}
+
+/**
+ * The offer of principle convergence after a step that added the person's
+ * words (`feel`, `direction --decided-by person`) and in `next`: nothing
+ * when the project switched it off (`compounding.offer_on_iterate: false`).
+ */
+function convergenceLines(
+  project: Project,
+  layers: readonly LayerRules[],
+  story: Story | null,
+): string[] {
+  if (!offerOnIterate(layers)) return [];
+  return offerLines(convergenceOffer(project, story));
+}
+
+/** Whether the shared layer leaves the offer on; `setup status` has no story, so only the shared layer counts. */
+function offerOnIterateShared(project: Project): boolean {
+  return exists(path.join(project.rules, "layers", "shared.json"))
+    ? offerOnIterate([loadSharedLayer(project)])
+    : true;
+}
+
+/** The rules layers as written, each with its label, for finding where a skill is composed. */
+function layerDocs(project: Project): { label: string; kind: string; doc: unknown }[] {
+  const base = path.join(project.rules, "layers");
+  const out: { label: string; kind: string; doc: unknown }[] = [];
+  const shared = path.join(base, "shared.json");
+  if (exists(shared)) out.push({ label: "shared", kind: "shared", doc: readJson(shared) });
+  for (const kind of ["brand", "series", "story"]) {
+    const dir = path.join(base, kind);
+    if (!exists(dir)) continue;
+    for (const name of fs
+      .readdirSync(dir)
+      .filter((n) => n.endsWith(".json"))
+      .sort())
+      out.push({
+        label: `${kind}/${name.slice(0, -5)}`,
+        kind,
+        doc: readJson(path.join(dir, name)),
+      });
+  }
+  return out;
+}
+
+/** Which layer or genre composes each principle skill, for the packet of a principles task or audit. */
+function principlesScope(project: Project, ids: readonly string[]): Record<string, unknown> {
+  const docs = layerDocs(project);
+  return {
+    schema: "bungo-principles-scope/v1",
+    note: "Where each principle skill is composed: the layer (shared is the whole project) or the genre that names it. A skill named nowhere is locked and composed by no layer.",
+    skills: ids.map((id) => ({ id, composed_by: composedBy(docs, id) })),
+  };
+}
+
+/** The labels of the layers that compose a skill, for the identity of a scope finding. */
+function composingLayers(project: Project, id: string): string[] {
+  return [
+    ...new Set(
+      composedBy(layerDocs(project), id).map((c) =>
+        c.genre !== undefined ? `${c.layer}#genre/${c.genre}` : c.layer,
+      ),
+    ),
+  ].sort();
+}
+
+/** What the `principles` task is given of the person's directions. */
+function directionsInput(directions: readonly PersonDirection[]): Record<string, unknown> {
+  return {
+    schema: "bungo-person-directions/v1",
+    note: "Each is an instruction the person gave for a piece, in their own words, typed or relayed word for word. Name it in because by its ref. house_rule is true when the person asked for the rule itself to change, not only that piece.",
+    directions: directions.map((d) => ({
+      ref: d.ref,
+      story: d.story,
+      words: d.words,
+      recorded_at: d.added_at,
+      house_rule: d.house_rule,
+    })),
+  };
+}
+
+/** What the `principles` task is given of the person's decisions on audit findings. */
+function auditDecisionsInput(decisions: readonly AuditDecisionInput[]): Record<string, unknown> {
+  return {
+    schema: "bungo-audit-decisions/v1",
+    note: "Each is what the person decided, in their own words, about a finding of the principles audit on one section of a principle skill. Name it in because by its ref.",
+    decisions: decisions.map((d) => ({
+      ref: d.ref,
+      skill: d.skill,
+      section: d.section,
+      verdict: d.verdict,
+      words: d.words,
+      recorded_at: d.recorded_at,
+    })),
+  };
+}
+
+/** The words a principles update or a decision rests on, by id or ref, as recorded. */
+function wordsByRef(project: Project, setup: Setup): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of setup.voiceLog) out.set(e.id, e.words);
+  for (const d of personDirections(project)) out.set(d.ref, d.words);
+  const decisions = loadAuditDecisions(project);
+  for (const d of decisions) out.set(auditDecisionRef(decisionId(d)), d.verbatim);
+  return out;
+}
+
+/**
+ * Every word of the person's on record, whether or not an update answered it:
+ * their reactions and the points they confirmed, their directions and their
+ * decisions on audit findings. The audit judges no_person_words against all
+ * of it, not only against the words behind the edits the host wrote (D-59).
+ */
+function personWordsOnRecord(project: Project, setup: Setup): unknown[] {
+  return [
+    ...setup.voiceLog
+      .filter((e) => fromPerson(e.source) && e.kind !== "choice")
+      .map((e) => ({
+        ref: e.id,
+        kind:
+          e.kind === "reaction" || e.kind === "feedback" ? e.kind : `confirmed point (${e.kind})`,
+        words: e.words,
+        recorded_at: e.recorded_at,
+      })),
+    ...personDirections(project).map((d) => ({
+      ref: d.ref,
+      kind: "direction",
+      words: d.words,
+      recorded_at: d.added_at,
+    })),
+    ...auditDecisionInputs(project).map((d) => ({
+      ref: d.ref,
+      kind: "decision on an audit finding",
+      words: d.words,
+      recorded_at: d.recorded_at,
+    })),
+  ];
+}
+
+/**
+ * The person's words on record behind each principle skill: the edits the
+ * host wrote into it from a principles update, with the words each rested
+ * on, and the person's agreement with a section an audit found resting on
+ * no words of theirs (D-59). Shown to the audit, so it can judge that verdict.
+ */
+function principleBasis(project: Project, setup: Setup, ids: readonly string[]): unknown[] {
+  const words = wordsByRef(project, setup);
+  const decisions = loadAuditDecisions(project);
+  const agreed = decisionStates(decisions)
+    .filter((st) => st.state === "current")
+    .map((st) => decisions.find((d) => decisionId(d) === st.id))
+    .filter((d): d is AuditDecision => d !== undefined && d.agrees === true);
+  return ids.map((id) => ({
+    skill: id,
+    from_updates: loadPrinciplesUpdates(project).flatMap((u) =>
+      u.edits
+        .filter((e) => e.skill === id && e.confirmed && e.applied)
+        .map((e) => ({
+          text: e.text ?? null,
+          change: e.change,
+          words: e.because.map((ref) => words.get(ref)).filter((w): w is string => w !== undefined),
+        })),
+    ),
+    agreed: agreed
+      .filter((d) => d.skill === id)
+      .map((d) => ({ section: d.section, words: d.verbatim, recorded_at: d.recorded_at })),
+  }));
 }
 
 /**
@@ -4006,10 +5526,24 @@ async function setupAssist(
       // rhetoric preference. Whether two of them say the same thing is this
       // task's to propose; the host only hands them over with their kind.
       const points = pointsSinceUpdate(setup.voiceLog, updates);
-      if (reactions.length === 0 && points.length === 0)
+      // The person's own directions and their decisions on audit findings are
+      // inputs too (D-59). An agent's direction never is (D-58).
+      const pending = pendingNow(project, setup);
+      const directions = personDirections(project).filter((d) =>
+        pending.directions.includes(d.ref),
+      );
+      const auditDecisions = auditDecisionInputs(project).filter((d) =>
+        pending.audit_decisions.includes(d.ref),
+      );
+      if (
+        reactions.length === 0 &&
+        points.length === 0 &&
+        directions.length === 0 &&
+        auditDecisions.length === 0
+      )
         throw notReady(
           "no_reactions",
-          "No reaction is in the voice log since the last principles update. Reactions are recorded by `bungo feel`.",
+          "None of the person's words is pending since the last principles update: no reaction (recorded by `bungo feel`), no direction of theirs (`bungo direction --decided-by person`) and no decision on an audit finding (`bungo setup decide`).",
         );
       lock = loadLock(project);
       if (!lock)
@@ -4050,18 +5584,103 @@ async function setupAssist(
         })),
         points: points.map(pointView),
       });
-      context.entries = [...reactions, ...points].map((e) => e.id);
+      if (directions.length > 0)
+        addText(
+          "person-directions",
+          "packet/inputs/person-directions.json",
+          directionsInput(directions),
+        );
+      if (auditDecisions.length > 0)
+        addText(
+          "audit-decisions",
+          "packet/inputs/audit-decisions.json",
+          auditDecisionsInput(auditDecisions),
+        );
+      addText(
+        "principles-scope",
+        "packet/inputs/principles-scope.json",
+        principlesScope(project, ids),
+      );
+      context.entries = [
+        ...[...reactions, ...points].map((e) => e.id),
+        ...directions.map((d) => d.ref),
+        ...auditDecisions.map((d) => d.ref),
+      ];
       context.points = points.map((e) => ({
         id: e.id,
         kind: e.kind,
         reaction: e.origin.reaction ?? e.id,
       }));
+      context.directions = directions.map((d) => ({ ref: d.ref, sha256: d.sha256 }));
+      context.declarations = true;
       context.principles = ids.map((id) => ({
         id,
         tree_sha256: (locked.skills[id] as SkillsLock["skills"][string]).tree_sha256,
       }));
       genre = packetGenre(resolveGenre([shared]));
       addEarlier("principles");
+      break;
+    }
+    case "principles-audit": {
+      lock = loadLock(project);
+      if (!lock)
+        throw conflict(
+          "no_lock",
+          `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`,
+        );
+      const locked = lock;
+      const ids = Object.entries(lockedInfo(lock))
+        .filter(([, info]) => info.axis === "principles")
+        .map(([id]) => id)
+        .sort();
+      if (ids.length === 0)
+        throw notReady(
+          "no_principles",
+          "No skill is locked on the principles axis, so there is nothing to audit.",
+        );
+      sources = loadSources(project);
+      const drift = verifyLock(lock, observeSkills(project, sources, ids), ids);
+      if (drift.length > 0) {
+        throw conflict(
+          "lock_drift",
+          `Skills differ from the lock. Review and run \`bungo lock\` first.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`,
+          drift,
+        );
+      }
+      const from = sources;
+      skills = ids.map((id) => lockedSkill(locked, id));
+      context.principles = ids.map((id) => ({
+        id,
+        tree_sha256: (locked.skills[id] as SkillsLock["skills"][string]).tree_sha256,
+      }));
+      if (setup.goal)
+        goal = {
+          id: SETUP_DEFAULT_GOAL,
+          answers: setup.goal.answers,
+          recorded_at: setup.goal.recorded_at,
+        };
+      const texts = (context.principles ?? []).map((s) => skillText(project, from, s));
+      const sections = texts.flatMap((t) => principleSections(t.id, t.texts));
+      const scopeDoc = principlesScope(project, ids) as { skills: unknown[] };
+      addText("principles-audit-scope", "packet/inputs/principles-audit-scope.json", {
+        schema: "bungo-principles-audit-scope/v1",
+        note: "Every section of every principle skill, by id: give each exactly one verdict. composed_by says which layer or genre composes each skill; basis lists the person's words on record behind each skill (the words behind the edits that wrote it, and their agreement with a section); person_words lists every other word of the person's on record (reactions, confirmed points, directions, decisions on audit findings), which a section may rest on too.",
+        sections: sections.map((sec) => ({
+          id: sec.id,
+          skill: sec.skill,
+          heading: sec.heading,
+          text: sec.text,
+        })),
+        skills: scopeDoc.skills,
+        basis: principleBasis(project, setup, ids),
+        person_words: personWordsOnRecord(project, setup),
+      });
+      scope = {
+        input: "principles-audit-scope",
+        sentences: sections.length,
+        skills: ids.length,
+        known: (loadAuditRecord(project)?.findings ?? []).length,
+      };
       break;
     }
     case "samples-review":
@@ -4133,6 +5752,7 @@ async function setupAssist(
         lock = locked;
         sources = from;
         skills = ids.map((id) => lockedSkill(locked, id));
+        refuseGoneInputs(project, samples);
         const handed = new Set(samples.context.entries ?? []);
         addText("voice-log", "packet/inputs/voice-log.json", {
           schema: "bungo-voice-log-reactions/v1",
@@ -4144,6 +5764,31 @@ async function setupAssist(
             .filter((e) => handed.has(e.id) && isAccumulating(e.kind))
             .map(pointView),
         });
+        // The person's directions and decisions on audit findings the proposal was given (D-59).
+        const directions = personDirections(project).filter((d) => handed.has(d.ref));
+        if (directions.length > 0)
+          addText(
+            "person-directions",
+            "packet/inputs/person-directions.json",
+            directionsInput(directions),
+          );
+        const decided = auditDecisionInputs(project).filter((d) => handed.has(d.ref));
+        if (decided.length > 0)
+          addText(
+            "audit-decisions",
+            "packet/inputs/audit-decisions.json",
+            auditDecisionsInput(decided),
+          );
+        if (samples.context.declarations === true)
+          addText(
+            "principles-scope",
+            "packet/inputs/principles-scope.json",
+            principlesScope(project, ids),
+          );
+        // Every new review gives a verdict per edit, also for a proposal made
+        // before edits declared their conflicts: an edit left out never passes
+        // on the strength of another one (D-59).
+        context.edit_ids = editsOf(frozenDoc(project, samples)).map((e) => e.id);
       }
       // Refuses a frozen candidate that no longer matches its recorded digest.
       frozenDoc(project, samples);
@@ -4421,6 +6066,12 @@ export interface SetupOptions extends RelayOptions {
   flag?: string;
   /** `setup decide`: revise the person's current decision of the flag; the earlier one stays, superseded (D-25). */
   supersede?: boolean;
+  /**
+   * `setup decide` on an audit finding that a principle rests on no words of
+   * the person's: they agree with it as it stands, so their words become its
+   * basis (D-59).
+   */
+  agree?: boolean;
   /** `setup assist`: which task to hand to an agent. */
   task?: string;
   dryRun?: boolean;
@@ -4429,7 +6080,7 @@ export interface SetupOptions extends RelayOptions {
 /** The relayed forms of the setup steps that decide several items at once. */
 const CHOOSE_RELAY = `bungo setup choose --relayed-from "<where they said it>" --pick-text "<the line's text>"... --verbatim "<their exact words>"   (--pick-none when they pick no line; a pair not named is set aside)`;
 const STANDARD_RELAY = `bungo setup standard --relayed-from "<where they said it>" --pick-text "<the standard's title>" [--keep-text "<bar text>"]... [--drop-text "<bar text>"]... [--edit-text "<bar text>=<their pass criterion>"]... --verbatim "<their exact words>"   (--pick-none when they choose none; every bar of the standard is named once)`;
-const PRINCIPLES_RELAY = `bungo setup principles --relayed-from "<where they said it>" --keep-text "<the edit's text>"... --verbatim "<their exact words>"   (--no-entries when they confirm none; an edit not named is not made)`;
+const PRINCIPLES_RELAY = `bungo setup principles --relayed-from "<where they said it>" [--keep-text "<the edit's text>"]... [--edit-text "<the edit's text>=<their wording>"]... --verbatim "<their exact words>"   (--no-entries when they confirm none; an edit not named is not made)`;
 const LOG_RELAY = `bungo setup log --relayed-from "<where they said it>" [--keep-text "<the entry's text>"]... [--edit-text "<the entry's text>=<the direction in their words>"]... --verbatim "<their exact words>"   (--no-entries when they keep none; an entry not named is not filed)`;
 
 /** How a relayed pick names an item, said wherever items are listed for one. */
@@ -4754,15 +6405,59 @@ export async function cmdSetup(
     }
     const edits = latestHeld(project, "principles");
     if (edits) {
-      const review = samplesReview(project, edits);
+      const review = principlesReviewState(project, edits);
+      const open = review ? undecidedConflicts(project, edits, review) : [];
       waiting.push(
-        review === null
-          ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review"
-          : review.verdict === "pass"
-            ? "proposed principle edits passed their independent review; a person confirms each: bungo setup principles"
-            : "proposed principle edits failed their independent review: bungo setup assist principles (a new proposal; it is given the findings)",
+        proposalStale(project, edits)
+          ? pendingNow(project, setup).total > 0
+            ? "proposed principle edits were made against principle skills or words of the person's that changed since; they can no longer be reviewed or kept: bungo setup assist principles (a new proposal)"
+            : "proposed principle edits were made against principle skills or words of the person's that changed since; they can no longer be reviewed or kept, and none of the person's words is pending, so there is nothing to propose until they say more"
+          : review === null
+            ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review"
+            : (
+                  review.edits.length === 0
+                    ? review.review.verdict === "pass"
+                    : review.passed.length > 0
+                )
+              ? open.length > 0
+                ? `proposed principle edits passed their independent review (${review.passed.length} of ${review.edits.length}); ${open.length} declared conflict(s) go to the person first: bungo setup decide --flag <id prefix>, then bungo setup principles`
+                : `proposed principle edits passed their independent review (${review.passed.length} of ${review.edits.length}); a person confirms each: bungo setup principles`
+              : "proposed principle edits failed their independent review: bungo setup assist principles (a new proposal; it is given the findings)",
       );
     }
+    // D-59: what is pending for principle convergence, the conflicts the
+    // person discusses, and the last principles audit.
+    const offer = convergenceOffer(project, null);
+    const openConflicts = (() => {
+      // A stale proposal is not offered: its conflicts are not raised either.
+      if (!edits || proposalStale(project, edits)) return [];
+      try {
+        return undecidedConflicts(project, edits);
+      } catch (error) {
+        if (error instanceof BungoError) return [];
+        throw error;
+      }
+    })();
+    const audit = loadAuditRecord(project);
+    const openFindings = openAuditFindings(project);
+    const auditChanged =
+      audit !== null && lock !== null
+        ? (() => {
+            const now = Object.entries(lockedInfo(lock))
+              .filter(([, info]) => info.axis === "principles")
+              .map(([id, info]) => `${id}@${info.tree_sha256}`)
+              .sort();
+            const then = audit.skills.map((s) => `${s.id}@${s.tree_sha256}`).sort();
+            if (now.join("\n") !== then.join("\n")) return true;
+            // The lock alone lags behind a file `setup principles` wrote and
+            // `bungo lock` has not taken yet: compare the files on disk too.
+            const ids = audit.skills.map((s) => s.id);
+            return (
+              sources !== null &&
+              verifyLock(lock, observeSkills(project, sources, ids), ids).length > 0
+            );
+          })()
+        : null;
     const updates = loadPrinciplesUpdates(project);
     const compounding = principlesUpdate(
       reactionsSinceUpdate(setup.voiceLog, updates).length,
@@ -4800,6 +6495,20 @@ export async function cmdSetup(
                   ? `not due: ${compounding.reactions} reaction(s) since the last one, due at ${compounding.threshold}`
                   : `${compounding.reactions} reaction(s) since the last one; the project sets no threshold ("compounding" in a rules layer), so bungo only reports the count`
             }${updates.length > 0 ? `; last confirmed ${when(updates[updates.length - 1]?.recorded_at)}` : ""}`,
+            `  principle convergence: ${offer.pending.total > 0 ? `${offer.pending.total} of the person's words pending (no principles update answered them)` : "nothing pending"}${offerOnIterateShared(project) ? "" : "; the offer after feel and direction is switched off (compounding.offer_on_iterate), the count and the commands remain"}`,
+            ...offerLines(offer).map((line) => `    ${line.trim()}`),
+            ...(openConflicts.length > 0
+              ? [
+                  `  principle conflicts: ${openConflicts.length} declared by reviewed edits wait for the person's decision; show them each, then bungo setup decide --flag <id prefix>:`,
+                  ...openConflicts.flatMap((f) => conflictDiscussionLines(project, setup, f)),
+                ]
+              : []),
+            `  principles audit: ${
+              audit === null
+                ? "never run (bungo setup assist principles-audit; bungo schedules none)"
+                : `last run ${when(audit.recorded_at)} (${audit.run_id}), ${audit.findings.length} finding(s), ${openFindings.length} undecided; principles ${auditChanged === true ? "CHANGED since" : auditChanged === false ? "unchanged since" : "not locked now, so not compared"}`
+            }`,
+            ...auditFindingLines(openFindings),
             ...recurrenceLines(project).map((line) => `  came back?: ${line}`),
             ...(proposals.length > 0
               ? proposalLines(proposals).map((line) => `  voice update: ${line}`)
@@ -4832,6 +6541,21 @@ export async function cmdSetup(
         voice_log_entries: setup.voiceLog.length,
         voice_update_proposals: proposals,
         principles_update: compounding,
+        principles_convergence: {
+          pending: offer.pending,
+          stage: offer.stage,
+          offer_on_iterate: offerOnIterateShared(project),
+          conflicts_undecided: openConflicts.map((f) => f.id),
+          audit: audit
+            ? {
+                run_id: audit.run_id,
+                recorded_at: audit.recorded_at,
+                findings: audit.findings.length,
+                undecided: openFindings.map((f) => f.id),
+                principles_changed_since: auditChanged,
+              }
+            : null,
+        },
         standard: standard
           ? {
               title: standard.title,
@@ -5535,18 +7259,19 @@ export async function cmdSetup(
     if (!proposal)
       throw notReady(
         "principles_missing",
-        "No proposed principle edits are waiting. An agent can propose some from your reactions: `bungo setup assist principles`.",
+        "No proposed principle edits are waiting. An agent can propose some from the person's words: `bungo setup assist principles`.",
       );
-    const review = samplesReview(project, proposal);
-    if (!review)
+    const state = principlesReviewState(project, proposal);
+    if (!state)
       throw notReady(
         "principles_not_reviewed",
         "The proposed principle edits have not passed an independent review, so they are not shown. Run `bungo setup assist principles-review` and collect it first.",
       );
-    if (review.verdict !== "pass") {
+    const review = state.review;
+    if (state.edits.length === 0 ? review.verdict !== "pass" : state.passed.length === 0) {
       throw checkFailed(
         "principles_review_failed",
-        `The proposed principle edits failed their independent review, so they are not shown:\n${review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`).join("\n")}\nRun \`bungo setup assist principles\` for a new proposal.`,
+        `The independent review passed none of the proposed principle edits, so they are not shown:\n${review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`).join("\n")}\nRun \`bungo setup assist principles\` for a new proposal.`,
         review.findings,
       );
     }
@@ -5557,54 +7282,122 @@ export async function cmdSetup(
         "principles_changed",
         "A principle skill changed since these edits were proposed. Run `bungo setup assist principles` for a new proposal.",
       );
+    refuseGoneInputs(project, proposal);
     const contract = validatePrinciplesProposal(doc, {
       skills: given,
       entryIds: proposal.context.entries ?? [],
       points: proposal.context.points ?? [],
+      declarations: proposal.context.declarations === true,
     });
     if (contract.length > 0)
       throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
-    const proposed = editsOf(doc);
-    const byId = new Map(setup.voiceLog.map((e) => [e.id, e]));
-    const intro = `${proposed.length} edit(s), proposed by an agent from what you said about drafts and reviewed independently. Only what you confirm changes anything.`;
-    const editLines = proposed.map((edit) => {
-      const said = edit.because
-        .map((id) => byId.get(id))
-        .filter((e): e is VoiceLogEntry => e !== undefined);
-      return [
-        `${edit.id}: ${edit.change} in ${edit.skill}${edit.recurs !== undefined ? ` (a ${edit.recurs} that came back)` : ""}`,
+    const words = wordsByRef(project, setup);
+    const flagsOfRun = proposalConflicts(project, proposal, state);
+    const conflictDecisions = loadConflictDecisions(project);
+    // D-59: a declared conflict is discussed with the person before any keep
+    // or drop. The list waits until every one has their decision.
+    const open = flagsOfRun.filter((f) => f.discuss && !currentDecision(conflictDecisions, f.id));
+    if (open.length > 0)
+      throw notReady(
+        "conflicts_undecided",
+        [
+          `The reviewed proposal declares ${open.length} conflict(s) with principles on record. Each goes to the person before any keep or drop; the list is not shown until each has their decision. Show them:`,
+          ...open.flatMap((f) => conflictDiscussionLines(project, setup, f, words)),
+          "Then record what the person decides, in their own words: bungo setup decide --flag <id prefix> " +
+            RELAY_HINT,
+        ].join("\n"),
+        { conflicts: open },
+      );
+    const proposed = state.passed;
+    const heldBack = state.failed;
+    const groups = linkedGroups(state.edits).filter((g) =>
+      g.some((id) => proposed.some((e) => e.id === id)),
+    );
+    const groupOf = (id: string): string[] => groups.find((g) => g.includes(id)) ?? [id];
+    const flagsOf = (edit: PrincipleEdit): PrincipleConflictFlag[] =>
+      flagsOfRun.filter((f) => f.edit_id === edit.id);
+    // A conflicted or linked edit can only be kept or dropped: a reworded
+    // text would be covered neither by the review nor by the decision.
+    const locked = (edit: PrincipleEdit): boolean =>
+      (edit.conflicts ?? []).length > 0 || groupOf(edit.id).length > 1;
+    const restsOn = (edit: PrincipleEdit): string[] =>
+      edit.because.map((ref) => words.get(ref)).filter((w): w is string => w !== undefined);
+    const conflictText = (edit: PrincipleEdit): string[] =>
+      flagsOf(edit).map((f) => {
+        const decision = currentDecision(conflictDecisions, f.id);
+        return f.discuss
+          ? `${f.kind} ${f.skill}: "${f.quote}"; the person decided${decision ? ` (${sourceText(decision.source)})` : ""}: "${decision?.verbatim ?? ""}"`
+          : `duplicates ${f.skill}: "${f.quote}" (noted; settled without discussion)`;
+      });
+    const intro = `${proposed.length} edit(s), proposed by an agent from what the person said and reviewed independently, edit by edit. Only what the person keeps changes anything.`;
+    const reasons = heldBackFindings(state.edits, frozenDocOf(project, review.run_id));
+    const reasonsOf = (id: string): string[] =>
+      reasons.filter((f) => f.target === id).map((f) => f.problem);
+    const heldLines = heldBack.map(
+      (e) =>
+        `held back by the review, not offered: ${e.id} (${principleEditText(e)}): ${reasonsOf(e.id).join("; ")}`,
+    );
+    const editLines = proposed.map((edit) =>
+      [
+        `${edit.id}: ${edit.change} in ${edit.skill}${edit.recurs !== undefined ? ` (a ${edit.recurs} that came back)` : ""}${edit.scope !== undefined ? `; it claims to hold for: ${edit.scope}` : ""}`,
         ...(edit.find !== undefined ? [`  now:  ${edit.find}`] : []),
         ...(edit.text !== undefined ? [`  new:  ${edit.text}`] : []),
+        ...conflictText(edit).map((line) => `  conflict: ${line}`),
+        ...(groupOf(edit.id).length > 1
+          ? [
+              `  kept or dropped together with: ${groupOf(edit.id)
+                .filter((id) => id !== edit.id)
+                .join(", ")}`,
+            ]
+          : []),
         "  it rests on what you said:",
-        ...said.map((e) => `    "${brief(e.words, 200)}"`),
+        ...restsOn(edit).map((w) => `    "${brief(w, 200)}"`),
         `  the agent's note: ${edit.note}`,
-      ].join("\n");
-    });
+      ].join("\n"),
+    );
     // Without a terminal each edit is named by its text: what it does, where, and the passage.
     const editItems = proposed.map((edit, i) => ({
       number: String(i + 1),
       text: principleEditText(edit),
       id: edit.id,
     }));
-    const listing = proposed.map((edit, i) => {
-      const said = edit.because
-        .map((id) => byId.get(id))
-        .filter((e): e is VoiceLogEntry => e !== undefined);
-      return listItem(String(i + 1), editItems[i]?.text ?? "", [
-        `id: ${edit.id}${edit.recurs !== undefined ? ` (a ${edit.recurs} that came back)` : ""}`,
-        "it rests on what you said:",
-        ...said.map((e) => `  "${brief(e.words, 200)}"`),
+    const listing = proposed.map((edit, i) =>
+      listItem(String(i + 1), editItems[i]?.text ?? "", [
+        `id: ${edit.id}${edit.recurs !== undefined ? ` (a ${edit.recurs} that came back)` : ""}${edit.scope !== undefined ? `; it claims to hold for: ${edit.scope}` : ""}`,
+        ...conflictText(edit).map((line) => `conflict: ${line}`),
+        ...(groupOf(edit.id).length > 1
+          ? [
+              `kept or dropped together with: ${groupOf(edit.id)
+                .filter((id) => id !== edit.id)
+                .join(", ")} (name all of them, or none)`,
+            ]
+          : []),
+        ...(locked(edit) || edit.change === "remove"
+          ? ["can only be kept or dropped, not reworded"]
+          : []),
+        "it rests on what the person said:",
+        ...restsOn(edit).map((w) => `  "${brief(w, 200)}"`),
         `the agent's note: ${edit.note}`,
-      ]);
-    });
+      ]),
+    );
     if (!relay)
-      requireTerminalOr(deps, what, PRINCIPLES_RELAY, [intro, ...listing], {
+      requireTerminalOr(deps, what, PRINCIPLES_RELAY, [intro, ...listing, ...heldLines], {
         edits: proposed,
         items: editItems,
+        held_back: heldBack.map((e) => e.id),
       });
-    else if (!decided) throw decisionRequired(what, PRINCIPLES_RELAY, listing);
+    else if (!decided) throw decisionRequired(what, PRINCIPLES_RELAY, [...listing, ...heldLines]);
     const answered: PrinciplesUpdate["edits"] = [];
     let source: PersonSource = HUMAN_SOURCE;
+    const reworded = (edit: PrincipleEdit, wording: string): PrinciplesUpdate["edits"][number] => ({
+      ...edit,
+      text: wording,
+      proposed_text: edit.text ?? "",
+      edited: true,
+      answer: "",
+      confirmed: true,
+      applied: false,
+    });
     if (relay) {
       source = relayedSource(relay.from, relay.words);
       const kept = relayedSelection(
@@ -5618,35 +7411,102 @@ export async function cmdSetup(
           items: editItems,
         },
         options,
-        null,
+        "<the edit's text>=<their wording>",
       );
-      for (const [i, edit] of proposed.entries())
-        answered.push({
-          ...edit,
-          answer: relay.words,
-          confirmed: kept.has(i),
-          applied: false,
-          ...(kept.has(i) ? { picked: contentPick(editItems[i]?.text ?? "") } : {}),
-        });
-    } else {
-      heading(deps.human, "Project setup: principle edits from your reactions", [intro]);
+      for (const [i, wording] of kept) {
+        const edit = proposed[i] as PrincipleEdit;
+        if (wording !== null && (locked(edit) || edit.change === "remove"))
+          throw configError(
+            "edit_locked",
+            `Edit ${edit.id} ${edit.change === "remove" ? "removes a passage and has no text to reword" : "declares a conflict or is linked to another edit, so it can only be kept or dropped: a new wording would be covered neither by the review nor by the person's decision"}. Name it with --keep-text, or leave it out to drop it; for a third wording, the person's own words lead to a new proposal. Nothing was recorded.`,
+          );
+      }
+      for (const group of groups) {
+        const at = group
+          .map((id) => proposed.findIndex((e) => e.id === id))
+          .filter((i) => i !== -1);
+        const named = at.filter((i) => kept.has(i));
+        if (named.length > 0 && named.length < at.length)
+          throw configError(
+            "linked_edits_split",
+            `Edits ${group.join(", ")} are kept or dropped together: one changes the passage the other's conflict names. Name all of them with --keep-text, or none. Nothing was recorded.`,
+          );
+      }
       for (const [i, edit] of proposed.entries()) {
+        const wording = kept.get(i);
+        answered.push(
+          wording !== undefined && wording !== null
+            ? {
+                ...reworded(edit, wording),
+                answer: relay.words,
+                picked: contentPick(editItems[i]?.text ?? ""),
+              }
+            : {
+                ...edit,
+                answer: relay.words,
+                confirmed: kept.has(i),
+                applied: false,
+                ...(kept.has(i) ? { picked: contentPick(editItems[i]?.text ?? "") } : {}),
+              },
+        );
+      }
+    } else {
+      heading(deps.human, "Project setup: principle edits from your words", [intro, ...heldLines]);
+      const done = new Map<string, PrinciplesUpdate["edits"][number]>();
+      for (const [i, edit] of proposed.entries()) {
+        if (done.has(edit.id)) continue;
+        const group = groupOf(edit.id)
+          .map((id) => proposed.find((e) => e.id === id))
+          .filter((e): e is PrincipleEdit => e !== undefined);
+        if (group.length > 1) {
+          for (const member of group) deps.human.say(editLines[proposed.indexOf(member)] as string);
+          const answer = await deps.human.ask(
+            `Make these ${group.length} edits together (${group.map((e) => e.id).join(", ")})? [y] keep all  ·  [n] drop all`,
+          );
+          const yes = ["y", "yes"].includes(answer.trim().toLowerCase());
+          for (const member of group)
+            done.set(member.id, { ...member, answer, confirmed: yes, applied: false });
+          continue;
+        }
         deps.human.say(editLines[i] as string);
-        const answer = await deps.human.ask("Make this edit? [y] yes  ·  [n] no");
-        answered.push({
+        const canEdit = !locked(edit) && edit.change !== "remove";
+        const answer = await deps.human.ask(
+          canEdit
+            ? "Make this edit? [y] keep  ·  [e] edit (your own wording)  ·  [n] drop"
+            : "Make this edit? [y] keep  ·  [n] drop",
+        );
+        const typed = answer.trim().toLowerCase();
+        if (canEdit && (typed === "e" || typed === "edit")) {
+          const wording = await deps.human.ask("Your wording for the new passage:");
+          if (wording.trim() === "") {
+            done.set(edit.id, { ...edit, answer, confirmed: false, applied: false });
+            continue;
+          }
+          done.set(edit.id, {
+            ...reworded(edit, wording.trim()),
+            answer: `${answer}: ${wording.trim()}`,
+          });
+          continue;
+        }
+        done.set(edit.id, {
           ...edit,
           answer,
-          confirmed: answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "yes",
+          confirmed: typed === "y" || typed === "yes",
           applied: false,
         });
       }
+      for (const edit of proposed)
+        answered.push(done.get(edit.id) as PrinciplesUpdate["edits"][number]);
     }
     const wanted = answered.filter((e) => e.confirmed);
     if (!relay)
       await confirm(
         deps.human,
         wanted.length > 0
-          ? wanted.map((e) => `${e.id}: ${e.change} in ${e.skill}`)
+          ? wanted.map(
+              (e) =>
+                `${e.id}: ${e.change} in ${e.skill}${e.edited === true ? ` (in your wording: "${brief(e.text ?? "", 200)}")` : ""}`,
+            )
           : ["no edit; these proposals are set aside"],
         "principles_declined",
       );
@@ -5674,12 +7534,25 @@ export async function cmdSetup(
       edit.applied = true;
       edit.file = path.relative(project.root, full).split(path.sep).join("/");
     }
+    // D-59: the update answers the words behind the edits the person was
+    // shown and the words no edit named; words only held-back edits rest on
+    // stay pending, and those edits go to the next proposal with the findings.
+    const handed = proposal.context.entries ?? [];
+    const shownRefs = new Set(proposed.flatMap((e) => e.because));
+    const heldRefs = new Set(heldBack.flatMap((e) => e.because));
+    const answeredRefs = handed.filter((ref) => shownRefs.has(ref) || !heldRefs.has(ref));
     const update: PrinciplesUpdate = {
       id: `principles-${deps.randomHex(8)}`,
       run_id: proposal.run_id,
       review_run_id: review.run_id,
       edits: answered,
-      entries: proposal.context.entries ?? [],
+      entries: answeredRefs,
+      proposed_at: proposal.created_at,
+      ...(heldBack.length > 0
+        ? {
+            held_back: heldBack.map((e) => ({ id: e.id, findings: reasonsOf(e.id) })),
+          }
+        : {}),
       source,
       recorded_at: at,
     };
@@ -5691,6 +7564,7 @@ export async function cmdSetup(
     saveRun(project, proposal, "adopted", `${wanted.length} edit(s) confirmed by a person`, at);
     const applied = wanted.filter((e) => e.applied);
     const byHand = wanted.filter((e) => !e.applied);
+    const stillPending = handed.filter((ref) => !answeredRefs.includes(ref));
     return {
       exit: 0,
       data: { update },
@@ -5698,7 +7572,7 @@ export async function cmdSetup(
         ...recorded(
           [
             relay
-              ? `${wanted.length} principle edit(s) the person confirmed (${wanted.map((e) => e.id).join(", ") || "none"}), in ${SETUP_REL}/principles-updates.json, ${sourceText(source)}: "${brief(relay.words, 200)}"`
+              ? `${wanted.length} principle edit(s) the person confirmed (${wanted.map((e) => `${e.id}${e.edited === true ? " in their wording" : ""}`).join(", ") || "none"}), in ${SETUP_REL}/principles-updates.json, ${sourceText(source)}: "${brief(relay.words, 200)}"`
               : `${wanted.length} principle edit(s) you confirmed, in ${SETUP_REL}/principles-updates.json`,
             ...applied.map((e) => `${e.id} written into ${e.file}`),
           ],
@@ -5710,7 +7584,9 @@ export async function cmdSetup(
           (e) =>
             `Not written by bungo (the skill is kept outside this project, or the passage moved): ${e.id}, ${e.change} in ${e.skill}. Make it there by hand.`,
         ),
-        "The count of reactions towards the next principles update starts over from here.",
+        stillPending.length > 0
+          ? `The count of reactions towards the next principles update starts over from here, except for ${stillPending.length} of the person's words that only edits the review held back rest on: they stay pending, and the next proposal is given those edits with the findings.`
+          : "The count of reactions towards the next principles update starts over from here.",
       ],
     };
   }
@@ -5886,6 +7762,30 @@ export async function cmdSetup(
     // decisions, not only in the files as they are now: a sentence that was
     // reworded or removed leaves its flag, and its decision, on record (D-25).
     const statuses = contradictionStatus(project, sources, setup);
+    // D-59: two more kinds of flag, each with its own record and decisions
+    // file: a principle conflict a reviewed edit declared, and a finding of
+    // the principles audit.
+    const voiceHits =
+      statuses.some((f) => f.id.startsWith(prefix)) ||
+      setup.decisions.some((d) => d.flag_id.startsWith(prefix));
+    const principleHits = principleFlagsMatching(project, prefix);
+    if (principleHits.length > 0 && voiceHits)
+      throw configError(
+        "flag_not_found",
+        `"${prefix}" names flags of more than one kind. Give more of the id. See \`bungo setup status\`.`,
+      );
+    if (principleHits.length > 0)
+      return decidePrincipleFlag(deps, project, setup, principleHits, relay, options, at);
+    if (!voiceHits && loadConflictRecord(project).flags.some((f) => f.id.startsWith(prefix)))
+      throw configError(
+        "flag_not_found",
+        `"${prefix}" names a declared duplicate of a principle on record. A duplicate is settled without discussion and is never a question for the person; nothing was recorded. The person keeps or drops the edit itself: bungo setup principles`,
+      );
+    if (options.agree === true)
+      throw configError(
+        "agree_not_basis",
+        "--agree is only for a finding of the principles audit that a principle rests on no words of the person's. Nothing was recorded.",
+      );
     const undecided = statuses.filter((f) => !f.decided && f.id.startsWith(prefix));
     const live = undecided.filter((f) => f.live);
     const decidedHits = decisionStates(setup.decisions).filter(
@@ -6100,6 +8000,7 @@ function attachMaterial(
     return readMaterial(file.abs, file.shown);
   });
   checkDraftKinds(story.id, have, files, sources);
+  checkOwnKinds(story.id, have, files, sources);
   for (const [i, file] of files.entries()) {
     const source = sources[i] as MaterialSource;
     if ([...have, ...added].some((m) => m.sha256 === source.sha256)) continue;
@@ -6154,6 +8055,34 @@ function checkDraftKinds(
   if (problem) throw draftKindError(storyId, problem);
 }
 
+/**
+ * Refuse a file already attached byte for byte under another kind, when
+ * either kind says whose words it is (D-60): `verbatim` (the person's own
+ * text) or `direction`. Attaching it again would keep its old kind without
+ * a word, and a stance in it would still be a gap.
+ */
+function checkOwnKinds(
+  storyId: string,
+  have: readonly StoryMaterial[],
+  files: readonly { shown: string; kind: string }[],
+  sources: readonly MaterialSource[],
+): void {
+  const own = (kind: string): boolean => kind === VERBATIM_KIND || kind === DIRECTION_KIND;
+  for (const [i, file] of files.entries()) {
+    const same = have.find((m) => m.sha256 === sources[i]?.sha256);
+    if (!same || same.kind === file.kind || (!own(file.kind) && !own(same.kind))) continue;
+    throw configError(
+      "material_kind_differs",
+      [
+        `"${file.shown}" is already attached to story ${storyId}, byte for byte, as "${same.name}" of the kind ${same.kind}. Nothing was attached, and its kind was not changed.`,
+        `The kind says whose words a file is: ${VERBATIM_KIND} is the person's own text, and their stance in it is kept as theirs; in a file of another kind it is a claim that needs a source.`,
+        `To attach it as ${file.kind}, take the old one out first: bungo story remove-material --story ${storyId} "${same.name}", then bungo story add-material --story ${storyId} <path> --kind ${file.kind}`,
+      ].join("\n"),
+      { name: same.name, kind: same.kind, asked: file.kind },
+    );
+  }
+}
+
 /** The refusal for draft kinds that cannot stand together, exit 2. */
 function draftKindError(
   storyId: string,
@@ -6194,6 +8123,8 @@ interface ResolvedMaterial {
   from: string;
   /** For material the fill step of a draft round fetched: that round. */
   fetched_round?: number;
+  /** For direction recorded with `bungo direction`: who decided it, in a few words (D-58). */
+  decided_by?: string;
 }
 
 /**
@@ -6227,6 +8158,7 @@ function resolveMaterial(
       rel: item.path,
       from: item.from,
       ...(item.fetched ? { fetched_round: item.fetched.round } : {}),
+      ...(item.decided_by ? { decided_by: deciderText(item.decided_by) } : {}),
     });
   }
   for (const ref of storyBrief(layers).material) {
@@ -6302,6 +8234,7 @@ function createStory(deps: Deps, project: Project, options: StoryOptions): Story
     );
   const story = newStory(options);
   if (story.brand !== undefined) requireBrandLayer(project, story.brand);
+  if (story.series !== undefined) requireSeriesLayer(project, story.series);
   const material = attachMaterial(
     project,
     story,
@@ -6333,11 +8266,24 @@ export const STORY_ACTIONS = [
   "topic",
   "brand",
   "show",
+  // Routed to cmdStoryLimits by the CLI; named here so the list is whole.
+  "limits",
 ] as const;
 
 /** How one material entry is shown in a line. */
-function materialLine(m: { name: string; kind: string; bytes: number; sha256: string }): string {
-  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${draftKindNote(m.kind)}`;
+function materialLine(m: {
+  name: string;
+  kind: string;
+  bytes: number;
+  sha256: string;
+  /** Who decided a direction: the record's, or already in words (a resolved material's). */
+  decided_by?: DirectionDecider | string;
+}): string {
+  const decider =
+    m.decided_by === undefined
+      ? ""
+      : `: ${typeof m.decided_by === "string" ? m.decided_by : deciderText(m.decided_by)}`;
+  return `${m.name} (${m.kind}, ${sizeText(m.bytes)}, sha256 ${m.sha256.slice(0, 12)})${draftKindNote(m.kind)}${decider}`;
 }
 
 /** What a material line adds for the two kinds that are a version of the piece itself. */
@@ -6523,6 +8469,21 @@ function requireBrandLayer(project: Project, brand: string): void {
 }
 
 /**
+ * A story's series is a rules layer (story-rules/layers/series/<id>.json),
+ * like its brand: it must exist before a story names it, or every later
+ * command on the story would fail to load its layers. It is not a series
+ * bible (`bungo series`), which is a record on the story's ledger.
+ */
+function requireSeriesLayer(project: Project, series: string): void {
+  const rel = `${RULES_DIR}/layers/series/${series}.json`;
+  if (!exists(path.join(project.root, rel)))
+    throw configError(
+      "series_layer_missing",
+      `No rules layer for series "${series}". story add --series names a rules layer: write ${rel} first ({"schema": "bungo-layer/v1", "layer": "series", "id": "${series}"}), or leave --series out. A series bible (one arc across episodes) is not a layer: draft it on the story with bungo series draft --story <id>. Nothing was created.`,
+    );
+}
+
+/**
  * `bungo story <action>`: what a piece is about and what it is written from.
  *   add           a new story, with a topic and material when given
  *   add-material  attach files (an existing script, an outline, notes); the
@@ -6546,6 +8507,7 @@ export function cmdStory(
     const removed = removals(ctx.story).flatMap((record) =>
       record.removed.map((m) => ({ m, record })),
     );
+    const limits = ctx.story.records.filter((r): r is LimitsRecord => r.type === "limits");
     return {
       exit: 0,
       data: {
@@ -6562,6 +8524,7 @@ export function cmdStory(
           removed_at: record.recorded_at,
           revision: record.revision,
         })),
+        ...(limits.length > 0 ? { limits } : {}),
         draft: {
           rounds: loop.rounds.length,
           next: loop.next,
@@ -6579,6 +8542,10 @@ export function cmdStory(
         ...removed.map(
           ({ m, record }) =>
             `  removed: ${m.name} (${m.kind}, sha256 ${m.sha256.slice(0, 12)}) at revision ${record.revision}, ${record.recorded_at.slice(0, 10)}`,
+        ),
+        ...limits.map(
+          (record) =>
+            `  limits: ${limitsText(record.set)} in ${record.layer} at revision ${record.revision}, ${record.recorded_at.slice(0, 10)}, ${record.decided_by.by === "person" ? "decided by the person" : `decided by ${record.decided_by.agent}, which the person left it to`}`,
         ),
         ...draftLoopLines(id, loop, ctx.maxRounds, ctx.story),
       ],
@@ -6955,6 +8922,12 @@ interface Assembly {
   project: Project;
   story: Story;
   layers: LayerRules[];
+  /**
+   * The agent timeouts the steps of this round are started and waited for
+   * with, when the command was given some for this run; else they come from
+   * the layers above, the machine's config and the defaults (D-60).
+   */
+  limits?: WatchOptions;
   genre: ResolvedGenre | null;
   modules: ResolvedModules;
   topic: string | null;
@@ -7025,7 +8998,7 @@ interface Assembly {
       episode: number;
       bible: SeriesBible;
       bible_digest: string;
-      previousEpisode: { id: string; script: Script; evidence: string } | null;
+      previousEpisode: PreviousEpisode | null;
     } | null;
     /**
      * The script-type pairing this rewrite is shot under (D-45), when its
@@ -7092,6 +9065,16 @@ function findSeeds(
     }
   }
   return seeds;
+}
+
+/** The goal a piece is written for, as `draftGoal` finds it, or null when none is on record. */
+function goalOrNone(story: Story, project: Project): DraftGoal | null {
+  try {
+    return draftGoal(story, loadSetup(project));
+  } catch (error) {
+    if (error instanceof BungoError && error.code === "goal_missing") return null;
+    throw error;
+  }
 }
 
 /** The goal a round is written for: this piece's own when it has one, else the project's default. */
@@ -7298,8 +9281,45 @@ function assembleDraft(project: Project, storyId: string, write: boolean): Assem
   };
 }
 
+/** A rewrite's or a bible's base copy in a few words: a round's variant, or the person's own text (D-58). */
+function baseText(base: { draft: string; variant: string }): string {
+  if (base.variant !== OWN_TEXT_VARIANT) return `${base.draft} variant ${base.variant}`;
+  return base.draft === ""
+    ? "the person's own text, accepted before any round"
+    : `the person's own text, accepted at ${base.draft}`;
+}
+
 /**
- * The base copy a rewrite starts from: the variant the person accepted, or
+ * The person's own text when the latest copy acceptance is theirs and no
+ * round was written after it: the host's copy, checked against the digest
+ * the acceptance recorded (D-58). Null otherwise.
+ */
+function acceptedOwnText(
+  project: Project,
+  story: Story,
+): { file: string; sha256: string; copy: string } | null {
+  const acceptance = story.records.findLast(
+    (r): r is AcceptanceRecord =>
+      r.type === "acceptance" && r.stage === "copy" && fromPerson(r.source),
+  );
+  if (acceptance?.piece?.kind !== "own-text") return null;
+  const later = story.records.some(
+    (r) => r.type === "draft" && (r as DraftRecord).round > acceptance.round,
+  );
+  if (later) return null;
+  const piece = acceptance.piece;
+  const file = path.join(project.root, ...piece.copy.split("/"));
+  if (!exists(file) || hashFile(file) !== piece.sha256)
+    throw conflict(
+      "evidence_changed",
+      `The host's copy of the person's own text (${piece.copy}) is missing or no longer matches the digest ${acceptance.id} recorded. It will not be used. Nothing was written.`,
+    );
+  return { file, sha256: piece.sha256, copy: piece.copy };
+}
+
+/**
+ * The base copy a rewrite starts from: the variant the person accepted (or
+ * their own text, when they accepted that, read from the host's copy), or
  * the variant named with --from, or the latest round's v1. The text is read
  * from the round's own evidence, as the host holds it — never from a file
  * the person or an agent hands in now.
@@ -7331,6 +9351,22 @@ function rewriteBase(
   const acceptance = [...story.records]
     .reverse()
     .find((r): r is AcceptanceRecord => r.type === "acceptance" && r.stage === "copy");
+  if (acceptance?.piece?.kind === "own-text") {
+    // The person's own text, as the host holds it: its copy, checked against
+    // the digest the acceptance recorded (D-58). Never the file they named.
+    const piece = acceptance.piece;
+    const file = path.join(project.root, ...piece.copy.split("/"));
+    if (!exists(file) || hashFile(file) !== piece.sha256)
+      throw conflict(
+        "evidence_changed",
+        `The host's copy of the person's own text (${piece.copy}) is missing or no longer matches the digest ${acceptance.id} recorded. It will not be used. Nothing was written.`,
+      );
+    return {
+      draft: acceptance.draft,
+      variant: OWN_TEXT_VARIANT,
+      text: fs.readFileSync(file, "utf8"),
+    };
+  }
   if (acceptance) {
     const record = rounds.find((r) => r.id === acceptance.draft);
     const text = record ? textOf(record, acceptance.variant) : null;
@@ -7441,6 +9477,14 @@ function readSeriesBible(
   };
 }
 
+/** The previous episode's script, and the bible it was written against (D-58). */
+interface PreviousEpisode {
+  id: string;
+  script: Script;
+  evidence: string;
+  bible: { id: string; digest: string };
+}
+
 /**
  * The binding of an episode rewrite to its bible (D-39, D-40): the bible
  * must be accepted, the episode must be one it names, and the previous
@@ -7475,18 +9519,25 @@ function seriesBinding(
       `The series bible "${seriesId}" has no episode ${episode}. Its episodes are ${bible.episodes.map((e) => e.n).join(", ")}. Nothing was written.`,
     );
   // The previous episode's script, when one exists: the latest rewrite
-  // bound to this bible as that episode, read from the host's own evidence.
-  let previousEpisode: { id: string; script: Script; evidence: string } | null = null;
+  // bound to this bible as that episode, read from the host's own evidence;
+  // else the latest one of that episode under any bible of the story, named
+  // with the bible it was written against (D-58), so an episode rebound to
+  // a newer bible still has the episode before it.
+  let previousEpisode: PreviousEpisode | null = null;
   if (episode > 1) {
-    const previous = [...story.records]
-      .reverse()
-      .find(
-        (r): r is RewriteRecord =>
-          r.type === "rewrite" && r.series?.id === seriesId && r.series.episode === episode - 1,
-      );
-    if (previous) {
+    const ofEpisode = story.records.filter(
+      (r): r is RewriteRecord => r.type === "rewrite" && r.series?.episode === episode - 1,
+    );
+    const previous =
+      ofEpisode.findLast((r) => r.series?.id === seriesId) ?? ofEpisode.at(-1) ?? null;
+    if (previous?.series) {
       const { script, evidence } = readRewriteScript(project, storyId, previous);
-      previousEpisode = { id: previous.id, script, evidence };
+      previousEpisode = {
+        id: previous.id,
+        script,
+        evidence,
+        bible: { id: previous.series.id, digest: previous.series.bible_digest },
+      };
     }
   }
   return {
@@ -7568,9 +9619,8 @@ function assembleRewrite(
     );
   // A series bible without an episode number names nothing to write, and
   // an episode without a bible is a plain rewrite: both are required
-  // together, refused before anything is read (D-39). An episode starts
-  // from the accepted base and the bible, not from another episode's
-  // script, so --series with --from-rewrite is refused too.
+  // together, refused before anything is read (D-39). With --from-rewrite
+  // they are taken only for that rewrite's own episode (D-58, below).
   if ((seriesId === undefined) !== (episode === undefined))
     throw configError(
       "series_needs_episode",
@@ -7578,18 +9628,38 @@ function assembleRewrite(
         ? `--episode ${episode} names an episode of a series, but no bible: give --series <series id> with it. Nothing was written.`
         : `--series ${seriesId} names a bible, but no episode: give --episode <n> with it. Nothing was written.`,
     );
-  if (seriesId !== undefined && fromRewrite !== undefined)
-    throw configError(
-      "series_with_from_rewrite",
-      `An episode starts from the accepted base and the bible, not from another episode's script: --series and --from-rewrite together are refused. Nothing was written.`,
-    );
+  // Every rewrite of an episode keeps its binding (D-58): a rewrite from a
+  // previous rewrite that is an episode is that episode again, against the
+  // bible it was written for (never moved to a newer one on its own; the
+  // rewrite warns when there is one) and the previous episode. Naming the
+  // binding again is allowed for the same episode (it may name a bible that
+  // was accepted since); another episode, or binding a rewrite that is no
+  // episode, would write an episode from another script, and is refused.
+  const iterated =
+    fromRewrite === undefined
+      ? null
+      : (story.records.find(
+          (r): r is RewriteRecord => r.type === "rewrite" && r.id === fromRewrite,
+        ) ?? null);
+  let binding: { id: string; episode: number; kept_from?: string } | null =
+    seriesId === undefined ? null : { id: seriesId, episode: episode as number };
+  if (iterated !== null) {
+    const inherited = iterated.series;
+    if (binding !== null && (inherited === undefined || inherited.episode !== binding.episode))
+      throw configError(
+        "series_with_from_rewrite",
+        inherited === undefined
+          ? `Rewrite ${iterated.id} is not an episode of a series, and an episode starts from the accepted base and the bible, not from another script: --series with --from-rewrite ${iterated.id} is refused. Write the episode with --series ${binding.id} --episode ${binding.episode} alone. Nothing was written.`
+          : `Rewrite ${iterated.id} is episode ${inherited.episode}, and an episode starts from the accepted base and the bible, not from another episode's script: --episode ${binding.episode} with --from-rewrite ${iterated.id} is refused. Leave out --series and --episode to rewrite episode ${inherited.episode} again. Nothing was written.`,
+      );
+    if (binding === null && inherited !== undefined)
+      binding = { id: inherited.id, episode: inherited.episode, kept_from: iterated.id };
+  }
   // The bible this episode is written against (D-39, D-40): it must be
   // accepted, or the episode would only guess at an arc nobody settled.
   // The refusal names the command that accepts it.
   const series =
-    seriesId === undefined
-      ? null
-      : seriesBinding(project, story, storyId, seriesId, episode as number);
+    binding === null ? null : seriesBinding(project, story, storyId, binding.id, binding.episode);
   // A rewrite from a previous rewrite answers the person's open reaction
   // to it (D-37): without their words to answer it would only rewrite the
   // same script again — the same rule as draft, which refuses a round while
@@ -7753,6 +9823,22 @@ function assembleRewrite(
   if (!genre)
     hints.push(
       'No genre is named for this piece. To have principles assembled per genre, declare "genres" and choose one with "genre" in a rules layer.',
+    );
+  if (binding?.kept_from !== undefined && series !== null) {
+    // The inherited binding is kept as it was; a bible accepted since is
+    // named, with the command that rebinds to it, never taken silently (D-58).
+    const newer = latestAcceptedSeries(story.records);
+    const outdated = newer !== null && newer.id !== binding.id;
+    hints.push(
+      `Episode ${binding.episode} is kept from rewrite ${binding.kept_from}, against the series bible it was written for: ${binding.id} (digest ${series.bible_digest.slice(0, 12)})${outdated ? "" : ", the latest accepted"}. The previous episode goes with it.`,
+    );
+    if (outdated)
+      warnings.push(
+        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} --style ${style} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}${alignTo !== null ? ` --align-to ${alignTo}` : ""}`,
+      );
+  } else if (binding === null && rewrites.some((r) => r.series !== undefined))
+    hints.push(
+      `This story has episode rewrites, and this rewrite is bound to no episode, so it carries no bible and series show does not list it. To write an episode: --series <series id> --episode <n>; to rewrite one again: --from-rewrite <its rewrite id>.`,
     );
   // Whether a voice skill for the person to align to is composed: a skill
   // whose id names them. When none is, the alignment step says so and its
@@ -8143,6 +10229,7 @@ function assemblyLines(deps: Deps, asm: Assembly): string[] {
         : "none; the reviewer judges from the principles and the goal"
     }`,
     `  round cap:   ${asm.cap.max_rounds} (review_loop.max_rounds, ${asm.cap.from})`,
+    limitsLine(limitsOf(asm)),
     `  fill:        ${
       asm.fill
         ? `on: when the brief finds gaps, an agent fetches the original sources for up to ${asm.fill.max_gaps} of them, in at most ${asm.fill.max_attempts} attempt(s) (fill, ${asm.fill.from}); then the material check is made again`
@@ -8364,6 +10451,19 @@ function draftCollectSpec(
         }
         case "align": {
           let seams: { from: string | null; to: string | null }[] | undefined;
+          const scriptRun = listDraftRuns(project, run.story)
+            .filter(
+              (r) =>
+                (r.step === "cinematography" || r.step === "rewrite") &&
+                r.rewrite_id === run.rewrite_id &&
+                (r.state === "held" || r.state === "adopted"),
+            )
+            .at(-1);
+          const scenes = scriptRun
+            ? scenesOf(readCandidateJson(frozenDir(project, scriptRun.run_id), SCRIPT_FILE)).map(
+                (scene) => scene.id,
+              )
+            : [];
           if (run.shot_book) {
             const shotRun = listDraftRuns(project, run.story)
               .filter(
@@ -8378,7 +10478,7 @@ function draftCollectSpec(
                   .seams ?? [])
               : [];
           }
-          const problems = validateAlignment(doc, run.goal_id, { seams });
+          const problems = validateAlignment(doc, run.goal_id, { seams, scenes });
           if (run.vfx_techniques !== undefined && cameraCheckOf(doc) === null)
             problems.push("alignment needs a camera section: this rewrite was cinematographed");
           return problems;
@@ -8404,16 +10504,23 @@ const MATERIAL_INPUT = "material/";
 function materialTexts(
   asm: Assembly,
   which: "all" | "before-fill" = "all",
-): { name: string; text: string; kind: string }[] {
+): { name: string; text: string; kind: string; own: boolean }[] {
   const items = which === "all" ? asm.material : beforeFill(asm);
   return items.map((item) => {
+    // Whose words a file is: a direction says who decided it on the story's own entry (D-58, D-60).
+    const decider = (asm.story.material ?? []).find((m) => m.path === item.rel)?.decided_by?.by;
     if (hashFile(item.file) !== item.sha256) {
       throw conflict(
         "material_changed",
         `The host's copy of material "${item.name}" changed while the round was being written, so quotes cannot be checked against it. Nothing was recorded. Run \`bungo draft --story ${asm.story.id}\` again.`,
       );
     }
-    return { name: item.name, text: fs.readFileSync(item.file, "utf8"), kind: item.kind };
+    return {
+      name: item.name,
+      text: fs.readFileSync(item.file, "utf8"),
+      kind: item.kind,
+      own: ownWords(item.kind, decider ?? null),
+    };
   });
 }
 
@@ -8499,6 +10606,8 @@ function checkedFill(done: HeldStep, asked: readonly FillGap[]): FillOutcome[] {
 
 interface StepPlan {
   brief?: PacketBrief;
+  /** The fact check only: the person's own stance from the checked brief (D-60). */
+  stances?: CheckedClaim[];
   inputs: PacketInput[];
   texts: RunDirPlan["texts"];
   copies: RunDirPlan["copies"];
@@ -8520,6 +10629,8 @@ interface StepPlan {
   reframe?: PacketReframe;
   /** The review step of a round with a base draft: what the writer listed, looked up. */
   baseChanges?: CheckedBaseChange[];
+  /** The brief, write and review steps of a round after the person's own text was accepted (D-58). */
+  ownText?: PacketDraft["own_text"];
   /** The rewrite and align steps: the style word, the person to align to, and the base copy. */
   rewrite?: {
     style: string;
@@ -8596,7 +10707,11 @@ function planStep(
     const to = `packet/inputs/${MATERIAL_INPUT}${item.name}`;
     copies.push({ from: item.file, to });
     inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
-    material.push({ input: `${MATERIAL_INPUT}${item.name}`, kind: item.kind });
+    material.push({
+      input: `${MATERIAL_INPUT}${item.name}`,
+      kind: item.kind,
+      ...(item.decided_by !== undefined ? { decided_by: item.decided_by } : {}),
+    });
   }
   // The base copy a rewrite starts from, as the host holds it: the rewrite
   // and align steps read it from this input, never from a file handed in now.
@@ -8682,6 +10797,10 @@ function planStep(
         ...binding.previousEpisode.script,
       });
     }
+    const other =
+      binding.previousEpisode && binding.previousEpisode.bible.id !== binding.id
+        ? binding.previousEpisode.bible
+        : null;
     if (rewrite)
       rewrite = {
         ...rewrite,
@@ -8690,6 +10809,7 @@ function planStep(
           id: binding.id,
           episode: binding.episode,
           ...(binding.previousEpisode ? { previous_episode: "previous-episode" } : {}),
+          ...(other ? { previous_episode_bible: other } : {}),
         },
       };
   }
@@ -8801,6 +10921,12 @@ function planStep(
     addText("brief", "packet/inputs/brief.json", briefView(made, asm.round));
     given = { input: "brief", reader: made.reader, claims: made.claims };
   }
+  // The fact check looks things up and is not handed the brief, only the
+  // person's own stance in it, so it never calls their view unsupported (D-60).
+  const stances =
+    step.def.id === "fact-check"
+      ? (heldBrief(asm, held)?.claims ?? []).filter((c) => c.status === "stance")
+      : [];
   let fill: StepPlan["fill"];
   if (step.def.id === "fill") {
     const gaps = gapsToFill(firstBrief(asm, held)?.claims ?? []).slice(0, asm.fill?.max_gaps ?? 0);
@@ -8906,6 +11032,18 @@ function planStep(
       previous: "previous",
       ...(said.source.kind === "replay" ? { replayed_from: said.source.said_at } : {}),
     };
+  }
+  // The person's own text, accepted as the piece, is what a round written
+  // after it starts from: the brief, write and review steps are given the
+  // host's copy, so their words about it ("change my ending") have the text
+  // they are about (D-58).
+  let ownText: StepPlan["ownText"];
+  const own = !asm.rewrite && !asm.series ? acceptedOwnText(asm.project, asm.story) : null;
+  if (own && (step.def.id === "brief" || step.def.id === "write" || step.def.id === "review")) {
+    const to = "packet/inputs/own-text.md";
+    copies.push({ from: own.file, to });
+    inputs.push({ name: "own-text", path: to, sha256: own.sha256 });
+    ownText = { input: "own-text", sha256: own.sha256 };
   }
   // A rewrite from a previous rewrite answers the person's reaction to
   // that rewrite: the brief, the rewrite and the align steps are given the
@@ -9020,9 +11158,12 @@ function planStep(
     topic: asm.topic,
     genre: packetGenre(asm.genre),
     review_targets: reviewTargets.map(stripRun),
+    // Only when there is one, so a fact check without a stance keeps its digest.
+    ...(stances.length > 0 ? { stances } : {}),
   });
   return {
     ...(given ? { brief: given } : {}),
+    ...(stances.length > 0 ? { stances } : {}),
     inputs,
     texts,
     copies,
@@ -9038,6 +11179,7 @@ function planStep(
     ...(techniques ? { techniques } : {}),
     ...(reframe ? { reframe } : {}),
     ...(baseChanges ? { baseChanges } : {}),
+    ...(ownText ? { ownText } : {}),
     ...(rewrite ? { rewrite } : {}),
     ...(series ? { series } : {}),
     sha256: digest,
@@ -9079,9 +11221,11 @@ function buildStep(
     modules: asm.modules.switches,
     material: plan.material,
     ...(plan.reaction ? { reaction: plan.reaction } : {}),
+    ...(plan.ownText ? { own_text: plan.ownText } : {}),
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
     ...(plan.brief ? { brief: plan.brief } : {}),
+    ...(plan.stances ? { stances: plan.stances } : {}),
     ...(plan.fill ? { fill: { ...plan.fill, today: now.slice(0, 10) } } : {}),
     ...(plan.recheck ? { recheck: plan.recheck } : {}),
     ...(plan.fetched ? { fetched: plan.fetched } : {}),
@@ -9180,11 +11324,7 @@ async function reconcileInFlight<T extends AnyRun>(
 ): Promise<T | null> {
   if (!found || found.terminal.address !== undefined) return found;
   const terminal = (
-    await retryUnavailable(
-      () => hc.list({ bungo_attempt: attemptId(found) }),
-      deps,
-      watchOptions(project).pollMs,
-    )
+    await retryUnavailable(() => hc.list(startLabels(found)), deps, watchOptions(project).pollMs)
   )[0];
   if (terminal) {
     return saveRun(
@@ -9213,13 +11353,13 @@ async function endStaleRun(
   run: AnyRun,
   talk: RunTalk,
 ): Promise<void> {
-  if (run.terminal.address !== undefined)
-    await endTerminal(deps, project, hc, run.terminal.address);
+  const address = run.terminal.address;
+  const notEnded = address !== undefined ? await endTerminal(deps, project, hc, address) : null;
   saveRun(
     project,
     run,
     "failed",
-    "what the step is given changed since this run was started; its terminal was ended",
+    `what the step is given changed since this run was started; ${address !== undefined ? endedText(address, notEnded) : "it had no terminal"}`,
     deps.now().toISOString(),
   );
   say(deps, `${talk.tag}: run ${run.run_id} was started from other inputs; ended it`);
@@ -9232,9 +11372,10 @@ async function launchChecked<T extends AnyRun>(
   hc: HcClient,
   prepared: T,
   talk: RunTalk,
+  watch?: WatchOptions,
 ): Promise<T> {
   say(deps, `${talk.tag}: starting ${routeText(prepared.route)}, attempt ${prepared.attempt}`);
-  const run = await launchRun(deps, project, hc, prepared);
+  const run = await launchRun(deps, project, hc, prepared, watch);
   for (const warning of run.warnings)
     if (!prepared.warnings.includes(warning)) say(deps, `${talk.tag}: warning: ${warning}`);
   if (run.state === "delivery_uncertain") {
@@ -9257,6 +11398,8 @@ async function launchChecked<T extends AnyRun>(
         agent: run.route.kind,
         screen: run.start_screen ?? [],
         ...(run.start_prompt !== undefined ? { prompt: run.start_prompt } : {}),
+        ...(run.start_failures !== undefined ? { start_failures: run.start_failures } : {}),
+        ...(run.limits !== undefined ? { limits: run.limits } : {}),
       },
     );
   }
@@ -9279,9 +11422,10 @@ async function awaitHeld<T extends AnyRun>(
   started: T,
   talk: RunTalk,
   spec: Pick<CollectSpec<T>, "required" | "optional" | "contract" | "environment">,
+  given?: WatchOptions,
 ): Promise<{ run: T; frozen: string }> {
   let run = started;
-  const watch = watchOptions(project);
+  const watch = given ?? watchFor(project, run);
   const address = run.terminal.address as string;
   const waited = await waitForResult(
     hc,
@@ -9298,10 +11442,23 @@ async function awaitHeld<T extends AnyRun>(
     },
   );
   if (waited.outcome === "timeout") {
+    const waited = Math.round(watch.waitTimeoutMs / 1000);
+    const story = "story" in run && typeof run.story === "string" ? run.story : null;
+    const command = timeoutCommandOf(run);
+    const longer = [
+      ...(command !== null ? [`--wait-timeout <seconds> on ${command} for one run`] : []),
+      ...(story !== null
+        ? [
+            `for this story, bungo story limits --story ${story} --wait-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"`,
+          ]
+        : []),
+      `for the project, "timeouts": {"wait_seconds": <seconds>} in a rules layer`,
+    ];
     throw notReady(
       "still_working",
-      `The ${talk.what} is still working after ${Math.round(watch.waitTimeoutMs / 60000)} minutes (run ${run.run_id}, terminal ${address}). It was left running. Run \`${talk.again}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run the same command again: a new attempt is started.`,
-      { run_id: run.run_id },
+      `The ${talk.what} is still working after ${secondsText(waited)}, the wait cap (${watch.from.wait}) (run ${run.run_id}, terminal ${address}). It was left running. Run \`${talk.again}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run the same command again: a new attempt is started.\n` +
+        `To wait longer: ${longer.join("; ")}.`,
+      { run_id: run.run_id, wait_seconds: waited, from: watch.from.wait },
     );
   }
   if (waited.outcome === "stopped_without_result") {
@@ -9313,18 +11470,18 @@ async function awaitHeld<T extends AnyRun>(
         () => "",
       ),
     );
-    await endTerminal(deps, project, hc, address);
+    const notEnded = await endTerminal(deps, project, hc, address);
     run = saveRun(
       project,
       { ...run, start_screen: screen },
       "failed",
-      `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; its terminal ${address} was ended`,
+      `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; ${endedText(address, notEnded)}`,
       deps.now().toISOString(),
     );
     throw stepFailed(
       "no_result",
       [
-        `The ${talk.what} stopped without a result (run ${run.run_id}); its terminal was ended.`,
+        `The ${talk.what} stopped without a result (run ${run.run_id}); ${endedText(address, notEnded)}.`,
         ...(screen.length > 0
           ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
           : []),
@@ -9334,6 +11491,50 @@ async function awaitHeld<T extends AnyRun>(
     );
   }
   if (waited.outcome === "ended_without_result") {
+    const failure = bootFailure(deps, run, watch, waited.terminal);
+    if (failure !== null) {
+      // Its screen changed, so it looked started, but it ended while booting
+      // and left nothing: a boot error like any other (D-60).
+      const screen = screenTail(
+        await hc.read(address, 0).then(
+          (r) => r.text,
+          () => "",
+        ),
+      );
+      const notEnded = await endTerminal(deps, project, hc, address);
+      const boot: StartFailure = { ...failure, screen };
+      run = { ...run, start_failures: [...(run.start_failures ?? []), boot] };
+      if ((run.start_failures ?? []).length === 1) {
+        run = prepareStartAgain(deps, project, run, boot, endedText(address, notEnded, true));
+        run = await launchChecked(deps, project, hc, run, talk, given);
+        return awaitHeld(deps, project, hc, run, talk, spec, given);
+      }
+      // It never started: it is not an attempt that spent anything (the
+      // fill module's cap counts only runs an agent took up).
+      const { started_by: _seen, ...terminal } = run.terminal;
+      run = saveRun(
+        project,
+        { ...run, terminal, start_screen: screen },
+        "failed",
+        `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; ${endedText(address, notEnded, true)}`,
+        boot.at,
+      );
+      throw stepFailed(
+        "agent_not_started",
+        [
+          `The ${talk.what} did not start, so bungo is not waiting for it.`,
+          ...notStartedLines(run),
+          `Fix the cause and run \`${talk.again}\` again; ${talk.kept}.`,
+        ],
+        {
+          run_id: run.run_id,
+          agent: run.route.kind,
+          screen,
+          start_failures: run.start_failures ?? [],
+          ...(run.limits !== undefined ? { limits: run.limits } : {}),
+        },
+      );
+    }
     run = saveRun(
       project,
       run,
@@ -9361,6 +11562,42 @@ async function awaitHeld<T extends AnyRun>(
   }
   say(deps, `${talk.tag}: done, verified and held (tree ${(checked.tree as string).slice(0, 12)})`);
   return { run: checked.run, frozen: checked.frozen as string };
+}
+
+/**
+ * A run that looked started only because its screen changed, and whose
+ * program then ended within the start timeout of that, leaving nothing in
+ * its candidate dir, failed while booting (D-60). Null otherwise: an agent
+ * that said it was working, wrote a file, or ran longer than the start
+ * timeout ended without a result, which is not a failed start.
+ */
+function bootFailure(
+  deps: Deps,
+  run: AnyRun,
+  watch: WatchOptions,
+  terminal: HcTerminal | null,
+): Omit<StartFailure, "screen"> | null {
+  if (run.terminal.started_by !== "screen" || terminal === null || terminal.state === "live")
+    return null;
+  if ((run.start_failures ?? []).length >= 2) return null;
+  if (filesIn(path.join(run.run_dir, ...run.candidate_dir.split("/"))).length > 0) return null;
+  const seen = run.history.findLast((h) => h.note.startsWith("the agent started"));
+  if (!seen) return null;
+  const at = deps.now();
+  const after = at.getTime() - new Date(seen.at).getTime();
+  if (after > watch.startTimeoutMs) return null;
+  return {
+    at: at.toISOString(),
+    terminal: terminal.address,
+    kind: "boot_error",
+    reason: `the program ended before it produced anything (${terminal.state}${terminal.exit_code !== null ? `, exit ${terminal.exit_code}` : ""}), after its screen had changed`,
+    waited_seconds: Math.max(0, Math.round(after / 1000)),
+  };
+}
+
+/** The agent timeouts of a round: the command's own for this run, else the layers', the config's and the defaults. */
+function limitsOf(asm: Assembly): WatchOptions {
+  return asm.limits ?? watchOptions(asm.project, asm.layers);
 }
 
 /**
@@ -9521,9 +11758,9 @@ async function runStep(
       history: [{ at, state: "prepared", note: "intent saved before contacting hc" }],
     };
     writeJson(stateFile(project, built.runId), prepared);
-    run = await launchChecked(deps, project, hc, prepared, talk);
+    run = await launchChecked(deps, project, hc, prepared, talk, limitsOf(asm));
   }
-  return awaitHeld(deps, project, hc, run, talk, draftCollectSpec(project, run));
+  return awaitHeld(deps, project, hc, run, talk, draftCollectSpec(project, run), limitsOf(asm));
 }
 
 /** How many problems of earlier attempts the next one is shown. */
@@ -9962,6 +12199,7 @@ function readerLines(made: RoundBrief): string[] {
 function checkLines(made: RoundBrief, note: FillNote): string[] {
   const gaps = made.claims.filter((c) => c.status === "gap");
   const explained = made.claims.filter((c) => c.status === "explained");
+  const stances = made.claims.filter((c) => c.status === "stance");
   const fill = typeof note.fill === "object" ? note.fill : null;
   const named = (claim: RoundBrief["claims"][number]): string =>
     `${claim.id} ${claim.who !== null ? `${claim.who}: ` : ""}${claim.claim}`;
@@ -9997,7 +12235,21 @@ function checkLines(made: RoundBrief, note: FillNote): string[] {
         "These are still gaps after the fetch, and the writer is told to leave them out. To have one in the piece, attach material that explains it (bungo story add-material) and write another round.",
       );
   } else if (made.claims.length > 0)
-    lines.push("No gap: the material explains every claim listed.");
+    lines.push(
+      stances.length > 0
+        ? "No gap: the material explains every claim listed, and the rest is your own stance."
+        : "No gap: the material explains every claim listed.",
+    );
+  if (stances.length > 0) {
+    lines.push(
+      `Your own stance, kept (in your own words; needs no source, never a gap): ${stances.length}`,
+    );
+    for (const claim of stances)
+      lines.push(
+        `  ✓ ${named(claim)}`,
+        `      ${claim.material ?? ""}: "${brief(claim.quote ?? "", 200)}"`,
+      );
+  }
   if (explained.length > 0) {
     lines.push(`Explained in the material: ${explained.length}`);
     for (const claim of explained)
@@ -10319,6 +12571,23 @@ export function cmdRound(
 
 export interface DraftOptions {
   dryRun: boolean;
+  /** Seconds an agent has to start, for this run only (`--start-timeout`, D-60). */
+  startTimeout?: number;
+  /** Seconds the host waits for one step, for this run only (`--wait-timeout`, D-60). */
+  waitTimeout?: number;
+}
+
+/** The limits a command was given for one run. */
+function overrideOf(options: { startTimeout?: number; waitTimeout?: number }): LimitOverride {
+  return {
+    ...(options.startTimeout !== undefined ? { startSeconds: options.startTimeout } : {}),
+    ...(options.waitTimeout !== undefined ? { waitSeconds: options.waitTimeout } : {}),
+  };
+}
+
+/** The agent timeouts in force, in one line of the assembly. */
+function limitsLine(watch: WatchOptions): string {
+  return `  timeouts:    start ${secondsText(Math.round(watch.startTimeoutMs / 1000))} (${watch.from.start}), wait ${secondsText(Math.round(watch.waitTimeoutMs / 1000))} (${watch.from.wait})`;
 }
 
 /**
@@ -10338,6 +12607,7 @@ export async function cmdDraft(
   if (!options.dryRun) requireHost(deps.env, "Writing a draft round");
   const project = openProject(projectDir ?? deps.cwd);
   const asm = assembleDraft(project, storyId, !options.dryRun);
+  asm.limits = watchOptions(project, asm.layers, overrideOf(options));
   const assembled = assemblyLines(deps, asm);
   const assembly = {
     story: storyId,
@@ -10349,6 +12619,7 @@ export async function cmdDraft(
     goal: asm.goal,
     modules: asm.modules.switches,
     fill: asm.fill,
+    limits: runLimits(limitsOf(asm)),
     standard: asm.standard
       ? {
           title: asm.standard.title,
@@ -10381,16 +12652,18 @@ export async function cmdDraft(
       `Round ${loop.rounds.length} of story "${storyId}" is written and waits for you. Say how it reads: bungo feel --story ${storyId} (or take one: bungo accept --story ${storyId}). The next round is written from your words.`,
     );
   }
-  if (loop.next === "accepted") {
+  // The person's own text accepted before any round leaves the loop open
+  // for a first round: bungo drafts from it when asked to (D-58).
+  if (loop.next === "accepted" && loop.latest !== null) {
     throw stop(
       "already_accepted",
-      `You accepted variant ${loop.acceptance?.variant ?? ""} of round ${loop.rounds.length}. To reopen the piece, say what should change: bungo feel --story ${storyId}`,
+      `You accepted ${acceptedText(loop.acceptance, loop.rounds.length)}. To reopen the piece, say what should change: bungo feel --story ${storyId}`,
     );
   }
   if (loop.next === "cap") {
     throw stop(
       "round_cap_reached",
-      `${loop.rounds.length} round(s) are written, which is the project's cap (review_loop.max_rounds = ${asm.cap.max_rounds}, ${asm.cap.from}). Accept the current draft: bungo accept --story ${storyId}, or raise the cap in a rules layer. Your last reaction is on record and goes into the next round.`,
+      `${loop.rounds.length} round(s) are written, which is the project's cap (review_loop.max_rounds = ${asm.cap.max_rounds}, ${asm.cap.from}). Accept the current draft: bungo accept --story ${storyId}, or, when your person wants another round, raise this story's cap: ${raiseCapCommand(storyId, loop.rounds.length + 1)} (an agent they left it to: --decided-by <agent name> with the words in which they did). Your last reaction is on record and goes into the next round.`,
     );
   }
 
@@ -10703,7 +12976,7 @@ export async function cmdDraft(
       compoundingLine(project, asm.layers),
       ...(atCap
         ? [
-            `This was round ${asm.round}, the last the project's cap allows. You can still say how it reads; to go on after that, accept one or raise the cap.`,
+            `This was round ${asm.round}, the last the project's cap allows. You can still say how it reads; to go on after that, accept one or raise this story's cap: ${raiseCapCommand(asm.story.id, asm.round + 1)}`,
           ]
         : []),
       `Next: say how it reads, in your own words: bungo feel --story ${storyId}`,
@@ -11483,9 +13756,9 @@ async function confirmReaction(
 
 function nextAfterFeel(storyId: string, after: DraftState, withEntries: boolean): string {
   if (after.next === "accepted")
-    return `you accepted variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
+    return `you accepted ${acceptedText(after.acceptance, after.rounds.length)}; nothing more is written. To reopen the piece, say what should change: bungo feel --story ${storyId}`;
   return after.next === "cap"
-    ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise "review_loop": {"max_rounds": <n>} and then run bungo draft --story ${storyId}`
+    ? `the project's round cap is reached. Accept the current draft: bungo accept --story ${storyId}, or raise this story's cap (${raiseCapCommand(storyId, after.rounds.length + 1)}) and then run bungo draft --story ${storyId}`
     : after.next === "feel"
       ? `bungo feel --story ${storyId}   (round ${after.rounds.length} waits for what you say)`
       : withEntries
@@ -11515,17 +13788,23 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
     `  align to:    ${rewrite.align_to ?? "no person named — judged by genre, goal, facts and visuals"}`,
     `  base:        ${
       rewrite.previous
-        ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${rewrite.base.draft} variant ${rewrite.base.variant}`
-        : `${rewrite.base.draft} variant ${rewrite.base.variant}`
+        ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${baseText(rewrite.base)}`
+        : baseText(rewrite.base)
     }`,
     ...(rewrite.series
       ? [
           `  series:      ${rewrite.series.id} episode ${rewrite.series.episode} (bible digest ${rewrite.series.bible_digest.slice(0, 12)})`,
           ...(rewrite.series.previousEpisode
             ? [
-                `  previous:    episode ${rewrite.series.episode - 1}, rewrite ${rewrite.series.previousEpisode.id}`,
+                `  previous:    episode ${rewrite.series.episode - 1}, rewrite ${rewrite.series.previousEpisode.id}${rewrite.series.previousEpisode.bible.id !== rewrite.series.id ? ` (written against bible ${rewrite.series.previousEpisode.bible.id}, digest ${rewrite.series.previousEpisode.bible.digest.slice(0, 12)})` : ""}`,
               ]
-            : [`  previous:    none; the first episode checks against the bible's handoffs alone`]),
+            : rewrite.series.episode > 1
+              ? [
+                  `  previous:    none; no rewrite of episode ${rewrite.series.episode - 1} is written yet, so the opening checks against the bible's handoffs alone`,
+                ]
+              : [
+                  `  previous:    none; the first episode checks against the bible's handoffs alone`,
+                ]),
         ]
       : []),
     ...(rewrite.reaction
@@ -11573,6 +13852,7 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
         ? `"${asm.standard.title}" (${asm.standard.bars.map((b) => b.id).join(", ")}); the reviewer notes each bar`
         : "none; the reviewer judges from the principles and the goal"
     }`,
+    limitsLine(limitsOf(asm)),
   ];
 }
 
@@ -11595,7 +13875,7 @@ function seriesAssemblyLines(deps: Deps, asm: Assembly): string[] {
   const base = rewriteBase(asm.project, asm.story, undefined);
   return [
     `Series ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
-    `  base:        ${base.draft} variant ${base.variant}`,
+    `  base:        ${baseText(base)}`,
     ...(series.reaction
       ? [
           `  you said:    "${brief(series.reaction.words, 160)}"`,
@@ -11629,6 +13909,7 @@ function seriesAssemblyLines(deps: Deps, asm: Assembly): string[] {
         ? `"${asm.standard.title}" (${asm.standard.bars.map((b) => b.id).join(", ")}); the reviewer notes each bar`
         : "none; the reviewer judges from the principles and the goal"
     }`,
+    limitsLine(limitsOf(asm)),
   ];
 }
 
@@ -11653,6 +13934,10 @@ export interface RewriteOptions {
   series?: string;
   /** Which episode of the bible this rewrite is (D-39); with `series`. */
   episode?: number;
+  /** Seconds an agent has to start, for this run only (`--start-timeout`, D-60). */
+  startTimeout?: number;
+  /** Seconds the host waits for one step, for this run only (`--wait-timeout`, D-60). */
+  waitTimeout?: number;
 }
 
 /**
@@ -11684,6 +13969,7 @@ export async function cmdRewrite(
     options.series,
     options.episode,
   );
+  asm.limits = watchOptions(project, asm.layers, overrideOf(options));
   const rewrite = asm.rewrite as NonNullable<Assembly["rewrite"]>;
   const assembled = rewriteAssemblyLines(deps, asm);
   const assembly = {
@@ -11706,6 +13992,7 @@ export async function cmdRewrite(
         }
       : {}),
     ...(rewrite.reaction ? { reaction: rewrite.reaction.id } : {}),
+    limits: runLimits(limitsOf(asm)),
     ...(rewrite.cinematography
       ? {
           cinematography: {
@@ -11980,6 +14267,13 @@ export async function cmdRewrite(
       facts_invented: facts.invented,
       visual_mismatches: textListOf(alignmentDoc.visuals.mismatches) ?? [],
       voice_markers_unconfirmed: unconfirmed,
+      ...(fluencyCheckOf(alignmentDoc)
+        ? {
+            fluency: fluencyCheckOf(alignmentDoc) as NonNullable<
+              RewriteRecord["alignment"]
+            >["fluency"],
+          }
+        : {}),
       ...(continuity ? { continuity } : {}),
       ...(rewrite.cinematography
         ? {
@@ -12101,6 +14395,13 @@ export async function cmdRewrite(
       voice_markers_found: markerCheck.found.map((m) => m.marker),
       voice_markers_missing: markerCheck.missing.map((m) => m.marker),
       voice_markers_unconfirmed: unconfirmed,
+      ...(fluencyCheckOf(alignmentDoc)
+        ? {
+            fluency: fluencyCheckOf(alignmentDoc) as NonNullable<
+              RewriteRecord["alignment"]
+            >["fluency"],
+          }
+        : {}),
       ...(continuity ? { continuity } : {}),
       ...(hostContinuity ? { continuity_breaks_host: hostContinuity.breaks } : {}),
       assembly,
@@ -12111,6 +14412,19 @@ export async function cmdRewrite(
       ...sceneLines,
       `Voice: ${alignmentDoc.voice.fit} — ${alignmentDoc.voice.notes}`,
       `Goal: ${alignmentDoc.goal.fit} — ${alignmentDoc.goal.notes}`,
+      ...(record.alignment?.fluency
+        ? [
+            `Fluency: ${record.alignment.fluency.fit} — ${record.alignment.fluency.notes}`,
+            ...(record.alignment.fluency.breaks.length > 0
+              ? [`Fluency breaks: ${record.alignment.fluency.breaks.join("; ")}`]
+              : []),
+            ...record.alignment.fluency.transitions
+              .filter((t) => t.holds === "no")
+              .map(
+                (t) => `Transition ${t.from ?? "opening"} -> ${t.to ?? "ending"}: no — ${t.note}`,
+              ),
+          ]
+        : []),
       ...(continuity
         ? [
             `Continuity: ${continuity.fit} — ${continuity.notes}`,
@@ -12257,6 +14571,7 @@ async function cmdSeriesDraft(
       return { draft: base.draft, variant: base.variant };
     })(),
     ...(series.reaction ? { reaction: series.reaction.id } : {}),
+    limits: runLimits(limitsOf(asm)),
     genre: packetGenre(asm.genre),
     topic: asm.topic,
     material: asm.material.map(({ file: _file, ...rest }) => rest),
@@ -12593,6 +14908,7 @@ async function seriesFeel(
         [],
       ),
       compoundingLine(project, loadLayers(project, next)),
+      ...convergenceLines(project, loadLayers(project, next), next),
       ...recurrenceLines(project),
       `Next: draft the bible again from these words: bungo series draft --story ${storyId}`,
     ],
@@ -12927,6 +15243,7 @@ async function feelRewrite(
         [],
       ),
       compoundingLine(project, loadLayers(project, next)),
+      ...convergenceLines(project, loadLayers(project, next), next),
       ...recurrenceLines(project),
       `Next: rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}`,
     ],
@@ -12958,6 +15275,15 @@ export interface FeelOptions extends RelayOptions {
   run?: string;
   /** With `run`: the person sets that proposal aside; no entry is recorded. */
   drop?: boolean;
+}
+
+/**
+ * Why there is nothing to feel yet, and where the person's words go before
+ * any round: an instruction or a view about the piece is a direction, which
+ * the first round is given (D-58; the need of PR #36, D-60).
+ */
+function noRoundToFeel(storyId: string): string {
+  return `Nothing has been drafted for story "${storyId}" yet, so there is no round to say how it reads. Write a round first: bungo draft --story ${storyId}. What the person said about the piece before any round (an instruction, a view of theirs) is a direction, and the first round is given it: bungo direction --story ${storyId} --decided-by person ${RELAY_HINT}`;
 }
 
 /**
@@ -12994,10 +15320,7 @@ export async function cmdFeel(
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
   const latest = draftState(story, cap).latest;
   if (!latest) {
-    throw notReady(
-      "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
-    );
+    throw notReady("no_draft", noRoundToFeel(storyId));
   }
   const extractor = extractorOrWhy(project, layers);
   const text: string[] = [];
@@ -13015,7 +15338,13 @@ export async function cmdFeel(
         draft: { rounds: after.rounds.length, next: after.next },
         ...data,
       },
-      text: [...text, ...lines, compoundingLine(project, layers), ...recurrenceLines(project)],
+      text: [
+        ...text,
+        ...lines,
+        compoundingLine(project, layers),
+        ...convergenceLines(project, layers, story),
+        ...recurrenceLines(project),
+      ],
     };
   };
 
@@ -13374,10 +15703,7 @@ async function feelRelayed(
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
   const latest = draftState(story, cap).latest;
   if (!latest) {
-    throw notReady(
-      "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
-    );
+    throw notReady("no_draft", noRoundToFeel(storyId));
   }
   const source = relayedSource(relay.from, relay.words);
   const extractor = extractorOrWhy(project, layers);
@@ -13403,7 +15729,12 @@ async function feelRelayed(
         draft: { rounds: after.rounds.length, next: after.next },
         ...data,
       },
-      text: [...lines, compoundingLine(project, layers), ...recurrenceLines(project)],
+      text: [
+        ...lines,
+        compoundingLine(project, layers),
+        ...convergenceLines(project, layers, story),
+        ...recurrenceLines(project),
+      ],
     };
   };
   const filedLines = (filed: ReturnType<typeof fileFeedback>, round: number): string[] => {
@@ -13515,7 +15846,7 @@ async function feelRelayed(
       throw notReady(
         "no_entries_to_decide",
         [
-          `No words of the person about round ${latest.round} are waiting for their entries to be decided${loop.acceptance ? `: the piece is accepted (variant ${loop.acceptance.variant} of round ${latest.round}), and its latest words were answered or set aside before that` : ""}. Nothing was recorded.`,
+          `No words of the person about round ${latest.round} are waiting for their entries to be decided${loop.acceptance ? `: the piece is accepted (${acceptedText(loop.acceptance, latest.round)}), and its latest words were answered or set aside before that` : ""}. Nothing was recorded.`,
           ...(held.length > 0
             ? [
                 `What an agent proposed for earlier words of the person is still held, and nobody decided it:`,
@@ -13918,7 +16249,7 @@ async function feelHeldRun(
   const stands =
     after.next === "accepted"
       ? [
-          `This does not reopen story ${storyId}: variant ${after.acceptance?.variant ?? ""} of round ${after.rounds.length} stays accepted, and no round is written from it.${drop ? "" : " What was kept counts for later pieces."}`,
+          `This does not reopen story ${storyId}: ${acceptedText(after.acceptance, after.rounds.length)} stays accepted, and no round is written from it.${drop ? "" : " What was kept counts for later pieces."}`,
         ]
       : [];
   return {
@@ -13952,6 +16283,7 @@ async function feelHeldRun(
       ...stands,
       `Next: ${nextAfterFeel(storyId, after, !drop && entries.length > 0)}`,
       compoundingLine(project, layers),
+      ...convergenceLines(project, layers, story),
       ...recurrenceLines(project),
     ],
   };
@@ -14352,9 +16684,27 @@ function reframeWordsOf(
       };
     }
     case "direction": {
-      const notes = resolveMaterial(project, story, layers, false).filter(
+      const directions = resolveMaterial(project, story, layers, false).filter(
         (m) => m.kind === DIRECTION_KIND,
       );
+      // A direction an agent decided is not the person's words, and a reframer
+      // reads the person's words only (D-58).
+      // By name: the person may give, in their own words, a direction with
+      // the same text an agent once decided, and theirs is then a note.
+      const byAgent = new Set(
+        (story.material ?? []).filter((m) => m.decided_by?.by === "agent").map((m) => m.name),
+      );
+      const agents = directions.filter((m) => byAgent.has(m.name));
+      const notes = directions.filter((m) => !byAgent.has(m.name));
+      const named0 = material !== undefined ? agents.find((m) => m.name === material) : undefined;
+      if (
+        named0 !== undefined ||
+        (material === undefined && notes.length === 0 && agents.length > 0)
+      )
+        throw configError(
+          "direction_not_person",
+          `${named0 !== undefined ? `The direction "${named0.name}" was` : `Every direction of story "${story.id}" was`} decided by an agent, not said by the person, and a reframe reads the person's own words only. Reframe the person's own words instead: --from feel, --from goal, or a direction the person gave (bungo direction --decided-by person). Nothing was started.`,
+        );
       const listed = notes.map((m) => `  ${m.name} (${m.sha256.slice(0, 12)})`);
       if (notes.length === 0)
         throw notReady(
@@ -15398,15 +17748,263 @@ function reframeAnswerLines(content: RoundContent): string[] {
   return lines;
 }
 
+export interface ProductionOptions extends RelayOptions {
+  rewrite?: string;
+  designTokensSha256?: string;
+  producer?: string;
+  handoff?: string;
+  artifactSha256?: string;
+  sourceRef?: string;
+  mode?: string;
+  build?: string;
+  url?: string;
+  visibility?: string;
+}
+
+export const PRODUCTION_ACTIONS = ["handoff", "build", "reaction", "release", "list"] as const;
+
+/**
+ * `bungo production handoff|build|reaction|release|list` (D-56): record
+ * what happened after copy, without doing any of it. Production happens
+ * outside bungo, with whatever producer the project uses; the host only
+ * checks the chain (build -> handoff -> rewrite) and appends one record
+ * of hashes and references to the story's ledger. It runs no build,
+ * fetches no artifact and publishes nothing. A reaction is a person's
+ * words about a build, typed or relayed word for word, on its own record
+ * type: it is not a copy feel and moves no draft loop.
+ */
+export async function cmdProduction(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  action: string,
+  options: ProductionOptions,
+): Promise<CommandResult> {
+  if (!(PRODUCTION_ACTIONS as readonly string[]).includes(action))
+    throw configError(
+      "unknown_production_action",
+      `production takes an action (${PRODUCTION_ACTIONS.join(", ")}); "${action}" is not one. See bungo production --help.`,
+    );
+  const project = openProject(projectDir ?? deps.cwd);
+  const story = loadStory(project, storyId);
+  if (action === "list") {
+    const records = productionRecordsOf(story.records);
+    return {
+      exit: 0,
+      data: { story: storyId, production: records, revision: story.revision },
+      text:
+        records.length > 0
+          ? [
+              `Production records for story ${storyId}, oldest first:`,
+              ...records.map((record) => `  ${productionLine(record)}`),
+            ]
+          : [
+              `No production records for story ${storyId} yet. Hand a rewrite to a producer: bungo production handoff --story ${storyId} --rewrite <rewrite id> --design-tokens-sha256 <sha256> --producer "<who or what>"`,
+            ],
+    };
+  }
+  requireHost(deps.env, "Recording production");
+  const at = deps.now().toISOString();
+  let record: ProductionRecord;
+  if (action === "handoff") {
+    record = makeHandoff(story.records, {
+      id: `production-handoff-${deps.randomHex(8)}`,
+      rewrite: options.rewrite,
+      designTokensSha256: options.designTokensSha256,
+      producer: options.producer,
+      recordedAt: at,
+    });
+  } else if (action === "build") {
+    record = makeBuild(story.records, {
+      id: `production-build-${deps.randomHex(8)}`,
+      handoff: options.handoff,
+      artifactSha256: options.artifactSha256,
+      sourceRef: options.sourceRef,
+      producer: options.producer,
+      mode: options.mode,
+      recordedAt: at,
+    });
+  } else if (action === "release") {
+    record = makeRelease(story.records, {
+      id: `production-release-${deps.randomHex(8)}`,
+      build: options.build,
+      url: options.url,
+      visibility: options.visibility,
+      recordedAt: at,
+    });
+  } else {
+    // reaction: a person's words about a build. The build is checked
+    // before anyone is asked for words, so a mistyped id costs no answer.
+    const build = options.build?.trim() ?? "";
+    if (!story.records.some((r) => r.type === "production-build" && r.id === build))
+      throw configError(
+        "unknown_build",
+        `No production build "${build}" on this story's ledger. Nothing was recorded.`,
+      );
+    const template = `bungo production reaction --story ${storyId} --build ${build} ${RELAY_HINT}`;
+    const relay = relayed(deps, options, "Recording a reaction to a build", template);
+    let words: string;
+    let source: PersonSource;
+    if (relay) {
+      words = relay.words;
+      source = relayedSource(relay.from, relay.words);
+    } else {
+      requirePerson(deps.human, deps.env, "Recording a reaction to a build", template);
+      heading(deps.human, `How does the build read? Story ${storyId}, build ${build}`, [
+        "Your words are recorded exactly as typed, against this build. They are not a reaction to the copy.",
+        "",
+      ]);
+      const typed = await deps.human.ask("How does it read? Say it in your own words.");
+      if (typed.trim() === "")
+        throw notReady("reaction_empty", "No answer was typed. Nothing was recorded.");
+      await confirm(
+        deps.human,
+        [`your reaction to build ${build}: "${brief(typed, 200)}"`],
+        "reaction_declined",
+      );
+      words = typed;
+      source = HUMAN_SOURCE;
+    }
+    record = makeReaction(story.records, {
+      id: `production-reaction-${deps.randomHex(8)}`,
+      build,
+      words,
+      source,
+      recordedAt: at,
+    });
+  }
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  const what =
+    record.type === "production-reaction"
+      ? `the person's reaction to build ${record.build} of story ${storyId} (${record.id}, revision ${next.revision}), ${sourceText(record.source)}: "${brief(record.words, 200)}"`
+      : `${productionLine(record)} (revision ${next.revision})`;
+  const nextStep =
+    record.type === "production-handoff"
+      ? `when the producer has built from it, record the build: bungo production build --story ${storyId} --handoff ${record.id} --artifact-sha256 <sha256> --source-ref "<ref>" --producer "<who or what>" --mode production|exploration`
+      : record.type === "production-build"
+        ? record.mode === "production"
+          ? `record how it reads (bungo production reaction --story ${storyId} --build ${record.id}), and where it is released once it is put somewhere (bungo production release --story ${storyId} --build ${record.id} --url <url> --visibility private|public|unlisted); bungo publishes nothing`
+          : "an exploration build can never be released; build again as --mode production when one is for release"
+        : record.type === "production-reaction"
+          ? `the words answer build ${record.build}; they move no draft loop`
+          : `the release is on record; changing it where it lives is yours to do, and a new visibility is a new release record`;
+  return {
+    exit: 0,
+    data: { story: storyId, production: record, revision: next.revision },
+    text: recorded([what], [nextStep]),
+  };
+}
+
 export interface AcceptOptions extends RelayOptions {
   variant?: string;
+  /** A file that holds the person's own text: what they wrote or settled themself (D-58). */
+  textFile?: string;
+  /** A rewrite, by its id, whose script the person takes as the piece (D-58). */
+  rewrite?: string;
+}
+
+/** What a file named by --text-file holds (D-58): the person's own text for accept, the direction for direction. */
+type TextFileUse = "own-text" | "direction";
+
+/**
+ * Read a file named by --text-file: a regular file, UTF-8, not empty, at
+ * most MAX_MATERIAL_BYTES. `use` says what it holds, in the refusals.
+ */
+function readOwnText(
+  deps: Deps,
+  given: string,
+  use: TextFileUse = "own-text",
+): { text: string; sha256: string; bytes: number } {
+  const holds =
+    use === "own-text"
+      ? "the person's own text, exactly as they settled it"
+      : "the direction, as it was decided";
+  const file = path.resolve(deps.cwd, given);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    throw configError(
+      "text_file_missing",
+      `There is no file "${given}". --text-file names the file that holds ${holds}. Nothing was recorded.`,
+    );
+  }
+  if (!stat.isFile())
+    throw configError(
+      "text_file_missing",
+      `"${given}" is not a regular file. --text-file names the file that holds ${holds}. Nothing was recorded.`,
+    );
+  if (stat.size > MAX_MATERIAL_BYTES)
+    throw configError(
+      "text_too_large",
+      `"${given}" is larger than ${MAX_MATERIAL_BYTES} bytes, the most --text-file takes. Nothing was recorded.`,
+    );
+  const bytes = fs.readFileSync(file);
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw configError(
+      "text_not_utf8",
+      `"${given}" is not UTF-8 text. --text-file takes UTF-8 text only: save the file that holds ${holds} as UTF-8. Nothing was recorded.`,
+    );
+  }
+  if (text.trim() === "")
+    throw configError(
+      "text_empty",
+      use === "own-text"
+        ? `"${given}" holds no text. The person's own text is accepted from a file that holds it. Nothing was recorded.`
+        : `"${given}" holds no text. A direction is recorded from a file that holds it. Nothing was recorded.`,
+    );
+  return { text, sha256: sha256(bytes), bytes: bytes.length };
 }
 
 /**
- * `bungo accept`: the person takes one variant of the latest round as the
- * piece. It is their decision, recorded from a terminal, at any round: when
- * they are happy with it, or when the round cap is reached. It publishes
- * nothing.
+ * A copy-stage acceptance supersedes an accepted rewrite: accepted/copy.md
+ * now holds the copy, so the script beside it, which no longer matches the
+ * latest acceptance, is removed (D-58).
+ */
+function dropAcceptedScript(project: Project, storyId: string): void {
+  fs.rmSync(path.join(project.root, ...acceptedRel(storyId, "script.json").split("/")), {
+    force: true,
+  });
+}
+
+/** A script as text for a person to read and for accepted/copy.md: scene by scene. */
+function scriptMarkdown(script: Script): string {
+  return script.scenes
+    .map((scene) =>
+      [
+        `## ${scene.id}`,
+        "",
+        `Picture: ${scene.picture}`,
+        "",
+        `Voiceover: ${scene.voiceover}`,
+        ...(scene.on_screen ? ["", `On screen: ${scene.on_screen}`] : []),
+        "",
+        `Timing: ${scene.timing_seconds} s`,
+      ].join("\n"),
+    )
+    .join("\n\n");
+}
+
+/** The tree digest of the evidence a rewrite's script is read from, as readRewriteScript picks it. */
+function rewriteTreeDigest(project: Project, storyId: string, record: RewriteRecord): string {
+  const runs = listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id);
+  const run =
+    runs.find((r) => r.step === "cinematography") ?? runs.find((r) => r.step === "rewrite");
+  return run?.tree_sha256 ?? "";
+}
+
+const ACCEPT_TEMPLATE = (storyId: string): string =>
+  `bungo accept --story ${storyId} --variant <id> | --text-file <path> | --rewrite <rewrite id> ${RELAY_HINT}`;
+
+/**
+ * `bungo accept`: the person takes a piece as final: one variant of the
+ * latest round, their own text from a file (what they wrote or settled
+ * themself), or a rewrite's script (D-58). It is their decision, typed at a
+ * terminal or relayed word for word, at any round. The piece is named by its
+ * flag, never read out of their words. It publishes nothing.
  */
 export async function cmdAccept(
   deps: Deps,
@@ -15415,27 +18013,30 @@ export async function cmdAccept(
   options: AcceptOptions,
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
-  const relay = relayed(
-    deps,
-    options,
-    "Accepting a draft",
-    `bungo accept --story ${storyId} --variant <id> ${RELAY_HINT}`,
-  );
-  if (!relay)
-    requirePerson(
-      deps.human,
-      deps.env,
-      "Accepting a draft",
-      `bungo accept --story ${storyId} --variant <id> ${RELAY_HINT}`,
+  const named = [
+    ...(options.variant !== undefined ? ["--variant"] : []),
+    ...(options.textFile !== undefined ? ["--text-file"] : []),
+    ...(options.rewrite !== undefined ? ["--rewrite"] : []),
+  ];
+  if (named.length > 1)
+    throw configError(
+      "accept_one_piece",
+      `An acceptance names one piece: a variant (--variant), the person's own text (--text-file) or a rewrite (--rewrite). ${named.join(" and ")} were given. Nothing was recorded.`,
     );
+  const relay = relayed(deps, options, "Accepting a piece", ACCEPT_TEMPLATE(storyId));
+  if (!relay) requirePerson(deps.human, deps.env, "Accepting a piece", ACCEPT_TEMPLATE(storyId));
   const story = loadStory(project, storyId);
+  if (options.textFile !== undefined)
+    return acceptOwnText(deps, project, story, options.textFile, relay);
+  if (options.rewrite !== undefined)
+    return acceptRewrite(deps, project, story, options.rewrite, relay);
   const cap = reviewLoopCap(loadLayers(project, story))?.max_rounds ?? null;
   const loop = draftState(story, cap);
   const latest = loop.latest;
   if (!latest) {
     throw notReady(
       "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
+      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}. Or, when the person wrote the piece themself: bungo accept --story ${storyId} --text-file <path> ${RELAY_HINT}`,
     );
   }
   const content = readRound(project, latest, story);
@@ -15450,11 +18051,11 @@ export async function cmdAccept(
   let verbatim: string;
   let source: PersonSource = HUMAN_SOURCE;
   if (relay) {
-    // Which variant the person takes is theirs to say; it is not read out of their words.
+    // Which piece the person takes is theirs to say; it is not read out of their words.
     if (chosen === null)
       throw configError(
         "variant_required",
-        `Say which variant the person accepted: --variant <id>. Round ${latest.round} has ${ids.join(", ")}. Nothing was recorded.`,
+        `Say which piece the person accepted: --variant <id> (round ${latest.round} has ${ids.join(", ")}), --text-file <path> for their own text, or --rewrite <rewrite id>. Nothing was recorded.`,
       );
     verbatim = relay.words;
     source = relayedSource(relay.from, relay.words);
@@ -15498,7 +18099,7 @@ export async function cmdAccept(
   }
   const variant = content.variants.find((v) => v.id === chosen) as Variant;
   const at = deps.now().toISOString();
-  const output = `${ROADMAP_DIR}/stories/${storyId}/accepted/copy.md`;
+  const output = acceptedRel(storyId, "copy.md");
   const record: AcceptanceRecord = {
     type: "acceptance",
     id: `acceptance-r${latest.round}-${deps.randomHex(8)}`,
@@ -15506,6 +18107,7 @@ export async function cmdAccept(
     draft: latest.id,
     round: latest.round,
     variant: variant.id,
+    piece: { kind: "variant" },
     verbatim,
     bound_sha256: latest.runs.find((r) => r.step === "write")?.tree_sha256 ?? "",
     output,
@@ -15515,6 +18117,7 @@ export async function cmdAccept(
   // The ledger first: the file only ever holds a variant the ledger records as accepted.
   const next = appendRecords(project, storyId, story.revision, [record]);
   writeFileAtomic(path.join(project.root, ...output.split("/")), `${variant.text.trimEnd()}\n`);
+  dropAcceptedScript(project, storyId);
   return {
     exit: 0,
     data: { story: storyId, acceptance: record, revision: next.revision, output },
@@ -15535,4 +18138,689 @@ export async function cmdAccept(
       ),
     ],
   };
+}
+
+/** Where the host keeps what a person accepted, relative to the project root. */
+function acceptedRel(storyId: string, name: string): string {
+  return `${ROADMAP_DIR}/stories/${storyId}/accepted/${name}`;
+}
+
+/** The person's words about an acceptance at a terminal, after they were shown the piece, and their confirmation. */
+async function acceptAtTerminal(
+  deps: Deps,
+  title: string,
+  shownText: string,
+  what: string,
+): Promise<string> {
+  heading(deps.human, title, [
+    "Accepting is your decision and it is recorded as yours. It publishes nothing.",
+  ]);
+  deps.human.say(shownText.trimEnd());
+  deps.human.say("");
+  const verbatim = await deps.human.ask(
+    "Anything you want to say about it? Your words are kept as typed. Press Enter to skip.",
+  );
+  await confirm(
+    deps.human,
+    [what, ...(verbatim.trim() !== "" ? [`your words: "${brief(verbatim, 200)}"`] : [])],
+    "acceptance_declined",
+  );
+  return verbatim;
+}
+
+/**
+ * `bungo accept --text-file`: the person's own text is the piece (D-58).
+ * It is named by its file and recorded as theirs, not as a variant: the
+ * host copies it, keeps its digest, and writes it to accepted/copy.md. It
+ * is bound to the latest round when there is one, and settles the draft
+ * loop there like a variant.
+ */
+async function acceptOwnText(
+  deps: Deps,
+  project: Project,
+  story: Story,
+  given: string,
+  relay: { from: string; words: string } | null,
+): Promise<CommandResult> {
+  const storyId = story.id;
+  const own = readOwnText(deps, given);
+  const latest = story.records.filter((r): r is DraftRecord => r.type === "draft").at(-1) ?? null;
+  const shown = shownPath(project, path.resolve(deps.cwd, given));
+  const verbatim = relay
+    ? relay.words
+    : await acceptAtTerminal(
+        deps,
+        `Accept your own text. Story ${storyId}${latest ? `, after round ${latest.round}` : ""}`,
+        own.text,
+        `you accept your own text in ${shown} (sha256 ${own.sha256.slice(0, 12)}) as the copy of story ${storyId}`,
+      );
+  const source: PersonSource = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
+  const copy = acceptedRel(storyId, `own-text-${own.sha256.slice(0, 12)}.md`);
+  const output = acceptedRel(storyId, "copy.md");
+  const record: AcceptanceRecord = {
+    type: "acceptance",
+    id: `acceptance-own-${deps.randomHex(8)}`,
+    stage: "copy",
+    draft: latest?.id ?? "",
+    round: latest?.round ?? 0,
+    variant: "",
+    piece: { kind: "own-text", sha256: own.sha256, bytes: own.bytes, from: shown, copy },
+    verbatim,
+    bound_sha256: own.sha256,
+    output,
+    source,
+    recorded_at: deps.now().toISOString(),
+  };
+  // The host's copy first, checked, so the ledger never names a copy that is not there.
+  const copyFile = path.join(project.root, ...copy.split("/"));
+  writeFileAtomic(copyFile, own.text);
+  if (hashFile(copyFile) !== own.sha256) {
+    fs.rmSync(copyFile, { force: true });
+    throw conflict("text_changed", `"${given}" changed while it was copied. Nothing was recorded.`);
+  }
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  writeFileAtomic(path.join(project.root, ...output.split("/")), `${own.text.trimEnd()}\n`);
+  dropAcceptedScript(project, storyId);
+  return {
+    exit: 0,
+    data: { story: storyId, acceptance: record, revision: next.revision, output },
+    text: recorded(
+      [
+        relay
+          ? `the person accepted their own text from ${shown} as the copy of story ${storyId} (${record.id}, sha256 ${own.sha256.slice(0, 12)}, revision ${next.revision}), ${sourceText(source)}: "${brief(verbatim, 200)}"`
+          : `you accepted your own text from ${shown} as the copy of story ${storyId} (${record.id}, sha256 ${own.sha256.slice(0, 12)}, revision ${next.revision})`,
+        `the accepted text is in ${output}; the host's copy is ${copy}`,
+      ],
+      [
+        "publishing is yours to do; bungo publishes nothing.",
+        `to turn it into a script: bungo rewrite --story ${storyId} --style <word>`,
+      ],
+    ),
+  };
+}
+
+/**
+ * `bungo accept --rewrite`: a rewrite's script is the piece (D-58). The
+ * script is read from the host's own evidence, checked against its digest,
+ * and written to accepted/copy.md (as text) and accepted/script.json. The
+ * record is of the script stage: it does not move the draft loop.
+ */
+async function acceptRewrite(
+  deps: Deps,
+  project: Project,
+  story: Story,
+  rewriteId: string,
+  relay: { from: string; words: string } | null,
+): Promise<CommandResult> {
+  const storyId = story.id;
+  const rewrite = story.records.find(
+    (r): r is RewriteRecord => r.type === "rewrite" && r.id === rewriteId,
+  );
+  if (!rewrite) {
+    const known = story.records.filter((r) => r.type === "rewrite").map((r) => r.id);
+    throw notReady(
+      "rewrite_missing",
+      `Story "${storyId}" has no rewrite "${rewriteId}".${known.length > 0 ? ` Its rewrites: ${known.join(", ")}.` : ""} Nothing was recorded.`,
+    );
+  }
+  const { script } = readRewriteScript(project, storyId, rewrite);
+  const text = scriptMarkdown(script);
+  const verbatim = relay
+    ? relay.words
+    : await acceptAtTerminal(
+        deps,
+        `Accept a rewrite. Story ${storyId}, rewrite ${rewrite.id} (${rewrite.style})`,
+        text,
+        `you accept rewrite ${rewrite.id} as the piece of story ${storyId}`,
+      );
+  const source: PersonSource = relay ? relayedSource(relay.from, relay.words) : HUMAN_SOURCE;
+  const output = acceptedRel(storyId, "copy.md");
+  const scriptOutput = acceptedRel(storyId, "script.json");
+  const tree = rewriteTreeDigest(project, storyId, rewrite);
+  const record: AcceptanceRecord = {
+    type: "acceptance",
+    id: `acceptance-rw-${deps.randomHex(8)}`,
+    stage: "script",
+    draft: rewrite.base.draft,
+    round: 0,
+    variant: "",
+    piece: {
+      kind: "rewrite",
+      rewrite: rewrite.id,
+      script_sha256: digestJson(script),
+      tree_sha256: tree,
+    },
+    verbatim,
+    bound_sha256: tree,
+    output,
+    source,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  writeFileAtomic(path.join(project.root, ...output.split("/")), `${text.trimEnd()}\n`);
+  writeJson(path.join(project.root, ...scriptOutput.split("/")), script);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      acceptance: record,
+      revision: next.revision,
+      output,
+      script_output: scriptOutput,
+    },
+    text: recorded(
+      [
+        relay
+          ? `the person accepted rewrite ${rewrite.id} as the piece of story ${storyId} (${record.id}, revision ${next.revision}), ${sourceText(source)}: "${brief(verbatim, 200)}"`
+          : `you accepted rewrite ${rewrite.id} as the piece of story ${storyId} (${record.id}, revision ${next.revision})`,
+        `the script is in ${output} (as text) and ${scriptOutput}`,
+      ],
+      [
+        "publishing is yours to do; bungo publishes nothing.",
+        `for production: bungo production handoff --story ${storyId} --rewrite ${rewrite.id} --design-tokens-sha256 <sha256> --producer "<who or what>"`,
+      ],
+    ),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// direction: an instruction, or what an agent decided for the person (D-58)
+// ---------------------------------------------------------------------------
+
+export interface DirectionOptions extends RelayOptions {
+  /** "person", or the name of the agent that decided it. */
+  decidedBy?: string;
+  /** The direction in the agent's own words, when an agent decided it. */
+  text?: string;
+  /** A file that holds the agent's direction, for one that does not fit a flag. */
+  textFile?: string;
+  /**
+   * The person asks for the rule itself to change, not only this piece
+   * (D-59): only with `--decided-by person`, and relayed only together with
+   * their own words that ask for it.
+   */
+  houseRule?: boolean;
+}
+
+const PERSON_DECIDER = "person";
+const MAX_AGENT_NAME = 80;
+
+const DIRECTION_TEMPLATE = (storyId: string): string =>
+  `bungo direction --story ${storyId} --decided-by person ${RELAY_HINT}   or   bungo direction --story ${storyId} --decided-by <agent name> --text "<the direction>" [${RELAY_HINT}]`;
+
+/**
+ * `bungo direction`: a direction for the piece that is not a reaction to a
+ * round (D-58). Feel holds only how the person says a round reads, in their
+ * words; an instruction they gave, or a decision an agent made because they
+ * left it to the agent, goes here. It is recorded where a direction note has
+ * always been, as material of kind `direction` that later rounds and
+ * rewrites are given, with who decided it:
+ *   --decided-by person     their instruction, which is their words exactly,
+ *                           typed or relayed with --relayed-from/--verbatim
+ *   --decided-by <agent>    the agent's direction in its own words (--text or
+ *                           --text-file); a relay, when given, carries the
+ *                           words in which the person left it to the agent
+ * An agent's direction is never recorded as the person's words: reframe
+ * refuses it, and every packet says who decided it.
+ */
+export async function cmdDirection(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: DirectionOptions,
+): Promise<CommandResult> {
+  requireHost(deps.env, "Recording a direction");
+  const project = openProject(projectDir ?? deps.cwd);
+  const decidedBy = options.decidedBy?.trim() ?? "";
+  if (decidedBy === "")
+    throw configError(
+      "decided_by_required",
+      `Say who decided the direction: --decided-by person when it is the person's own instruction, or --decided-by <agent name> when an agent decided it. ${DIRECTION_TEMPLATE(storyId)}. Nothing was recorded.`,
+    );
+  // "person" in any case is the person; a name that only spells the person
+  // otherwise ("the person", "the-person") is refused, never taken for an
+  // agent's name (D-58).
+  const byPerson = decidedBy.toLowerCase() === PERSON_DECIDER;
+  const spellsPerson = /^(the)?person$/.test(decidedBy.toLowerCase().replace(/[^a-z]/g, ""));
+  if (!byPerson && (spellsPerson || decidedBy.length > MAX_AGENT_NAME || /[\r\n]/.test(decidedBy)))
+    throw configError(
+      "invalid_decided_by",
+      spellsPerson
+        ? `"${decidedBy}" names the person, not an agent. For the person's own instruction write --decided-by person; for a direction an agent decided, write that agent's name. Nothing was recorded.`
+        : `--decided-by takes "person" or an agent's name on one line, at most ${MAX_AGENT_NAME} characters. Nothing was recorded.`,
+    );
+  if (options.text !== undefined && options.textFile !== undefined)
+    throw configError(
+      "direction_one_text",
+      "Give the direction once: as --text, or in a file with --text-file. Nothing was recorded.",
+    );
+  const given = options.text !== undefined || options.textFile !== undefined;
+  if (byPerson && given)
+    throw configError(
+      "direction_person_takes_words",
+      `A direction the person gave is their own words: relay them exactly with --relayed-from "<where>" --verbatim "<their exact words>", never a summary, and no --text. If you decided it yourself, say so: --decided-by <your name> --text "<the direction>". Nothing was recorded.`,
+    );
+  if (!byPerson && !given)
+    throw configError(
+      "direction_text_required",
+      `A direction an agent decided needs its text: --text "<the direction>" or --text-file <path>. ${DIRECTION_TEMPLATE(storyId)}. Nothing was recorded.`,
+    );
+  if (options.houseRule === true && !byPerson)
+    throw configError(
+      "house_rule_person_only",
+      "--house-rule marks the person's own request for the rule itself to change. It is taken only with --decided-by person and their own words; an agent's direction never marks one. Nothing was recorded.",
+    );
+  const relay = relayed(deps, options, "Recording a direction", DIRECTION_TEMPLATE(storyId));
+  const story = loadStory(project, storyId);
+  let text: string;
+  let decider: DirectionDecider;
+  let from: string;
+  if (byPerson) {
+    let source: PersonSource;
+    if (relay) {
+      text = relay.words;
+      source = relayedSource(relay.from, relay.words);
+    } else {
+      requirePerson(deps.human, deps.env, "Recording a direction", DIRECTION_TEMPLATE(storyId));
+      heading(deps.human, `A direction for story ${storyId}`, [
+        "This is an instruction for the piece, not how a round reads. Your words are kept as typed.",
+      ]);
+      text = await deps.human.ask("What is your direction for the piece?");
+      if (text.trim() === "")
+        throw notReady("direction_empty", "No direction was given. Nothing was recorded.");
+      await confirm(
+        deps.human,
+        [
+          `your direction for story ${storyId}: "${brief(text, 200)}"`,
+          ...(options.houseRule === true
+            ? ["marked as a house rule: you ask for the rule itself to change, not only this piece"]
+            : []),
+        ],
+        "direction_declined",
+      );
+      source = HUMAN_SOURCE;
+    }
+    decider = { by: "person", source };
+    from = "bungo direction (the person)";
+  } else {
+    if (options.textFile !== undefined) {
+      text = readOwnText(deps, options.textFile, "direction").text;
+      from = shownPath(project, path.resolve(deps.cwd, options.textFile));
+    } else {
+      text = options.text as string;
+      from = `bungo direction (${decidedBy})`;
+    }
+    if (text.trim() === "")
+      throw configError("text_empty", "The direction holds no text. Nothing was recorded.");
+    decider = {
+      by: "agent",
+      agent: decidedBy,
+      ...(relay
+        ? { delegation: { words: relay.words, source: relayedSource(relay.from, relay.words) } }
+        : {}),
+    };
+  }
+  const digest = sha256(text);
+  // The same direction by the same decider is nothing new. The same text by
+  // another decider is: the person giving an agent's wording as their own
+  // instruction is recorded as theirs, beside the agent's (D-58).
+  // An agent's direction given now with the person's delegating words is
+  // new beside one recorded without them, or with other words: the
+  // delegation is never dropped as "nothing new".
+  const sameDecider = (other: DirectionDecider | undefined): boolean =>
+    other !== undefined &&
+    (decider.by === "person"
+      ? other.by === "person"
+      : other.by === "agent" &&
+        other.agent === decider.agent &&
+        (decider.delegation === undefined || other.delegation?.words === decider.delegation.words));
+  const already = (story.material ?? []).find(
+    (m) => m.kind === DIRECTION_KIND && m.sha256 === digest && sameDecider(m.decided_by),
+  );
+  const houseRule =
+    options.houseRule === true && decider.by === "person"
+      ? { marked_at: deps.now().toISOString(), source: decider.source }
+      : undefined;
+  const offerAfter = (current: Story): string[] =>
+    decider.by === "person" ? convergenceLines(project, loadLayers(project, current), current) : [];
+  if (already && houseRule !== undefined && already.house_rule === undefined) {
+    // Given again with the mark: the mark is added to the direction on record (D-59).
+    const marked = updateStory(project, storyId, story.revision, (current) => ({
+      ...current,
+      material: (current.material ?? []).map((m) =>
+        m.name === already.name ? { ...m, house_rule: houseRule } : m,
+      ),
+    }));
+    const entry = (marked.material ?? []).find((m) => m.name === already.name) as StoryMaterial;
+    return {
+      exit: 0,
+      data: {
+        story: storyId,
+        revision: marked.revision,
+        direction: entry,
+        added: false,
+        house_rule_marked: true,
+      },
+      text: [
+        ...recorded(
+          [
+            `the house-rule mark on the person's direction ${already.name} for story ${storyId}, ${sourceText(houseRule.source)}: they ask for the rule itself to change, not only this piece (revision ${marked.revision})`,
+          ],
+          [`bungo next --story ${storyId}`],
+        ),
+        ...offerAfter(marked),
+      ],
+    };
+  }
+  if (already)
+    return {
+      exit: 0,
+      data: { story: storyId, revision: story.revision, direction: already, added: false },
+      text: [
+        `Nothing new: this direction is already on record for story ${storyId} as ${already.name}${already.house_rule !== undefined ? ", marked as a house rule" : ""}.`,
+      ],
+    };
+  const name = uniqueName(
+    `direction-${digest.slice(0, 12)}.md`,
+    new Set((story.material ?? []).map((m) => m.name)),
+  );
+  const rel = `${materialRel(storyId)}/${name}`;
+  const file = path.join(project.root, ...rel.split("/"));
+  ensureDir(path.dirname(file));
+  writeFileAtomic(file, text);
+  const entry: StoryMaterial = {
+    name,
+    kind: DIRECTION_KIND,
+    sha256: digest,
+    bytes: Buffer.byteLength(text),
+    path: rel,
+    from,
+    added_at: deps.now().toISOString(),
+    decided_by: decider,
+    ...(houseRule !== undefined ? { house_rule: houseRule } : {}),
+  };
+  const next = updateStory(project, storyId, story.revision, (current) => ({
+    ...current,
+    material: [...(current.material ?? []), entry],
+  }));
+  const who =
+    decider.by === "person"
+      ? relay
+        ? `the person's direction, ${sourceText(decider.source)}`
+        : "your direction"
+      : decider.delegation
+        ? `a direction decided by ${decider.agent}, which the person left to it, ${sourceText(decider.delegation.source)}: "${brief(decider.delegation.words, 200)}"`
+        : `a direction decided by ${decider.agent} (no words of the person's left it to the agent)`;
+  return {
+    exit: 0,
+    data: { story: storyId, revision: next.revision, direction: entry, added: true },
+    text: [
+      ...recorded(
+        [
+          `${who} for story ${storyId}, as material ${name} (kind ${DIRECTION_KIND}, sha256 ${digest.slice(0, 12)}, revision ${next.revision})`,
+          `"${brief(text, 200)}"`,
+        ],
+        [
+          "later rounds and rewrites are given it, with who decided it; it is not a reaction and moves no draft loop.",
+          `bungo next --story ${storyId}`,
+        ],
+      ),
+      ...(houseRule !== undefined
+        ? [
+            "Marked as a house rule: the person asks for the rule itself to change, not only this piece.",
+          ]
+        : []),
+      ...offerAfter(next),
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// story limits: the round cap and the agent timeouts of one story (D-60)
+// ---------------------------------------------------------------------------
+
+export interface StoryLimitsOptions extends RelayOptions {
+  /** "person", or the name of the agent the person left it to. */
+  decidedBy?: string;
+  /** review_loop.max_rounds for this story. */
+  maxRounds?: number;
+  /** timeouts.start_seconds for this story. */
+  startTimeout?: number;
+  /** timeouts.wait_seconds for this story. */
+  waitTimeout?: number;
+}
+
+const LIMITS_TEMPLATE = (storyId: string): string =>
+  `bungo story limits --story ${storyId} [--max-rounds <n>] [--start-timeout <seconds>] [--wait-timeout <seconds>] --decided-by person ${RELAY_HINT}   or   --decided-by <agent name> ${RELAY_HINT} (the person's words that left it to the agent)`;
+
+/** The command that raises a story's round cap to `rounds`, as an error or a closing line names it. */
+export function raiseCapCommand(storyId: string, rounds: number): string {
+  return `bungo story limits --story ${storyId} --max-rounds ${rounds} --decided-by person ${RELAY_HINT}`;
+}
+
+/**
+ * `bungo story limits`: the round cap (`review_loop.max_rounds`) and the
+ * agent timeouts (`timeouts.start_seconds`, `timeouts.wait_seconds`) of one
+ * story, written into its own rules layer,
+ * `story-rules/layers/story/<id>.json`. The file is made when it is missing;
+ * every other key in it stays as it was. Who decided is recorded on the
+ * story's ledger the way a direction records it (D-58): the person, typed or
+ * relayed word for word, or an agent, and an agent only with the person's
+ * words that left it to the agent: the command writes the rules dir and
+ * spends rounds, and an agent's own say-so is not enough for that (D-60).
+ */
+export async function cmdStoryLimits(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: StoryLimitsOptions,
+): Promise<CommandResult> {
+  requireHost(deps.env, "Setting a story's limits");
+  const project = openProject(projectDir ?? deps.cwd);
+  const set: LimitsRecord["set"] = {
+    ...(options.maxRounds !== undefined ? { max_rounds: options.maxRounds } : {}),
+    ...(options.startTimeout !== undefined ? { start_seconds: options.startTimeout } : {}),
+    ...(options.waitTimeout !== undefined ? { wait_seconds: options.waitTimeout } : {}),
+  };
+  if (Object.keys(set).length === 0)
+    throw configError(
+      "limits_required",
+      `Say what to set: --max-rounds <n>, --start-timeout <seconds>, --wait-timeout <seconds>, one or more. ${LIMITS_TEMPLATE(storyId)}. Nothing was written.`,
+    );
+  for (const [key, value] of Object.entries(set))
+    if (!Number.isInteger(value) || value < 1)
+      throw configError(
+        "invalid_limit",
+        `${key} must be a whole number of at least 1. Nothing was written.`,
+      );
+  const decidedBy = options.decidedBy?.trim() ?? "";
+  if (decidedBy === "")
+    throw configError(
+      "decided_by_required",
+      `Say who decided: --decided-by person when the person said so, or --decided-by <agent name> when they left it to an agent. ${LIMITS_TEMPLATE(storyId)}. Nothing was written.`,
+    );
+  const byPerson = decidedBy.toLowerCase() === PERSON_DECIDER;
+  const spellsPerson = /^(the)?person$/.test(decidedBy.toLowerCase().replace(/[^a-z]/g, ""));
+  if (!byPerson && (spellsPerson || decidedBy.length > MAX_AGENT_NAME || /[\r\n]/.test(decidedBy)))
+    throw configError(
+      "invalid_decided_by",
+      spellsPerson
+        ? `"${decidedBy}" names the person, not an agent. When the person said so, write --decided-by person. Nothing was written.`
+        : `--decided-by takes "person" or an agent's name on one line, at most ${MAX_AGENT_NAME} characters. Nothing was written.`,
+    );
+  const relay = relayed(deps, options, "Setting a story's limits", LIMITS_TEMPLATE(storyId));
+  if (!byPerson && !relay)
+    throw configError(
+      "limits_need_delegation",
+      `An agent sets a story's limits only when the person left it to the agent: pass on the words in which they did, exactly, with --relayed-from "<where>" --verbatim "<their exact words>". When the person said what to set, write --decided-by person with their words. ${LIMITS_TEMPLATE(storyId)}. Nothing was written.`,
+    );
+  const planned = planLimits(project, storyId, set);
+  if (planned.same)
+    return {
+      exit: 0,
+      data: {
+        story: storyId,
+        revision: planned.story.revision,
+        layer: planned.rel,
+        set,
+        added: false,
+      },
+      text: [`Nothing new: ${planned.rel} already sets ${limitsText(set)}. Nothing was written.`],
+    };
+  let decider: DirectionDecider;
+  let words: string | null = null;
+  if (byPerson) {
+    if (relay) {
+      decider = { by: "person", source: relayedSource(relay.from, relay.words) };
+      words = relay.words;
+    } else {
+      requirePerson(deps.human, deps.env, "Setting a story's limits", LIMITS_TEMPLATE(storyId));
+      heading(deps.human, `Limits for story ${storyId}`, [
+        `They are written into ${planned.rel}; everything else in it stays.`,
+      ]);
+      await confirm(deps.human, [`${limitsText(set)} for story ${storyId}`], "limits_declined");
+      decider = { by: "person", source: HUMAN_SOURCE };
+    }
+  } else {
+    const delegation = relay as { from: string; words: string };
+    decider = {
+      by: "agent",
+      agent: decidedBy,
+      delegation: {
+        words: delegation.words,
+        source: relayedSource(delegation.from, delegation.words),
+      },
+    };
+  }
+  // Read again: the person may have taken a while to confirm, and the
+  // story or its layer may have moved meanwhile. What is written is what
+  // is there now, with these limits set.
+  const plan = planLimits(project, storyId, set);
+  if (plan.same)
+    return {
+      exit: 0,
+      data: { story: storyId, revision: plan.story.revision, layer: plan.rel, set, added: false },
+      text: [`Nothing new: ${plan.rel} already sets ${limitsText(set)}. Nothing was written.`],
+    };
+  const { before, rel, text } = plan;
+  const record: LimitsRecord = {
+    type: "limits",
+    id: `limits-${deps.randomHex(8)}`,
+    set,
+    before,
+    layer: rel,
+    layer_sha256: sha256(text),
+    decided_by: decider,
+    words,
+    revision: plan.story.revision + 1,
+    recorded_at: deps.now().toISOString(),
+  };
+  // Who decided goes on the ledger first; the layer is written only once it
+  // is there, so a cap is never in force without the record of who set it.
+  const next = updateStory(project, storyId, plan.story.revision, (now) => ({
+    ...now,
+    records: [...now.records, record],
+  }));
+  ensureDir(path.dirname(plan.file));
+  writeFileAtomic(plan.file, text);
+  const who =
+    decider.by === "person"
+      ? relay
+        ? `as the person said, ${sourceText(decider.source)}: "${brief(words ?? "", 200)}"`
+        : "as you decided"
+      : `decided by ${decider.agent}, which the person left it to${decider.delegation ? `, ${sourceText(decider.delegation.source)}: "${brief(decider.delegation.words, 200)}"` : ""}`;
+  const loop = draftState(next, reviewLoopCap(loadLayers(project, next))?.max_rounds ?? null);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      revision: next.revision,
+      layer: rel,
+      set,
+      before,
+      record,
+      added: true,
+      draft: { rounds: loop.rounds.length, next: loop.next },
+    },
+    text: recorded(
+      [
+        `${limitsText(set)} for story ${storyId} in ${rel} (${record.id}, revision ${next.revision}), ${who}`,
+        `before: round cap ${before.max_rounds ?? "none"}, start timeout ${secondsText(before.start_seconds)}, wait ${secondsText(before.wait_seconds)}`,
+      ],
+      [loop.next === "draft" ? `bungo draft --story ${storyId}` : `bungo next --story ${storyId}`],
+    ),
+  };
+}
+
+/**
+ * The story's own layer with these limits set, read from disk now: the
+ * file, its text, what was in force before, and whether it already says so.
+ * Refuses a layer that would not be one bungo reads; writes nothing.
+ */
+function planLimits(
+  project: Project,
+  storyId: string,
+  set: LimitsRecord["set"],
+): {
+  story: Story;
+  rel: string;
+  file: string;
+  text: string;
+  before: LimitsRecord["before"];
+  same: boolean;
+} {
+  const story = loadStory(project, storyId);
+  const layers = loadLayers(project, story);
+  const rel = [RULES_DIR, "layers", "story", `${story.id}.json`].join("/");
+  const file = path.join(project.root, ...rel.split("/"));
+  const current = exists(file) ? readJson(file) : null;
+  if (current !== null && (typeof current !== "object" || Array.isArray(current)))
+    throw configError(
+      "invalid_layer",
+      `${rel} is not a JSON object. Fix it by hand first; nothing was written.`,
+    );
+  const raw: Record<string, unknown> =
+    current !== null
+      ? { ...(current as Record<string, unknown>) }
+      : { schema: "bungo-layer/v1", layer: "story", id: story.id };
+  if (set.max_rounds !== undefined) raw["review_loop"] = { max_rounds: set.max_rounds };
+  if (set.start_seconds !== undefined || set.wait_seconds !== undefined) {
+    const was = raw["timeouts"];
+    raw["timeouts"] = {
+      ...(was !== null && typeof was === "object" && !Array.isArray(was) ? was : {}),
+      ...(set.start_seconds !== undefined ? { start_seconds: set.start_seconds } : {}),
+      ...(set.wait_seconds !== undefined ? { wait_seconds: set.wait_seconds } : {}),
+    };
+  }
+  // The result has to be a layer bungo reads, before anything is written.
+  const parsed = parseLayer(raw, rel);
+  if (parsed.layer !== "story")
+    throw configError(
+      "invalid_layer",
+      `${rel}: layer is "${parsed.layer}", expected "story" for this location. Nothing was written.`,
+    );
+  const capBefore = reviewLoopCap(layers);
+  const watchBefore = watchOptions(project, layers);
+  const before: LimitsRecord["before"] = {
+    max_rounds: capBefore?.max_rounds ?? null,
+    start_seconds: Math.round(watchBefore.startTimeoutMs / 1000),
+    wait_seconds: Math.round(watchBefore.waitTimeoutMs / 1000),
+    from: {
+      max_rounds: capBefore ? `${capBefore.from.layer}:${capBefore.from.layer_id}` : null,
+      start: watchBefore.from.start,
+      wait: watchBefore.from.wait,
+    },
+  };
+  const text = `${JSON.stringify(raw, null, 2)}\n`;
+  const same = current !== null && `${JSON.stringify(current, null, 2)}\n` === text;
+  return { story, rel, file, text, before, same };
+}
+
+/** What `story limits` sets, in words. */
+function limitsText(set: LimitsRecord["set"]): string {
+  return [
+    ...(set.max_rounds !== undefined ? [`round cap ${set.max_rounds}`] : []),
+    ...(set.start_seconds !== undefined ? [`start timeout ${secondsText(set.start_seconds)}`] : []),
+    ...(set.wait_seconds !== undefined ? [`wait ${secondsText(set.wait_seconds)}`] : []),
+  ].join(", ");
 }

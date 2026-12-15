@@ -25,6 +25,7 @@ import {
 import {
   advance,
   assistAndCollect,
+  principlesReview,
   draftAgent,
   makeWorld,
   QUICK,
@@ -942,6 +943,8 @@ describe("bungo setup principles, relayed", () => {
       skill: FLOOR,
       change: "add",
       text: ADD,
+      conflicts: [],
+      scope: "project",
       note: "two reactions ask for fewer hedges",
     },
     {
@@ -950,6 +953,8 @@ describe("bungo setup principles, relayed", () => {
       change: "replace",
       find: "remove it.",
       text: "cut it.",
+      conflicts: [],
+      scope: "project",
       note: "plainer",
     },
   ];
@@ -971,7 +976,9 @@ describe("bungo setup principles, relayed", () => {
       schema: "bungo-principles-proposal/v1",
       edits: EDITS.map((e) => ({ ...e, because: run.context.entries ?? [] })),
     }));
-    await assistAndCollect(world, "principles-review", "review.json", passingReview);
+    await assistAndCollect(world, "principles-review", "review.json", (run) =>
+      principlesReview(run),
+    );
     world.human.interactive = false;
   }
 
@@ -1033,7 +1040,8 @@ describe("bungo setup principles, relayed", () => {
       expect(await code(() => setup("principles", { ...relay, keepText: [text] })), text).toBe(
         "pick_mismatch/2",
       );
-    expect(await code(() => setup("principles", { ...relay, editText: [`${E1}=x`] }))).toBe(
+    // An edit's text with no wording after "=" rewords nothing (D-59 builds --edit-text here).
+    expect(await code(() => setup("principles", { ...relay, editText: [`${E1}=`] }))).toBe(
       "invalid_edit/2",
     );
     expect(
@@ -1252,7 +1260,7 @@ describe("relay flags at the command line", () => {
       ["log", "--pick-none"],
       ["standard", "--no-entries"],
       ["principles", "--pick-text"],
-      ["principles", "--edit-text"],
+      ["principles", "--drop-text"],
       ["status", "--relayed-from"],
       ["lint", "--pick-text"],
     ] as const) {

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1249de7cf6580-1111c6-0
+title: Records updated
+status: recorded
+description: 'records closeout: release fields and stale progress corrected before acceptance'
+refs:
+- RM-70
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-14T14:19:46.915Z
+updated_at: 2026-12-14T14:19:46.915Z
+data:
+  recorded_at: 2026-12-14T14:19:46.915Z
+  revisions:
+    RM-70: b1e509fa408be1490dfdda8feafc844d248ff0140c21dd9da36dc150f52558fc
+  transitions:
+  - after_revision: b1e509fa408be1490dfdda8feafc844d248ff0140c21dd9da36dc150f52558fc
+    before_revision: c7db4cf3fac387758ba8aefbf798347dc2a2b59a5eb72513b7c186c3f2d117e5
+    from: pending
+    id: RM-70
+    kind: roadmap
+    to: pending

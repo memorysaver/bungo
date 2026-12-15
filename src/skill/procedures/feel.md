@@ -7,6 +7,30 @@ description: Record how your person says a draft round reads, in their own words
 
 Your person read the round and told you how it reads. Record it.
 
+Only the person's own words go in feel: how the piece reads to them, as they
+said it. An instruction for the piece ("make it a minute", "use the bakery
+photo first"), or anything you or another agent decided for them, also when
+they said "you decide", is not a reaction. It goes in direction via
+`bungo direction`, never in feel:
+
+```text
+bungo direction --story <id> --decided-by person --relayed-from chat --verbatim "<their instruction, exactly>"
+bungo direction --story <id> --decided-by <your name> --text "<what you decided>" --relayed-from chat --verbatim "<the words in which they left it to you>"
+```
+
+- `--decided-by person` when the instruction is theirs: their exact words go
+  in `--verbatim`, nothing else.
+- `--decided-by <your name>` when you decided it: your wording goes in
+  `--text` (or `--text-file`). When they left it to you, relay the words in
+  which they did; leave the relay out when they did not.
+- bungo records it as material of kind `direction` with who decided it.
+  Later rounds and rewrites are given it, labelled that way. It moves no
+  draft loop and is never read as the person's words.
+- A direction of the person's is also an input of the next principles
+  proposal. When they ask for the rule itself to change, not only this
+  piece, add `--house-rule` to their direction, and only with their own
+  words that ask for it. You never add the mark for an agent's direction.
+
 ## 1. Their words
 
 ```text
@@ -76,6 +100,13 @@ it names. Read those back too, and relay what your person decides with
 ```text
 bungo draft --story <id>
 ```
+
+After their words are recorded, feel may also name pending principle
+convergence and one command for it (`bungo setup assist principles`, its
+review, a conflict to decide, or `bungo setup principles`). Tell your
+person; run it only with them. Inside a piece the keep/drop list waits
+until the piece is accepted, unless a direction of theirs carries
+`--house-rule`. See the procedure `setup`.
 
 ## How a rewrite reads
 

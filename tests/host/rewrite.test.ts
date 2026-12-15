@@ -108,6 +108,16 @@ function rewriteAgent(world: World): void {
               facts: { kept: [], missing: [], invented: [] },
               visuals: { mismatches: [] },
               left_out: [],
+              fluency: {
+                fit: "yes",
+                notes: "Reads aloud in order.",
+                breaks: [],
+                transitions: [
+                  { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                  { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+                  { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+                ],
+              },
             },
             null,
             2,
@@ -194,6 +204,20 @@ describe("rewrite: one command rewrites the accepted copy into a script", () => 
     expect(prompt).toContain("storyboard-script");
     expect(prompt).toContain("No person to align to is named for this rewrite");
     expect(all(dry)).toContain("Dry run: nothing was written and hc was not contacted.");
+  });
+
+  test("the assembly shows the agent timeouts in force and where each comes from (D-60)", async () => {
+    const dry = await cmdRewrite(world.deps, world.root, QUICK, "screenplay", {
+      dryRun: true,
+      waitTimeout: 3600,
+    });
+    expect(all(dry)).toContain(
+      "  timeouts:    start 3 minutes (built-in default), wait 60 minutes (--wait-timeout for this run)",
+    );
+    expect((dry.data["assembly"] as Record<string, unknown>)["limits"]).toMatchObject({
+      start_seconds: 180,
+      wait_seconds: 3600,
+    });
   });
 
   test("align-to with no voice skill leaves the markers unconfirmed, never passed", async () => {

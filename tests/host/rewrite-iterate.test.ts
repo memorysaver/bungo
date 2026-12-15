@@ -124,6 +124,21 @@ function iteratingAgent(world: World): void {
               facts: { kept: [], missing: [], invented: [] },
               visuals: { mismatches: [] },
               left_out: [],
+              fluency: {
+                fit: "yes",
+                notes: "Reads aloud in order.",
+                breaks: [],
+                transitions: previous
+                  ? [
+                      { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                      { from: "scene-1", to: null, holds: "yes", note: "Carries." },
+                    ]
+                  : [
+                      { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+                      { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+                      { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+                    ],
+              },
             },
             null,
             2,
@@ -183,6 +198,8 @@ describe("rewrite iteration: a reaction to a rewrite, and the next rewrite from 
       source: expect.objectContaining({ kind: "relayed" }),
     });
     expect(readVoiceLog(world).map((e) => e["words"])).toContain("merge the first two scenes");
+    // D-59: the person's words on a rewrite are offered for convergence; the rewrite itself offers nothing.
+    expect(all(result)).toContain("Principle convergence pending");
     // The draft loop does not move: the piece is still accepted.
     expect(draftState(loadStory(openProject(world.root), QUICK), 3).next).toBe("accepted");
   });
@@ -269,6 +286,8 @@ describe("rewrite iteration: a reaction to a rewrite, and the next rewrite from 
     });
     expect(result.exit).toBe(0);
     expect(all(result)).toContain("The first two scenes merged into one card");
+    // D-59: a rewrite adds none of the person's words, so it offers no convergence.
+    expect(all(result)).not.toContain("Principle convergence");
     const story = readStoryOf(world, QUICK);
     expect(story.records.at(-1)).toMatchObject({
       type: "rewrite",

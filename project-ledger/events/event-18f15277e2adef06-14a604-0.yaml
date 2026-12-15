@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15277e2adef06-14a604-0
+title: Records updated
+status: recorded
+description: 'PR62 review 3: conflicts copied after review, kept edit must change the quoted passage, house-rule mark on direction only'
+refs:
+- D-59
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T04:20:01.155Z
+updated_at: 2026-12-15T04:20:01.155Z
+data:
+  recorded_at: 2026-12-15T04:20:01.155Z
+  revisions:
+    D-59: e764a8fac74d13cbf6bd43433588d794b8b28ee4d72228abc1a456d4b9aff255
+  transitions:
+  - after_revision: e764a8fac74d13cbf6bd43433588d794b8b28ee4d72228abc1a456d4b9aff255
+    before_revision: 43c273a6ce172c8b8557c2e29ccaa2cee1a5a7b6934434bd2df6abad7cd75ad5
+    from: pending
+    id: D-59
+    kind: decision
+    to: pending

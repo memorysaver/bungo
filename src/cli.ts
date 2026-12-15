@@ -12,6 +12,7 @@ import { JsonRpcHcClient } from "./hc/jsonrpc.ts";
 import { connectHc } from "./hc/stdio.ts";
 import {
   cmdAccept,
+  cmdDirection,
   cmdAdopt,
   cmdApprove,
   cmdCollect,
@@ -23,12 +24,14 @@ import {
   cmdInit,
   cmdLock,
   cmdNext,
+  cmdProduction,
   cmdRound,
   cmdRun,
   cmdSeries,
   cmdSetup,
   cmdStatus,
   cmdStory,
+  cmdStoryLimits,
   cmdTechnique,
   type CommandResult,
   type Deps,
@@ -38,7 +41,7 @@ import { commandHelp, COMMANDS, renderCommandHelp, renderHelp } from "./help.ts"
 import { MAIN_SKILL, procedure, PROCEDURES, reference, REFERENCES } from "./skill/index.ts";
 
 /** Kept equal to the version in package.json; a test compares the two. */
-export const VERSION = "0.16.0";
+export const VERSION = "0.21.0";
 
 /** `bungo --help`: the command map, for the agent that drives bungo. */
 export const HELP = renderHelp(VERSION);
@@ -97,6 +100,20 @@ export const VALUE_FLAGS = new Set([
   "episode",
   "style",
   "align-to",
+  "design-tokens-sha256",
+  "producer",
+  "handoff",
+  "artifact-sha256",
+  "source-ref",
+  "mode",
+  "build",
+  "url",
+  "visibility",
+  "text-file",
+  "decided-by",
+  "text",
+  "start-timeout",
+  "wait-timeout",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -109,6 +126,8 @@ export const BOOLEAN_FLAGS = new Set([
   "no-entries",
   "pick-none",
   "supersede",
+  "agree",
+  "house-rule",
   "needs-source-quote",
   "drop",
   "no-terms",
@@ -138,8 +157,20 @@ const RELAY = ["relayed-from", "verbatim", "verbatim-file"];
 export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   init: ["story", "topic", "material", "kind", "brand", "genre", "genre-kind", "max-rounds"],
   story: ["story", "topic", "material", "kind", "brand", "series"],
-  draft: ["story", "dry-run"],
-  rewrite: ["story", "style", "align-to", "from", "from-rewrite", "series", "episode", "dry-run"],
+  "story limits": ["story", "max-rounds", "start-timeout", "wait-timeout", "decided-by", ...RELAY],
+  draft: ["story", "dry-run", "start-timeout", "wait-timeout"],
+  rewrite: [
+    "story",
+    "style",
+    "align-to",
+    "from",
+    "from-rewrite",
+    "series",
+    "episode",
+    "dry-run",
+    "start-timeout",
+    "wait-timeout",
+  ],
   series: ["story", "series", "direction", "dry-run", ...RELAY],
   round: ["story"],
   feel: [
@@ -158,7 +189,8 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
     "run",
     "drop",
   ],
-  accept: ["story", "variant", ...RELAY],
+  accept: ["story", "variant", "text-file", "rewrite", ...RELAY],
+  direction: ["story", "decided-by", "text", "text-file", "house-rule", ...RELAY],
   next: ["story"],
   run: ["story", "role", "with", "dry-run"],
   status: ["story", "run"],
@@ -178,13 +210,18 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "setup keep": ["skill-id", "sentence", ...RELAY],
   "setup choose": ["pick-text", "pick-none", ...RELAY],
   "setup log": ["keep-text", "edit-text", "no-entries", ...RELAY],
-  "setup decide": ["flag", "supersede", ...RELAY],
+  "setup decide": ["flag", "supersede", "agree", ...RELAY],
   "setup standard": ["pick-text", "pick-none", "keep-text", "drop-text", "edit-text", ...RELAY],
-  "setup principles": ["keep-text", "no-entries", ...RELAY],
+  "setup principles": ["keep-text", "edit-text", "no-entries", ...RELAY],
   "technique list": ["story", "effect"],
   "technique suggest": ["story", "effect"],
   "technique pick": ["story", "effect", "pick-text", "skip-text", "pick-none", ...RELAY],
   reframe: ["story", "from", "material", "keep-text", "edit-text", "add", "no-terms", ...RELAY],
+  "production handoff": ["story", "rewrite", "design-tokens-sha256", "producer"],
+  "production build": ["story", "handoff", "artifact-sha256", "source-ref", "producer", "mode"],
+  "production reaction": ["story", "build", ...RELAY],
+  "production release": ["story", "build", "url", "visibility"],
+  "production list": ["story"],
   "reframe terms": [],
 };
 
@@ -198,9 +235,13 @@ function onlyOwnFlags(parsed: Parsed, command: string): void {
       ? `setup ${parsed.positional[1] ?? "status"}`
       : command === "technique"
         ? `technique ${parsed.positional[1] ?? "list"}`
-        : command === "reframe" && parsed.positional[1] === "terms"
-          ? "reframe terms"
-          : command;
+        : command === "production"
+          ? `production ${parsed.positional[1] ?? "list"}`
+          : command === "reframe" && parsed.positional[1] === "terms"
+            ? "reframe terms"
+            : command === "story" && parsed.positional[1] === "limits"
+              ? "story limits"
+              : command;
   const own = COMMAND_FLAGS[key];
   // An unknown command or setup action is refused by the command itself, with its own message.
   if (own === undefined) return;
@@ -289,6 +330,31 @@ function need(parsed: Parsed, name: string): string {
   if (value === undefined)
     throw configError("missing_option", `--${name} is required. See bungo --help.`);
   return value;
+}
+
+/**
+ * A whole number of at least 1 from a flag, or nothing when the flag is not
+ * given. Anything else is refused before anything is read or written.
+ */
+function wholeFlag(parsed: Parsed, name: string, what: string): number | undefined {
+  const value = one(parsed, name);
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value) || Number(value) < 1)
+    throw configError(
+      `invalid_${name.replaceAll("-", "_")}`,
+      `--${name} takes ${what}, a whole number of at least 1. Nothing was read or recorded.`,
+    );
+  return Number(value);
+}
+
+/** The agent timeouts a command takes for one run (D-60). */
+function timeoutFlags(parsed: Parsed): { startTimeout?: number; waitTimeout?: number } {
+  const startTimeout = wholeFlag(parsed, "start-timeout", "seconds");
+  const waitTimeout = wholeFlag(parsed, "wait-timeout", "seconds");
+  return {
+    ...(startTimeout !== undefined ? { startTimeout } : {}),
+    ...(waitTimeout !== undefined ? { waitTimeout } : {}),
+  };
 }
 
 /** Refuse words a command would otherwise drop without saying so. */
@@ -400,6 +466,18 @@ export async function main(
       }
       case "story": {
         const action = parsed.positional[1] ?? "show";
+        if (action === "limits") {
+          noExtraWords(parsed, 2, "story limits takes options only");
+          const decidedBy = one(parsed, "decided-by");
+          const maxRounds = wholeFlag(parsed, "max-rounds", "the number of rounds");
+          result = await cmdStoryLimits(deps, project, need(parsed, "story"), {
+            ...(decidedBy !== undefined ? { decidedBy } : {}),
+            ...(maxRounds !== undefined ? { maxRounds } : {}),
+            ...timeoutFlags(parsed),
+            ...relayFlags(parsed),
+          });
+          break;
+        }
         const rest = parsed.positional.slice(2);
         const kind = one(parsed, "kind");
         const brand = action === "brand" ? need(parsed, "brand") : one(parsed, "brand");
@@ -442,6 +520,7 @@ export async function main(
         noExtraWords(parsed, 1, "draft takes --story <id>");
         result = await cmdDraft(deps, project, need(parsed, "story"), {
           dryRun: parsed.flags.has("dry-run"),
+          ...timeoutFlags(parsed),
         });
         break;
       case "rewrite": {
@@ -460,6 +539,7 @@ export async function main(
           ...(alignTo !== undefined ? { alignTo } : {}),
           ...(series !== undefined ? { series } : {}),
           ...(episode !== undefined ? { episode: Number(episode) } : {}),
+          ...timeoutFlags(parsed),
         });
         break;
       }
@@ -510,10 +590,36 @@ export async function main(
         break;
       }
       case "accept": {
-        noExtraWords(parsed, 1, "accept takes --story <id> and --variant <id>");
+        noExtraWords(
+          parsed,
+          1,
+          "accept takes --story <id> and one of --variant <id>, --text-file <path>, --rewrite <rewrite id>",
+        );
         const variant = one(parsed, "variant");
+        const textFile = one(parsed, "text-file");
+        const rewrite = one(parsed, "rewrite");
         result = await cmdAccept(deps, project, need(parsed, "story"), {
           ...(variant !== undefined ? { variant } : {}),
+          ...(textFile !== undefined ? { textFile } : {}),
+          ...(rewrite !== undefined ? { rewrite } : {}),
+          ...relayFlags(parsed),
+        });
+        break;
+      }
+      case "direction": {
+        noExtraWords(
+          parsed,
+          1,
+          "direction takes --story <id>, --decided-by and the direction in flags",
+        );
+        const decidedBy = one(parsed, "decided-by");
+        const text = one(parsed, "text");
+        const textFile = one(parsed, "text-file");
+        result = await cmdDirection(deps, project, need(parsed, "story"), {
+          ...(decidedBy !== undefined ? { decidedBy } : {}),
+          ...(text !== undefined ? { text } : {}),
+          ...(textFile !== undefined ? { textFile } : {}),
+          ...(parsed.flags.has("house-rule") ? { houseRule: true } : {}),
           ...relayFlags(parsed),
         });
         break;
@@ -615,6 +721,37 @@ export async function main(
         });
         break;
       }
+      case "production": {
+        noExtraWords(
+          parsed,
+          2,
+          "production takes an action (handoff, build, reaction, release, list) and options",
+        );
+        const opt = (name: string, key: string): Record<string, string> => {
+          const value = one(parsed, name);
+          return value !== undefined ? { [key]: value } : {};
+        };
+        result = await cmdProduction(
+          deps,
+          project,
+          need(parsed, "story"),
+          parsed.positional[1] ?? "list",
+          {
+            ...opt("rewrite", "rewrite"),
+            ...opt("design-tokens-sha256", "designTokensSha256"),
+            ...opt("producer", "producer"),
+            ...opt("handoff", "handoff"),
+            ...opt("artifact-sha256", "artifactSha256"),
+            ...opt("source-ref", "sourceRef"),
+            ...opt("mode", "mode"),
+            ...opt("build", "build"),
+            ...opt("url", "url"),
+            ...opt("visibility", "visibility"),
+            ...relayFlags(parsed),
+          },
+        );
+        break;
+      }
       case "approve":
         noExtraWords(parsed, 1, "approve takes --story <id> and --gate <gate>");
         result = await cmdApprove(
@@ -642,6 +779,7 @@ export async function main(
           ...(sentence !== undefined ? { sentence } : {}),
           ...(flag !== undefined ? { flag } : {}),
           ...(parsed.flags.has("supersede") ? { supersede: true } : {}),
+          ...(parsed.flags.has("agree") ? { agree: true } : {}),
           ...(task !== undefined ? { task } : {}),
           ...(channel !== undefined ? { channel } : {}),
           ...(language !== undefined ? { language } : {}),

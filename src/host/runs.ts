@@ -80,8 +80,49 @@ export interface RunCore {
   start_screen?: string[];
   /** The folder-trust or permission dialog that kept the agent from starting. */
   start_prompt?: string;
+  /**
+   * The agent timeouts in force when the run was started, in seconds, and
+   * where each came from: a flag of the run, a rules layer, the machine's
+   * config or the built-in default (D-60).
+   */
+  limits?: RunLimits;
+  /**
+   * Starts of this run's agent that failed before it produced anything, in
+   * order. The host starts an agent once more after the first such failure
+   * (D-60), so a run holds one or two.
+   */
+  start_failures?: StartFailure[];
+  /**
+   * Why a start that failed was not tried again (D-60): its terminal could
+   * not be ended, or its candidate dir already holds files.
+   */
+  start_not_retried?: string;
+  /** A terminal of this run bungo could not end and that may still be running (D-60). */
+  left_running?: string;
   warnings: string[];
   history: { at: string; state: RunState; note: string }[];
+}
+
+/** The agent timeouts a run was started with (D-60). */
+export interface RunLimits {
+  start_seconds: number;
+  wait_seconds: number;
+  from: { start: string; wait: string };
+}
+
+/**
+ * One start of an agent that failed before it produced anything (D-60).
+ *   start_timeout  nothing happened within the start timeout
+ *   boot_error     the program ended, or hc lost its terminal, before it produced anything
+ */
+export interface StartFailure {
+  at: string;
+  terminal: string;
+  kind: "start_timeout" | "boot_error";
+  reason: string;
+  /** How long the host waited for this start, in seconds. */
+  waited_seconds: number;
+  screen: string[];
 }
 
 /** A run that works on one stage of one story. */
@@ -115,6 +156,12 @@ export interface SetupRunFile extends RunCore {
     /** principles: the single points among those entries, with their kind and the reaction each came from. */
     points?: { id: string; kind: string; reaction: string }[];
     principles?: { id: string; tree_sha256: string }[];
+    /** principles: the person's directions handed out, by ref, with the digest of their words (D-59). */
+    directions?: { ref: string; sha256: string }[];
+    /** principles: every edit had to declare its conflicts and its scope (D-59). */
+    declarations?: boolean;
+    /** principles-review: the ids of the edits it gives a verdict on, one each (D-59). */
+    edit_ids?: string[];
     /** standard, standard-review: the goal the standards are proposed for. */
     goal?: {
       id: string;
