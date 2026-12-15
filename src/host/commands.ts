@@ -12372,6 +12372,7 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
         ? `"${asm.standard.title}" (${asm.standard.bars.map((b) => b.id).join(", ")}); the reviewer notes each bar`
         : "none; the reviewer judges from the principles and the goal"
     }`,
+    limitsLine(limitsOf(asm)),
   ];
 }
 
@@ -12428,6 +12429,7 @@ function seriesAssemblyLines(deps: Deps, asm: Assembly): string[] {
         ? `"${asm.standard.title}" (${asm.standard.bars.map((b) => b.id).join(", ")}); the reviewer notes each bar`
         : "none; the reviewer judges from the principles and the goal"
     }`,
+    limitsLine(limitsOf(asm)),
   ];
 }
 
@@ -12510,6 +12512,7 @@ export async function cmdRewrite(
         }
       : {}),
     ...(rewrite.reaction ? { reaction: rewrite.reaction.id } : {}),
+    limits: runLimits(limitsOf(asm)),
     ...(rewrite.cinematography
       ? {
           cinematography: {
@@ -13088,6 +13091,7 @@ async function cmdSeriesDraft(
       return { draft: base.draft, variant: base.variant };
     })(),
     ...(series.reaction ? { reaction: series.reaction.id } : {}),
+    limits: runLimits(limitsOf(asm)),
     genre: packetGenre(asm.genre),
     topic: asm.topic,
     material: asm.material.map(({ file: _file, ...rest }) => rest),

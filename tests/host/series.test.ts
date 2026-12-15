@@ -272,6 +272,14 @@ describe("series: one command drafts a bible from the accepted copy", () => {
   test("the packet names the base, and the prompt says to draft the bible", async () => {
     const dry = await cmdSeries(world.deps, world.root, QUICK, "draft", { dryRun: true });
     expect(dry.exit).toBe(0);
+    // The agent timeouts in force, as every assembly shows them (D-60).
+    expect(all(dry)).toContain(
+      "  timeouts:    start 3 minutes (built-in default), wait 30 minutes (built-in default)",
+    );
+    expect((dry.data["assembly"] as Record<string, unknown>)["limits"]).toMatchObject({
+      start_seconds: 180,
+      wait_seconds: 1800,
+    });
     const packet = dry.data["packet"] as Record<string, unknown>;
     const draft = packet["draft"] as Record<string, unknown>;
     expect(draft["series"]).toMatchObject({
