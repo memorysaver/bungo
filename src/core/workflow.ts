@@ -246,6 +246,64 @@ function personAccepts(record: LedgerRecord, rewrite: string): boolean {
   );
 }
 
+function rewriteById(records: readonly LedgerRecord[], id: string): RewriteRecord | undefined {
+  return records.find((r): r is RewriteRecord => r.type === "rewrite" && r.id === id);
+}
+
+const isCopyAcceptance = (r: LedgerRecord): r is AcceptanceRecord =>
+  r.type === "acceptance" &&
+  (r as AcceptanceRecord).stage === "copy" &&
+  fromPerson((r as AcceptanceRecord).source);
+
+/**
+ * The person's latest acceptance of a rewrite, as the rewrite it accepted,
+ * unless a draft round, a reaction to the copy or a copy acceptance came
+ * after it: then the copy was reopened or taken again, and the copy in
+ * force decides.
+ */
+function latestAcceptedRewrite(records: readonly LedgerRecord[]): RewriteRecord | null {
+  const index = records.findLastIndex(
+    (r) =>
+      r.type === "acceptance" &&
+      fromPerson((r as AcceptanceRecord).source) &&
+      (r as AcceptanceRecord).piece?.kind === "rewrite",
+  );
+  if (index === -1) return null;
+  const reopened = records
+    .slice(index + 1)
+    .some(
+      (r) =>
+        r.type === "draft" ||
+        isCopyAcceptance(r) ||
+        (r.type === "reaction" &&
+          (r as ReactionRecord).rewrite === undefined &&
+          (r as ReactionRecord).series === undefined),
+    );
+  if (reopened) return null;
+  const piece = (records[index] as AcceptanceRecord).piece as { rewrite: string };
+  return rewriteById(records, piece.rewrite) ?? null;
+}
+
+/**
+ * Whether a rewrite written from a copy (not from another rewrite) is of
+ * the copy in force: its base names that copy, and for the person's own
+ * text the copy accepted when it was written had the same digest (every
+ * own-text acceptance names the same round and variant).
+ */
+function ofAcceptedCopy(
+  records: readonly LedgerRecord[],
+  index: number,
+  rewrite: RewriteRecord,
+  accepted: AcceptanceRecord,
+): boolean {
+  if (accepted.piece?.kind !== "own-text")
+    return rewrite.base.draft === accepted.draft && rewrite.base.variant === accepted.variant;
+  if (rewrite.base.draft !== accepted.draft || rewrite.base.variant !== OWN_TEXT_VARIANT)
+    return false;
+  const then = records.slice(0, index).findLast(isCopyAcceptance);
+  return then?.piece?.kind === "own-text" && then.piece.sha256 === accepted.piece.sha256;
+}
+
 export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
   const empty: LiveChain = {
     stages: [],
@@ -254,30 +312,41 @@ export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
     build: null,
     reaction: null,
   };
-  const loop = draftState(story, null);
-  const accepted = loop.next === "accepted" ? loop.acceptance : null;
-  if (!accepted) return empty;
   const records = story.records;
-  const baseVariant = accepted.piece?.kind === "own-text" ? OWN_TEXT_VARIANT : accepted.variant;
+  const loop = draftState(story, null);
+  // The copy in force: the draft loop's acceptance.
+  const accepted = loop.next === "accepted" ? loop.acceptance : null;
+  // The rewrite in force: the person's latest acceptance of a rewrite, when
+  // no round, reaction to the copy or copy acceptance came after it.
+  const acceptedRewrite = latestAcceptedRewrite(records);
+  if (!accepted && !acceptedRewrite) return empty;
+  const lineage = new Set<string>();
+  for (
+    let r: RewriteRecord | undefined = acceptedRewrite ?? undefined;
+    r !== undefined;
+    r = r.base.rewrite === undefined ? undefined : rewriteById(records, r.base.rewrite)
+  )
+    lineage.add(r.id);
   const stages: LiveStage[] = [];
   const add = (stage: string, record: string): void => {
     if (!stages.some((s) => s.stage === stage)) stages.push({ stage, record });
   };
-  add("copy", accepted.id);
+  if (accepted) add("copy", accepted.id);
   const live = new Map<string, RewriteRecord>();
   let current: RewriteRecord | null = null;
   let settled = false;
-  for (const record of records) {
+  records.forEach((record, index) => {
     if (record.type === "series" && (record as SeriesRecord).accepted)
       add("series-bible", record.id);
     if (record.type === "rewrite") {
       const rewrite = record as RewriteRecord;
       const from = rewrite.base.rewrite;
       const ofCopy =
-        from === undefined
-          ? rewrite.base.draft === accepted.draft && rewrite.base.variant === baseVariant
-          : live.has(from);
-      if (rewrite.script === null || !ofCopy) continue;
+        lineage.has(rewrite.id) ||
+        (from === undefined
+          ? accepted !== null && ofAcceptedCopy(records, index, rewrite, accepted)
+          : live.has(from));
+      if (rewrite.script === null || !ofCopy) return;
       live.set(rewrite.id, rewrite);
       observeRecord(rewrite, (stage, id) => add(stage, id));
       if (current === null || !settled || from === current.id) {
@@ -298,7 +367,7 @@ export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
       current = settles;
       settled = true;
     }
-  }
+  });
   const now = current as RewriteRecord | null;
   if (now === null) return { stages, rewrite: null, handoff: null, build: null, reaction: null };
   const at = records.indexOf(now);
@@ -320,9 +389,18 @@ export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
     ? after.findLast((r) => r.type === "production-release" && ref(r, "build") === build.id)
     : undefined;
   for (const record of [handoff, build, release]) if (record) add(record.type, record.id);
+  // A reaction is answered by the person's acceptance of that rewrite or by
+  // a handoff of it: either moves the piece past it.
   const said: ReactionRecord | null = latestReactionToRewrite(story, now.id);
   const answered =
-    said !== null && records.slice(records.indexOf(said) + 1).some((r) => personAccepts(r, now.id));
+    said !== null &&
+    records
+      .slice(records.indexOf(said) + 1)
+      .some(
+        (r) =>
+          personAccepts(r, now.id) ||
+          (r.type === "production-handoff" && ref(r, "rewrite") === now.id),
+      );
   return {
     stages,
     rewrite: now,
@@ -605,12 +683,29 @@ function workflowShape(value: unknown): value is WorkflowRecord {
 }
 
 function stageShape(stage: unknown): boolean {
+  if (
+    !isObject(stage) ||
+    !isText(stage["id"]) ||
+    !isText(stage["kind"]) ||
+    !listOf(stage["observed_in"], isText) ||
+    typeof stage["pieces"] !== "number"
+  )
+    return false;
+  // Optional parts, checked when present: a reader uses each of them.
+  const optional = (key: string, ok: (v: unknown) => boolean): boolean =>
+    stage[key] === undefined || ok(stage[key]);
+  const mark = (v: unknown): boolean => isObject(v) && isText(v["words"]);
   return (
-    isObject(stage) &&
-    isText(stage["id"]) &&
-    isText(stage["kind"]) &&
-    listOf(stage["observed_in"], isText) &&
-    typeof stage["pieces"] === "number"
+    optional("style", (v) => v === null || isText(v)) &&
+    optional(
+      "styles",
+      (v) => isObject(v) && Object.values(v).every((n) => typeof n === "number"),
+    ) &&
+    optional("added", mark) &&
+    optional("skipped", mark) &&
+    optional("skipped_for", (v) =>
+      listOf(v, (m) => mark(m) && isText((m as Record<string, unknown>)["story"])),
+    )
   );
 }
 
@@ -790,6 +885,28 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
     .filter((stage) => stage.pieces > 0 || stage.added !== undefined);
   const skippedHere = (stage: ProcessStage): SkipMark | null =>
     stage.skipped ?? (stage.skipped_for ?? []).find((s) => s.story === story.id) ?? null;
+  // The styles of a cinematography or frame-sheet stage the person did not
+  // skip the rewrite of for this piece. With none left, the stage is
+  // skipped with them: it only ever happens inside such a rewrite.
+  const anyRewriteSkipped = steps.some(
+    (s) => s.kind === "rewrite" && s.style === null && skippedHere(s),
+  );
+  const stylesLeft = (stage: ProcessStage): Record<string, number> | undefined =>
+    stage.styles === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(stage.styles).filter(
+            ([style]) =>
+              !anyRewriteSkipped &&
+              !steps.some((s) => s.id === `rewrite:${style}` && skippedHere(s)),
+          ),
+        );
+  const impliedSkip = (stage: ProcessStage): boolean =>
+    (stage.kind === "cinematography" || stage.kind === "frame-sheet") &&
+    stage.styles !== undefined &&
+    Object.keys(stylesLeft(stage) ?? {}).length === 0;
+  const excluded = (stage: ProcessStage): boolean =>
+    skippedHere(stage) !== null || impliedSkip(stage);
   let at = -1;
   steps.forEach((stage, index) => {
     if (stageMet(stage, own)) at = index;
@@ -804,7 +921,8 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
         words: skip.words,
         for: stage.skipped ? "scope" : "piece",
       });
-    if (index >= at || stage.kind === "outside-bungo" || skip || stageMet(stage, own)) return;
+    if (index >= at || stage.kind === "outside-bungo" || excluded(stage) || stageMet(stage, own))
+      return;
     passed.push({
       stage: stage.id,
       pieces: stage.pieces,
@@ -812,17 +930,24 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
       added_by_person: stage.added !== undefined,
     });
   });
-  const left = steps.slice(at + 1).filter((stage) => !skippedHere(stage) && !stageMet(stage, own));
+  const left = steps.slice(at + 1).filter((stage) => !excluded(stage) && !stageMet(stage, own));
   const candidates = left.filter((stage) => stage.kind !== "outside-bungo");
   const votes = wentNext(others, at === -1 ? null : (steps[at] as ProcessStage), candidates);
-  // A stage the person put in the process that no piece went through yet
-  // is taken in its place: stages after it wait for it.
-  const placed = candidates.findIndex((stage) => stage.added !== undefined && stage.pieces === 0);
-  const window = placed === -1 ? candidates : candidates.slice(0, placed);
+  // The stage most pieces went on to, ties in process order; a stage the
+  // person added that comes before it in the process is taken first,
+  // whatever its count.
   let chosen: (typeof candidates)[number] | undefined;
-  for (const stage of window)
-    if ((votes.get(stage.id) ?? 0) > (chosen ? (votes.get(chosen.id) ?? 0) : 0)) chosen = stage;
-  chosen ??= placed === -1 ? window[0] : candidates[placed];
+  for (const stage of candidates)
+    if (chosen === undefined || (votes.get(stage.id) ?? 0) > (votes.get(chosen.id) ?? 0))
+      chosen = stage;
+  const winner = chosen;
+  chosen =
+    candidates.find(
+      (stage) =>
+        stage.added !== undefined &&
+        winner !== undefined &&
+        candidates.indexOf(stage) < candidates.indexOf(winner),
+    ) ?? winner;
   let next: NextStage | null = null;
   if (chain.reaction) {
     const { rewrite, reaction } = chain.reaction;
@@ -846,7 +971,7 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
       observed_in: chosen.observed_in,
       went_next: votes.get(chosen.id) ?? 0,
       added_by_person: chosen.added !== undefined,
-      command: stageCommand(chosen, story, chain),
+      command: stageCommand({ ...chosen, styles: stylesLeft(chosen) }, story, chain),
     };
   }
   const nextIndex =

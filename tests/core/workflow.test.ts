@@ -393,7 +393,8 @@ describe("one piece against the process: what comes next and what it went on pas
       2,
     );
     const view = viewPiece(skipped, fourth);
-    expect(view.passed_without.map((p) => p.stage)).toEqual(["frame-sheet"]);
+    // The frame sheet of this series came only with the storyboard rewrite, skipped for ep-4: skipped with it.
+    expect(view.passed_without.map((p) => p.stage)).toEqual([]);
     expect(view.skipped_by_person).toEqual([
       { stage: "rewrite:storyboard", words: "This one is narration only.", for: "piece" },
       { stage: "cinematography", words: "Drop the camera step for good.", for: "scope" },
@@ -585,6 +586,169 @@ describe("one piece against the process: what comes next and what it went on pas
     );
     expect(derived.stages.map((s) => s.id)).toContain(`rewrite:${long}`);
     expect(() => parseStage("n".repeat(120))).toThrowError(BungoError);
+  });
+
+  test("review 2: own text accepted again with other text: the rewrite of the earlier text is not this piece's", () => {
+    const own = (id: string, sha: string): LedgerRecord =>
+      ({
+        ...copyAccepted(id),
+        draft: "",
+        round: 0,
+        variant: "",
+        piece: { kind: "own-text", sha256: sha.repeat(64), bytes: 1, from: "a.md", copy: "a.md" },
+      }) as LedgerRecord;
+    const ofOwn = (id: string): LedgerRecord =>
+      ({
+        ...rewrite(id, "storyboard", "frames"),
+        base: { draft: "", variant: "own-text" },
+      }) as LedgerRecord;
+    const handoff = production("production-handoff", "h-4", { rewrite: "r-4" });
+    const other = viewPiece(
+      record,
+      piece("ep-4", [own("a-4", "a"), ofOwn("r-4"), handoff, own("b-4", "b")]),
+    );
+    expect(other.reached).toEqual(["copy"]);
+    expect(other.next).toMatchObject({ stage: "rewrite:storyboard" });
+    expect(other.next?.command).not.toContain("r-4");
+    // The same text accepted again keeps its rewrite.
+    const same = viewPiece(
+      record,
+      piece("ep-4", [own("a-4", "a"), ofOwn("r-4"), handoff, own("c-4", "a")]),
+    );
+    expect(same.next?.stage).toBe("production-build");
+    expect(same.next?.command).toContain("--handoff h-4");
+  });
+
+  test("review 2: a rewrite the person accepted without accepting the copy is where the piece stands", () => {
+    const acceptR = (id: string, r: string): LedgerRecord =>
+      ({
+        ...copyAccepted(id),
+        stage: "script",
+        piece: { kind: "rewrite", rewrite: r, script_sha256: "", tree_sha256: "" },
+      }) as LedgerRecord;
+    // The draft loop is at feel (a round, no copy acceptance).
+    const records = [
+      round(),
+      rewrite("r-4", "storyboard", "frames"),
+      acceptR("ar-4", "r-4"),
+      production("production-handoff", "h-4", { rewrite: "r-4" }),
+    ];
+    const view = viewPiece(record, piece("ep-4", records));
+    expect(view.at).toBe("production-handoff");
+    expect(view.next?.stage).toBe("production-build");
+    expect(view.next?.command).toContain("--handoff h-4");
+    // A rewrite from another variant than the accepted copy, accepted by the person.
+    const fromV2 = {
+      ...rewrite("r-5", "storyboard", "frames"),
+      base: { draft: "draft-1", variant: "v2" },
+    } as LedgerRecord;
+    const other = viewPiece(
+      record,
+      piece("ep-5", [copyAccepted("a-5"), fromV2, acceptR("ar-5", "r-5")]),
+    );
+    expect(other.next?.stage).toBe("production-handoff");
+    expect(other.next?.command).toContain("--rewrite r-5");
+    // A new round after it reopens the copy: the accepted rewrite no longer counts.
+    const reopened = viewPiece(record, piece("ep-4", [...records, round("draft-2")]));
+    expect(reopened.reached).toEqual([]);
+  });
+
+  test("review 2: a reaction to the rewrite, then its handoff: next is the build", () => {
+    const reaction = {
+      type: "reaction",
+      id: "rx-4",
+      stage: "copy",
+      draft: "draft-1",
+      round: 1,
+      rewrite: "r-4",
+      words: "Reads well.",
+      source: SOURCE,
+    } as unknown as LedgerRecord;
+    const view = viewPiece(
+      record,
+      piece("ep-4", [
+        copyAccepted("a-4"),
+        rewrite("r-4", "storyboard", "frames"),
+        reaction,
+        production("production-handoff", "h-4", { rewrite: "r-4" }),
+      ]),
+    );
+    expect(view.next?.answers_reaction).toBeUndefined();
+    expect(view.next?.stage).toBe("production-build");
+    expect(view.next?.command).toContain("--handoff h-4");
+  });
+
+  test("review 2: a stage the person added is taken in its place, also once a piece went through it", () => {
+    const withBible = piece("ep-0", [
+      copyAccepted("a-0"),
+      { type: "series", id: "bible-0", accepted: true } as unknown as LedgerRecord,
+      rewrite("r-0", "storyboard", "frames"),
+    ]);
+    const added = buildRecord(
+      SERIES,
+      derive([withBible, ...PAST], SERIES, AT),
+      [
+        edit(
+          "e1",
+          { op: "add", stage: "series-bible", after: "copy" },
+          "Every episode gets a bible first.",
+        ),
+      ],
+      2,
+    );
+    const view = viewPiece(added, piece("ep-4", [copyAccepted("a-4")]));
+    expect(view.next).toMatchObject({ stage: "series-bible", pieces: 1, added_by_person: true });
+  });
+
+  test("review 2: the votes are over every stage left; a one-off before the person's added stage never wins", () => {
+    const withBible = piece("ep-0", [
+      copyAccepted("a-0"),
+      { type: "series", id: "bible-0", accepted: true } as unknown as LedgerRecord,
+    ]);
+    const added = buildRecord(
+      SERIES,
+      derive([withBible, ...PAST], SERIES, AT),
+      [
+        edit(
+          "e1",
+          { op: "add", stage: "rewrite:voiceover", after: "series-bible" },
+          "A voiceover script after the bible.",
+        ),
+      ],
+      2,
+    );
+    const view = viewPiece(added, piece("ep-4", [copyAccepted("a-4")]));
+    // The storyboard rewrite has most votes; the person's voiceover comes before it, the bible (1 vote) never.
+    expect(view.next?.stage).toBe("rewrite:voiceover");
+    // Without the person's stage the storyboard rewrite wins over the bible.
+    const plain = viewPiece(
+      buildRecord(SERIES, derive([withBible, ...PAST], SERIES, AT), [], 1),
+      piece("ep-4", [copyAccepted("a-4")]),
+    );
+    expect(plain.next?.stage).toBe("rewrite:storyboard");
+  });
+
+  test("review 2: a rewrite the person skipped is never recommended through its cinematography or frame sheet", () => {
+    const skipped = buildRecord(
+      SERIES,
+      record.derived,
+      [
+        edit(
+          "e1",
+          { op: "skip", stage: "rewrite:storyboard", story: "ep-4" },
+          "No storyboard for this one.",
+        ),
+      ],
+      2,
+    );
+    const view = viewPiece(skipped, piece("ep-4", [copyAccepted("a-4")]));
+    expect(view.next?.stage).toBe("production-handoff");
+    expect(view.next?.command ?? "").not.toContain("--style storyboard");
+    // With another style left, its cinematography names that style.
+    const voiced = piece("ep-0", [copyAccepted("a-0"), rewrite("r-0", "voiceover", "frames")]);
+    const both = buildRecord(SERIES, derive([voiced, ...PAST], SERIES, AT), skipped.edits, 2);
+    const left = viewPiece(both, piece("ep-4", [copyAccepted("a-4")]));
+    expect(left.next?.command).toBe("bungo rewrite --story ep-4 --style voiceover");
   });
 
   test("stale means the other pieces' records changed, never the piece's own progress", () => {
