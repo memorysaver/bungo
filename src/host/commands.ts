@@ -956,11 +956,12 @@ function handedOff(story: Story, acceptance: AcceptanceRecord): boolean {
  * The command `next` recommends (D-58). An accepted rewrite that nothing
  * came after (no round, reaction or rewrite) is the piece: its handoff,
  * also when the draft loop itself was never accepted, unless a handoff
- * of that rewrite is on record (before or after the acceptance); then null. Otherwise the goal the draft loop waits for,
- * else the draft loop's step; for a piece the person accepted (a variant
- * or their own text, also before any round) there is nothing to run, so
- * null: their words reopen it, and text accepted before any round can
- * also be drafted from with `bungo draft`.
+ * of that rewrite is on record (before or after the acceptance); then
+ * null. Otherwise the goal the draft loop waits for, else the draft loop's
+ * step; for a piece the person accepted (a variant or their own text, also
+ * before any round) there is nothing to run, so null: their words reopen
+ * it, and text accepted before any round can also be drafted from with
+ * `bungo draft`.
  */
 function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean): string | null {
   const latest = story.records.findLast(
