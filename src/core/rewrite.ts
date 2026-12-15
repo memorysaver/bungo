@@ -385,7 +385,12 @@ export function spokenIn(script: Script, index: number): SpokenLine[] {
   if (!scene) return [];
   const lines = linesIn(script, scene);
   const asWritten: SpokenLine[] = [
-    ...(scene.voiceover !== "" ? [{ kind: "narration" as const, line: scene.voiceover }] : []),
+    // On a script that carries piece, a voiceover of only spaces narrates
+    // nothing, as the lock's resolution reads it (D-79); any other script
+    // shows its voiceover as before.
+    ...((script.piece === undefined ? scene.voiceover : scene.voiceover.trim()) !== ""
+      ? [{ kind: "narration" as const, line: scene.voiceover }]
+      : []),
     ...lines.map((entry) => ({ kind: "dialogue" as const, entry })),
   ];
   if (script.piece === undefined || asWritten.length < 2) return asWritten;

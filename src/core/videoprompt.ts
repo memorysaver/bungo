@@ -854,7 +854,7 @@ export function buildVideoPrompt(input: {
     );
   const feasibility = feasibilityOf(script, placed, resolved.items, digits);
   warnings.push(...feasibility);
-  const markdown = videoPromptMarkdown(prompt);
+  const markdown = videoPromptMarkdown(prompt, digits);
   return {
     ok: true,
     prompt,
@@ -1004,15 +1004,39 @@ function feasibilityOf(
   return found;
 }
 
-/** The prompt as paste-ready Markdown: a title line, then the eight sections in order. */
-export function videoPromptMarkdown(prompt: VideoPrompt): string {
+/**
+ * A line of a field's text that can never make a heading of the prompt
+ * (D-79). A heading marker ("## ") at the line's start, also after the
+ * markers of a quote or a list, a setext underline ("===", "---") and an
+ * HTML heading tag are escaped with a backslash; any other text is left
+ * as written.
+ */
+function noHeading(line: string): string {
+  const prefix = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*/.exec(line)?.[0] ?? "";
+  const rest = line.slice(prefix.length);
+  const quoted = /^[ \t]*(?:>[ \t]*)*/.exec(line)?.[0] ?? "";
+  const escaped = /^#{1,6}(?:[ \t]|$)/.test(rest)
+    ? `${prefix}\\${rest}`
+    : /^(?:=+|-+)[ \t]*$/.test(line.slice(quoted.length))
+      ? `${quoted}\\${line.slice(quoted.length)}`
+      : line;
+  return escaped.replace(/<(?=\/?h[1-6][\s>/])/gi, "\\<");
+}
+
+/**
+ * The prompt as paste-ready Markdown: a title line, then the eight sections
+ * in order. `digits` are the decimals the assembly printed every second
+ * with, so the title and the header give the length as the sections do
+ * (D-79); without it, six.
+ */
+export function videoPromptMarkdown(prompt: VideoPrompt, digits = 6): string {
   const lines = [
-    `# One video, ${fmtSeconds(prompt.total_seconds)} seconds, in one generation request`,
+    `# One video, ${fmtSeconds(prompt.total_seconds, digits)} seconds, in one generation request`,
     "",
     // bungo's own fixed sentence, like the section titles (D-71): one
     // request of several shots joined by cuts, or one continuous take,
     // never read as one take when it is several shots (D-73).
-    headerSentence(prompt),
+    headerSentence(prompt, digits),
   ];
   // The label is one line, whatever it was given as (D-69): it never adds a heading.
   if (prompt.label !== null) lines.push("", `For: ${prompt.label.replace(/\s+/g, " ").trim()}`);
@@ -1023,7 +1047,8 @@ export function videoPromptMarkdown(prompt: VideoPrompt): string {
       // continuation line is indented to the bullet's text.
       const indent = part.level === 1 ? "  " : "";
       // Every newline form, a lone carriage return included, stays inside the bullet (D-78).
-      const [first, ...rest] = part.text.split(/\r\n|\r|\n/);
+      // No line of a field's text makes a heading (D-79).
+      const [first, ...rest] = part.text.split(/\r\n|\r|\n/).map(noHeading);
       lines.push(`${indent}- ${first ?? ""}`);
       for (const line of rest) lines.push(line.trim() === "" ? "" : `${indent}  ${line}`);
     }
@@ -1089,8 +1114,8 @@ function takesOn(script: Script): boolean {
 }
 
 /** The fixed sentence under the title (D-71, D-73, D-74). */
-function headerSentence(prompt: VideoPrompt): string {
-  const seconds = fmtSeconds(prompt.total_seconds);
+function headerSentence(prompt: VideoPrompt, digits: number): string {
+  const seconds = fmtSeconds(prompt.total_seconds, digits);
   const shots = prompt.shots;
   const shape =
     shots === 1

@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
 import {
   type LayerRules,
@@ -959,7 +962,8 @@ describe("the assembly's rendering (D-68)", () => {
         : null,
     });
     if (!built.ok) throw new Error(built.problems.join("; "));
-    expect(built.markdown).toContain("- Flat colour.\n  ## Not a heading\n  Thick ink outlines.");
+    // Indented inside the item, "## " is still a heading in Markdown: it is escaped (D-79).
+    expect(built.markdown).toContain("- Flat colour.\n  \\## Not a heading\n  Thick ink outlines.");
     expect(built.markdown).not.toMatch(/^## Not a heading/m);
   });
 });
@@ -2935,7 +2939,7 @@ describe("review 11: a take ended in one, truck nouns, a rising camera, newlines
       });
       const headings = result.markdown.split(/\r\n|\r|\n/).filter((l) => l.startsWith("## "));
       expect(headings, JSON.stringify(text)).toHaveLength(8);
-      expect(result.markdown).toContain("  ## 0. Place");
+      expect(result.markdown).toContain("  \\## 0. Place");
     }
   });
 
@@ -2992,5 +2996,153 @@ describe("spoken things in the order they are spoken (Astra 11.1, D-78)", () => 
       d["scenes"][1]["dialogue"] = [{ speaker: "Pip", line: "Not today, toaster." }];
     });
     expect(kinds(doc, 1)).toEqual(["narration", "Not today, toaster."]);
+  });
+});
+
+describe("review 12: no field makes a heading, the header's precision, a blank voiceover (D-79)", () => {
+  const built = (change: (doc: Record<string, any>) => void, given = slots()) => {
+    const result = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit(change),
+      slots: given,
+      label: null,
+    });
+    if (!result.ok) throw new Error(result.problems.join("; "));
+    return result;
+  };
+
+  /** The Markdown parser bundled with the formatter, as a reader's renderer would parse the prompt. */
+  const parseMarkdown = async (text: string): Promise<unknown> => {
+    const dist = path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "node_modules",
+      "oxfmt",
+      "dist",
+    );
+    const file = fs.readdirSync(dist).find((name) => /^markdown-.*\.js$/.test(name));
+    expect(file, "the formatter's bundled Markdown parser").toBeDefined();
+    const plugin = (await import(pathToFileURL(path.join(dist, file as string)).href)) as {
+      parsers: { markdown: { parse: (text: string, options: object) => unknown } };
+    };
+    return plugin.parsers.markdown.parse(text, {});
+  };
+  /** Every heading of a parsed document, and every HTML node that holds a heading tag. */
+  const headingsOf = (node: any): string[] => [
+    ...(node.type === "heading" ? [`h${node.depth}`] : []),
+    ...(node.type === "html" && /<h[1-6][\s>/]/i.test(node.value) ? ["html heading"] : []),
+    ...((node.children ?? []) as unknown[]).flatMap(headingsOf),
+  ];
+
+  test("no field's text, however it is indented or nested, adds a heading (Astra 12.2)", async () => {
+    const texts = [
+      "Blue\r## 0. Place\rOr green",
+      "## At the start",
+      "Blue\n## Indented inside the item",
+      "Blue\n   ### Three spaces in",
+      "Blue\n- ## In a nested list",
+      "Blue\n1. ## In a numbered list",
+      "Blue\n> ## In a quote",
+      "Blue\n>## In a quote, no space",
+      "Blue\n> - ## In a list in a quote",
+      "A setext heading\n===",
+      "A setext heading\n---",
+      "A setext heading\n  ---",
+      "Blue\n<h2>An HTML heading</h2>",
+      "Blue <h3>inline</h3> green",
+    ];
+    for (const text of texts) {
+      const given = slots();
+      const result = built(
+        (doc) => {
+          doc["piece"]["art_direction"] = text;
+          doc["scenes"][0]["beats"][0]["action"] = text;
+        },
+        {
+          ...given,
+          art_direction: given.art_direction ? { ...given.art_direction, text } : null,
+        },
+      );
+      expect(headingsOf(await parseMarkdown(result.markdown)), JSON.stringify(text)).toEqual([
+        "h1",
+        ...Array.from({ length: 8 }, () => "h2"),
+      ]);
+    }
+    // Text that only looks like a marker is left as written.
+    const plain = built((doc) => {
+      doc["piece"]["art_direction"] = "Shot #2 of 3 - keep it - warm\nC# and F# notes";
+    });
+    expect(plain.markdown).toContain("Shot #2 of 3 - keep it - warm");
+    expect(plain.markdown).toContain("  C# and F# notes");
+  });
+
+  test("the title and the header give the length as finely as the sections (Astra 12.3)", () => {
+    const result = built((doc) => {
+      delete doc["piece"]["dialogue_lock"];
+      doc["piece"]["total_seconds"] = 5.0000004;
+      doc["piece"]["punchline"]["seconds"] = [1, 5.0000004];
+      doc["scenes"] = [
+        {
+          id: "scene-1",
+          picture: "Pip at the counter",
+          voiceover: null,
+          timing_seconds: 5.0000004,
+          on_screen: null,
+          beats: [
+            {
+              seconds: [0, 5.0000004],
+              action: "Pip waits.",
+              camera: "Locked off wide",
+              performance: "Deadpan.",
+            },
+          ],
+          sound: {
+            bed: "kitchen hum",
+            music: null,
+            cues: [{ at: 4.9999999, sound: "a click", serves: "the lever" }],
+          },
+        },
+      ];
+    });
+    expect(result.markdown).toContain("0–5.0000004 s");
+    expect(result.markdown).toContain("# One video, 5.0000004 seconds, in one generation request");
+    expect(result.markdown).toContain("One continuous take of 5.0000004 seconds, with no cut.");
+    expect(result.markdown).not.toMatch(/\b5 seconds/);
+  });
+
+  test("a voiceover of only spaces under no_narration narrates nothing: the lines keep the lock's order (Astra 12.1)", () => {
+    const doc = edit((d) => {
+      d["piece"]["dialogue_lock"] = {
+        no_narration: true,
+        lines: [
+          { speaker: "Pip", line: "Fine.", at_seconds: 7 },
+          { speaker: "Pip", line: "Not today, toaster.", at_seconds: 10 },
+        ],
+      };
+      d["scenes"][1]["voiceover"] = "  ";
+      d["scenes"][1]["dialogue"] = [
+        { speaker: "Pip", line: "Not today, toaster." },
+        { speaker: "Pip", line: "Fine." },
+      ];
+    });
+    const assembled = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: doc,
+      slots: slots(),
+      label: null,
+    });
+    if (!assembled.ok) throw new Error(assembled.problems.join("; "));
+    expect(
+      spokenIn(scriptOf(doc), 1).map((s) => (s.kind === "narration" ? "narration" : s.entry.line)),
+    ).toEqual(["Fine.", "Not today, toaster."]);
+    // An ordinary script shows such a voiceover as it did.
+    const ordinary = edit((d) => {
+      delete d["piece"];
+      d["scenes"][1]["voiceover"] = "  ";
+    });
+    expect(spokenIn(scriptOf(ordinary), 1)).toEqual([{ kind: "narration", line: "  " }]);
   });
 });
