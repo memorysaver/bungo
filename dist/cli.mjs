@@ -7422,6 +7422,39 @@ function beatsIn(script, scene) {
 function linesIn(script, scene) {
 	return script.piece === void 0 ? [] : dialogueOf(scene.dialogue) ?? [];
 }
+/**
+* A scene's narration and spoken lines in the order they are spoken (D-78).
+* On a script that carries `piece`, by the second the dialogue lock's
+* resolution places each at (the scene's start when only the scene is
+* known), as the prompt orders them; equal seconds keep the order below.
+* On any other script, and wherever the resolution does not account for
+* every line, as before: the narration, then the dialogue.
+*/
+function spokenIn(script, index) {
+	const scene = script.scenes[index];
+	if (!scene) return [];
+	const lines = linesIn(script, scene);
+	const asWritten = [...scene.voiceover !== "" ? [{
+		kind: "narration",
+		line: scene.voiceover
+	}] : [], ...lines.map((entry) => ({
+		kind: "dialogue",
+		entry
+	}))];
+	if (script.piece === void 0 || asWritten.length < 2) return asWritten;
+	const items = resolveSpoken(script).items.filter((item) => item.scene === index);
+	if (items.length !== asWritten.length) return asWritten;
+	const start = sceneSpans(script.scenes)[index]?.start ?? 0;
+	const at = (k) => {
+		const spoken = asWritten[k];
+		return items.find((i) => spoken.kind === "narration" ? i.kind === "narration" : i.kind === "dialogue" && lines[i.entry ?? -1] === spoken.entry)?.at ?? start;
+	};
+	return asWritten.map((spoken, k) => ({
+		spoken,
+		k,
+		at: at(k)
+	})).sort((a, b) => a.at - b.at || a.k - b.k).map(({ spoken }) => spoken);
+}
 function isRecord$4(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -10698,12 +10731,15 @@ function said(value) {
 const STATIC_CAMERA = /\b(locked[- ]?off|static|still frame|fixed (frame|camera|shot)|no (camera )?move(ment)?)\b/i;
 /**
 * Words of a move, which a camera that also says it is still still makes.
-* Words that are also nouns or another subject's verb count only as a move
-* (D-77): "truck" with a direction, never "the delivery truck"; "leading",
-* never "leading lines"; "rises" or "sinks" said of the camera, never
-* "steam rises".
+* Words that are also nouns or another subject's verb count only where a
+* move is said (D-77, D-78): at the start of a clause, an "-ly" word
+* allowed, or after "then", "camera", "it", "we" or "lens". So "truck
+* left", "then trucking right", "slowly rising over the counter" and "the
+* camera rises" are moves, and "the delivery truck in the rain", "two
+* delivery trucks" and "steam rises" are not. "Leading" is never "leading
+* lines".
 */
-const CAMERA_MOVING = /\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|trucks|trucking|truck\s+(left|right|in|out|alongside|back|forward|with)|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading(?!\s+lines?\b)|handheld|arcs?|booms?|drifts?|creeps?|swings?|(camera|it|we|lens|then)\s+(\w+ly\s+)?(rises|rising|sinks|sinking))\b/i;
+const CAMERA_MOVING = new RegExp(String.raw`\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading(?!\s+lines?\b)|handheld|arcs?|booms?|drifts?|creeps?|swings?)\b` + String.raw`|(?<=(?:^|[,;:.]\s*|\b(?:then|camera|it|we|lens)\s+)(?:\w+ly\s+)?)(truck\s+(left|right|in|out|alongside|back|forward|with)|trucks|trucking|rises|rising|sinks|sinking)\b`, "i");
 /**
 * Whether a beat's camera moves (D-75): it says something, and not only
 * that the camera stays still. "Locked off wide" is no move; "locked off,
@@ -10938,7 +10974,8 @@ function buildVideoPrompt(input) {
 			...p.beats.flatMap((b) => b.at)
 		]),
 		...resolved.items.flatMap((item) => item.at !== null ? [item.at] : []),
-		...landing ?? []
+		...landing ?? [],
+		...placed.flatMap((p) => (soundIn(p.scene)?.cues ?? []).flatMap((cue) => typeof cue.at === "number" ? [p.start + cue.at] : []))
 	]);
 	const sec = (n) => fmtSeconds(n, digits);
 	const range = (from, to) => `${sec(from)}–${sec(to)} s`;
@@ -11304,7 +11341,7 @@ function videoPromptMarkdown(prompt) {
 		lines.push("", `## ${i + 1}. ${section.title}`, "");
 		for (const part of section.parts) {
 			const indent = part.level === 1 ? "  " : "";
-			const [first, ...rest] = part.text.split(/\r?\n/);
+			const [first, ...rest] = part.text.split(/\r\n|\r|\n/);
 			lines.push(`${indent}- ${first ?? ""}`);
 			for (const line of rest) lines.push(line.trim() === "" ? "" : `${indent}  ${line}`);
 		}
@@ -11322,8 +11359,12 @@ const TAKE_ON = /\b(continuous (take|shot|move)|one take|single take|oner|no cut
 * "not a cut but one continuous take" names one.
 */
 const DENIED = /\b(not|never|no|no longer|instead of|rather than)\s+((a|an|the|one|in|single|long|true|real)\s+)*$/i;
-/** The same, for words that end a take: "ends the long oner". Never for "no cut" (D-76, D-77). */
-const ENDED = /\b(ends?|ending|breaks?|broken)\s+((a|an|the|one|in|single|long|true|real)\s+)*$/i;
+/**
+* The same, for words that end a take: "ends the long oner". Never for
+* "no cut" (D-76, D-77), and never with "in" between: a push that "ends in
+* one continuous take" names one (D-78).
+*/
+const ENDED = /\b(ends?|ending|breaks?|broken)\s+((a|an|the|one|single|long|true|real)\s+)*$/i;
 /** A transition's kind as words: "continuous-take" reads "continuous take" (D-72, D-75). */
 function kindWords(kind) {
 	return kind.replace(/[-_]+/g, " ").trim();
@@ -23558,18 +23599,19 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 		...step.run,
 		draft_record: record.id
 	}, "adopted", `filed as camera round ${round}'s replaced ${step.run.step} run of ${record.id} at revision ${story.revision}`, at);
-	const sceneLines = scenes.flatMap((scene) => {
+	const sceneLines = scenes.flatMap((scene, index) => {
 		const camera = cameraLine(scene);
+		const spoken = heldScript.piece !== void 0 ? spokenIn(heldScript, index) : [];
 		const sound = soundIn(scene);
 		return [
 			`── Scene ${scene.id} (${scene.timing_seconds}s) ──`,
 			`Picture: ${scene.picture}`,
 			...camera !== null ? [`Camera: ${camera}`] : [],
 			...sound ? [`Sound: bed ${sound.bed}; cues ${sound.cues.map((cue) => `${typeof cue.at === "number" ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${sound.music ?? "none"}`] : [],
-			...scene.voiceover !== "" ? [`Voiceover: ${scene.voiceover}`] : [],
+			...scene.voiceover !== "" && heldScript.piece === void 0 ? [`Voiceover: ${scene.voiceover}`] : [],
 			...scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : [],
 			...beatsIn(heldScript, scene).map((beat) => `Beat ${beat.seconds ? `${beat.seconds[0]}-${beat.seconds[1]} s` : `${beat.duration} s`}: ${beat.action}${beat.camera ? ` Camera: ${beat.camera}.` : ""}${beat.performance ? ` Performance: ${beat.performance}.` : ""}${beat.sound ? ` Sound: ${beat.sound}.` : ""}`),
-			...linesIn(heldScript, scene).map((entry) => `Line${typeof entry.at_seconds === "number" ? ` at ${entry.at_seconds} s` : ""}: ${entry.speaker}: "${entry.line}"`),
+			...spoken.map((said) => said.kind === "narration" ? `Voiceover: ${said.line}` : `Line${typeof said.entry.at_seconds === "number" ? ` at ${said.entry.at_seconds} s` : ""}: ${said.entry.speaker}: "${said.entry.line}"`),
 			""
 		];
 	});
@@ -24068,11 +24110,10 @@ async function feelRewrite(deps, project, storyId, rewriteId, options) {
 	} else {
 		requirePerson(deps.human, deps.env, "Recording how a rewrite reads", template);
 		heading(deps.human, `How does it read? Story ${storyId}, rewrite ${rewriteId}`, ["Your words are recorded exactly as typed, and the next rewrite is written from them.", ""]);
-		for (const scene of script.scenes) {
+		for (const [index, scene] of script.scenes.entries()) {
 			deps.human.say(`── Scene ${scene.id} (${scene.timing_seconds}s) ──`);
 			deps.human.say(`Picture: ${scene.picture}`);
-			if (scene.voiceover !== "") deps.human.say(`Voiceover: ${scene.voiceover}`);
-			for (const entry of linesIn(script, scene)) deps.human.say(`Line: ${entry.speaker}: "${entry.line}"`);
+			for (const said of spokenIn(script, index)) deps.human.say(said.kind === "narration" ? `Voiceover: ${said.line}` : `Line: ${said.entry.speaker}: "${said.entry.line}"`);
 			if (scene.on_screen !== null) deps.human.say(`On screen: ${scene.on_screen}`);
 			deps.human.say("");
 		}
@@ -26199,12 +26240,11 @@ function dropAcceptedScript(project, storyId) {
 }
 /** A script as text for a person to read and for accepted/copy.md: scene by scene. */
 function scriptMarkdown(script) {
-	return script.scenes.map((scene) => [
+	return script.scenes.map((scene, index) => [
 		`## ${scene.id}`,
 		"",
 		`Picture: ${scene.picture}`,
-		...scene.voiceover !== "" ? ["", `Voiceover: ${scene.voiceover}`] : [],
-		...linesIn(script, scene).map((entry) => `\nLine: ${entry.speaker}: "${entry.line}"`),
+		...spokenIn(script, index).map((said) => said.kind === "narration" ? `\nVoiceover: ${said.line}` : `\nLine: ${said.entry.speaker}: "${said.entry.line}"`),
 		...scene.on_screen ? ["", `On screen: ${scene.on_screen}`] : [],
 		"",
 		`Timing: ${scene.timing_seconds} s`
