@@ -372,7 +372,7 @@ export interface WorkPacket {
   /**
    * The story's material as a staged stage that writes from it is given it
    * (the outline, D-60): each file's input and kind, and for a direction who
-   * decided it. A draft round lists its material in \`draft\` instead.
+   * decided it. A draft round lists its material in `draft` instead.
    */
   material?: { input: string; kind: string; decided_by?: string }[];
   /** What the piece is about, when the story says. A stage that needs a topic is not dispatched without one. */

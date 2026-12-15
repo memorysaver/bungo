@@ -210,6 +210,18 @@ describe("bungo story limits: one more round for one story (D-60)", () => {
     expect(record["layer_sha256"]).toBe(sha256(fs.readFileSync(layerFile(), "utf8")));
   });
 
+  test("a mistyped story action lists limits with the others", () => {
+    let message = "";
+    try {
+      cmdStory(world.deps, world.root, "limit", { story: QUICK, material: [] });
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+      message = `${error.code}: ${error.message}`;
+    }
+    expect(message).toContain('unknown_action: Unknown story action "limit". Use add,');
+    expect(message).toContain(", show, limits.");
+  });
+
   test("what is refused writes nothing: no limit, no decider, a run's own shell, a broken layer", async () => {
     const before = fs.readFileSync(layerFile(), "utf8");
     expect((await failure(() => limits({ decidedBy: "person" }))).code).toBe("limits_required");

@@ -6791,6 +6791,8 @@ export const STORY_ACTIONS = [
   "topic",
   "brand",
   "show",
+  // Routed to cmdStoryLimits by the CLI; named here so the list is whole.
+  "limits",
 ] as const;
 
 /** How one material entry is shown in a line. */
@@ -7590,7 +7592,6 @@ function findSeeds(
   return seeds;
 }
 
-/** The goal a round is written for: this piece's own when it has one, else the project's default. */
 /** The goal a piece is written for, as `draftGoal` finds it, or null when none is on record. */
 function goalOrNone(story: Story, project: Project): DraftGoal | null {
   try {
@@ -7601,6 +7602,7 @@ function goalOrNone(story: Story, project: Project): DraftGoal | null {
   }
 }
 
+/** The goal a round is written for: this piece's own when it has one, else the project's default. */
 function draftGoal(story: Story, setup: Setup): DraftGoal {
   const goals = story.records.filter(
     (r): r is GoalRecord => r.type === "goal" && r.stage === "copy" && fromPerson(r.source),
@@ -13796,6 +13798,15 @@ export interface FeelOptions extends RelayOptions {
 }
 
 /**
+ * Why there is nothing to feel yet, and where the person's words go before
+ * any round: an instruction or a view about the piece is a direction, which
+ * the first round is given (D-58; the need of PR #36, D-60).
+ */
+function noRoundToFeel(storyId: string): string {
+  return `Nothing has been drafted for story "${storyId}" yet, so there is no round to say how it reads. Write a round first: bungo draft --story ${storyId}. What the person said about the piece before any round (an instruction, a view of theirs) is a direction, and the first round is given it: bungo direction --story ${storyId} --decided-by person ${RELAY_HINT}`;
+}
+
+/**
  * `bungo feel`: the person says how the latest round reads, in their own
  * words, and may pick one of the directions the reviewer offered or type
  * one. The words are recorded exactly as typed, first. Then, when the
@@ -13807,15 +13818,6 @@ export interface FeelOptions extends RelayOptions {
  * already said somewhere else. That path is labelled as a replay everywhere,
  * confirms nothing, and is described in `feelReplay`.
  */
-/**
- * Why there is nothing to feel yet, and where the person's words go before
- * any round: an instruction or a view about the piece is a direction, which
- * the first round is given (D-58; the need of PR #36, D-60).
- */
-function noRoundToFeel(storyId: string): string {
-  return `Nothing has been drafted for story "${storyId}" yet, so there is no round to say how it reads. Write a round first: bungo draft --story ${storyId}. What the person said about the piece before any round (an instruction, a view of theirs) is a direction, and the first round is given it: bungo direction --story ${storyId} --decided-by person ${RELAY_HINT}`;
-}
-
 export async function cmdFeel(
   deps: Deps,
   projectDir: string | undefined,
@@ -17045,10 +17047,10 @@ export function raiseCapCommand(storyId: string, rounds: number): string {
 }
 
 /**
- * `bungo story limits`: the round cap (\`review_loop.max_rounds\`) and the
- * agent timeouts (\`timeouts.start_seconds\`, \`timeouts.wait_seconds\`) of one
+ * `bungo story limits`: the round cap (`review_loop.max_rounds`) and the
+ * agent timeouts (`timeouts.start_seconds`, `timeouts.wait_seconds`) of one
  * story, written into its own rules layer,
- * \`story-rules/layers/story/<id>.json\`. The file is made when it is missing;
+ * `story-rules/layers/story/<id>.json`. The file is made when it is missing;
  * every other key in it stays as it was. Who decided is recorded on the
  * story's ledger the way a direction records it (D-58): the person, typed or
  * relayed word for word, or an agent, and an agent only with the person's
