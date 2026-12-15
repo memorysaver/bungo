@@ -87,7 +87,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T21:58:01.589Z
+updated_at: 2026-12-15T21:58:24.759Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
@@ -96,6 +96,7 @@ data:
   fix11_commits_through: 192309f
   fix12_commits_through: 7f859a4
   fix13_commits_through: 2f689d9
+  fix14_commits_through: 0000a8a
   fix1_commits_through: 7a5bdb1
   fix2_commits_through: e0de9f5
   fix3_commits_through: 3b89dac
@@ -187,6 +188,15 @@ data:
       commits: 1d9a864..2f689d9
       failing_first: eight of the ten new heading texts and labels and the spoken-order quote test fail against the source before the fix; the upper-case tag and the "# Not a title" label are guards that already passed
       review: 'review 13: one approval (one optional nit), one approval with fixes (two low); every item fixed (D-80, C-42 replaces C-41)'
+    fix14:
+      bdd_coverage_c43:
+      - 'one-spoken-order: tests/core/videoprompt.test.ts ''one spoken order for every reader (Astra 14, D-81)'': an earlier scene''''s descriptive timing with both quotation orders (Astra 14.1); the 0.3 / 0.6 / 0.9 case in the prompt, the spoken display and both quotation orders (Astra 14.2); seconds a printed digit apart still ordered by value; asOneSecond''''s grouping'
+      changed_expectations: 'none: no existing test changed'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1276 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 5d7154a..0000a8a
+      failing_first: the Astra 14.1 and 14.2 tests and the asOneSecond test fail against the source before the fix; the digit-apart test is a guard that already passed
+      review: 'review 14: one approval (no findings), one approval with fixes (two low); both fixed (D-81, C-43 replaces C-42)'
+      single_helper: spokenOrder (videoscript.ts) orders spoken things for the prompt, spokenIn (every display and scriptText) and the crowded-start warning; asOneSecond compares their seconds and the lock lines seconds in resolveSpoken; the checks 1e-6 tolerance still decides fit and shared starts
     fix2:
       bdd_coverage_c31_new:
       - 'non-mode-cinematography: tests/host/video-prompt.test.ts ''outside the mode a cinematographer may drop beats and dialogue, and an alignment''s video_prompt: null is ignored''; tests/core/videoprompt.test.ts ''outside the mode a cinematographer may leave out beats and dialogue, and video_prompt: null is ignored'''
