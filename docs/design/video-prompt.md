@@ -16,16 +16,16 @@ whole piece, with global sections first and the shots inside them. An
 internal audit of 0.22.1 (2026-12-16) checked bungo against the eight
 layers of a strong single-shot prompt and found:
 
-| Layer | 0.22.1 |
-| --- | --- |
-| 1. Art direction | Only under a shot book (the lock-cards anchor). Without one, the writer put the whole piece's look into scene 1. |
-| 2. Character and prop cards | Only under a shot book (lock cards), cited by frames. |
-| 3. Per-second beats | One `timing_seconds` per scene; nothing inside a scene, and no check that the scenes add up to the piece. |
-| 4. Camera-move vocabulary | Free-text camera fields with a few examples; no vocabulary. |
-| 5. Animation performance | Nothing. |
+| Layer                        | 0.22.1                                                                                                             |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 1. Art direction             | Only under a shot book (the lock-cards anchor). Without one, the writer put the whole piece's look into scene 1.   |
+| 2. Character and prop cards  | Only under a shot book (lock cards), cited by frames.                                                              |
+| 3. Per-second beats          | One `timing_seconds` per scene; nothing inside a scene, and no check that the scenes add up to the piece.          |
+| 4. Camera-move vocabulary    | Free-text camera fields with a few examples; no vocabulary.                                                        |
+| 5. Animation performance     | Nothing.                                                                                                           |
 | 6. Sound and dialogue limits | Sound only under a shot book. `voiceover` required on every scene; no way to say "only these lines, no narration". |
-| 7. Negatives | Only on the anchor and on frames (stills). |
-| 8. Punchline structure | Nothing structural. |
+| 7. Negatives                 | Only on the anchor and on frames (stills).                                                                         |
+| 8. Punchline structure       | Nothing structural.                                                                                                |
 
 ## The request
 
@@ -120,7 +120,9 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
     "total_seconds": 15,
     "art_direction": "<what this piece adds to the anchor, once for the whole piece>",
     "cards": ["<id of a card from the layers that appears>"],
-    "extra_cards": [{ "id": "...", "kind": "...", "names": "...", "text": "...", "expressions": [] }],
+    "extra_cards": [
+      { "id": "...", "kind": "...", "names": "...", "text": "...", "expressions": [] }
+    ],
     "performance": "<the acting register and timing of the whole piece>",
     "sound": "<the sound of the whole piece: ambience, music, what is never heard>",
     "negatives": ["<a concrete thing that appears nowhere in the piece>"],
@@ -130,8 +132,12 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
     },
     "punchline": {
       "seconds": [12, 15],
-      "setup": "...", "escalation": "... or null", "silence": "... or null",
-      "beat": "...", "reaction": "...", "callback": "... or null"
+      "setup": "...",
+      "escalation": "... or null",
+      "silence": "... or null",
+      "beat": "...",
+      "reaction": "...",
+      "callback": "... or null"
     }
   },
   "scenes": [
@@ -142,7 +148,13 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
       "timing_seconds": 6,
       "on_screen": null,
       "beats": [
-        { "seconds": [0, 2], "action": "...", "camera": "...", "performance": "...", "sound": "..." },
+        {
+          "seconds": [0, 2],
+          "action": "...",
+          "camera": "...",
+          "performance": "...",
+          "sound": "..."
+        },
         { "duration": 4, "action": "..." }
       ],
       "dialogue": [{ "speaker": "<who>", "line": "<exactly as locked>", "at_seconds": 5 }]
@@ -188,9 +200,10 @@ In the mode, also: `piece` with `total_seconds`, `art_direction`,
 numeric seconds and at least one beat; at least one beat with
 `performance`; and, where no cinematographer designs the camera, a
 camera on each scene (its `camera` section or a beat's `camera`). The
-writer's candidate is refused with these problems like any shape
-problem, so the writer is asked again. `bungo video-prompt` also checks
-that every id in `piece.cards` is a card of the layers.
+writer's candidate is rejected with these problems like any shape
+problem, and running `bungo rewrite` again asks for another attempt.
+Every id in `piece.cards` must be a card of the layers, and an
+`extra_cards` id must not be one.
 
 None of this is a threshold of bungo's own (rule 13): seconds that add
 up and lines that match are lookups, the way a quoted span is.
@@ -234,7 +247,11 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   part is text from a field, with where it came from (a layer, the
   script's `piece`, a scene, a beat), the way the frame sheet's parts
   are. Seconds are counted from the piece's start. bungo writes no
-  sentence of the prompt's content.
+  sentence of the prompt's content; its own words are the section
+  titles, the field labels of the punchline, the sentence a dialogue
+  lock implies ("Only these lines are spoken, word for word"), "No
+  narration." under `no_narration`, and "None." for a section the piece
+  leaves empty, so the eight stay in place.
 - It writes `video-prompt.md` (the paste-ready prompt) and
   `video-prompt.json` (`bungo-video-prompt/v1`: the sections and their
   parts, the label, the total, and digests of the script, the anchor and
@@ -242,8 +259,8 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,
   and appends a `video-prompt` record: the rewrite, the style, the label,
   the total, the cards, the digests of both files and of the script.
-  The prompt is printed after the record lines; `--json` carries the
-  record, the prompt object and the Markdown.
+  The prompt is printed, then the record lines; `--json` carries the
+  record, the prompt object, the Markdown and the warnings.
 - `--dry-run` checks and prints and writes nothing.
 - A run's shell cannot record (as for production records). It calls no
   model and no video API.
@@ -264,7 +281,8 @@ handoff. Additive: a record derived before 0.23.0 reads as it did.
   shot books, frames, frame sheets, alignments, rewrite records,
   production records, workflow records and `next` read as before. JSON
   outputs only gain keys (`rewrite.video_prompt`,
-  `alignment.video_prompt`, the `video-prompt` record).
+  `alignment.video_prompt`, `assembly.video_prompt`, `script.piece`, the
+  `video-prompt` record).
 - The one relaxed check is `voiceover`: a scene without one was refused
   and is now read, as an empty voiceover. No existing test expected the
   refusal.
