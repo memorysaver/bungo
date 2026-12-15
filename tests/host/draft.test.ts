@@ -909,7 +909,7 @@ describe("hc: an agent that does not start is not waited for", () => {
     });
   });
 
-  test("when nothing happens after the launch, draft fails with what is on the agent's screen and ends the terminal", async () => {
+  test("when nothing happens after the launch, nor after the one more start, draft fails with what is on the agent's screen and ends both terminals", async () => {
     world.hc.startStatus = null;
     world.hc.screens = ["Welcome to the agent\n\n  Press a key to sign in\n"];
     let failure: BungoError | null = null;
@@ -922,12 +922,18 @@ describe("hc: an agent that does not start is not waited for", () => {
     expect(failure?.message).toContain(
       "The brief step did not start, so bungo is not waiting for it.",
     );
-    expect(failure?.message).toContain("nothing happened within 20 seconds");
-    expect(failure?.message).toContain("What was on the agent's screen:");
-    expect(failure?.message).toContain("  | Welcome to the agent");
-    expect(failure?.message).toContain("  |   Press a key to sign in");
+    expect(failure?.message).toContain(
+      "start 1 (terminal t1): start timeout: nothing happened within 20 seconds",
+    );
+    expect(failure?.message).toContain(
+      "start 2 (terminal t2): start timeout: nothing happened within 20 seconds",
+    );
+    expect(failure?.message).toContain("What was on its screen:");
+    expect(failure?.message).toContain("    | Welcome to the agent");
+    expect(failure?.message).toContain("    |   Press a key to sign in");
+    // One run, started twice (D-60).
     expect(runsOf().map((r) => r.state)).toEqual(["failed"]);
-    expect(world.hc.killed).toEqual(["t1"]);
+    expect(world.hc.killed).toEqual(["t1", "t2"]);
     expect(world.hc.pressed).toEqual([]);
     expect(readStoryOf(world, QUICK).records).toEqual([]);
   });
@@ -940,8 +946,10 @@ describe("hc: an agent that does not start is not waited for", () => {
       dryRun: false,
     });
     expect(result.data).toMatchObject({ run_state: "failed", next_action: "retry" });
-    expect(all(result)).toContain("the agent did not start: nothing happened within 20 seconds");
-    expect(all(result)).toContain("  | Sign in to continue");
+    expect(all(result)).toContain(
+      "start 2 (terminal t2): start timeout: nothing happened within 20 seconds",
+    );
+    expect(all(result)).toContain("    | Sign in to continue");
     expect(result.data["screen"]).toEqual(["Sign in to continue"]);
   });
 
@@ -1322,7 +1330,7 @@ describe("a round can be picked up again", () => {
     const run = runsOf()[0];
     expect(run?.state).toBe("failed");
     expect(run?.history.at(-1)?.note).toContain(
-      "after terminal t1 had started; the terminal was ended",
+      "after terminal t1 had started; its terminal t1 was ended",
     );
     // And an hc that could not end or answer a terminal is refused before anything starts.
     world.hc.methods = ["hello", "terminal.run", "terminal.get", "terminal.list", "terminal.read"];

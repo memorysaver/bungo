@@ -120,7 +120,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     commands: [
       {
         name: "story",
-        summary: "a story, its brand, its topic and what it is written from",
+        summary:
+          "a story, its brand, its topic, what it is written from, and its round cap and agent timeouts",
         usage: [
           "bungo story add --story <id> [--topic <text>] [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]",
           "bungo story add-material --story <id> <path>... [--kind <word>]",
@@ -128,16 +129,22 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "bungo story topic --story <id> <text>",
           "bungo story brand --story <id> --brand <id>",
           "bungo story show --story <id>",
+          `bungo story limits --story <id> [--max-rounds <n>] [--start-timeout <seconds>] [--wait-timeout <seconds>] --decided-by person ${RELAY} --verbatim "<their words>"`,
+          `bungo story limits --story <id> [--max-rounds <n>] [--start-timeout <seconds>] [--wait-timeout <seconds>] --decided-by <agent name> ${RELAY} --verbatim "<the person's words that left it to the agent>"`,
+          "bungo story limits --story <id> [--max-rounds <n>] [--start-timeout <seconds>] [--wait-timeout <seconds>] --decided-by person   (the person, at a terminal)",
         ],
         notes: [
           "Material is copied and hashed into the story's evidence; the writer works from it.",
           "The kind `fetched` is for what the fill step attaches and is refused here.",
           "The kind `prior-draft` marks an earlier version of the piece: the writer is told not to copy it and the brief does not cite it as evidence.",
+          "The kind `verbatim` marks the person's own text, word for word (a reflection, a closing line they wrote). Their stance in it, like their stance in a direction they gave, is kept as theirs: the brief lists it as a stance, never a gap, and the writer keeps it without a source. A fact, a number or an event in it still needs a source. A file attached again, byte for byte, under another kind is refused when either kind is verbatim or direction, also when --kind is left out (material_kind_differs, nothing attached): take it out with story remove-material, then attach it again with the kind it should have.",
           "The kind `base-draft` marks the version of the piece the person wants rewritten: the writer starts from it, keeps every passage the person did not ask to change and lists per variant what it removed or rewrote and why; the reviewer flags a drop without a reason; the brief does not cite it as evidence. One per story (`base_draft_twice`), and never together with a `prior-draft` (`draft_kinds_mixed`): both exit 2 and attach nothing.",
           "A file whose name or kind holds the word `draft` (any case) attached under another kind is warned about: ask the person whether it is a `prior-draft` or a `base-draft`.",
           "remove-material takes files out by name or sha256 (or an unambiguous start of one) with a new revision; the removed entries stay on the ledger and their copies in the evidence. Earlier rounds keep citing them; later rounds are not given them. Removing one again changes nothing. Needs no terminal.",
           "story brand takes flags only and needs no terminal; story-rules/layers/brand/<id>.json must already exist.",
           "story add --series <id> names a rules layer, story-rules/layers/series/<id>.json, which must already exist (series_layer_missing, exit 2; nothing is created). It is not a series bible: bibles are records on the story's ledger (bungo series, rewrite --series <series id>), with ids such as series-s1-<hex>.",
+          'story limits writes this story\'s own rules layer, story-rules/layers/story/<id>.json: --max-rounds sets "review_loop": {"max_rounds": <n>}, --start-timeout and --wait-timeout set "timeouts": {"start_seconds", "wait_seconds"}, in seconds; at least one, each a whole number of at least 1. The file is made when it is missing and every other key in it stays. It is how a story gets another round at round_cap_reached.',
+          "story limits records who decided on the story's ledger, as direction does: --decided-by person with the person's exact words, never a summary (relayed, or typed at a terminal), or --decided-by <agent name> only with the person's words that left it to the agent, relayed (limits_need_delegation); --verbatim-file reads the words from a file instead of --verbatim. story show lists what was set and by whom.",
         ],
         skill: "material",
       },
@@ -188,11 +195,15 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       {
         name: "draft",
         summary: "write one round, unattended: brief, fill, write, review; prints it",
-        usage: ["bungo draft --story <id> [--dry-run]"],
+        usage: [
+          "bungo draft --story <id> [--start-timeout <seconds>] [--wait-timeout <seconds>] [--dry-run]",
+        ],
         notes: [
           "Foreground; progress on stderr, the round on stdout. Safe to run again: finished steps are kept.",
           "fill and recheck run only with the fill module on and a gap in the brief.",
-          "Refuses (exit 3) while the last round has no reaction, and at the round cap.",
+          "The brief lists the person's own stance (from a direction they gave, or their text attached as verbatim) as theirs: never a gap, kept in every variant. Facts, numbers, events and what others said still need a source.",
+          "Refuses (exit 3) while the last round has no reaction, and at the round cap (round_cap_reached), which names the command that gives this story another round: bungo story limits --story <id> --max-rounds <n>.",
+          'An agent that does not start (nothing within the start timeout, or an error while booting, also one that ends soon after its boot screen changed) is started once more, and both starts are kept on the run; only once its first terminal is ended and has left nothing, else the step stops and names the terminal to end; when the second fails too, the step stops (agent_not_started) and says what happened each time and what was waited. The start timeout (default 180 seconds) and the wait for one step (default 30 minutes) come from --start-timeout and --wait-timeout for this run, else "timeouts" in the rules layers (bungo story limits for one story), else .bungo/config.json, else the default; the assembly shows them and where they come from.',
           "--dry-run shows what would be assembled and how the fill agent would be started; starts nothing.",
           "Starts agents through hc 0.1.23 or later (`hc --version`; `hc update`). An older hc is not refused: each step warns and records it on the run.",
         ],
@@ -203,7 +214,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary:
           "rewrite the accepted copy (or a variant) into a full script in another style, aligned to a named voice",
         usage: [
-          "bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]",
+          "bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--start-timeout <seconds>] [--wait-timeout <seconds>] [--dry-run]",
           "bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]",
           "bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]",
         ],
@@ -218,6 +229,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "With a shot_book in the entry (lock_cards naming a person's bungo-lock-cards/v1 file, optional transition_kinds), the cinematographer instead hands back a v2 script — per-scene colour, sound on the script and every scene, and one seam per adjacent pair — plus frames.json, a start and end frame per scene citing lock cards by id with no figure in any frame. The host files a frame-sheet.json in the rewrite's evidence: each frame as ordered text parts with the anchor and card words resolved byte-identical, ready to join into image prompt text. The reviewer gives one verdict per seam and checks colour, sound and frames. Without a shot_book, the rewrite is exactly as before.",
           "The writer never reviews its own rewrite, and the cinematographer never reviews their own shot design: the alignment step is the reviewer's role, in a run of its own. A rewrite is final only when a person says so; bungo records it on the ledger.",
           "--dry-run shows what would be assembled and how the first agent would be started; starts nothing.",
+          "--start-timeout and --wait-timeout set the agent timeouts for this run, in seconds, as for bungo draft; an agent that does not start is started once more.",
           "Starts agents through hc 0.1.23 or later (`hc --version`; `hc update`). An older hc is not refused: each step warns and records it on the run.",
         ],
         skill: "rewrite",

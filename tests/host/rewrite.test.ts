@@ -206,6 +206,20 @@ describe("rewrite: one command rewrites the accepted copy into a script", () => 
     expect(all(dry)).toContain("Dry run: nothing was written and hc was not contacted.");
   });
 
+  test("the assembly shows the agent timeouts in force and where each comes from (D-60)", async () => {
+    const dry = await cmdRewrite(world.deps, world.root, QUICK, "screenplay", {
+      dryRun: true,
+      waitTimeout: 3600,
+    });
+    expect(all(dry)).toContain(
+      "  timeouts:    start 3 minutes (built-in default), wait 60 minutes (--wait-timeout for this run)",
+    );
+    expect((dry.data["assembly"] as Record<string, unknown>)["limits"]).toMatchObject({
+      start_seconds: 180,
+      wait_seconds: 3600,
+    });
+  });
+
   test("align-to with no voice skill leaves the markers unconfirmed, never passed", async () => {
     const result = await cmdRewrite(world.deps, world.root, QUICK, "screenplay", {
       alignTo: "shakespeare",

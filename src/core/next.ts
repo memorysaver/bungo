@@ -197,7 +197,40 @@ export type LedgerRecord =
   | MaterialRemovalRecord
   | TechniqueChoiceRecord
   | ReframeRecord
-  | ProductionRecord;
+  | ProductionRecord
+  | LimitsRecord;
+
+/**
+ * Limits set for one story with `bungo story limits` (D-60): the round cap
+ * and the agent timeouts written into the story's own rules layer, what was
+ * in force before, and who decided it, recorded the way a direction is
+ * (D-58). The layer is what is read; this record says who changed it.
+ */
+export interface LimitsRecord {
+  type: "limits";
+  id: string;
+  /** What was set; only the keys given. */
+  set: { max_rounds?: number; start_seconds?: number; wait_seconds?: number };
+  /** What was in force before, over every layer of the story, with where it came from. */
+  before: {
+    max_rounds: number | null;
+    start_seconds: number;
+    wait_seconds: number;
+    from: { max_rounds: string | null; start: string; wait: string };
+  };
+  /** The story layer, relative to the project root, and its digest after the write. */
+  layer: string;
+  layer_sha256: string;
+  /**
+   * The person (their words, typed or relayed), or an agent the person left
+   * it to, with the words in which they did.
+   */
+  decided_by: DirectionDecider;
+  /** The person's words, relayed word for word, when the person decided it; null when they typed the command at a terminal or an agent decided it. */
+  words: string | null;
+  revision: number;
+  recorded_at: string;
+}
 
 /**
  * Material taken out of a story with `bungo story remove-material`. The story's

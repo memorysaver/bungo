@@ -288,3 +288,23 @@ describe("direction: who decided is kept apart", () => {
     }
   });
 });
+
+describe("words before any round (D-60, the need of PR #36)", () => {
+  test("feel before any round says there is no round yet and names bungo direction for the person's words", async () => {
+    await recordSetupGoal(world);
+    let message = "";
+    try {
+      await cmdFeel(world.deps, world.root, QUICK, {
+        relayedFrom: "chat",
+        verbatim: "I want it to end on the desk, not on advice.",
+      });
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+      message = `${error.code}: ${error.message}`;
+    }
+    expect(message).toContain("no_draft: Nothing has been drafted");
+    expect(message).toContain(
+      `bungo direction --story ${QUICK} --decided-by person --relayed-from "<where they said it>" --verbatim "<their exact words>"`,
+    );
+  });
+});
