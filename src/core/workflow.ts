@@ -512,33 +512,56 @@ function sortedCounts(counts: Record<string, number>): Record<string, number> {
 
 /** A change the person asked for, in structured form. Their words are kept beside it. */
 export type WorkflowChange =
-  | { op: "skip"; stage: string; story?: string }
-  | { op: "restore"; stage: string; story?: string }
+  | { op: "skip"; stage: string; story?: string; kind?: StageKind }
+  | { op: "restore"; stage: string; story?: string; kind?: StageKind }
   | {
       op: "add";
       stage: string;
       after?: string;
       before?: string;
       /**
-       * The stage's kind when the edit was recorded (D-68). Absent on an
-       * edit recorded before 0.23.0: see addedStage.
+       * The stage's kind when the edit was recorded (D-68, D-69). Every edit
+       * recorded from 0.23.0 has it; an edit without it was recorded before:
+       * see recordedChange.
        */
       kind?: StageKind;
     };
 
 /**
- * Kinds bungo has observed only from a release on (D-68). An add recorded
- * before then, with no kind, named a step of the person's own by that word:
- * it stays outside bungo on every derive, never turned into the built-in
- * stage that took the name later.
+ * Kinds bungo has observed only from a release on (D-68). An edit recorded
+ * before then, with no kind, that names one of them named a step of the
+ * person's own by that word.
  */
 const LATER_KINDS: ReadonlySet<StageKind> = new Set<StageKind>(["video-prompt"]);
 
-/** The stage an add edit names, classified as it was when the person recorded it. */
-export function addedStage(change: { stage: string; kind?: StageKind }): StageRef {
-  const ref = parseStage(change.stage);
-  const kind = change.kind ?? (LATER_KINDS.has(ref.kind) ? "outside-bungo" : ref.kind);
-  return kind === "outside-bungo" && ref.kind !== "outside-bungo" ? { id: ref.id, kind } : ref;
+/** What the id of such a step of the person's own reads as, beside bungo's stage of that name. */
+export const OUTSIDE_SUFFIX = " (outside bungo)";
+
+/**
+ * The id a stage an edit names had when the person recorded it (D-69). An
+ * edit with no kind was recorded before 0.23.0: a word that is a kind of
+ * bungo's only since then named the person's own step, and reads as
+ * `<word> (outside bungo)`, on every derive, whether or not the pieces also
+ * have bungo's stage of that name. The two stay apart: the person's step
+ * is never turned into bungo's, and bungo's command is never theirs.
+ */
+export function recordedId(id: string, kind: StageKind | undefined): string {
+  if (kind !== undefined || id.endsWith(OUTSIDE_SUFFIX)) return id;
+  return (STAGE_KINDS as readonly string[]).includes(id) && LATER_KINDS.has(id as StageKind)
+    ? `${id}${OUTSIDE_SUFFIX}`
+    : id;
+}
+
+/** A change with its stage ids as they were when the person recorded it (D-69). */
+export function recordedChange(change: WorkflowChange): WorkflowChange {
+  if (change.kind !== undefined) return change;
+  if (change.op !== "add") return { ...change, stage: recordedId(change.stage, undefined) };
+  return {
+    ...change,
+    stage: recordedId(change.stage, undefined),
+    ...(change.after !== undefined ? { after: recordedId(change.after, undefined) } : {}),
+    ...(change.before !== undefined ? { before: recordedId(change.before, undefined) } : {}),
+  };
 }
 
 /**
@@ -610,9 +633,9 @@ export function applyEdits(
   const dormant: string[] = [];
   const at = (id: string): number => steps.findIndex((stage) => stage.id === id);
   for (const edit of edits) {
-    const change = edit.change;
+    const change = recordedChange(edit.change);
     if (change.op === "add") {
-      const ref = addedStage(change);
+      const ref = parseStage(change.stage);
       const index = at(ref.id);
       const existing: ProcessStage =
         index === -1
