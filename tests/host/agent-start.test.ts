@@ -265,6 +265,71 @@ describe("the start timeout and the wait cap are the project's and the story's t
   });
 });
 
+describe("a boot screen that redraws, then ends with nothing written, is a failed start (D-60)", () => {
+  /** The first `failing` starts redraw their boot screen, then the program exits with an error. */
+  function redrawThenExit(failing: number): void {
+    draftAgent(world);
+    const play = world.hc.onRun;
+    let starts = 0;
+    world.hc.onRun = (params, terminal) => {
+      starts += 1;
+      if (starts > failing) return play?.(params, terminal);
+      terminal.status = null;
+      // Its screen changes enough to look started (three looks); at the next
+      // look, once bungo waits for its result, the program has exited.
+      let looks = 0;
+      const get = world.hc.get.bind(world.hc);
+      world.hc.get = (address: string) => {
+        if (address === terminal.address) {
+          looks += 1;
+          if (looks === 4) {
+            terminal.state = "exited";
+            terminal.exit_code = 1;
+          }
+        }
+        return get(address);
+      };
+    };
+    world.hc.screens = [
+      "booting .",
+      "booting ..",
+      "booting ...",
+      "Error: could not load the profile",
+    ];
+  }
+
+  test("it is started once more, and the round is written", async () => {
+    redrawThenExit(1);
+    const result = await draft();
+    expect(result.exit).toBe(0);
+    const brief = runsOf().find((r) => r.step === "brief");
+    expect(brief?.state).toBe("adopted");
+    expect(brief?.start_failures).toHaveLength(1);
+    expect(brief?.start_failures?.[0]).toMatchObject({ terminal: "t1", kind: "boot_error" });
+    expect(brief?.start_failures?.[0]?.reason).toBe(
+      "the program ended before it produced anything (exited, exit 1), after its screen had changed",
+    );
+    const ofBrief = world.hc.terminals.filter((t) => t.labels["bungo_run"] === brief?.run_id);
+    expect(ofBrief.map((t) => t.labels["bungo_start"])).toEqual([undefined, "2"]);
+    expect(world.progress.join("\n")).toContain("starting it once more");
+  });
+
+  test("when the second start does the same, it stops with both boot errors, never a third start", async () => {
+    redrawThenExit(2);
+    const error = await failure(() => draft());
+    expect(`${error.code}/${error.exit}`).toBe("agent_not_started/1");
+    expect(error.message).toContain(
+      "the claude agent did not start, and bungo started it once more; that did not start either.",
+    );
+    expect(error.message).toContain(
+      "start 1 (terminal t1): boot error: the program ended before it produced anything (exited, exit 1), after its screen had changed",
+    );
+    expect(error.message).toContain("start 2 (terminal t2): boot error:");
+    expect(world.hc.terminals).toHaveLength(2);
+    expect(runsOf()[0]?.state).toBe("failed");
+  });
+});
+
 describe("work that belongs to no story (D-60)", () => {
   test("a setup run honours the shared layer's timeouts, and names only the remedies that apply to it", async () => {
     editShared(world, (layer) => {

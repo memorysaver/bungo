@@ -1723,6 +1723,38 @@ async function endTerminal(
   }
 }
 
+/**
+ * The same run, made ready to start again in a terminal of its own after
+ * its first start failed (D-60): its name and a start label tell it from the
+ * first, so a lookup by label never takes the ended terminal for this one.
+ */
+function prepareStartAgain<T extends AnyRun>(
+  deps: Deps,
+  project: Project,
+  run: T,
+  failure: StartFailure,
+  ended: string,
+): T {
+  const again = saveRun(
+    project,
+    {
+      ...run,
+      terminal: {
+        name: `${run.terminal.name.slice(0, 29).replace(/-+$/, "")}-s2`,
+        labels: { ...run.terminal.labels, bungo_start: "2" },
+      },
+    },
+    "prepared",
+    `the agent did not start (${startFailureText(failure)}); ${ended}; starting it once more`,
+    failure.at,
+  );
+  say(
+    deps,
+    `${run.route.kind} agent did not start (${startFailureText(failure)}); starting it once more`,
+  );
+  return again;
+}
+
 /** What became of a terminal bungo ended, as `endTerminal` said, for a run's history. */
 function endedText(address: string, notEnded: string | null): string {
   return notEnded === null
@@ -1790,7 +1822,9 @@ async function launchRun<T extends AnyRun>(
     // An agent that does not start is started once more (D-60): on a busy
     // machine a boot that is only slow, or that failed once, usually works
     // the second time. A dialog that asks a person is not: it comes back.
-    for (let start = 1; ; start += 1) {
+    // A run whose first start already failed (seen after it, while waiting:
+    // D-60) is at its second start.
+    for (let start = (run.start_failures?.length ?? 0) + 1; ; start += 1) {
       let started: HcRunResult;
       let startNote: string | null = null;
       try {
@@ -1922,26 +1956,7 @@ async function launchRun<T extends AnyRun>(
         break;
       }
       if (start === 1) {
-        // The same run, started again in a terminal of its own: its name and
-        // a start label tell it from the first, so a lookup by label never
-        // takes the ended terminal for this one.
-        run = saveRun(
-          project,
-          {
-            ...run,
-            terminal: {
-              name: `${run.terminal.name.slice(0, 29).replace(/-+$/, "")}-s2`,
-              labels: { ...run.terminal.labels, bungo_start: "2" },
-            },
-          },
-          "prepared",
-          `the agent did not start (${startFailureText(failure)}); ${ended}; starting it once more`,
-          at,
-        );
-        say(
-          deps,
-          `${run.route.kind} agent did not start (${startFailureText(failure)}); starting it once more`,
-        );
+        run = prepareStartAgain(deps, project, run, failure, ended);
         continue;
       }
       run = saveRun(
@@ -9999,6 +10014,47 @@ async function awaitHeld<T extends AnyRun>(
     );
   }
   if (waited.outcome === "ended_without_result") {
+    const failure = bootFailure(deps, run, watch, waited.terminal);
+    if (failure !== null) {
+      // Its screen changed, so it looked started, but it ended while booting
+      // and left nothing: a boot error like any other (D-60).
+      const screen = screenTail(
+        await hc.read(address, 0).then(
+          (r) => r.text,
+          () => "",
+        ),
+      );
+      const notEnded = await endTerminal(deps, project, hc, address);
+      const boot: StartFailure = { ...failure, screen };
+      run = { ...run, start_failures: [...(run.start_failures ?? []), boot] };
+      if ((run.start_failures ?? []).length === 1) {
+        run = prepareStartAgain(deps, project, run, boot, endedText(address, notEnded));
+        run = await launchChecked(deps, project, hc, run, talk, given);
+        return awaitHeld(deps, project, hc, run, talk, spec, given);
+      }
+      run = saveRun(
+        project,
+        { ...run, start_screen: screen },
+        "failed",
+        `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; ${endedText(address, notEnded)}`,
+        boot.at,
+      );
+      throw stepFailed(
+        "agent_not_started",
+        [
+          `The ${talk.what} did not start, so bungo is not waiting for it.`,
+          ...notStartedLines(run),
+          `Fix the cause and run \`${talk.again}\` again; ${talk.kept}.`,
+        ],
+        {
+          run_id: run.run_id,
+          agent: run.route.kind,
+          screen,
+          start_failures: run.start_failures ?? [],
+          ...(run.limits !== undefined ? { limits: run.limits } : {}),
+        },
+      );
+    }
     run = saveRun(
       project,
       run,
@@ -10026,6 +10082,37 @@ async function awaitHeld<T extends AnyRun>(
   }
   say(deps, `${talk.tag}: done, verified and held (tree ${(checked.tree as string).slice(0, 12)})`);
   return { run: checked.run, frozen: checked.frozen as string };
+}
+
+/**
+ * A run that looked started only because its screen changed, and whose
+ * program then ended within the start timeout of that, leaving nothing in
+ * its candidate dir, failed while booting (D-60). Null otherwise: an agent
+ * that said it was working, wrote a file, or ran longer than the start
+ * timeout ended without a result, which is not a failed start.
+ */
+function bootFailure(
+  deps: Deps,
+  run: AnyRun,
+  watch: WatchOptions,
+  terminal: HcTerminal | null,
+): Omit<StartFailure, "screen"> | null {
+  if (run.terminal.started_by !== "screen" || terminal === null || terminal.state === "live")
+    return null;
+  if ((run.start_failures ?? []).length >= 2) return null;
+  if (filesIn(path.join(run.run_dir, ...run.candidate_dir.split("/"))).length > 0) return null;
+  const seen = run.history.findLast((h) => h.note.startsWith("the agent started"));
+  if (!seen) return null;
+  const at = deps.now();
+  const after = at.getTime() - new Date(seen.at).getTime();
+  if (after > watch.startTimeoutMs) return null;
+  return {
+    at: at.toISOString(),
+    terminal: terminal.address,
+    kind: "boot_error",
+    reason: `the program ended before it produced anything (${terminal.state}${terminal.exit_code !== null ? `, exit ${terminal.exit_code}` : ""}), after its screen had changed`,
+    waited_seconds: Math.max(0, Math.round(after / 1000)),
+  };
 }
 
 /** The agent timeouts of a round: the command's own for this run, else the layers', the config's and the defaults. */
