@@ -3465,6 +3465,40 @@ function pieceOf(raw) {
 	}
 	return held;
 }
+/**
+* How seconds compare when they order spoken things (D-81): seconds within
+* 1e-12 of each other are one second, as `secondsDigits` takes them, so
+* seconds that differ only by arithmetic (0.3 + 0.6 and 0.9) print as one
+* and never order as two. A run of such seconds is one second, its first,
+* so the comparison is transitive. Returns a key for every second given.
+*/
+function asOneSecond(seconds) {
+	const key = /* @__PURE__ */ new Map();
+	let first = null;
+	let last = null;
+	for (const n of [...new Set(seconds)].sort((a, b) => a - b)) {
+		if (first === null || last === null || n - last > 1e-12) first = n;
+		key.set(n, first);
+		last = n;
+	}
+	return (n) => key.get(n) ?? n;
+}
+/**
+* The order a script's spoken things are heard in (D-81), the one order
+* the prompt, every display and the quoted text use: by scene, then by
+* the second within the scene (`within`, else `at` where the scene's
+* start is unknown, else the scene's start), seconds compared with
+* `asOneSecond`; at one second, as written: the narration first, then the
+* lines in the scene's order.
+*/
+function spokenOrder(items) {
+	const when = (item) => item.within ?? item.at ?? 0;
+	const key = asOneSecond(items.map(when));
+	return items.map((item, k) => ({
+		item,
+		k
+	})).sort((a, b) => a.item.scene - b.item.scene || key(when(a.item)) - key(when(b.item)) || a.k - b.k).map(({ item }) => item);
+}
 /** A dialogue lock whose shape reads; null otherwise. */
 function lockOf(raw) {
 	const piece = raw["piece"];
@@ -3503,9 +3537,10 @@ function resolveSpoken(raw) {
 	const problems = [];
 	const at = (k) => atOf(lines[k]);
 	const secondsText = (ks) => ks.map((k) => at(k) === null ? "no second" : `${fmtSeconds(at(k))} s`).join(", ");
+	const second = asOneSecond(lines.flatMap((_, k) => at(k) === null ? [] : [at(k)]));
 	const byContent = (a, b) => {
-		const ta = at(a) ?? Number.POSITIVE_INFINITY;
-		const tb = at(b) ?? Number.POSITIVE_INFINITY;
+		const ta = at(a) === null ? Number.POSITIVE_INFINITY : second(at(a));
+		const tb = at(b) === null ? Number.POSITIVE_INFINITY : second(at(b));
 		if (ta !== tb) return ta - tb;
 		const la = lines[a];
 		const lb = lines[b];
@@ -3551,7 +3586,7 @@ function resolveSpoken(raw) {
 			chosen = exact ?? nearest ?? untimed[0];
 		} else {
 			const fits = [...timed, ...untimed].sort(byContent);
-			if (new Set(fits.map((k) => at(k))).size > 1) {
+			if (new Set(fits.map((k) => at(k) === null ? null : second(at(k)))).size > 1) {
 				out.push(`${where} ${quoted} fits ${fits.length} of the dialogue lock's lines (${secondsText(fits)}); give it its at_seconds, or give the lock's lines seconds that tell them apart`);
 				return null;
 			}
@@ -3579,6 +3614,7 @@ function resolveSpoken(raw) {
 					speaker: null,
 					line: voiceover,
 					at: null,
+					within: null,
 					lock: null
 				},
 				where: `scenes[${i}].voiceover`,
@@ -3606,6 +3642,7 @@ function resolveSpoken(raw) {
 					speaker: line.speaker,
 					line: line.line,
 					at: own,
+					within: ownAt,
 					lock: null
 				},
 				where: `scenes[${i}].dialogue[${j}]`,
@@ -3626,6 +3663,7 @@ function resolveSpoken(raw) {
 		const k = pick(s.where, s.quoted, s.matches, s.own, s.span, s.problems);
 		s.item.lock = k;
 		if (s.item.at === null && k !== null) s.item.at = at(k);
+		if (s.item.within === null && s.item.at !== null && s.span !== null) s.item.within = s.item.at - s.span.start;
 	}
 	const items = spoken.map((s) => s.item);
 	for (const s of spoken) problems.push(...s.problems);
@@ -7442,18 +7480,10 @@ function spokenIn(script, index) {
 		entry
 	}))];
 	if (script.piece === void 0 || asWritten.length < 2) return asWritten;
-	const items = resolveSpoken(script).items.filter((item) => item.scene === index);
+	const items = spokenOrder(resolveSpoken(script).items).filter((item) => item.scene === index);
 	if (items.length !== asWritten.length) return asWritten;
-	const start = sceneSpans(script.scenes)[index]?.start ?? 0;
-	const at = (k) => {
-		const spoken = asWritten[k];
-		return items.find((i) => spoken.kind === "narration" ? i.kind === "narration" : i.kind === "dialogue" && lines[i.entry ?? -1] === spoken.entry)?.at ?? start;
-	};
-	return asWritten.map((spoken, k) => ({
-		spoken,
-		k,
-		at: at(k)
-	})).sort((a, b) => a.at - b.at || a.k - b.k).map(({ spoken }) => spoken);
+	const ordered = items.map((item) => asWritten.find((spoken) => item.kind === "narration" ? spoken.kind === "narration" : spoken.kind === "dialogue" && lines[item.entry ?? -1] === spoken.entry));
+	return ordered.every((spoken) => spoken !== void 0) ? ordered : asWritten;
 }
 function isRecord$4(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -11142,21 +11172,18 @@ function buildVideoPrompt(input) {
 		});
 	}
 	const lock = piece.dialogue_lock;
-	const spoken = resolved.items.map((item) => {
+	const spoken = spokenOrder(resolved.items).map((item) => {
 		const placedScene = placed[item.scene];
 		const window = placedScene ? range(placedScene.start, placedScene.end) : "";
 		const at = item.at !== null && placedScene ? Math.min(Math.max(item.at, placedScene.start), placedScene.end) : item.at;
 		const when = at !== null ? `${sec(at)} s` : window;
 		const sceneId = placedScene?.scene.id ?? `${item.scene}`;
-		return {
-			at: item.at ?? placedScene?.start ?? 0,
-			part: {
-				from: item.kind === "narration" ? sceneFrom(sceneId, "voiceover") : sceneFrom(sceneId, `dialogue[${item.entry ?? 0}]`),
-				text: item.kind === "narration" ? `${when} · narration: "${item.line}"` : `${when} · ${item.speaker ?? ""}: "${item.line}"`,
-				...lock ? { level: 1 } : {}
-			}
-		};
-	}).sort((a, b) => a.at - b.at);
+		return { part: {
+			from: item.kind === "narration" ? sceneFrom(sceneId, "voiceover") : sceneFrom(sceneId, `dialogue[${item.entry ?? 0}]`),
+			text: item.kind === "narration" ? `${when} · narration: "${item.line}"` : `${when} · ${item.speaker ?? ""}: "${item.line}"`,
+			...lock ? { level: 1 } : {}
+		} };
+	});
 	if (lock?.no_narration) push("sound-dialogue", {
 		from: "piece.dialogue_lock.no_narration",
 		text: "No narration."
@@ -11283,10 +11310,10 @@ function feasibilityOf(script, placed, items, digits) {
 	const tenths = (n) => fmtSeconds(Math.round(n * 10) / 10);
 	for (const [i, place] of placed.entries()) {
 		const spoken = items.filter((item) => item.scene === i);
-		const timed = spoken.filter((item) => item.at !== null).map((item) => ({
+		const timed = spokenOrder(spoken).filter((item) => item.at !== null).map((item) => ({
 			item,
 			from: item.at
-		})).sort((a, b) => a.from - b.from);
+		}));
 		const untimed = spoken.filter((item) => item.at === null);
 		const sceneLength = place.end - place.start;
 		let warned = false;
