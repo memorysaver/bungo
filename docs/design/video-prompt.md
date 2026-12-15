@@ -1,0 +1,311 @@
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67)
+
+Status: accepted; implemented for 0.23.0, not released. Change C-29,
+story S-28, roadmap item RM-83.
+
+## Where things stand
+
+bungo's script stages assume one production line: the script is
+designed, the video is built in code from that design, and an image tool
+makes only the plates (`cinematography-v2.md`). Its last files are
+`script.json` and, under a shot book, `frames.json` and
+`frame-sheet.json`, which is prompt text for stills.
+
+Single-shot video models take something else: one whole prompt for the
+whole piece, with global sections first and the shots inside them. An
+internal audit of 0.22.1 (2026-12-16) checked bungo against the eight
+layers of a strong single-shot prompt and found:
+
+| Layer | 0.22.1 |
+| --- | --- |
+| 1. Art direction | Only under a shot book (the lock-cards anchor). Without one, the writer put the whole piece's look into scene 1. |
+| 2. Character and prop cards | Only under a shot book (lock cards), cited by frames. |
+| 3. Per-second beats | One `timing_seconds` per scene; nothing inside a scene, and no check that the scenes add up to the piece. |
+| 4. Camera-move vocabulary | Free-text camera fields with a few examples; no vocabulary. |
+| 5. Animation performance | Nothing. |
+| 6. Sound and dialogue limits | Sound only under a shot book. `voiceover` required on every scene; no way to say "only these lines, no narration". |
+| 7. Negatives | Only on the anchor and on frames (stills). |
+| 8. Punchline structure | Nothing structural. |
+
+## The request
+
+The owner approved this scope for 0.23.0, as the job brief states it:
+a new output mode that assembles a whole piece into one paste-ready
+prompt, model-agnostic, with eight sections in a fixed order; shared
+craft knowledge shipped with bungo (camera moves, performance and
+expression, punchline technique, generic negatives) that reaches the
+writer, the cinematographer and the reviewer of the mode; per-shot beats
+with a seconds check; `voiceover` optional; a dialogue lock; a
+whole-piece section on the v1 script; and two settings slots, a
+brand-layer art-direction anchor and series-layer character, prop and
+expression cards. Out of scope: channel repositories, any call to a
+video-generation API, and any third-party prompt text.
+
+Restated: an agent driving bungo asks for a rewrite in a style whose
+script type turns the mode on; the routed writer (and cinematographer,
+when the style has one) fill the fields; the reviewer checks them; then
+`bungo video-prompt` assembles the eight sections from those fields and
+the layers, checks them deterministically, writes a Markdown prompt and
+its JSON, and records it on the story's ledger. bungo writes no prompt
+text of its own and calls no video model.
+
+## D-67 — the mode, its fields, its knowledge and its record
+
+### The mode is a script type switch, like the shot book
+
+```json
+"script_types": {
+  "<style word>": {
+    "writer": { "...": "as before" },
+    "reviewer": { "...": "as before" },
+    "video_prompt": { "label": "<free text: what the person pastes it into; optional>" }
+  }
+}
+```
+
+- `video_prompt` turns the mode on for that style. `{}` is enough;
+  `label` is optional free text, shown at the top of the prompt and kept
+  on the record. bungo never reads it: there is no model list and no
+  branch on a model's name (rules 5, 9 and 14). A later layer's label
+  replaces an earlier one.
+- The entry may name no routes at all: the story's script or copy routes
+  write and review, as for any rewrite. A cinematographer, a shot book,
+  effects and reference images work as before and combine with the mode.
+- The pairing digest includes `video_prompt` only when it is configured,
+  so a pairing without it digests exactly as before.
+- In the mode, the writer is handed the video script shape, the
+  art-direction anchor and the cards in force, and the four craft
+  references; the cinematographer and the reviewer get the references,
+  the anchor and the cards too. The host checks the writer's script in
+  the mode (below); the cinematographer must hand back `piece`, every
+  scene's `beats` and `dialogue` unchanged, as it does the copy; the
+  reviewer adds a `video_prompt` section to the alignment.
+
+### The layer slots: an anchor in the brand layer, cards in the series layer
+
+```json
+"video_prompt": {
+  "art_direction": "<the look every piece of this brand shares, written once by a person>",
+  "cards": [
+    {
+      "id": "<short id, never reused>",
+      "kind": "<a free word: character, prop, place>",
+      "names": "<who or what it locks>",
+      "text": "<how it looks and moves, written once>",
+      "expressions": [{ "name": "<a free word: deadpan, wide-eyed>", "text": "<how the face reads>" }]
+    }
+  ]
+}
+```
+
+- A top-level key of any rules layer. The anchor belongs in
+  `story-rules/layers/brand/<id>.json`, the cards in
+  `story-rules/layers/series/<id>.json`; bungo resolves both over every
+  layer of the story like any setting: the latest layer's
+  `art_direction` wins, cards are a union by id in layer order, and a
+  later layer's card with the same id replaces the earlier one.
+- They are a person's settings (rules 10 and 19): bungo ships no anchor,
+  no card and no example look. `kind` and an expression's `name` are
+  free words; bungo has no card kinds and no expression list.
+- They are slots only. Nothing outside the mode reads them; the shot
+  book's lock cards stay as they are.
+
+### The script: a whole-piece section, beats, dialogue and a lock
+
+Both script versions (`bungo-script/v1` and `v2`) may carry:
+
+```json
+{
+  "piece": {
+    "total_seconds": 15,
+    "art_direction": "<what this piece adds to the anchor, once for the whole piece>",
+    "cards": ["<id of a card from the layers that appears>"],
+    "extra_cards": [{ "id": "...", "kind": "...", "names": "...", "text": "...", "expressions": [] }],
+    "performance": "<the acting register and timing of the whole piece>",
+    "sound": "<the sound of the whole piece: ambience, music, what is never heard>",
+    "negatives": ["<a concrete thing that appears nowhere in the piece>"],
+    "dialogue_lock": {
+      "no_narration": true,
+      "lines": [{ "speaker": "<who>", "line": "<the exact words>", "at_seconds": 11 }]
+    },
+    "punchline": {
+      "seconds": [12, 15],
+      "setup": "...", "escalation": "... or null", "silence": "... or null",
+      "beat": "...", "reaction": "...", "callback": "... or null"
+    }
+  },
+  "scenes": [
+    {
+      "id": "scene-1",
+      "picture": "...",
+      "voiceover": "<optional: absent, null or empty when nothing is narrated>",
+      "timing_seconds": 6,
+      "on_screen": null,
+      "beats": [
+        { "seconds": [0, 2], "action": "...", "camera": "...", "performance": "...", "sound": "..." },
+        { "duration": 4, "action": "..." }
+      ],
+      "dialogue": [{ "speaker": "<who>", "line": "<exactly as locked>", "at_seconds": 5 }]
+    }
+  ]
+}
+```
+
+- `voiceover` is optional on every scene, in every script, in and out of
+  the mode. A script that has one reads exactly as before.
+- A beat has `seconds` (a range from the scene's start) or `duration`,
+  never both, and `action`; `camera`, `performance` and `sound` are
+  optional text. Beat and dialogue seconds count from the scene's start;
+  lock and punchline seconds from the piece's start.
+- `piece` is optional outside the mode. It is where global settings go,
+  so a writer never puts them into scene 1.
+
+### What the host checks
+
+Always, when the fields are present (so no script without them changes):
+
+- A scene with beats has a numeric `timing_seconds` (a number, or a
+  number written as text, optionally followed by `s`). Its beats run
+  from 0 without gap or overlap — a `seconds` beat starts where the beat
+  before it ends — and end at the scene's seconds. A miss names both
+  numbers.
+- With `piece.total_seconds`, every scene's seconds are numeric and the
+  scenes add up to it.
+- A dialogue entry has a speaker and a line; its `at_seconds` lies
+  inside its scene.
+- With `piece.dialogue_lock`: every dialogue entry is one of the lock's
+  lines, the same speaker and the same words (whitespace normalised, and
+  nothing else); a lock line with `at_seconds` is spoken in that second
+  of the piece (its entry's start, or its scene when the entry gives
+  none); with `no_narration: true` no scene narrates; without it, a
+  narrated scene's voiceover is one of the lock's lines. A lock line
+  nobody speaks is a warning of the assembly, not a refusal.
+- `piece.punchline.seconds` lies inside the piece.
+- Cards have an id, names and text, and ids are used once.
+
+In the mode, also: `piece` with `total_seconds`, `art_direction`,
+`sound`, at least one negative and a punchline; every scene with
+numeric seconds and at least one beat; at least one beat with
+`performance`; and, where no cinematographer designs the camera, a
+camera on each scene (its `camera` section or a beat's `camera`). The
+writer's candidate is refused with these problems like any shape
+problem, so the writer is asked again. `bungo video-prompt` also checks
+that every id in `piece.cards` is a card of the layers.
+
+None of this is a threshold of bungo's own (rule 13): seconds that add
+up and lines that match are lookups, the way a quoted span is.
+
+### The shared knowledge ships as references
+
+Four references ship inside bungo and print with
+`bungo --skill --ref <name>`: `camera-moves` (a vocabulary of camera
+moves and angles, each with its meaning and when to use it),
+`performance` (animation timing and character expression),
+`punchline` (how a gag is built and lands in the last seconds) and
+`negatives` (generic negatives for single-shot video models). They are
+craft vocabulary the field shares, written for bungo, in its own words.
+In the mode, the host copies all four into the packets of the writer,
+the cinematographer and the reviewer as inputs (`craft/<name>.md`), and
+the packet says to use the words by name.
+
+Why references and not a project skill: bungo ships no skills on the
+axes (rule 19), and the vocabulary is not a project's taste. What a
+project wants of a gag, a face or a move — its taste — stays in its
+principle skills, composed by layer, and the packet says those decide
+where the two differ. The alternative, a skill root bundled with bungo
+that projects register and lock like their own, was not taken: it would
+change the lock's digests on every bungo upgrade.
+
+### `bungo video-prompt` assembles, checks and records
+
+```text
+bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--dry-run]
+```
+
+- It reads the rewrite's script from the host's own evidence (the
+  latest finished rewrite when `--rewrite` is not given), the anchor and
+  cards in force for the story, and the label (`--label`, else the
+  style's `video_prompt.label`).
+- It checks the script in the mode and the card ids. Any problem exits 1
+  (`video_prompt_invalid`), lists every problem, and records nothing.
+- Otherwise it builds eight sections, in exactly this order: art
+  direction, character and prop cards, beats second by second, camera,
+  performance timing, sound and dialogue, negatives, punchline. Every
+  part is text from a field, with where it came from (a layer, the
+  script's `piece`, a scene, a beat), the way the frame sheet's parts
+  are. Seconds are counted from the piece's start. bungo writes no
+  sentence of the prompt's content.
+- It writes `video-prompt.md` (the paste-ready prompt) and
+  `video-prompt.json` (`bungo-video-prompt/v1`: the sections and their
+  parts, the label, the total, and digests of the script, the anchor and
+  each card) under
+  `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,
+  and appends a `video-prompt` record: the rewrite, the style, the label,
+  the total, the cards, the digests of both files and of the script.
+  The prompt is printed after the record lines; `--json` carries the
+  record, the prompt object and the Markdown.
+- `--dry-run` checks and prints and writes nothing.
+- A run's shell cannot record (as for production records). It calls no
+  model and no video API.
+
+### The workflow stage
+
+`video-prompt` is a stage bungo observes (D-63): a `video-prompt` record
+of a piece. It comes after `frame-sheet` and before `rewrite-accepted`,
+since it depends only on a rewrite. For the piece in hand it counts only
+when it names the current rewrite; its command is
+`bungo video-prompt --story <id> --rewrite <current rewrite>`, and with
+no rewrite on the live chain it has none (`missing: rewrite`), as for a
+handoff. Additive: a record derived before 0.23.0 reads as it did.
+
+## Compatibility
+
+- Every field is new and optional outside the mode; existing scripts,
+  shot books, frames, frame sheets, alignments, rewrite records,
+  production records, workflow records and `next` read as before. JSON
+  outputs only gain keys (`rewrite.video_prompt`,
+  `alignment.video_prompt`, the `video-prompt` record).
+- The one relaxed check is `voiceover`: a scene without one was refused
+  and is now read, as an empty voiceover. No existing test expected the
+  refusal.
+- The writer's shape now says `voiceover` may be null; the shape of the
+  mode is used only in the mode.
+
+## What it must not do
+
+- Call a video-generation API, or any model outside the routed steps.
+- Branch on a model's name or ship a model-specific format.
+- Write prompt content itself, or fill a missing section with its own
+  words.
+- Ship an anchor, a card, an example look, a channel's settings or a
+  third party's prompt text.
+- Add a gate outside the mode's own checks.
+
+## BDD scenarios
+
+The contract is change C-29 (`project-ledger/changes/C-29/specs/video-prompt/spec.md`).
+
+- full-prompt-in-order: a mode script with an anchor and cards gives
+  eight sections in order, with the anchor and the cards word for word.
+- beats-sum / beats-miss / scenes-miss-total: seconds that add up pass;
+  beats or scenes that do not are refused, naming both numbers.
+- voiceover-optional: a v1 script with no voiceover reads; an existing
+  one reads as before.
+- dialogue-lock-holds / dialogue-lock-violated / no-narration: a locked
+  line spoken passes; another line, or narration under
+  `no_narration`, is refused.
+- global-section: art direction and negatives come from `piece`, never
+  from scene 1.
+- knowledge-discoverable: the four references print with `--skill --ref`
+  and are in the packets of the mode.
+- workflow-stage: a past piece's video prompt makes `next` recommend
+  `bungo video-prompt` with the piece's current rewrite.
+
+## Open questions
+
+1. Whether the reviewer's `video_prompt` section should carry one
+   verdict per section of the prompt, as seams do.
+2. Whether a person should edit the cards through a setup command
+   instead of the layer file.
+3. Whether a project should be able to replace a bundled reference with
+   its own skill by name.
