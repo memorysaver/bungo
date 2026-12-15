@@ -149,13 +149,17 @@ cinematographer and the reviewer are handed the craft references
 `camera-moves`, `performance`, `punchline` and `negatives` as packet
 inputs. `bungo video-prompt` assembles the prompt (procedure
 `video-prompt`). The entry needs no routes: without them the story's own
-routes write and review.
+routes write and review. An optional `max_chars` (a whole number of at
+least 1) is a length your person wants the prompt kept under: a longer
+prompt is a warning when it is assembled, never a refusal, and it is not
+part of the pairing's digest.
 
 ## Video prompt slots: the brand's look, the series' cards
 
 ```json
 "video_prompt": {
   "art_direction": "<the look every piece shares, in your person's words>",
+  "negatives": ["<a thing no piece ever shows>"],
   "cards": [
     {
       "id": "<short id>",
@@ -173,7 +177,10 @@ prompt. It belongs to the brand layer for the art-direction anchor and
 to the series layer for the characters, props and expressions a series
 keeps; bungo ships none of either. The latest layer's `art_direction`
 wins; `cards` are joined by id, and a later layer's card replaces an
-earlier one with the same id. The anchor and the cards are placed in the
+earlier one with the same id. `negatives` (a list of text) are standing
+negatives: joined over the layers in layer order, each text once, and
+placed first in the prompt's negatives, before the piece's own, each
+with the layer it came from. The anchor and the cards are placed in the
 prompt word for word, each with the layer it came from; the script cites
 cards by id in `piece.cards`, and a card id it names that no layer has is
 refused. Any other key in the slot or in a card (a card has only the

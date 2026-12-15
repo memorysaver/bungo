@@ -125,7 +125,12 @@ the lines stay inside the lock. Then `bungo video-prompt --story <id>
 --rewrite <rewrite id>` assembles one paste-ready prompt in eight
 sections — art direction, character and prop cards, beats second by
 second, camera, performance timing, sound and dialogue, negatives,
-punchline — checks it, and records it. bungo calls no video model:
+punchline — checks it, and records it. It warns, never blocks, when the
+rewrite's reviewer did not pass its camera or video prompt check (with
+the breaks), when the punchline ends before the piece does, and when the
+prompt is longer than a `max_chars` your person set; it prints the
+prompt's length. When your person says "only these lines" or "no
+narration", the writer fills the dialogue lock. bungo calls no video model:
 pasting the prompt is your person's step. The writer, cinematographer and
 reviewer are handed four craft references, which you can read too:
 `camera-moves`, `performance`, `punchline` and `negatives`. See the

@@ -83,6 +83,22 @@ does not.
 | Match cut                  | Two shots joined on a shared shape, movement or sound.                             | A clever link between two places, objects or moments.            |
 | Continuous take            | No cut at all; the camera moves through the action.                                | A single-shot piece; immersion; when a cut would cheat a trick.  |
 
+## What the camera can see
+
+A video model draws what the frame shows and nothing else. Write each
+beat from where the camera stands, and check that what the beat needs
+is on the camera's side of things.
+
+| Term                  | What it is                                                                                                     | Use it when                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Screen direction      | Left and right as the viewer sees the frame, never the character's own left and right.                         | Every movement and every look: "runs to frame left", "glances screen right".                             |
+| Camera side of a face | The side of a face turned toward the lens; only that side can be drawn.                                        | Saying which cheek, eye or profile shows: a profile shows one eye, a three-quarter view one and a bit.   |
+| Readable expression   | An expression reads only on a face turned toward the camera, at a size that shows the eyes and mouth.          | A reaction carries the beat: turn the face to the lens and frame a close-up or a medium close-up.        |
+| Light from the camera | Light direction written from the camera's position: from frame left, from behind the subject, toward the lens. | Any light that matters: "rim light from behind, the face toward the lens in shadow".                     |
+| Framing for the feet  | Footwork exists only in a framing that includes the feet: a full shot, a wide, or a low shot at floor level.   | Steps, slips, tiptoes, a skid or a dance: never ask a medium shot for them.                              |
+| The back of a head    | An over-the-shoulder shot shows the back of the near character's head and the far character's face.            | Two characters facing each other: give the expression to the one facing the lens.                        |
+| The 180-degree line   | An imaginary line between two subjects; the camera stays on one side of it across cuts so each keeps its side. | Every cut between two subjects or along a chase: if one runs left to right, they still do after the cut. |
+
 ## Habits that keep a single-shot prompt readable
 
 - One named move per beat. Two moves at once (an orbit and a crash zoom)
@@ -93,3 +109,9 @@ does not.
   sake is the first thing a viewer feels as fake.
 - Save the fastest move (crash zoom, smash zoom, whip) for the beat that
   needs it. Used everywhere, none of them lands.
+- Write only what the frame shows: no thoughts, no reasons, nothing
+  behind a head or off the frame's edge. If a beat needs it, move the
+  camera so it is seen.
+- Leave the seconds to the beats' timing. A camera line names the move
+  and where it lands; a move that runs over several beats is written
+  once, on the beat it starts.

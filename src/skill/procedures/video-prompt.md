@@ -35,7 +35,10 @@ Turn the mode on for a style word in a rules layer:
 ```json
 "script_types": {
   "<style word>": {
-    "video_prompt": { "label": "<optional: what your person pastes it into>" }
+    "video_prompt": {
+      "label": "<optional: what your person pastes it into>",
+      "max_chars": "<optional: a whole number of characters; a longer prompt is a warning, never a refusal>"
+    }
   }
 }
 ```
@@ -53,6 +56,7 @@ series keeps go in the series layer
 ```json
 "video_prompt": {
   "art_direction": "<the look, written once by your person>",
+  "negatives": ["<a thing no piece of this brand or series ever shows>"],
   "cards": [
     {
       "id": "<short id>",
@@ -65,7 +69,9 @@ series keeps go in the series layer
 }
 ```
 
-Both are optional. bungo ships no anchor and no card. A card takes only
+All three are optional. bungo ships no anchor, no negative and no card.
+Standing `negatives` of every layer come first in the prompt's
+negatives, each once, with where it came from, then the piece's own. A card takes only
 these keys (and an expression only `name` and `text`); any other key
 refuses the layer, so nothing is dropped silently. The anchor and the
 cards are placed in the prompt word for word; the writer, the
@@ -74,6 +80,13 @@ expressions) in their packet and as the input `video-prompt/cards.json`,
 and the writer cites cards by id and never retypes them.
 
 ## 2. The rewrite (the routed writer fills the fields)
+
+When your person's words fix what is said, the writer fills
+`piece.dialogue_lock`: words like "only these lines", "nothing else is
+said", "no narration" or "no voiceover" mean a lock, with
+`no_narration: true` for the last two. Relay their words to the rewrite
+(procedure `rewrite`), and check the script holds the lock before you
+make the prompt; without it, bungo checks nothing about what is said.
 
 With the copy accepted, ask for the rewrite in that style:
 
@@ -92,7 +105,10 @@ the whole piece once in `piece` and splits every scene into beats:
   optional `dialogue_lock`, and the `punchline`.
 - Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`
   from the scene's start, or a `duration`, and an `action`, with
-  optional `camera`, `performance` and `sound`), and `dialogue` for the
+  optional `camera`, `performance` and `sound`; a `camera` move that
+  runs on over later beats is written once, on the beat it starts, with
+  `camera_through`: the index of the last beat it runs through, or
+  `"end"`), and `dialogue` for the
   lines spoken in it (`speaker`, `line`, optionally `at_seconds` from
   the scene's start, before its end). `voiceover` is optional: null when
   nothing is narrated. A piece may have no narration, or no spoken words
@@ -109,6 +125,13 @@ the whole piece once in `piece` and splits every scene into beats:
   `at_seconds` from the piece's start) and `no_narration`.
 - Null is the same as leaving a field out, in cards too (`kind`,
   `expressions`).
+- What the writer, the cinematographer and the reviewer are told: write
+  only what the camera can see (a face reads on the side turned to the
+  lens, feet only in a framing that includes them, light from where it
+  falls in frame); seconds live only in the beats' timing, never inside
+  camera, performance or sound text; each beat's camera is a short
+  phrase. The `camera-moves` reference has a section on what the camera
+  can see.
 
 The host checks it before the rewrite goes on: beats run from 0 and add
 up to their scene's seconds, scenes add up to `total_seconds`, every
@@ -163,13 +186,29 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   or blank `--story`, `--rewrite` or `--label` (an empty shell
   variable), is refused before anything runs (exit 2): leave an option
   out rather than give it empty.
+- It reads the rewrite's alignment: when the reviewer did not pass the
+  camera, video prompt, frames or sound check, it prints a warning with
+  the reviewer's breaks, puts them in `review` (in `--json` and on the
+  record), and says how to get a rewrite that mends them: your person's
+  words on the breaks with `bungo feel`, then `bungo rewrite ...
+  --from-rewrite <rewrite id>`, then `bungo video-prompt` for the new
+  rewrite. The prompt is still assembled and recorded; nothing is
+  blocked.
 - Otherwise it prints the paste-ready prompt and writes
   `video-prompt.md` and `video-prompt.json` under
   `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,
   with a `video-prompt` record on the ledger. Spoken lines are placed at
   the second the lock check resolved for them; a sound on a seam is
   placed in the sound section at its handover. A lock line nobody speaks
-  is a warning.
+  is a warning, and so is a punchline that ends before the piece does.
+- The prompt opens with its length and one fixed sentence: every second
+  counts from the start of the piece. The camera section reads as plain
+  shot descriptions (framing, move, lens, focus, light, handovers), with
+  no field names, no scene ids and nothing a field leaves empty; a beat's
+  move runs over every second its `camera_through` gives.
+- It prints the prompt's length in characters (`characters` in `--json`
+  and on the record). With `max_chars` set, a longer prompt is a
+  warning: ask your person what to cut.
 - `--dry-run` checks and prints, and writes nothing.
 
 Show your person the prompt. They paste it into their video model
