@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -13,9 +13,15 @@ own second matched exactly first; a locked second always inside the
 scene; every screen-only marker left out; null as absent in cards; the
 person's pre-0.23.0 step apart from bungo's stage under its own id; mode
 cues checked like a shot book's; blank option values refused; a
-one-line label; the recovery command quoted). Change C-31 carries the
-corrected contract and replaces C-30, which replaced C-29. Story S-28,
-roadmap item RM-83.
+one-line label; the recovery command quoted). D-70 records review 3's
+(a workflow record from before 0.23.0 read as this release reads it
+before it is shown or edited; untimed dialogue resolved before
+narration; a scene id used once in the mode; numeric seconds where a
+script with `piece` places a line or a punchline in time; a recovery
+command a shell reads back word for word; shot-book cues quote the
+voiceover only). Change C-32 carries the corrected contract and
+replaces C-31, which replaced C-30 and C-29. Story S-28, roadmap item
+RM-83.
 
 ## Where things stand
 
@@ -222,7 +228,12 @@ no `piece`, is never refused for them):
   before it ends — and end at the scene's seconds. A miss names both
   numbers.
 - With `piece.total_seconds`, every scene's seconds are numeric and the
-  scenes add up to it.
+  scenes add up to it. With a punchline, or a lock line with
+  `at_seconds`, every scene's seconds are numeric too (D-70): the
+  window they are checked in is counted from them.
+- In the mode a scene id is used once (D-70): every part of the prompt
+  names its scene, and a seam's sound is placed at its scene's start.
+  Outside the mode scene ids are not checked for this, as before.
 - A dialogue entry has a speaker and a line; its `at_seconds` lies
   inside its scene: from 0, before the scene's seconds (a line at the
   last second is the next scene's).
@@ -234,7 +245,9 @@ no `piece`, is never refused for them):
   book's are (D-52, D-69): `at` lies inside the scene, and `on` quotes
   words the scene speaks, in its voiceover or a dialogue line; in a
   scene where nothing is spoken a cue is timed with `at`. Under a shot
-  book the cinematography check does it.
+  book the cinematography check does it, as D-52 has it: there `on`
+  quotes the scene's voiceover only, so a cue on a dialogue line, or in
+  a scene without narration, is timed with `at` (D-70).
 - With `piece.dialogue_lock`, one resolution places every spoken thing
   and checks it (D-68): a dialogue entry speaks a lock line with the
   same speaker and the same words (whitespace normalised, and nothing
@@ -245,7 +258,10 @@ no `piece`, is never refused for them):
   with its own second speaks the lock line at exactly that second, else
   the nearest in that second, else one with no second; entries with a
   second are resolved before those without, so a quick repeated line
-  locked at 8 and 8.5 seconds is spoken at 8 and 8.5. Each lock line is
+  locked at 8 and 8.5 seconds is spoken at 8 and 8.5, and of those
+  without, dialogue, which names its speaker, before narration, which
+  fits any speaker's line, so the result never depends on the order of
+  the lock's lines (D-70). Each lock line is
   spoken once. A spoken thing with no second of its own that fits lock
   lines at different seconds is ambiguous and refused, naming the
   seconds: it gives its own `at_seconds`. With `no_narration: true` no
@@ -326,7 +342,11 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   several lines (D-69): an empty `--rewrite` never picks the latest
   rewrite in silence.
 - The recovery command quotes a style or story of several words
-  (D-69), so it runs as printed.
+  (D-69), so it runs as printed: a shell reads each word back as it is
+  (in double quotes, or in single quotes when it holds `$`, a backquote,
+  a backslash, `!` or `"`), and a value that starts with a dash is
+  given as `--style=<value>` (D-70). The workflow's commands quote the
+  same way.
 - Otherwise it builds eight sections, in exactly this order: art
   direction, character and prop cards, beats second by second, camera,
   performance timing, sound and dialogue, negatives, punchline. Every
@@ -383,7 +403,11 @@ and words, on every derive (D-68, D-69). When the pieces also have
 bungo's own `video-prompt` records, both are in the process: bungo's
 derived stage, with its command and no edit of the person's, and their
 step beside it. next names their step in their words and never gives it
-bungo's command; a new edit names it by its id.
+bungo's command; a new edit names it by its id. A record stored before
+0.23.0 is read that way as soon as it is loaded, before `show`, `next`
+or `edit` use it (D-70): an edit made before the next derive names the
+person's step by the same id, and is never checked against the stored
+`video-prompt` and then applied to bungo's stage.
 
 ## Compatibility
 
@@ -414,7 +438,7 @@ bungo's command; a new edit names it by its id.
 
 ## BDD scenarios
 
-The contract is change C-31 (`project-ledger/changes/C-31/specs/video-prompt/spec.md`), which replaces C-30, which replaced C-29.
+The contract is change C-32 (`project-ledger/changes/C-32/specs/video-prompt/spec.md`), which replaces C-31, which replaced C-30, which replaced C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -455,6 +479,19 @@ The contract is change C-31 (`project-ledger/changes/C-31/specs/video-prompt/spe
   does not speak, is refused.
 - blank-option-value (D-69): `--rewrite=`, a blank `--rewrite` and
   `--label=` exit 2 and nothing is written.
+- lock-order-independent (D-70): the same words locked for a speaker and
+  for the narrator pass in either order.
+- duplicate-scene-id (D-70): two scenes with one id are refused in the
+  mode and at assembly; an ordinary script passes.
+- numeric-seconds-with-piece (D-70): a script with `piece` that locks a
+  line at a second needs numeric scene seconds; one without `piece`
+  does not.
+- recovery-shell-safe (D-70): the recovery command for a style named
+  `short gag`, `under $5` or `--label`, split as a shell splits it,
+  rewrites in that style.
+- legacy-edit-before-derive (D-70): skip, add after and restore on a
+  record stored in the 0.22.1 form name the person's step, before and
+  after the next derive.
 
 ## Open questions
 
