@@ -54,3 +54,8 @@ principle convergence. `bungo accept` prints no offer, so run `bungo next
 person to keep or drop each edit, offer it to your person then (`bungo
 setup principles`); if it names another step, such as a conflict to
 decide, tell them. See the procedure `setup`.
+
+For the piece itself, run `recommended` from that same `next` if it is
+not null: the next recorded stage, from the workflow of the series or the
+project (see the procedure `workflow`). Otherwise there is nothing for
+the piece.

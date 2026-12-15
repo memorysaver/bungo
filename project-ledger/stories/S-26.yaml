@@ -1,0 +1,118 @@
+schema_version: 1
+kind: story
+id: S-26
+title: 'The recorded process: bungo workflow derive|show|edit, next recommends and warns from it (0.22.0)'
+status: pending
+description: 'Implement C-27 (the contract of C-25 as corrected by D-64 after review 1 and D-65 after review 2; C-25 and C-26 are replaced) for release 0.22.0 on branch feat/workflow, based on 967d7c0 (v0.21.1). The worktree was created by the coordinating agent before this story existed, and the AEP shared store is another checkout this work does not touch, so no attempt was dispatched with aep dispatch start; the checks were run in the worktree and their results are kept in data.verification. Merge, release and tag are separate steps of the owner''s approved chain. Non-goals: bungo running a rewrite or production, any new hard gate, any change to channel repositories.'
+refs:
+- C-27
+- D-63
+- D-64
+- D-65
+- RM-82
+paths:
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- docs/design/README.md
+- docs/design/workflow.md
+- project-ledger/changes/C-25/specs/workflow/spec.md
+- project-ledger/changes/C-26/specs/workflow/spec.md
+- project-ledger/changes/C-27/specs/workflow/spec.md
+- project-roadmap/decisions/D-63.md
+- project-roadmap/decisions/D-64.md
+- project-roadmap/decisions/D-65.md
+- project-roadmap/plans/RM-82.md
+- src/cli.ts
+- src/core/workflow.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/project.ts
+- src/skill/SKILL.md
+- src/skill/index.ts
+- src/skill/procedures/accept.md
+- src/skill/procedures/workflow.md
+- src/skill/references/json.md
+- tests/core/workflow.test.ts
+- tests/host/workflow.test.ts
+- tests/skill.test.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-27
+changes:
+- C-27
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:13:11.822Z
+updated_at: 2026-12-15T13:49:21.910Z
+data:
+  base: 967d7c02ad069550e5af3081f12ed0f1a45f15f7
+  branch: feat/workflow
+  feature_commits_through: b1a047d7a6605aa81f5270f849d365227af026a4
+  released_in: 0.22.0
+  review_1:
+    change: 'C-26 replaces C-25 (accepted change contracts are immutable: aep change update C-25 refused)'
+    decision: D-64
+    verdict: approve with fixes; findings 1-10 fixed on the branch
+  review_2:
+    change: C-27 replaces C-26 (accepted change contracts are immutable; no lighter aep route changes an accepted spec)
+    decision: D-65
+    verdict: approve with fixes; findings 1-9 fixed on the branch
+  verification:
+    aep_bound_evidence: 'none. aep dispatch start --story S-26 --base HEAD --owner claude --worktree <this worktree> refused with ''Worktree destination already exists'': dispatch only creates a new worktree and branch, and this work was assigned an existing worktree on feat/workflow, so no attempt was dispatched and aep verify run (which needs an attempt) was not used.'
+    bdd_coverage:
+      covered:
+      - 'derive-three-past-pieces, next-after-accepted-variant, warning-for-a-stage-passed, skip-silences-the-warning, skip-kept-across-derive, handoff-requirement-unchanged: tests/host/workflow.test.ts "end to end: derive, next after an accepted variant, a warning for a stage passed, a skip in the person''s words kept by a re-derive"'
+      - 'edit-without-words-refused: tests/host/workflow.test.ts "an edit takes the person''s words: refused without them, typed at a terminal, never from a run"'
+      - 'derivation, merge rule and piece view: tests/core/workflow.test.ts (18 tests)'
+      not_literal: 'The acceptance case "a fourth piece that reached production without rewrite" is tested as a piece that reached the production handoff through a plain rewrite in another style: production handoff refuses a rewrite that is not on the ledger (unchanged, D-56, D-62), so a handoff without any rewrite cannot be recorded. The warning names rewrite:storyboard and the count of past pieces.'
+    bdd_coverage_c26:
+    - 'copy-accepted-again: tests/core/workflow.test.ts "a copy accepted again: the rewrite of the earlier copy and its handoff are not this piece''s now"'
+    - 'reaction-to-the-current-rewrite: tests/core/workflow.test.ts "a rewrite the person reacted to: next is that rewrite again from its script, not its handoff"'
+    - 'new-rewrite-after-a-build: tests/core/workflow.test.ts "a new rewrite accepted and handed off after a build: the old build is not this piece''s"'
+    - 'count-ranks-the-next-stage: tests/core/workflow.test.ts "next is what most past pieces did after the stage this piece is at: a one-off style that sorts first loses" and "a single accepted series bible is listed, and not recommended ahead of the rewrite most pieces went to"'
+    - 'run-only-when-the-workflow-recommends: tests/host/workflow.test.ts "Run: is printed only when the workflow supplies recommended"'
+    - 'derive-mends-an-unreadable-record: tests/host/workflow.test.ts "derive moves an unreadable record aside, says so, and writes a fresh one" and "a record with a null part, or an unreadable story elsewhere, never fails next"'
+    - 'exploration build and long style: tests/core/workflow.test.ts "an exploration build is not the production build stage ..." and "a style of any length or characters never breaks a derive ..."; quoting: tests/host/workflow.test.ts "a stage with a space in it is quoted in the suggested skip command"'
+    - 'the scenarios carried over from C-25: as in bdd_coverage'
+    bdd_coverage_c27:
+    - 'own-text-accepted-again: tests/core/workflow.test.ts "review 2: own text accepted again with other text ..."'
+    - 'rewrite-accepted-without-copy: tests/core/workflow.test.ts "review 2: a rewrite the person accepted without accepting the copy ..."; tests/host/workflow.test.ts "a rewrite accepted without an accepted copy: next goes on to the build, then the release"'
+    - 'reaction-then-handoff: tests/core/workflow.test.ts "review 2: a reaction to the rewrite, then its handoff: next is the build"'
+    - 'added-stage-first: tests/core/workflow.test.ts "review 2: a stage the person added is taken in its place ..." and "review 2: the votes are over every stage left ..."'
+    - 'skipped-rewrite-skips-its-frame-sheet: tests/core/workflow.test.ts "review 2: a rewrite the person skipped is never recommended ..."; tests/host/workflow.test.ts end to end (no frame-sheet warning after the skip)'
+    - 'show stale null, malformed optional part, derive named in the warning, Not now line, add/after/before quoting: tests/host/workflow.test.ts "review 2: ..." describe block; accepted row and accept.md wording: tests/skill.test.ts'
+    - 'the scenarios carried over from C-26: as in bdd_coverage_c26 and bdd_coverage'
+    manual_run_2026-12-15:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node v24.22.3, npm ci from the unchanged package-lock.json
+      head: 330e679634d00224f7eaba67cb705e5fcda9b6c9
+      note: Run by the implementing agent in the feature worktree; not produced by aep verify run, so not revision-bound by AEP. Later commits on the branch change only this story record.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs byte-identical to the committed file, sha256 0c564febbc98aa04aedab05215c5f01f3c2a9fcc517988488632b87e0d4d8dc7; node dist/cli.mjs --version prints 0.21.1 (the version bump is the release step)
+      npm_run_check: exit 0; all 154 files formatted; no warnings, lint or type errors in 116 files
+      npm_test: exit 0 (npm test -- --maxWorkers=4); test files 67 passed (67); tests 1050 passed (1050)
+    manual_run_2026-12-15_after_review_1:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node v24.22.3, npm ci from the unchanged package-lock.json
+      head: 452ebf6ee1722977c3472156995eea7d6e8d0d69
+      note: Run by the implementing agent in the feature worktree, not by aep verify run (no attempt; see aep_bound_evidence). Supersedes the run at 330e679 for C-26; later commits change only this story record.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs byte-identical to the committed file, sha256 e4b83c1d5cf8a94b3f29ec8f77288ab8fb7d807762551cf8e8f6da9e1ddb33f6; node dist/cli.mjs --version prints 0.21.1
+      npm_run_check: exit 0; all 154 files formatted; no warnings, lint or type errors in 116 files
+      npm_test: exit 0 (npm test -- --maxWorkers=4); test files 67 passed (67); tests 1061 passed (1061)
+    manual_run_2026-12-15_after_review_2:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node v24.22.3, npm ci from the unchanged package-lock.json
+      head: b1a047d7a6605aa81f5270f849d365227af026a4
+      note: Run by the implementing agent in the feature worktree, not by aep verify run (no attempt; see aep_bound_evidence). Supersedes the runs at 330e679 and 452ebf6 for C-27; later commits change only this story record.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs byte-identical to the committed file, sha256 d10338e38185ae6dbbcdbb37d056bef0f9981dd0ac090b6cf44adcdeca77deab; node dist/cli.mjs --version prints 0.21.1
+      npm_run_check: exit 0; all 154 files formatted; no warnings, lint or type errors in 116 files
+      npm_test: exit 0 (npm test -- --maxWorkers=4); test files 67 passed (67); tests 1073 passed (1073)

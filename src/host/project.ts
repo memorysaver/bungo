@@ -3,7 +3,8 @@
  * writes them. Only the host writes the ledger, the lock and the setup files.
  *
  *   story-rules/     active rules: layers, skill sources, skills lock, setup
- *   story-ledger/    the single source of state
+ *   story-ledger/    the single source of state (stories/, and workflows/: the
+ *                    process a series or the project went through, D-63)
  *   story-roadmap/   plans, outputs and per-run evidence
  *   .bungo/          host config and run states (runtime)
  */
@@ -13,6 +14,7 @@ import { type LayerRules, parseLayer } from "../core/compose.ts";
 import { conflict, configError } from "../core/errors.ts";
 import { parseLock, type SkillsLock } from "../core/lock.ts";
 import type { LedgerRecord, Story } from "../core/next.ts";
+import { parseWorkflow, type WorkflowRecord, type WorkflowScope } from "../core/workflow.ts";
 import { exists, readJson, readJsonIfExists, writeJson } from "./fsio.ts";
 
 export const RULES_DIR = "story-rules";
@@ -253,4 +255,27 @@ export function listStoryIds(project: Project): string[] {
     .filter((name) => name.endsWith(".json"))
     .map((name) => name.slice(0, -".json".length))
     .sort();
+}
+
+/**
+ * Where the workflow record of a scope lives (D-63), relative to the
+ * project root: beside the stories on the ledger, one file per series as
+ * the rules keep one layer per series, and one for the whole project.
+ */
+export function workflowRel(scope: WorkflowScope): string {
+  return scope.kind === "series"
+    ? `${LEDGER_DIR}/workflows/series/${checkId("series", scope.id)}.json`
+    : `${LEDGER_DIR}/workflows/project.json`;
+}
+
+/** The workflow record of a scope, or null when none was derived yet. */
+export function loadWorkflow(project: Project, scope: WorkflowScope): WorkflowRecord | null {
+  const rel = workflowRel(scope);
+  const value = readJsonIfExists(path.join(project.root, ...rel.split("/")));
+  return value === null || value === undefined ? null : parseWorkflow(value, rel);
+}
+
+/** Every story of the project, loaded. */
+export function loadStories(project: Project): Story[] {
+  return listStoryIds(project).map((id) => loadStory(project, id));
 }

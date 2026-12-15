@@ -33,6 +33,7 @@ import {
   cmdStory,
   cmdStoryLimits,
   cmdTechnique,
+  cmdWorkflow,
   type CommandResult,
   type Deps,
 } from "./host/commands.ts";
@@ -114,6 +115,10 @@ export const VALUE_FLAGS = new Set([
   "text",
   "start-timeout",
   "wait-timeout",
+  "skip",
+  "restore",
+  "after",
+  "before",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -222,6 +227,9 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "production reaction": ["story", "build", ...RELAY],
   "production release": ["story", "build", "url", "visibility"],
   "production list": ["story"],
+  "workflow derive": ["series"],
+  "workflow show": ["series", "story"],
+  "workflow edit": ["series", "story", "skip", "restore", "add", "after", "before", ...RELAY],
   "reframe terms": [],
 };
 
@@ -237,11 +245,13 @@ function onlyOwnFlags(parsed: Parsed, command: string): void {
         ? `technique ${parsed.positional[1] ?? "list"}`
         : command === "production"
           ? `production ${parsed.positional[1] ?? "list"}`
-          : command === "reframe" && parsed.positional[1] === "terms"
-            ? "reframe terms"
-            : command === "story" && parsed.positional[1] === "limits"
-              ? "story limits"
-              : command;
+          : command === "workflow"
+            ? `workflow ${parsed.positional[1] ?? "show"}`
+            : command === "reframe" && parsed.positional[1] === "terms"
+              ? "reframe terms"
+              : command === "story" && parsed.positional[1] === "limits"
+                ? "story limits"
+                : command;
   const own = COMMAND_FLAGS[key];
   // An unknown command or setup action is refused by the command itself, with its own message.
   if (own === undefined) return;
@@ -750,6 +760,24 @@ export async function main(
             ...relayFlags(parsed),
           },
         );
+        break;
+      }
+      case "workflow": {
+        noExtraWords(parsed, 2, "workflow takes an action (derive, show, edit) and options");
+        const opt = (name: string, key: string): Record<string, string> => {
+          const value = one(parsed, name);
+          return value !== undefined ? { [key]: value } : {};
+        };
+        result = await cmdWorkflow(deps, project, parsed.positional[1] ?? "show", {
+          ...opt("series", "series"),
+          ...opt("story", "story"),
+          ...opt("skip", "skip"),
+          ...opt("restore", "restore"),
+          ...opt("add", "add"),
+          ...opt("after", "after"),
+          ...opt("before", "before"),
+          ...relayFlags(parsed),
+        });
         break;
       }
       case "approve":

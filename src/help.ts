@@ -35,7 +35,8 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
         summary: "where a piece stands and which command comes next; starts nothing",
         usage: ["bungo next --story <id>"],
         notes: [
-          "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted; `recommended` is the command it recommends: null for a piece the person accepted (a variant or their own text, also before any round: their words reopen it; text accepted before any round can also be drafted from with `bungo draft`); the handoff command when an accepted rewrite is the latest of the story's rounds, reactions, rewrites and acceptances and has not been handed off yet, null once it has.",
+          "Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted; `recommended` is the command it recommends: null for a piece the person accepted (a variant or their own text, also before any round: their words reopen it; text accepted before any round can also be drafted from with `bungo draft`); the handoff command when an accepted rewrite is the latest of the story's rounds, reactions, rewrites and acceptances and has not been handed off yet, null once it has. Where it would be null and a workflow is on record (bungo workflow), it is the next stage of the recorded process instead (`workflow.recommends` is true).",
+          "With a workflow on record for the story's series (else the project), `workflow` in --json says where the piece stands in the process, the next stage with the past pieces that went through it, and `passed_without`: stages the piece went on past without, that the person did not skip, each also a warning naming the stage and how many past pieces went through it. Warnings only; nothing is blocked. Without one, `workflow.recorded` is false and next names `bungo workflow derive` where it recommends nothing.",
           "Also reports the staged path and the skills its next step applies, only where every role of that stage has a route. Where one has none, a step that would dispatch or ask for the stage's goal is not offered: next says the staged path is not set up there, names the missing routes (`staged` in --json), asks for nothing on it, and marks `next_action` with `runnable: false`. A run already in flight is still shown to collect, adopt or approve. `next_action` is the staged path's derived step, not a recommendation: follow `recommended`.",
           "The draft loop asks for a goal only when neither the story nor the project (bungo setup goal) has one. A staged path that is set up keeps its own goal gate: each piece's goal is confirmed for its stage (goal-confirmed).",
           "Also names pending principle convergence (`principles_convergence` in --json): the person's words no principles update answered yet, where the latest proposal stands, and the one command that moves it on. It is an offer: nothing converges by itself. The keep/drop list is offered between pieces (no round yet, or the piece accepted; accept itself prints no offer, next after it does); inside a piece it is only announced, unless the proposal was made from this story's direction marked --house-rule. compounding.offer_on_iterate: false in a rules layer switches the offer off.",
@@ -355,8 +356,28 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     ],
   },
   {
-    title: "After copy: production records",
+    title: "After copy: the recorded process, production records",
     commands: [
+      {
+        name: "workflow",
+        summary:
+          "the process a series' pieces went through, derived from the ledger; the person edits it in their words",
+        usage: [
+          "bungo workflow derive [--series <id>]",
+          "bungo workflow show [--series <id>] [--story <id>]",
+          `bungo workflow edit [--series <id>] --skip <stage> [--story <id>] ${RELAY} --verbatim "<their words>"`,
+          `bungo workflow edit [--series <id>] --restore <stage> [--story <id>] ${RELAY} --verbatim "<their words>"`,
+          `bungo workflow edit [--series <id>] --add <stage> --after <stage> | --before <stage> ${RELAY} --verbatim "<their words>"`,
+          "bungo workflow edit ... --skip|--restore|--add ...   (the person, at a terminal)",
+        ],
+        notes: [
+          "derive reads the records of every piece (story) of the series (the series a story names; without --series, every story of the project) and writes the stages they went through, in order, with the pieces each was seen in: copy (an accepted copy), series-bible, rewrite:<style>, cinematography, frame-sheet, rewrite-accepted, production-handoff, production-build, production-release. Every stage seen in a piece is in it, with its count; bungo sets no threshold. It writes story-ledger/workflows/series/<id>.json (story-ledger/workflows/project.json without --series) and nothing else, and keeps every edit.",
+          "edit records one change the person asked for, named by its flag, with their words beside it: the person's exact words, never a summary, typed or relayed. bungo reads no change out of the words. --skip leaves a stage out (with --story for that piece only), --restore takes a skip back, --add puts a stage in after or before another; a stage bungo has no record of (narration) is a step outside bungo, named in their word. --verbatim-file <path> takes their words when they do not fit a flag.",
+          "A derive keeps every edit and applies them again in order: an added stage goes where it was put (to the end, marked, when the stage it was put beside is gone), a skip of a stage that is not in the process waits, dormant, until it is back.",
+          "show prints the process, the edits and whether the pieces' records changed since the derive; with --story, where that piece stands, as next says it. Without --series, --story selects the record next reads for it.",
+          "bungo next reads it for what the piece has now (the copy or rewrite the person accepted and did not reopen, the rewrites of it and the current rewrite's handoff and build): where the draft loop has nothing to run, `recommended` is the next stage, the one most past pieces went on to from there, a stage the person added before it first (an open reaction to the current rewrite, not handed off, first of all: --from-rewrite); a stage a piece went on past without, that the person did not skip, is a warning that names the stage and how many past pieces went through it. Nothing is ever blocked. derive moves a record it cannot read aside and writes a fresh one.",
+        ],
+      },
       {
         name: "production",
         summary:

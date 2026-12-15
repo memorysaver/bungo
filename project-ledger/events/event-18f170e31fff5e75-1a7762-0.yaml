@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f170e31fff5e75-1a7762-0
+title: Records updated
+status: recorded
+description: S-26 no longer links C-25, which C-26 replaces
+refs:
+- S-26
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:37:27.094Z
+updated_at: 2026-12-15T13:37:27.094Z
+data:
+  recorded_at: 2026-12-15T13:37:27.094Z
+  revisions:
+    S-26: 53f7701ff3ac3e7144ac10a379cc7c906e4a64db9273cecfca78a3666d1d0115
+  transitions:
+  - after_revision: 53f7701ff3ac3e7144ac10a379cc7c906e4a64db9273cecfca78a3666d1d0115
+    before_revision: 98b3cd783a5be36f89416ac8c2d35426d4f5b6c669003d4f7a87816ef23cab1e
+    from: pending
+    id: S-26
+    kind: story
+    to: pending

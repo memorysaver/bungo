@@ -99,6 +99,9 @@ bungo feel --story <id> --relayed-from chat --verbatim "<your exact words>"
 bungo reframe --story <id> [--from feel|goal|direction]
                                                   # (you) Keep, reword or drop named terms for how it should feel
 bungo accept --story <id> [--variant <id>]        # (you) Take one variant as the piece
+bungo workflow derive [--series <id>]             # Record the process the series' pieces went through
+bungo workflow edit --series <id> --skip <stage> --relayed-from chat --verbatim "<your exact words>"
+                                                  # (you) Change that process in your own words
 bungo --skill                                     # For agents: the bundled skill; --skill <name> for one procedure
 ```
 
@@ -115,6 +118,8 @@ Before `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes, set `"r
 `feel` keeps your words exactly as typed. When the project routes an extractor (`"feel.extractor"` under `routing`), an agent then proposes what the words come down to in five fields: how you read the material, why you decided what you decided, rhetoric you want and what it is tied to, the version you had in mind, and what you say you have not seen. Each entry is shown next to the words it was taken from, and you keep, edit or delete it, answer or skip one short question per empty field, and add your own. The next round's writer has to answer every entry, and the reviewer says for each entry whether each variant did. When you tie rhetoric to what the sources say, every rhetorical line needs a real quote from the material: bungo looks each cited quote up itself and prints the lines without one as rejected.
 
 When you say how a piece should feel only in open words ("make it grab people", "warmer"), a reframer can propose two to four named terms for them, from literary craft, rhetoric or visual design: Traditional Chinese first, the English name alongside, a plain line of what each would mean, and the exact words of yours each names. It runs after `feel` records your words when the project routes a reframer of its own (`"feel.reframer"`), and on demand with `bungo reframe` (which can also use the extractor's route), also on your goal or a note attached with `--kind direction` before the first round. You keep, reword or drop each term; nothing is kept by default, your words are never changed, and a term from outside bungo's bank (`bungo reframe terms`) is marked new. The next round's writer and reviewer are given each kept term next to your words. A term about a picture (色調, 構圖, 景深) is applied to what copy controls: cover text, its layout and line breaks, and the image the copy asks for. A term is neither a goal effect nor a technique pick.
+
+`workflow derive` reads what the pieces of a series (or, without `--series`, of the project) went through on the ledger, such as accepted copy, a rewrite in a style, the frame sheet and the production records, and writes it as one JSON record in `story-ledger/workflows/`, with the pieces each stage was seen in. `bungo next` then recommends the next stage of that process for an accepted piece, the one most past pieces went on to, and warns when a piece went on past a stage the others went through. It never blocks anything. Your changes to the process (`--skip`, `--restore`, `--add <stage> --after <stage>`) are kept with your own words, and a later derive keeps them.
 
 Entries that were proposed and never decided stay held in their run, also after you accept a variant. `feel --run <run id>` decides them, and `feel --run <run id> --drop` sets them aside with no entry; the refusal `no_entries_to_decide` names each held run. Neither records a reaction, so an accepted piece stays accepted; what you keep counts for later pieces.
 

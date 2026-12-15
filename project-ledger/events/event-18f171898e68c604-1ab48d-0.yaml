@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f171898e68c604-1ab48d-0
+title: Records updated
+status: recorded
+description: S-26 carries the verification run at b1a047d after review 2's fixes
+refs:
+- S-26
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:49:21.911Z
+updated_at: 2026-12-15T13:49:21.911Z
+data:
+  recorded_at: 2026-12-15T13:49:21.911Z
+  revisions:
+    S-26: 3ca0d456ede3363a1c379d846b90aa78e313f2f2b404767e979923db95c1d152
+  transitions:
+  - after_revision: 3ca0d456ede3363a1c379d846b90aa78e313f2f2b404767e979923db95c1d152
+    before_revision: 25af62e3dd63c722bafb9666db03b253e9033501df2cef610b9630876ddefc3c
+    from: pending
+    id: S-26
+    kind: story
+    to: pending

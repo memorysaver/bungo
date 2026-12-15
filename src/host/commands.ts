@@ -499,7 +499,9 @@ import {
   loadLayers,
   loadLock,
   loadSharedLayer,
+  loadStories,
   loadStory,
+  loadWorkflow,
   materialRel,
   openProject,
   type Project,
@@ -508,6 +510,7 @@ import {
   STATE_DIR,
   storyFile,
   updateStory,
+  workflowRel,
 } from "./project.ts";
 import {
   type AnyRun,
@@ -588,6 +591,24 @@ import {
   productionRecordsOf,
   type ProductionRecord,
 } from "../core/production.ts";
+import {
+  buildRecord,
+  arg,
+  checkChange,
+  derive as deriveWorkflow,
+  inScope,
+  parseStage,
+  type PieceView,
+  scopeFlag,
+  scopeText,
+  staleFor,
+  stageLine,
+  viewPiece,
+  type WorkflowChange,
+  type WorkflowEdit,
+  type WorkflowRecord,
+  type WorkflowScope,
+} from "../core/workflow.ts";
 
 export interface Deps {
   cwd: string;
@@ -857,6 +878,12 @@ export function cmdNext(
   // The derived step stays as it is, marked as nothing to run.
   if (!stagedSetUp) data["next_action"] = { ...step, runnable: false };
   data["recommended"] = recommendedCommand(ctx.story, loop, goalLines.length > 0);
+  // D-63: the recorded process recommends the next stage where the draft
+  // loop has nothing to run, and warns about a stage this piece went on
+  // past without. It never blocks anything.
+  const workflow = workflowForNext(project, ctx.story, data["recommended"] as string | null);
+  data["workflow"] = workflow.data;
+  if (workflow.recommends !== null) data["recommended"] = workflow.recommends;
   // D-59: `next` names pending principle convergence too. It is an offer:
   // the command it names is the agent's to run with the person.
   const convergence = offerOnIterate(ctx.layers) ? convergenceOffer(project, ctx.story) : null;
@@ -875,6 +902,7 @@ export function cmdNext(
     ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
     ...acceptedPieceLines(ctx.story),
+    ...workflow.lines,
     ...(convergence ? offerLines(convergence) : []),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
@@ -887,7 +915,7 @@ export function cmdNext(
             : []),
         ]),
   ];
-  const warnings: string[] = [];
+  const warnings: string[] = [...workflow.warnings];
   if (!stagedSetUp && step.kind === "dispatch")
     data["route"] = ctx.compose(step.stage, step.role).route ?? null;
   if (missingRoutes.length > 0) {
@@ -18823,4 +18851,477 @@ function limitsText(set: LimitsRecord["set"]): string {
     ...(set.start_seconds !== undefined ? [`start timeout ${secondsText(set.start_seconds)}`] : []),
     ...(set.wait_seconds !== undefined ? [`wait ${secondsText(set.wait_seconds)}`] : []),
   ].join(", ");
+}
+
+export interface WorkflowOptions extends RelayOptions {
+  /** The series whose process it is; without it, the project's. */
+  series?: string;
+  /** For show: the piece to look at; for edit: the one piece a skip or restore is for. */
+  story?: string;
+  skip?: string;
+  restore?: string;
+  add?: string;
+  after?: string;
+  before?: string;
+}
+
+export const WORKFLOW_ACTIONS = ["derive", "show", "edit"] as const;
+
+/** A series named by --series: one the rules have a layer for, as a story that names it needs. */
+function workflowSeries(project: Project, id: string): WorkflowScope {
+  const rel = `${RULES_DIR}/layers/series/${checkId("series", id)}.json`;
+  if (!exists(path.join(project.root, ...rel.split("/"))))
+    throw configError(
+      "unknown_series",
+      `No series "${id}": ${rel} does not exist. --series names the series a story names (its rules layer), not a series bible. Nothing was read or recorded.`,
+    );
+  return { kind: "series", id };
+}
+
+/**
+ * The workflow record `next` reads for a story (D-63): its series' record
+ * when one was derived, else the project's; null when neither was. `hint`
+ * is the scope a derive for this story would write.
+ */
+function workflowOfStory(
+  project: Project,
+  story: Story,
+): { record: WorkflowRecord | null; hint: WorkflowScope } {
+  const hint: WorkflowScope =
+    story.series !== undefined ? { kind: "series", id: story.series } : { kind: "project" };
+  if (story.series !== undefined) {
+    const own = loadWorkflow(project, hint);
+    if (own) return { record: own, hint };
+  }
+  return { record: loadWorkflow(project, { kind: "project" }), hint };
+}
+
+/** Write a workflow record, if nobody wrote it since it was read. */
+function writeWorkflow(project: Project, record: WorkflowRecord, readAt: number): void {
+  const now = loadWorkflow(project, record.scope)?.revision ?? 0;
+  if (now !== readAt)
+    throw conflict(
+      "revision_conflict",
+      `The workflow of ${scopeText(record.scope)} is at revision ${now}, expected ${readAt}. Run the command again.`,
+    );
+  writeJson(path.join(project.root, ...workflowRel(record.scope).split("/")), record);
+}
+
+/** The process as numbered lines, with the person's edits under it. */
+function workflowLines(record: WorkflowRecord): string[] {
+  const total = record.derived.pieces.length;
+  const lines = [
+    `Process of ${scopeText(record.scope)}, derived ${record.derived.derived_at} from ${total} piece${total === 1 ? "" : "s"}${total > 0 ? ` (${record.derived.pieces.map((p) => p.story).join(", ")})` : ""}; revision ${record.revision}, in ${workflowRel(record.scope)}:`,
+    ...(record.process.length > 0
+      ? record.process.map((stage, i) => `  ${i + 1}. ${stageLine(stage, total)}`)
+      : ["  no stage yet: no piece of it has an accepted copy, a rewrite or a production record"]),
+  ];
+  if (record.edits.length > 0) {
+    lines.push("The person's edits, oldest first (kept by every derive):");
+    for (const edit of record.edits) {
+      const c = edit.change;
+      const what =
+        c.op === "add"
+          ? `add ${c.stage} ${c.after !== undefined ? `after ${c.after}` : `before ${c.before ?? ""}`}`
+          : `${c.op} ${c.stage}${c.story !== undefined ? ` for ${c.story}` : ""}`;
+      lines.push(
+        `  ${edit.id}  ${what}${record.dormant_edits.includes(edit.id) ? "  (dormant: the stage is not in the process now)" : ""}  ${sourceText(edit.source)}: "${edit.words}"`,
+      );
+    }
+  }
+  return lines;
+}
+
+/**
+ * `bungo workflow derive|show|edit` (D-63): the process a series' pieces,
+ * or the project's, went through, derived from the ledger, and the
+ * person's edits to it in their own words. It is a recommendation for
+ * `bungo next` and never blocks anything.
+ */
+export async function cmdWorkflow(
+  deps: Deps,
+  projectDir: string | undefined,
+  action: string,
+  options: WorkflowOptions,
+): Promise<CommandResult> {
+  if (!(WORKFLOW_ACTIONS as readonly string[]).includes(action))
+    throw configError(
+      "unknown_workflow_action",
+      `workflow takes an action (${WORKFLOW_ACTIONS.join(", ")}); "${action}" is not one. See bungo workflow --help.`,
+    );
+  const project = openProject(projectDir ?? deps.cwd);
+  const story = options.story !== undefined ? loadStory(project, options.story) : null;
+  const named: WorkflowScope | null =
+    options.series !== undefined ? workflowSeries(project, options.series) : null;
+  // Without --series, a story's workflow is the one next reads for it; else the project's.
+  let scope: WorkflowScope = named ?? { kind: "project" };
+  if (named === null && story) {
+    const of = workflowOfStory(project, story);
+    scope = of.record?.scope ?? of.hint;
+  }
+  const rel = workflowRel(scope);
+  // Stories are read where they are needed: show reads them only for
+  // stale, so one that cannot be read never fails it.
+  const scopeStoriesOf = (stories: readonly Story[]): string[] =>
+    stories.filter((s) => inScope(s, scope)).map((s) => s.id);
+
+  if (action === "derive") {
+    requireHost(deps.env, "Deriving a workflow");
+    // A record that cannot be read is moved aside, beside it, and a fresh
+    // one written: derive is how a broken record is mended, and the
+    // ledger's files are never edited by hand.
+    let before: WorkflowRecord | null = null;
+    let movedAside: { file: string; reason: string } | null = null;
+    try {
+      before = loadWorkflow(project, scope);
+    } catch (error) {
+      if (!(error instanceof BungoError) || !UNREADABLE_WORKFLOW.includes(error.code)) throw error;
+      const aside = `${rel}.unreadable-${deps.now().toISOString().replace(/[:.]/g, "-")}`;
+      fs.renameSync(
+        path.join(project.root, ...rel.split("/")),
+        path.join(project.root, ...aside.split("/")),
+      );
+      movedAside = { file: aside, reason: error.code };
+    }
+    const fresh = deriveWorkflow(loadStories(project), scope, deps.now().toISOString());
+    const record = buildRecord(scope, fresh, before?.edits ?? [], (before?.revision ?? 0) + 1);
+    writeWorkflow(project, record, before?.revision ?? 0);
+    return {
+      exit: 0,
+      data: { workflow: record, file: rel, ...(movedAside ? { moved_aside: movedAside } : {}) },
+      text: [
+        ...(movedAside
+          ? [
+              `Moved aside: ${rel} was not a readable workflow record (${movedAside.reason}); it is now ${movedAside.file}, and a fresh record was written. Edits in it were not carried over: look at that file, and relay your person's edits again if they still want them.`,
+            ]
+          : []),
+        `Derived: the process of ${scopeText(scope)} from what its pieces' records show; nothing else was read or changed.`,
+        ...workflowLines(record),
+        ...(before && before.edits.length > 0
+          ? [
+              `Kept: the person's ${before.edits.length} edit${before.edits.length === 1 ? "" : "s"}, applied again in order.`,
+            ]
+          : []),
+        `Next: bungo next --story <id> recommends from it for a piece of ${scopeText(scope)}. When your person changes the process, relay their words: bungo workflow edit${scopeFlag(scope)} --skip <stage> | --add <stage> --after <stage> ${RELAY_HINT}`,
+      ],
+    };
+  }
+
+  const record = loadWorkflow(project, scope);
+  if (action === "show") {
+    if (!record)
+      return {
+        exit: 0,
+        data: { workflow: null, file: rel },
+        text: [
+          `No workflow on record for ${scopeText(scope)}. To derive it from the pieces' records: bungo workflow derive${scopeFlag(scope)}`,
+        ],
+      };
+    const stale = staleOrUnknown(() =>
+      staleFor(record, deriveWorkflow(loadStories(project), scope, ""), null),
+    );
+    const view = story ? viewPiece(record, story) : null;
+    return {
+      exit: 0,
+      data: {
+        workflow: record,
+        file: rel,
+        stale,
+        ...(view ? { piece: { story: story?.id, ...view } } : {}),
+      },
+      text: [
+        ...workflowLines(record),
+        ...(stale
+          ? [
+              `Stale: the pieces' records changed since it was derived. bungo workflow derive${scopeFlag(scope)} refreshes it and keeps every edit.`,
+            ]
+          : []),
+        ...(story && view ? pieceLines(story.id, view, record, "show") : []),
+      ],
+    };
+  }
+
+  // edit
+  requireHost(deps.env, "Editing a workflow");
+  if (!record)
+    throw configError(
+      "no_workflow",
+      `No workflow on record for ${scopeText(scope)} to edit. Derive it first: bungo workflow derive${scopeFlag(scope)}. Nothing was recorded.`,
+    );
+  const ops = (["skip", "restore", "add"] as const).filter((op) => options[op] !== undefined);
+  if (ops.length !== 1)
+    throw configError(
+      "edit_needs_one_change",
+      `workflow edit takes one change: --skip <stage>, --restore <stage> or --add <stage> --after|--before <stage>${ops.length > 1 ? `; ${ops.map((op) => `--${op}`).join(" and ")} were given` : ""}. Nothing was recorded.`,
+    );
+  const op = ops[0] as "skip" | "restore" | "add";
+  if (op !== "add" && (options.after !== undefined || options.before !== undefined))
+    throw configError(
+      "place_only_with_add",
+      "--after and --before say where an added stage goes; they go with --add only. Nothing was recorded.",
+    );
+  if (op === "add" && options.story !== undefined)
+    throw configError(
+      "add_is_for_the_scope",
+      `An added stage is part of the process of ${scopeText(scope)}; --story goes with --skip or --restore only. Nothing was recorded.`,
+    );
+  const stageGiven = options[op] as string;
+  const change: WorkflowChange =
+    op === "add"
+      ? {
+          op,
+          stage: parseStage(stageGiven).id,
+          ...(options.after !== undefined ? { after: parseStage(options.after).id } : {}),
+          ...(options.before !== undefined ? { before: parseStage(options.before).id } : {}),
+        }
+      : { op, stage: parseStage(stageGiven).id, ...(story ? { story: story.id } : {}) };
+  checkChange(record, change, scopeStoriesOf(loadStories(project)));
+  const changeText =
+    change.op === "add"
+      ? `add ${change.stage} ${change.after !== undefined ? `after ${change.after}` : `before ${change.before ?? ""}`}`
+      : `${change.op} ${change.stage}${change.story !== undefined ? ` for story ${change.story}` : ` for every piece of ${scopeText(scope)}`}`;
+  const flags =
+    change.op === "add"
+      ? `--add ${arg(change.stage)} ${change.after !== undefined ? `--after ${arg(change.after)}` : `--before ${arg(change.before ?? "")}`}`
+      : `--${op} ${arg(change.stage)}${story ? ` --story ${story.id}` : ""}`;
+  const template = `bungo workflow edit${scopeFlag(scope)} ${flags} ${RELAY_HINT}`;
+  const relay = relayed(deps, options, "Editing a workflow", template);
+  let words: string;
+  let source: PersonSource;
+  if (relay) {
+    words = relay.words;
+    source = relayedSource(relay.from, relay.words);
+  } else {
+    requirePerson(deps.human, deps.env, "Editing a workflow", template);
+    heading(deps.human, `Change the process of ${scopeText(scope)}: ${changeText}`, [
+      "Your words are recorded exactly as typed, beside the change. The change is the one named by the flags.",
+      "",
+    ]);
+    const typed = await deps.human.ask(
+      "What do you want changed, and why? Say it in your own words.",
+    );
+    if (typed.trim() === "")
+      throw notReady("words_empty", "No answer was typed. Nothing was recorded.");
+    await confirm(deps.human, [`${changeText}: "${brief(typed, 200)}"`], "edit_declined");
+    words = typed;
+    source = HUMAN_SOURCE;
+  }
+  const edit: WorkflowEdit = {
+    id: `workflow-edit-${deps.randomHex(8)}`,
+    change,
+    words,
+    source,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = buildRecord(scope, record.derived, [...record.edits, edit], record.revision + 1);
+  writeWorkflow(project, next, record.revision);
+  return {
+    exit: 0,
+    data: { workflow: next, edit, file: rel },
+    text: [
+      ...recorded(
+        [
+          `${changeText} (${edit.id}, revision ${next.revision}), ${sourceText(source)}: "${brief(words, 200)}"`,
+        ],
+        [
+          `bungo next recommends from the edited process; a derive keeps this edit. To take a skip back: bungo workflow edit${scopeFlag(scope)} --restore <stage> ${RELAY_HINT}`,
+        ],
+      ),
+      ...workflowLines(next),
+    ],
+  };
+}
+
+/**
+ * What a piece is against the process, in lines: where it is, what comes
+ * next, what it passed. `mode` says whose the command is: "runs" when the
+ * workflow supplies next's recommended (Run:), else next's own
+ * recommendation, which the line names and never contradicts (the stage
+ * is named without a command of its own), and "show" for workflow show
+ * (the command, for reading).
+ */
+function pieceLines(
+  storyId: string,
+  view: PieceView,
+  record: WorkflowRecord,
+  mode: "runs" | "show" | { recommended: string },
+): string[] {
+  const of = `${view.of} past piece${view.of === 1 ? "" : "s"} of ${scopeText(view.scope)}`;
+  const lines = [
+    `Workflow (${scopeText(view.scope)}, ${workflowRel(record.scope)}): story ${storyId} is ${view.at ? `at ${view.at}` : "at no stage of the process yet"}.`,
+  ];
+  for (const step of view.outside_before_next)
+    lines.push(
+      `Workflow: the person added a step bungo has no record of: ${step.stage}${step.words !== "" ? ` ("${brief(step.words, 120)}")` : ""}. It is done outside bungo.`,
+    );
+  if (view.next) {
+    const n = view.next;
+    const why = n.answers_reaction
+      ? `the person reacted to rewrite ${n.answers_reaction.rewrite} (${n.answers_reaction.reaction}) and nothing answered it yet, so it is written again from its script before anything after it`
+      : n.added_by_person
+        ? "the person added it to the process"
+        : `${n.pieces} of ${of} went through it (${n.observed_in.join(", ")})${n.went_next > 0 ? `, and ${n.went_next} went on to it first from where this piece is` : ""}`;
+    const command =
+      n.command === null
+        ? ""
+        : typeof mode === "object"
+          ? mode.recommended === n.command
+            ? " It is what next recommends."
+            : ` Not now: next recommends ${mode.recommended} first.`
+          : `${mode === "runs" ? " Run:" : " Its command:"} ${n.command}${n.kind === "rewrite-accepted" ? " (your person's decision: ask them and relay their words)" : ""}`;
+    lines.push(`Workflow: next in the process is ${n.stage}: ${why}.${command}`);
+  } else
+    lines.push(
+      view.of === 0 && record.process.every((stage) => stage.added === undefined)
+        ? `Workflow: no other piece of ${scopeText(view.scope)} is on record, so there is nothing to recommend from yet.`
+        : "Workflow: no stage of the process is left for this piece.",
+    );
+  for (const skip of view.skipped_by_person)
+    lines.push(
+      `Workflow: ${skip.stage} is skipped by the person${skip.for === "piece" ? " for this piece" : ""}: "${brief(skip.words, 120)}"`,
+    );
+  return lines;
+}
+
+/** A warning for a stage a piece went on past without, with how to skip it in the person's words. */
+function passedWarning(
+  storyId: string,
+  view: PieceView,
+  passed: PieceView["passed_without"][number],
+): string {
+  const why = passed.added_by_person
+    ? "the person added it to the process"
+    : `${passed.pieces} of ${view.of} past piece${view.of === 1 ? "" : "s"} of ${scopeText(view.scope)} went through it (${passed.observed_in.join(", ")})`;
+  return `Workflow: story ${storyId} went on past ${passed.stage} without it; ${why}. Ask your person. If they want it skipped, relay their words: bungo workflow edit${scopeFlag(view.scope)} --skip ${arg(passed.stage)} --story ${storyId} ${RELAY_HINT} (without --story, for every piece). Nothing is blocked.`;
+}
+
+/**
+ * What `next` says from the workflow record (D-63): a `workflow` field, lines
+ * and warnings, and the command it recommends when the draft loop has none.
+ * Without a record it only says how to derive one.
+ */
+function workflowForNext(
+  project: Project,
+  story: Story,
+  recommended: string | null,
+): {
+  data: Record<string, unknown>;
+  lines: string[];
+  warnings: string[];
+  recommends: string | null;
+} {
+  // The record only recommends: one that cannot be read (or a story of its
+  // scope that cannot) is a warning, never a reason for next to fail.
+  try {
+    return workflowForNextOf(project, story, recommended);
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    const scope = unreadableWorkflow(project, story);
+    const mend =
+      scope === null
+        ? ""
+        : ` bungo workflow derive${scopeFlag(scope)} moves ${workflowRel(scope)} aside, beside it, and writes a fresh record; the edits in it stay in the file it was moved to.`;
+    return {
+      data: {
+        recorded: false,
+        error: { code: error.code, message: error.message },
+        ...(scope ? { derive: `bungo workflow derive${scopeFlag(scope)}` } : {}),
+      },
+      lines: [],
+      warnings: [
+        `Workflow: the record could not be read, so nothing is recommended from it: ${error.message}.${mend}`,
+      ],
+      recommends: null,
+    };
+  }
+}
+
+/** The scope whose workflow record next would read for a story and cannot; null when none. */
+function unreadableWorkflow(project: Project, story: Story): WorkflowScope | null {
+  const scopes: WorkflowScope[] = [
+    ...(story.series !== undefined ? [{ kind: "series", id: story.series } as const] : []),
+    { kind: "project" },
+  ];
+  for (const scope of scopes) {
+    try {
+      if (loadWorkflow(project, scope)) return null;
+    } catch {
+      return scope;
+    }
+  }
+  return null;
+}
+
+/** The codes of a workflow record that is there but cannot be read: derive moves it aside. */
+const UNREADABLE_WORKFLOW = ["invalid_workflow", "invalid_json"];
+
+/** Whether the record is stale; null when a story it needs cannot be read. */
+function staleOrUnknown(check: () => boolean): boolean | null {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof BungoError) return null;
+    throw error;
+  }
+}
+
+function workflowForNextOf(
+  project: Project,
+  story: Story,
+  recommended: string | null,
+): {
+  data: Record<string, unknown>;
+  lines: string[];
+  warnings: string[];
+  recommends: string | null;
+} {
+  const { record, hint } = workflowOfStory(project, story);
+  if (!record)
+    return {
+      data: { recorded: false, derive: `bungo workflow derive${scopeFlag(hint)}` },
+      lines:
+        recommended === null
+          ? [
+              `Workflow: none on record for ${scopeText(hint)}. bungo workflow derive${scopeFlag(hint)} records the process its pieces went through, so next can recommend the stage after this one.`,
+            ]
+          : [],
+      warnings: [],
+      recommends: null,
+    };
+  const view = viewPiece(record, story);
+  // Other stories are read only to say whether the record is stale: one
+  // that cannot be read makes that unknown (null), never the recommendation.
+  const stale = staleOrUnknown(() =>
+    staleFor(record, deriveWorkflow(loadStories(project), record.scope, ""), story.id),
+  );
+  const recommends = recommended === null ? (view.next?.command ?? null) : null;
+  return {
+    data: {
+      recorded: true,
+      file: workflowRel(record.scope),
+      revision: record.revision,
+      stale,
+      recommends: recommends !== null,
+      ...view,
+    },
+    lines: [
+      ...pieceLines(
+        story.id,
+        view,
+        record,
+        recommended === null ? (recommends !== null ? "runs" : "show") : { recommended },
+      ),
+      ...(stale
+        ? [
+            `Workflow: other pieces' records changed since it was derived; bungo workflow derive${scopeFlag(record.scope)} refreshes it and keeps the person's edits.`,
+          ]
+        : stale === null
+          ? [
+              "Workflow: whether other pieces' records changed since it was derived is unknown: a story of the project could not be read.",
+            ]
+          : []),
+    ],
+    warnings: view.passed_without.map((passed) => passedWarning(story.id, view, passed)),
+    recommends,
+  };
 }

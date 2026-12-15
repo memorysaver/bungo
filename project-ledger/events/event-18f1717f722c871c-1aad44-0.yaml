@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1717f722c871c-1aad44-0
+title: Records updated
+status: recorded
+description: Accepted under the owner's approval of the 0.22.0 chain for issue 70, which includes fixing review 2's findings
+refs:
+- D-65
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:48:38.487Z
+updated_at: 2026-12-15T13:48:38.487Z
+data:
+  recorded_at: 2026-12-15T13:48:38.487Z
+  revisions:
+    D-65: e5fc7e0ab413dffc0380ef676ac7c1da8d8579482fd015858db75529968e01a4
+  transitions:
+  - after_revision: e5fc7e0ab413dffc0380ef676ac7c1da8d8579482fd015858db75529968e01a4
+    before_revision: 00ae5d3be87017960b77b3fd0a1e4778f0b79476c1441506be2bdba18704d53c
+    from: draft
+    id: D-65
+    kind: decision
+    to: accepted

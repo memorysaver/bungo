@@ -16,6 +16,7 @@ import series from "./procedures/series.md";
 import setup from "./procedures/setup.md";
 import technique from "./procedures/technique.md";
 import production from "./procedures/production.md";
+import workflow from "./procedures/workflow.md";
 import json from "./references/json.md";
 import settings from "./references/settings.md";
 import worker from "./references/worker.md";
@@ -93,6 +94,13 @@ export const PROCEDURES: readonly SkillDoc[] = [
     summary:
       "record a handoff, a build, a reaction to it and its release; production itself stays outside bungo",
     text: production,
+  },
+  {
+    name: "workflow",
+    path: "procedures/workflow.md",
+    summary:
+      "the process a series' pieces went through, derived from the ledger; your person's edits; what next recommends from it",
+    text: workflow,
   },
   {
     name: "accept",

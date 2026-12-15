@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f171810d792a8f-1aae5c-0
+title: Records updated
+status: recorded
+description: S-26 implements C-27, the workflow contract as corrected by D-65 after review 2
+refs:
+- S-26
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:48:45.388Z
+updated_at: 2026-12-15T13:48:45.388Z
+data:
+  recorded_at: 2026-12-15T13:48:45.388Z
+  revisions:
+    S-26: 25af62e3dd63c722bafb9666db03b253e9033501df2cef610b9630876ddefc3c
+  transitions:
+  - after_revision: 25af62e3dd63c722bafb9666db03b253e9033501df2cef610b9630876ddefc3c
+    before_revision: 64fbee52e818bda023fbf5554d1211a2e7f9fed8bb7382e5e4cf2d9c956bbde3
+    from: pending
+    id: S-26
+    kind: story
+    to: pending

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f170e14c27af8a-1a76e4-0
+title: Records updated
+status: recorded
+description: S-26 implements C-26, the workflow contract as corrected by D-64 after review 1
+refs:
+- S-26
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:37:19.245Z
+updated_at: 2026-12-15T13:37:19.245Z
+data:
+  recorded_at: 2026-12-15T13:37:19.245Z
+  revisions:
+    S-26: 98b3cd783a5be36f89416ac8c2d35426d4f5b6c669003d4f7a87816ef23cab1e
+  transitions:
+  - after_revision: 98b3cd783a5be36f89416ac8c2d35426d4f5b6c669003d4f7a87816ef23cab1e
+    before_revision: 0cbb8ed11aad1e8ecc35b7d7a3663b49b5a11026e1449da41a987ad31952b029
+    from: pending
+    id: S-26
+    kind: story
+    to: pending

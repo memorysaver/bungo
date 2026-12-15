@@ -1,0 +1,1082 @@
+/**
+ * The workflow record (D-63): the process a series' pieces (or, without a
+ * series, the project's pieces) actually went through, derived from
+ * bungo's own ledger records, plus the person's edits to it in their own
+ * words.
+ *
+ * A piece is a story. What a piece went through is read from its records
+ * only, never from a label: an accepted copy, an accepted series bible, a
+ * finished rewrite in a style, a rewrite that ran a cinematographer, a
+ * rewrite that filed a frame sheet, an accepted rewrite, and the
+ * production handoff, build and release. The stage kinds are bungo's own
+ * record types; a rewrite stage is keyed by its style, which is the
+ * person's free word and is only compared, never branched on.
+ *
+ * The record is a recommendation and nothing more: it never blocks a
+ * command. `bungo next` reads it to say which stage comes next for a piece
+ * and to warn when a piece went on past a stage other pieces went through.
+ * There is no threshold: every stage seen in at least one piece is in the
+ * process, with the pieces it was seen in, so the count is shown and the
+ * person decides.
+ *
+ * Re-deriving replaces only what was derived. The person's edits are kept
+ * as they were recorded, words and change together, and applied again on
+ * top, in the order they were made.
+ */
+import { digestJson } from "./digest.ts";
+import {
+  acceptedKind,
+  type AcceptanceRecord,
+  draftState,
+  OWN_TEXT_VARIANT,
+  type ReactionRecord,
+} from "./draft.ts";
+import { configError } from "./errors.ts";
+import { fromPerson, type LedgerRecord, type PersonSource, type Story } from "./next.ts";
+import type { ProductionBuildRecord } from "./production.ts";
+import { latestReactionToRewrite, type RewriteRecord } from "./rewrite.ts";
+import type { SeriesRecord } from "./series.ts";
+
+export const WORKFLOW_SCHEMA = "bungo-workflow/v1";
+
+/** Whose process it is: one series of stories, or the whole project. */
+export type WorkflowScope = { kind: "series"; id: string } | { kind: "project" };
+
+/**
+ * What bungo can see a piece go through, in the order its records depend
+ * on each other. `outside-bungo` is a step the person added that bungo has
+ * no record of (narration, a voice session): it is never observed, never
+ * warned about, and named when the piece comes to it.
+ */
+export const STAGE_KINDS = [
+  "copy",
+  "series-bible",
+  "rewrite",
+  "cinematography",
+  "frame-sheet",
+  "rewrite-accepted",
+  "production-handoff",
+  "production-build",
+  "production-release",
+] as const;
+export type ObservedKind = (typeof STAGE_KINDS)[number];
+export type StageKind = ObservedKind | "outside-bungo";
+
+/** A stage id names a stage: a kind, `rewrite:<style>`, or the person's own word for a step. */
+export interface StageRef {
+  id: string;
+  kind: StageKind;
+  /** The style of a rewrite stage; null for `rewrite` alone, which any rewrite meets. */
+  style?: string | null;
+}
+
+const KIND_RANK: Record<StageKind, number> = {
+  copy: 0,
+  "series-bible": 1,
+  rewrite: 2,
+  cinematography: 3,
+  "frame-sheet": 4,
+  "rewrite-accepted": 5,
+  "production-handoff": 6,
+  "production-build": 7,
+  "production-release": 8,
+  "outside-bungo": 9,
+};
+
+const MAX_STAGE_ID = 80;
+
+/**
+ * Read a stage id as given in a flag. A kind bungo observes is that kind;
+ * `rewrite:<style>` a rewrite in that style and `rewrite` any rewrite;
+ * anything else is a step outside bungo, named in the person's word.
+ */
+export function parseStage(given: string): StageRef {
+  const id = given.trim();
+  if (id === "" || /[\n\r\t]/.test(id))
+    throw configError(
+      "invalid_stage",
+      `"${given}" is not a stage: name it in one line, as \`bungo workflow show\` lists it. Nothing was recorded.`,
+    );
+  if ((STAGE_KINDS as readonly string[]).includes(id))
+    return id === "rewrite"
+      ? { id, kind: "rewrite", style: null }
+      : { id, kind: id as ObservedKind };
+  if (id.startsWith("rewrite:")) {
+    const style = id.slice("rewrite:".length).trim();
+    if (style === "")
+      throw configError(
+        "invalid_stage",
+        `"${given}" names no style: a rewrite stage is rewrite:<style>, or rewrite for any style. Nothing was recorded.`,
+      );
+    return { id: `rewrite:${style}`, kind: "rewrite", style };
+  }
+  // Only a step of the person's own naming has a length limit: a stage
+  // bungo observed is named after its records, whatever their length.
+  if (id.length > MAX_STAGE_ID)
+    throw configError(
+      "invalid_stage",
+      `"${given}" is not a stage: name a step outside bungo in at most ${MAX_STAGE_ID} characters. Nothing was recorded.`,
+    );
+  return { id, kind: "outside-bungo" };
+}
+
+/**
+ * The ref of a stage bungo observed, built from its id as observePiece
+ * wrote it: never checked like flag input, so a long style or one with any
+ * characters in it never breaks a derive.
+ */
+function observedRef(id: string): StageRef {
+  return id.startsWith("rewrite:")
+    ? { id, kind: "rewrite", style: id.slice("rewrite:".length) }
+    : { id, kind: id as ObservedKind };
+}
+
+/** Where one stage was first seen in one piece: the stage and the ledger record. */
+export interface StageSeen {
+  stage: string;
+  record: string;
+  /** For a cinematography or frame-sheet stage: the style of the rewrite that ran it. */
+  style?: string;
+}
+
+/** What one piece went through, in the order its records were written. */
+export interface PieceObservation {
+  story: string;
+  stages: StageSeen[];
+}
+
+/**
+ * The stages a story's own records show it went through, each once, at
+ * the first record that shows it. Only the person's acceptances count as
+ * accepted; a rewrite counts when it was filed (bungo files a rewrite only
+ * when its steps are done).
+ */
+export function observePiece(story: Pick<Story, "id" | "records">): PieceObservation {
+  const seen: StageSeen[] = [];
+  const add = (stage: string, record: string, style?: string): void => {
+    if (!seen.some((s) => s.stage === stage))
+      seen.push({ stage, record, ...(style !== undefined ? { style } : {}) });
+  };
+  for (const record of story.records) observeRecord(record, add);
+  return { story: story.id, stages: seen };
+}
+
+function observeRecord(
+  record: LedgerRecord,
+  add: (stage: string, record: string, style?: string) => void,
+): void {
+  switch (record.type) {
+    case "acceptance": {
+      const acceptance = record as AcceptanceRecord;
+      if (!fromPerson(acceptance.source)) return;
+      add(acceptedKind(acceptance) === "rewrite" ? "rewrite-accepted" : "copy", acceptance.id);
+      return;
+    }
+    case "series": {
+      const series = record as SeriesRecord;
+      if (series.accepted) add("series-bible", series.id);
+      return;
+    }
+    case "rewrite": {
+      const rewrite = record as RewriteRecord;
+      if (rewrite.script === null) return;
+      const style = rewrite.style.trim();
+      add(`rewrite:${style}`, rewrite.id);
+      if (rewrite.cinematography) {
+        add("cinematography", rewrite.id, style);
+        if (rewrite.cinematography.shot_book) add("frame-sheet", rewrite.id, style);
+      }
+      return;
+    }
+    case "production-build":
+      // An exploration build can never be released: it is not the stage.
+      if ((record as ProductionBuildRecord).mode === "production") add(record.type, record.id);
+      return;
+    case "production-handoff":
+    case "production-release":
+      add(record.type, record.id);
+      return;
+    default:
+      return;
+  }
+}
+
+/** A stage the piece reached on its live chain, at the record that shows it. */
+interface LiveStage {
+  stage: string;
+  record: string;
+}
+
+/**
+ * What the piece in hand has now: only its live chain counts, never what
+ * its ledger once showed (past pieces keep "ever seen", observePiece).
+ *
+ * - The chain starts at the copy the person accepted now (the draft loop
+ *   is accepted); without one it is empty.
+ * - Rewrites count when they are of that copy: their base is it, or a
+ *   rewrite of it (--from-rewrite).
+ * - One of them is the current rewrite: the latest one, until the person
+ *   accepts one or one is handed off; that one stays current until another
+ *   is accepted or handed off, or a rewrite is written from it.
+ * - The accepted rewrite, the handoff, the production build and the
+ *   release count only for the current rewrite, its latest handoff and
+ *   that handoff's latest production build.
+ */
+export interface LiveChain {
+  stages: LiveStage[];
+  /** The current rewrite: the one a handoff or an acceptance should name. */
+  rewrite: RewriteRecord | null;
+  /** The current rewrite's latest handoff, and that handoff's latest production build. */
+  handoff: string | null;
+  build: string | null;
+  /** The person's latest reaction to the current rewrite, when no acceptance of it came after. */
+  reaction: { rewrite: RewriteRecord; reaction: string } | null;
+}
+
+const ref = (record: LedgerRecord, field: string): string | undefined =>
+  (record as unknown as Record<string, unknown>)[field] as string | undefined;
+
+function personAccepts(record: LedgerRecord, rewrite: string): boolean {
+  const acceptance = record as AcceptanceRecord;
+  return (
+    record.type === "acceptance" &&
+    fromPerson(acceptance.source) &&
+    acceptance.piece?.kind === "rewrite" &&
+    acceptance.piece.rewrite === rewrite
+  );
+}
+
+function rewriteById(records: readonly LedgerRecord[], id: string): RewriteRecord | undefined {
+  return records.find((r): r is RewriteRecord => r.type === "rewrite" && r.id === id);
+}
+
+const isCopyAcceptance = (r: LedgerRecord): r is AcceptanceRecord =>
+  r.type === "acceptance" &&
+  (r as AcceptanceRecord).stage === "copy" &&
+  fromPerson((r as AcceptanceRecord).source);
+
+/**
+ * The person's latest acceptance of a rewrite, as the rewrite it accepted,
+ * unless a draft round, a reaction to the copy or a copy acceptance came
+ * after it: then the copy was reopened or taken again, and the copy in
+ * force decides.
+ */
+function latestAcceptedRewrite(records: readonly LedgerRecord[]): RewriteRecord | null {
+  const index = records.findLastIndex(
+    (r) =>
+      r.type === "acceptance" &&
+      fromPerson((r as AcceptanceRecord).source) &&
+      (r as AcceptanceRecord).piece?.kind === "rewrite",
+  );
+  if (index === -1) return null;
+  const reopened = records
+    .slice(index + 1)
+    .some(
+      (r) =>
+        r.type === "draft" ||
+        isCopyAcceptance(r) ||
+        (r.type === "reaction" &&
+          (r as ReactionRecord).rewrite === undefined &&
+          (r as ReactionRecord).series === undefined),
+    );
+  if (reopened) return null;
+  const piece = (records[index] as AcceptanceRecord).piece as { rewrite: string };
+  return rewriteById(records, piece.rewrite) ?? null;
+}
+
+/**
+ * Whether a rewrite written from a copy (not from another rewrite) is of
+ * the copy in force: its base names that copy, and for the person's own
+ * text the copy accepted when it was written had the same digest (every
+ * own-text acceptance names the same round and variant).
+ */
+function ofAcceptedCopy(
+  records: readonly LedgerRecord[],
+  index: number,
+  rewrite: RewriteRecord,
+  accepted: AcceptanceRecord,
+): boolean {
+  if (accepted.piece?.kind !== "own-text")
+    return rewrite.base.draft === accepted.draft && rewrite.base.variant === accepted.variant;
+  if (rewrite.base.draft !== accepted.draft || rewrite.base.variant !== OWN_TEXT_VARIANT)
+    return false;
+  const then = records.slice(0, index).findLast(isCopyAcceptance);
+  return then?.piece?.kind === "own-text" && then.piece.sha256 === accepted.piece.sha256;
+}
+
+export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
+  const empty: LiveChain = {
+    stages: [],
+    rewrite: null,
+    handoff: null,
+    build: null,
+    reaction: null,
+  };
+  const records = story.records;
+  const loop = draftState(story, null);
+  // The copy in force: the draft loop's acceptance.
+  const accepted = loop.next === "accepted" ? loop.acceptance : null;
+  // The rewrite in force: the person's latest acceptance of a rewrite, when
+  // no round, reaction to the copy or copy acceptance came after it.
+  const acceptedRewrite = latestAcceptedRewrite(records);
+  if (!accepted && !acceptedRewrite) return empty;
+  const lineage = new Set<string>();
+  for (
+    let r: RewriteRecord | undefined = acceptedRewrite ?? undefined;
+    r !== undefined;
+    r = r.base.rewrite === undefined ? undefined : rewriteById(records, r.base.rewrite)
+  )
+    lineage.add(r.id);
+  const stages: LiveStage[] = [];
+  const add = (stage: string, record: string): void => {
+    if (!stages.some((s) => s.stage === stage)) stages.push({ stage, record });
+  };
+  if (accepted) add("copy", accepted.id);
+  const live = new Map<string, RewriteRecord>();
+  let current: RewriteRecord | null = null;
+  let settled = false;
+  records.forEach((record, index) => {
+    if (record.type === "series" && (record as SeriesRecord).accepted)
+      add("series-bible", record.id);
+    if (record.type === "rewrite") {
+      const rewrite = record as RewriteRecord;
+      const from = rewrite.base.rewrite;
+      const ofCopy =
+        lineage.has(rewrite.id) ||
+        (from === undefined
+          ? accepted !== null && ofAcceptedCopy(records, index, rewrite, accepted)
+          : live.has(from));
+      if (rewrite.script === null || !ofCopy) return;
+      live.set(rewrite.id, rewrite);
+      observeRecord(rewrite, (stage, id) => add(stage, id));
+      if (current === null || !settled || from === current.id) {
+        current = rewrite;
+        settled = false;
+      }
+    }
+    const named =
+      record.type === "acceptance" && fromPerson((record as AcceptanceRecord).source)
+        ? (record as AcceptanceRecord).piece?.kind === "rewrite"
+          ? ((record as AcceptanceRecord).piece as { rewrite: string }).rewrite
+          : undefined
+        : record.type === "production-handoff"
+          ? ref(record, "rewrite")
+          : undefined;
+    const settles = named === undefined ? undefined : live.get(named);
+    if (settles) {
+      current = settles;
+      settled = true;
+    }
+  });
+  const now = current as RewriteRecord | null;
+  if (now === null) return { stages, rewrite: null, handoff: null, build: null, reaction: null };
+  const at = records.indexOf(now);
+  const after = records.slice(at + 1);
+  const acceptance = after.find((r) => personAccepts(r, now.id));
+  if (acceptance) add("rewrite-accepted", acceptance.id);
+  const handoff = after.findLast(
+    (r) => r.type === "production-handoff" && ref(r, "rewrite") === now.id,
+  );
+  const build = handoff
+    ? after.findLast(
+        (r) =>
+          r.type === "production-build" &&
+          (r as ProductionBuildRecord).mode === "production" &&
+          ref(r, "handoff") === handoff.id,
+      )
+    : undefined;
+  const release = build
+    ? after.findLast((r) => r.type === "production-release" && ref(r, "build") === build.id)
+    : undefined;
+  for (const record of [handoff, build, release]) if (record) add(record.type, record.id);
+  // A reaction is answered by the person's acceptance of that rewrite or by
+  // a handoff of it: either moves the piece past it.
+  const said: ReactionRecord | null = latestReactionToRewrite(story, now.id);
+  const answered =
+    said !== null &&
+    records
+      .slice(records.indexOf(said) + 1)
+      .some(
+        (r) =>
+          personAccepts(r, now.id) ||
+          (r.type === "production-handoff" && ref(r, "rewrite") === now.id),
+      );
+  return {
+    stages,
+    rewrite: now,
+    handoff: handoff?.id ?? null,
+    build: build?.id ?? null,
+    reaction: said !== null && !answered ? { rewrite: now, reaction: said.id } : null,
+  };
+}
+
+/** One stage of a derived process: what it is and every piece it was seen in. */
+export interface DerivedStage extends StageRef {
+  /** The stories it was seen in, sorted. */
+  observed_in: string[];
+  pieces: number;
+  /** For cinematography and frame-sheet: how many pieces ran it under each rewrite style. */
+  styles?: Record<string, number>;
+}
+
+/** What `bungo workflow derive` read: every piece and what it went through. */
+export interface Derivation {
+  derived_at: string;
+  /** Pieces in scope with at least one stage, sorted by story id. */
+  pieces: PieceObservation[];
+  stages: DerivedStage[];
+  /** Digest of `pieces`: the same ledger always gives the same digest. */
+  digest: string;
+}
+
+/** The stories that count as pieces of a scope: in the series, or any; never a cancelled one. */
+export function inScope(story: Pick<Story, "series" | "status">, scope: WorkflowScope): boolean {
+  if (story.status === "cancelled") return false;
+  return scope.kind === "project" || story.series === scope.id;
+}
+
+/**
+ * Derive the process from the pieces of a scope. Deterministic: the same
+ * stories give the same stages in the same order. Stages are ordered by
+ * the order bungo's own records depend on each other (copy, series bible,
+ * rewrite, cinematography, frame sheet, accepted rewrite, handoff, build,
+ * release); rewrites in different styles by how many pieces had them,
+ * then by where they came on average in those pieces, then by style.
+ */
+export function derive(
+  stories: readonly Pick<Story, "id" | "series" | "status" | "records">[],
+  scope: WorkflowScope,
+  at: string,
+): Derivation {
+  const pieces = stories
+    .filter((story) => inScope(story, scope))
+    .map(observePiece)
+    .filter((piece) => piece.stages.length > 0)
+    .sort((a, b) => compareText(a.story, b.story));
+  return { derived_at: at, pieces, stages: stagesOf(pieces), digest: digestJson(pieces) };
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function stagesOf(pieces: readonly PieceObservation[]): DerivedStage[] {
+  const byId = new Map<string, DerivedStage & { places: number[] }>();
+  for (const piece of pieces) {
+    piece.stages.forEach((seen, place) => {
+      const ref = observedRef(seen.stage);
+      const stage = byId.get(ref.id) ?? { ...ref, observed_in: [], pieces: 0, places: [] };
+      stage.observed_in.push(piece.story);
+      stage.pieces += 1;
+      stage.places.push(place);
+      if (seen.style !== undefined)
+        stage.styles = { ...stage.styles, [seen.style]: (stage.styles?.[seen.style] ?? 0) + 1 };
+      byId.set(ref.id, stage);
+    });
+  }
+  const mean = (places: number[]): number => places.reduce((a, b) => a + b, 0) / places.length;
+  return [...byId.values()]
+    .sort(
+      (a, b) =>
+        KIND_RANK[a.kind] - KIND_RANK[b.kind] ||
+        b.pieces - a.pieces ||
+        mean(a.places) - mean(b.places) ||
+        compareText(a.id, b.id),
+    )
+    .map(({ places: _places, ...stage }) => ({
+      ...stage,
+      observed_in: [...stage.observed_in].sort(compareText),
+      ...(stage.styles ? { styles: sortedCounts(stage.styles) } : {}),
+    }));
+}
+
+function sortedCounts(counts: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => compareText(a, b)));
+}
+
+/** A change the person asked for, in structured form. Their words are kept beside it. */
+export type WorkflowChange =
+  | { op: "skip"; stage: string; story?: string }
+  | { op: "restore"; stage: string; story?: string }
+  | { op: "add"; stage: string; after?: string; before?: string };
+
+/**
+ * One edit of the process: the change, and the person's words that asked
+ * for it, unedited, with where they came from, exactly as feel keeps a
+ * reaction. The agent that relays the words names the change with flags;
+ * bungo reads nothing out of the words.
+ */
+export interface WorkflowEdit {
+  id: string;
+  change: WorkflowChange;
+  /** The person's own words, unedited. */
+  words: string;
+  source: PersonSource;
+  recorded_at: string;
+}
+
+/** A person's skip, with the edit and their words. */
+export interface SkipMark {
+  edit: string;
+  words: string;
+}
+
+/** One stage of the process as it stands: derived, edited, or both. */
+export interface ProcessStage extends DerivedStage {
+  /** Set when the person added the stage (or moved a derived one) with an edit. */
+  added?: { edit: string; words: string; after?: string; before?: string; anchor_missing?: true };
+  /** Set while the person has the stage skipped for every piece of the scope. */
+  skipped?: SkipMark;
+  /** Pieces the person skipped it for, one by one. */
+  skipped_for?: (SkipMark & { story: string })[];
+}
+
+/** The workflow record, as the host writes it. */
+export interface WorkflowRecord {
+  schema: typeof WORKFLOW_SCHEMA;
+  scope: WorkflowScope;
+  /** Bumped by the host on every write. */
+  revision: number;
+  derived: Derivation;
+  /** Every edit the person made, oldest first. A derive never changes them. */
+  edits: WorkflowEdit[];
+  /** The process as it stands: `derived.stages` with `edits` applied in order. */
+  process: ProcessStage[];
+  /** Edits that change nothing right now because their stage is not in the process; kept. */
+  dormant_edits: string[];
+}
+
+/**
+ * Apply the person's edits, in the order they were made, to a derived
+ * process; this is the merge rule: what was derived is replaced by every
+ * derive, edits are never dropped, and a later edit wins over an earlier
+ * one.
+ *
+ *   add      puts the stage right after (or before) the stage it names; a
+ *            stage that was derived too is moved there. When the stage it
+ *            names is gone, the stage goes to the end, marked anchor_missing.
+ *   skip     marks the stage skipped, for the scope or for one piece.
+ *   restore  takes such a skip back.
+ *
+ * An edit whose stage is not in the process changes nothing and is listed
+ * as dormant; it applies again once its stage is back.
+ */
+export function applyEdits(
+  stages: readonly DerivedStage[],
+  edits: readonly WorkflowEdit[],
+): { process: ProcessStage[]; dormant: string[] } {
+  const steps: ProcessStage[] = stages.map((stage) => ({ ...stage }));
+  const dormant: string[] = [];
+  const at = (id: string): number => steps.findIndex((stage) => stage.id === id);
+  for (const edit of edits) {
+    const change = edit.change;
+    if (change.op === "add") {
+      const ref = parseStage(change.stage);
+      const index = at(ref.id);
+      const existing: ProcessStage =
+        index === -1
+          ? { ...ref, observed_in: [], pieces: 0 }
+          : (steps.splice(index, 1)[0] as ProcessStage);
+      const anchor = change.after ?? change.before ?? "";
+      const anchorIndex = at(anchor);
+      const added: NonNullable<ProcessStage["added"]> = {
+        edit: edit.id,
+        words: edit.words,
+        ...(change.after !== undefined ? { after: change.after } : {}),
+        ...(change.before !== undefined ? { before: change.before } : {}),
+        ...(anchorIndex === -1 ? { anchor_missing: true as const } : {}),
+      };
+      const placed = { ...existing, added };
+      if (anchorIndex === -1) steps.push(placed);
+      else steps.splice(change.after !== undefined ? anchorIndex + 1 : anchorIndex, 0, placed);
+      continue;
+    }
+    const index = at(change.stage);
+    if (index === -1) {
+      dormant.push(edit.id);
+      continue;
+    }
+    const stage = steps[index] as ProcessStage;
+    const mark = { edit: edit.id, words: edit.words };
+    if (change.story === undefined) {
+      if (change.op === "skip") stage.skipped = mark;
+      else delete stage.skipped;
+    } else {
+      const others = (stage.skipped_for ?? []).filter((s) => s.story !== change.story);
+      const next = change.op === "skip" ? [...others, { ...mark, story: change.story }] : others;
+      if (next.length > 0) stage.skipped_for = next;
+      else delete stage.skipped_for;
+    }
+  }
+  return { process: steps, dormant };
+}
+
+/** A workflow record from a derivation and the edits on record, with the process rebuilt. */
+export function buildRecord(
+  scope: WorkflowScope,
+  derived: Derivation,
+  edits: readonly WorkflowEdit[],
+  revision: number,
+): WorkflowRecord {
+  const { process: steps, dormant } = applyEdits(derived.stages, edits);
+  return {
+    schema: WORKFLOW_SCHEMA,
+    scope,
+    revision,
+    derived,
+    edits: [...edits],
+    process: steps,
+    dormant_edits: dormant,
+  };
+}
+
+/** Check a record read from disk enough to use it; anything else is refused with where it is. */
+export function parseWorkflow(value: unknown, where: string): WorkflowRecord {
+  if (!workflowShape(value))
+    throw configError(
+      "invalid_workflow",
+      `${where} is not a bungo workflow record (schema "${WORKFLOW_SCHEMA}"). bungo writes it: bungo workflow derive moves the unreadable file aside, beside it, and writes a fresh record; the edits in it are not carried over, so look at the file it was moved to.`,
+    );
+  return value;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+const isText = (v: unknown): v is string => typeof v === "string";
+const listOf = (v: unknown, each: (item: unknown) => boolean): boolean =>
+  Array.isArray(v) && v.every(each);
+
+/** Every part of a record that a reader of it uses, checked before it is used. */
+function workflowShape(value: unknown): value is WorkflowRecord {
+  if (!isObject(value) || value["schema"] !== WORKFLOW_SCHEMA) return false;
+  const scope = value["scope"];
+  const derived = value["derived"];
+  return (
+    typeof value["revision"] === "number" &&
+    isObject(scope) &&
+    (scope["kind"] === "project" || (scope["kind"] === "series" && isText(scope["id"]))) &&
+    isObject(derived) &&
+    isText(derived["derived_at"]) &&
+    isText(derived["digest"]) &&
+    listOf(
+      derived["pieces"],
+      (p) =>
+        isObject(p) &&
+        isText(p["story"]) &&
+        listOf(p["stages"], (s) => isObject(s) && isText(s["stage"]) && isText(s["record"])),
+    ) &&
+    listOf(derived["stages"], stageShape) &&
+    listOf(
+      value["edits"],
+      (e) =>
+        isObject(e) &&
+        isText(e["id"]) &&
+        isText(e["words"]) &&
+        isObject(e["source"]) &&
+        isObject(e["change"]) &&
+        ["skip", "restore", "add"].includes(e["change"]["op"] as string) &&
+        isText(e["change"]["stage"]),
+    ) &&
+    listOf(value["process"], stageShape) &&
+    listOf(value["dormant_edits"], isText)
+  );
+}
+
+function stageShape(stage: unknown): boolean {
+  if (
+    !isObject(stage) ||
+    !isText(stage["id"]) ||
+    !isText(stage["kind"]) ||
+    !listOf(stage["observed_in"], isText) ||
+    typeof stage["pieces"] !== "number"
+  )
+    return false;
+  // Optional parts, checked when present: a reader uses each of them.
+  const optional = (key: string, ok: (v: unknown) => boolean): boolean =>
+    stage[key] === undefined || ok(stage[key]);
+  const mark = (v: unknown): boolean => isObject(v) && isText(v["words"]);
+  return (
+    optional("style", (v) => v === null || isText(v)) &&
+    optional(
+      "styles",
+      (v) => isObject(v) && Object.values(v).every((n) => typeof n === "number"),
+    ) &&
+    optional("added", mark) &&
+    optional("skipped", mark) &&
+    optional("skipped_for", (v) =>
+      listOf(v, (m) => mark(m) && isText((m as Record<string, unknown>)["story"])),
+    )
+  );
+}
+
+/**
+ * Check a change against the process as it stands, before anything is
+ * recorded. `scopeStories` are the stories of the scope, for --story.
+ */
+export function checkChange(
+  record: WorkflowRecord,
+  change: WorkflowChange,
+  scopeStories: readonly string[],
+): void {
+  const { process: steps } = record;
+  const ids = steps.map((stage) => stage.id);
+  const listed = ids.length > 0 ? ids.join(", ") : "none yet";
+  const known = (id: string, flag: string): void => {
+    if (!ids.includes(id))
+      throw configError(
+        "unknown_stage",
+        `--${flag} ${id}: the process has no stage "${id}". Its stages: ${listed}. Nothing was recorded.`,
+      );
+  };
+  if (change.op === "add") {
+    const ref = parseStage(change.stage);
+    if (ids.includes(ref.id))
+      throw configError(
+        "stage_in_process",
+        `"${ref.id}" is already in the process; to leave it out, skip it: --skip ${ref.id}. Nothing was recorded.`,
+      );
+    if ((change.after === undefined) === (change.before === undefined))
+      throw configError(
+        "add_needs_place",
+        "--add names where the stage goes: --after <stage> or --before <stage>, one of them. Nothing was recorded.",
+      );
+    known(
+      (change.after ?? change.before) as string,
+      change.after !== undefined ? "after" : "before",
+    );
+    return;
+  }
+  known(change.stage, change.op);
+  if (change.story !== undefined && !scopeStories.includes(change.story))
+    throw configError(
+      "story_not_in_scope",
+      `Story "${change.story}" is not a piece of ${scopeText(record.scope)}. Nothing was recorded.`,
+    );
+  if (change.op === "restore") {
+    const stage = steps.find((s) => s.id === change.stage) as ProcessStage;
+    const skipped =
+      change.story === undefined
+        ? stage.skipped !== undefined
+        : (stage.skipped_for ?? []).some((s) => s.story === change.story);
+    if (!skipped)
+      throw configError(
+        "not_skipped",
+        `"${change.stage}" is not skipped${change.story !== undefined ? ` for story ${change.story}` : ""}, so there is nothing to restore. Nothing was recorded.`,
+      );
+  }
+}
+
+/** A scope in a few words. */
+export function scopeText(scope: WorkflowScope): string {
+  return scope.kind === "series" ? `series ${scope.id}` : "the project";
+}
+
+/** The `--series` flag that names a scope in a command, with a leading space; empty for the project. */
+export function scopeFlag(scope: WorkflowScope): string {
+  return scope.kind === "series" ? ` --series ${scope.id}` : "";
+}
+
+/** One process stage in a line a person can read. */
+export function stageLine(stage: ProcessStage, total: number): string {
+  const seen =
+    stage.kind === "outside-bungo"
+      ? "a step outside bungo; bungo has no record of it"
+      : stage.pieces > 0
+        ? `${stage.pieces} of ${total} piece${total === 1 ? "" : "s"} (${stage.observed_in.join(", ")})`
+        : "no piece yet";
+  const styles = stage.styles
+    ? `; styles ${Object.entries(stage.styles)
+        .map(([style, n]) => `${style} ${n}`)
+        .join(", ")}`
+    : "";
+  const added = stage.added
+    ? `; added by the person${stage.added.after !== undefined ? ` after ${stage.added.after}` : ""}${stage.added.before !== undefined ? ` before ${stage.added.before}` : ""}${stage.added.anchor_missing ? " (that stage is gone; kept at the end)" : ""}: "${stage.added.words}"`
+    : "";
+  const skipped = stage.skipped ? `; SKIPPED by the person: "${stage.skipped.words}"` : "";
+  const skippedFor = (stage.skipped_for ?? [])
+    .map((s) => `; skipped for ${s.story} by the person: "${s.words}"`)
+    .join("");
+  return `${stage.id}  ${seen}${styles}${added}${skipped}${skippedFor}`;
+}
+
+/** What `bungo next` says about one piece, against the process on record. */
+export interface PieceView {
+  scope: WorkflowScope;
+  /** The other pieces the counts are out of. */
+  of: number;
+  /** The process stages this piece has, in process order. */
+  reached: string[];
+  /** The latest process stage this piece reached; null before its first. */
+  at: string | null;
+  /** The piece's own stages that no other piece has and the person did not add. */
+  not_in_process: string[];
+  /** The next stage of the process for this piece, or null when none is left. */
+  next: NextStage | null;
+  /** Steps the person added that bungo cannot see, between `at` and `next`. */
+  outside_before_next: { stage: string; words: string }[];
+  /** Stages the piece went on past without, that it was not skipped for: warnings. */
+  passed_without: PassedStage[];
+  /** Stages the person skipped, for the scope or for this piece. */
+  skipped_by_person: { stage: string; words: string; for: "scope" | "piece" }[];
+}
+
+export interface NextStage {
+  stage: string;
+  kind: StageKind;
+  /** How many of the other pieces went through it, and which. */
+  pieces: number;
+  observed_in: string[];
+  /**
+   * How many of the other pieces that reached the stage this piece is at
+   * went on to this stage first, of the stages left for this piece: what
+   * the next stage was chosen by. Ties go in process order; no threshold.
+   */
+  went_next: number;
+  added_by_person: boolean;
+  /**
+   * The person's reaction to the piece's latest rewrite that nothing
+   * answered yet: the next stage is then that rewrite again, from its
+   * script (--from-rewrite), before anything after it.
+   */
+  answers_reaction?: { rewrite: string; reaction: string };
+  /** The command that does it, with this piece's own ids where it has them; null when bungo has none. */
+  command: string | null;
+}
+
+export interface PassedStage {
+  stage: string;
+  pieces: number;
+  observed_in: string[];
+  added_by_person: boolean;
+}
+
+function stageMet(stage: StageRef, own: readonly string[]): boolean {
+  if (stage.kind === "outside-bungo") return false;
+  if (stage.kind === "rewrite" && (stage.style ?? null) === null)
+    return own.some((id) => id.startsWith("rewrite:"));
+  return own.includes(stage.id);
+}
+
+/**
+ * One piece against the process on record. The piece's own stages are its
+ * live chain now (liveChain): what it has after the copy the person
+ * accepted now, never a rewrite of an earlier copy or a build of an
+ * earlier rewrite. The counts are of the other pieces in the record, so a
+ * piece never counts for itself. A stage only this piece went through is
+ * not part of the process it is compared to.
+ *
+ * The next stage is chosen by count, with no threshold: of the stages left
+ * for this piece (after the one it is at, not reached, not skipped), the
+ * one most of the other pieces that reached the same stage went on to
+ * first; ties, and a stage the person added in its place, in process
+ * order. An unanswered reaction to the piece's latest rewrite comes first.
+ */
+export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "records">): PieceView {
+  const chain = liveChain(story);
+  const own = chain.stages.map((s) => s.stage);
+  const others = record.derived.pieces.filter((p) => p.story !== story.id);
+  const { process: recorded } = record;
+  const steps = recorded
+    .map((stage) => ({
+      ...stage,
+      observed_in: stage.observed_in.filter((id) => id !== story.id),
+    }))
+    .map((stage) => ({ ...stage, pieces: stage.observed_in.length }))
+    .filter((stage) => stage.pieces > 0 || stage.added !== undefined);
+  const skippedHere = (stage: ProcessStage): SkipMark | null =>
+    stage.skipped ?? (stage.skipped_for ?? []).find((s) => s.story === story.id) ?? null;
+  // The styles of a cinematography or frame-sheet stage the person did not
+  // skip the rewrite of for this piece. With none left, the stage is
+  // skipped with them: it only ever happens inside such a rewrite.
+  const anyRewriteSkipped = steps.some(
+    (s) => s.kind === "rewrite" && s.style === null && skippedHere(s),
+  );
+  const stylesLeft = (stage: ProcessStage): Record<string, number> | undefined =>
+    stage.styles === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(stage.styles).filter(
+            ([style]) =>
+              !anyRewriteSkipped &&
+              !steps.some((s) => s.id === `rewrite:${style}` && skippedHere(s)),
+          ),
+        );
+  const impliedSkip = (stage: ProcessStage): boolean =>
+    (stage.kind === "cinematography" || stage.kind === "frame-sheet") &&
+    stage.styles !== undefined &&
+    Object.keys(stylesLeft(stage) ?? {}).length === 0;
+  const excluded = (stage: ProcessStage): boolean =>
+    skippedHere(stage) !== null || impliedSkip(stage);
+  let at = -1;
+  steps.forEach((stage, index) => {
+    if (stageMet(stage, own)) at = index;
+  });
+  const passed: PassedStage[] = [];
+  const skippedByPerson: PieceView["skipped_by_person"] = [];
+  steps.forEach((stage, index) => {
+    const skip = skippedHere(stage);
+    if (skip)
+      skippedByPerson.push({
+        stage: stage.id,
+        words: skip.words,
+        for: stage.skipped ? "scope" : "piece",
+      });
+    if (index >= at || stage.kind === "outside-bungo" || excluded(stage) || stageMet(stage, own))
+      return;
+    passed.push({
+      stage: stage.id,
+      pieces: stage.pieces,
+      observed_in: stage.observed_in,
+      added_by_person: stage.added !== undefined,
+    });
+  });
+  const left = steps.slice(at + 1).filter((stage) => !excluded(stage) && !stageMet(stage, own));
+  const candidates = left.filter((stage) => stage.kind !== "outside-bungo");
+  const votes = wentNext(others, at === -1 ? null : (steps[at] as ProcessStage), candidates);
+  // The stage most pieces went on to, ties in process order; a stage the
+  // person added that comes before it in the process is taken first,
+  // whatever its count.
+  let chosen: (typeof candidates)[number] | undefined;
+  for (const stage of candidates)
+    if (chosen === undefined || (votes.get(stage.id) ?? 0) > (votes.get(chosen.id) ?? 0))
+      chosen = stage;
+  const winner = chosen;
+  chosen =
+    candidates.find(
+      (stage) =>
+        stage.added !== undefined &&
+        winner !== undefined &&
+        candidates.indexOf(stage) < candidates.indexOf(winner),
+    ) ?? winner;
+  let next: NextStage | null = null;
+  if (chain.reaction) {
+    const { rewrite, reaction } = chain.reaction;
+    const id = `rewrite:${rewrite.style.trim()}`;
+    const stage = steps.find((s) => s.id === id);
+    next = {
+      stage: id,
+      kind: "rewrite",
+      pieces: stage?.pieces ?? 0,
+      observed_in: stage?.observed_in ?? [],
+      went_next: 0,
+      added_by_person: stage?.added !== undefined,
+      answers_reaction: { rewrite: rewrite.id, reaction },
+      command: `bungo rewrite --story ${story.id} --style ${arg(rewrite.style)} --from-rewrite ${rewrite.id}`,
+    };
+  } else if (chosen) {
+    next = {
+      stage: chosen.id,
+      kind: chosen.kind,
+      pieces: chosen.pieces,
+      observed_in: chosen.observed_in,
+      went_next: votes.get(chosen.id) ?? 0,
+      added_by_person: chosen.added !== undefined,
+      command: stageCommand({ ...chosen, styles: stylesLeft(chosen) }, story, chain),
+    };
+  }
+  const nextIndex =
+    next === null || chain.reaction ? -1 : left.findIndex((s) => s.id === next.stage);
+  const outside: PieceView["outside_before_next"] = (
+    nextIndex === -1 ? [] : left.slice(0, nextIndex)
+  )
+    .filter((stage) => stage.kind === "outside-bungo")
+    .map((stage) => ({ stage: stage.id, words: stage.added?.words ?? "" }));
+  const inProcess = new Set(steps.map((stage) => stage.id));
+  return {
+    scope: record.scope,
+    of: others.length,
+    reached: steps.filter((stage) => stageMet(stage, own)).map((stage) => stage.id),
+    at: at === -1 ? null : (steps[at] as ProcessStage).id,
+    not_in_process: own.filter(
+      (id) =>
+        !inProcess.has(id) &&
+        !steps.some(
+          (stage) => stage.kind === "rewrite" && stage.style === null && id.startsWith("rewrite:"),
+        ),
+    ),
+    next,
+    outside_before_next: outside,
+    passed_without: passed,
+    skipped_by_person: skippedByPerson,
+  };
+}
+
+/**
+ * For each stage left, how many of the other pieces that reached `at` (any
+ * piece when `at` is null) went on to it first, of the stages left: each
+ * piece names the earliest of them it went through, in its own order.
+ */
+function wentNext(
+  others: readonly PieceObservation[],
+  at: StageRef | null,
+  left: readonly StageRef[],
+): Map<string, number> {
+  const votes = new Map<string, number>();
+  for (const piece of others) {
+    const ids = piece.stages.map((s) => s.stage);
+    if (at !== null && !stageMet(at, ids)) continue;
+    const first = piece.stages
+      .map((seen) => left.find((stage) => stageMet(stage, [seen.stage])))
+      .find((stage) => stage !== undefined);
+    if (first) votes.set(first.id, (votes.get(first.id) ?? 0) + 1);
+  }
+  return votes;
+}
+
+/** A word on a command line, quoted when it needs to be. */
+export function arg(word: string): string {
+  return /^[A-Za-z0-9._:/-]+$/.test(word) ? word : JSON.stringify(word);
+}
+
+/** The most common style in a count, ties by name; null when there is none. */
+function usualStyle(styles: Record<string, number> | undefined): string | null {
+  const entries = Object.entries(styles ?? {}).sort(([a, n], [b, m]) => m - n || compareText(a, b));
+  return entries[0]?.[0] ?? null;
+}
+
+/** The command that does a stage for a piece, with the piece's own ids where it has them. */
+export function stageCommand(
+  stage: StageRef & { styles?: Record<string, number> },
+  story: Pick<Story, "id" | "records">,
+  chain: LiveChain = liveChain(story),
+): string | null {
+  const id = story.id;
+  // Only the piece's live chain names ids: never a rewrite of an earlier
+  // copy, a handoff of a superseded rewrite or a build of one.
+  const rewrite = chain.rewrite;
+  const handoff = chain.handoff === null ? undefined : { id: chain.handoff };
+  const build = chain.build === null ? undefined : { id: chain.build };
+  switch (stage.kind) {
+    case "copy":
+    case "outside-bungo":
+      return null;
+    case "series-bible":
+      return `bungo series draft --story ${id}`;
+    case "rewrite":
+      return `bungo rewrite --story ${id} --style ${stage.style ? arg(stage.style) : "<style>"}`;
+    case "cinematography":
+    case "frame-sheet": {
+      const style = usualStyle(stage.styles);
+      return `bungo rewrite --story ${id} --style ${style !== null ? arg(style) : "<style>"}`;
+    }
+    case "rewrite-accepted":
+      return `bungo accept --story ${id} --rewrite ${rewrite?.id ?? "<rewrite id>"}`;
+    case "production-handoff":
+      return `bungo production handoff --story ${id} --rewrite ${rewrite?.id ?? "<rewrite id>"} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
+    case "production-build":
+      return `bungo production build --story ${id} --handoff ${handoff?.id ?? "<handoff id>"} --artifact-sha256 <sha256> --source-ref "<ref>" --producer "<who or what>" --mode production|exploration`;
+    case "production-release":
+      return `bungo production release --story ${id} --build ${build?.id ?? "<build id>"} --url <url> --visibility private|public|unlisted`;
+  }
+}
+
+/**
+ * Whether the other pieces' records changed since the derive: the record's
+ * pieces against a fresh derivation, leaving out the piece being looked at,
+ * whose own progress never makes the record stale.
+ */
+export function staleFor(record: WorkflowRecord, fresh: Derivation, story: string | null): boolean {
+  const others = (pieces: readonly PieceObservation[]): PieceObservation[] =>
+    pieces.filter((p) => p.story !== story);
+  return digestJson(others(record.derived.pieces)) !== digestJson(others(fresh.pieces));
+}
