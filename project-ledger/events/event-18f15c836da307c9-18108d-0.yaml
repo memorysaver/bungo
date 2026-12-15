@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c836da307c9-18108d-0
+title: Records updated
+status: recorded
+description: 'Shipped work recorded after the fact: released_in, and the story says it is not to be dispatched'
+refs:
+- S-5
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:24:05.847Z
+updated_at: 2026-12-15T07:24:05.847Z
+data:
+  recorded_at: 2026-12-15T07:24:05.847Z
+  revisions:
+    S-5: 7aff94da302645a8580067951aaf3feee3ff551156d0fc636288d26a8c3432c7
+  transitions:
+  - after_revision: 7aff94da302645a8580067951aaf3feee3ff551156d0fc636288d26a8c3432c7
+    before_revision: 34adf081148c7f99d5cd6323e08dd31158dee22aa1d558dda8d5457db7ee6c92
+    from: pending
+    id: S-5
+    kind: story
+    to: pending

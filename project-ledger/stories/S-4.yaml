@@ -3,7 +3,7 @@ kind: story
 id: S-4
 title: Rewrite base copy into another genre, aligned to a named voice
 status: draft
-description: 'Implement the rewrite command per docs/design/rewrite.md and change C-3: core rewrite module (script + alignment shapes, pure alignment checks), new rewrite/align steps on the script stage reusing the draft run machinery, host cmdRewrite with dry-run, ledger rewrite record, CLI + help + bundled skill updates, tests for the new command and the alignment step, and the GlitchonautTV acceptance test (story 01, --style screenplay, Night Atlas). Verify with npm test, npm run check, npm run bundle, and a live bungo rewrite on the real GlitchonautTV story. Do not pre-accept any consent or onboarding flags. Release as 0.12.0. Shipped as PR #41 (merged as 6ec3ff8) and release PR #42 (merged as 91e51ce, tag v0.12.0) while this story and C-3 stayed draft; the shipped facts and checks rerun at the release merge were added after the fact on 2026-12-12.'
+description: 'Implement the rewrite command per docs/design/rewrite.md and change C-3: core rewrite module (script + alignment shapes, pure alignment checks), new rewrite/align steps on the script stage reusing the draft run machinery, host cmdRewrite with dry-run, ledger rewrite record, CLI + help + bundled skill updates, tests for the new command and the alignment step, and the GlitchonautTV acceptance test (story 01, --style screenplay, Night Atlas). Verify with npm test, npm run check, npm run bundle, and a live bungo rewrite on the real GlitchonautTV story. Do not pre-accept any consent or onboarding flags. Release as 0.12.0. Shipped as PR #41 (merged as 6ec3ff8) and release PR #42 (merged as 91e51ce, tag v0.12.0) while this story and C-3 stayed draft; the shipped facts and checks rerun at the release merge were added after the fact on 2026-12-12. Do not dispatch it: the work is on main, and aep 5.0.4 cannot record an integration made outside AEP (aep dispatch start needs a base that already holds this story, and aep story reconcile needs an imported completion), so the story stays draft.'
 refs:
 - D-33
 - D-34
@@ -44,7 +44,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-10T13:29:39.883Z
-updated_at: 2026-12-12T00:49:23.511Z
+updated_at: 2026-12-15T07:24:05.627Z
 data:
   backfilled: true
   feature_commits:
@@ -59,8 +59,9 @@ data:
   release_merge_commit: 91e51ce050e380b6c8ebe162b3b25686df569f79
   release_pr_url: https://github.com/memorysaver/bungo/pull/42
   release_tag: v0.12.0
+  released_in: 0.12.0
   verification:
-    aep_bound_evidence: none. aep verify run needs an attempt, and dispatch needs an accepted change (C-3 is draft). Run aep dispatch and aep verify run on this story after the owner accepts the change.
+    aep_bound_evidence: none. aep verify run needs an attempt, and aep dispatch start needs a base that already holds this story, so no attempt can be dispatched at v0.12.0. The shipped work is recorded here after the fact; aep 5.0.4 has no operation that records an integration made outside AEP.
     bdd_coverage:
       covered:
       - 'align-to with no voice skill leaves markers unconfirmed, never passed: tests/host/rewrite.test.ts "align-to with no voice skill leaves the markers unconfirmed, never passed"'

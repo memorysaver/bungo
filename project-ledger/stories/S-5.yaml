@@ -3,7 +3,7 @@ kind: story
 id: S-5
 title: Shot book for rewrite cinematography (0.16.0)
 status: pending
-description: 'Implement docs/design/cinematography-v2.md (D-50 to D-55) in bungo rewrite and release it as 0.16.0. Shipped as commit d5a7e54 (PR #51, merged as 71aef28) and the release commit 21c607a (PR #52, merged as b1c8938, tag v0.16.0) before any AEP record existed; this story records that work after the fact and is reconciled against the merged commit for current verification.'
+description: 'Implement docs/design/cinematography-v2.md (D-50 to D-55) in bungo rewrite and release it as 0.16.0. Shipped as commit d5a7e54 (PR #51, merged as 71aef28) and the release commit 21c607a (PR #52, merged as b1c8938, tag v0.16.0) before any AEP record existed; this story records that work after the fact. Do not dispatch it: the work is on main, and aep 5.0.4 cannot record an integration made outside AEP (aep dispatch start needs a base that already holds this story, and aep story reconcile needs an imported completion), so the story stays pending.'
 refs:
 - C-7
 - D-50
@@ -44,7 +44,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-11T17:05:38.744Z
-updated_at: 2026-12-11T17:08:15.672Z
+updated_at: 2026-12-15T07:24:05.846Z
 data:
   backfilled: true
   feature_commit: d5a7e54b0fc998acaa2e12e810755fee1fc1cbfe
@@ -54,8 +54,9 @@ data:
   release_merge_commit: b1c893845fab1831c6090b87f80db25212585b8b
   release_pr_url: https://github.com/memorysaver/bungo/pull/52
   release_tag: v0.16.0
+  released_in: 0.16.0
   verification:
-    aep_bound_evidence: none. aep verify run needs an attempt; dispatch is blocked until the owner accepts C-7. Run aep dispatch + aep verify run on S-5 after acceptance.
+    aep_bound_evidence: none. aep verify run needs an attempt, and aep dispatch start needs a base that already holds this story, so no attempt can be dispatched at v0.16.0. The shipped work is recorded here after the fact; aep 5.0.4 has no operation that records an integration made outside AEP.
     bdd_coverage:
       covered:
       - 'shot book runs the steps, files v2 script, frame sheet, record digests: tests/host/cinematography.test.ts "a shot book files a v2 script, seams, sound and a frame sheet"'
