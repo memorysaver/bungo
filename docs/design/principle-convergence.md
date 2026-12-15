@@ -114,12 +114,14 @@ apart:
 - the request to confirm edits (the keep/drop list of `setup
   principles`). It is offered between pieces, as in D-21.
 
-One departure from D-21 is stated openly here. It applies to feedback
-(reactions and the person's directions), not to viewpoints, whose
-D-21 rule is unchanged. When the person themself asks, in their
-feedback, for the rule itself to change and not only this piece, the
-request may come inside the piece. The offer first names the conflict
-check below and waits for their word.
+One departure from D-21 is stated openly here. It applies to feedback,
+not to viewpoints, whose D-21 rule is unchanged, and only a marked
+direction of the person's (below) triggers it. When the person
+themself asks, in a direction, for the rule itself to change and not
+only this piece, the request may come inside the piece. The proposal
+it offers may also hold edits that rest on pending reactions, since
+the `principles` task takes every pending entry. The offer first
+names the conflict check below and waits for their word.
 
 The trigger has to be observable, and no agent judges that feedback
 raises a principle. It is a mark recorded with the person's words,
@@ -153,7 +155,10 @@ Each proposed edit declares, in the proposal schema:
   passage. Either the edit
   is a `replace` or `remove` in the same `skill` whose `find` contains
   the quote, or the conflict names another edit of the proposal that
-  does (`edit`), and the two are kept or dropped together. The host
+  does (`edit`), and the two are kept or dropped together. Linked
+  edits also share the review's outcome: if either fails, neither is
+  offered and both count as failed. Neither can be reworded in the
+  resumed list. The host
   checks this at collection. Without it, both contradicting passages
   could stay in the files after the person chose the new one;
 - `scope` (new): where the principle claims to hold (project, brand,
@@ -312,8 +317,8 @@ holds that section's sentence, would have declared
 quote: "[invented] NASA is always given its formal wording, in every
 episode."}]`; that quote is an invented stand-in for the section's
 real sentence. The host would have found the real quote in the
-skill. The person would have been shown that conflict and decided it
-before any keep/drop list, and the same proposal would then have
+skill. The person would have been shown that conflict and given their
+words on it before any keep/drop list, and the same proposal would then have
 resumed. An audit would have flagged the colour-discipline section as
 scope-too-wide (solar series content in a project file) in the same
 pass. All four were in fact found by hand; the design makes the
