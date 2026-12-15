@@ -7434,7 +7434,7 @@ function spokenIn(script, index) {
 	const scene = script.scenes[index];
 	if (!scene) return [];
 	const lines = linesIn(script, scene);
-	const asWritten = [...scene.voiceover !== "" ? [{
+	const asWritten = [...(script.piece === void 0 ? scene.voiceover : scene.voiceover.trim()) !== "" ? [{
 		kind: "narration",
 		line: scene.voiceover
 	}] : [], ...lines.map((entry) => ({
@@ -11234,7 +11234,7 @@ function buildVideoPrompt(input) {
 	if (punchline && Math.abs(punchline.seconds[1] - total) > 1e-6) warnings.push(`The punchline ends at ${sec(punchline.seconds[1])} s; the piece runs ${sec(total)} s. A punchline usually lands in the last seconds: check that the time after it is the reaction held, not a new beat.`);
 	const feasibility = feasibilityOf(script, placed, resolved.items, digits);
 	warnings.push(...feasibility);
-	const markdown = videoPromptMarkdown(prompt);
+	const markdown = videoPromptMarkdown(prompt, digits);
 	return {
 		ok: true,
 		prompt,
@@ -11329,19 +11329,37 @@ function feasibilityOf(script, placed, items, digits) {
 	}
 	return found;
 }
-/** The prompt as paste-ready Markdown: a title line, then the eight sections in order. */
-function videoPromptMarkdown(prompt) {
+/**
+* A line of a field's text that can never make a heading of the prompt
+* (D-79). A heading marker ("## ") at the line's start, also after the
+* markers of a quote or a list, a setext underline ("===", "---") and an
+* HTML heading tag are escaped with a backslash; any other text is left
+* as written.
+*/
+function noHeading(line) {
+	const prefix = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*/.exec(line)?.[0] ?? "";
+	const rest = line.slice(prefix.length);
+	const quoted = /^[ \t]*(?:>[ \t]*)*/.exec(line)?.[0] ?? "";
+	return (/^#{1,6}(?:[ \t]|$)/.test(rest) ? `${prefix}\\${rest}` : /^(?:=+|-+)[ \t]*$/.test(line.slice(quoted.length)) ? `${quoted}\\${line.slice(quoted.length)}` : line).replace(/<(?=\/?h[1-6][\s>/])/gi, "\\<");
+}
+/**
+* The prompt as paste-ready Markdown: a title line, then the eight sections
+* in order. `digits` are the decimals the assembly printed every second
+* with, so the title and the header give the length as the sections do
+* (D-79); without it, six.
+*/
+function videoPromptMarkdown(prompt, digits = 6) {
 	const lines = [
-		`# One video, ${fmtSeconds(prompt.total_seconds)} seconds, in one generation request`,
+		`# One video, ${fmtSeconds(prompt.total_seconds, digits)} seconds, in one generation request`,
 		"",
-		headerSentence(prompt)
+		headerSentence(prompt, digits)
 	];
 	if (prompt.label !== null) lines.push("", `For: ${prompt.label.replace(/\s+/g, " ").trim()}`);
 	for (const [i, section] of prompt.sections.entries()) {
 		lines.push("", `## ${i + 1}. ${section.title}`, "");
 		for (const part of section.parts) {
 			const indent = part.level === 1 ? "  " : "";
-			const [first, ...rest] = part.text.split(/\r\n|\r|\n/);
+			const [first, ...rest] = part.text.split(/\r\n|\r|\n/).map(noHeading);
 			lines.push(`${indent}- ${first ?? ""}`);
 			for (const line of rest) lines.push(line.trim() === "" ? "" : `${indent}  ${line}`);
 		}
@@ -11392,8 +11410,8 @@ function takesOn(script) {
 	return fromCamera || fromSeams;
 }
 /** The fixed sentence under the title (D-71, D-73, D-74). */
-function headerSentence(prompt) {
-	const seconds = fmtSeconds(prompt.total_seconds);
+function headerSentence(prompt, digits) {
+	const seconds = fmtSeconds(prompt.total_seconds, digits);
 	const shots = prompt.shots;
 	return `${shots === 1 ? `One continuous take of ${seconds} seconds, with no cut.` : prompt.takes_on ? `${shots} shots over ${seconds} seconds, generated together as one video and joined as the camera section gives, some handovers carrying the take on without a cut.` : `${shots} shots over ${seconds} seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take.`} Every second below counts from the start of the video.`;
 }
@@ -23407,13 +23425,13 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 	} catch (error) {
 		const written = held.get("cinematography") ?? held.get("rewrite");
 		if (error instanceof BungoError && written && !held.has("align")) {
-			const scenes = scenesOf(readCandidateJson(written.frozen, SCRIPT_FILE));
-			for (const scene of scenes) {
+			const shown = scriptOf(readCandidateJson(written.frozen, SCRIPT_FILE));
+			for (const [index, scene] of shown.scenes.entries()) {
 				deps.progress(`── Scene ${scene.id} (${scene.timing_seconds}s, not yet aligned) ──`);
 				deps.progress(`Picture: ${scene.picture}`);
 				const camera = cameraLine(scene);
 				if (camera !== null) deps.progress(`Camera: ${camera}`);
-				if (scene.voiceover !== "") deps.progress(`Voiceover: ${scene.voiceover}`);
+				for (const said of spokenIn(shown, index)) deps.progress(said.kind === "narration" ? `Voiceover: ${said.line}` : `Line: ${said.entry.speaker}: "${said.entry.line}"`);
 				if (scene.on_screen !== null) deps.progress(`On screen: ${scene.on_screen}`);
 				deps.progress("");
 			}
