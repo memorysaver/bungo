@@ -5,8 +5,9 @@ title: 'The single-shot video prompt: bungo video-prompt, the mode''s fields and
 status: pending
 description: 'Implement C-29 for release 0.23.0 on branch feat/video-prompt, based on 1d13c3e (v0.22.1). The worktree was created by the coordinating agent before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: any call to a video-generation API, model-specific branching, channel settings or example looks, any gate outside the mode''s own checks.'
 refs:
-- C-29
+- C-30
 - D-67
+- D-68
 - RM-83
 paths:
 - CHANGELOG.md
@@ -34,9 +35,9 @@ depends_on: []
 layer: null
 wave: null
 release: null
-change: C-29
+change: C-30
 changes:
-- C-29
+- C-30
 owner: null
 required_checks:
 - test
@@ -44,7 +45,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T17:55:21.373Z
+updated_at: 2026-12-15T18:20:17.620Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
