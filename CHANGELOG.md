@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (0.21.1)
+
+- Docs: `docs/design/series.md` notes that since 0.19.0 (D-58) `--series` with `--from-rewrite` is taken when the rewrite is already that episode and refused otherwise; the install lines and status in `README.md` and `AGENTS.md` name 0.21.1; the Unreleased note on RM-52 to RM-61 and RM-67 to RM-74 says when they were accepted. No code change.
+
 ## 0.21.0 (2026-12-15)
 
 - Principle convergence (docs/design/principle-convergence.md, D-59, RM-79). **The offer:** after `bungo feel` (every form) and `bungo direction --decided-by person`, bungo names pending principle convergence — the person's words no principles update has answered yet (reactions, confirmed points, their directions, their decisions on audit findings) — and the one command that moves it on; `next` (`principles_convergence` in `--json`) and `setup status` name it too. `draft`, `rewrite` and `accept` print no offer (the owner's answer: only the steps that add the person's words). It is an offer: nothing converges by itself and nothing reaches `story-rules/` without the person's keep. The keep/drop list is offered between pieces (no round yet, or the piece accepted); inside a piece it is only announced, unless a pending direction carries the new mark `bungo direction --decided-by person --house-rule` (the person asks for the rule itself to change; an agent's direction is refused, `house_rule_person_only`; given again with the mark, the mark is added to the direction on record). `"compounding": {"offer_on_iterate": false}` switches the offer off; either `compounding` key may now stand alone.
