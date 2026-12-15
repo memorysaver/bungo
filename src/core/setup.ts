@@ -21,7 +21,12 @@
  *   principles      a writer proposes edits to the principle skills from the
  *                   reactions in the voice log
  *   principles-review a reviewer, in its own run, reviews exactly those
- *                   edits; the person sees them only after it passes
+ *                   edits, one verdict per edit; the person sees only the
+ *                   edits that pass
+ *   principles-audit a reviewer reads every principle skill section by
+ *                   section and gives one verdict per section; it writes
+ *                   nothing, and a finding reaches an edit only through the
+ *                   person's decision on it (D-59)
  *
  * Setup is a project-level step, not a story stage. Its roles come from the
  * same closed list as every other role.
@@ -46,6 +51,7 @@ export const SETUP_TASKS = [
   "standard-review",
   "principles",
   "principles-review",
+  "principles-audit",
 ] as const;
 export type SetupTaskId = (typeof SETUP_TASKS)[number];
 
@@ -167,20 +173,28 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     role: "writer",
     kind: "content",
     task:
-      "Read the person's reactions in the voice log in your inputs. Each is what they said, in their own words, after reading a round of drafts. " +
-      "Where several reactions point the same way, propose an edit to one of the principle skills listed below, so that the next piece starts closer to what this person wants. " +
+      "Read the person's words in your inputs: the reactions in the voice log, each what they said, in their own words, after reading a round of drafts; " +
+      "the person's directions (`person-directions`), each an instruction they gave for a piece, in their own words; " +
+      "and the person's decisions on findings of a principles audit (`audit-decisions`), each what they said should happen to a principle section. " +
+      "Where those words point the same way, or where one of them asks for a principle to change, propose an edit to one of the principle skills listed below, so that the next piece starts closer to what this person wants. " +
       "The input may also list single points the person confirmed from those reactions, each with its kind: a rationale (why they decided something) or a rhetoric preference (with the condition it is tied to). " +
       "When two points of the same kind, from two different reactions, say the same thing in whatever words, that point has come back: propose adding it to the principles, name both in `because` and set `recurs` to their kind. " +
       "Judge by what they mean, not by shared wording, and keep a rhetoric preference together with its condition. Two points that only sound alike have not come back. " +
       "An edit adds a passage, replaces one or removes one. Quote the passage you replace or remove exactly as it is written, on one line. " +
-      "Name the voice-log entries each edit rests on, and propose nothing their words do not support. Propose an empty list when nothing is supported yet. " +
+      "Name the entries each edit rests on in `because`, by the ids and refs your inputs give them, and propose nothing their words do not support. Propose an empty list when nothing is supported yet. " +
+      "Check every edit against the principles already on record, all of them, whatever layer composes them (`principles-scope` says which layer or genre composes each skill). " +
+      "In `conflicts`, declare every existing passage the edit contradicts, narrows, widens, rescopes or duplicates: the skill, the passage quoted exactly, and the kind. Give an empty list when there is none. " +
+      "An edit that contradicts, narrows, widens or rescopes a passage has to change that passage: make it a replace or remove whose `find` holds the quote, or name in `edit` another edit of this proposal that does; the two are then kept or dropped together. " +
+      "In `scope`, say where the principle claims to hold: project, brand, genre, series or story. A rule for one series or genre does not claim the whole project. " +
+      "Conflicts you declare are not a reason to hold an edit back: the person is shown them and decides. A conflict you leave out fails the edit in review. " +
+      "Edits an earlier review held back are in `earlier-proposals` with the findings: answer each finding, or leave the edit out. " +
       "A principle says what good copy is like for this project: it is not a formula, a template or a fixed copy or hook type. " +
       "The person confirms each edit; nothing changes until they do.",
     reviews: [],
     required: ["principles-proposal.json"],
     optional: ["notes.md"],
     shape:
-      '{"edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids>"],"recurs":"<only for a point that came back: rationale|rhetoric>","note":"<why these reactions point this way>"}]}',
+      '{"edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids, direction refs or audit decision refs from the input>"],"conflicts":[{"skill":"<skill id>","quote":"<the existing passage, exactly as written>","kind":"contradicts|narrows|widens|rescopes|duplicates","edit":"<optional: the id of another edit of this proposal that changes the passage>"}],"scope":"project|brand|genre|series|story","recurs":"<only for a point that came back: rationale|rhetoric>","note":"<why these words point this way>"}]}',
   },
   {
     id: "principles-review",
@@ -188,15 +202,38 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     kind: "review",
     task:
       "Review the proposed principle edits in your inputs as a reader who has not seen how they were written. " +
-      "You run in your own context and you are never their author. For each edit check that the voice-log entries it names really say what it claims, " +
-      "that it goes no further than the person's words, that it does not contradict another principle or the voice, " +
+      "You run in your own context and you are never their author. Give every edit its own verdict, pass or fail, in `edits`; an edit you fail needs a finding that names it as its target. " +
+      "For each edit check that the person's words it names (reactions, points, directions, decisions on audit findings) really say what it claims, " +
+      "that it goes no further than the person's words, " +
+      "that it declares every real conflict with a principle on record or the voice (contradicts, narrows, widens, rescopes or duplicates) and that each declared kind is right, " +
+      "that its scope says honestly where the principle holds, so a rule for one series or genre does not claim the whole project, " +
       "that two points an edit says have come back really say the same thing and are not just worded alike, " +
       "that a passage it replaces or removes is quoted exactly, and that it is a principle and not a formula, a template or a fixed copy or hook type. " +
-      "Pass only when the person could safely confirm any of the edits. Report findings; do not edit them.",
+      "A declared conflict is not a reason to fail an edit: the person is shown it and decides. A real conflict the edit does not declare fails it. " +
+      "The overall verdict is pass when at least one edit passes. Report findings; do not edit them.",
     reviews: ["principles"],
     required: ["review.json"],
     optional: ["notes.md"],
-    shape: '{"verdict":"pass|fail","findings":[{"target":"<edit id>","problem":"..."}],"cards":[]}',
+    shape:
+      '{"verdict":"pass|fail","edits":[{"id":"<edit id>","verdict":"pass|fail"}],"findings":[{"target":"<edit id>","problem":"..."}],"cards":[]}',
+  },
+  {
+    id: "principles-audit",
+    role: "reviewer",
+    kind: "review",
+    task:
+      "Audit the project's principles one by one. You run in your own context and you wrote none of them. " +
+      "The input `principles-audit-scope` lays out every section of every principle skill, each with an id, the layers or genres that compose its skill, and the person's words on record behind each skill. " +
+      "Give every section exactly one verdict: coherent (it holds as scoped); scope_too_wide or scope_too_narrow (it claims more or less than where it should hold, judged from the layers that compose it and what it governs); " +
+      "contradicts (it cannot be followed together with another principle passage, which you quote); duplicates (another passage says the same, which you quote); " +
+      "no_person_words (no words of the person's on record support it); stale (what it governs no longer exists in this project). " +
+      "Quote, for each verdict, a passage of that section exactly as written, and for contradicts and duplicates also the other passage, exactly, with its skill. Say in a note why. " +
+      "Do not edit anything and do not pick a side: the person decides what happens to each finding.",
+    reviews: [],
+    required: ["principles-audit.json"],
+    optional: ["notes.md"],
+    shape:
+      '{"verdicts":[{"section_id":"<id from the scope input>","verdict":"coherent|scope_too_wide|scope_too_narrow|contradicts|duplicates|no_person_words|stale","quote":"<a passage of that section, exactly>","other_skill":"<contradicts and duplicates only: the skill of the other passage>","other_quote":"<contradicts and duplicates only: the other passage, exactly>","note":"<why>"}]}',
   },
 ];
 
@@ -820,7 +857,16 @@ export function flagStatuses(
  * A decision's id: the digest of the record as it was written. Decisions are
  * appended and never edited, so the id does not change.
  */
-export function decisionId(decision: VoiceCheckDecision): string {
+/** What every recorded decision of the person's about a flag holds, whatever kind of flag it decides. */
+export interface FlagDecision {
+  flag_id: string;
+  verbatim: string;
+  source: PersonSource;
+  recorded_at: string;
+  supersedes?: string;
+}
+
+export function decisionId(decision: FlagDecision): string {
   return digestJson(decision);
 }
 
@@ -842,7 +888,7 @@ export interface DecisionState {
  * current decision whatever the file holds; `supersedes` records which one a
  * revision replaced. Records not from a person count for nothing.
  */
-export function decisionStates(decisions: readonly VoiceCheckDecision[]): DecisionState[] {
+export function decisionStates(decisions: readonly FlagDecision[]): DecisionState[] {
   const own = decisions.filter((d) => fromPerson(d.source));
   const ids = own.map(decisionId);
   return own.map((d, i) => {
@@ -861,10 +907,10 @@ export function decisionStates(decisions: readonly VoiceCheckDecision[]): Decisi
 }
 
 /** The person's current decision for a flag, or undefined when they have not decided it. */
-export function currentDecision(
-  decisions: readonly VoiceCheckDecision[],
+export function currentDecision<D extends FlagDecision>(
+  decisions: readonly D[],
   flagId: string,
-): VoiceCheckDecision | undefined {
+): D | undefined {
   return decisions.findLast((d) => d.flag_id === flagId && fromPerson(d.source));
 }
 
@@ -975,6 +1021,39 @@ export function voiceCheckCurrent(
 
 export const PRINCIPLE_CHANGES = ["add", "replace", "remove"] as const;
 
+/**
+ * How an edit meets a principle passage already on record (D-59). All but
+ * `duplicates` change what the passage asks, so keeping such an edit has to
+ * change the passage; a duplicate is noted and settled without discussion.
+ */
+export const CONFLICT_KINDS = [
+  "contradicts",
+  "narrows",
+  "widens",
+  "rescopes",
+  "duplicates",
+] as const;
+export type ConflictKind = (typeof CONFLICT_KINDS)[number];
+
+/** The kinds of conflict the person discusses before any keep or drop: every change of what a passage asks. */
+export function conflictNeedsDiscussion(kind: ConflictKind): boolean {
+  return kind !== "duplicates";
+}
+
+/** Where a principle claims to hold. */
+export const PRINCIPLE_SCOPES = ["project", "brand", "genre", "series", "story"] as const;
+export type PrincipleScope = (typeof PRINCIPLE_SCOPES)[number];
+
+export interface PrincipleConflict {
+  /** The skill that holds the passage. */
+  skill: string;
+  /** The passage, exactly as written; the host looks it up. */
+  quote: string;
+  kind: ConflictKind;
+  /** Another edit of the same proposal that changes the passage; the two are kept or dropped together. */
+  edit?: string;
+}
+
 export interface PrincipleEdit {
   id: string;
   /** A locked skill on the principles axis. */
@@ -988,7 +1067,24 @@ export interface PrincipleEdit {
   because: string[];
   /** Set when the edit says a point of this kind came back: two entries, two reactions, one meaning. */
   recurs?: AccumulatingField;
+  /** Every passage on record the edit contradicts, narrows, widens, rescopes or duplicates (D-59). */
+  conflicts?: PrincipleConflict[];
+  /** Where the principle claims to hold (D-59). */
+  scope?: PrincipleScope;
   note: string;
+}
+
+/** True when an edit changes the quoted passage: a replace or remove in that skill whose find holds it. */
+export function changesPassage(
+  edit: Pick<PrincipleEdit, "skill" | "change" | "find">,
+  conflict: Pick<PrincipleConflict, "skill" | "quote">,
+): boolean {
+  return (
+    edit.change !== "add" &&
+    edit.skill === conflict.skill &&
+    edit.find !== undefined &&
+    edit.find.includes(conflict.quote)
+  );
 }
 
 function occurrences(texts: readonly string[], needle: string): number {
@@ -1014,6 +1110,11 @@ export function validatePrinciplesProposal(
     entryIds: readonly string[];
     /** The single points among the entries, with their kind and the reaction each was taken from. */
     points?: readonly { id: string; kind: string; reaction: string }[];
+    /**
+     * Every edit declares its conflicts and its scope (D-59). False only for
+     * a proposal dispatched before they were asked for.
+     */
+    declarations?: boolean;
   },
 ): string[] {
   if (!isRecord(raw)) return ["principles-proposal.json is not a JSON object"];
@@ -1076,8 +1177,82 @@ export function validatePrinciplesProposal(
     }
     if (!nonEmpty(edit["note"])) problems.push(`${at} needs a note`);
   }
+  if (expected.declarations === true)
+    problems.push(...declarationProblems(Array.isArray(edits) ? edits : [], expected.skills));
   for (const where of abolishedKeys(raw))
     problems.push(`${where}: fixed copy and hook types are abolished`);
+  return problems;
+}
+
+/**
+ * The conflicts and scope every edit declares (D-59). The host looks every
+ * quoted passage up, word for word, in the skill it names (rule 16), and
+ * checks that an edit which changes what a passage asks also changes the
+ * passage, itself or through the linked edit it names.
+ */
+function declarationProblems(edits: readonly unknown[], skills: readonly SkillText[]): string[] {
+  const problems: string[] = [];
+  const all = edits.filter(isRecord);
+  const byId = new Map(all.filter((e) => nonEmpty(e["id"])).map((e) => [e["id"] as string, e]));
+  for (const [i, edit] of edits.entries()) {
+    if (!isRecord(edit)) continue;
+    const at = `edits[${i}]`;
+    const scope = edit["scope"];
+    if (!(PRINCIPLE_SCOPES as readonly unknown[]).includes(scope))
+      problems.push(
+        `${at}.scope must be one of ${PRINCIPLE_SCOPES.join(", ")}: where the principle claims to hold`,
+      );
+    const conflicts = edit["conflicts"];
+    if (!Array.isArray(conflicts)) {
+      problems.push(
+        `${at}.conflicts must be a list: every passage on record the edit contradicts, narrows, widens, rescopes or duplicates, or an empty list when there is none`,
+      );
+      continue;
+    }
+    for (const [j, conflict] of conflicts.entries()) {
+      const where = `${at}.conflicts[${j}]`;
+      if (!isRecord(conflict)) {
+        problems.push(`${where} is not an object`);
+        continue;
+      }
+      const skill = skills.find((s) => s.id === conflict["skill"]);
+      const quote = conflict["quote"];
+      const kind = conflict["kind"];
+      if (!skill)
+        problems.push(`${where}.skill is not one of the principle skills this task was given`);
+      if (!nonEmpty(quote)) problems.push(`${where} needs quote: the passage exactly as written`);
+      else if (skill && occurrences(skill.texts, quote) === 0)
+        problems.push(
+          `${where}.quote is not in "${skill.id}" word for word, so the conflict cannot be checked`,
+        );
+      if (!(CONFLICT_KINDS as readonly unknown[]).includes(kind)) {
+        problems.push(`${where}.kind must be one of ${CONFLICT_KINDS.join(", ")}`);
+        continue;
+      }
+      const linked = conflict["edit"];
+      if (linked !== undefined && linked !== null) {
+        if (typeof linked !== "string" || !byId.has(linked) || linked === edit["id"])
+          problems.push(`${where}.edit must name another edit of this proposal`);
+      }
+      if (!skill || !nonEmpty(quote) || !conflictNeedsDiscussion(kind as ConflictKind)) continue;
+      const target = { skill: skill.id, quote };
+      const asEdit = (
+        e: Record<string, unknown>,
+      ): Pick<PrincipleEdit, "skill" | "change" | "find"> => ({
+        skill: String(e["skill"]),
+        change: e["change"] as PrincipleEdit["change"],
+        ...(typeof e["find"] === "string" ? { find: e["find"] } : {}),
+      });
+      const other = typeof linked === "string" ? byId.get(linked) : undefined;
+      if (
+        !changesPassage(asEdit(edit), target) &&
+        !(other && changesPassage(asEdit(other), target))
+      )
+        problems.push(
+          `${where}: an edit that ${kind as string} a passage has to change it: make it a replace or remove in "${skill.id}" whose find holds the quote, or name in edit another edit of this proposal that does`,
+        );
+    }
+  }
   return problems;
 }
 
@@ -1094,8 +1269,108 @@ export function editsOf(raw: unknown): PrincipleEdit[] {
     ...(typeof e["recurs"] === "string" && isAccumulating(e["recurs"])
       ? { recurs: e["recurs"] }
       : {}),
+    ...(Array.isArray(e["conflicts"])
+      ? {
+          conflicts: e["conflicts"].filter(isRecord).map((c) => ({
+            skill: String(c["skill"]),
+            quote: String(c["quote"]),
+            kind: c["kind"] as ConflictKind,
+            ...(typeof c["edit"] === "string" ? { edit: c["edit"] } : {}),
+          })),
+        }
+      : {}),
+    ...(typeof e["scope"] === "string" ? { scope: e["scope"] as PrincipleScope } : {}),
     note: String(e["note"]),
   }));
+}
+
+/**
+ * Edits that are kept or dropped together: an edit and every edit a
+ * conflict of it names, transitively. Each group lists ids in proposal order.
+ */
+export function linkedGroups(edits: readonly PrincipleEdit[]): string[][] {
+  const parent = new Map(edits.map((e) => [e.id, e.id]));
+  const find = (id: string): string => {
+    let at = id;
+    while (parent.get(at) !== at) at = parent.get(at) as string;
+    return at;
+  };
+  for (const edit of edits)
+    for (const conflict of edit.conflicts ?? [])
+      if (conflict.edit !== undefined && parent.has(conflict.edit))
+        parent.set(find(conflict.edit), find(edit.id));
+  const groups = new Map<string, string[]>();
+  for (const edit of edits) {
+    const root = find(edit.id);
+    groups.set(root, [...(groups.get(root) ?? []), edit.id]);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * The per-edit verdicts a principles review must give (D-59): one for every
+ * edit of the proposal, pass or fail, and a finding for every edit it fails.
+ * The overall verdict is pass exactly when at least one edit passes.
+ */
+export function editVerdictProblems(raw: unknown, editIds: readonly string[]): string[] {
+  if (!isRecord(raw)) return [];
+  const problems: string[] = [];
+  const given = raw["edits"];
+  if (!Array.isArray(given))
+    return ["edits must be a list: one verdict, pass or fail, for every edit of the proposal"];
+  const seen = new Map<string, string>();
+  for (const [i, item] of given.entries()) {
+    if (!isRecord(item) || typeof item["id"] !== "string" || !editIds.includes(item["id"])) {
+      problems.push(`edits[${i}] must name an edit of the proposal by its id`);
+      continue;
+    }
+    if (item["verdict"] !== "pass" && item["verdict"] !== "fail") {
+      problems.push(`edits[${i}].verdict must be pass or fail`);
+      continue;
+    }
+    if (seen.has(item["id"]))
+      problems.push(`edits[${i}]: edit "${item["id"]}" has a verdict already`);
+    seen.set(item["id"], item["verdict"]);
+  }
+  for (const id of editIds) if (!seen.has(id)) problems.push(`edit "${id}" has no verdict`);
+  const findings = Array.isArray(raw["findings"]) ? raw["findings"].filter(isRecord) : [];
+  for (const [id, verdict] of seen)
+    if (verdict === "fail" && !findings.some((f) => f["target"] === id))
+      problems.push(`edit "${id}" fails, so it needs a finding whose target is "${id}"`);
+  if (editIds.length > 0) {
+    const anyPass = [...seen.values()].includes("pass");
+    if (anyPass && raw["verdict"] !== "pass")
+      problems.push("the overall verdict is pass when at least one edit passes");
+    if (!anyPass && seen.size === editIds.length && raw["verdict"] !== "fail")
+      problems.push("the overall verdict is fail when no edit passes");
+  }
+  return problems;
+}
+
+/**
+ * What the review's outcome is for each edit: its own verdict, or, for a
+ * review without per-edit verdicts, the overall one. Linked edits share it:
+ * when one of a group fails, every edit of the group counts as failed.
+ */
+export function editOutcomes(
+  edits: readonly PrincipleEdit[],
+  review: unknown,
+): Map<string, "pass" | "fail"> {
+  const doc = isRecord(review) ? review : {};
+  const overall: "pass" | "fail" = doc["verdict"] === "pass" ? "pass" : "fail";
+  const own = new Map<string, "pass" | "fail">();
+  if (Array.isArray(doc["edits"]))
+    for (const item of doc["edits"].filter(isRecord))
+      if (
+        typeof item["id"] === "string" &&
+        (item["verdict"] === "pass" || item["verdict"] === "fail")
+      )
+        own.set(item["id"], item["verdict"]);
+  const out = new Map<string, "pass" | "fail">();
+  for (const edit of edits) out.set(edit.id, own.get(edit.id) ?? overall);
+  for (const group of linkedGroups(edits))
+    if (group.some((id) => out.get(id) === "fail")) for (const id of group) out.set(id, "fail");
+  return out;
 }
 
 /**
@@ -1126,7 +1401,16 @@ export interface PrinciplesUpdate {
     file?: string;
     /** Relayed and confirmed: the edit as the person was shown it, matched by its text (D-14). */
     picked?: ContentPick;
+    /** Set when the person reworded the edit: `text` is then their wording, kept as theirs (D-21, D-59). */
+    edited?: boolean;
+    /** The text the agent proposed, kept beside the person's wording when they reworded it. */
+    proposed_text?: string;
   })[];
+  /**
+   * Edits the review held back (D-59): not shown to the person, with the
+   * findings. The words only they rested on are not answered by this update.
+   */
+  held_back?: { id: string; findings: string[] }[];
   /**
    * The voice-log entries the proposal was made from. They are answered by
    * this update. A reaction recorded after the proposal was started was not

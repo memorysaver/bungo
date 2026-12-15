@@ -503,6 +503,33 @@ export async function assistAndCollect(
   return { runId, collected: await cmdCollect(world.deps, world.root, runId, { offline: false }) };
 }
 
+/**
+ * A principles review with one verdict per edit (D-59): every edit passes
+ * unless `fail` names it; a failed edit gets a finding. The overall verdict
+ * is pass when at least one edit passes.
+ */
+export function principlesReview(
+  run: SetupRunFile,
+  fail: readonly string[] = [],
+  problem = "it says more than the person said",
+): unknown {
+  const ids = run.context.edit_ids ?? [];
+  const verdicts = ids.map((id) => ({ id, verdict: fail.includes(id) ? "fail" : "pass" }));
+  const anyPass = verdicts.some((v) => v.verdict === "pass");
+  return {
+    schema: "bungo-review/v1",
+    verdict: ids.length === 0 ? (fail.length > 0 ? "fail" : "pass") : anyPass ? "pass" : "fail",
+    reviewed: run.review_targets.map(({ role, attempt_id, tree_sha256 }) => ({
+      role,
+      attempt_id,
+      tree_sha256,
+    })),
+    edits: verdicts,
+    findings: fail.map((target) => ({ target, problem })),
+    cards: [],
+  };
+}
+
 /** Run the voice check with a reviewer that finds no contradiction, so the check is on record and current. */
 export async function cleanVoiceCheck(world: World, skill?: string): Promise<string> {
   const { runId, collected } = await assistAndCollect(

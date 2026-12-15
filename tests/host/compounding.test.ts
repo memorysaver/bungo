@@ -17,6 +17,7 @@ import {
   draftAgent,
   editShared,
   makeWorld,
+  principlesReview,
   QUICK,
   recordSetupGoal,
   standardFile,
@@ -307,6 +308,8 @@ describe("compounding: every reaction is kept, and enough of them make a princip
       change: "add",
       text: "Say a thing once. A hedge is a second, weaker way of saying it.",
       because: [] as string[],
+      conflicts: [] as unknown[],
+      scope: "project",
       note: "two reactions ask for fewer hedges",
     },
     {
@@ -316,6 +319,8 @@ describe("compounding: every reaction is kept, and enough of them make a princip
       find: "remove it.",
       text: "cut it.",
       because: [] as string[],
+      conflicts: [] as unknown[],
+      scope: "project",
       note: "plainer",
     },
   ];
@@ -407,7 +412,7 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     world.human.interactive = true;
 
     const review = await assistAndCollect(world, "principles-review", "review.json", (r) =>
-      reviewOf(r, "pass"),
+      principlesReview(r),
     );
     const reviewRun = setupRun(review.runId);
     expect(reviewRun.role).toBe("reviewer");
@@ -464,7 +469,7 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     await draft();
     await feel("Now it is too dry.");
     expect(await status()).toMatchObject({ reactions: 3 });
-    await assistAndCollect(world, "principles-review", "review.json", (r) => reviewOf(r, "pass"));
+    await assistAndCollect(world, "principles-review", "review.json", (r) => principlesReview(r));
     world.human.answers.push("n", "n", "y");
     await cmdSetup(world.deps, world.root, "principles", {});
     expect(await status()).toMatchObject({ reactions: 1, due: false });
@@ -479,7 +484,9 @@ describe("compounding: every reaction is kept, and enough of them make a princip
   test("edits that failed review are never shown, and the next proposal is given the findings", async () => {
     await twoReactions();
     const first = await proposePrinciples();
-    await assistAndCollect(world, "principles-review", "review.json", (r) => reviewOf(r, "fail"));
+    await assistAndCollect(world, "principles-review", "review.json", (r) =>
+      principlesReview(r, ["e1", "e2"]),
+    );
     expect(await code(() => cmdSetup(world.deps, world.root, "principles", {}))).toBe(
       "principles_review_failed/1",
     );

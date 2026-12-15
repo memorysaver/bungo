@@ -1797,7 +1797,17 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
   if (draft?.fill) lines.push(...fillSection(draft.fill));
   if (draft?.recheck) lines.push(...recheckSection(draft.recheck));
   if (draft?.fetched) lines.push(...fetchedSection(draft.fetched, draft.step));
-  if (packet.scope) {
+  if (packet.scope && packet.setup_task === "principles-audit") {
+    lines.push("## Scope of this audit", "");
+    lines.push(
+      `The input \`${packet.scope.input}\` lays out exactly what is audited: ${packet.scope.sentences} section(s) of ${packet.scope.skills} principle skill(s), each section with an id. Give every section exactly one verdict, by its id, and nothing else.`,
+      "Quote a passage of the section exactly as it is written. The host looks every quote up and rejects an audit that misses a section or quotes what is not there.",
+      packet.scope.known > 0
+        ? `${packet.scope.known} finding(s) are on record from an earlier audit. A finding the person decided is not raised again while its wording stays the same.`
+        : "No finding is on record yet.",
+      "",
+    );
+  } else if (packet.scope) {
     lines.push("## Scope of this check", "");
     lines.push(
       `The input \`${packet.scope.input}\` lays out exactly what is compared: ${packet.scope.sentences} voice sentence(s), each with an id, against ${packet.scope.skills} skill(s). Go through every voice sentence against every skill, in that order, and nothing else.`,
@@ -1827,7 +1837,11 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
     "",
     packet.setup_task === "voice-check"
       ? "Read exactly these copies. Where the voice and another skill disagree is what you report; do not settle it."
-      : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
+      : packet.setup_task === "principles" ||
+          packet.setup_task === "principles-review" ||
+          packet.setup_task === "principles-audit"
+        ? "Read exactly these copies. Where two of them, or an edit and one of them, disagree is what you declare or report; do not settle it: the person decides."
+        : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.",
     "",
   );
   if (packet.skills.some((skill) => skill.axis === "persona" && skill.why === "selected"))

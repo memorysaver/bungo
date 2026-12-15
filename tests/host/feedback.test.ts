@@ -18,6 +18,7 @@ import { listDraftRuns, listFeelRuns } from "../../src/host/runs.ts";
 import { main } from "../../src/cli.ts";
 import {
   assistAndCollect,
+  principlesReview,
   draftAgent,
   type DraftScript,
   editShared,
@@ -1133,6 +1134,8 @@ describe("accumulating: a rationale that comes back is proposed as a principle, 
           text: "Open on the disagreement, not on the product.",
           because: because(points().map((e) => e["id"] as string)),
           ...(recurs ? { recurs: "rationale" } : {}),
+          conflicts: [],
+          scope: "project",
           note: "said about two rounds, in different words",
         },
       ],
@@ -1173,17 +1176,9 @@ describe("accumulating: a rationale that comes back is proposed as a principle, 
     expect(promptOf(world, runId)).toContain("Judge by what they mean, not by shared wording");
 
     // Reviewed by another role, then shown to the person, who decides.
-    const review = await assistAndCollect(world, "principles-review", "review.json", (run) => ({
-      schema: "bungo-review/v1",
-      verdict: "pass",
-      reviewed: run.review_targets.map(({ role, attempt_id, tree_sha256 }) => ({
-        role,
-        attempt_id,
-        tree_sha256,
-      })),
-      findings: [],
-      cards: [],
-    }));
+    const review = await assistAndCollect(world, "principles-review", "review.json", (run) =>
+      principlesReview(run),
+    );
     expect(review.collected.exit).toBe(0);
     expect(promptOf(world, review.runId)).toContain(
       "that two points an edit says have come back really say the same thing",
