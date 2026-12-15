@@ -6,6 +6,8 @@ import { BungoError } from "../../src/core/errors.ts";
 import { HcTransportError } from "../../src/hc/client.ts";
 import { candidateDigest } from "../../src/core/contracts.ts";
 import { scanDir } from "../../src/host/fsio.ts";
+import { openProject } from "../../src/host/project.ts";
+import { listDraftRuns } from "../../src/host/runs.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -22,6 +24,7 @@ import { REFERENCES } from "../../src/skill/index.ts";
 import {
   BARE_RESULT,
   draftAgent,
+  FakeHc,
   editLayer,
   editShared,
   makeWorld,
@@ -239,6 +242,11 @@ function gagAgent(
       cinematography(script);
       // A stand-in may never finish: it writes nothing and keeps working.
       if (script["__hang"] === true) return;
+      // A stand-in may sit on its boot screen and never start.
+      if (script["__boot"] === true) {
+        terminal.status = null;
+        return;
+      }
       // A stand-in may hand in a file that is not JSON at all.
       const raw = script["__raw"];
       fs.writeFileSync(
@@ -848,6 +856,221 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
   });
 });
 
+/**
+ * The mode under a shot book, with stand-ins for the writer, the
+ * cinematographer and the reviewer. A test may change a cinematographer's
+ * pass (counted from 1), give the reviewer's camera verdict per review, and
+ * set camera rounds. Returns the prompts each step was given.
+ */
+function shotBookAgent(
+  options: {
+    rounds?: number;
+    cinematography?: (pass: number, doc: Script) => void;
+    cameraFit?: (review: number) => string;
+  } = {},
+): Record<string, string> {
+  configure();
+  fs.mkdirSync(path.join(world.root, "refs"), { recursive: true });
+  fs.writeFileSync(
+    path.join(world.root, "refs", "kitchen.png"),
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  );
+  fs.writeFileSync(
+    path.join(world.root, "lock-cards.json"),
+    JSON.stringify({
+      schema: "bungo-lock-cards/v1",
+      anchor: {
+        format: "vertical frame",
+        light: "soft window light",
+        colour: {
+          dominant: "cream owns the frame",
+          accents: "chrome only punctuates",
+          saturation: "low",
+          contrast: "soft",
+          blacks: "warm dark",
+          highlights: "the window blooms",
+        },
+        texture: "flat colour, thick ink outlines",
+        sound: "room tone",
+        negatives: ["no printed text"],
+      },
+      cards: [
+        {
+          id: "pip-look",
+          names: "Pip",
+          text: "a small grey cat with one white sock",
+          reference_images: ["refs/kitchen.png"],
+        },
+      ],
+    }),
+  );
+  editShared(world, (layer) => {
+    layer["script_types"] = {
+      "short-gag": {
+        writer: { kind: "agy", model: "writer-model", effort: "model-encoded" },
+        cinematographer: { kind: "claude", model: "camera-model", effort: "high" },
+        reviewer: { kind: "claude", model: "review-model", effort: "high" },
+        reference_images: ["refs/kitchen.png"],
+        shot_book: { lock_cards: "lock-cards.json", transition_kinds: ["hard-cut"] },
+        video_prompt: options.rounds !== undefined ? { camera_rounds: options.rounds } : {},
+      },
+    };
+  });
+  const prompts: Record<string, string> = {};
+  let passes = 0;
+  let aligns = 0;
+  world.hc.onRun = (params, terminal) => {
+    const packet = JSON.parse(
+      fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
+    ) as {
+      draft?: { step: string };
+      output: { dir: string };
+      goal: { id: string } | null;
+      inputs: { name: string; path: string }[];
+    };
+    const step = packet.draft?.step;
+    if (step !== "rewrite" && step !== "cinematography" && step !== "align") {
+      if (playDraftStep(params.cwd)) terminal.status = "done";
+      return;
+    }
+    prompts[step] = fs.readFileSync(path.join(params.cwd, "packet", "prompt.md"), "utf8");
+    const dir = path.join(params.cwd, ...packet.output.dir.split("/"));
+    const goalRef = packet.goal?.id ?? null;
+    const input = (name: string): string => {
+      const found = packet.inputs.find((i) => i.name === name);
+      return found ? fs.readFileSync(path.join(params.cwd, ...found.path.split("/")), "utf8") : "";
+    };
+    if (step === "rewrite") {
+      // The writer of a shot book writes a v1 script, the piece section with it.
+      fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify(gagScript(goalRef)));
+    } else if (step === "cinematography") {
+      const script = JSON.parse(input("rewrite/script.json")) as Script;
+      const { transition_in: _in, transition_out: _out, ...camera } = CAMERA;
+      const ids = (script["scenes"] as Script[]).map((scene) => scene["id"] as string);
+      const doc: Script = {
+        ...script,
+        schema: "bungo-script/v2",
+        sound: { bed: "room tone under the whole piece", music: null },
+        seams: [
+          {
+            from: null,
+            to: "scene-1",
+            kind: "hard-cut",
+            carries: "the stare",
+            state: "Pip small on the counter",
+            sound: null,
+          },
+          {
+            from: "scene-1",
+            to: "scene-2",
+            kind: "hard-cut",
+            carries: "the lever's click",
+            state: "the toaster centred, lever down",
+            sound: "the lever's click rings across the cut",
+          },
+          {
+            from: "scene-2",
+            to: null,
+            kind: "hard-cut",
+            carries: "the stare held",
+            state: "Pip's face filling the frame",
+            sound: null,
+          },
+        ],
+        scenes: (script["scenes"] as Script[]).map((scene) => ({
+          ...scene,
+          sound: {
+            bed: "kitchen hum",
+            // Scene 2 speaks only a dialogue line: its cue on that line is timed with at.
+            cues: [
+              scene["id"] === "scene-2"
+                ? { at: 1, sound: "a dry sniff under Pip's line", serves: "the line" }
+                : { at: 1, sound: "a spring creaks", serves: "the wait" },
+            ],
+            music: null,
+          },
+          camera: {
+            ...camera,
+            colour: { dominant: "cream", accent: "chrome", rest: "grey", departures: [] },
+          },
+        })),
+      };
+      passes += 1;
+      options.cinematography?.(passes, doc);
+      fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify(doc));
+      const frame = (scene: string, moment: string, at: number) => ({
+        id: `${scene}.${moment}`,
+        scene,
+        moment,
+        at_seconds: at,
+        same_as: null,
+        cards: ["pip-look"],
+        reference_images: ["reference-images/1-kitchen.png"],
+        composition: "Pip on the right third, the toaster on the left",
+        content: "the counter with Pip and the toaster",
+        depth: "toaster in front, the window behind",
+        light: "soft window light from frame right",
+        colour: { dominant: "cream", accent: "chrome", rest: "grey" },
+        keep_clear: "the top of frame",
+        negatives: ["no second cat"],
+      });
+      fs.writeFileSync(
+        path.join(dir, "frames.json"),
+        JSON.stringify({
+          schema: "bungo-frames/v1",
+          goal_ref: goalRef,
+          frames: ids.flatMap((id) => [
+            frame(id, "start", 0),
+            frame(id, "end", id === "scene-1" ? 4 : 6),
+          ]),
+        }),
+      );
+    } else {
+      fs.writeFileSync(
+        path.join(dir, "alignment.json"),
+        JSON.stringify({
+          schema: "bungo-alignment/v1",
+          goal_ref: goalRef,
+          voice: { fit: "yes", notes: "Plain.", markers: [] },
+          goal: { fit: "yes", notes: "One gag." },
+          facts: { kept: [], missing: [], invented: [] },
+          camera: {
+            fit: options.cameraFit?.((aligns += 1)) ?? "yes",
+            notes: "Motivated.",
+            breaks: [],
+            pairs: [
+              { from: null, to: "scene-1", holds: "yes", note: "Opens held." },
+              { from: "scene-1", to: "scene-2", holds: "yes", note: "Cuts on the click." },
+              { from: "scene-2", to: null, holds: "yes", note: "Rests held." },
+            ],
+          },
+          sound: { fit: "yes", notes: "One bed.", breaks: [] },
+          frames: { fit: "yes", notes: "Stills agree.", breaks: [] },
+          visuals: { mismatches: [] },
+          left_out: [],
+          fluency: {
+            fit: "yes",
+            notes: "The one line lands.",
+            breaks: [],
+            transitions: [
+              { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+              { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+              { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+            ],
+          },
+          video_prompt: { fit: "yes", notes: "The beat lands.", breaks: [] },
+        }),
+      );
+    }
+    fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(BARE_RESULT));
+    terminal.status = "done";
+  };
+  return prompts;
+}
+
 describe("the single-shot video prompt with a shot book (D-68)", () => {
   beforeEach(async () => {
     await recordSetupGoal(world);
@@ -858,205 +1081,7 @@ describe("the single-shot video prompt with a shot book (D-68)", () => {
   });
 
   test("the writer keeps the piece section, the cinematographer the seams, and a seam's sound reaches the prompt", async () => {
-    configure();
-    fs.mkdirSync(path.join(world.root, "refs"), { recursive: true });
-    fs.writeFileSync(
-      path.join(world.root, "refs", "kitchen.png"),
-      Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
-        "base64",
-      ),
-    );
-    fs.writeFileSync(
-      path.join(world.root, "lock-cards.json"),
-      JSON.stringify({
-        schema: "bungo-lock-cards/v1",
-        anchor: {
-          format: "vertical frame",
-          light: "soft window light",
-          colour: {
-            dominant: "cream owns the frame",
-            accents: "chrome only punctuates",
-            saturation: "low",
-            contrast: "soft",
-            blacks: "warm dark",
-            highlights: "the window blooms",
-          },
-          texture: "flat colour, thick ink outlines",
-          sound: "room tone",
-          negatives: ["no printed text"],
-        },
-        cards: [
-          {
-            id: "pip-look",
-            names: "Pip",
-            text: "a small grey cat with one white sock",
-            reference_images: ["refs/kitchen.png"],
-          },
-        ],
-      }),
-    );
-    editShared(world, (layer) => {
-      layer["script_types"] = {
-        "short-gag": {
-          writer: { kind: "agy", model: "writer-model", effort: "model-encoded" },
-          cinematographer: { kind: "claude", model: "camera-model", effort: "high" },
-          reviewer: { kind: "claude", model: "review-model", effort: "high" },
-          reference_images: ["refs/kitchen.png"],
-          shot_book: { lock_cards: "lock-cards.json", transition_kinds: ["hard-cut"] },
-          video_prompt: {},
-        },
-      };
-    });
-    const prompts: Record<string, string> = {};
-    world.hc.onRun = (params, terminal) => {
-      const packet = JSON.parse(
-        fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
-      ) as {
-        draft?: { step: string };
-        output: { dir: string };
-        goal: { id: string } | null;
-        inputs: { name: string; path: string }[];
-      };
-      const step = packet.draft?.step;
-      if (step !== "rewrite" && step !== "cinematography" && step !== "align") {
-        if (playDraftStep(params.cwd)) terminal.status = "done";
-        return;
-      }
-      prompts[step] = fs.readFileSync(path.join(params.cwd, "packet", "prompt.md"), "utf8");
-      const dir = path.join(params.cwd, ...packet.output.dir.split("/"));
-      const goalRef = packet.goal?.id ?? null;
-      const input = (name: string): string => {
-        const found = packet.inputs.find((i) => i.name === name);
-        return found
-          ? fs.readFileSync(path.join(params.cwd, ...found.path.split("/")), "utf8")
-          : "";
-      };
-      if (step === "rewrite") {
-        // The writer of a shot book writes a v1 script, the piece section with it.
-        fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify(gagScript(goalRef)));
-      } else if (step === "cinematography") {
-        const script = JSON.parse(input("rewrite/script.json")) as Script;
-        const { transition_in: _in, transition_out: _out, ...camera } = CAMERA;
-        const ids = (script["scenes"] as Script[]).map((scene) => scene["id"] as string);
-        fs.writeFileSync(
-          path.join(dir, "script.json"),
-          JSON.stringify({
-            ...script,
-            schema: "bungo-script/v2",
-            sound: { bed: "room tone under the whole piece", music: null },
-            seams: [
-              {
-                from: null,
-                to: "scene-1",
-                kind: "hard-cut",
-                carries: "the stare",
-                state: "Pip small on the counter",
-                sound: null,
-              },
-              {
-                from: "scene-1",
-                to: "scene-2",
-                kind: "hard-cut",
-                carries: "the lever's click",
-                state: "the toaster centred, lever down",
-                sound: "the lever's click rings across the cut",
-              },
-              {
-                from: "scene-2",
-                to: null,
-                kind: "hard-cut",
-                carries: "the stare held",
-                state: "Pip's face filling the frame",
-                sound: null,
-              },
-            ],
-            scenes: (script["scenes"] as Script[]).map((scene) => ({
-              ...scene,
-              sound: {
-                bed: "kitchen hum",
-                // Scene 2 speaks only a dialogue line: its cue on that line is timed with at.
-                cues: [
-                  scene["id"] === "scene-2"
-                    ? { at: 1, sound: "a dry sniff under Pip's line", serves: "the line" }
-                    : { at: 1, sound: "a spring creaks", serves: "the wait" },
-                ],
-                music: null,
-              },
-              camera: {
-                ...camera,
-                colour: { dominant: "cream", accent: "chrome", rest: "grey", departures: [] },
-              },
-            })),
-          }),
-        );
-        const frame = (scene: string, moment: string, at: number) => ({
-          id: `${scene}.${moment}`,
-          scene,
-          moment,
-          at_seconds: at,
-          same_as: null,
-          cards: ["pip-look"],
-          reference_images: ["reference-images/1-kitchen.png"],
-          composition: "Pip on the right third, the toaster on the left",
-          content: "the counter with Pip and the toaster",
-          depth: "toaster in front, the window behind",
-          light: "soft window light from frame right",
-          colour: { dominant: "cream", accent: "chrome", rest: "grey" },
-          keep_clear: "the top of frame",
-          negatives: ["no second cat"],
-        });
-        fs.writeFileSync(
-          path.join(dir, "frames.json"),
-          JSON.stringify({
-            schema: "bungo-frames/v1",
-            goal_ref: goalRef,
-            frames: ids.flatMap((id) => [
-              frame(id, "start", 0),
-              frame(id, "end", id === "scene-1" ? 4 : 6),
-            ]),
-          }),
-        );
-      } else {
-        fs.writeFileSync(
-          path.join(dir, "alignment.json"),
-          JSON.stringify({
-            schema: "bungo-alignment/v1",
-            goal_ref: goalRef,
-            voice: { fit: "yes", notes: "Plain.", markers: [] },
-            goal: { fit: "yes", notes: "One gag." },
-            facts: { kept: [], missing: [], invented: [] },
-            camera: {
-              fit: "yes",
-              notes: "Motivated.",
-              breaks: [],
-              pairs: [
-                { from: null, to: "scene-1", holds: "yes", note: "Opens held." },
-                { from: "scene-1", to: "scene-2", holds: "yes", note: "Cuts on the click." },
-                { from: "scene-2", to: null, holds: "yes", note: "Rests held." },
-              ],
-            },
-            sound: { fit: "yes", notes: "One bed.", breaks: [] },
-            frames: { fit: "yes", notes: "Stills agree.", breaks: [] },
-            visuals: { mismatches: [] },
-            left_out: [],
-            fluency: {
-              fit: "yes",
-              notes: "The one line lands.",
-              breaks: [],
-              transitions: [
-                { from: null, to: "scene-1", holds: "yes", note: "Carries." },
-                { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
-                { from: "scene-2", to: null, holds: "yes", note: "Carries." },
-              ],
-            },
-            video_prompt: { fit: "yes", notes: "The beat lands.", breaks: [] },
-          }),
-        );
-      }
-      fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(BARE_RESULT));
-      terminal.status = "done";
-    };
+    const prompts = shotBookAgent();
     const rewrite = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
     expect(rewrite.exit).toBe(0);
     // The writer is told the piece section is still theirs under the shot book.
@@ -1091,6 +1116,25 @@ describe("the single-shot video prompt with a shot book (D-68)", () => {
     expect(data.markdown).toContain(
       "- 4–10 s · scene-2: bed kitchen hum; 5 s a dry sniff under Pip's line",
     );
+  });
+
+  test("a round whose camera pass carries a cue that quotes nothing is checked, never crashes, and the rewrite is filed (Astra 8.2)", async () => {
+    shotBookAgent({
+      rounds: 1,
+      cameraFit: (review) => (review === 1 ? "no" : "yes"),
+      cinematography: (pass, doc) => {
+        if (pass === 2)
+          (doc["scenes"] as Script[])[0]!["sound"]["cues"] = [
+            { at: 1, on: null, sound: "a click", serves: "the beat" },
+          ];
+      },
+    });
+    const rewrite = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(rewrite.exit).toBe(0);
+    const record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(record["camera_rounds"]).toHaveLength(1);
+    expect(record["camera_rounds"][0]["review"]).toMatchObject({ fit: "no" });
+    expect((await cli(["video-prompt", "--story", QUICK, "--rewrite", record["id"]])).code).toBe(0);
   });
 });
 
@@ -1761,11 +1805,11 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect(latest()["alignment"]["camera"]).toMatchObject({ fit: "no" });
   });
 
-  test("a round that loses the connection to hc files the rewrite as the reviewer checked it", async () => {
+  test("a round whose connection drops while its agent starts ends that terminal and files the rewrite as the reviewer checked it", async () => {
     configure();
     withCinematographer();
     setMode({ camera_rounds: 1 });
-    gagAgent(
+    const seen = gagAgent(
       world,
       () => {},
       passes({
@@ -1778,8 +1822,203 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     );
     expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
     const record = latest();
-    expect(record["camera_rounds"][0]["failed"]).toMatch(/connection to hc (was lost|dropped)/);
+    expect(record["camera_rounds"][0]["failed"]).toBe(
+      "the connection to hc dropped while the cinematographer was starting",
+    );
+    expect(world.hc.killed).toContain(seen.terminals["cinematography"]);
+    expect(runsOf("cinematography").at(-1)?.state).toBe("failed");
     expect(record["alignment"]["camera"]).toMatchObject({ fit: "no" });
+  });
+
+  /** The runs of a step for the story, oldest first. */
+  const runsOf = (step: string) =>
+    listDraftRuns(openProject(world.root), QUICK).filter((r) => r.step === step);
+
+  test("a round whose start is uncertain finds its terminal by label and ends it (Fable 8.1, Astra 8.3)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    // The connection dies after hc started the round's terminal: it has no address on record.
+    gagAgent(
+      world,
+      () => {},
+      () => {},
+      (doc) => {
+        verdicts(["no"])(doc);
+        world.hc.failRun = "drop";
+      },
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const round = runsOf("cinematography").at(-1);
+    const terminal = world.hc.terminals.at(-1);
+    expect(round?.run_id).toBe(terminal?.labels["bungo_run"]);
+    expect(world.hc.killed).toContain(terminal?.address);
+    expect(round?.state).toBe("failed");
+    expect(round?.history.at(-1)?.note).toContain(`${terminal?.address} was ended`);
+    const record = latest();
+    expect(record["camera_rounds"][0]["failed"]).toBe(
+      "the connection to hc dropped while the cinematographer was starting",
+    );
+    expect(record["camera_rounds"][0]).not.toHaveProperty("still_running");
+    expect(record["runs"]).not.toContain(round?.run_id);
+  });
+
+  test("a round whose uncertain terminal cannot be looked up says it may still be running", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(
+      world,
+      () => {},
+      () => {},
+      (doc) => {
+        verdicts(["no"])(doc);
+        world.hc.failRun = "drop";
+        world.hc.failList = true;
+      },
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const round = runsOf("cinematography").at(-1);
+    expect(round?.state).toBe("failed");
+    expect(round?.history.at(-1)?.note).toContain("could not be looked up (list failed)");
+    const left = latest()["camera_rounds"][0]["still_running"] as string[];
+    expect(left).toEqual([
+      expect.stringMatching(
+        /^The terminal labelled bungo_attempt=\S+ may still be running: find it in hc and end it\.$/,
+      ),
+    ]);
+    expect(world.progress.join("\n")).toContain(left[0]);
+  });
+
+  test("a round whose agent did not start and whose terminal could not be ended names it, with how to end it (Fable 8.1)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    world.hc.screens = ["booting ..."];
+    gagAgent(
+      world,
+      () => {},
+      passes({
+        2: (script) => {
+          script["__boot"] = true;
+          world.hc.unavailable.kill = 100;
+        },
+      }),
+      verdicts(["no"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const address = world.hc.terminals.at(-1)?.address ?? "";
+    const round = latest()["camera_rounds"][0];
+    // The start's own reason, not only its error code.
+    expect(round["failed"]).toContain(
+      "the cinematographer's pass did not finish: the agent did not start",
+    );
+    expect(round["failed"]).not.toContain("(agent_not_started)");
+    expect(round["still_running"]).toEqual([
+      `Terminal ${address} could not be ended and may still be running: end it with \`hc kill ${address}\`.`,
+    ]);
+    expect(world.progress.join("\n")).toContain(`hc kill ${address}`);
+  });
+
+  test("a connection lost while the round's agent works: a new connection ends its terminal (Fable 8.4, Astra 8.3)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    // A client that, once its connection is lost, answers nothing, as the real one does.
+    const fresh = new FakeHc();
+    fresh.terminals = world.hc.terminals;
+    world.deps.connectHc = () => Promise.resolve(world.hc);
+    const lose = (): void => {
+      let lost = false;
+      const gone = <T>(real: () => Promise<T>): Promise<T> =>
+        lost ? Promise.reject(new HcTransportError("connection lost")) : real();
+      const { get, read, list, kill } = world.hc;
+      let looks = 0;
+      // The start is seen; the wait after it finds the connection gone, for good.
+      world.hc.get = (address) => {
+        if (++looks > 1) lost = true;
+        return gone(() => get.call(world.hc, address));
+      };
+      world.hc.read = () => gone(() => read.call(world.hc));
+      world.hc.list = (labels) => gone(() => list.call(world.hc, labels));
+      world.hc.kill = (address) => gone(() => kill.call(world.hc, address));
+      world.deps.connectHc = () => Promise.resolve(fresh);
+    };
+    const seen = gagAgent(
+      world,
+      () => {},
+      passes({
+        2: (script) => {
+          script["__hang"] = true;
+          lose();
+        },
+      }),
+      verdicts(["no"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const terminal = seen.terminals["cinematography"];
+    expect(fresh.killed).toEqual([terminal]);
+    const round = runsOf("cinematography").at(-1);
+    expect(round?.state).toBe("failed");
+    expect(round?.history.at(-1)?.note).toContain(`${terminal} was ended`);
+    const record = latest();
+    expect(record["camera_rounds"][0]["failed"]).toMatch(
+      /^the connection to hc was lost while the cinematographer worked \(connection lost\)$/,
+    );
+    expect(record["camera_rounds"][0]).not.toHaveProperty("still_running");
+    expect(record["alignment"]["camera"]).toMatchObject({ fit: "no" });
+  });
+
+  test("a connection lost with no new one to be had: the round's terminal is named as maybe running", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    const seen = gagAgent(
+      world,
+      () => {},
+      passes({
+        2: (script) => {
+          script["__hang"] = true;
+          const get = world.hc.get.bind(world.hc);
+          let looks = 0;
+          world.hc.get = (address) =>
+            ++looks <= 1 ? get(address) : Promise.reject(new HcTransportError("connection lost"));
+          world.hc.failConnect = true;
+        },
+      }),
+      verdicts(["no"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const terminal = seen.terminals["cinematography"];
+    expect(latest()["camera_rounds"][0]["still_running"]).toEqual([
+      `Terminal ${terminal} may still be running: end it with \`hc kill ${terminal}\`.`,
+    ]);
+    expect(runsOf("cinematography").at(-1)?.history.at(-1)?.note).toContain(
+      "hc could not be reached to end it",
+    );
+  });
+
+  test("a rewrite whose named run is gone, or that names a replaced camera only, is not read (Astra 8.1)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(world, () => {}, passes({ 2: repair }), verdicts(["no", "yes"]));
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const record = latest();
+    const [first, kept] = runsOf("cinematography");
+    expect(record["runs"]).toContain(kept?.run_id);
+    const project = openProject(world.root);
+    const dir = path.join(project.state, "runs", kept?.run_id ?? "");
+    const aside = path.join(world.root, "run-aside");
+    // The kept camera's run is gone: neither the writer's script nor the replaced camera is read.
+    fs.renameSync(dir, aside);
+    const gone = await cli(["video-prompt", "--story", QUICK, "--rewrite", record["id"], "--json"]);
+    expect(gone.code).not.toBe(0);
+    expect(gone.out + gone.err).toContain("evidence_missing");
+    expect(gone.out + gone.err).toContain(String(kept?.run_id));
+    expect(gone.out + gone.err).not.toContain(String(first?.run_id));
+    fs.renameSync(aside, dir);
+    expect((await cli(["video-prompt", "--story", QUICK, "--rewrite", record["id"]])).code).toBe(0);
   });
 
   test("rounds stop at the person's number, and without camera_rounds nothing runs again", async () => {

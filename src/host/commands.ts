@@ -9468,34 +9468,46 @@ function rewriteBase(
  * from a file the person or an agent hands in now.
  */
 /**
- * The run whose script a rewrite holds (D-73): the cinematography run its
- * record names, else its rewrite run. With camera rounds a rewrite has
+ * The run whose script a rewrite holds (D-73, D-75): the cinematography run
+ * its record names, else its rewrite run. With camera rounds a rewrite has
  * several cinematography runs, and only the one in record.runs is the
- * script the reviewer passed; never the first or the last by time. A record
- * that names none of its runs (none was filed that way) reads as before.
+ * script the reviewer passed; never the first or the last by time. When
+ * the record names runs, only those are read, and a named run that is no
+ * longer on record makes the script unreadable (evidence_missing), since
+ * it may be the one that held it. Only a record that names no run at all
+ * reads as before.
  */
-function rewriteRunOf(
-  project: Project,
-  storyId: string,
-  record: RewriteRecord,
-): DraftRunFile | undefined {
+function rewriteRunOf(project: Project, storyId: string, record: RewriteRecord): DraftRunFile {
   const runs = listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id);
-  const named = runs.filter((r) => record.runs.includes(r.run_id));
-  const from = named.length > 0 ? named : runs;
-  return from.find((r) => r.step === "cinematography") ?? from.find((r) => r.step === "rewrite");
+  if (record.runs.length > 0) {
+    const missing = record.runs.filter((id) => !runs.some((r) => r.run_id === id));
+    if (missing.length > 0)
+      throw conflict(
+        "evidence_missing",
+        `Rewrite ${record.id} names run${missing.length === 1 ? "" : "s"} ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} no longer on record, so the script its reviewer passed cannot be told apart. It will not be used.`,
+      );
+  }
+  const from = record.runs.length > 0 ? runs.filter((r) => record.runs.includes(r.run_id)) : runs;
+  const run =
+    from.find((r) => r.step === "cinematography") ?? from.find((r) => r.step === "rewrite");
+  if (!run)
+    throw conflict(
+      "evidence_missing",
+      `The rewrite step of ${record.id} has no run on record, so its script cannot be read. Nothing was written.`,
+    );
+  return run;
 }
 
+/**
+ * A rewrite's script, read from the host's own evidence of the run its
+ * record names (D-73), checked against that run's digest.
+ */
 function readRewriteScript(
   project: Project,
   storyId: string,
   record: RewriteRecord,
 ): { script: Script; evidence: string; doc: unknown } {
   const run = rewriteRunOf(project, storyId, record);
-  if (!run)
-    throw conflict(
-      "evidence_missing",
-      `The rewrite step of ${record.id} has no run on record, so its script cannot be read. Nothing was written.`,
-    );
   const evidence = evidenceRel(storyId, run.run_id);
   const dir = [
     path.join(project.root, ...evidence.split("/"), "candidate"),
@@ -11835,9 +11847,15 @@ type CameraRoundReview = { fit: string; notes: string; breaks: string[] };
 /**
  * Why a camera round did not finish (D-73), in plain words for the record:
  * never the step's own advice to run the command again, which would start
- * a new rewrite rather than finish this one.
+ * a new rewrite rather than finish this one. A start that failed is told
+ * by its run's own note (D-75), which says why and what became of its
+ * terminal.
  */
-function cameraRoundFailure(working: "cinematography" | "align", error: unknown): string {
+function cameraRoundFailure(
+  working: "cinematography" | "align",
+  error: unknown,
+  note?: string,
+): string {
   const who = working === "cinematography" ? "the cinematographer" : "the reviewer";
   if (error instanceof HcTransportError || error instanceof HcRpcError)
     return `the connection to hc was lost while ${who} worked (${error.message})`;
@@ -11849,43 +11867,95 @@ function cameraRoundFailure(working: "cinematography" | "align", error: unknown)
     return `the connection to hc dropped while ${who} was starting`;
   if (Array.isArray(details) && details.every((d) => typeof d === "string") && details.length > 0)
     return `${who}'s pass was rejected: ${details.join("; ")}`;
+  if (note !== undefined) return `${who}'s pass did not finish: ${note}`;
   return `${who}'s pass did not finish (${failure.code})`;
 }
 
 /**
- * End what a camera round that did not finish left running (D-73): every
- * cinematography or align run of the rewrite still in flight and not held,
- * its terminal ended and the run marked failed with the round's reason.
- * Returns a line for each terminal that could not be ended.
+ * End what a camera round that did not finish left running (D-73, D-75).
+ * Every run the round started that is still in flight is ended and marked
+ * failed with the round's reason: by its terminal when it has one, else
+ * found by its start labels, as a run is reconciled. When the connection
+ * was lost, a new one is opened for this, since a closed client answers
+ * nothing. A run whose terminal could not be ended or found, or that was
+ * left running at its start, is returned as a line that says so and how
+ * to end it, for the record and the person.
  */
 async function endRoundRuns(
   deps: Deps,
   project: Project,
   hc: HcClient,
-  storyId: string,
-  rewriteId: string,
-  kept: ReadonlySet<string>,
+  runs: readonly DraftRunFile[],
   reason: string,
+  lost: boolean,
 ): Promise<string[]> {
-  const left: string[] = [];
-  for (const run of listDraftRuns(project, storyId).filter(
-    (r) =>
-      r.rewrite_id === rewriteId &&
-      (r.step === "cinematography" || r.step === "align") &&
-      IN_FLIGHT.includes(r.state) &&
-      !kept.has(r.run_id),
-  )) {
-    const address = run.terminal.address;
-    const notEnded = address !== undefined ? await endTerminal(deps, project, hc, address) : null;
-    saveRun(
-      project,
-      run,
-      "failed",
-      `${reason}; ${address !== undefined ? endedText(address, notEnded) : "it had no terminal"}`,
-      deps.now().toISOString(),
-    );
-    if (address !== undefined && notEnded !== null)
-      left.push(`Run ${run.run_id}: ${endedText(address, notEnded)}.`);
+  const left: string[] = runs.flatMap((run) =>
+    run.left_running !== undefined
+      ? [
+          `Terminal ${run.left_running} could not be ended and may still be running: end it with \`hc kill ${run.left_running}\`.`,
+        ]
+      : [],
+  );
+  const flying = runs.filter((r) => IN_FLIGHT.includes(r.state));
+  if (flying.length === 0) return left;
+  let client: HcClient | null = hc;
+  let fresh: HcClient | null = null;
+  if (lost) {
+    try {
+      fresh = await deps.connectHc(hcConfig(project));
+      client = fresh;
+    } catch {
+      client = null;
+    }
+  }
+  try {
+    for (const run of flying) {
+      const labels = Object.entries(startLabels(run))
+        .map(([k, v]) => `${k}=${v}`)
+        .join(", ");
+      let address = run.terminal.address;
+      let note: string;
+      if (client === null) {
+        note = `hc could not be reached to end it; it may still be running (${address !== undefined ? `terminal ${address}` : `the terminal labelled ${labels}`})`;
+        left.push(
+          address !== undefined
+            ? `Terminal ${address} may still be running: end it with \`hc kill ${address}\`.`
+            : `The terminal labelled ${labels} may still be running: find it in hc and end it.`,
+        );
+      } else {
+        let lookup: string | null = null;
+        if (address === undefined) {
+          const reach = client;
+          try {
+            address = (
+              await retryUnavailable(
+                () => reach.list(startLabels(run)),
+                deps,
+                watchOptions(project).pollMs,
+              )
+            )[0]?.address;
+          } catch (error) {
+            lookup = error instanceof Error ? error.message : String(error);
+          }
+        }
+        if (address !== undefined) {
+          const notEnded = await endTerminal(deps, project, client, address);
+          note = endedText(address, notEnded);
+          if (notEnded !== null)
+            left.push(
+              `Terminal ${address} may still be running: end it with \`hc kill ${address}\`.`,
+            );
+        } else if (lookup !== null) {
+          note = `its terminal could not be looked up (${lookup}); it may still be running (the terminal labelled ${labels})`;
+          left.push(
+            `The terminal labelled ${labels} may still be running: find it in hc and end it.`,
+          );
+        } else note = "hc has no terminal for this attempt; it never started";
+      }
+      saveRun(project, run, "failed", `${reason}; ${note}`, deps.now().toISOString());
+    }
+  } finally {
+    await fresh?.close().catch(() => undefined);
   }
   return left;
 }
@@ -14416,6 +14486,8 @@ export async function cmdRewrite(
     runs: HeldStep[];
     /** Why the round's runs were not kept, when they failed (D-73). */
     failed?: string;
+    /** What the round may have left running, each with how to end it (D-75). */
+    still_running?: string[];
   }[] = [];
   try {
     for (const step of asm.steps) {
@@ -14458,6 +14530,8 @@ export async function cmdRewrite(
       // rejected pass, a wait that ran out and a lost connection to hc all
       // end the round the same way, with what it left running ended (D-73).
       let working: "cinematography" | "align" = "cinematography";
+      // The runs there were before the round: whatever it starts is new (D-75).
+      const before = new Set(listDraftRuns(project, storyId).map((r) => r.run_id));
       try {
         const nextCine = await runStep(deps, hc, roundAsm, cine, held);
         working = "align";
@@ -14468,20 +14542,36 @@ export async function cmdRewrite(
       } catch (error) {
         const lost = error instanceof HcTransportError || error instanceof HcRpcError;
         if (!(error instanceof BungoError) && !lost) throw error;
-        const why = cameraRoundFailure(working, error);
-        const ended = await endRoundRuns(
+        const mine = () =>
+          listDraftRuns(project, storyId).filter(
+            (r) =>
+              r.rewrite_id === asm.rewrite?.id &&
+              (r.step === "cinematography" || r.step === "align") &&
+              !before.has(r.run_id),
+          );
+        // A start that failed says why in its run's own history (D-75).
+        const started = mine().at(-1);
+        const note = started?.state === "failed" ? started.history.at(-1)?.note : undefined;
+        const why = cameraRoundFailure(working, error, note);
+        const left = await endRoundRuns(
           deps,
           project,
           hc,
-          storyId,
-          asm.rewrite?.id ?? "",
-          new Set([...held.values()].map((done) => done.run.run_id)),
+          mine(),
           `camera round ${round} ended: ${why}`,
+          // An uncertain start is a connection that dropped too (D-75).
+          lost || (error as BungoError).code === "delivery_uncertain",
         );
         deps.progress(
-          `Camera round ${round} did not finish: ${why}. The rewrite keeps the camera the reviewer checked before it.${ended.length > 0 ? ` ${ended.join(" ")}` : ""}`,
+          `Camera round ${round} did not finish: ${why}. The rewrite keeps the camera the reviewer checked before it.${left.length > 0 ? ` ${left.join(" ")}` : ""}`,
         );
-        replaced.push({ round, review, runs: [], failed: why });
+        replaced.push({
+          round,
+          review,
+          runs: [],
+          failed: why,
+          ...(left.length > 0 ? { still_running: left } : {}),
+        });
         break;
       }
     }
@@ -14760,10 +14850,11 @@ export async function cmdRewrite(
     ...(rewrite.video_prompt ? { video_prompt: { label: rewrite.video_prompt.label } } : {}),
     ...(replaced.length > 0
       ? {
-          camera_rounds: replaced.map(({ round, review, runs: done, failed }) => ({
+          camera_rounds: replaced.map(({ round, review, runs: done, failed, still_running }) => ({
             round,
             review,
             ...(failed !== undefined ? { failed } : {}),
+            ...(still_running !== undefined ? { still_running } : {}),
             replaced: done.map((step) => ({
               step: step.run.step,
               run_id: step.run.run_id,
@@ -18661,7 +18752,7 @@ function scriptMarkdown(script: Script): string {
 
 /** The tree digest of the evidence a rewrite's script is read from, as readRewriteScript picks it. */
 function rewriteTreeDigest(project: Project, storyId: string, record: RewriteRecord): string {
-  return rewriteRunOf(project, storyId, record)?.tree_sha256 ?? "";
+  return rewriteRunOf(project, storyId, record).tree_sha256 ?? "";
 }
 
 const ACCEPT_TEMPLATE = (storyId: string): string =>
