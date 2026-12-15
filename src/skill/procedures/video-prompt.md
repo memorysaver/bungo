@@ -61,9 +61,19 @@ back to the cinematographer with the reviewer's breaks (the input
 `camera-review`, and its previous script under `previous/cinematography/`),
 then to the reviewer again, up to that many times. The rewrite records
 each round (`camera_rounds`: the check that asked for it, the runs it
-replaced). A round that does not finish leaves the rewrite as the
-reviewer checked it before; the rewrite is still filed. None of these
-three numbers changes what the writer is paired with.
+replaced). In a round the cinematographer changes only what is its own —
+each scene's camera section and state, and under a shot book the
+scene's sound, the seams and the frames — because the host refuses a
+script whose beats changed, a beat's camera and `camera_through`
+included; it mends a break about a beat's move in the scene's camera
+section. A round that does not finish — its pass rejected, its wait run
+out, or the connection to hc lost — ends what it left running, records
+why in plain words (`failed`), and leaves the rewrite as the reviewer
+checked it before; the rewrite is still filed. Every later command —
+`bungo video-prompt`, `accept --rewrite`, `feel --rewrite`,
+`--from-rewrite` — reads the script of the run the rewrite's record
+names, the one the reviewer passed. None of these three numbers changes
+what the writer is paired with.
 
 The look every piece of a brand shares goes in the brand layer
 (`story-rules/layers/brand/<id>.json`); the characters and props a
@@ -137,7 +147,7 @@ the whole piece once in `piece` and splits every scene into beats:
   "<when a beat needs it>" }`: a negative never forbids what a beat
   needs, so "no mouth movement" in a piece where a character laughs is
   written with its exception. The prompt prints it as "<text>, except
-  <when>".
+  <when>"; an exception that says nothing ("none", "n/a") is none.
 - Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`
   from the scene's start, or a `duration`, and an `action`, with
   optional `camera`, `performance` and `sound`; a `camera` move that
@@ -253,8 +263,10 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
 - The prompt's title says it is one video in one generation request.
   Under it one fixed sentence gives the number of shots and the length,
   that the shots are generated together and joined by the camera
-  section's cuts and transitions (not one continuous take; with one
-  shot, that it is one continuous take with no cut), and that every
+  section's cuts and transitions (not one continuous take; when a
+  handover between shots names a continuous take, that some handovers
+  carry the take on; with one shot, that it is one continuous take with
+  no cut), and that every
   second counts from the start of the piece. The camera section reads as plain
   shot descriptions (framing, move, lens, focus, light, handovers), with
   no field names, no scene ids and nothing a field leaves empty; a beat's
@@ -266,13 +278,17 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   its length). With `max_camera_chars` set, each longer camera text is a
   warning.
 - It warns of what may not fit in its seconds, as `feasibility` (in
-  `--json` and on the record): a spoken line that needs more time than
-  it has until the next line or the scene's end, at a quick pace (about
-  5 characters a second in a language written without spaces, about 3
-  words a second otherwise; natural speech is 4 to 5 characters, or
-  2.5 to 3 words), and a beat under a second that carries an action, a
-  camera move and a performance at once. These are estimates: a
-  warning, never a refusal.
+  `--json` and on the record), at a quick pace (about 5 characters a
+  second in a language written without spaces, about 3 words a second
+  otherwise; natural speech is 4 to 5 characters, or 2.5 to 3 words):
+  a line placed at a second that needs more time than it has before the
+  scene's next later line or its end (lines that start at the same
+  second share that time); a line with no second of its own that is
+  longer than its whole scene; the lines of a scene that together need
+  more than the scene; and a beat under a second that carries three of
+  an action, a camera move (its own, or one that runs on through it
+  with `camera_through`), a performance and the start of a spoken line.
+  These are estimates: a warning, never a refusal.
 - `--dry-run` checks and prints, and writes nothing.
 
 Show your person the prompt. They paste it into their video model

@@ -133,8 +133,9 @@ the breaks), when the punchline ends before the piece does, and when the
 prompt is longer than a `max_chars` your person set; it prints the
 prompt's length and the longest camera text (a warning past a
 `max_camera_chars` your person set). It also warns of a spoken line
-that cannot be said in its seconds and of a beat under a second that
-carries an action, a move and a performance at once (`feasibility`).
+that cannot be said in its seconds, of a scene whose lines together do
+not fit it, and of a beat under a second that carries three of an
+action, a move, a performance and a line's start (`feasibility`).
 The writer may fill `piece.continuity` (space and screen direction,
 light, hands) and each scene's `state` (what is where as the shot starts
 and ends), and give a negative its exception (`{ "text", "except" }`) so
