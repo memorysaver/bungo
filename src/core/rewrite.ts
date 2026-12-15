@@ -773,7 +773,7 @@ function modeCueProblems(scenes: unknown[]): string[] {
       }
       // A cue timed to words under at is read as on (D-48).
       const on = typeof cue.at === "string" ? cue.at : cue.on;
-      if (on !== undefined && !spoken.some((text) => quotedInMaterial(text, on)))
+      if (typeof on === "string" && !spoken.some((text) => quotedInMaterial(text, on)))
         problems.push(
           spoken.length === 0
             ? `scenes[${i}].sound.cues[${j}].on "${on}" quotes words, and nothing is spoken in the scene: time it with at, in seconds`
@@ -1887,7 +1887,9 @@ export function checkCinematography(input: {
           problems.push(
             `scenes[${i}].sound.cues[${j}].at ${cue.at} is outside the scene's ${scene.timing_seconds} seconds`,
           );
-        if (cue.on !== undefined && !quotedInMaterial(scene.voiceover, cue.on))
+        // A quote that is not text is a shape problem, named by the shape
+        // check; it is never looked up (D-75).
+        if (typeof cue.on === "string" && !quotedInMaterial(scene.voiceover, cue.on))
           problems.push(
             `scenes[${i}].sound.cues[${j}].on "${cue.on}" is not in the scene's voiceover`,
           );
@@ -2014,6 +2016,8 @@ export interface RewriteRecord {
     review: { fit: string; notes: string; breaks: string[] };
     /** Why the round's runs were not kept, when the round did not finish. */
     failed?: string;
+    /** What the round may have left running, each with how to end it (D-75). */
+    still_running?: string[];
     replaced: { step: string; run_id: string; evidence: string }[];
   }[];
   runs: string[];

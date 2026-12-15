@@ -233,6 +233,26 @@ describe("shot book: the v2 script (D-51 to D-53)", () => {
       }),
     ).toContain('scenes[0].sound.cues[0].on "words nobody says" is not in the scene\'s voiceover');
   });
+
+  test("a cue whose quote is not text is never looked up: no crash (D-75)", () => {
+    const writer = scenesOf({
+      schema: "bungo-script/v1",
+      goal_ref: GOAL,
+      scenes: v2Doc().scenes.map(({ camera: _c, sound: _s, ...scene }) => scene),
+    });
+    for (const on of [null, 7, ["a"]]) {
+      const doc = v2Doc();
+      doc.scenes[0]!.sound.cues = [{ at: 1, on, sound: "a click", serves: "the beat" }] as never;
+      expect(() =>
+        checkCinematography({
+          writer,
+          scenes: scenesOf(doc),
+          techniques: [],
+          shotBook: { seams: doc.seams, transitionKinds: [] },
+        }),
+      ).not.toThrow();
+    }
+  });
 });
 
 describe("shot book: frames and the frame sheet (D-54, D-55)", () => {
