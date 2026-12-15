@@ -1,0 +1,37 @@
+schema_version: 1
+kind: change
+id: C-28
+title: 'The recorded process, as corrected by reviews 1, 2 and 3: bungo workflow derive|show|edit, and next recommends only a command it can name and warns'
+status: accepted
+description: 'The contract of C-27 with the corrections of D-66: a stage whose command names a rewrite, handoff or production build the piece''s live chain does not have has no command, and next names what is missing and what the person skipped (never a placeholder id); copy is not warned about when the chain starts at a rewrite the person accepted without the copy (D-58); cinematography and frame-sheet counts leave out the styles the person skipped and the piece itself; workflow show says in text when stale is unknown; the unreadable-record warning names the derive once (D-63, D-64, D-65, D-66, RM-82). Replaces C-27, whose accepted spec is immutable. Verification: tests/core/workflow.test.ts, tests/host/workflow.test.ts, tests/skill.test.ts, npm test, npm run check.'
+refs:
+- D-63
+- D-64
+- D-65
+- D-66
+- RM-82
+- C-27
+paths:
+- docs/design/workflow.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T14:48:56.179Z
+updated_at: 2026-12-15T14:48:59.174Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  released_in: 0.22.1
+  replaces: C-27
+  replaces_note: 'C-27 stays accepted: it is the contract released in 0.22.0, and S-26, the story released with it, links it. aep change cancel C-27 --by memorysaver --replaced-by C-28 refuses with ''Cancel or relink the stories of C-27 first: S-26'', and relinking the released S-26 to a 0.22.1 contract would misstate what 0.22.0 shipped. C-28 is the contract from 0.22.1 on (D-66, S-27).'
+  specs:
+  - baseline: null
+    capability: workflow
+    path: project-ledger/changes/C-28/specs/workflow/spec.md

@@ -1,0 +1,52 @@
+schema_version: 1
+kind: story
+id: S-27
+title: 'Review 3 of the recorded process: no placeholder command, no copy warning after an accepted rewrite, counts without skipped styles (0.22.1)'
+status: pending
+description: 'Implement C-28 (the workflow contract as corrected by D-66 after review 3; C-27 is replaced) for release 0.22.1 on branch fix/workflow-review-nits, based on 796423e (v0.22.0). The worktree was created by the coordinating agent before this story existed, so no attempt was dispatched with aep dispatch start (it only creates a new worktree and branch); the checks were run in the worktree and their results are kept in data.verification. Version bump, merge, release and tag are separate steps of the owner''s approved chain. Non-goals: any new hard gate, any change to production handoff''s rewrite requirement, bungo running a stage.'
+refs:
+- C-28
+- D-63
+- D-64
+- D-65
+- D-66
+- RM-82
+- S-26
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/workflow.md
+- project-ledger/changes/C-28/specs/workflow/spec.md
+- project-roadmap/decisions/D-66.md
+- src/core/workflow.ts
+- src/help.ts
+- src/host/commands.ts
+- src/skill/SKILL.md
+- src/skill/procedures/workflow.md
+- src/skill/references/json.md
+- tests/core/workflow.test.ts
+- tests/host/workflow.test.ts
+- tests/skill.test.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-28
+changes:
+- C-28
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-15T14:48:56.179Z
+updated_at: 2026-12-15T14:48:56.179Z
+data:
+  base: 796423eea7642a7db21dc7054bd57b54150f3981
+  branch: fix/workflow-review-nits
+  released_in: 0.22.1
+  review_3:
+    change: C-28 replaces C-27 (accepted change contracts are immutable; no lighter aep route changes an accepted spec)
+    decision: D-66
+    verdict: approve; the five optional follow-ups fixed on the branch
