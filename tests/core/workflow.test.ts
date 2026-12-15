@@ -937,3 +937,91 @@ describe("one piece against the process: what comes next and what it went on pas
     expect(staleFor(withIt, derive([...PAST, fourth, another], SERIES, AT), "ep-4")).toBe(true);
   });
 });
+
+describe("the single-shot video prompt is a recordable stage (D-67)", () => {
+  function videoPrompt(id: string, rewriteId: string): LedgerRecord {
+    return {
+      type: "video-prompt",
+      id,
+      rewrite: rewriteId,
+      style: "short-gag",
+      label: null,
+      total_seconds: 12,
+      sections: [],
+      cards: [],
+      art_direction: null,
+      script_sha256: "s".repeat(64),
+      prompt_sha256: "p".repeat(64),
+      json_sha256: "j".repeat(64),
+      evidence: `story-roadmap/stories/x/evidence/video-prompts/${id}`,
+      recorded_at: "2026-01-01T00:00:00.000Z",
+    } as LedgerRecord;
+  }
+  function gagPiece(id: string): Story {
+    return piece(id, [
+      copyAccepted(`acceptance-${id}`),
+      rewrite(`rewrite-${id}`, "short-gag", "plain"),
+      videoPrompt(`video-prompt-${id}`, `rewrite-${id}`),
+      production("production-handoff", `handoff-${id}`, { rewrite: `rewrite-${id}` }),
+    ]);
+  }
+
+  test("a prompt assembled from the current rewrite is the video-prompt stage, after the rewrite", () => {
+    expect(observePiece(gagPiece("ep-1")).stages).toEqual([
+      { stage: "copy", record: "acceptance-ep-1" },
+      { stage: "rewrite:short-gag", record: "rewrite-ep-1" },
+      { stage: "video-prompt", record: "video-prompt-ep-1" },
+      { stage: "production-handoff", record: "handoff-ep-1" },
+    ]);
+    expect(parseStage("video-prompt")).toEqual({ id: "video-prompt", kind: "video-prompt" });
+  });
+
+  test("next recommends assembling the prompt from the piece's own rewrite", () => {
+    const past = [gagPiece("ep-1"), gagPiece("ep-2"), gagPiece("ep-3")];
+    const record = buildRecord(SERIES, derive(past, SERIES, AT), [], 1);
+    expect(record.process.map((s) => s.id)).toEqual([
+      "copy",
+      "rewrite:short-gag",
+      "video-prompt",
+      "production-handoff",
+    ]);
+    const fourth = piece("ep-4", [copyAccepted("a-4"), rewrite("r-4", "short-gag", "plain")]);
+    expect(viewPiece(record, fourth).next).toMatchObject({
+      stage: "video-prompt",
+      pieces: 3,
+      command: "bungo video-prompt --story ep-4 --rewrite r-4",
+    });
+    // A prompt of an earlier rewrite is not this piece's now: next assembles from the new one.
+    const again = piece("ep-6", [
+      copyAccepted("a-6"),
+      rewrite("r-6-old", "short-gag", "plain"),
+      videoPrompt("vp-6-old", "r-6-old"),
+      rewrite("r-6-new", "short-gag", "plain"),
+    ]);
+    expect(viewPiece(record, again).next).toMatchObject({
+      stage: "video-prompt",
+      command: "bungo video-prompt --story ep-6 --rewrite r-6-new",
+    });
+    // The person skipped the only rewrite for this piece: no rewrite id to name.
+    const skipped = buildRecord(
+      SERIES,
+      record.derived,
+      [
+        edit(
+          "e1",
+          { op: "skip", stage: "rewrite:short-gag", story: "ep-7" },
+          "No gag rewrite for this one.",
+        ),
+      ],
+      2,
+    );
+    expect(viewPiece(skipped, piece("ep-7", [copyAccepted("a-7")])).next).toMatchObject({
+      stage: "video-prompt",
+      command: null,
+      missing: { record: "rewrite", skipped: ["rewrite:short-gag"] },
+    });
+    // With no rewrite, there is nothing to assemble from: no command.
+    const bare = piece("ep-5", [copyAccepted("a-5")]);
+    expect(stageCommand({ id: "video-prompt", kind: "video-prompt" }, bare)).toBeNull();
+  });
+});

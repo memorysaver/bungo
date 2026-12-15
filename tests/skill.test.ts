@@ -81,7 +81,7 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
       }
     }
     // A map, not a tutorial: nothing in it runs over a line or two per command.
-    expect(HELP.split("\n").length).toBeLessThan(61);
+    expect(HELP.split("\n").length).toBeLessThan(62);
   });
 
   test("every command on the map is one the CLI has, and `<command> --help` gives its exact arguments", async () => {
