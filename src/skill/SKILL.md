@@ -57,6 +57,28 @@ people"), bungo can propose named terms for those words, from literary
 craft, rhetoric or visual design. Nothing counts until your person keeps a
 term, and their words are never changed: see the procedure `reframe`.
 
+Before a round, attach what the piece is written from, and pick the kind
+by what the file is:
+
+```text
+bungo story add-material --story <id> <path> [--kind <word>]
+```
+
+- `verbatim`: your person's own written text, word for word, such as a
+  reflection or a closing line they wrote:
+  `bungo story add-material --story <id> <path> --kind verbatim`.
+  Their stance in it stays in the piece; a fact in it still needs a source.
+- `direction`: a note of your person's about the piece, their words in a
+  file that says who said it, where and when. A short instruction of theirs
+  is recorded with `bungo direction --decided-by person` instead.
+- `prior-draft`: an earlier version of the piece. The writer does not copy
+  it.
+- `base-draft`: the version your person wants rewritten. The writer starts
+  from it. One per story.
+
+Any other file takes a free word, such as `script`, `outline` or `notes`.
+See the procedure `material` for the rest.
+
 `bungo draft` runs a whole round without anybody watching: a brief (who
 reads the piece, and what the material explains or only names), a fetch of
 the original sources for what is only named when the project has the fill

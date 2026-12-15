@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (0.20.1)
+
+- The main skill (`bungo --skill`) says in the loop, before a round, how to attach what a piece is written from (`bungo story add-material --story <id> <path> [--kind <word>]`) and to pick the kind by what the file is: `verbatim` for the person's own written text (their stance stays, a fact still needs a source), `direction` for a note of theirs (a short instruction stays `bungo direction --decided-by person`), `prior-draft` for an earlier version not to copy, `base-draft` for the version to rewrite, one per story; the procedure `material` has the rest. Until now `--kind verbatim` was named only under "What you never do". Docs only, no behaviour change; tests/skill.test.ts checks the main flow names the four kinds.
+
 ## 0.20.0 (2026-12-15)
 
 - Known gaps from running drafts (docs/design/known-gaps.md, D-60, RM-78). **The person's own stance is never a gap:** the brief's material check has a third status, `stance`, for a view, opinion or reflection the person states in their own words, in a direction they gave (`bungo direction --decided-by person`) or in text of theirs attached with the new kind `verbatim` (`bungo story add-material --kind verbatim`). The host looks its quote up like any other, lists it as theirs, and the writer keeps it in every variant without a source; the reviewer and the fact check are told it is theirs to say. A fact, a number, an event or someone else's words still needs a source, also when the person says it, and a stance cited from any other material, or from a direction an agent decided, is a gap (`why: not_own_words`).

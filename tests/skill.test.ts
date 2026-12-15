@@ -360,4 +360,21 @@ describe("the stance, the start retry and story limits are in the help and the s
     expect(doc("json")).toContain("`stance`");
     expect(doc("worker")).toContain("is a `stance`, never a gap");
   });
+
+  test("the main flow says how to attach material and names the four kinds a person's file can have", () => {
+    // The loop, before the rules about the person's words and what an agent never does.
+    const loop = MAIN_SKILL.text.slice(
+      MAIN_SKILL.text.indexOf("## The loop"),
+      MAIN_SKILL.text.indexOf("## Your person's words"),
+    );
+    expect(loop).toContain("bungo story add-material --story <id> <path> [--kind <word>]");
+    expect(flat(loop)).toContain("bungo story add-material --story <id> <path> --kind verbatim");
+    expect(loop.indexOf("add-material")).toBeLessThan(loop.indexOf("`bungo draft` runs"));
+    for (const kind of ["verbatim", "direction", "prior-draft", "base-draft"]) {
+      expect(loop).toContain(`- \`${kind}\`: `);
+      expect(doc("material")).toContain(`--kind ${kind}`);
+    }
+    expect(loop).toContain("bungo direction --decided-by person");
+    expect(loop).toContain("See the procedure `material`");
+  });
 });
