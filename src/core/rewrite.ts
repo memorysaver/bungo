@@ -1223,16 +1223,29 @@ export function scriptOf(raw: unknown): Script {
   };
 }
 
-/** The voiceover of a script, one scene after another, for looking quotes up in. */
+/**
+ * The voiceover of a script, one scene after another, for looking quotes
+ * up in. On a script that carries piece, a scene's narration and lines
+ * stand in the order they are spoken (D-80), so a quote follows the lock:
+ * the picture, the spoken things, then the on-screen text. Any other
+ * script reads as before.
+ */
 export function scriptText(script: Script): string {
   return script.scenes
-    .map(
-      (scene) =>
-        `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}` +
-        // Spoken lines are copy too (D-67), in a script with piece (D-71).
-        linesIn(script, scene)
-          .map((entry) => `\n${entry.line}`)
-          .join(""),
+    .map((scene, index) =>
+      script.piece !== undefined
+        ? [
+            scene.picture,
+            ...spokenIn(script, index).map((said) =>
+              said.kind === "narration" ? said.line : said.entry.line,
+            ),
+            scene.on_screen ?? "",
+          ].join("\n")
+        : `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}` +
+          // Spoken lines are copy too (D-67), in a script with piece (D-71).
+          linesIn(script, scene)
+            .map((entry) => `\n${entry.line}`)
+            .join(""),
     )
     .join("\n");
 }

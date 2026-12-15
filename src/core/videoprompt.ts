@@ -1005,11 +1005,21 @@ function feasibilityOf(
 }
 
 /**
+ * Text with every HTML heading tag's "<" written as "&lt;" (D-80), so no
+ * tag makes a heading, inside a raw HTML block too, where a backslash is
+ * no escape; also a bare "<h2" at the end of a line, its attributes on
+ * the next.
+ */
+function noHtmlHeading(text: string): string {
+  return text.replace(/<(?=\/?h[1-6](?:[\s>/]|$))/gim, "&lt;");
+}
+
+/**
  * A line of a field's text that can never make a heading of the prompt
  * (D-79). A heading marker ("## ") at the line's start, also after the
- * markers of a quote or a list, a setext underline ("===", "---") and an
- * HTML heading tag are escaped with a backslash; any other text is left
- * as written.
+ * markers of a quote or a list, and a setext underline ("===", "---") are
+ * escaped with a backslash, an HTML heading tag with an entity (D-80);
+ * any other text is left as written.
  */
 function noHeading(line: string): string {
   const prefix = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*/.exec(line)?.[0] ?? "";
@@ -1020,7 +1030,7 @@ function noHeading(line: string): string {
     : /^(?:=+|-+)[ \t]*$/.test(line.slice(quoted.length))
       ? `${quoted}\\${line.slice(quoted.length)}`
       : line;
-  return escaped.replace(/<(?=\/?h[1-6][\s>/])/gi, "\\<");
+  return noHtmlHeading(escaped);
 }
 
 /**
@@ -1039,7 +1049,9 @@ export function videoPromptMarkdown(prompt: VideoPrompt, digits = 6): string {
     headerSentence(prompt, digits),
   ];
   // The label is one line, whatever it was given as (D-69): it never adds a heading.
-  if (prompt.label !== null) lines.push("", `For: ${prompt.label.replace(/\s+/g, " ").trim()}`);
+  // Nor an HTML heading tag in it (D-80).
+  if (prompt.label !== null)
+    lines.push("", `For: ${noHtmlHeading(prompt.label.replace(/\s+/g, " ").trim())}`);
   for (const [i, section] of prompt.sections.entries()) {
     lines.push("", `## ${i + 1}. ${section.title}`, "");
     for (const part of section.parts) {

@@ -14,6 +14,7 @@ import {
   beatsIn,
   cameraLine,
   checkCinematography,
+  checkVoiceMarkers,
   colourIn,
   linesIn,
   scenesOf,
@@ -24,6 +25,7 @@ import {
   validateAlignment,
   validateScript,
 } from "../../src/core/rewrite.ts";
+import type { VoiceMarker } from "../../src/core/rewrite.ts";
 import {
   buildVideoPrompt,
   cameraWords,
@@ -3000,13 +3002,17 @@ describe("spoken things in the order they are spoken (Astra 11.1, D-78)", () => 
 });
 
 describe("review 12: no field makes a heading, the header's precision, a blank voiceover (D-79)", () => {
-  const built = (change: (doc: Record<string, any>) => void, given = slots()) => {
+  const built = (
+    change: (doc: Record<string, any>) => void,
+    given = slots(),
+    label: string | null = null,
+  ) => {
     const result = buildVideoPrompt({
       story: "a-story",
       rewrite: { id: "rewrite-1", style: "short-gag" },
       script: edit(change),
       slots: given,
-      label: null,
+      label,
     });
     if (!result.ok) throw new Error(result.problems.join("; "));
     return result;
@@ -3032,7 +3038,7 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
   /** Every heading of a parsed document, and every HTML node that holds a heading tag. */
   const headingsOf = (node: any): string[] => [
     ...(node.type === "heading" ? [`h${node.depth}`] : []),
-    ...(node.type === "html" && /<h[1-6][\s>/]/i.test(node.value) ? ["html heading"] : []),
+    ...(node.type === "html" && /<h[1-6](?:[\s>/]|$)/im.test(node.value) ? ["html heading"] : []),
     ...((node.children ?? []) as unknown[]).flatMap(headingsOf),
   ];
 
@@ -3052,6 +3058,13 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
       "A setext heading\n  ---",
       "Blue\n<h2>An HTML heading</h2>",
       "Blue <h3>inline</h3> green",
+      // Review 13 (D-80): a bare tag split across lines, and tags inside raw HTML blocks.
+      "Blue\n<h2\nclass=x>T</h2>",
+      "<h2\nclass=x>T</h2>",
+      "<div><h2>Extra</h2></div>",
+      "Blue\n<div><h2>Extra</h2></div>",
+      "Blue\n<div>\n<h2>Extra</h2>\n</div>",
+      "Blue\n<H2 CLASS=x>Shouted</H2>",
     ];
     for (const text of texts) {
       const given = slots();
@@ -3066,6 +3079,19 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
         },
       );
       expect(headingsOf(await parseMarkdown(result.markdown)), JSON.stringify(text)).toEqual([
+        "h1",
+        ...Array.from({ length: 8 }, () => "h2"),
+      ]);
+    }
+    // The label, given on the command line, makes no heading either (Astra 13.1, Fable 13.1).
+    for (const label of [
+      "<h2>Extra</h2>",
+      "<div><h2>Extra</h2></div>",
+      "A piece <h2\nclass=x>T</h2>",
+      "# Not a title",
+    ]) {
+      const result = built(() => {}, slots(), label);
+      expect(headingsOf(await parseMarkdown(result.markdown)), JSON.stringify(label)).toEqual([
         "h1",
         ...Array.from({ length: 8 }, () => "h2"),
       ]);
@@ -3144,5 +3170,46 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
       d["scenes"][1]["voiceover"] = "  ";
     });
     expect(spokenIn(scriptOf(ordinary), 1)).toEqual([{ kind: "narration", line: "  " }]);
+  });
+});
+
+describe("quotes follow the order things are spoken (Astra 13.2, D-80)", () => {
+  // Pip's two lines are written in reverse; the lock speaks "Fine." at 7 s first.
+  const reversed = (keepPiece = true) =>
+    edit((d) => {
+      d["piece"]["dialogue_lock"] = {
+        no_narration: true,
+        lines: [
+          { speaker: "Pip", line: "Fine.", at_seconds: 7 },
+          { speaker: "Pip", line: "Not today, toaster.", at_seconds: 10 },
+        ],
+      };
+      d["scenes"][1]["voiceover"] = "";
+      d["scenes"][1]["dialogue"] = [
+        { speaker: "Pip", line: "Not today, toaster." },
+        { speaker: "Pip", line: "Fine." },
+      ];
+      if (!keepPiece) delete d["piece"];
+    });
+  const marker = (found: string) => ({ marker: "m", found }) as VoiceMarker;
+
+  test("the spoken sequence is quoted; the order the lines are written in is not", () => {
+    const text = scriptText(scriptOf(reversed()));
+    expect(text).toMatch(/Fine\.\nNot today, toaster\./);
+    const checked = checkVoiceMarkers({
+      script: text,
+      markers: [marker("Fine. Not today, toaster."), marker("Not today, toaster. Fine.")],
+    });
+    expect(checked.found.map((m) => m.found)).toEqual(["Fine. Not today, toaster."]);
+    expect(checked.missing.map((m) => m.found)).toEqual(["Not today, toaster. Fine."]);
+  });
+
+  test("an ordinary script flattens as before: picture, voiceover, on-screen text", () => {
+    const script = scriptOf(reversed(false));
+    expect(scriptText(script)).toBe(
+      script.scenes
+        .map((scene) => `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}`)
+        .join("\n"),
+    );
   });
 });
