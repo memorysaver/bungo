@@ -50,12 +50,13 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T18:39:03.991Z
+updated_at: 2026-12-15T18:39:47.003Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
   feature_commits_through: 10805b7
   fix1_commits_through: 7a5bdb1
+  fix2_commits_through: e0de9f5
   released_in: 0.23.0
   verification:
     adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
@@ -93,6 +94,26 @@ data:
       - 7a5bdb1 build
       results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1145 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
       review: 'review 1: one approve with fixes, one block; every finding fixed (D-68, C-30 replaces C-29)'
+    fix2:
+      bdd_coverage_c31_new:
+      - 'non-mode-cinematography: tests/host/video-prompt.test.ts ''outside the mode a cinematographer may drop beats and dialogue, and an alignment''s video_prompt: null is ignored''; tests/core/videoprompt.test.ts ''outside the mode a cinematographer may leave out beats and dialogue, and video_prompt: null is ignored'''
+      - 'lock-exact-seconds: tests/core/videoprompt.test.ts ''a repeated locked line at exact seconds matches each, an untimed and a timed lock line resolve by the second'''
+      - 'lock-scene-window: tests/core/videoprompt.test.ts ''a locked second outside the scene is refused, even in the same whole second'''
+      - 'mode-cues: tests/core/videoprompt.test.ts ''in the mode a scene''s cues sit inside the scene and quote words the scene speaks'''
+      - 'blank-option-value: tests/host/video-prompt.test.ts ''an empty, blank or several-line value is refused before anything runs, and nothing is written'''
+      - 'legacy-external-stage-beside-bungo: tests/core/workflow.test.ts ''with bungo''s own prompts on record too, the person''s step and bungo''s stage stay apart (D-69)'''
+      - 'also: ''every screen-only marker in a field is left out'', ''null is absent inside cards, in a script and in a layer'', ''a label is one line ...'' (core); ''the recovery command quotes a style of several words, and runs as given'' (host)'
+      changed_expectations: 'only tests added on this branch: the legacy workflow test now expects the person''s step under the id ''video-prompt (outside bungo)''. No expectation of a test from main changed.'
+      commits:
+      - 657d2e0 fix(core)
+      - 58752fe fix(workflow)
+      - f6d82ea fix(host)
+      - 2ca053c docs(skill)
+      - 8c17818 docs
+      - 54883d3 chore(aep)
+      - e0de9f5 build
+      results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1156 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
+      review: 'review 2: two approvals with fixes; every finding fixed, optional ones included (D-69, C-31 replaces C-30)'
     manual_run_2026-12-16:
       aep_check: PASS (725 records)
       aep_spec_check: PASS
