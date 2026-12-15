@@ -156,6 +156,23 @@ describe("an agent that does not start is started once more (D-60)", () => {
     expect(run?.start_not_retried).toContain("did not start it again");
   });
 
+  test("a program that already exited is started again even when hc refuses the kill: nothing of it is running", async () => {
+    world.hc.screens = ["Error: workspace routing discovery timed out"];
+    failFirst(1, () => "boot_error");
+    world.hc.unavailable.kill = 100;
+    const result = await draft();
+    expect(result.exit).toBe(0);
+    const brief = runsOf().find((r) => r.step === "brief");
+    expect(brief?.state).toBe("adopted");
+    expect(brief?.start_failures?.map((f) => f.kind)).toEqual(["boot_error"]);
+    const notes = brief?.history.map((h) => h.note).join("\n") ?? "";
+    expect(notes).toContain(
+      "its program had already ended; hc did not close its terminal t1 (unavailable — terminal is unavailable); starting it once more",
+    );
+    expect(notes).not.toContain("may still be running");
+    expect(brief?.start_not_retried).toBeUndefined();
+  });
+
   test("a first start that left files in the candidate dir is not started again over them", async () => {
     world.hc.screens = ["booting ..."];
     failFirst(1, () => "start_timeout");
@@ -312,6 +329,16 @@ describe("a boot screen that redraws, then ends with nothing written, is a faile
     const ofBrief = world.hc.terminals.filter((t) => t.labels["bungo_run"] === brief?.run_id);
     expect(ofBrief.map((t) => t.labels["bungo_start"])).toEqual([undefined, "2"]);
     expect(world.progress.join("\n")).toContain("starting it once more");
+  });
+
+  test("its history never says a program that exited may still be running, when hc refuses the kill", async () => {
+    redrawThenExit(1);
+    world.hc.unavailable.kill = 100;
+    expect((await draft()).exit).toBe(0);
+    const brief = runsOf().find((r) => r.step === "brief");
+    const notes = brief?.history.map((h) => h.note).join("\n") ?? "";
+    expect(notes).toContain("its program had already ended; hc did not close its terminal t1");
+    expect(notes).not.toContain("may still be running");
   });
 
   test("when the second start does the same, it stops with both boot errors, never a third start", async () => {

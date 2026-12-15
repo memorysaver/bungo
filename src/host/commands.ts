@@ -1697,12 +1697,10 @@ function startLabels(run: AnyRun): Record<string, string> {
 
 /**
  * End a terminal the host started, tried again while hc answers
- * `unavailable` (hc 0.1.23 lists that kind for terminal.kill). A kill that
- * still fails is left as it is: the run's state says what happened.
- */
-/**
- * End a terminal. Null when it is gone: ended now, or no longer known to hc.
- * Otherwise why it could not be ended: it may still be running.
+ * `unavailable` (hc 0.1.23 lists that kind for terminal.kill). Null when
+ * it is gone: ended now, or no longer known to hc. Otherwise why it could
+ * not be ended; callers say so, and do not start another agent beside a
+ * program that may still be running.
  */
 async function endTerminal(
   deps: Deps,
@@ -1755,10 +1753,15 @@ function prepareStartAgain<T extends AnyRun>(
   return again;
 }
 
-/** What became of a terminal bungo ended, as `endTerminal` said, for a run's history. */
-function endedText(address: string, notEnded: string | null): string {
-  return notEnded === null
-    ? `its terminal ${address} was ended`
+/**
+ * What became of a terminal bungo ended, as `endTerminal` said, for a run's
+ * history. `exited` says the program was already seen to have ended: then a
+ * kill hc refused leaves nothing running.
+ */
+function endedText(address: string, notEnded: string | null, exited = false): string {
+  if (notEnded === null) return `its terminal ${address} was ended`;
+  return exited
+    ? `its program had already ended; hc did not close its terminal ${address} (${notEnded})`
     : `its terminal ${address} could not be ended (${notEnded}) and may still be running: end it with \`hc kill ${address}\``;
 }
 
@@ -1910,7 +1913,9 @@ async function launchRun<T extends AnyRun>(
         break;
       }
       const notEnded = await endTerminal(deps, project, hc, started.address);
-      const ended = endedText(started.address, notEnded);
+      // A program seen to have ended is not running, whatever hc said to the kill.
+      const exited = check.ended === true;
+      const ended = endedText(started.address, notEnded, exited);
       const at = deps.now().toISOString();
       const screen = screenTail(check.screen);
       if (check.prompt !== undefined) {
@@ -1940,7 +1945,7 @@ async function launchRun<T extends AnyRun>(
       // would mean two agents at one candidate dir.
       const left = filesIn(path.join(run.run_dir, ...run.candidate_dir.split("/")));
       const notAgain =
-        notEnded !== null
+        notEnded !== null && !exited
           ? `bungo did not start it again, so that two agents never work in one run dir`
           : left.length > 0
             ? `bungo did not start it again, because its candidate dir already holds ${left.join(", ")}, so that two agents never write one candidate dir`
@@ -10030,7 +10035,7 @@ async function awaitHeld<T extends AnyRun>(
       const boot: StartFailure = { ...failure, screen };
       run = { ...run, start_failures: [...(run.start_failures ?? []), boot] };
       if ((run.start_failures ?? []).length === 1) {
-        run = prepareStartAgain(deps, project, run, boot, endedText(address, notEnded));
+        run = prepareStartAgain(deps, project, run, boot, endedText(address, notEnded, true));
         run = await launchChecked(deps, project, hc, run, talk, given);
         return awaitHeld(deps, project, hc, run, talk, spec, given);
       }
@@ -10038,7 +10043,7 @@ async function awaitHeld<T extends AnyRun>(
         project,
         { ...run, start_screen: screen },
         "failed",
-        `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; ${endedText(address, notEnded)}`,
+        `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; ${endedText(address, notEnded, true)}`,
         boot.at,
       );
       throw stepFailed(
