@@ -17096,6 +17096,121 @@ export async function cmdStoryLimits(
       "limits_need_delegation",
       `An agent sets a story's limits only when the person left it to the agent: pass on the words in which they did, exactly, with --relayed-from "<where>" --verbatim "<their exact words>". When the person said what to set, write --decided-by person with their words. ${LIMITS_TEMPLATE(storyId)}. Nothing was written.`,
     );
+  const planned = planLimits(project, storyId, set);
+  if (planned.same)
+    return {
+      exit: 0,
+      data: {
+        story: storyId,
+        revision: planned.story.revision,
+        layer: planned.rel,
+        set,
+        added: false,
+      },
+      text: [`Nothing new: ${planned.rel} already sets ${limitsText(set)}. Nothing was written.`],
+    };
+  let decider: DirectionDecider;
+  let words: string | null = null;
+  if (byPerson) {
+    if (relay) {
+      decider = { by: "person", source: relayedSource(relay.from, relay.words) };
+      words = relay.words;
+    } else {
+      requirePerson(deps.human, deps.env, "Setting a story's limits", LIMITS_TEMPLATE(storyId));
+      heading(deps.human, `Limits for story ${storyId}`, [
+        `They are written into ${planned.rel}; everything else in it stays.`,
+      ]);
+      await confirm(deps.human, [`${limitsText(set)} for story ${storyId}`], "limits_declined");
+      decider = { by: "person", source: HUMAN_SOURCE };
+    }
+  } else {
+    const delegation = relay as { from: string; words: string };
+    decider = {
+      by: "agent",
+      agent: decidedBy,
+      delegation: {
+        words: delegation.words,
+        source: relayedSource(delegation.from, delegation.words),
+      },
+    };
+  }
+  // Read again: the person may have taken a while to confirm, and the
+  // story or its layer may have moved meanwhile. What is written is what
+  // is there now, with these limits set.
+  const plan = planLimits(project, storyId, set);
+  if (plan.same)
+    return {
+      exit: 0,
+      data: { story: storyId, revision: plan.story.revision, layer: plan.rel, set, added: false },
+      text: [`Nothing new: ${plan.rel} already sets ${limitsText(set)}. Nothing was written.`],
+    };
+  const { before, rel, text } = plan;
+  const record: LimitsRecord = {
+    type: "limits",
+    id: `limits-${deps.randomHex(8)}`,
+    set,
+    before,
+    layer: rel,
+    layer_sha256: sha256(text),
+    decided_by: decider,
+    words,
+    revision: plan.story.revision + 1,
+    recorded_at: deps.now().toISOString(),
+  };
+  // Who decided goes on the ledger first; the layer is written only once it
+  // is there, so a cap is never in force without the record of who set it.
+  const next = updateStory(project, storyId, plan.story.revision, (now) => ({
+    ...now,
+    records: [...now.records, record],
+  }));
+  ensureDir(path.dirname(plan.file));
+  writeFileAtomic(plan.file, text);
+  const who =
+    decider.by === "person"
+      ? relay
+        ? `as the person said, ${sourceText(decider.source)}: "${brief(words ?? "", 200)}"`
+        : "as you decided"
+      : `decided by ${decider.agent}, which the person left it to${decider.delegation ? `, ${sourceText(decider.delegation.source)}: "${brief(decider.delegation.words, 200)}"` : ""}`;
+  const loop = draftState(next, reviewLoopCap(loadLayers(project, next))?.max_rounds ?? null);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      revision: next.revision,
+      layer: rel,
+      set,
+      before,
+      record,
+      added: true,
+      draft: { rounds: loop.rounds.length, next: loop.next },
+    },
+    text: recorded(
+      [
+        `${limitsText(set)} for story ${storyId} in ${rel} (${record.id}, revision ${next.revision}), ${who}`,
+        `before: round cap ${before.max_rounds ?? "none"}, start timeout ${secondsText(before.start_seconds)}, wait ${secondsText(before.wait_seconds)}`,
+      ],
+      [loop.next === "draft" ? `bungo draft --story ${storyId}` : `bungo next --story ${storyId}`],
+    ),
+  };
+}
+
+/**
+ * The story's own layer with these limits set, read from disk now: the
+ * file, its text, what was in force before, and whether it already says so.
+ * Refuses a layer that would not be one bungo reads; writes nothing.
+ */
+function planLimits(
+  project: Project,
+  storyId: string,
+  set: LimitsRecord["set"],
+): {
+  story: Story;
+  rel: string;
+  file: string;
+  text: string;
+  before: LimitsRecord["before"];
+  same: boolean;
+} {
   const story = loadStory(project, storyId);
   const layers = loadLayers(project, story);
   const rel = [RULES_DIR, "layers", "story", `${story.id}.json`].join("/");
@@ -17139,83 +17254,8 @@ export async function cmdStoryLimits(
     },
   };
   const text = `${JSON.stringify(raw, null, 2)}\n`;
-  const ownBefore = current === null ? null : (current as Record<string, unknown>);
-  if (ownBefore !== null && `${JSON.stringify(ownBefore, null, 2)}\n` === text)
-    return {
-      exit: 0,
-      data: { story: storyId, revision: story.revision, layer: rel, set, added: false },
-      text: [`Nothing new: ${rel} already sets ${limitsText(set)}. Nothing was written.`],
-    };
-  let decider: DirectionDecider;
-  let words: string | null = null;
-  if (byPerson) {
-    if (relay) {
-      decider = { by: "person", source: relayedSource(relay.from, relay.words) };
-      words = relay.words;
-    } else {
-      requirePerson(deps.human, deps.env, "Setting a story's limits", LIMITS_TEMPLATE(storyId));
-      heading(deps.human, `Limits for story ${storyId}`, [
-        `They are written into ${rel}; everything else in it stays.`,
-      ]);
-      await confirm(deps.human, [`${limitsText(set)} for story ${storyId}`], "limits_declined");
-      decider = { by: "person", source: HUMAN_SOURCE };
-    }
-  } else {
-    const delegation = relay as { from: string; words: string };
-    decider = {
-      by: "agent",
-      agent: decidedBy,
-      delegation: {
-        words: delegation.words,
-        source: relayedSource(delegation.from, delegation.words),
-      },
-    };
-  }
-  ensureDir(path.dirname(file));
-  writeFileAtomic(file, text);
-  const record: LimitsRecord = {
-    type: "limits",
-    id: `limits-${deps.randomHex(8)}`,
-    set,
-    before,
-    layer: rel,
-    layer_sha256: sha256(text),
-    decided_by: decider,
-    words,
-    revision: story.revision + 1,
-    recorded_at: deps.now().toISOString(),
-  };
-  const next = updateStory(project, storyId, story.revision, (now) => ({
-    ...now,
-    records: [...now.records, record],
-  }));
-  const who =
-    decider.by === "person"
-      ? relay
-        ? `as the person said, ${sourceText(decider.source)}: "${brief(words ?? "", 200)}"`
-        : "as you decided"
-      : `decided by ${decider.agent}, which the person left it to${decider.delegation ? `, ${sourceText(decider.delegation.source)}: "${brief(decider.delegation.words, 200)}"` : ""}`;
-  const loop = draftState(next, reviewLoopCap(loadLayers(project, next))?.max_rounds ?? null);
-  return {
-    exit: 0,
-    data: {
-      story: storyId,
-      revision: next.revision,
-      layer: rel,
-      set,
-      before,
-      record,
-      added: true,
-      draft: { rounds: loop.rounds.length, next: loop.next },
-    },
-    text: recorded(
-      [
-        `${limitsText(set)} for story ${storyId} in ${rel} (${record.id}, revision ${next.revision}), ${who}`,
-        `before: round cap ${before.max_rounds ?? "none"}, start timeout ${secondsText(before.start_seconds)}, wait ${secondsText(before.wait_seconds)}`,
-      ],
-      [loop.next === "draft" ? `bungo draft --story ${storyId}` : `bungo next --story ${storyId}`],
-    ),
-  };
+  const same = current !== null && `${JSON.stringify(current, null, 2)}\n` === text;
+  return { story, rel, file, text, before, same };
 }
 
 /** What `story limits` sets, in words. */

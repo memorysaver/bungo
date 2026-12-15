@@ -5,6 +5,7 @@ import { main } from "../../src/cli.ts";
 import { sha256 } from "../../src/core/digest.ts";
 import { BungoError } from "../../src/core/errors.ts";
 import {
+  cmdDirection,
   cmdDraft,
   cmdFeel,
   cmdNext,
@@ -178,6 +179,35 @@ describe("bungo story limits: one more round for one story (D-60)", () => {
     expect(layer()["review_loop"]).toEqual({ max_rounds: 4 });
     const record = readStoryOf(world, QUICK).records.findLast((r) => r["type"] === "limits");
     expect(record).toMatchObject({ decided_by: { by: "person" }, words: null });
+  });
+
+  test("what moved while the person confirmed is kept, and who decided is on the ledger with the new cap", async () => {
+    world.human.ask = async () => {
+      // Meanwhile an agent records a direction, and someone edits the layer by hand.
+      await cmdDirection(world.deps, world.root, QUICK, {
+        decidedBy: "helper-agent",
+        text: "Keep it under a minute.",
+      });
+      fs.writeFileSync(
+        layerFile(),
+        JSON.stringify({ ...layer(), timeouts: { wait_seconds: 3000 } }, null, 2),
+      );
+      return "y";
+    };
+    const result = await limits({ maxRounds: 4, decidedBy: "person" });
+    expect(result.exit).toBe(0);
+    // The layer has the new cap and what was put there meanwhile.
+    expect(layer()["review_loop"]).toEqual({ max_rounds: 4 });
+    expect(layer()["timeouts"]).toEqual({ wait_seconds: 3000 });
+    // The decision is recorded after the direction, bound to the layer as written.
+    const story = readStoryOf(world, QUICK);
+    const record = story.records.at(-1) as Record<string, unknown>;
+    expect(record).toMatchObject({
+      type: "limits",
+      decided_by: { by: "person" },
+      revision: story.revision,
+    });
+    expect(record["layer_sha256"]).toBe(sha256(fs.readFileSync(layerFile(), "utf8")));
   });
 
   test("what is refused writes nothing: no limit, no decider, a run's own shell, a broken layer", async () => {
