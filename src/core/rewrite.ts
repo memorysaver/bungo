@@ -23,8 +23,10 @@ import {
   fmtSeconds,
   type PieceSection,
   pieceOf,
+  resolveSpoken,
   type SceneState,
   sceneSoundOf,
+  sceneSpans,
   secondsOf,
   stateOf,
   type VideoModeOptions,
@@ -363,6 +365,48 @@ export function beatsIn(script: Pick<Script, "piece">, scene: ScriptScene): Beat
  */
 export function linesIn(script: Pick<Script, "piece">, scene: ScriptScene): DialogueLine[] {
   return script.piece === undefined ? [] : (dialogueOf(scene.dialogue) ?? []);
+}
+
+/** One spoken thing of a scene, as a person reads it (D-78). */
+export type SpokenLine =
+  | { kind: "narration"; line: string }
+  | { kind: "dialogue"; entry: DialogueLine };
+
+/**
+ * A scene's narration and spoken lines in the order they are spoken (D-78).
+ * On a script that carries `piece`, by the second the dialogue lock's
+ * resolution places each at (the scene's start when only the scene is
+ * known), as the prompt orders them; equal seconds keep the order below.
+ * On any other script, and wherever the resolution does not account for
+ * every line, as before: the narration, then the dialogue.
+ */
+export function spokenIn(script: Script, index: number): SpokenLine[] {
+  const scene = script.scenes[index];
+  if (!scene) return [];
+  const lines = linesIn(script, scene);
+  const asWritten: SpokenLine[] = [
+    ...(scene.voiceover !== "" ? [{ kind: "narration" as const, line: scene.voiceover }] : []),
+    ...lines.map((entry) => ({ kind: "dialogue" as const, entry })),
+  ];
+  if (script.piece === undefined || asWritten.length < 2) return asWritten;
+  const items = resolveSpoken(script as unknown as Record<string, unknown>).items.filter(
+    (item) => item.scene === index,
+  );
+  if (items.length !== asWritten.length) return asWritten;
+  const start = sceneSpans(script.scenes)[index]?.start ?? 0;
+  const at = (k: number): number => {
+    const spoken = asWritten[k] as SpokenLine;
+    const item = items.find((i) =>
+      spoken.kind === "narration"
+        ? i.kind === "narration"
+        : i.kind === "dialogue" && lines[i.entry ?? -1] === spoken.entry,
+    );
+    return item?.at ?? start;
+  };
+  return asWritten
+    .map((spoken, k) => ({ spoken, k, at: at(k) }))
+    .sort((a, b) => a.at - b.at || a.k - b.k)
+    .map(({ spoken }) => spoken);
 }
 
 /** A rewritten script: scenes, picture, voiceover, timing, on-screen text. */

@@ -219,13 +219,19 @@ const STATIC_CAMERA =
   /\b(locked[- ]?off|static|still frame|fixed (frame|camera|shot)|no (camera )?move(ment)?)\b/i;
 /**
  * Words of a move, which a camera that also says it is still still makes.
- * Words that are also nouns or another subject's verb count only as a move
- * (D-77): "truck" with a direction, never "the delivery truck"; "leading",
- * never "leading lines"; "rises" or "sinks" said of the camera, never
- * "steam rises".
+ * Words that are also nouns or another subject's verb count only where a
+ * move is said (D-77, D-78): at the start of a clause, an "-ly" word
+ * allowed, or after "then", "camera", "it", "we" or "lens". So "truck
+ * left", "then trucking right", "slowly rising over the counter" and "the
+ * camera rises" are moves, and "the delivery truck in the rain", "two
+ * delivery trucks" and "steam rises" are not. "Leading" is never "leading
+ * lines".
  */
-const CAMERA_MOVING =
-  /\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|trucks|trucking|truck\s+(left|right|in|out|alongside|back|forward|with)|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading(?!\s+lines?\b)|handheld|arcs?|booms?|drifts?|creeps?|swings?|(camera|it|we|lens|then)\s+(\w+ly\s+)?(rises|rising|sinks|sinking))\b/i;
+const CAMERA_MOVING = new RegExp(
+  String.raw`\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading(?!\s+lines?\b)|handheld|arcs?|booms?|drifts?|creeps?|swings?)\b` +
+    String.raw`|(?<=(?:^|[,;:.]\s*|\b(?:then|camera|it|we|lens)\s+)(?:\w+ly\s+)?)(truck\s+(left|right|in|out|alongside|back|forward|with)|trucks|trucking|rises|rising|sinks|sinking)\b`,
+  "i",
+);
 
 /**
  * Whether a beat's camera moves (D-75): it says something, and not only
@@ -510,6 +516,12 @@ export function buildVideoPrompt(input: {
     ...placed.flatMap((p) => [p.start, p.end, ...p.beats.flatMap((b) => b.at)]),
     ...resolved.items.flatMap((item) => (item.at !== null ? [item.at] : [])),
     ...(landing ?? []),
+    // A cue at a second prints apart from every other second (D-78).
+    ...placed.flatMap((p) =>
+      (soundIn(p.scene)?.cues ?? []).flatMap((cue) =>
+        typeof cue.at === "number" ? [p.start + cue.at] : [],
+      ),
+    ),
   ]);
   const sec = (n: number): string => fmtSeconds(n, digits);
   const range = (from: number, to: number): string => `${sec(from)}–${sec(to)} s`;
@@ -1010,7 +1022,8 @@ export function videoPromptMarkdown(prompt: VideoPrompt): string {
       // A text of several lines stays inside its bullet (D-68): every
       // continuation line is indented to the bullet's text.
       const indent = part.level === 1 ? "  " : "";
-      const [first, ...rest] = part.text.split(/\r?\n/);
+      // Every newline form, a lone carriage return included, stays inside the bullet (D-78).
+      const [first, ...rest] = part.text.split(/\r\n|\r|\n/);
       lines.push(`${indent}- ${first ?? ""}`);
       for (const line of rest) lines.push(line.trim() === "" ? "" : `${indent}  ${line}`);
     }
@@ -1032,8 +1045,12 @@ const TAKE_ON =
  */
 const DENIED =
   /\b(not|never|no|no longer|instead of|rather than)\s+((a|an|the|one|in|single|long|true|real)\s+)*$/i;
-/** The same, for words that end a take: "ends the long oner". Never for "no cut" (D-76, D-77). */
-const ENDED = /\b(ends?|ending|breaks?|broken)\s+((a|an|the|one|in|single|long|true|real)\s+)*$/i;
+/**
+ * The same, for words that end a take: "ends the long oner". Never for
+ * "no cut" (D-76, D-77), and never with "in" between: a push that "ends in
+ * one continuous take" names one (D-78).
+ */
+const ENDED = /\b(ends?|ending|breaks?|broken)\s+((a|an|the|one|single|long|true|real)\s+)*$/i;
 
 /** A transition's kind as words: "continuous-take" reads "continuous take" (D-72, D-75). */
 function kindWords(kind: string): string {

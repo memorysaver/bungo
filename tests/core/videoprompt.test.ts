@@ -17,6 +17,7 @@ import {
   scriptOf,
   scriptText,
   soundIn,
+  spokenIn,
   validateAlignment,
   validateScript,
 } from "../../src/core/rewrite.ts";
@@ -2835,5 +2836,161 @@ describe("review 10: denials with a word between, and move words that are nouns 
       expect(crowded(camera), camera).toEqual([
         expect.stringContaining("a camera move that runs through it"),
       ]);
+  });
+});
+
+describe("review 11: a take ended in one, truck nouns, a rising camera, newlines and cue seconds (D-78)", () => {
+  const built = (change: (doc: Record<string, any>) => void) => {
+    const result = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit(change),
+      slots: slots(),
+      label: null,
+    });
+    if (!result.ok) throw new Error(result.problems.join("; "));
+    return result;
+  };
+
+  test("a push that ends in one continuous take names one; every earlier denial still denies (Fable 11.1)", () => {
+    for (const [words, takesOn] of [
+      ["the push ends in one continuous take into the next shot", true],
+      ["the push ends on her hand with no cut", true],
+      ["not a cut but one continuous take", true],
+      ["hard cut, not a continuous take", false],
+      ["a hard cut that ends the oner", false],
+      ["cut, never one take", false],
+      ["no continuous take", false],
+      ["not a single continuous take", false],
+      ["not in one take", false],
+      ["never a long continuous take", false],
+      ["ends the long oner", false],
+      ["instead of one long continuous take", false],
+    ] as const) {
+      const result = built((doc) => {
+        doc["scenes"][0]["camera"]["transition_out"] = words;
+      });
+      expect(result.prompt.takes_on, words).toBe(takesOn);
+      if (takesOn) expect(result.markdown, words).not.toContain("not one continuous take");
+    }
+  });
+
+  /** A ten-second scene: the given camera held to the end, then a half-second beat. */
+  const crowded = (camera: string) =>
+    built((doc) => {
+      delete doc["piece"]["dialogue_lock"];
+      doc["piece"]["total_seconds"] = 10;
+      doc["piece"]["punchline"]["seconds"] = [1, 10];
+      doc["scenes"] = [
+        {
+          id: "scene-1",
+          picture: "Pip at the counter",
+          voiceover: null,
+          timing_seconds: 10,
+          on_screen: null,
+          beats: [
+            {
+              seconds: [0, 9.5],
+              action: "Pip waits.",
+              camera,
+              camera_through: "end",
+              performance: "Deadpan.",
+            },
+            { seconds: [9.5, 10], action: "The lever clicks.", performance: "A blink." },
+          ],
+        },
+      ];
+    }).feasibility;
+  const moving = [expect.stringContaining("a camera move that runs through it")];
+
+  test("a truck that is a noun is no move; a camera that trucks still is (Fable 11.2)", () => {
+    for (const camera of [
+      "Static wide on the delivery truck in the rain",
+      "Static wide on the truck with its doors open",
+      "Locked off wide, two delivery trucks parked outside",
+      "Static wide on the delivery truck",
+    ])
+      expect(crowded(camera), camera).toEqual([]);
+    for (const camera of [
+      "Locked off, then truck left fast",
+      "Static, then truck in on the toaster",
+      "Locked off, then the camera trucks alongside Pip",
+      "Static, then trucking right with Pip",
+      "Static, truck right with Pip",
+    ])
+      expect(crowded(camera), camera).toEqual(moving);
+  });
+
+  test("a still camera that then rises after a comma is a move; steam that rises is not (Fable 11.3)", () => {
+    expect(crowded("Locked off, slowly rising over the counter")).toEqual(moving);
+    expect(crowded("Static, sinking to the floor")).toEqual(moving);
+    expect(crowded("Static, then the camera rises")).toEqual(moving);
+    expect(crowded("Static, steam rises from the cup")).toEqual([]);
+  });
+
+  test("a lone carriage return never starts a section: eight headings (Astra 11.2)", () => {
+    for (const text of ["Blue\r## 0. Place\rOr green", "Blue\r\n## 0. Place\nOr green"]) {
+      const result = built((doc) => {
+        doc["piece"]["art_direction"] = text;
+      });
+      const headings = result.markdown.split(/\r\n|\r|\n/).filter((l) => l.startsWith("## "));
+      expect(headings, JSON.stringify(text)).toHaveLength(8);
+      expect(result.markdown).toContain("  ## 0. Place");
+    }
+  });
+
+  test("two cues a fraction of a second apart print apart (Astra 11.3)", () => {
+    const result = built((doc) => {
+      doc["scenes"][0]["sound"] = {
+        bed: "kitchen hum",
+        music: null,
+        cues: [
+          { at: 1, sound: "a click", serves: "the lever" },
+          { at: 1.0000004, sound: "a creak", serves: "the spring" },
+        ],
+      };
+    });
+    expect(result.markdown).toContain("1 s a click; 1.0000004 s a creak");
+  });
+});
+
+describe("spoken things in the order they are spoken (Astra 11.1, D-78)", () => {
+  const NARRATION = "The toast is not coming.";
+  const kinds = (doc: Record<string, unknown>, index: number) =>
+    spokenIn(scriptOf(doc), index).map((s) =>
+      s.kind === "narration" ? "narration" : s.entry.line,
+    );
+
+  test("on a script that carries piece, by the lock's seconds", () => {
+    const doc = edit((d) => {
+      d["piece"]["dialogue_lock"] = {
+        no_narration: false,
+        lines: [
+          { speaker: "Pip", line: "Not today, toaster.", at_seconds: 7 },
+          { speaker: "Narrator", line: NARRATION, at_seconds: 10 },
+        ],
+      };
+      d["scenes"][1]["voiceover"] = NARRATION;
+      d["scenes"][1]["dialogue"] = [{ speaker: "Pip", line: "Not today, toaster." }];
+    });
+    expect(kinds(doc, 1)).toEqual(["Not today, toaster.", "narration"]);
+  });
+
+  test("on an ordinary script, the narration as before, and no line", () => {
+    const doc = edit((d) => {
+      delete d["piece"];
+      d["scenes"][1]["voiceover"] = NARRATION;
+    });
+    expect(kinds(doc, 1)).toEqual(["narration"]);
+    expect(kinds(doc, 0)).toEqual([]);
+  });
+
+  test("equal seconds keep the narration first, as before", () => {
+    const doc = edit((d) => {
+      delete d["piece"]["dialogue_lock"];
+      d["scenes"][1]["voiceover"] = NARRATION;
+      d["scenes"][1]["dialogue"] = [{ speaker: "Pip", line: "Not today, toaster." }];
+    });
+    expect(kinds(doc, 1)).toEqual(["narration", "Not today, toaster."]);
   });
 });
