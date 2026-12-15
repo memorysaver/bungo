@@ -29,13 +29,13 @@ arguments of one command.
 goal → draft → (read it to your person) → feel → draft → … → accept
 ```
 
-| `next` says       | Run                                 | Then                                                       |
-| ----------------- | ----------------------------------- | ---------------------------------------------------------- |
-| no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |
-| `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |
-| `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |
-| `cap`             | tell your person the cap is reached | they accept one, or they raise it: `bungo story limits`    |
-| `accepted`        | nothing for the piece               | publishing is your person's to do; bungo publishes nothing |
+| `next` says       | Run                                                                          | Then                                                       |
+| ----------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| no goal on record | `bungo goal`, with their words                                               | see the procedure `setup`                                  |
+| `draft`           | `bungo draft --story <id>`                                                   | read the round to your person: procedure `draft`           |
+| `feel`            | ask your person how it reads                                                 | relay their words with `bungo feel`: procedure `feel`      |
+| `cap`             | tell your person the cap is reached                                          | they accept one, or they raise it: `bungo story limits`    |
+| `accepted`        | `recommended` if it is not null (the next recorded stage); otherwise nothing | publishing is your person's to do; bungo publishes nothing |
 
 Follow `recommended` in `bungo next --json`. It is null for a piece your
 person accepted (a variant or their own text, also before any round):
@@ -136,9 +136,12 @@ bungo workflow show --series <id>
 ```
 
 From then on `bungo next --story <id>` recommends from it. Where the draft
-loop has nothing to run, `recommended` is the next stage of the process,
-and the line says how many past pieces went through it: after the copy is
-accepted, that is usually the rewrite, in the style the past pieces used.
+loop has nothing to run, `recommended` is the next stage of the process
+(the one most past pieces went on to from where this piece is), the line
+starts `Run:` and says how many past pieces went through it: after the
+copy is accepted, that is usually the rewrite, in the style the past
+pieces used. When your person reacted to the latest rewrite and did not
+accept it, it is that rewrite again (`--from-rewrite`).
 Do that stage, or ask your person; do not jump ahead to narration or
 production on your own. A warning `went on past <stage> without it` names
 a stage this piece skipped that past pieces went through, and how many:

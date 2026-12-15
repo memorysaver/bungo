@@ -63,10 +63,21 @@ as 1 of 10, and your person decides what it means.
 
 - Where the draft loop has nothing to run (the piece is accepted, or its
   rewrite was handed off), `recommended` is the next stage of the process,
-  with the piece's own ids filled in, and `workflow.recommends` is true.
-  The line says how many past pieces went through it. A rewrite stage
-  names the style the past pieces used. `rewrite-accepted` is your
-  person's decision: ask them, and relay their words to `bungo accept`.
+  with the piece's own ids filled in, and `workflow.recommends` is true;
+  the line starts `Run:`. The next stage is the one most past pieces went
+  on to from where this piece is (`went_next`), and the line says how
+  many went through it. A rewrite stage names the style the past pieces
+  used. `rewrite-accepted` is your person's decision: ask them, and relay
+  their words to `bungo accept`.
+- Where the draft loop has a command, that is `recommended`; the
+  workflow line names its stage without a command of its own. Run what
+  `recommended` says.
+- When your person reacted to the latest rewrite and did not accept it,
+  the next stage is that rewrite again from its script (`--from-rewrite`,
+  `workflow.next.answers_reaction`), before any handoff.
+- Only what the piece has now counts: a copy accepted again starts its
+  chain over, and an earlier rewrite's handoff or build is not this
+  piece's once another rewrite is accepted or handed off.
 - A step your person added that bungo has no record of (narration, a
   voice session) is named before the next stage. Do it outside bungo or
   ask them; bungo will not see it done.
