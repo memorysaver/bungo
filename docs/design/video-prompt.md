@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77, D-78)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -78,9 +78,15 @@ that sizes the take between still denies it; "truck", "leading",
 "rises" and "sinks" count only as a move, never as a noun or another
 subject's verb; a rewrite read from the host's frozen copy hands on that
 copy's files too; the writer is told at least one beat needs a
-performance; a cue timed by its quote prints the quote). Change C-39
-carries the corrected contract and replaces C-38, which replaced C-37,
-C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
+performance; a cue timed by its quote prints the quote). D-78 records
+review 11's (a push that "ends in one continuous take" names one;
+"truck", "rises" and "sinks" count only where a move is said, at a
+clause's start or after "then" or the camera; a lone carriage return
+stays inside its bullet; cue seconds print apart; a scene's narration
+and lines are shown in the order they are spoken, in the rewrite's
+output, `feel --rewrite` and the accepted copy). Change C-40 carries the
+corrected contract and replaces C-39, which replaced C-38, C-37, C-36,
+C-35, C-34, C-33, C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
 
 "Single-shot" names the mode: one generation request for the whole
 piece. It never means one camera take; a piece may have several shots
@@ -488,10 +494,11 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   only right before the name, with only "a", "an", "the" or "one"
   between, and an ending word never denies "no cut" or "without a cut":
   "not a cut but one continuous take" and "the push ends on her hand
-  with no cut" name one, "no continuous take" does not, D-76; "in" and a
-  word that sizes the take, "single", "long", "true" or "real", may
-  stand between too: "not in one take", "never a long continuous take"
-  and "ends the long oner" deny it, D-77), and
+  with no cut" name one, "no continuous take" does not, D-76; a word
+  that sizes the take, "single", "long", "true" or "real", may stand
+  between too, and after a denying word also "in": "not in one take",
+  "never a long continuous take" and "ends the long oner" deny it, D-77,
+  while "the push ends in one continuous take" names one, D-78), and
   that every second counts from the start of the piece (D-71, D-73).
 - The camera section reads as a video model reads a shot (D-71): each
   scene's camera section over the scene's seconds as plain sentences —
@@ -533,7 +540,9 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   writer's mark for the reviewer, never text to draw.
 - A text of several lines (an anchor, a card) stays inside its bullet:
   every continuation line is indented, so a line starting `## ` stays
-  inside the list item and never starts a section of its own (D-68).
+  inside the list item and never starts a section of its own (D-68). A
+  line ends at a line feed, a carriage return and line feed, or a lone
+  carriage return (D-78).
 - It writes `video-prompt.md` (the paste-ready prompt) and
   `video-prompt.json` (`bungo-video-prompt/v1`: the sections and their
   parts, the label, the total, and digests of the script, the anchor and
@@ -569,9 +578,12 @@ instruction; none is a new refusal outside the mode's shape checks.
   still, "locked off", "static", is no move, D-75, unless it also names
   a move, "truck", "rises", "sinks" and "leading" among them, D-76;
   those count only as a move: "truck" with a direction ("truck left")
-  or as "trucks" and "trucking", never "the delivery truck"; "leading",
-  never "leading lines"; "rises" and "sinks" after "camera", "it", "we",
-  "lens" or "then", never "steam rises", D-77), a
+  or as "trucks" and "trucking", "rises", "rising", "sinks" and
+  "sinking", each only where a move is said, at the start of a clause
+  (an "-ly" word allowed: "slowly rising over the counter") or after
+  "then", "camera", "it", "we" or "lens", never "the delivery truck in
+  the rain", "two delivery trucks" or "steam rises", D-77, D-78;
+  "leading", never "leading lines", D-77), a
   performance and
   the start of a spoken line (D-74). These are estimates; they are warnings, in
   `feasibility` (text, `--json`, the record). The reviewer's checklist
@@ -592,7 +604,8 @@ instruction; none is a new refusal outside the mode's shape checks.
   negative is printed plain (D-74).
 - Printed seconds (D-74). Seconds print with six decimals at most,
   unless that would make two different seconds of the piece one (a line
-  placed a ten-millionth of a second after a beat's edge): then with as
+  placed a ten-millionth of a second after a beat's edge, or two sound
+  cues, D-78): then with as
   many more as keep them apart, the same for the whole prompt, so no
   line prints outside its scene. A beat is never shorter than
   0.00001 s (D-75), so a beat always prints with a length. A beat runs
@@ -724,7 +737,7 @@ person's step by the same id, and is never checked against the stored
 
 ## BDD scenarios
 
-The contract is change C-39 (`project-ledger/changes/C-39/specs/video-prompt/spec.md`), which replaces C-38, which replaced C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
+The contract is change C-40 (`project-ledger/changes/C-40/specs/video-prompt/spec.md`), which replaces C-39, which replaced C-38, C-37, C-36, C-35, C-34, C-33, C-32, C-31, C-30 and C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -878,6 +891,13 @@ The contract is change C-39 (`project-ledger/changes/C-39/specs/video-prompt/spe
   copy, as the previous script and as the previous rewrite's files.
 - cue-by-quote-printed (D-77): a cue with `at: null` and a quote prints
   as `on "<quote>"` in the rewrite's output, never as `nulls`.
+- spoken-order (D-78): with the lock placing a scene's line at 4 s and
+  its narration at 8 s, the rewrite's output, `feel --rewrite` and the
+  accepted copy show the line first, as the prompt does; an ordinary
+  script shows its voiceover as before.
+- lone-carriage-return (D-78): an anchor with lone carriage returns, one
+  starting `## `, gives a prompt of eight headings.
+- cue-seconds-apart (D-78): cues at 1 s and 1.0000004 s print apart.
 - round-ends-what-it-started (D-75, D-76): an uncertain start's terminal
   is found by label and ended; a connection lost while the agent works
   is ended over a new connection; a terminal that cannot be ended or
@@ -887,18 +907,21 @@ The contract is change C-39 (`project-ledger/changes/C-39/specs/video-prompt/spe
   never crashes the check, and the rewrite is filed.
 - one-start (D-75): two lines at one second, one reached by arithmetic,
   share their time and give no "0 s" warning.
-- still-camera (D-75, D-76, D-77): a locked-off camera running through
-  a short beat is no move there, nor is "static wide on the delivery
-  truck", "locked off wide, leading lines to the counter" or "static,
-  steam rises from the cup"; "locked off, then truck left fast",
-  "static, then trucking right with Pip" and "static, then the camera
-  rises" are.
+- still-camera (D-75, D-76, D-77, D-78): a locked-off camera running
+  through a short beat is no move there, nor is "static wide on the
+  delivery truck" (also "in the rain"), "locked off wide, two delivery
+  trucks parked outside", "locked off wide, leading lines to the
+  counter" or "static, steam rises from the cup"; "locked off, then
+  truck left fast", "static, then trucking right with Pip", "static,
+  then the camera rises" and "locked off, slowly rising over the
+  counter" are.
 - denied-take-and-seam-kind (D-75, D-76): "not a continuous take" and
   "no continuous take" keep the header's "not one continuous take";
   "the push ends on her hand with no cut" and "not a cut but one
   continuous take" carry the take on; "not a single continuous take",
   "not in one take", "never a long continuous take", "ends the long
-  oner" and "instead of one long continuous take" do not (D-77); a
+  oner" and "instead of one long continuous take" do not (D-77); "the
+  push ends in one continuous take into the next shot" does (D-78); a
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
