@@ -98,19 +98,29 @@ the whole piece once in `piece` and splits every scene into beats:
   nothing is narrated. A piece may have no narration, or no spoken words
   at all; in the mode, text spoken in a scene's dialogue counts as
   spoken, and only text spoken nowhere is flagged ` (screen-only)` (the
-  marker is for the reviewer; the prompt leaves it out).
+  marker is for the reviewer; the prompt leaves out every one).
+- A scene's `sound`, when the writer gives one: a `bed` and `cues`, each
+  with `at` (seconds from the scene's start, inside the scene) or `on`
+  (words the scene speaks, in its voiceover or dialogue, quoted
+  exactly); in a scene where nothing is spoken, `at`.
 - `dialogue_lock`: the only lines spoken (`speaker`, `line`, optionally
   `at_seconds` from the piece's start) and `no_narration`.
-- Null is the same as leaving a field out.
+- Null is the same as leaving a field out, in cards too (`kind`,
+  `expressions`).
 
 The host checks it before the rewrite goes on: beats run from 0 and add
 up to their scene's seconds, scenes add up to `total_seconds`, every
 spoken line (dialogue, and narration when the lock allows it) is one of
-the lock's lines, spoken once, and inside its scene at the lock's second
-when the lock gives one; a line that fits two lock lines at different
-seconds must give its own `at_seconds`. Nothing is narrated under
+the lock's lines, spoken once, and a locked second falls inside the
+scene that speaks it. A line with its own `at_seconds` speaks the lock
+line at exactly that second, else the nearest one in the same second,
+else one with no second, so a quick repeated line locked at 8 and 8.5
+seconds is spoken at 8 and 8.5. A line with no second of its own that
+fits lock lines at different seconds must give its own `at_seconds`.
+Nothing is narrated under
 `no_narration`, the punchline sits inside the piece, a scene's sound and
-colour have the shape the host reads, and the whole-piece fields, a
+colour have the shape the host reads, its cues sit inside the scene or
+quote words it speaks, and the whole-piece fields, a
 camera on every scene and a performance on at least one beat are there.
 A script that misses is rejected: the command stops and names every
 problem. Run the same `bungo rewrite` again for another attempt; it
@@ -118,8 +128,10 @@ starts a new rewrite from the copy in force. The reviewer adds a
 `video_prompt` section to the alignment: a note, never a refusal.
 
 A style outside the mode is never refused for these fields unless its
-script carries a `piece` section, and a script filed before them reads
-back as before: what does not read is left out.
+script carries a `piece` section: its cinematographer may leave out
+beats and dialogue, and its reviewer's `video_prompt` key is ignored. A
+script filed before them reads back as before: what does not read is
+left out.
 
 Read the round's script and the alignment to your person as for any
 rewrite (procedure `rewrite`). Their reaction to it is `bungo feel
@@ -134,7 +146,8 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
 
 - Without `--rewrite`, the story's latest finished rewrite.
 - `--label` overrides the style's label for this prompt. bungo shows it
-  at the top and never reads it.
+  at the top and never reads it. A label is one line, in the flag and in
+  the settings.
 - It checks the script in the mode and every card id against the layers.
   Any problem exits 1 (`video_prompt_invalid`), lists every problem, and
   records nothing. Fix it by rewriting, never by editing the evidence:
@@ -144,8 +157,10 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   feel --story <id> --rewrite <rewrite id>`), then add `--from-rewrite
   <rewrite id>`.
 - A label that starts with two dashes is given with `=`
-  (`--label="<text>"`); an option where a value should be is refused
-  before anything runs.
+  (`--label="<text>"`). An option where a value should be, or an empty
+  or blank `--story`, `--rewrite` or `--label` (an empty shell
+  variable), is refused before anything runs (exit 2): leave an option
+  out rather than give it empty.
 - Otherwise it prints the paste-ready prompt and writes
   `video-prompt.md` and `video-prompt.json` under
   `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,

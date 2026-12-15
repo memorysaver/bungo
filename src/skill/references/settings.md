@@ -140,8 +140,8 @@ the evidence. A shot_book with no cinematographer runs nothing, and
 `--dry-run` says so.
 
 `video_prompt` is optional and turns on the single-shot video prompt
-(D-67) for the style: `{}`, or `{ "label": "<free text>" }` naming what
-your person pastes the prompt into. bungo shows the label and never
+(D-67) for the style: `{}`, or `{ "label": "<free text, one line>" }`
+naming what your person pastes the prompt into. bungo shows the label and never
 reads it: there is no model-specific setting. A later layer's label
 wins; an entry without one keeps the earlier one. In the mode the writer
 fills the whole-piece section and the beats, and the writer, any
@@ -177,7 +177,8 @@ earlier one with the same id. The anchor and the cards are placed in the
 prompt word for word, each with the layer it came from; the script cites
 cards by id in `piece.cards`, and a card id it names that no layer has is
 refused. Any other key in the slot or in a card (a card has only the
-five keys above, an expression only `name` and `text`), an empty text or
+five keys above, an expression only `name` and `text`; a null `kind` or
+`expressions` is the same as leaving it out), an empty text or
 a card id given twice in one layer refuses the layer (`invalid_layer`).
 In the mode the writer, any cinematographer and the reviewer get the
 cards whole, in their packet and as the input `video-prompt/cards.json`.
