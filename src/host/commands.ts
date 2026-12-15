@@ -14359,8 +14359,10 @@ export async function cmdRewrite(
     (held.get("align") as HeldStep).frozen,
     ALIGNMENT_FILE,
   ) as Alignment;
-  const scenes = scenesOf(scriptDoc);
+  // The script is read once, as the host holds it (D-72): its checks and
+  // its printing use the same parsed script.
   const heldScript = scriptOf(scriptDoc);
+  const scenes = heldScript.scenes;
   // The frame sheet (D-54): built and filed by the host, never the agent.
   const shotBook = rewrite.cinematography?.shot_book ?? null;
   const frameSheet = shotBook
