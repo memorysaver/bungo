@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -6,9 +6,16 @@ script that carries `piece`, null as absent, a lenient read-back; one
 resolution of the dialogue lock for checking and placing; the cards
 whole in the packets; seam sounds, the screen-only marker and the lock
 lines in the prompt; a missing option value refused; a person's
-`video-prompt` step from before 0.23.0 kept outside bungo). Change C-30
-carries the corrected contract and replaces C-29. Story S-28, roadmap
-item RM-83.
+`video-prompt` step from before 0.23.0 kept outside bungo). D-69 records
+review 2's (beats and dialogue compared, and the alignment's
+`video_prompt` read, only in the mode or with `piece`; a line with its
+own second matched exactly first; a locked second always inside the
+scene; every screen-only marker left out; null as absent in cards; the
+person's pre-0.23.0 step apart from bungo's stage under its own id; mode
+cues checked like a shot book's; blank option values refused; a
+one-line label; the recovery command quoted). Change C-31 carries the
+corrected contract and replaces C-30, which replaced C-29. Story S-28,
+roadmap item RM-83.
 
 ## Where things stand
 
@@ -74,7 +81,8 @@ text of its own and calls no video model.
   `label` is optional free text, shown at the top of the prompt and kept
   on the record. bungo never reads it: there is no model list and no
   branch on a model's name (rules 5, 9 and 14). A later layer's label
-  replaces an earlier one.
+  replaces an earlier one. A label is one line, in a layer and in
+  `--label` (D-69), and the prompt prints it on one line whatever it is.
 - The entry may name no routes at all: the story's script or copy routes
   write and review, as for any rewrite. A cinematographer, a shot book,
   effects and reference images work as before and combine with the mode.
@@ -100,7 +108,10 @@ text of its own and calls no video model.
   frames stay the cinematographer's. The host checks the writer's script in
   the mode (below); the cinematographer must hand back `piece`, every
   scene's `beats` and `dialogue` unchanged, as it does the copy; the
-  reviewer adds a `video_prompt` section to the alignment.
+  reviewer adds a `video_prompt` section to the alignment. Outside the
+  mode, and on a script without `piece`, neither applies (D-69): a
+  cinematographer may leave beats and dialogue out, and an alignment's
+  `video_prompt` key is ignored, null or not, as before 0.23.0.
 
 ### The layer slots: an anchor in the brand layer, cards in the series layer
 
@@ -193,7 +204,8 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
 - `piece` is optional outside the mode. It is where global settings go,
   so a writer never puts them into scene 1.
 - Null is absent, for `piece` and every field in it, for `beats` and
-  `dialogue`, and for a line's `at_seconds` (D-68).
+  `dialogue`, for a line's `at_seconds` (D-68), and for a card's `kind`
+  and `expressions`, in a script and in a layer (D-69).
 - A card has only `id`, `kind`, `names`, `text` and `expressions`, and an
   expression only `name` and `text`; any other key is refused, in a
   layer and in `extra_cards`, so nothing is dropped silently (D-68).
@@ -218,16 +230,26 @@ no `piece`, is never refused for them):
   what it serves and `at` or `on`; a camera's `colour`, when present,
   has `dominant`, `accent`, `rest` and departures (D-68). A shape the
   host cannot read is a named problem, never a crash.
+- In the mode, without a shot book, a scene's cues are checked as a shot
+  book's are (D-52, D-69): `at` lies inside the scene, and `on` quotes
+  words the scene speaks, in its voiceover or a dialogue line; in a
+  scene where nothing is spoken a cue is timed with `at`. Under a shot
+  book the cinematography check does it.
 - With `piece.dialogue_lock`, one resolution places every spoken thing
   and checks it (D-68): a dialogue entry speaks a lock line with the
   same speaker and the same words (whitespace normalised, and nothing
   else); with `no_narration: false`, a scene's voiceover speaks a lock
-  line with the same words. A lock line with `at_seconds` is spoken in
-  that second: the entry's own second when it gives one, else its
-  scene's span must hold it — for narration too. Each lock line is
-  spoken once. A spoken thing that fits two lock lines at different
-  seconds is ambiguous and refused, naming the seconds: it gives its
-  own `at_seconds`. With `no_narration: true` no scene narrates. A lock
+  line with the same words. A lock line's `at_seconds` always lies in
+  the span of the scene that speaks it — for narration too — and, when
+  the entry gives its own second, in that same second (D-69). An entry
+  with its own second speaks the lock line at exactly that second, else
+  the nearest in that second, else one with no second; entries with a
+  second are resolved before those without, so a quick repeated line
+  locked at 8 and 8.5 seconds is spoken at 8 and 8.5. Each lock line is
+  spoken once. A spoken thing with no second of its own that fits lock
+  lines at different seconds is ambiguous and refused, naming the
+  seconds: it gives its own `at_seconds`. With `no_narration: true` no
+  scene narrates. A lock
   line nobody speaks is a warning of the assembly, not a refusal. The
   prompt places each line where this resolution put it: its own
   second, else its lock line's, else its scene.
@@ -298,7 +320,13 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   (`bungo feel --story <id> --rewrite <id>`).
 - A value option given no value is refused before anything is read
   (D-68): `--label --dry-run` never takes `--dry-run` as the label. A
-  value that starts with `--` is given with `=`.
+  value that starts with `--` is given with `=`. An empty or blank
+  `--story`, `--rewrite` or `--label` (`--rewrite=`, an empty shell
+  variable) is refused the same way, exit 2, and so is a value of
+  several lines (D-69): an empty `--rewrite` never picks the latest
+  rewrite in silence.
+- The recovery command quotes a style or story of several words
+  (D-69), so it runs as printed.
 - Otherwise it builds eight sections, in exactly this order: art
   direction, character and prop cards, beats second by second, camera,
   performance timing, sound and dialogue, negatives, punchline. Every
@@ -316,11 +344,12 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   music, each scene's sound and beat sounds, and every seam's non-null
   `sound` at its handover's second (D-52 puts a sound that crosses a
   handover on the seam), from `seams[<n>].sound` (D-68).
-- A trailing ` (screen-only)` on a scene's on-screen text is left out:
-  it is the writer's mark for the reviewer, never text to draw (D-68).
+- Every ` (screen-only)` marker in a scene's on-screen text is left
+  out, however many texts the field has (D-68, D-69): it is the
+  writer's mark for the reviewer, never text to draw.
 - A text of several lines (an anchor, a card) stays inside its bullet:
-  every continuation line is indented, so a line starting `## ` is no
-  heading (D-68).
+  every continuation line is indented, so a line starting `## ` stays
+  inside the list item and never starts a section of its own (D-68).
 - It writes `video-prompt.md` (the paste-ready prompt) and
   `video-prompt.json` (`bungo-video-prompt/v1`: the sections and their
   parts, the label, the total, and digests of the script, the anchor and
@@ -345,12 +374,16 @@ no rewrite on the live chain it has none (`missing: rewrite`), as for a
 handoff. Additive: a record derived before 0.23.0 reads as it did.
 
 A person may have added a step of their own named `video-prompt` before
-0.23.0, when it was no kind of bungo's. That add edit has no kind, and
-it stays outside bungo on every derive (D-68): next names it in their
-words and never turns it into the built-in stage. From 0.23.0 an add
-edit records the stage's kind. When the pieces also have bungo's own
-`video-prompt` records, the derived stage keeps the id and the edit
-moves it, as for any stage the person adds that bungo also observes.
+0.23.0, when it was no kind of bungo's. From 0.23.0 every edit records
+its stage's kind (D-68 for an add, D-69 for every edit), so an edit
+without one was recorded before. In such an edit, a stage or anchor
+named `video-prompt` names the person's step, which reads as
+`video-prompt (outside bungo)`: a step outside bungo, with their edit
+and words, on every derive (D-68, D-69). When the pieces also have
+bungo's own `video-prompt` records, both are in the process: bungo's
+derived stage, with its command and no edit of the person's, and their
+step beside it. next names their step in their words and never gives it
+bungo's command; a new edit names it by its id.
 
 ## Compatibility
 
@@ -381,7 +414,7 @@ moves it, as for any stage the person adds that bungo also observes.
 
 ## BDD scenarios
 
-The contract is change C-30 (`project-ledger/changes/C-30/specs/video-prompt/spec.md`), which replaces C-29.
+The contract is change C-31 (`project-ledger/changes/C-31/specs/video-prompt/spec.md`), which replaces C-30, which replaced C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -409,8 +442,19 @@ The contract is change C-30 (`project-ledger/changes/C-30/specs/video-prompt/spe
 - seam-sound (D-68): a v2 script's seam sound is in the sound section.
 - missing-option-value (D-68): `--label --dry-run` is refused and
   nothing is written.
-- legacy-external-stage (D-68): a person's `video-prompt` step from
-  before 0.23.0 stays outside bungo on re-derive.
+- legacy-external-stage (D-68, D-69): a person's `video-prompt` step
+  from before 0.23.0 stays outside bungo on re-derive, apart from
+  bungo's own stage when both are there.
+- non-mode-cinematography (D-69): outside the mode a cinematographer
+  may drop beats and dialogue, and `video_prompt: null` in an alignment
+  is ignored.
+- lock-exact-seconds / lock-scene-window (D-69): a repeated line at
+  exact seconds matches each lock line; a locked second outside the
+  scene is refused.
+- mode-cues (D-69): a cue outside its scene, or quoting words the scene
+  does not speak, is refused.
+- blank-option-value (D-69): `--rewrite=`, a blank `--rewrite` and
+  `--label=` exit 2 and nothing is written.
 
 ## Open questions
 
