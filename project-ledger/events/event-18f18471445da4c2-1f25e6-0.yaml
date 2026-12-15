@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f18471445da4c2-1f25e6-0
+title: Records updated
+status: recorded
+description: 'Replaced by C-34: the contract as corrected by D-72 after review 5; C-33 was never released'
+refs:
+- C-33
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T19:35:48.310Z
+updated_at: 2026-12-15T19:35:48.310Z
+data:
+  recorded_at: 2026-12-15T19:35:48.310Z
+  revisions:
+    C-33: 78dfe15619f3193bcdea8f0f44cd8bd507ac06947a1ac299f47846efa771161d
+  transitions:
+  - after_revision: 78dfe15619f3193bcdea8f0f44cd8bd507ac06947a1ac299f47846efa771161d
+    before_revision: 960b5b5951e91e944699de943a2950096fc15744f86a86a04fa387fe9edef521
+    from: accepted
+    id: C-33
+    kind: change
+    to: cancelled

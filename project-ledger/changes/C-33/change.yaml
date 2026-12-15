@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-33
 title: 'The single-shot video prompt, as corrected by reviews 1 to 4 and a blind test: the mode, its fields and checks, the layer slots, the bundled craft references, bungo video-prompt and its workflow stage'
-status: accepted
+status: cancelled
 description: 'The contract of C-32 with the corrections of D-71: lock ties broken by second, speaker and words, never order; beats and dialogue of a script without piece held as filed and never read as copy; numeric seconds for a scene with a timed line when the script carries piece; a malformed old workflow edit refused as a record; every printed rewrite command quoting its style; bungo video-prompt reporting the reviewer''s breaks in a warning and as review, a camera section without field names, ids or empty values, camera_through, a header sentence, the prompt''s length and an optional max_chars, standing negatives from the layers, and a warning for a punchline that ends early; the camera-moves reference on what the camera can see and the roles told to write what is seen (D-67, D-68, D-69, D-70, D-71, RM-83). Replaces C-32, whose accepted spec is immutable. Verification: tests/core/videoprompt.test.ts, tests/host/video-prompt.test.ts, tests/core/workflow.test.ts, tests/host/workflow.test.ts, tests/skill.test.ts, npm test, npm run check.'
 refs:
 - D-67
@@ -28,11 +28,13 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-15T19:16:04.575Z
-updated_at: 2026-12-15T19:16:04.835Z
+updated_at: 2026-12-15T19:35:48.309Z
 data:
   acceptance_class: attributed_decision
   accepted_by: memorysaver
+  cancelled_by: memorysaver
   released_in: 0.23.0
+  replaced_by: C-34
   replaces: C-32
   specs:
   - baseline: null

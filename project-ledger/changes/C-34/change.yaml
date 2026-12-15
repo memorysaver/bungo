@@ -1,0 +1,42 @@
+schema_version: 1
+kind: change
+id: C-34
+title: 'The single-shot video prompt, as corrected by reviews 1 to 5 and a blind test: the mode, its fields and checks, the layer slots, the bundled craft references, bungo video-prompt and its workflow stage'
+status: accepted
+description: 'The contract of C-33 with the corrections of D-72: a mode script''s dialogue read as copy by the rewrite''s checks; every valid review check kept on a mode rewrite''s record; a placeholder camera never a camera and left out of the prompt, beats and seams included; a naming word or article only for a known bare term, any other text as written, stops in any script; an ordinary script''s scene sound and null colour kept as filed; the nearest lock second first, then content; the lock from the person''s words told to the writer; camera_through counted from 0; no own negatives needed under standing ones; a warning for overlapping moves; the legacy-read-back scenario corrected to hold old beats and dialogue as filed (D-67 to D-72, RM-83). Replaces C-33, whose accepted spec is immutable. Verification: tests/core/videoprompt.test.ts, tests/host/video-prompt.test.ts, tests/core/workflow.test.ts, tests/host/workflow.test.ts, tests/skill.test.ts, npm test, npm run check.'
+refs:
+- D-67
+- D-68
+- D-69
+- D-70
+- D-71
+- D-72
+- RM-83
+- C-29
+- C-30
+- C-31
+- C-32
+- C-33
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T19:35:38.823Z
+updated_at: 2026-12-15T19:35:41.587Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  released_in: 0.23.0
+  replaces: C-33
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-34/specs/video-prompt/spec.md

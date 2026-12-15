@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f184713be3927c-1f25d4-0
+title: Records updated
+status: recorded
+description: Relinked to C-34, which replaces C-33 after review 5 (D-72); description and paths corrected
+refs:
+- S-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T19:35:48.168Z
+updated_at: 2026-12-15T19:35:48.168Z
+data:
+  recorded_at: 2026-12-15T19:35:48.168Z
+  revisions:
+    S-28: 6a257770e38a1e88250743104edeac793ad55e98a824eb32f5099ca5dd301253
+  transitions:
+  - after_revision: 6a257770e38a1e88250743104edeac793ad55e98a824eb32f5099ca5dd301253
+    before_revision: 1bbf84e109a69ac0e0fcfdadb46cd9ad76b5a78fc4062b0eac939cbcf61b1eb0
+    from: pending
+    id: S-28
+    kind: story
+    to: pending
