@@ -9069,7 +9069,25 @@ interface Assembly {
      * on: the label and the art-direction anchor and cards in force for
      * the story. Null for a rewrite outside the mode.
      */
-    video_prompt: { label: string | null; slots: ResolvedVideoPromptSlots } | null;
+    video_prompt: {
+      label: string | null;
+      slots: ResolvedVideoPromptSlots;
+      /** The person's camera-text length (D-73), when set. */
+      max_camera_chars?: number;
+      /** How many more passes the cinematographer gets (D-73); 0 when not set. */
+      camera_rounds: number;
+      /**
+       * Set only while a camera round runs (D-73): which round, the
+       * reviewer's camera check that asked for it, and where the
+       * cinematographer's previous script is held.
+       */
+      camera_round?: {
+        round: number;
+        of: number;
+        review: { fit: string; notes: string; breaks: string[] };
+        previous: string;
+      };
+    } | null;
   } | null;
   /**
    * When this assembly is a series draft, not a draft round or a rewrite:
@@ -9969,7 +9987,14 @@ function assembleRewrite(
       series,
       cinematography,
       video_prompt: pairing?.video_prompt
-        ? { label: pairing.video_prompt.label, slots: resolveVideoPromptSlots(layers) }
+        ? {
+            label: pairing.video_prompt.label,
+            slots: resolveVideoPromptSlots(layers),
+            ...(pairing.video_prompt.max_camera_chars !== undefined
+              ? { max_camera_chars: pairing.video_prompt.max_camera_chars }
+              : {}),
+            camera_rounds: pairing.video_prompt.camera_rounds ?? 0,
+          }
         : null,
     },
     series: null,
@@ -11006,6 +11031,19 @@ function planStep(
         ...(slots.negatives.length > 0
           ? { negatives: slots.negatives.map((negative) => negative.text) }
           : {}),
+        ...(asm.rewrite.video_prompt.max_camera_chars !== undefined
+          ? { max_camera_chars: asm.rewrite.video_prompt.max_camera_chars }
+          : {}),
+        ...(asm.rewrite.video_prompt.camera_round && step.def.id === "cinematography"
+          ? {
+              camera_round: {
+                round: asm.rewrite.video_prompt.camera_round.round,
+                of: asm.rewrite.video_prompt.camera_round.of,
+                review: "camera-review",
+                previous: "previous/cinematography",
+              },
+            }
+          : {}),
         references,
         cinematographer: asm.rewrite.cinematography !== null,
         shot_book: asm.rewrite.cinematography?.shot_book != null,
@@ -11130,6 +11168,18 @@ function planStep(
   for (const earlier of STEP_READS[step.def.id]) {
     const done = held.get(earlier);
     if (done) addDir(earlier, done.frozen);
+  }
+  // A camera round (D-73): the cinematographer is given the reviewer's
+  // camera check and its own previous script, to mend what was named.
+  const round = asm.rewrite?.video_prompt?.camera_round;
+  if (round && step.def.id === "cinematography") {
+    addText("camera-review", "packet/inputs/camera-review.json", {
+      schema: "bungo-camera-review/v1",
+      round: round.round,
+      of: round.of,
+      ...round.review,
+    });
+    addDir("previous/cinematography", round.previous);
   }
   const standard = asm.standard ? standardView(asm.standard) : null;
   if (standard && (step.def.id === "write" || step.def.id === "review"))
@@ -11763,6 +11813,9 @@ function limitsOf(asm: Assembly): WatchOptions {
  * was already collected for the same inputs, pick up a run that is still in
  * flight, or dispatch a new attempt and wait for it.
  */
+/** The reviewer's camera check that asks for a camera round (D-73). */
+type CameraRoundReview = { fit: string; notes: string; breaks: string[] };
+
 async function runStep(
   deps: Deps,
   hc: HcClient,
@@ -14282,6 +14335,14 @@ export async function cmdRewrite(
     );
   }
   const held = new Map<DraftStepId, HeldStep>();
+  // The cinematography and align runs a camera round replaced (D-73).
+  const replaced: {
+    round: number;
+    review: CameraRoundReview;
+    runs: HeldStep[];
+    /** Why the round's runs were not kept, when they failed (D-73). */
+    failed?: string;
+  }[] = [];
   try {
     for (const step of asm.steps) {
       held.set(step.def.id, await runStep(deps, hc, asm, step, held));
@@ -14292,6 +14353,49 @@ export async function cmdRewrite(
           asm.fill ? { fill: "next", caps: asm.fill } : { fill: "off" },
         ))
           deps.progress(line);
+    }
+    // Camera rounds (D-73), only when the person set some: while the
+    // reviewer does not pass the camera, the cinematographer gets one more
+    // pass with the reviewer's breaks, then the reviewer checks again.
+    const mode = asm.rewrite?.video_prompt;
+    const cine = asm.steps.find((s) => s.def.id === "cinematography");
+    const align = asm.steps.find((s) => s.def.id === "align");
+    for (let round = 1; mode && cine && align && round <= mode.camera_rounds; round += 1) {
+      const lastAlign = held.get("align") as HeldStep;
+      const lastCine = held.get("cinematography") as HeldStep;
+      const check = cameraCheckOf(readCandidateJson(lastAlign.frozen, ALIGNMENT_FILE));
+      if (check === null || check.fit === "yes") break;
+      const review = { fit: check.fit, notes: check.notes, breaks: check.breaks };
+      deps.progress(
+        `Camera round ${round} of ${mode.camera_rounds}: the reviewer's camera check is "${check.fit}"; the cinematographer mends it, then the reviewer checks again.`,
+      );
+      const roundAsm: Assembly = {
+        ...asm,
+        rewrite: {
+          ...(asm.rewrite as NonNullable<Assembly["rewrite"]>),
+          video_prompt: {
+            ...mode,
+            camera_round: { round, of: mode.camera_rounds, review, previous: lastCine.frozen },
+          },
+        },
+      };
+      // A round that fails leaves the rewrite as the last pass made it: a
+      // round is a chance to mend the camera, never a new way to fail.
+      try {
+        const nextCine = await runStep(deps, hc, roundAsm, cine, held);
+        const trial = new Map(held).set("cinematography", nextCine);
+        const nextAlign = await runStep(deps, hc, asm, align, trial);
+        held.set("cinematography", nextCine).set("align", nextAlign);
+        replaced.push({ round, review, runs: [lastCine, lastAlign] });
+      } catch (error) {
+        if (!(error instanceof BungoError)) throw error;
+        const why = error.message.split("\n")[0] as string;
+        deps.progress(
+          `Camera round ${round} did not finish (${why}); the rewrite keeps the camera the reviewer checked before it.`,
+        );
+        replaced.push({ round, review, runs: [], failed: why });
+        break;
+      }
     }
   } catch (error) {
     // A rewrite whose alignment did not finish is not on record. The person
@@ -14566,6 +14670,20 @@ export async function cmdRewrite(
         }
       : {}),
     ...(rewrite.video_prompt ? { video_prompt: { label: rewrite.video_prompt.label } } : {}),
+    ...(replaced.length > 0
+      ? {
+          camera_rounds: replaced.map(({ round, review, runs: done, failed }) => ({
+            round,
+            review,
+            ...(failed !== undefined ? { failed } : {}),
+            replaced: done.map((step) => ({
+              step: step.run.step,
+              run_id: step.run.run_id,
+              evidence: fileEvidence(project, step.run, step.frozen),
+            })),
+          })),
+        }
+      : {}),
     runs: runs.map((r) => r.run_id),
     evidence: `story-roadmap/runs/${rewrite.id}`,
   };
@@ -14579,6 +14697,16 @@ export async function cmdRewrite(
       at,
     );
   }
+  // A run a camera round replaced is filed with the rewrite, as its round (D-73).
+  for (const { round, runs: done } of replaced)
+    for (const step of done)
+      saveRun(
+        project,
+        { ...step.run, draft_record: record.id },
+        "adopted",
+        `filed as camera round ${round}'s replaced ${step.run.step} run of ${record.id} at revision ${story.revision}`,
+        at,
+      );
   const sceneLines = scenes.flatMap((scene) => {
     const camera = cameraLine(scene);
     // The sound as a renderer reads it (D-73): a sound held as filed that
@@ -18224,8 +18352,20 @@ export async function cmdVideoPrompt(
       built.problems,
     );
   }
-  const { prompt, markdown, characters } = built;
+  const { prompt, markdown, characters, feasibility } = built;
   const warnings = [...built.warnings];
+  // The camera texts' lengths (D-73): the longest is reported, and each
+  // past the length the person set is a warning, never a limit.
+  const cameraLongest =
+    built.camera_texts.length === 0
+      ? null
+      : built.camera_texts.reduce((a, b) => (b.characters > a.characters ? b : a));
+  const maxCamera = pairing?.video_prompt?.max_camera_chars;
+  if (maxCamera !== undefined)
+    for (const text of built.camera_texts.filter((t) => t.characters > maxCamera))
+      warnings.push(
+        `The camera text from ${text.from} has ${text.characters} characters, over the ${maxCamera} your person set (script_types.${JSON.stringify(rewrite.style)}.video_prompt.max_camera_chars). It is assembled anyway; a shorter camera line reads better to a video model.`,
+      );
   const json = `${JSON.stringify(prompt, null, 2)}\n`;
   // What the rewrite's reviewer said of what the prompt rests on (D-71):
   // a check that did not pass is told, with its breaks, and nothing is
@@ -18252,11 +18392,16 @@ export async function cmdVideoPrompt(
         ]
       : [];
   const head = [
-    `Single-shot video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}), ${prompt.total_seconds} seconds${label !== null ? `, for ${label}` : ""}.`,
+    `Video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}): one generation request of ${prompt.shots ?? prompt.sections.length} shot${(prompt.shots ?? 0) === 1 ? "" : "s"}, ${prompt.total_seconds} seconds${label !== null ? `, for ${label}` : ""}.`,
     "",
     ...markdown.trimEnd().split("\n"),
     "",
     `Prompt length: ${characters} characters${maxChars !== undefined ? ` (your person's limit: ${maxChars})` : ""}.`,
+    ...(cameraLongest !== null
+      ? [
+          `Longest camera text: ${cameraLongest.characters} characters, from ${cameraLongest.from}${maxCamera !== undefined ? ` (your person's limit: ${maxCamera})` : ""}.`,
+        ]
+      : []),
     ...[...notInMode, ...warnings].map((w) => `Warning: ${w}`),
   ];
   if (options.dryRun)
@@ -18269,7 +18414,9 @@ export async function cmdVideoPrompt(
         prompt,
         markdown,
         characters,
+        camera_longest: cameraLongest,
         review,
+        feasibility,
         warnings,
       },
       text: [...head, "Dry run: nothing was written or recorded."],
@@ -18295,6 +18442,8 @@ export async function cmdVideoPrompt(
     json_sha256: sha256(json),
     characters,
     review,
+    feasibility,
+    camera_longest: cameraLongest,
     evidence: rel,
     recorded_at: deps.now().toISOString(),
   };
@@ -18308,7 +18457,9 @@ export async function cmdVideoPrompt(
       prompt,
       markdown,
       characters,
+      camera_longest: cameraLongest,
       review,
+      feasibility,
       warnings,
       revision: next.revision,
     },

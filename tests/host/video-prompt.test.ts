@@ -337,7 +337,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     });
     const dir = path.join(world.root, ...String(stored["evidence"]).split("/"));
     const md = fs.readFileSync(path.join(dir, "video-prompt.md"), "utf8");
-    expect(md.startsWith("# Single-shot video, 10 seconds\n")).toBe(true);
+    expect(md.startsWith("# One video, 10 seconds, in one generation request\n")).toBe(true);
     const json = JSON.parse(fs.readFileSync(path.join(dir, "video-prompt.json"), "utf8"));
     expect(json.schema).toBe("bungo-video-prompt/v1");
     expect(json.sections).toHaveLength(8);
@@ -1463,5 +1463,221 @@ describe("review 5: what the prompt rests on is kept and told (D-72)", () => {
     expect(procedure).toContain(
       'bungo direction --story <id> --decided-by person --relayed-from chat --verbatim "<their words, exactly>"',
     );
+  });
+});
+
+// Review 6 and the video-model readings (D-73). Every fixture is invented.
+describe("what video models needed in the prompt, and camera rounds (D-73)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+  });
+  const setMode = (mode: Record<string, unknown>): void =>
+    editShared(world, (layer) => {
+      const types = layer["script_types"] as Record<string, Record<string, unknown>>;
+      (types["short-gag"] as Record<string, unknown>)["video_prompt"] = mode;
+    });
+  /** A reviewer whose camera check reads from a list, one verdict per align run. */
+  const verdicts = (fits: string[]) => {
+    let n = 0;
+    return (doc: Script): void => {
+      const fit = fits[Math.min(n, fits.length - 1)] as string;
+      n += 1;
+      doc["camera"] = {
+        fit,
+        notes: fit === "yes" ? "Motivated moves." : "The push hides the paw.",
+        breaks: fit === "yes" ? [] : ["scene-2 pushes in past the paw on the lever"],
+      };
+    };
+  };
+
+  test("with camera_rounds set, a camera the reviewer did not pass goes back to the cinematographer once, with the breaks", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 2 });
+    const seen = gagAgent(
+      world,
+      () => {},
+      () => {},
+      verdicts(["no", "yes"]),
+    );
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(result.exit).toBe(0);
+    expect(seen.inputs["cinematography"]).toContain("camera-review");
+    expect(seen.inputs["cinematography"]).toContain("previous/cinematography/script.json");
+    expect(seen.prompts["cinematography"]).toContain(
+      "Camera round 1 of 2: the reviewer did not pass your camera.",
+    );
+    // Without the person's length, the cinematographer is told a short default.
+    expect(seen.prompts["cinematography"]).toContain("about 120 characters at most");
+    expect(seen.prompts["cinematography"]).toContain("You may make a scene's state more exact");
+    const record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(record["alignment"]["camera"]).toMatchObject({ fit: "yes" });
+    expect(record["camera_rounds"]).toHaveLength(1);
+    expect(record["camera_rounds"][0]).toMatchObject({
+      round: 1,
+      review: { fit: "no", breaks: ["scene-2 pushes in past the paw on the lever"] },
+    });
+    expect(record["camera_rounds"][0]["replaced"].map((r: { step: string }) => r.step)).toEqual([
+      "cinematography",
+      "align",
+    ]);
+    for (const ref of record["camera_rounds"][0]["replaced"] as { evidence: string }[])
+      expect(fs.existsSync(path.join(world.root, ...ref.evidence.split("/")))).toBe(true);
+    expect(record["runs"]).not.toContain(record["camera_rounds"][0]["replaced"][0]["run_id"]);
+  });
+
+  test("a camera round that fails keeps the rewrite as the reviewer checked it before", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    let passes = 0;
+    gagAgent(
+      world,
+      () => {},
+      (script) => {
+        passes += 1;
+        if (passes === 2) script["__raw"] = "not json";
+      },
+      verdicts(["no", "yes"]),
+    );
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(result.exit).toBe(0);
+    expect(passes).toBe(2);
+    const record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(record["alignment"]["camera"]).toMatchObject({ fit: "no" });
+    expect(record["camera_rounds"]).toEqual([
+      expect.objectContaining({ round: 1, failed: expect.any(String), replaced: [] }),
+    ]);
+  });
+
+  test("rounds stop at the person's number, and without camera_rounds nothing runs again", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(
+      world,
+      () => {},
+      () => {},
+      verdicts(["no", "partly"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    let record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(record["camera_rounds"]).toHaveLength(1);
+    expect(record["alignment"]["camera"]).toMatchObject({ fit: "partly" });
+
+    setMode({});
+    const seen = gagAgent(
+      world,
+      () => {},
+      () => {},
+      verdicts(["no"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(record).not.toHaveProperty("camera_rounds");
+    expect(record["alignment"]["camera"]).toMatchObject({ fit: "no" });
+    expect(seen.inputs["cinematography"]).not.toContain("camera-review");
+  });
+
+  test("the prompt says one request of several shots, warns of a line that cannot fit and a crowded beat, and reports the longest camera text", async () => {
+    configure();
+    setMode({ label: "any video model", max_camera_chars: 20 });
+    const seen = gagAgent(world, (script) => {
+      const long = "Not today, toaster, not tomorrow, not on any morning of this whole long week.";
+      script["piece"]["dialogue_lock"]["lines"][0]["line"] = long;
+      script["scenes"][1]["dialogue"][0]["line"] = long;
+      script["scenes"][1]["dialogue"][0]["at_seconds"] = 5;
+      script["piece"]["dialogue_lock"]["lines"][0]["at_seconds"] = 9;
+      script["scenes"][1]["beats"] = [
+        { duration: 3, action: "Pip speaks to the toaster.", camera: "Slow push in" },
+        {
+          duration: 0.5,
+          action: "The lever snaps.",
+          camera: "Whip pan to the lever",
+          performance: "Pip flinches, then freezes.",
+        },
+        { duration: 2.5, action: "The toast launches.", camera: "Crash zoom onto Pip" },
+      ];
+      script["piece"]["continuity"] = {
+        space: "The counter runs left to right; the toaster sits screen left of Pip.",
+        light: "Window light from the set's right side.",
+        hands: null,
+      };
+      script["scenes"][1]["state"] = {
+        start: "Lever up, toast in the slots",
+        end: "Toast in the sink",
+      };
+      script["piece"]["negatives"] = [
+        "captions or subtitles of any kind",
+        { text: "Mouth movement", except: "when Pip says the locked line." },
+      ];
+    });
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    expect(seen.prompts["rewrite"]).toContain("piece.continuity names the space");
+    expect(seen.prompts["rewrite"]).toContain("stays under 20 characters");
+    expect(seen.prompts["rewrite"]).toContain('"except": "<when a beat needs it>"');
+    expect(seen.prompts["align"]).toContain("every spoken line can be said in the seconds it has");
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    expect(result.code).toBe(0);
+    const data = JSON.parse(result.out) as {
+      markdown: string;
+      feasibility: string[];
+      warnings: string[];
+      camera_longest: { from: string; characters: number };
+      video_prompt: Record<string, unknown>;
+    };
+    expect(data.markdown).toContain(
+      "2 shots over 10 seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take.",
+    );
+    expect(data.markdown).toContain(
+      "- Space and screen direction, kept across every cut: The counter runs left to right; the toaster sits screen left of Pip.",
+    );
+    expect(data.markdown).toContain("  - As the shot starts: Lever up, toast in the slots");
+    expect(data.markdown).toContain("  - As the shot ends: Toast in the sink");
+    expect(data.markdown).toContain("- Mouth movement, except when Pip says the locked line");
+    expect(data.feasibility).toHaveLength(2);
+    expect(data.feasibility[0]).toContain("Pip's line \"Not today, toaster, not tomorrow");
+    expect(data.feasibility[0]).toContain("has 1 s from 9 s to the end of its scene");
+    expect(data.feasibility[1]).toContain(
+      "Beat 1 of scene scene-2 (7–7.5 s) is shorter than a second",
+    );
+    for (const line of data.feasibility) expect(data.warnings).toContain(line);
+    expect(data.camera_longest.characters).toBeGreaterThan(20);
+    expect(data.warnings.some((w) => w.includes("max_camera_chars"))).toBe(true);
+    expect(data.video_prompt).toMatchObject({
+      feasibility: data.feasibility,
+      camera_longest: data.camera_longest,
+    });
+    expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({
+      type: "video-prompt",
+      feasibility: data.feasibility,
+    });
+    const text = await cli(["video-prompt", "--story", QUICK, "--dry-run"]);
+    expect(text.out).toContain(
+      "one generation request of 2 shots, 10 seconds, for any video model.",
+    );
+    expect(text.out).toContain(`Longest camera text: ${data.camera_longest.characters} characters`);
+  });
+
+  test("a misshapen continuity, state or scoped negative is a named problem in the mode", async () => {
+    configure();
+    gagAgent(world, (script) => {
+      script["piece"]["continuity"] = { space: "left to right", weather: "rain" };
+      script["scenes"][0]["state"] = { start: 3 };
+      script["piece"]["negatives"] = [{ text: "a dog", unless: "never" }];
+    });
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {}).catch(
+      (error: unknown) => error,
+    );
+    const message = result instanceof BungoError ? result.message : JSON.stringify(result);
+    expect(message).toContain(
+      'piece.continuity has "weather", which it does not take (only space, light, hands)',
+    );
+    expect(message).toContain("scenes[0].state.start must be text");
+    expect(message).toContain('piece.negatives must be a list of text, or of { "text", "except" }');
   });
 });
