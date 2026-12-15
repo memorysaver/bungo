@@ -116,9 +116,12 @@ export interface LayerRules extends ScopeRules {
   /**
    * When a principles update is due: after this many reactions in the voice
    * log since the last update. There is no built-in number; without it bungo
-   * only reports the count.
+   * only reports the count. `offer_on_iterate: false` switches off the offer
+   * of principle convergence after `feel` and the person's `direction`
+   * (D-59); the count and the manual command remain. Either key may stand
+   * alone.
    */
-  compounding?: { reactions_before_update: number };
+  compounding?: { reactions_before_update?: number; offer_on_iterate?: boolean };
   hard_rules?: HardRule[];
   /** Extra human gates per stage. Additive only. */
   required_gates?: Partial<Record<StageId, string[]>>;
@@ -634,16 +637,20 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
   const compounding = layer["compounding"];
   if (compounding !== undefined) {
     const count = isRecord(compounding) ? compounding["reactions_before_update"] : undefined;
+    const offer = isRecord(compounding) ? compounding["offer_on_iterate"] : undefined;
     if (
       !isRecord(compounding) ||
-      Object.keys(compounding).some((key) => key !== "reactions_before_update") ||
-      typeof count !== "number" ||
-      !Number.isInteger(count) ||
-      count < 1
+      Object.keys(compounding).length === 0 ||
+      Object.keys(compounding).some(
+        (key) => key !== "reactions_before_update" && key !== "offer_on_iterate",
+      ) ||
+      (count !== undefined &&
+        (typeof count !== "number" || !Number.isInteger(count) || count < 1)) ||
+      (offer !== undefined && typeof offer !== "boolean")
     ) {
       throw configError(
         "invalid_layer",
-        `${where}.compounding: needs reactions_before_update, a whole number of at least 1, and nothing else. bungo does not fill it in.`,
+        `${where}.compounding: holds reactions_before_update (a whole number of at least 1), offer_on_iterate (true or false), or both, and nothing else. Either may stand alone. bungo does not fill either in.`,
       );
     }
   }
@@ -953,9 +960,25 @@ export function storyBrief(layers: readonly LayerRules[]): {
 export function compoundingThreshold(layers: readonly LayerRules[]): number | undefined {
   let threshold: number | undefined;
   for (const layer of layers) {
-    if (layer.compounding !== undefined) threshold = layer.compounding.reactions_before_update;
+    const count = layer.compounding?.reactions_before_update;
+    if (count !== undefined) threshold = count;
   }
   return threshold;
+}
+
+/**
+ * Whether principle convergence is offered after the steps that add the
+ * person's words (`feel`, `direction --decided-by person`): on unless the
+ * latest layer that says so switches it off (D-59). Switching it off keeps
+ * the count and the manual command.
+ */
+export function offerOnIterate(layers: readonly LayerRules[]): boolean {
+  let offer = true;
+  for (const layer of layers) {
+    const value = layer.compounding?.offer_on_iterate;
+    if (value !== undefined) offer = value;
+  }
+  return offer;
 }
 
 function checkOrder(layers: readonly LayerRules[]): void {
