@@ -2754,3 +2754,86 @@ describe("review 9: denied takes, moving cameras and edges kept in place (D-75)"
     expect(section).not.toContain("4.0000004");
   });
 });
+
+describe("review 10: denials with a word between, and move words that are nouns (D-77)", () => {
+  const built = (change: (doc: Record<string, any>) => void) => {
+    const result = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit(change),
+      slots: slots(),
+      label: null,
+    });
+    if (!result.ok) throw new Error(result.problems.join("; "));
+    return result;
+  };
+
+  test("a denial with an article, 'in', 'one' or a sizing word between still denies the take (Fable 10.2)", () => {
+    for (const [words, takesOn] of [
+      ["not a single continuous take", false],
+      ["not in one take", false],
+      ["never a long continuous take", false],
+      ["ends the long oner", false],
+      ["instead of one long continuous take", false],
+      // Review 9's phrases read as before.
+      ["the push ends on her hand with no cut", true],
+      ["not a cut but one continuous take", true],
+      ["no continuous take", false],
+    ] as const) {
+      const result = built((doc) => {
+        doc["scenes"][0]["camera"]["transition_out"] = words;
+      });
+      expect(result.prompt.takes_on, words).toBe(takesOn);
+    }
+  });
+
+  /** A ten-second scene: the given camera held to the end, then a half-second beat. */
+  const crowded = (camera: string) =>
+    built((doc) => {
+      delete doc["piece"]["dialogue_lock"];
+      doc["piece"]["total_seconds"] = 10;
+      doc["piece"]["punchline"]["seconds"] = [1, 10];
+      doc["scenes"] = [
+        {
+          id: "scene-1",
+          picture: "Pip at the counter",
+          voiceover: null,
+          timing_seconds: 10,
+          on_screen: null,
+          beats: [
+            {
+              seconds: [0, 9.5],
+              action: "Pip waits.",
+              camera,
+              camera_through: "end",
+              performance: "Deadpan.",
+            },
+            { seconds: [9.5, 10], action: "The lever clicks.", performance: "A blink." },
+          ],
+        },
+      ];
+    }).feasibility;
+
+  test("a still camera that names a truck, leading lines or rising steam is no move (Fable 10.3)", () => {
+    for (const camera of [
+      "Locked off wide, leading lines to the counter",
+      "Static wide on the delivery truck",
+      "Static, steam rises from the cup",
+    ])
+      expect(crowded(camera), camera).toEqual([]);
+  });
+
+  test("a truck with a direction, trucks and trucking are still moves (Fable 10.3)", () => {
+    for (const camera of [
+      "Locked off, then truck left fast",
+      "Static, then truck in on the toaster",
+      "Locked off, then the camera trucks alongside Pip",
+      "Static, then trucking right with Pip",
+      "Static, then the camera rises",
+      "Static at first, then leading Pip out",
+    ])
+      expect(crowded(camera), camera).toEqual([
+        expect.stringContaining("a camera move that runs through it"),
+      ]);
+  });
+});

@@ -217,9 +217,15 @@ function said(value: string | null | undefined): value is string {
 /** A camera that says it stays still (D-75): the vocabulary's "locked off" and its kin. */
 const STATIC_CAMERA =
   /\b(locked[- ]?off|static|still frame|fixed (frame|camera|shot)|no (camera )?move(ment)?)\b/i;
-/** Words of a move, which a camera that also says it is still still makes. */
+/**
+ * Words of a move, which a camera that also says it is still still makes.
+ * Words that are also nouns or another subject's verb count only as a move
+ * (D-77): "truck" with a direction, never "the delivery truck"; "leading",
+ * never "leading lines"; "rises" or "sinks" said of the camera, never
+ * "steam rises".
+ */
 const CAMERA_MOVING =
-  /\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|trucks?|trucking|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading|handheld|arcs?|booms?|drifts?|creeps?|swings?|rises|rising|sinks|sinking)\b/i;
+  /\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|trucks|trucking|truck\s+(left|right|in|out|alongside|back|forward|with)|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading(?!\s+lines?\b)|handheld|arcs?|booms?|drifts?|creeps?|swings?|(camera|it|we|lens|then)\s+(\w+ly\s+)?(rises|rising|sinks|sinking))\b/i;
 
 /**
  * Whether a beat's camera moves (D-75): it says something, and not only
@@ -1017,14 +1023,17 @@ const TAKE_ON =
   /\b(continuous (take|shot|move)|one take|single take|oner|no cut|without a cut|unbroken (take|shot))\b/gi;
 
 /**
- * A word right before a take's name, with only "a", "an", "the" or "one"
- * between, that denies it (D-75, D-76): "not a continuous take", "no continuous
- * take", "rather than one take". A word further back is about something
- * else: "not a cut but one continuous take" names one.
+ * A word right before a take's name that denies it (D-75, D-76): "not a
+ * continuous take", "no continuous take", "rather than one take". Between
+ * them only an article, "one", "in" or a word that sizes the take
+ * ("single", "long", "true", "real", D-77): "not in one take", "never a
+ * long continuous take". A word further back is about something else:
+ * "not a cut but one continuous take" names one.
  */
-const DENIED = /\b(not|never|no|no longer|instead of|rather than)\s+((a|an|the|one)\s+)*$/i;
-/** The same, for words that end a take: "ends the oner". Never for "no cut" (D-76). */
-const ENDED = /\b(ends?|ending|breaks?|broken)\s+((a|an|the|one)\s+)*$/i;
+const DENIED =
+  /\b(not|never|no|no longer|instead of|rather than)\s+((a|an|the|one|in|single|long|true|real)\s+)*$/i;
+/** The same, for words that end a take: "ends the long oner". Never for "no cut" (D-76, D-77). */
+const ENDED = /\b(ends?|ending|breaks?|broken)\s+((a|an|the|one|in|single|long|true|real)\s+)*$/i;
 
 /** A transition's kind as words: "continuous-take" reads "continuous take" (D-72, D-75). */
 function kindWords(kind: string): string {
