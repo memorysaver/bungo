@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f16fa70107d151-1a110b-0
+title: Records updated
+status: recorded
+description: S-26 carries the verification run at 330e679 and why no attempt was dispatched
+refs:
+- S-26
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:14:49.365Z
+updated_at: 2026-12-15T13:14:49.365Z
+data:
+  recorded_at: 2026-12-15T13:14:49.365Z
+  revisions:
+    S-26: 0cbb8ed11aad1e8ecc35b7d7a3663b49b5a11026e1449da41a987ad31952b029
+  transitions:
+  - after_revision: 0cbb8ed11aad1e8ecc35b7d7a3663b49b5a11026e1449da41a987ad31952b029
+    before_revision: 82baadd54fbe3504c15999a64c8e06261c908ca68cd1a7be45ac961964c08b6d
+    from: pending
+    id: S-26
+    kind: story
+    to: pending

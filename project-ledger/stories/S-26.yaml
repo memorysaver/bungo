@@ -43,8 +43,26 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T13:13:11.822Z
-updated_at: 2026-12-15T13:13:11.822Z
+updated_at: 2026-12-15T13:14:49.364Z
 data:
   base: 967d7c02ad069550e5af3081f12ed0f1a45f15f7
   branch: feat/workflow
+  feature_commits_through: 330e679634d00224f7eaba67cb705e5fcda9b6c9
   released_in: 0.22.0
+  verification:
+    aep_bound_evidence: 'none. aep dispatch start --story S-26 --base HEAD --owner claude --worktree <this worktree> refused with ''Worktree destination already exists'': dispatch only creates a new worktree and branch, and this work was assigned an existing worktree on feat/workflow, so no attempt was dispatched and aep verify run (which needs an attempt) was not used.'
+    bdd_coverage:
+      covered:
+      - 'derive-three-past-pieces, next-after-accepted-variant, warning-for-a-stage-passed, skip-silences-the-warning, skip-kept-across-derive, handoff-requirement-unchanged: tests/host/workflow.test.ts "end to end: derive, next after an accepted variant, a warning for a stage passed, a skip in the person''s words kept by a re-derive"'
+      - 'edit-without-words-refused: tests/host/workflow.test.ts "an edit takes the person''s words: refused without them, typed at a terminal, never from a run"'
+      - 'derivation, merge rule and piece view: tests/core/workflow.test.ts (18 tests)'
+      not_literal: 'The acceptance case "a fourth piece that reached production without rewrite" is tested as a piece that reached the production handoff through a plain rewrite in another style: production handoff refuses a rewrite that is not on the ledger (unchanged, D-56, D-62), so a handoff without any rewrite cannot be recorded. The warning names rewrite:storyboard and the count of past pieces.'
+    manual_run_2026-12-15:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node v24.22.3, npm ci from the unchanged package-lock.json
+      head: 330e679634d00224f7eaba67cb705e5fcda9b6c9
+      note: Run by the implementing agent in the feature worktree; not produced by aep verify run, so not revision-bound by AEP. Later commits on the branch change only this story record.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs byte-identical to the committed file, sha256 0c564febbc98aa04aedab05215c5f01f3c2a9fcc517988488632b87e0d4d8dc7; node dist/cli.mjs --version prints 0.21.1 (the version bump is the release step)
+      npm_run_check: exit 0; all 154 files formatted; no warnings, lint or type errors in 116 files
+      npm_test: exit 0 (npm test -- --maxWorkers=4); test files 67 passed (67); tests 1050 passed (1050)
