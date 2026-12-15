@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { main } from "../../src/cli.ts";
 import { BungoError } from "../../src/core/errors.ts";
-import { HcTransportError } from "../../src/hc/client.ts";
+import { HcRpcError, HcTransportError } from "../../src/hc/client.ts";
 import { candidateDigest } from "../../src/core/contracts.ts";
 import { scanDir } from "../../src/host/fsio.ts";
 import { openProject } from "../../src/host/project.ts";
@@ -245,6 +245,12 @@ function gagAgent(
       // A stand-in may sit on its boot screen and never start.
       if (script["__boot"] === true) {
         terminal.status = null;
+        return;
+      }
+      // A stand-in may start, then stop its turn without its result file.
+      if (script["__stop"] === true) {
+        fs.writeFileSync(path.join(dir, "script.json"), JSON.stringify(script, null, 2));
+        terminal.status = "done";
         return;
       }
       // A stand-in may hand in a file that is not JSON at all.
@@ -2025,6 +2031,137 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect((await cli(["video-prompt", "--story", QUICK, "--rewrite", record["id"]])).code).toBe(0);
   });
 
+  /** From now on, hc refuses to end any terminal that starts after the first `from`. */
+  const killsFailFrom = (from: number): void => {
+    const kill = world.hc.kill.bind(world.hc);
+    world.hc.kill = (address: string) =>
+      world.hc.terminals.findIndex((t) => t.address === address) >= from
+        ? Promise.reject(new HcRpcError("internal", -32603, "kill failed"))
+        : kill(address);
+  };
+  const stillRunning = (address: string) =>
+    `Terminal ${address} could not be ended and may still be running: end it with \`hc kill ${address}\`.`;
+
+  test("a rejected camera pass whose terminal could not be ended is named in still_running (Astra 9.1)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(
+      world,
+      () => {},
+      passes({
+        2: (script) => {
+          script["scenes"][1]["beats"][0]["camera"] = "Whip pan to the toaster";
+          killsFailFrom(world.hc.terminals.length - 1);
+        },
+      }),
+      verdicts(["no", "yes"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const address = world.hc.terminals.at(-1)?.address ?? "";
+    const pass = runsOf("cinematography").at(-1);
+    expect(pass?.state).toBe("invalid");
+    expect(pass?.left_running).toBe(address);
+    const round = latest()["camera_rounds"][0];
+    expect(round["failed"]).toContain("the cinematographer's pass was rejected");
+    expect(round["still_running"]).toEqual([stillRunning(address)]);
+    expect(world.progress.join("\n")).toContain(`hc kill ${address}`);
+  });
+
+  test("a camera pass that stops without a result, whose terminal could not be ended, is named in still_running (Fable 9.2)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(
+      world,
+      () => {},
+      passes({
+        2: (script) => {
+          script["__stop"] = true;
+          killsFailFrom(world.hc.terminals.length - 1);
+        },
+      }),
+      verdicts(["no"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const address = world.hc.terminals.at(-1)?.address ?? "";
+    const pass = runsOf("cinematography").at(-1);
+    expect(pass?.state).toBe("failed");
+    expect(pass?.history.at(-1)?.note).toContain("the agent stopped");
+    expect(pass?.left_running).toBe(address);
+    expect(latest()["camera_rounds"][0]["still_running"]).toEqual([stillRunning(address)]);
+  });
+
+  test("a camera pass hc answers with an error after its terminal started, whose terminal could not be ended, is named in still_running (Fable 9.2)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(
+      world,
+      () => {},
+      // It hands in nothing: bungo looks at its terminal to see it start.
+      passes({ 2: (script) => (script["__hang"] = true) }),
+      (doc) => {
+        verdicts(["no"])(doc);
+        // The next terminal starts; then hc answers its calls with an error.
+        const from = world.hc.terminals.length;
+        const broken = (address: string) =>
+          world.hc.terminals.findIndex((t) => t.address === address) >= from;
+        const refused = () =>
+          Promise.reject(new HcRpcError("internal", -32603, "registry is broken"));
+        const get = world.hc.get.bind(world.hc);
+        const read = world.hc.read.bind(world.hc);
+        world.hc.get = (address: string) => (broken(address) ? refused() : get(address));
+        world.hc.read = ((address: string) =>
+          broken(address) ? refused() : read()) as typeof world.hc.read;
+        killsFailFrom(from);
+      },
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const address = world.hc.terminals.at(-1)?.address ?? "";
+    const pass = runsOf("cinematography").at(-1);
+    expect(pass?.terminal.address).toBe(address);
+    expect(pass?.state).toBe("failed");
+    expect(pass?.history.at(-1)?.note).toContain(`after terminal ${address} had started`);
+    expect(pass?.left_running).toBe(address);
+    expect(latest()["camera_rounds"][0]["still_running"]).toEqual([stillRunning(address)]);
+  });
+
+  test("a rewrite whose named runs are all gone, with only a replaced camera left, is not read (Astra 9.4)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(world, () => {}, passes({ 2: repair }), verdicts(["no", "yes"]));
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const record = latest();
+    const [replaced] = runsOf("cinematography");
+    const named = record["runs"] as string[];
+    expect(named).not.toContain(replaced?.run_id);
+    const project = openProject(world.root);
+    const aside = path.join(world.root, "runs-aside");
+    fs.mkdirSync(aside);
+    for (const id of named)
+      fs.renameSync(path.join(project.state, "runs", id), path.join(aside, id));
+    // Only what the round replaced is left on record: the first camera and its review.
+    const superseded = (record["camera_rounds"][0]["replaced"] as { run_id: string }[]).map(
+      (r) => r.run_id,
+    );
+    expect(superseded).toContain(replaced?.run_id);
+    expect(
+      listDraftRuns(project, QUICK)
+        .filter((r) => r.rewrite_id === record["id"])
+        .map((r) => r.run_id)
+        .sort(),
+    ).toEqual([...superseded].sort());
+    const gone = await cli(["video-prompt", "--story", QUICK, "--rewrite", record["id"], "--json"]);
+    expect(gone.code).not.toBe(0);
+    expect(gone.out + gone.err).toContain("evidence_missing");
+    for (const id of named) expect(gone.out + gone.err).toContain(id);
+    for (const id of named)
+      fs.renameSync(path.join(aside, id), path.join(project.state, "runs", id));
+    expect((await cli(["video-prompt", "--story", QUICK, "--rewrite", record["id"]])).code).toBe(0);
+  });
+
   test("rounds stop at the person's number, and without camera_rounds nothing runs again", async () => {
     configure();
     withCinematographer();
@@ -2150,5 +2287,48 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     );
     expect(message).toContain("scenes[0].state.start must be text");
     expect(message).toContain('piece.negatives must be a list of text, or of { "text", "except" }');
+  });
+});
+
+describe("doc comments sit on their own functions (Fable 9.4, Astra 9.5)", () => {
+  const source = fs.readFileSync(
+    path.join(
+      path.dirname(new URL(import.meta.url).pathname),
+      "..",
+      "..",
+      "src",
+      "host",
+      "commands.ts",
+    ),
+    "utf8",
+  );
+  /** The doc comments right above a declaration, with nothing but other doc comments between. */
+  const docsAbove = (declaration: string): string[] => {
+    const at = source.indexOf(`\n${declaration}`);
+    expect(at, declaration).toBeGreaterThan(0);
+    const docs: string[] = [];
+    let end = at;
+    for (;;) {
+      const before = source.slice(0, end);
+      if (!before.endsWith("*/")) break;
+      const start = before.lastIndexOf("/**");
+      docs.unshift(before.slice(start));
+      end = start - 1;
+      if (source[end] !== "\n") break;
+    }
+    return docs;
+  };
+
+  test("each named declaration has one doc comment, and it is its own", () => {
+    for (const [declaration, says] of [
+      ["function rewriteRunOf(", "The run whose script a rewrite holds"],
+      ["function readRewriteScript(", "A rewrite's script, read from the host's own evidence"],
+      ["type CameraRoundReview", "The reviewer's camera check"],
+      ["async function runStep(", "Run one step of a round to a held, verified candidate"],
+    ] as const) {
+      const docs = docsAbove(declaration);
+      expect(docs, declaration).toHaveLength(1);
+      expect(docs[0], declaration).toContain(says);
+    }
   });
 });

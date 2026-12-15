@@ -2091,7 +2091,7 @@ async function launchRun<T extends AnyRun>(
         const notEnded = await endTerminal(deps, project, hc, address);
         run = saveRun(
           project,
-          run,
+          { ...run, ...(notEnded !== null ? { left_running: address } : {}) },
           "failed",
           `${note}, after terminal ${address} had started; ${endedText(address, notEnded)}`,
           at,
@@ -9462,12 +9462,6 @@ function rewriteBase(
 }
 
 /**
- * The script of a rewrite record, as the host holds it: read from the
- * rewrite step's candidate dir, checked against its recorded digest, with
- * the host's frozen copy as fallback — the same rule as readRound. Never
- * from a file the person or an agent hands in now.
- */
-/**
  * The run whose script a rewrite holds (D-73, D-75): the cinematography run
  * its record names, else its rewrite run. With camera rounds a rewrite has
  * several cinematography runs, and only the one in record.runs is the
@@ -9500,7 +9494,9 @@ function rewriteRunOf(project: Project, storyId: string, record: RewriteRecord):
 
 /**
  * A rewrite's script, read from the host's own evidence of the run its
- * record names (D-73), checked against that run's digest.
+ * record names (D-73), checked against that run's digest, with the host's
+ * frozen copy as fallback. Never from a file the person or an agent hands
+ * in now.
  */
 function readRewriteScript(
   project: Project,
@@ -11709,7 +11705,7 @@ async function awaitHeld<T extends AnyRun>(
     const notEnded = await endTerminal(deps, project, hc, address);
     run = saveRun(
       project,
-      { ...run, start_screen: screen },
+      { ...run, start_screen: screen, ...(notEnded !== null ? { left_running: address } : {}) },
       "failed",
       `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; ${endedText(address, notEnded)}`,
       deps.now().toISOString(),
@@ -11784,7 +11780,20 @@ async function awaitHeld<T extends AnyRun>(
     ]);
   }
   const checked = verifyAndFreeze(deps, project, run, spec);
-  if (hcConfig(project).keep_terminals !== true) await endTerminal(deps, project, hc, address);
+  if (hcConfig(project).keep_terminals !== true) {
+    const notEnded = await endTerminal(deps, project, hc, address);
+    // A rejected run whose terminal could not be ended keeps it on its
+    // record (D-76), so a camera round that then fails names it in
+    // still_running. A held run is left as it was.
+    if (notEnded !== null && checked.problems.length > 0)
+      checked.run = saveRun(
+        project,
+        { ...checked.run, left_running: address },
+        checked.run.state,
+        endedText(address, notEnded),
+        deps.now().toISOString(),
+      );
+  }
   if (checked.problems.length > 0) {
     throw stepFailed(
       talk.rejected,
@@ -11836,11 +11845,6 @@ function limitsOf(asm: Assembly): WatchOptions {
   return asm.limits ?? watchOptions(asm.project, asm.layers);
 }
 
-/**
- * Run one step of a round to a held, verified candidate: reuse a result that
- * was already collected for the same inputs, pick up a run that is still in
- * flight, or dispatch a new attempt and wait for it.
- */
 /** The reviewer's camera check that asks for a camera round (D-73). */
 type CameraRoundReview = { fit: string; notes: string; breaks: string[] };
 
@@ -11960,6 +11964,11 @@ async function endRoundRuns(
   return left;
 }
 
+/**
+ * Run one step of a round to a held, verified candidate: reuse a result that
+ * was already collected for the same inputs, pick up a run that is still in
+ * flight, or dispatch a new attempt and wait for it.
+ */
 async function runStep(
   deps: Deps,
   hc: HcClient,
