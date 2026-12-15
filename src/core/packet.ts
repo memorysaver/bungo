@@ -304,7 +304,7 @@ function videoPromptSection(
   const lines = [
     "## Single-shot video prompt",
     "",
-    `This style makes one whole piece for a single-shot video model${v.label !== null ? ` (the person's label for it: ${v.label})` : ""}. ` +
+    `This style makes one whole piece for a video model that takes it as one generation request (several shots joined by cuts, or one continuous take)${v.label !== null ? ` (the person's label for it: ${v.label})` : ""}. ` +
       "After this rewrite, bungo assembles one paste-ready prompt from the script's fields, in eight sections in this order: " +
       "art direction, character and prop cards, beats second by second, camera, performance timing, sound and dialogue, negatives, punchline. " +
       "bungo adds no content of its own: what the prompt says is what these fields say.",

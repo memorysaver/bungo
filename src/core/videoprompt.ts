@@ -856,7 +856,7 @@ function feasibilityOf(
         said(beat.performance)
       )
         found.push(
-          `Beat ${index} of scene ${place.scene.id} (${range(at[0], at[1])}) is shorter than a second and carries an action, a camera move and a performance at once; a video model rarely shows all three in that time. Give it more time, or move one of them to the next beat.`,
+          `Beat ${index} (counting from 0) of scene ${place.scene.id} (${range(at[0], at[1])}) is shorter than a second and carries an action, a camera move and a performance at once; a video model rarely shows all three in that time. Give it more time, or move one of them to the next beat.`,
         );
     }
   }

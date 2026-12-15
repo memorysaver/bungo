@@ -1643,7 +1643,7 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect(data.feasibility[0]).toContain("Pip's line \"Not today, toaster, not tomorrow");
     expect(data.feasibility[0]).toContain("has 1 s from 9 s to the end of its scene");
     expect(data.feasibility[1]).toContain(
-      "Beat 1 of scene scene-2 (7–7.5 s) is shorter than a second",
+      "Beat 1 (counting from 0) of scene scene-2 (7–7.5 s) is shorter than a second",
     );
     for (const line of data.feasibility) expect(data.warnings).toContain(line);
     expect(data.camera_longest.characters).toBeGreaterThan(20);
