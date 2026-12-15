@@ -97,6 +97,22 @@ describe("principle sections: what the audit gives one verdict each", () => {
     expect(conflictFlagId({ skill: "a", quote: "q" }, { change: "add", text: "new" })).not.toBe(
       conflictFlagId({ skill: "a", quote: "q" }, { change: "add", text: "newer" }),
     );
+    // A linked edit that changes the passage is part of what the person decides on.
+    const linked = (text: string) =>
+      conflictFlagId(
+        { skill: "a", quote: "q" },
+        { change: "add", text: "new" },
+        {
+          skill: "a",
+          change: "replace",
+          find: "q",
+          text,
+        },
+      );
+    expect(linked("cut")).not.toBe(linked("drop"));
+    expect(linked("cut")).not.toBe(
+      conflictFlagId({ skill: "a", quote: "q" }, { change: "add", text: "new" }),
+    );
   });
 });
 

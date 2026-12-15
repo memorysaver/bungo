@@ -356,7 +356,14 @@ export interface PrincipleConflictFlag {
   };
   linked_edit?: string;
   /** The linked edit as it changes the passage, so the person sees what it removes or puts in its place. */
-  linked?: { skill: string; change: PrincipleEdit["change"]; find?: string; text?: string };
+  linked?: {
+    skill: string;
+    change: PrincipleEdit["change"];
+    find?: string;
+    text?: string;
+    /** The person's words the linked edit rests on, by ref. */
+    because?: string[];
+  };
   recorded_at: string;
 }
 
@@ -365,15 +372,31 @@ export interface PrincipleConflictRecord {
   flags: PrincipleConflictFlag[];
 }
 
+/**
+ * A conflict's identity: the passage on record, the edit's new text and, when
+ * another edit changes the passage, what that linked edit does to it. The
+ * person decides on all of it, so a different linked edit is a new question.
+ */
 export function conflictFlagId(
   conflict: { skill: string; quote: string },
   edit: Pick<PrincipleEdit, "change" | "find" | "text">,
+  linked?: Pick<PrincipleEdit, "skill" | "change" | "find" | "text">,
 ): string {
   return digestJson({
     kind: "principle-conflict",
     skill: conflict.skill,
     quote: squash(conflict.quote),
     new: edit.text !== undefined ? squash(edit.text) : `${edit.change}:${squash(edit.find ?? "")}`,
+    ...(linked !== undefined
+      ? {
+          linked: {
+            skill: linked.skill,
+            change: linked.change,
+            find: squash(linked.find ?? ""),
+            text: squash(linked.text ?? ""),
+          },
+        }
+      : {}),
   });
 }
 
@@ -387,7 +410,9 @@ export function conflictFlags(
   for (const edit of edits) {
     if (outcomes.get(edit.id) !== "pass") continue;
     for (const conflict of edit.conflicts ?? []) {
-      const id = conflictFlagId(conflict, edit);
+      const other =
+        conflict.edit !== undefined ? edits.find((e) => e.id === conflict.edit) : undefined;
+      const id = conflictFlagId(conflict, edit, other);
       const discuss = conflictNeedsDiscussion(conflict.kind);
       const seen = out.findIndex((f) => f.id === id);
       // The same passage against the same new text is one question; a kind
@@ -411,19 +436,17 @@ export function conflictFlags(
           because: edit.because.slice(),
         },
         ...(conflict.edit !== undefined ? { linked_edit: conflict.edit } : {}),
-        ...(() => {
-          const other = edits.find((e) => e.id === conflict.edit);
-          return other
-            ? {
-                linked: {
-                  skill: other.skill,
-                  change: other.change,
-                  ...(other.find !== undefined ? { find: other.find } : {}),
-                  ...(other.text !== undefined ? { text: other.text } : {}),
-                },
-              }
-            : {};
-        })(),
+        ...(other !== undefined
+          ? {
+              linked: {
+                skill: other.skill,
+                change: other.change,
+                ...(other.find !== undefined ? { find: other.find } : {}),
+                ...(other.text !== undefined ? { text: other.text } : {}),
+                because: other.because.slice(),
+              },
+            }
+          : {}),
         recorded_at: at.recorded_at,
       });
     }

@@ -1203,9 +1203,17 @@ describe("review 2 fixes: answered proposals, a mark while a proposal waits, lin
     expect(next().data["principles_convergence"]).toMatchObject({ stage: { kind: "none" } });
   });
 
-  test("a stale proposal with nothing of the person's pending names no command", async () => {
-    await direction("Name the source inline.");
-    await propose((run) => [add("e1", "Every fact names its source inline.", directionRefs(run))]);
+  test("a stale proposal with nothing of the person's pending names no command, in next, status or decide", async () => {
+    await direction("Cut an unsourced fact.");
+    await propose((run) => [
+      {
+        ...add("e1", "Otherwise cut the sentence or", directionRefs(run), {
+          conflicts: [{ skill: FLOOR, quote: "narrow the sentence", kind: "narrows" }],
+        }),
+        change: "replace",
+        find: "Otherwise narrow the sentence or",
+      },
+    ]);
     await review();
     const material = (readStoryOf(world, QUICK).material ?? []).at(-1) as { path: string };
     fs.writeFileSync(path.join(world.root, ...material.path.split("/")), "Other words.\n");
@@ -1216,6 +1224,23 @@ describe("review 2 fixes: answered proposals, a mark while a proposal waits, lin
     });
     expect(all(shown)).not.toContain("Principle convergence");
     expect(all(shown)).not.toContain("bungo setup assist principles");
+    const report = await status();
+    expect(all(report)).not.toContain("bungo setup assist principles (a new proposal)");
+    expect(all(report)).toContain("nothing to propose until they say more");
+    expect(JSON.stringify(report.data["waiting"])).not.toContain("bungo setup assist principles ");
+    expect(
+      await code(() => cmdSetup(world.deps, world.root, "assist", { task: "principles" })),
+    ).toBe("no_reactions/3");
+    const flag = readSetup<{ flags: { id: string }[] }>("principle-conflicts.json").flags[0] as {
+      id: string;
+    };
+    const decided = await cmdSetup(world.deps, world.root, "decide", {
+      flag: flag.id.slice(0, 12),
+      relayedFrom: CHAT,
+      verbatim: "Cut it.",
+    });
+    expect(all(decided)).not.toContain("bungo setup assist principles (a new proposal)");
+    expect(all(decided)).toContain("nothing to propose until they say more");
   });
 
   test("a house-rule mark added while a proposal drafted before it waits is still pending after that proposal is kept", async () => {
@@ -1244,16 +1269,19 @@ describe("review 2 fixes: answered proposals, a mark while a proposal waits, lin
     expect(all(after)).toContain("(1 direction)");
   });
 
-  test("a conflict changed through a linked edit shows that edit's passage and new text in full", async () => {
+  test("a conflict changed through a linked edit shows that edit's passage, new text and own words in full, after the new edit's words", async () => {
     await direction("Facts are cut, not narrowed.");
-    await propose((run) => [
-      add("e1", "Cut a fact you cannot source.", directionRefs(run), {
+    const first = (readStoryOf(world, QUICK).material ?? []).at(-1) as { name: string };
+    await direction("Say plainly where a claim stops.");
+    const second = (readStoryOf(world, QUICK).material ?? []).at(-1) as { name: string };
+    await propose(() => [
+      add("e1", "Cut a fact you cannot source.", [`direction/${QUICK}/${first.name}`], {
         conflicts: [
           { skill: FLOOR, quote: "narrow the sentence", kind: "contradicts", edit: "e2" },
         ],
       }),
       {
-        ...add("e2", "Otherwise cut the sentence or", directionRefs(run)),
+        ...add("e2", "Otherwise cut the sentence or", [`direction/${QUICK}/${second.name}`]),
         change: "replace",
         find: "Otherwise narrow the sentence or",
       },
@@ -1262,7 +1290,41 @@ describe("review 2 fixes: answered proposals, a mark while a proposal waits, lin
     const held = await failure(() => cmdSetup(world.deps, world.root, "principles", {}));
     expect(`${held.code}/${held.exit}`).toBe("conflicts_undecided/3");
     expect(held.message).toContain(
-      '      the linked edit e2, kept or dropped together with it: replace in house/fact-floor\n        this passage:\n          "Otherwise narrow the sentence or"\n        with:\n          "Otherwise cut the sentence or"',
+      '      the person\'s words behind it:\n        "Facts are cut, not narrowed."\n      the linked edit e2, kept or dropped together with it: replace in house/fact-floor\n        this passage:\n          "Otherwise narrow the sentence or"\n        with:\n          "Otherwise cut the sentence or"\n      the person\'s words behind the linked edit:\n        "Say plainly where a claim stops."',
     );
+  });
+
+  test("a decided conflict is asked again when only its linked edit changes", async () => {
+    await direction("Facts are cut, not narrowed.");
+    const linkedPair = (text: string) => (run: SetupRunFile) => [
+      add("e1", "Cut a fact you cannot source.", directionRefs(run), {
+        conflicts: [
+          { skill: FLOOR, quote: "narrow the sentence", kind: "contradicts", edit: "e2" },
+        ],
+      }),
+      {
+        ...add("e2", text, directionRefs(run)),
+        change: "replace",
+        find: "Otherwise narrow the sentence or",
+      },
+    ];
+    await propose(linkedPair("Otherwise cut the sentence or"));
+    await review();
+    const first = (
+      (await failure(() => cmdSetup(world.deps, world.root, "principles", {}))).details as {
+        conflicts: { id: string }[];
+      }
+    ).conflicts[0] as { id: string };
+    await cmdSetup(world.deps, world.root, "decide", {
+      flag: first.id.slice(0, 12),
+      relayedFrom: CHAT,
+      verbatim: "Cut it.",
+    });
+    // Same e1, a different e2: what the person would keep is different, so they are asked again.
+    await propose(linkedPair("Otherwise drop the sentence or"));
+    await review();
+    const again = await failure(() => cmdSetup(world.deps, world.root, "principles", {}));
+    expect(`${again.code}/${again.exit}`).toBe("conflicts_undecided/3");
+    expect(again.message).toContain('"Otherwise drop the sentence or"');
   });
 });

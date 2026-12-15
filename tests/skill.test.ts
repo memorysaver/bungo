@@ -385,5 +385,6 @@ describe("the stance, the start retry and story limits are in the help and the s
       "`bungo accept` prints no offer, so run `bungo next --story <id>` right after it.",
     );
     expect(flat(MAIN_SKILL.text)).toContain("Show each conflict in full");
+    expect(doc("json")).toContain("`proposed_at` (when the proposal it answers was made");
   });
 });

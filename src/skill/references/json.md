@@ -85,8 +85,11 @@ person agreed with a principle. `bungo setup principles` refused while a
 conflict waits carries the conflicts in `error.details.conflicts`
 (`conflicts_undecided`); its listing carries `held_back`, the ids of the
 edits the review did not pass. A principles update records `held_back`
-with the findings, and on an edit the person reworded `edited` and
-`proposed_text`.
+with the findings, `proposed_at` (when the proposal it answers was made; a
+house-rule mark added later is not answered by it), and on an edit the
+person reworded `edited` and `proposed_text`. A principle conflict on a
+linked edit carries `linked` (its skill, change, passage, new text and the
+person's words it rests on, by ref); its id covers the linked edit too.
 
 `bungo setup choose`, `log`, `standard` and `principles` refused for want of
 a terminal (`needs_person`) carry in `error.details` what the person decides

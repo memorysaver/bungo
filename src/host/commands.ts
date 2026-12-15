@@ -4493,9 +4493,19 @@ function conflictDiscussionLines(
         ]
       : ["      no words of the person's are on record behind it"]),
     ...newRequirement,
-    ...linkedChange,
     "      the person's words behind it:",
     ...said(behindNew),
+    ...(linkedChange.length > 0
+      ? [
+          ...linkedChange,
+          "      the person's words behind the linked edit:",
+          ...said(
+            (linked?.because ?? [])
+              .map((ref) => words.get(ref))
+              .filter((w): w is string => w !== undefined),
+          ),
+        ]
+      : []),
   ];
 }
 
@@ -4736,7 +4746,9 @@ async function decidePrincipleFlag(
       );
     else if (proposalStale(project, proposal))
       next.push(
-        "the proposal that declared it was made against principle skills, or words of the person's, that changed since, so it can no longer be kept; their decision is on record for a new one: bungo setup assist principles (a new proposal)",
+        pendingNow(project, setup).total > 0
+          ? "the proposal that declared it was made against principle skills, or words of the person's, that changed since, so it can no longer be kept; their decision is on record for a new one: bungo setup assist principles (a new proposal)"
+          : "the proposal that declared it was made against principle skills, or words of the person's, that changed since, so it can no longer be kept; their decision is on record, and none of their words is pending, so there is nothing to propose until they say more: bungo setup status",
       );
     else if (left.length > 0)
       next.push(
@@ -6397,7 +6409,9 @@ export async function cmdSetup(
       const open = review ? undecidedConflicts(project, edits, review) : [];
       waiting.push(
         proposalStale(project, edits)
-          ? "proposed principle edits were made against principle skills or words of the person's that changed since; they can no longer be reviewed or kept: bungo setup assist principles (a new proposal)"
+          ? pendingNow(project, setup).total > 0
+            ? "proposed principle edits were made against principle skills or words of the person's that changed since; they can no longer be reviewed or kept: bungo setup assist principles (a new proposal)"
+            : "proposed principle edits were made against principle skills or words of the person's that changed since; they can no longer be reviewed or kept, and none of the person's words is pending, so there is nothing to propose until they say more"
           : review === null
             ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review"
             : (
