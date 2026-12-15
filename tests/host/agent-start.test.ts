@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
-import { cmdDraft, type CommandResult } from "../../src/host/commands.ts";
+import { cmdDraft, cmdSetup, type CommandResult } from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
 import { listDraftRuns } from "../../src/host/runs.ts";
 import {
@@ -119,7 +119,7 @@ describe("an agent that does not start is started once more (D-60)", () => {
     );
     expect(text).toContain("    | Error: workspace routing discovery timed out");
     expect(text).toContain("Start timeout in force: 3 minutes (built-in default).");
-    expect(text).toContain("--start-timeout <seconds> on bungo draft or bungo rewrite");
+    expect(text).toContain("for this run:        bungo draft ... --start-timeout <seconds>");
     expect(text).toContain(
       `bungo story limits --story ${QUICK} --start-timeout <seconds> --decided-by person`,
     );
@@ -204,7 +204,7 @@ describe("the start timeout and the wait cap are the project's and the story's t
       "is still working after 40 seconds, the wait cap (rules layer story:quick-story (timeouts.wait_seconds))",
     );
     expect(error.message).toContain(
-      `for this story, bungo story limits --story ${QUICK} --wait-timeout <seconds>`,
+      `To wait longer: --wait-timeout <seconds> on bungo draft for one run; for this story, bungo story limits --story ${QUICK} --wait-timeout <seconds>`,
     );
     const [run] = runsOf();
     expect(run?.limits).toEqual({
@@ -262,5 +262,38 @@ describe("the start timeout and the wait cap are the project's and the story's t
     expect(error.message).toContain(
       "timeouts: takes start_seconds and wait_seconds, either or both, each a whole number of seconds of at least 1",
     );
+  });
+});
+
+describe("work that belongs to no story (D-60)", () => {
+  test("a setup run honours the shared layer's timeouts, and names only the remedies that apply to it", async () => {
+    editShared(world, (layer) => {
+      layer["timeouts"] = { start_seconds: 7 };
+    });
+    world.hc.screens = ["booting ..."];
+    world.hc.onRun = (_params, terminal) => {
+      terminal.status = null; // Every start sits on its boot screen.
+    };
+    const result = await cmdSetup(world.deps, world.root, "assist", { task: "samples" });
+    expect(result.exit).toBe(3);
+    expect(result.data["run_state"]).toBe("failed");
+    const text = result.text.join("\n");
+    expect(text).toContain(
+      "start 1 (terminal t1): start timeout: nothing happened within 7 seconds",
+    );
+    expect(text).toContain(
+      "start 2 (terminal t2): start timeout: nothing happened within 7 seconds",
+    );
+    expect(text).toContain(
+      "Start timeout in force: 7 seconds (rules layer shared:shared (timeouts.start_seconds)).",
+    );
+    expect(text).toContain(
+      '"timeouts": {"start_seconds": <seconds>} in story-rules/layers/shared.json',
+    );
+    expect(text).toContain('"hc": {"start_timeout_seconds": <seconds>}');
+    // No story and no per-run flag: neither is offered.
+    expect(text).not.toContain("bungo story limits");
+    expect(text).not.toContain("--story");
+    expect(text).not.toContain("bungo draft");
   });
 });

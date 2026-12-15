@@ -1655,12 +1655,25 @@ function runLimits(watch: WatchOptions): RunLimits {
  */
 function watchFor(project: Project, run: AnyRun): WatchOptions {
   const storyId = "story" in run && typeof run.story === "string" ? run.story : null;
-  if (storyId === null) return watchOptions(project);
   try {
-    return watchOptions(project, loadLayers(project, loadStory(project, storyId)));
+    // Work that belongs to no story (project setup) reads the shared layer.
+    const layers =
+      storyId === null
+        ? [loadSharedLayer(project)]
+        : loadLayers(project, loadStory(project, storyId));
+    return watchOptions(project, layers);
   } catch {
     return watchOptions(project);
   }
+}
+
+/** The command whose flags set this run's timeouts, or null when none does: only draft and rewrite take them. */
+function timeoutCommandOf(run: AnyRun): string | null {
+  if (!isDraftRun(run)) return null;
+  if (run.step === "rewrite" || run.step === "cinematography" || run.step === "align")
+    return "bungo rewrite";
+  if (run.step === "series" || run.step === "series-review") return null;
+  return "bungo draft";
 }
 
 /** A number of seconds as a person reads it. */
@@ -2020,7 +2033,8 @@ function notStartedLines(run: AnyRun): string[] {
  */
 function startFailureLines(run: AnyRun): string[] {
   const failures = run.start_failures ?? [];
-  const story = "story" in run && typeof run.story === "string" ? run.story : "<id>";
+  const story = "story" in run && typeof run.story === "string" ? run.story : null;
+  const command = timeoutCommandOf(run);
   const start = run.limits?.start_seconds;
   const lines = [
     `Run ${run.run_id}: the ${run.route.kind} agent did not start, and bungo started it once more; that did not start either.`,
@@ -2042,9 +2056,17 @@ function startFailureLines(run: AnyRun): string[] {
     failures.some((f) => f.kind === "start_timeout")
       ? "On a busy machine an agent can need longer to boot. To give it longer:"
       : "A boot error is the agent's own (its login, its network, its config): check it in a terminal of your own. To give a slow boot longer:",
-    `  for this run:        --start-timeout <seconds> on bungo draft or bungo rewrite`,
-    `  for this story:      bungo story limits --story ${story} --start-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"`,
-    `  for the project:     "timeouts": {"start_seconds": <seconds>} in a rules layer`,
+    ...(command !== null
+      ? [`  for this run:        ${command} ... --start-timeout <seconds>`]
+      : []),
+    ...(story !== null
+      ? [
+          `  for this story:      bungo story limits --story ${story} --start-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"`,
+        ]
+      : []),
+    story !== null
+      ? `  for the project:     "timeouts": {"start_seconds": <seconds>} in a rules layer`
+      : `  for the project:     "timeouts": {"start_seconds": <seconds>} in ${RULES_DIR}/layers/shared.json`,
     `  for this machine:    "hc": {"start_timeout_seconds": <seconds>} in ${STATE_DIR}/config.json`,
   );
   return lines;
@@ -9929,11 +9951,21 @@ async function awaitHeld<T extends AnyRun>(
   );
   if (waited.outcome === "timeout") {
     const waited = Math.round(watch.waitTimeoutMs / 1000);
-    const story = "story" in run && typeof run.story === "string" ? run.story : "<id>";
+    const story = "story" in run && typeof run.story === "string" ? run.story : null;
+    const command = timeoutCommandOf(run);
+    const longer = [
+      ...(command !== null ? [`--wait-timeout <seconds> on ${command} for one run`] : []),
+      ...(story !== null
+        ? [
+            `for this story, bungo story limits --story ${story} --wait-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"`,
+          ]
+        : []),
+      `for the project, "timeouts": {"wait_seconds": <seconds>} in a rules layer`,
+    ];
     throw notReady(
       "still_working",
       `The ${talk.what} is still working after ${secondsText(waited)}, the wait cap (${watch.from.wait}) (run ${run.run_id}, terminal ${address}). It was left running. Run \`${talk.again}\` again to keep waiting for it. To give up on it instead, end its terminal (\`hc kill ${address}\`) and run the same command again: a new attempt is started.\n` +
-        `To wait longer: --wait-timeout <seconds> on bungo draft or bungo rewrite for one run; for this story, bungo story limits --story ${story} --wait-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"; for the project, "timeouts": {"wait_seconds": <seconds>} in a rules layer.`,
+        `To wait longer: ${longer.join("; ")}.`,
       { run_id: run.run_id, wait_seconds: waited, from: watch.from.wait },
     );
   }
