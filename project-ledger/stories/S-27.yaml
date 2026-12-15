@@ -41,12 +41,35 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T14:48:56.179Z
-updated_at: 2026-12-15T14:48:56.179Z
+updated_at: 2026-12-15T14:50:03.556Z
 data:
   base: 796423eea7642a7db21dc7054bd57b54150f3981
   branch: fix/workflow-review-nits
+  feature_commits_through: 31d49a7
   released_in: 0.22.1
   review_3:
     change: C-28 replaces C-27 (accepted change contracts are immutable; no lighter aep route changes an accepted spec)
     decision: D-66
     verdict: approve; the five optional follow-ups fixed on the branch
+  verification:
+    adjusted_assertion: tests/core/workflow.test.ts 'the commands name the piece's own ids ...' asserted stageCommand(production-release) for a piece with no build contains '--build <build id>'; that command cannot run (no production build on the chain; an exploration build can never be released), so it now asserts null.
+    aep_bound_evidence: 'none. aep dispatch start --story S-27 --base HEAD --owner claude --worktree <this worktree> --dry-run refused with ''Worktree destination already exists'': dispatch only creates a new worktree and branch, and this work was assigned an existing worktree on fix/workflow-review-nits, so no attempt was dispatched and aep verify run (which needs an attempt) was not used.'
+    bdd_coverage_c28:
+    - 'skipped-only-rewrite-no-command: tests/core/workflow.test.ts ''review 3: a stage with no record on the piece''s chain to name has no command ...''; tests/host/workflow.test.ts ''after a skip of the only rewrite, next recommends no handoff it cannot run and says what is missing'''
+    - 'accepted-rewrite-no-copy-warning: tests/core/workflow.test.ts ''review 3: a rewrite accepted without accepted copy is no warning about copy''; tests/host/workflow.test.ts ''a rewrite accepted without accepted copy draws no warning about copy'''
+    - 'skipped-style-not-counted: tests/core/workflow.test.ts ''review 3: cinematography and frame-sheet counts leave out skipped styles and the piece itself'' and ''review 2: a rewrite the person skipped is never recommended ...'' (adjusted)'
+    - 'show-stale-unknown: tests/host/workflow.test.ts ''show says in text when whether the record is stale is unknown'''
+    - 'unreadable-record warning (one full stop, one derive): tests/host/workflow.test.ts ''the warning for a record that is not a workflow record ends once and names the derive once'''
+    - 'the scenarios carried over from C-27: as in S-26 data.verification'
+    manual_run_2026-12-15:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node 24
+      head: c5b528122626e7078d9a3ba3b05261359f8e399a
+      npm_run_bundle: dist/cli.mjs rebuilt, identical to the committed one (sha256 1604c29740fe2ce27d4ccd40b042634eb93797d3844fb078e60382c47d86308a)
+      npm_run_check: PASS (154 files formatted; no warnings, lint errors or type errors in 116 files)
+      npm_test: 'PASS (npm test -- --maxWorkers=4: 67 files, 1081 tests)'
+    tests_failing_first:
+    - 'tests/core/workflow.test.ts ''review 3: a stage with no record on the piece''s chain to name has no command, and says what is missing'', ''review 3: a rewrite accepted without accepted copy is no warning about copy'', ''review 3: cinematography and frame-sheet counts leave out skipped styles and the piece itself'': failed at 796423e, pass after 8c1ac9b'
+    - 'tests/host/workflow.test.ts ''review 3: what next and show say stay true'' (4 tests): failed with src/core/workflow.ts and src/host/commands.ts at 796423e, pass after 7f85162'
+    - 'tests/skill.test.ts ''review 3: the skill, the workflow procedure and the json reference say what the recorded process does now'': failed with the 796423e skill docs, passes after f8e60b6'

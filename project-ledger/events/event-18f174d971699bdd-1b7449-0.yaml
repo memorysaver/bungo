@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f174d971699bdd-1b7449-0
+title: Records updated
+status: recorded
+description: S-27 carries the verification run at c5b5281 and why no attempt was dispatched
+refs:
+- S-27
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T14:50:03.557Z
+updated_at: 2026-12-15T14:50:03.557Z
+data:
+  recorded_at: 2026-12-15T14:50:03.557Z
+  revisions:
+    S-27: 34e5160ce687322b8b909ff39e99f80df5a81b9fc8b6bce4a70d0314079f156f
+  transitions:
+  - after_revision: 34e5160ce687322b8b909ff39e99f80df5a81b9fc8b6bce4a70d0314079f156f
+    before_revision: 08473eb304e8190d04c8c46c5eb01e6b08b16729e9bc86bbb229a683ebba9db0
+    from: pending
+    id: S-27
+    kind: story
+    to: pending
