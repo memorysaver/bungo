@@ -117,7 +117,7 @@ export const PROCEDURES: readonly SkillDoc[] = [
     name: "video-prompt",
     path: "procedures/video-prompt.md",
     summary:
-      "a single-shot video prompt: the writer fills the fields, bungo video-prompt assembles, checks and records one paste-ready prompt",
+      "a single-shot video prompt (one generation request, which may hold several shots joined by cuts): the writer fills the fields, bungo video-prompt assembles, checks and records one paste-ready prompt",
     text: videoPrompt,
   },
 ];

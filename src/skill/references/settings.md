@@ -140,7 +140,8 @@ the evidence. A shot_book with no cinematographer runs nothing, and
 `--dry-run` says so.
 
 `video_prompt` is optional and turns on the single-shot video prompt
-(D-67) for the style: `{}`, or `{ "label": "<free text, one line>" }`
+(D-67) for the style — one paste-ready prompt, one generation request
+for the whole piece, which may have several shots joined by cuts: `{}`, or `{ "label": "<free text, one line>" }`
 naming what your person pastes the prompt into. bungo shows the label and never
 reads it: there is no model-specific setting. A later layer's label
 wins; an entry without one keeps the earlier one. In the mode the writer
@@ -152,7 +153,13 @@ inputs. `bungo video-prompt` assembles the prompt (procedure
 routes write and review. An optional `max_chars` (a whole number of at
 least 1) is a length your person wants the prompt kept under: a longer
 prompt is a warning when it is assembled, never a refusal, and it is not
-part of the pairing's digest.
+part of the pairing's digest. So are two more (D-73): `max_camera_chars`
+(a whole number of at least 1), a length for each camera text, a warning
+past it (without it the cinematographer is told about 120 characters);
+and `camera_rounds` (0 to 3, 0 when left out), how many more passes the
+cinematographer gets, with the reviewer's breaks, while the reviewer does
+not pass the camera; it needs a cinematographer in the style, and the
+rewrite records each round. Any other key in the entry refuses the layer.
 
 ## Video prompt slots: the brand's look, the series' cards
 

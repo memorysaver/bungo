@@ -115,8 +115,10 @@ transitions, effects, light — by a separate model that reads the
 reference images and changes no copy. See the procedure `rewrite`.
 
 When your person makes the piece with a video model that takes one whole
-prompt for the whole piece (a single-shot video model, any of them), use
-a style whose script type sets `video_prompt` (the reference `settings`).
+prompt for the whole piece (any such model; "single-shot" means one
+generation request, not one camera take: the piece may have several
+shots joined by cuts), use a style whose script type sets `video_prompt`
+(the reference `settings`).
 The rewrite's writer then fills a whole-piece section (art direction,
 cards, performance, sound, negatives, an optional dialogue lock with only
 the lines spoken and no narration, the punchline) and splits every scene
@@ -129,8 +131,18 @@ punchline — checks it, and records it. It warns, never blocks, when the
 rewrite's reviewer did not pass its camera or video prompt check (with
 the breaks), when the punchline ends before the piece does, and when the
 prompt is longer than a `max_chars` your person set; it prints the
-prompt's length. When your person says "only these lines" or "no
-narration", the writer fills the dialogue lock. bungo calls no video model:
+prompt's length and the longest camera text (a warning past a
+`max_camera_chars` your person set). It also warns of a spoken line
+that cannot be said in its seconds and of a beat under a second that
+carries an action, a move and a performance at once (`feasibility`).
+The writer may fill `piece.continuity` (space and screen direction,
+light, hands) and each scene's `state` (what is where as the shot starts
+and ends), and give a negative its exception (`{ "text", "except" }`) so
+it never forbids what a beat needs. With `camera_rounds` set by your
+person, a camera the reviewer did not pass goes back to the
+cinematographer with the breaks, up to that many times. When your person
+says "only these lines" or "no narration", the writer fills the
+dialogue lock. bungo calls no video model:
 pasting the prompt is your person's step. The writer, cinematographer and
 reviewer are handed four craft references, which you can read too:
 `camera-moves`, `performance`, `punchline` and `negatives`. See the
@@ -332,7 +344,7 @@ Read one with `bungo --skill <name>`.
 - `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
 - `workflow`: the process a series' pieces went through, derived from the ledger; your person's edits to it in their words; what next recommends and warns from it.
 - `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.
-- `video-prompt`: one paste-ready prompt for a single-shot video model: the fields the writer fills, the checks, `bungo video-prompt`.
+- `video-prompt`: one paste-ready prompt, one generation request for the whole piece: the fields the writer fills, the checks, `bungo video-prompt`.
 
 ## References
 
@@ -344,4 +356,4 @@ Read one with `bungo --skill --ref <name>`.
 - `camera-moves`: camera moves and angles, each with what it means and when to use it.
 - `performance`: animation timing and character expression: anticipation, holds, takes, an expression sheet.
 - `punchline`: how a gag is set up and lands in the last seconds of a short piece.
-- `negatives`: generic negatives for a single-shot video prompt, to pick from.
+- `negatives`: generic negatives for a video prompt, to pick from, and how to give one its exception.

@@ -362,7 +362,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       {
         name: "video-prompt",
         summary:
-          "assemble one paste-ready single-shot video prompt from a rewrite, check it, record it; calls no video model",
+          "assemble one paste-ready video prompt (one generation request for the whole piece) from a rewrite, check it, record it; calls no video model",
         usage: [
           'bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<free text>"] [--dry-run]',
         ],
@@ -370,6 +370,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "Assembles the rewrite's script (the story's latest rewrite without --rewrite) and the rules layers' video_prompt anchor and cards into one prompt in eight sections, in this order: art direction, character and prop cards, beats second by second, camera, performance timing, sound and dialogue, negatives, punchline. Every line is a field's own text; bungo adds the titles and the seconds from the piece's start. It works for any video model and branches on none: --label (else the style's video_prompt label) is free text shown at the top.",
           "It checks the script in the mode: beats add up to each scene's seconds, scenes to piece.total_seconds, spoken lines stay inside the dialogue lock, nothing is narrated under no_narration, every card id is in the layers, and the whole-piece fields and a camera per scene are there. Any problem exits 1 (video_prompt_invalid), lists every problem, and writes and records nothing.",
           "Writes video-prompt.md (paste-ready) and video-prompt.json (bungo-video-prompt/v1: each line with where it came from) under story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/ and a video-prompt record on the ledger. --dry-run checks and prints, and writes nothing. Pasting it into a video model is the person's step; bungo calls no generation API.",
+          "It warns, never refuses: when the rewrite's reviewer did not pass a check, when a spoken line cannot be said in its seconds or a beat under a second is crowded (feasibility), when a camera text is longer than the style's max_camera_chars or the prompt than its max_chars, and when the punchline ends early. It prints the prompt's length and its longest camera text.",
         ],
         skill: "video-prompt",
       },

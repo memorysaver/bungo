@@ -82,7 +82,7 @@ not.
 | Whip pan                   | A pan so fast the image blurs into streaks.                                        | Switching attention to something beside the subject with energy. |
 | Whip cut (whip transition) | Two whip pans joined in the blur, so one shot hands over to another place or time. | Fast movement between places while keeping momentum.             |
 | Match cut                  | Two shots joined on a shared shape, movement or sound.                             | A clever link between two places, objects or moments.            |
-| Continuous take            | No cut at all; the camera moves through the action.                                | A single-shot piece; immersion; when a cut would cheat a trick.  |
+| Continuous take            | No cut at all; the camera moves through the action.                                | A piece of one shot; immersion; when a cut would cheat a trick.  |
 
 ## What the camera can see
 
@@ -100,7 +100,7 @@ is on the camera's side of things.
 | The back of a head    | An over-the-shoulder shot shows the back of the near character's head and the far character's face.            | Two characters facing each other: give the expression to the one facing the lens.                        |
 | The 180-degree line   | An imaginary line between two subjects; the camera stays on one side of it across cuts so each keeps its side. | Every cut between two subjects or along a chase: if one runs left to right, they still do after the cut. |
 
-## Habits that keep a single-shot prompt readable
+## Habits that keep a video prompt readable
 
 - One named move per beat. Two moves at once (an orbit and a crash zoom)
   read as noise to a model and to a viewer.

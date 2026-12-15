@@ -1,6 +1,6 @@
 ---
 name: bungo-negatives
-description: Generic negatives for a single-shot video prompt — the failures video models are known for and how to name them — for piece.negatives. A starting list to pick from, not a list bungo adds by itself.
+description: Generic negatives for a video prompt — the failures video models are known for, how to name them, and how to give one its exception — for piece.negatives. A starting list to pick from, not a list bungo adds by itself.
 ---
 
 # Negatives
@@ -15,6 +15,23 @@ Write a negative as a concrete, visible thing, one per entry:
 "captions or subtitles of any kind" holds; "bad quality" does not. Say
 the positive version in the beats as well; a negative alone is a weak
 instruction.
+
+## A negative never forbids what a beat needs
+
+A video model reads a negative as holding for the whole piece. Read each
+one against every beat before you keep it: "no mouth movement" fights a
+beat where a character laughs, "no camera shake" one that asks for a
+handheld jolt, "no text" an insert of a note the scene shows. When a
+beat needs what a negative rules out, give the negative its exception
+instead of dropping it:
+
+```json
+{ "text": "mouths moving", "except": "when a locked line is spoken or a character laughs" }
+```
+
+The prompt prints it as "mouths moving, except when a locked line is
+spoken or a character laughs". A negative with no exception stays plain
+text. The reviewer checks for a negative that contradicts a beat.
 
 ## Text and marks
 

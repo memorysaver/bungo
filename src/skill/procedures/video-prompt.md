@@ -1,14 +1,17 @@
 ---
 name: bungo-videoprompt
-description: Make one paste-ready prompt for a single-shot video model from a piece. The routed writer fills a rewrite's fields; bungo video-prompt assembles them into eight sections, checks them and records the prompt. bungo calls no video model.
+description: Make one paste-ready prompt from a piece, for a video model that makes the whole piece from one generation request. The routed writer fills a rewrite's fields; bungo video-prompt assembles them into eight sections, checks them and records the prompt. bungo calls no video model.
 ---
 
 # A single-shot video prompt
 
 Use this when your person makes the piece with a video model that takes
 one whole prompt for the whole piece, rather than building the video
-from a designed script. bungo gives them one paste-ready prompt with
-eight sections, in this order:
+from a designed script. "Single-shot" means one generation request, not
+one camera take: the piece may have several shots joined by cuts, and
+the prompt says so at its top (or that it is one continuous take, when
+it has one shot). bungo gives them one paste-ready prompt with eight
+sections, in this order:
 
 1. Art direction
 2. Character and prop cards
@@ -37,7 +40,9 @@ Turn the mode on for a style word in a rules layer:
   "<style word>": {
     "video_prompt": {
       "label": "<optional: what your person pastes it into>",
-      "max_chars": "<optional: a whole number of characters; a longer prompt is a warning, never a refusal>"
+      "max_chars": "<optional: a whole number of characters; a longer prompt is a warning, never a refusal>",
+      "max_camera_chars": "<optional: a whole number of characters for each camera text; a longer one is a warning, never a refusal>",
+      "camera_rounds": "<optional: 0 to 3 more passes for the cinematographer when the reviewer does not pass the camera; 0 when left out>"
     }
   }
 }
@@ -47,6 +52,18 @@ The entry may also name `writer`, `cinematographer` and `reviewer` routes,
 effects, reference images and a shot book, exactly as any script type.
 Without routes in the entry, the story's script or copy routes write and
 review.
+
+Without `max_camera_chars`, the cinematographer is told to keep each
+camera text to about 120 characters; bungo only reports the longest.
+`camera_rounds` is off unless your person sets it. With it set and a
+cinematographer in the style, a camera the reviewer did not pass goes
+back to the cinematographer with the reviewer's breaks (the input
+`camera-review`, and its previous script under `previous/cinematography/`),
+then to the reviewer again, up to that many times. The rewrite records
+each round (`camera_rounds`: the check that asked for it, the runs it
+replaced). A round that does not finish leaves the rewrite as the
+reviewer checked it before; the rewrite is still filed. None of these
+three numbers changes what the writer is paired with.
 
 The look every piece of a brand shares goes in the brand layer
 (`story-rules/layers/brand/<id>.json`); the characters and props a
@@ -110,7 +127,17 @@ the whole piece once in `piece` and splits every scene into beats:
 - `piece`: `total_seconds`, `art_direction` (only what this piece adds to
   the anchor), `cards` (ids of layer cards it uses), `extra_cards` (a
   card only this piece needs), `performance`, `sound`, `negatives`, an
-  optional `dialogue_lock`, and the `punchline`.
+  optional `dialogue_lock`, an optional `continuity`, and the
+  `punchline`.
+- `piece.continuity` (optional): what stays the same across every cut —
+  `space` (the layout and which way the action moves on screen),
+  `light` (where it comes from, relative to the set) and `hands` (which
+  hand holds what). The prompt prints it in the art direction.
+- A negative is text, or `{ "text": "<what appears nowhere>", "except":
+  "<when a beat needs it>" }`: a negative never forbids what a beat
+  needs, so "no mouth movement" in a piece where a character laughs is
+  written with its exception. The prompt prints it as "<text>, except
+  <when>".
 - Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`
   from the scene's start, or a `duration`, and an `action`, with
   optional `camera`, `performance` and `sound`; a `camera` move that
@@ -124,6 +151,11 @@ the whole piece once in `piece` and splits every scene into beats:
   at all; in the mode, text spoken in a scene's dialogue counts as
   spoken, and only text spoken nowhere is flagged ` (screen-only)` (the
   marker is for the reviewer; the prompt leaves out every one).
+- A scene's `state` (optional): `start` and `end`, what the objects,
+  hands and props are as the shot starts and as it ends ("bag in the
+  right hand" → "bag on the floor"), so the next shot starts as this one
+  ended. The prompt prints them around the shot's beats. The
+  cinematographer may make them more exact.
 - A scene's `sound`, when the writer gives one: a `bed` and `cues`, each
   with `at` (seconds from the scene's start, inside the scene) or `on`
   (words the scene speaks, in its voiceover or dialogue, quoted
@@ -140,7 +172,9 @@ the whole piece once in `piece` and splits every scene into beats:
   falls in frame); seconds live only in the beats' timing, never inside
   camera, performance or sound text; each beat's camera is a short
   phrase. The `camera-moves` reference has a section on what the camera
-  can see.
+  can see. A spoken line fits the seconds it has, and a beat under about
+  a second carries one thing, not an action, a move and a change of
+  performance at once.
 
 The host checks it before the rewrite goes on: beats run from 0 and add
 up to their scene's seconds, scenes add up to `total_seconds`, every
@@ -159,7 +193,11 @@ camera on every scene and a performance on at least one beat are there.
 A script that misses is rejected: the command stops and names every
 problem. Run the same `bungo rewrite` again for another attempt; it
 starts a new rewrite from the copy in force. The reviewer adds a
-`video_prompt` section to the alignment: a note, never a refusal.
+`video_prompt` section to the alignment: a note, never a refusal. Its
+checklist covers the seconds (a line that cannot be said in its time,
+a crowded beat), the continuity across cuts (a prop back in a reset
+state, a hand that changes what it holds with no beat that shows it)
+and negatives that forbid what a beat needs.
 
 A style outside the mode is never refused for these fields unless its
 script carries a `piece` section: its cinematographer may leave out
@@ -212,14 +250,29 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   the second the lock check resolved for them; a sound on a seam is
   placed in the sound section at its handover. A lock line nobody speaks
   is a warning, and so is a punchline that ends before the piece does.
-- The prompt opens with its length and one fixed sentence: every second
-  counts from the start of the piece. The camera section reads as plain
+- The prompt's title says it is one video in one generation request.
+  Under it one fixed sentence gives the number of shots and the length,
+  that the shots are generated together and joined by the camera
+  section's cuts and transitions (not one continuous take; with one
+  shot, that it is one continuous take with no cut), and that every
+  second counts from the start of the piece. The camera section reads as plain
   shot descriptions (framing, move, lens, focus, light, handovers), with
   no field names, no scene ids and nothing a field leaves empty; a beat's
   move runs over every second its `camera_through` gives.
 - It prints the prompt's length in characters (`characters` in `--json`
   and on the record). With `max_chars` set, a longer prompt is a
   warning: ask your person what to cut.
+- It prints the longest camera text (`camera_longest`: where it is and
+  its length). With `max_camera_chars` set, each longer camera text is a
+  warning.
+- It warns of what may not fit in its seconds, as `feasibility` (in
+  `--json` and on the record): a spoken line that needs more time than
+  it has until the next line or the scene's end, at a quick pace (about
+  5 characters a second in a language written without spaces, about 3
+  words a second otherwise; natural speech is 4 to 5 characters, or
+  2.5 to 3 words), and a beat under a second that carries an action, a
+  camera move and a performance at once. These are estimates: a
+  warning, never a refusal.
 - `--dry-run` checks and prints, and writes nothing.
 
 Show your person the prompt. They paste it into their video model
