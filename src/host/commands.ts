@@ -10039,9 +10039,12 @@ async function awaitHeld<T extends AnyRun>(
         run = await launchChecked(deps, project, hc, run, talk, given);
         return awaitHeld(deps, project, hc, run, talk, spec, given);
       }
+      // It never started: it is not an attempt that spent anything (the
+      // fill module's cap counts only runs an agent took up).
+      const { started_by: _seen, ...terminal } = run.terminal;
       run = saveRun(
         project,
-        { ...run, start_screen: screen },
+        { ...run, terminal, start_screen: screen },
         "failed",
         `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; ${endedText(address, notEnded, true)}`,
         boot.at,
