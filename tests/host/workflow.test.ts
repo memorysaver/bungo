@@ -761,3 +761,101 @@ describe("review 2: next follows the piece, show and next never fail on a bad fi
     expect(JSON.stringify(before)).toContain('--before \\"rewrite:two words\\"');
   });
 });
+
+describe("review 3: what next and show say stay true", () => {
+  const handoff = (id: string, rewriteId: string): Record<string, unknown> => ({
+    type: "production-handoff",
+    id,
+    rewrite: rewriteId,
+    design_tokens_sha256: "d".repeat(64),
+    producer: "the render pipeline",
+    recorded_at: "2026-01-01T00:00:00.000Z",
+  });
+  const acceptRewrite = (id: string, rewriteId: string): Record<string, unknown> => ({
+    ...copyAccepted(id),
+    stage: "script",
+    piece: { kind: "rewrite", rewrite: rewriteId, script_sha256: "", tree_sha256: "" },
+  });
+
+  test("after a skip of the only rewrite, next recommends no handoff it cannot run and says what is missing", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    writeStory("ep-4", [copyAccepted("acceptance-ep-4")]);
+    world.human.interactive = false;
+    await cli([
+      "workflow",
+      "edit",
+      "--series",
+      SERIES,
+      "--skip",
+      "rewrite:storyboard",
+      "--story",
+      "ep-4",
+      "--relayed-from",
+      "chat",
+      "--verbatim",
+      "No storyboard for this one.",
+    ]);
+    const next = cmdNext(world.deps, world.root, "ep-4");
+    expect(next.data["recommended"]).toBeNull();
+    expect(next.data["workflow"]).toMatchObject({
+      recommends: false,
+      next: {
+        stage: "production-handoff",
+        command: null,
+        missing: { record: "rewrite", skipped: ["rewrite:storyboard"] },
+      },
+    });
+    const out = (await cli(["next", "--story", "ep-4"])).out;
+    expect(out).not.toContain("<rewrite id>");
+    const workflowLines = out.split("\n").filter((l) => l.startsWith("Workflow:"));
+    expect(workflowLines.join("\n")).not.toContain("Run:");
+    const line = out.split("\n").find((l) => l.startsWith("Workflow: next in the process"));
+    expect(line).toContain(
+      "No command: story ep-4 has no rewrite on its chain for it to name; the person skipped rewrite:storyboard.",
+    );
+  });
+
+  test("a rewrite accepted without accepted copy draws no warning about copy", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    writeStory("ep-4", [
+      { type: "draft", id: "draft-1", round: 1, recorded_at: "2026-01-01T00:00:00.000Z" },
+      { ...rewrite("rewrite-ep-4", "storyboard", true), base: { draft: "draft-1", variant: "v1" } },
+      acceptRewrite("acceptance-r-ep-4", "rewrite-ep-4"),
+      handoff("h-ep-4", "rewrite-ep-4"),
+    ]);
+    const next = cmdNext(world.deps, world.root, "ep-4");
+    expect(next.data["workflow"]).toMatchObject({ at: "production-handoff", passed_without: [] });
+    expect((next.data["warnings"] as string[]).join("\n")).not.toContain("went on past copy");
+  });
+
+  test("show says in text when whether the record is stale is unknown", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    fs.writeFileSync(path.join(world.root, "story-ledger", "stories", "broken.json"), "{");
+    const shown = await cli(["workflow", "show", "--series", SERIES]);
+    expect(shown.code).toBe(0);
+    expect(shown.out).toContain(
+      "Workflow: whether other pieces' records changed since it was derived is unknown: a story of the project could not be read.",
+    );
+  });
+
+  test("the warning for a record that is not a workflow record ends once and names the derive once", async () => {
+    pastPieces();
+    fs.mkdirSync(path.dirname(WORKFLOW()), { recursive: true });
+    fs.writeFileSync(WORKFLOW(), JSON.stringify({ schema: "something-else" }));
+    writeStory("ep-4", [copyAccepted("acceptance-ep-4")]);
+    const warning = (cmdNext(world.deps, world.root, "ep-4").data["warnings"] as string[])[0] ?? "";
+    expect(warning).not.toContain("..");
+    expect(warning.split("bungo workflow derive")).toHaveLength(2);
+    expect(warning).toContain(
+      `bungo workflow derive --series ${SERIES} moves story-ledger/workflows/series/${SERIES}.json aside`,
+    );
+    // The same for a file that is not JSON.
+    fs.writeFileSync(WORKFLOW(), "{ not json");
+    const notJson = (cmdNext(world.deps, world.root, "ep-4").data["warnings"] as string[])[0] ?? "";
+    expect(notJson).not.toContain("..");
+    expect(notJson.split("bungo workflow derive")).toHaveLength(2);
+  });
+});
