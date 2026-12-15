@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15d84f41381f1-18552b-0
+title: Records updated
+status: recorded
+description: Carry the routing question that RM-10's supersession left open (review 1, finding 3)
+refs:
+- RM-81
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:42:31.909Z
+updated_at: 2026-12-15T07:42:31.909Z
+data:
+  recorded_at: 2026-12-15T07:42:31.909Z
+  revisions:
+    RM-81: 8a68e92a6d44301a1459aca214419b6c9e66e11d58559efb7b3bc06d5d2eda2a
+  transitions:
+  - after_revision: 8a68e92a6d44301a1459aca214419b6c9e66e11d58559efb7b3bc06d5d2eda2a
+    before_revision: null
+    from: null
+    id: RM-81
+    kind: roadmap
+    to: pending
