@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { BungoError } from "../../src/core/errors.ts";
 import { cmdDirection, cmdDraft, cmdStory, type CommandResult } from "../../src/host/commands.ts";
 import { openProject } from "../../src/host/project.ts";
 import { listDraftRuns } from "../../src/host/runs.ts";
@@ -46,6 +47,12 @@ function attach(name: string, text: string, kind: string): void {
     material: [name],
     kind,
   });
+}
+
+/** The story's material: each file's name and kind. */
+function kindsOf(): { name: string; kind: string }[] {
+  const story = readStoryOf(world, QUICK) as { material?: { name: string; kind: string }[] };
+  return story.material ?? [];
 }
 
 /** The name the story gives the material it holds of a kind. */
@@ -258,5 +265,62 @@ describe("the person's own stance is never a gap (D-60)", () => {
     const result = await draft();
     expect((result.data["gaps"] as { id: string }[]).map((g) => g.id)).toEqual(["misquoted"]);
     expect(all(result)).toContain(`missing: the passage cited for it is not in ${verbatim}`);
+  });
+});
+
+describe("text attached before 0.20 under another kind can be made the person's own (D-60)", () => {
+  test("attaching the same bytes as verbatim is refused with the commands that do it, and those commands work", async () => {
+    attach("closing-reflection.md", REFLECTION, "notes");
+    const notes = kindsOf()[0] as { name: string; kind: string };
+    expect(notes.kind).toBe("notes");
+
+    let refused: BungoError | null = null;
+    try {
+      attach("closing-reflection.md", REFLECTION, "verbatim");
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+      refused = error;
+    }
+    expect(`${refused?.code}/${refused?.exit}`).toBe("material_kind_differs/2");
+    expect(refused?.message).toContain(
+      `is already attached to story ${QUICK}, byte for byte, as "${notes.name}" of the kind notes. Nothing was attached, and its kind was not changed.`,
+    );
+    expect(refused?.message).toContain(
+      `bungo story remove-material --story ${QUICK} "${notes.name}", then bungo story add-material --story ${QUICK} <path> --kind verbatim`,
+    );
+    // Still notes: nothing changed without a word.
+    expect(kindsOf().map((m) => m.kind)).toEqual(["notes"]);
+
+    // A stance cited from it is a gap, and the reason says how to make it theirs.
+    draftAgent(world, {
+      claims: [
+        {
+          id: "own-step",
+          claim: "The smallest honest step is the only one worth keeping",
+          who: "the person",
+          status: "stance",
+          material: notes.name,
+          quote: "the smallest honest step is the only one I ever kept doing",
+          looked_in: [notes.name],
+        },
+      ],
+    });
+    const first = await draft();
+    expect((first.data["gaps"] as { id: string }[]).map((g) => g.id)).toEqual(["own-step"]);
+    expect(all(first)).toContain(
+      "When that file is the person's own text, attach it as theirs: bungo story remove-material, then bungo story add-material --kind verbatim",
+    );
+
+    // The remedy the refusal named: out, then in as verbatim.
+    cmdStory(world.deps, world.root, "remove-material", { story: QUICK, material: [notes.name] });
+    attach("closing-reflection.md", REFLECTION, "verbatim");
+    expect(nameOf("verbatim")).toBeDefined();
+  });
+
+  test("a file attached again under the same kind, or between two kinds that say nothing of whose words it is, is still just skipped", async () => {
+    attach("closing-reflection.md", REFLECTION, "notes");
+    attach("closing-reflection.md", REFLECTION, "notes");
+    attach("closing-reflection.md", REFLECTION, "outline");
+    expect(kindsOf().map((m) => m.kind)).toEqual(["notes"]);
   });
 });

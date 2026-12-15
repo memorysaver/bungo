@@ -465,7 +465,7 @@ export function gapReason(claim: CheckedClaim): string {
     case "base_draft":
       return `the passage cited for it is in ${claim.material ?? "the base draft"}, the base draft this piece is rewritten from, which is the piece's own text and not evidence about the subject`;
     case "not_own_words":
-      return `it was given as the person's own stance, but ${claim.material ?? "the file cited"} is not their own words (only a direction they gave and text of theirs attached as ${VERBATIM_KIND} are), so it is a claim that needs a source`;
+      return `it was given as the person's own stance, but ${claim.material ?? "the file cited"} is not their own words (only a direction they gave and text of theirs attached as ${VERBATIM_KIND} are), so it is a claim that needs a source. When that file is the person's own text, attach it as theirs: bungo story remove-material, then bungo story add-material --kind ${VERBATIM_KIND}`;
     default:
       return claim.missing ?? "the material names it and does not explain it";
   }

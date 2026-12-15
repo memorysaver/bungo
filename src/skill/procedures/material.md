@@ -24,7 +24,10 @@ bungo story remove-material --story <id> <name|sha256>...
 - `--kind verbatim` is your person's own text, word for word: a reflection,
   an opinion, a closing line they wrote themselves. Attach it exactly as
   they wrote it, never your summary. Their stance in it is theirs and stays
-  in the piece (see below).
+  in the piece (see below). A file already attached under another kind
+  (`notes`, say) is refused as `verbatim` (`material_kind_differs`): take
+  it out with `bungo story remove-material`, then attach it again with
+  `--kind verbatim`.
 - A file that is already attached, byte for byte, is not attached twice.
 
 ## An earlier draft of the piece

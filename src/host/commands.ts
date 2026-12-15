@@ -188,6 +188,7 @@ import {
   REFRAME_ROLE,
   PRIOR_DRAFT_KIND,
   BASE_DRAFT_KIND,
+  VERBATIM_KIND,
   draftKindProblem,
   isDraftKind,
   GOAL_QUESTION_TEXT,
@@ -6487,6 +6488,7 @@ function attachMaterial(
     return readMaterial(file.abs, file.shown);
   });
   checkDraftKinds(story.id, have, files, sources);
+  checkOwnKinds(story.id, have, files, sources);
   for (const [i, file] of files.entries()) {
     const source = sources[i] as MaterialSource;
     if ([...have, ...added].some((m) => m.sha256 === source.sha256)) continue;
@@ -6539,6 +6541,34 @@ function checkDraftKinds(
   }
   const problem = draftKindProblem(after);
   if (problem) throw draftKindError(storyId, problem);
+}
+
+/**
+ * Refuse a file already attached byte for byte under another kind, when
+ * either kind says whose words it is (D-60): `verbatim` (the person's own
+ * text) or `direction`. Attaching it again would keep its old kind without
+ * a word, and a stance in it would still be a gap.
+ */
+function checkOwnKinds(
+  storyId: string,
+  have: readonly StoryMaterial[],
+  files: readonly { shown: string; kind: string }[],
+  sources: readonly MaterialSource[],
+): void {
+  const own = (kind: string): boolean => kind === VERBATIM_KIND || kind === DIRECTION_KIND;
+  for (const [i, file] of files.entries()) {
+    const same = have.find((m) => m.sha256 === sources[i]?.sha256);
+    if (!same || same.kind === file.kind || (!own(file.kind) && !own(same.kind))) continue;
+    throw configError(
+      "material_kind_differs",
+      [
+        `"${file.shown}" is already attached to story ${storyId}, byte for byte, as "${same.name}" of the kind ${same.kind}. Nothing was attached, and its kind was not changed.`,
+        `The kind says whose words a file is: ${VERBATIM_KIND} is the person's own text, and their stance in it is kept as theirs; in a file of another kind it is a claim that needs a source.`,
+        `To attach it as ${file.kind}, take the old one out first: bungo story remove-material --story ${storyId} "${same.name}", then bungo story add-material --story ${storyId} <path> --kind ${file.kind}`,
+      ].join("\n"),
+      { name: same.name, kind: same.kind, asked: file.kind },
+    );
+  }
 }
 
 /** The refusal for draft kinds that cannot stand together, exit 2. */
