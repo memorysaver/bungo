@@ -26,9 +26,10 @@ import {
 /**
  * The marker a writer ends unspoken on-screen text with (the rewrite's
  * screen-only rule). It is an instruction to the reviewer, never text to
- * draw: the assembly leaves it out (D-68).
+ * draw: the assembly leaves out every one in the field, however many
+ * texts the field has (D-68).
  */
-const SCREEN_ONLY = /\s*\(screen-only\)\s*$/i;
+const SCREEN_ONLY = /[ \t]*\(screen-only\)/gi;
 
 /** The paste-ready prompt, as Markdown. */
 export const VIDEO_PROMPT_FILE = "video-prompt.md";
@@ -414,7 +415,8 @@ export function buildVideoPrompt(input: {
 /** The prompt as paste-ready Markdown: a title line, then the eight sections in order. */
 export function videoPromptMarkdown(prompt: VideoPrompt): string {
   const lines = [`# Single-shot video, ${fmtSeconds(prompt.total_seconds)} seconds`];
-  if (prompt.label !== null) lines.push("", `For: ${prompt.label}`);
+  // The label is one line, whatever it was given as (D-69): it never adds a heading.
+  if (prompt.label !== null) lines.push("", `For: ${prompt.label.replace(/\s+/g, " ").trim()}`);
   for (const [i, section] of prompt.sections.entries()) {
     lines.push("", `## ${i + 1}. ${section.title}`, "");
     for (const part of section.parts) {

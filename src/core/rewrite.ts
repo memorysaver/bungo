@@ -20,9 +20,11 @@ import {
   colourOk,
   type DialogueLine,
   dialogueOf,
+  fmtSeconds,
   type PieceSection,
   pieceOf,
   sceneSoundOf,
+  secondsOf,
   type VideoModeOptions,
   videoScriptProblems,
 } from "./videoscript.ts";
@@ -707,6 +709,45 @@ export function validateScript(
   // what does not read.
   if (!readingBack || options.videoPrompt !== undefined)
     problems.push(...videoScriptProblems(raw, options.videoPrompt));
+  // In the mode a scene's sound cues are placed in the prompt, so they are
+  // checked as a shot book's are (D-52, D-68): a second inside the scene,
+  // or words the scene really speaks, looked up in this script. Under a
+  // shot book the cinematography check does it already.
+  if (options.videoPrompt !== undefined && !shotBook) problems.push(...modeCueProblems(scenes));
+  return problems;
+}
+
+/** The sound cues of a mode script that sit outside their scene or quote words nobody speaks. */
+function modeCueProblems(scenes: unknown[]): string[] {
+  const problems: string[] = [];
+  for (const [i, scene] of scenes.entries()) {
+    if (!isRecord(scene)) continue;
+    const sound = sceneSoundOf(scene["sound"]);
+    if (sound === undefined) continue;
+    const seconds = secondsOf(scene["timing_seconds"]);
+    const voiceover = typeof scene["voiceover"] === "string" ? scene["voiceover"] : "";
+    const spoken = [
+      voiceover,
+      ...(dialogueOf(scene["dialogue"]) ?? []).map((line) => line.line),
+    ].filter((text) => text.trim() !== "");
+    for (const [j, cue] of sound.cues.entries()) {
+      if (typeof cue.at === "number") {
+        if (seconds !== null && (cue.at < 0 || cue.at > seconds))
+          problems.push(
+            `scenes[${i}].sound.cues[${j}].at ${cue.at} is outside the scene's ${fmtSeconds(seconds)} seconds`,
+          );
+        continue;
+      }
+      // A cue timed to words under at is read as on (D-48).
+      const on = typeof cue.at === "string" ? cue.at : cue.on;
+      if (on !== undefined && !spoken.some((text) => quotedInMaterial(text, on)))
+        problems.push(
+          spoken.length === 0
+            ? `scenes[${i}].sound.cues[${j}].on "${on}" quotes words, and nothing is spoken in the scene: time it with at, in seconds`
+            : `scenes[${i}].sound.cues[${j}].on "${on}" is not in the scene's voiceover or dialogue`,
+        );
+    }
+  }
   return problems;
 }
 
@@ -777,13 +818,15 @@ export function validateAlignment(
     problems.push(
       "alignment needs a video_prompt section: this rewrite is a single-shot video prompt",
     );
+  // The video_prompt section is read only in the mode (D-68): outside it
+  // the key is ignored, as any key bungo does not ask for always was.
   for (const section of [
     "fluency",
     "continuity",
     "camera",
     "sound",
     "frames",
-    "video_prompt",
+    ...(options.videoPrompt === true ? (["video_prompt"] as const) : []),
   ] as const) {
     const value = raw[section];
     if (value === undefined) continue;
@@ -1690,7 +1733,10 @@ export function checkCinematography(input: {
   shotBook?: { seams: readonly Seam[]; transitionKinds: readonly string[] };
   /**
    * The whole-piece sections of the writer's script and of the handed-back
-   * one (D-67): the cinematographer hands piece back unchanged.
+   * one (D-67): the cinematographer hands piece, beats and dialogue back
+   * unchanged. Given only in the mode or when the writer's script carries
+   * piece (D-68); without it, beats and dialogue are not compared, as
+   * before 0.23.0.
    */
   piece?: { writer: unknown; scenes: unknown };
 }): string[] {
@@ -1711,12 +1757,14 @@ export function checkCinematography(input: {
         problems.push(
           `scenes[${i}].on_screen was changed by the cinematographer; the copy is the writer's`,
         );
-      // Beats and spoken lines are the writer's too (D-67).
-      for (const field of ["beats", "dialogue"] as const)
-        if (digestJson(scene[field] ?? null) !== digestJson(before[field] ?? null))
-          problems.push(
-            `scenes[${i}].${field} was changed by the cinematographer; the beats and lines are the writer's`,
-          );
+      // Beats and spoken lines are the writer's too (D-67), where the
+      // video fields apply (D-68).
+      if (input.piece !== undefined)
+        for (const field of ["beats", "dialogue"] as const)
+          if (digestJson(scene[field] ?? null) !== digestJson(before[field] ?? null))
+            problems.push(
+              `scenes[${i}].${field} was changed by the cinematographer; the beats and lines are the writer's`,
+            );
     }
     problems.push(...cameraProblems(scene.camera, i, input.shotBook !== undefined));
     const technique = scene.camera?.vfx?.technique;

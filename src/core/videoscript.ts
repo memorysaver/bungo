@@ -141,10 +141,11 @@ export function videoCardProblems(raw: unknown, where: string): string[] {
       );
   for (const field of ["id", "names", "text"] as const)
     if (!nonEmpty(raw[field])) problems.push(`${where} needs ${field}`);
-  if (raw["kind"] !== undefined && !nonEmpty(raw["kind"]))
+  // Null is absent here too (D-68).
+  if (present(raw["kind"]) && !nonEmpty(raw["kind"]))
     problems.push(`${where}.kind must be a word, or left out`);
   const expressions = raw["expressions"];
-  if (expressions !== undefined) {
+  if (present(expressions)) {
     if (!Array.isArray(expressions)) problems.push(`${where}.expressions must be a list`);
     else {
       const names = new Set<string>();
@@ -160,6 +161,13 @@ export function videoCardProblems(raw: unknown, where: string): string[] {
     }
   }
   return problems;
+}
+
+/** A card as the host holds it: its null kind and expressions left out (D-68). */
+export function cardOf<T extends VideoCard>(card: T): T {
+  const held = { ...card } as Record<string, unknown>;
+  for (const key of ["kind", "expressions"]) if (held[key] === null) delete held[key];
+  return held as T;
 }
 
 /** The shape problems of a list of cards; ids are used once. */
@@ -311,6 +319,8 @@ export function pieceOf(raw: unknown): PieceSection | undefined {
   if (videoScriptProblems({ piece: raw, scenes: [] }).length > 0) return undefined;
   const held: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) if (present(value)) held[key] = value;
+  if (Array.isArray(held["extra_cards"]))
+    held["extra_cards"] = (held["extra_cards"] as VideoCard[]).map((card) => cardOf(card));
   if (isRecord(held["dialogue_lock"])) {
     const lock = held["dialogue_lock"];
     held["dialogue_lock"] = {
@@ -359,10 +369,12 @@ function lockOf(raw: Record<string, unknown>): DialogueLock | null {
  *
  * - A line of dialogue speaks a lock line with the same speaker and words;
  *   narration one with the same words. A locked second must fall inside
- *   the scene (and in the line's own second, when the line gives one).
- * - Each lock line is spoken once. A spoken thing that fits two lock lines
- *   at different seconds is ambiguous and refused, so it is never placed
- *   at one second and checked at another.
+ *   the scene, and in the line's own second when the line gives one.
+ * - A line with its own second speaks the lock line at exactly that
+ *   second, else the nearest one in that second, else one with no second.
+ * - Each lock line is spoken once. A spoken thing with no second of its
+ *   own that fits lock lines at different seconds is ambiguous and
+ *   refused, so it is never placed at one second and checked at another.
  * - A line is placed at its own second, else at its lock line's, else in
  *   its scene.
  */
@@ -376,116 +388,160 @@ export function resolveSpoken(raw: Record<string, unknown>): {
   const lock = lockOf(raw);
   const lines = lock?.lines ?? [];
   const used = new Set<number>();
-  const items: SpokenItem[] = [];
   const problems: string[] = [];
   const at = (k: number): number | null => atOf(lines[k]);
   const secondsText = (ks: readonly number[]): string =>
     ks.map((k) => (at(k) === null ? "no second" : `${fmtSeconds(at(k) as number)} s`)).join(", ");
 
-  /** The lock line a spoken thing speaks, or a problem. */
+  const inWindow = (locked: number, span: { start: number; end: number } | null): boolean =>
+    span === null || (locked >= span.start - EPS && locked < span.end - EPS);
+
+  /**
+   * The lock line a spoken thing speaks, or a problem (D-68). A locked
+   * second always falls inside the scene. A line with its own second
+   * speaks the lock line at exactly that second, else the nearest one in
+   * the same second, else one with no second; a line with no second of its
+   * own is refused as ambiguous when it fits lock lines at different
+   * seconds.
+   */
   const pick = (
     where: string,
     quoted: string,
     matches: number[],
     own: number | null,
     span: { start: number; end: number } | null,
+    out: string[],
   ): number | null => {
     if (matches.length === 0) {
-      problems.push(`${where} ${quoted} is not one of the dialogue lock's lines`);
+      out.push(`${where} ${quoted} is not one of the dialogue lock's lines`);
       return null;
     }
     const open = matches.filter((k) => !used.has(k));
     if (open.length === 0) {
-      problems.push(
+      out.push(
         `${where} ${quoted} is spoken more often than the dialogue lock lists it (${matches.length} time${matches.length > 1 ? "s" : ""})`,
       );
       return null;
     }
-    const fits = open.filter((k) => {
+    const timed = open.filter((k) => {
       const locked = at(k);
-      if (locked === null) return true;
-      if (own !== null) return Math.floor(own + EPS) === Math.floor(locked + EPS);
-      if (span !== null) return locked >= span.start - EPS && locked < span.end - EPS;
-      return true;
+      return locked !== null && inWindow(locked, span);
     });
-    if (fits.length === 0) {
+    const untimed = open.filter((k) => at(k) === null);
+    let chosen: number | undefined;
+    if (own !== null) {
+      const sameSecond = timed.filter(
+        (k) => Math.floor(own + EPS) === Math.floor((at(k) as number) + EPS),
+      );
+      const distance = (k: number): number => Math.abs((at(k) as number) - own);
+      const exact = sameSecond.find((k) => distance(k) <= EPS);
+      const nearest = [...sameSecond].sort((a, b) => distance(a) - distance(b) || a - b)[0];
+      chosen = exact ?? nearest ?? untimed[0];
+    } else {
+      const fits = [...timed, ...untimed].sort((a, b) => a - b);
+      const seconds = new Set(fits.map((k) => at(k)));
+      if (seconds.size > 1) {
+        out.push(
+          `${where} ${quoted} fits ${fits.length} of the dialogue lock's lines (${secondsText(fits)}); give it its at_seconds, or give the lock's lines seconds that tell them apart`,
+        );
+        return null;
+      }
+      chosen = fits[0];
+    }
+    if (chosen === undefined) {
       const lockedAt = secondsText(open);
-      problems.push(
+      out.push(
         own !== null
           ? `${where} speaks the locked line ${quoted} at ${fmtSeconds(own)} s; the lock puts it at ${lockedAt}`
           : `${where} speaks the locked line ${quoted} in ${fmtSeconds(span?.start ?? 0)}-${fmtSeconds(span?.end ?? 0)} s; the lock puts it at ${lockedAt}`,
       );
       return null;
     }
-    const seconds = new Set(fits.map((k) => at(k)));
-    if (seconds.size > 1) {
-      problems.push(
-        `${where} ${quoted} fits ${fits.length} of the dialogue lock's lines (${secondsText(fits)}); give it its at_seconds, or give the lock's lines seconds that tell them apart`,
-      );
-      return null;
-    }
-    const chosen = fits[0] as number;
     used.add(chosen);
     return chosen;
   };
 
+  // Every spoken thing, in scene order; resolved with the lines that give
+  // their own second first, so an exact second is never taken by a line
+  // that gives none.
+  interface Spoken {
+    item: SpokenItem;
+    where: string;
+    quoted: string;
+    matches: number[];
+    own: number | null;
+    span: { start: number; end: number } | null;
+    problems: string[];
+  }
+  const spoken: Spoken[] = [];
   for (const [i, scene] of scenes.entries()) {
     if (!isRecord(scene)) continue;
     const span = spans[i] ?? null;
     const voiceover = scene["voiceover"];
     if (nonEmpty(voiceover)) {
-      let k: number | null = null;
-      if (lock !== null) {
-        if (lock.no_narration)
-          problems.push(`scenes[${i}].voiceover narrates, and the dialogue lock says no narration`);
-        else
-          k = pick(
-            `scenes[${i}].voiceover`,
-            `"${voiceover}"`,
-            lines.flatMap((line, n) => (sameLine(line.line, voiceover) ? [n] : [])),
-            null,
-            span,
-          );
-      }
-      items.push({
-        scene: i,
-        kind: "narration",
-        entry: null,
-        speaker: null,
-        line: voiceover,
-        at: k === null ? null : at(k),
-        lock: k,
-      });
+      const narrated: Spoken = {
+        item: {
+          scene: i,
+          kind: "narration",
+          entry: null,
+          speaker: null,
+          line: voiceover,
+          at: null,
+          lock: null,
+        },
+        where: `scenes[${i}].voiceover`,
+        quoted: `"${voiceover}"`,
+        matches: lines.flatMap((line, n) => (sameLine(line.line, voiceover) ? [n] : [])),
+        own: null,
+        span,
+        problems: [],
+      };
+      if (lock?.no_narration)
+        narrated.problems.push(
+          `scenes[${i}].voiceover narrates, and the dialogue lock says no narration`,
+        );
+      spoken.push(narrated);
     }
     const dialogue = scene["dialogue"];
     if (!Array.isArray(dialogue)) continue;
     for (const [j, entry] of dialogue.entries()) {
       if (lineProblems(entry, "").length > 0) continue;
-      const spoken = entry as DialogueLine;
+      const line = entry as DialogueLine;
       const ownAt = atOf(entry);
       const own = ownAt !== null && span !== null ? span.start + ownAt : null;
-      let k: number | null = null;
-      if (lock !== null)
-        k = pick(
-          `scenes[${i}].dialogue[${j}]`,
-          `"${spoken.speaker}: ${spoken.line}"`,
-          lines.flatMap((line, n) =>
-            sameLine(line.speaker, spoken.speaker) && sameLine(line.line, spoken.line) ? [n] : [],
-          ),
-          own,
-          span,
-        );
-      items.push({
-        scene: i,
-        kind: "dialogue",
-        entry: j,
-        speaker: spoken.speaker,
-        line: spoken.line,
-        at: own ?? (k === null ? null : at(k)),
-        lock: k,
+      spoken.push({
+        item: {
+          scene: i,
+          kind: "dialogue",
+          entry: j,
+          speaker: line.speaker,
+          line: line.line,
+          at: own,
+          lock: null,
+        },
+        where: `scenes[${i}].dialogue[${j}]`,
+        quoted: `"${line.speaker}: ${line.line}"`,
+        matches: lines.flatMap((locked, n) =>
+          sameLine(locked.speaker, line.speaker) && sameLine(locked.line, line.line) ? [n] : [],
+        ),
+        own,
+        span,
+        problems: [],
       });
     }
   }
+  if (lock !== null)
+    for (const s of [
+      ...spoken.filter((s) => s.own !== null),
+      ...spoken.filter((s) => s.own === null),
+    ]) {
+      if (s.item.kind === "narration" && lock.no_narration) continue;
+      const k = pick(s.where, s.quoted, s.matches, s.own, s.span, s.problems);
+      s.item.lock = k;
+      if (s.item.at === null && k !== null) s.item.at = at(k);
+    }
+  const items = spoken.map((s) => s.item);
+  for (const s of spoken) problems.push(...s.problems);
   return {
     items,
     problems,

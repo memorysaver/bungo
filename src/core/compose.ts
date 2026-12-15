@@ -36,7 +36,7 @@ import {
   type StageId,
 } from "./model.ts";
 import { SETUP_SCOPE, setupRoles } from "./setup.ts";
-import { type VideoCard, videoCardsProblems } from "./videoscript.ts";
+import { cardOf, type VideoCard, videoCardsProblems } from "./videoscript.ts";
 
 export type SkillRef = string | { id: string; digest?: string };
 export type SkillSet = Partial<Record<Axis, SkillRef[]>>;
@@ -548,11 +548,13 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
         (!isRecord(mode) ||
           Object.keys(mode).some((key) => key !== "label") ||
           (mode["label"] !== undefined &&
-            (typeof mode["label"] !== "string" || mode["label"].trim() === "")))
+            (typeof mode["label"] !== "string" ||
+              mode["label"].trim() === "" ||
+              /[\r\n]/.test(mode["label"]))))
       )
         throw configError(
           "invalid_layer",
-          `${at}.video_prompt: expected an object with an optional label (free text).`,
+          `${at}.video_prompt: expected an object with an optional label (free text, one line).`,
         );
     }
   }
@@ -1156,7 +1158,7 @@ export function resolveVideoPromptSlots(layers: readonly LayerRules[]): Resolved
       };
     for (const card of slots.cards ?? []) {
       const held = {
-        ...card,
+        ...cardOf(card),
         from: { layer: layer.layer, layer_id: layer.id, scope: `video_prompt.cards.${card.id}` },
       };
       const at = cards.findIndex((c) => c.id === card.id);

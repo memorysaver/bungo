@@ -7,7 +7,13 @@ import {
   type ResolvedVideoPromptSlots,
 } from "../../src/core/compose.ts";
 import { BungoError } from "../../src/core/errors.ts";
-import { scriptOf, validateAlignment, validateScript } from "../../src/core/rewrite.ts";
+import {
+  checkCinematography,
+  scenesOf,
+  scriptOf,
+  validateAlignment,
+  validateScript,
+} from "../../src/core/rewrite.ts";
 import {
   buildVideoPrompt,
   VIDEO_PROMPT_SECTIONS,
@@ -928,5 +934,225 @@ describe("the assembly's rendering (D-68)", () => {
     if (!built.ok) throw new Error(built.problems.join("; "));
     expect(built.markdown).toContain("- Flat colour.\n  ## Not a heading\n  Thick ink outlines.");
     expect(built.markdown).not.toMatch(/^## Not a heading/m);
+  });
+});
+
+// Review 2 (D-69). Every fixture is invented.
+describe("review 2 of the single-shot video prompt (D-69)", () => {
+  const build = (script: unknown, label: string | null = null, given = slots()) =>
+    buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: given,
+      label,
+    });
+  const problems = (doc: Record<string, unknown>): string[] =>
+    validateScript(doc, "goal-1", { videoPrompt: MODE });
+
+  test("outside the mode a cinematographer may leave out beats and dialogue, and video_prompt: null is ignored", () => {
+    const writer = scenesOf(
+      edit((doc) => {
+        delete doc.piece;
+      }),
+    );
+    const handedBack = writer.map((scene) => {
+      const { beats: _b, dialogue: _d, ...rest } = scene;
+      return rest;
+    });
+    expect(
+      checkCinematography({ writer, scenes: handedBack as typeof writer, techniques: [] }).filter(
+        (p) => p.includes("beats") || p.includes("dialogue"),
+      ),
+    ).toEqual([]);
+    // With piece (the mode, or a script that carries one) they are compared.
+    expect(
+      checkCinematography({
+        writer,
+        scenes: handedBack as typeof writer,
+        techniques: [],
+        piece: { writer: {}, scenes: {} },
+      }),
+    ).toContain(
+      "scenes[0].beats was changed by the cinematographer; the beats and lines are the writer's",
+    );
+    const alignment = {
+      schema: "bungo-alignment/v1",
+      goal_ref: "goal-1",
+      voice: { fit: "yes", notes: "n", markers: [] },
+      goal: { fit: "yes", notes: "n" },
+      facts: { kept: [], missing: [], invented: [] },
+      visuals: { mismatches: [] },
+      left_out: [],
+      video_prompt: null,
+    };
+    expect(validateAlignment(alignment, "goal-1")).toEqual([]);
+    expect(validateAlignment(alignment, "goal-1", { videoPrompt: true })).toContain(
+      "video_prompt must be an object",
+    );
+  });
+
+  test("every screen-only marker in a field is left out", () => {
+    for (const onScreen of [
+      "OPEN (screen-only)\nCLOSED (screen-only)",
+      "OPEN (screen-only); SHUT (screen-only).",
+    ]) {
+      const built = build(
+        edit((doc) => {
+          doc.scenes[0].on_screen = onScreen;
+        }),
+      );
+      if (!built.ok) throw new Error(built.problems.join("; "));
+      expect(built.markdown).not.toContain("screen-only");
+    }
+    const built = build(
+      edit((doc) => {
+        doc.scenes[0].on_screen = "OPEN (screen-only); SHUT (screen-only).";
+      }),
+    );
+    if (built.ok) expect(built.markdown).toContain("On screen: OPEN; SHUT.");
+  });
+
+  test("a repeated locked line at exact seconds matches each, an untimed and a timed lock line resolve by the second", () => {
+    const repeated = edit((doc) => {
+      doc.piece.dialogue_lock.lines = [
+        { speaker: "Pip", line: "No!", at_seconds: 8 },
+        { speaker: "Pip", line: "No!", at_seconds: 8.5 },
+      ];
+      doc.scenes[1].dialogue = [
+        { speaker: "Pip", line: "No!", at_seconds: 1 },
+        { speaker: "Pip", line: "No!", at_seconds: 1.5 },
+      ];
+    });
+    expect(problems(repeated)).toEqual([]);
+    const fast = build(repeated);
+    if (!fast.ok) throw new Error(fast.problems.join("; "));
+    expect(fast.markdown).toContain('  - 8 s · Pip: "No!"');
+    expect(fast.markdown).toContain('  - 8.5 s · Pip: "No!"');
+    expect(fast.warnings).toEqual([]);
+    const mixed = edit((doc) => {
+      doc.piece.dialogue_lock.lines = [
+        { speaker: "Pip", line: "No!" },
+        { speaker: "Pip", line: "No!", at_seconds: 9 },
+      ];
+      doc.scenes[1].dialogue = [{ speaker: "Pip", line: "No!", at_seconds: 2 }];
+    });
+    expect(problems(mixed)).toEqual([]);
+    const built = build(mixed);
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    // The timed lock line is spoken; the untimed one is left over.
+    expect(built.warnings).toEqual(['The dialogue lock\'s line "Pip: No!" is spoken in no scene.']);
+    expect(built.markdown).toContain('  - 9 s · Pip: "No!"');
+    // A nearest timed line in the same second is taken over one with no second.
+    const near = edit((doc) => {
+      doc.piece.dialogue_lock.lines = [
+        { speaker: "Pip", line: "No!" },
+        { speaker: "Pip", line: "No!", at_seconds: 8.6 },
+      ];
+      doc.scenes[1].dialogue = [{ speaker: "Pip", line: "No!", at_seconds: 1.4 }];
+    });
+    expect(problems(near)).toEqual([]);
+  });
+
+  test("a locked second outside the scene is refused, even in the same whole second", () => {
+    const outside = edit((doc) => {
+      // Scene 1 ends at 6.5 s; the line is locked at 6.7 s, in scene 2.
+      doc.scenes[0].timing_seconds = 6.5;
+      doc.scenes[0].beats[1].duration = 3.5;
+      doc.scenes[1].timing_seconds = 5.5;
+      doc.scenes[1].beats[2].seconds = [3.5, 5.5];
+      doc.piece.dialogue_lock.lines = [{ speaker: "Pip", line: "Mrrp.", at_seconds: 6.7 }];
+      doc.scenes[1].dialogue = [];
+      doc.scenes[0].dialogue = [{ speaker: "Pip", line: "Mrrp.", at_seconds: 6.1 }];
+    });
+    expect(problems(outside)).toContain(
+      'scenes[0].dialogue[0] speaks the locked line "Pip: Mrrp." at 6.1 s; the lock puts it at 6.7 s',
+    );
+  });
+
+  test("null is absent inside cards, in a script and in a layer", () => {
+    const nulls = edit((doc) => {
+      doc.piece.extra_cards[0].kind = null;
+      doc.piece.extra_cards[0].expressions = null;
+    });
+    expect(problems(nulls)).toEqual([]);
+    expect(scriptOf(nulls).piece?.extra_cards?.[0]).toEqual({
+      id: "toaster",
+      names: "the chrome toaster",
+      text: "two slots, one dent",
+    });
+    const layered = resolveVideoPromptSlots([
+      parseLayer(
+        {
+          schema: "bungo-layer/v1",
+          layer: "series",
+          id: "s",
+          video_prompt: {
+            cards: [{ id: "pip", kind: null, names: "Pip", text: "a grey cat", expressions: null }],
+          },
+        },
+        "series",
+      ),
+    ]);
+    expect(layered.cards[0]).toMatchObject({ id: "pip", names: "Pip", text: "a grey cat" });
+    expect(layered.cards[0]).not.toHaveProperty("kind");
+    const built = build(nulls, null, layered);
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown).not.toContain("null");
+  });
+
+  test("in the mode a scene's cues sit inside the scene and quote words the scene speaks", () => {
+    const late = edit((doc) => {
+      doc.scenes[0].sound = {
+        bed: "kitchen hum",
+        cues: [{ at: 22, sound: "a ding", serves: "the wait" }],
+      };
+    });
+    expect(problems(late)).toContain(
+      "scenes[0].sound.cues[0].at 22 is outside the scene's 7 seconds",
+    );
+    const silent = edit((doc) => {
+      doc.scenes[0].sound = {
+        bed: "kitchen hum",
+        cues: [{ on: "the toast is ready", sound: "a ding", serves: "the wait" }],
+      };
+    });
+    expect(problems(silent)).toContain(
+      'scenes[0].sound.cues[0].on "the toast is ready" quotes words, and nothing is spoken in the scene: time it with at, in seconds',
+    );
+    const wrongWords = edit((doc) => {
+      doc.scenes[1].sound = {
+        bed: "kitchen hum",
+        cues: [{ on: "Yes, toaster.", sound: "a ding", serves: "the beat" }],
+      };
+    });
+    expect(problems(wrongWords)).toContain(
+      'scenes[1].sound.cues[0].on "Yes, toaster." is not in the scene\'s voiceover or dialogue',
+    );
+    const spoken = edit((doc) => {
+      doc.scenes[1].sound = {
+        bed: "kitchen hum",
+        cues: [{ on: "Not today", sound: "a ding", serves: "the beat" }],
+      };
+    });
+    expect(problems(spoken)).toEqual([]);
+  });
+
+  test("a label is one line: a layer refuses another, and the prompt never breaks on one", () => {
+    expect(() =>
+      parseLayer(
+        {
+          schema: "bungo-layer/v1",
+          layer: "shared",
+          id: "shared",
+          script_types: { "short-gag": { video_prompt: { label: "a model\n## 0. More" } } },
+        },
+        "shared",
+      ),
+    ).toThrow(BungoError);
+    const built = build(piece(), "a model\n## 0. More");
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown).toContain("For: a model ## 0. More");
+    expect(built.markdown.split("\n").filter((l) => l.startsWith("## "))).toHaveLength(8);
   });
 });
