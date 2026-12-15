@@ -153,7 +153,8 @@ the whole piece once in `piece` and splits every scene into beats:
   written with its exception. The prompt prints it as "<text>, except
   <when>"; an exception that says nothing ("none", "n/a") is none.
 - Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`
-  from the scene's start, or a `duration`, lasting at least 0.00001 s, and an `action`, with
+  from the scene's start, or a `duration`, lasting at least 0.00001 s from where the beat
+  before it ends, and an `action`, with
   optional `camera`, `performance` and `sound`; a `camera` move that
   runs on over later beats is written once, on the beat it starts, with
   `camera_through`: the index of the last beat it runs through,
@@ -200,7 +201,7 @@ else one with no second, so a quick repeated line locked at 8 and 8.5
 seconds is spoken at 8 and 8.5. A line with no second of its own that
 fits lock lines at different seconds must give its own `at_seconds`.
 Nothing is narrated under
-`no_narration`, the punchline sits inside the piece, a scene's sound and
+`no_narration`, the punchline starts before the piece ends and ends inside it, a scene's sound and
 colour have the shape the host reads, its cues sit inside the scene or
 quote words it speaks, and the whole-piece fields, a
 camera on every scene and a performance on at least one beat are there.

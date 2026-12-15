@@ -66,9 +66,16 @@ records what may still be running; a cue whose quote is not text never
 crashes the check; lines at one second grouped with the checks'
 tolerance; a still camera is no move in a crowded beat; a handover that
 denies a continuous take is not read as one, and a seam kind is read as
-words; a beat lasts at least 0.00001 s). Change C-37 carries the
-corrected contract and replaces C-36, which replaced C-35, C-34, C-33,
-C-32, C-31, C-30 and C-29. Story S-28, roadmap item RM-83.
+words; a beat lasts at least 0.00001 s). D-76 records review 9's (a
+denying word counts only right before a take's name; a still camera
+that then trucks, rises, sinks or leads is a move; a beat runs from
+where the one before it ends, in the check and in the prompt, and one
+of the minimum allowing for floating-point subtraction is not refused;
+a punchline starts before the piece's end and prints inside it; a
+terminal a run could not end is kept on the run, so a failed round
+names it). Change C-38 carries the corrected contract and replaces
+C-37, which replaced C-36, C-35, C-34, C-33, C-32, C-31, C-30 and
+C-29. Story S-28, roadmap item RM-83.
 
 "Single-shot" names the mode: one generation request for the whole
 piece. It never means one camera take; a piece may have several shots
@@ -266,7 +273,8 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
 - A beat has `seconds` (a range from the scene's start) or `duration`,
   never both, lasting at least 0.00001 s (`MIN_BEAT_SECONDS`, ten times
   the tolerance of the beats' sum, so the tolerance never leaves a beat
-  with no length, D-75), and `action`; `camera`, `performance` and `sound` are
+  with no length, D-75; a beat a billionth of a second short of it, as
+  `7 - 6.99999` computes, is not refused, D-76), and `action`; `camera`, `performance` and `sound` are
   optional text. A beat with a `camera` may say how long its move runs
   with `camera_through` (D-71): the index of a later beat of the scene,
   counting the scene's beats from 0 (D-72),
@@ -470,7 +478,12 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   some handovers carry the take on, D-74; a name the handover's own
   clause denies or ends, "not a continuous take", "the cut that ends the
   oner", does not count, and a kind is read with `-` and `_` as spaces,
-  D-75), and
+  D-75; the denying word, "not", "never", "no", "no longer", "instead
+  of" or "rather than", or the ending word, "ends" or "breaks", counts
+  only right before the name, with only "a", "an", "the" or "one"
+  between, and an ending word never denies "no cut" or "without a cut":
+  "not a cut but one continuous take" and "the push ends on her hand
+  with no cut" name one, "no continuous take" does not, D-76), and
   that every second counts from the start of the piece (D-71, D-73).
 - The camera section reads as a video model reads a shot (D-71): each
   scene's camera section over the scene's seconds as plain sentences —
@@ -545,7 +558,9 @@ instruction; none is a new refusal outside the mode's shape checks.
   under a second (`CROWDED_BEAT_SECONDS`) that carries three of an
   action, a camera move (its own, or one an earlier beat's
   `camera_through` runs on through it; a camera that only says it stays
-  still, "locked off", "static", is no move, D-75), a performance and
+  still, "locked off", "static", is no move, D-75, unless it also names
+  a move, "truck", "rises", "sinks" and "leading" among them, D-76), a
+  performance and
   the start of a spoken line (D-74). These are estimates; they are warnings, in
   `feasibility` (text, `--json`, the record). The reviewer's checklist
   has the same.
@@ -568,7 +583,15 @@ instruction; none is a new refusal outside the mode's shape checks.
   placed a ten-millionth of a second after a beat's edge): then with as
   many more as keep them apart, the same for the whole prompt, so no
   line prints outside its scene. A beat is never shorter than
-  0.00001 s (D-75), so a beat always prints with a length.
+  0.00001 s (D-75), so a beat always prints with a length. A beat runs
+  from where the beat before it ends to its own end — a range's declared
+  end, or a duration after the beat before — in the check and in the
+  prompt alike, so range edges the check takes as equal never add up to
+  a beat with no length; its length is the shorter of its own range and
+  that span (D-76). The punchline starts before the piece's end, beyond
+  the checks' tolerance; its end, when it passes the piece's within the
+  tolerance, prints as the piece's end, and its seconds are among those
+  printed apart (D-76).
 - Camera-text length. bungo reports the longest camera text — any line
   of the camera section: a scene's camera, a beat's camera or a seam's
   handover, without the seconds printed before it — with where it is
@@ -618,7 +641,10 @@ instruction; none is a new refusal outside the mode's shape checks.
   client answers nothing. A start that failed gives its own reason in
   `failed`. A terminal that could not be ended or looked up, or that a
   failed start left running, is named in the round's `still_running`
-  (and printed) with how to end it.
+  (and printed) with how to end it. So is one bungo could not end after
+  its run was rejected, stopped without a result or refused by hc after
+  its terminal started: the run keeps it as `left_running` (D-76). A held
+  run is left as it was, so the default flow is unchanged.
 - `max_chars`, `max_camera_chars` and `camera_rounds` are never part of
   the pairing's digest.
 
@@ -814,9 +840,15 @@ The contract is change C-37 (`project-ledger/changes/C-37/specs/video-prompt/spe
 - running-move-crowds (D-74): a half-second beat under a move that runs
   through it, with an action and a performance, is crowded; a line that
   starts there is named too.
-- no-zero-length-beat (D-74, D-75): a beat shorter than 0.00001 s is a
-  named problem; the shortest allowed prints with a length, and a line
-  a ten-millionth of a second after an edge prints apart from it.
+- no-zero-length-beat (D-74, D-75, D-76): a beat shorter than
+  0.00001 s is a named problem, measured from where the beat before it
+  ends; the shortest allowed, `[6.99999, 7]` included, prints with a
+  length; sixteen ranges that each start just before the last one ended
+  never push the last beat to no length; and a line a ten-millionth of
+  a second after an edge prints apart from it.
+- punchline-inside-piece (D-76): a punchline that starts at the piece's
+  end is refused; a short one whose end passes the piece's within the
+  tolerance prints inside it, apart from a beat's edge.
 - legacy-sound-shapes (D-74): text cues, a sound as text or a list, and
   an empty sound read back as 0.22.1 read them.
 - empty-exception (D-74): "none" as an exception prints the negative
@@ -826,18 +858,22 @@ The contract is change C-37 (`project-ledger/changes/C-37/specs/video-prompt/spe
 - named-runs-only (D-75): a rewrite whose named camera run is gone is
   refused with `evidence_missing`, never read from the writer's run or
   a replaced camera.
-- round-ends-what-it-started (D-75): an uncertain start's terminal is
-  found by label and ended; a connection lost while the agent works is
-  ended over a new connection; a terminal that cannot be ended or found
-  is in `still_running`.
+- round-ends-what-it-started (D-75, D-76): an uncertain start's terminal
+  is found by label and ended; a connection lost while the agent works
+  is ended over a new connection; a terminal that cannot be ended or
+  found is in `still_running`, also after a rejected pass, a pass that
+  stopped without a result and an error from hc after the start.
 - malformed-cue-in-round (D-75): a cue with `on: null` in a round's pass
   never crashes the check, and the rewrite is filed.
 - one-start (D-75): two lines at one second, one reached by arithmetic,
   share their time and give no "0 s" warning.
-- still-camera (D-75): a locked-off camera running through a short beat
-  is no move there.
-- denied-take-and-seam-kind (D-75): "not a continuous take" keeps the
-  header's "not one continuous take"; a `continuous-take` or
+- still-camera (D-75, D-76): a locked-off camera running through a
+  short beat is no move there; "locked off, then truck left fast" and
+  "static, then the camera rises" are.
+- denied-take-and-seam-kind (D-75, D-76): "not a continuous take" and
+  "no continuous take" keep the header's "not one continuous take";
+  "the push ends on her hand with no cut" and "not a cut but one
+  continuous take" carry the take on; a `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
 ## Open questions
