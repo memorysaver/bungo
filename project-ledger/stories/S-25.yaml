@@ -1,0 +1,105 @@
+schema_version: 1
+kind: story
+id: S-25
+title: 'Principle convergence: offer after feel and direction, conflicts discussed first, per-edit review, principles audit (0.21.0)'
+status: pending
+description: 'Implement C-24 and release it as 0.21.0. Shipped as PR #66 (merged as d461362) and release PR #67 (merged as 1902c15, tag v0.21.0) before any AEP story existed; this story records that work after the fact. The same release carries PR #65 (merged as a7c1e66), a change to the bundled skill text only (how to attach material and which kind to pick), which needs no change record. Its checks were rerun at the release merge on 2026-12-15. Do not dispatch it: the work is on main, and aep 5.0.4 cannot record an integration made outside AEP, so the story stays pending.'
+refs:
+- C-24
+- D-59
+- RM-79
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/principle-convergence.md
+- project-roadmap/decisions/D-59.md
+- project-roadmap/plans/RM-79.md
+- src/cli.ts
+- src/core/compose.ts
+- src/core/convergence.ts
+- src/core/next.ts
+- src/core/packet.ts
+- src/core/setup.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/host/setup.ts
+- src/skill/SKILL.md
+- src/skill/procedures/accept.md
+- src/skill/procedures/feel.md
+- src/skill/procedures/setup.md
+- src/skill/references/json.md
+- src/skill/references/settings.md
+- tests/core/convergence.test.ts
+- tests/core/draft.test.ts
+- tests/helpers.ts
+- tests/host/compounding.test.ts
+- tests/host/convergence.test.ts
+- tests/host/feedback.test.ts
+- tests/host/feel-held-run.test.ts
+- tests/host/relayed-decisions.test.ts
+- tests/host/relayed-setup.test.ts
+- tests/host/rewrite-iterate.test.ts
+- tests/host/series.test.ts
+- tests/skill.test.ts
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-24
+changes:
+- C-24
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:21:52.196Z
+updated_at: 2026-12-15T07:21:52.196Z
+data:
+  also_in_release:
+  - https://github.com/memorysaver/bungo/pull/65
+  backfilled: true
+  feature_commits:
+  - 4894778b9fb2152494074b340099c5f42e537a12
+  - d3de670748355206666ca68c26dde99c0455f795
+  - 037a7c9d4138a1dc6608c09bb02620131336d483
+  - 240a7675381edf1ce9467a5c84ba8d86058e090f
+  - c539991866f9ea32c42b051373bcb6a48c9cde22
+  - 834d6c39900858204d3f8d8bc0bc545926e436ec
+  - 3fe3d56e9e23836d10f6cbb5122b622becaad289
+  - bd6446faae62a48c9c3b1b79b83b180b17667591
+  - da5938402583ea0db9b12bbc1aa5b59d6319ae0d
+  - 8312f606249888561b18e14d0f55ae3fd8770417
+  - 4f85d3f68bab35509676d46711625a2ad8e6d1c9
+  - 7df715ccff5a0406332c099cc93395fb480be61b
+  - ca883d30b550a3f20ab7126e3049a80fbe30485b
+  - 68dbf2bf75d0f3d0d04d094ac9949b6da3082a11
+  - b19757d9122479305e40fbd56936116c9ec3fc7f
+  feature_merge_commit: d461362be23b1fcce2b993a60ff8fb33f062dede
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/66
+  release_commits:
+  - 75e7cdab8683f7b4c2f494e9c3ae40888b005a98
+  release_merge_commit: 1902c15befbaedee51d342e572d3dc52ab5fcb01
+  release_pr_url: https://github.com/memorysaver/bungo/pull/67
+  release_tag: v0.21.0
+  released_in: 0.21.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and aep dispatch start needs a base that already holds this story, so no attempt can be dispatched at v0.21.0. The shipped work is recorded here after the fact; aep 5.0.4 has no operation that records an integration made outside AEP.
+    bdd_coverage:
+      delta_spec: the scenarios of the change's delta spec were written on 2026-12-15 from the decision and the CHANGELOG entry; they are not mapped to tests here
+      design_scenarios: 'none: docs/design/principle-convergence.md has a Decision section and no BDD scenarios'
+      tests_added: '48 (git diff v0.20.0 v0.21.0 -- tests/; one of them is the skill text check of PR #65): new files tests/core/convergence.test.ts, tests/host/convergence.test.ts; the compounding, feedback and relayed-setup tests moved to the new proposal and review shapes'
+    historical_claims_not_retained:
+    - 'PR #66 body: 1024 tests, check, aep check, bundle clean; four read-only review passes, APPROVE on the fourth; review text not retained in the repository'
+    - 'PR #65 body: 977 tests, check, aep check, bundle clean'
+    manual_run_2026-12-15:
+      environment: local, linux, node v24.22.3, the tag's tree extracted with git archive, with this branch's node_modules from npm ci (package-lock.json is unchanged from v0.17.0 to v0.21.0)
+      head: 1902c15befbaedee51d342e572d3dc52ab5fcb01
+      note: Run by the agent backfilling these records on 2026-12-15, at the release merge commit; not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 58c87b22842d6a5ea651e662a7c5b38dfca3e4d3a34274cedac40c21b3c5d928, byte-identical to the committed file; node dist/cli.mjs --version prints 0.21.0
+      npm_run_check: exit 0; 149 files formatted; no warnings, lint or type errors in 113 files
+      npm_test: exit 0; test files 65 passed (65); tests 1024 passed (1024)
+      tag: v0.21.0
