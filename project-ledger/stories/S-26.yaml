@@ -50,11 +50,11 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T13:13:11.822Z
-updated_at: 2026-12-15T13:48:45.387Z
+updated_at: 2026-12-15T13:49:21.910Z
 data:
   base: 967d7c02ad069550e5af3081f12ed0f1a45f15f7
   branch: feat/workflow
-  feature_commits_through: 452ebf6ee1722977c3472156995eea7d6e8d0d69
+  feature_commits_through: b1a047d7a6605aa81f5270f849d365227af026a4
   released_in: 0.22.0
   review_1:
     change: 'C-26 replaces C-25 (accepted change contracts are immutable: aep change update C-25 refused)'
@@ -81,6 +81,14 @@ data:
     - 'derive-mends-an-unreadable-record: tests/host/workflow.test.ts "derive moves an unreadable record aside, says so, and writes a fresh one" and "a record with a null part, or an unreadable story elsewhere, never fails next"'
     - 'exploration build and long style: tests/core/workflow.test.ts "an exploration build is not the production build stage ..." and "a style of any length or characters never breaks a derive ..."; quoting: tests/host/workflow.test.ts "a stage with a space in it is quoted in the suggested skip command"'
     - 'the scenarios carried over from C-25: as in bdd_coverage'
+    bdd_coverage_c27:
+    - 'own-text-accepted-again: tests/core/workflow.test.ts "review 2: own text accepted again with other text ..."'
+    - 'rewrite-accepted-without-copy: tests/core/workflow.test.ts "review 2: a rewrite the person accepted without accepting the copy ..."; tests/host/workflow.test.ts "a rewrite accepted without an accepted copy: next goes on to the build, then the release"'
+    - 'reaction-then-handoff: tests/core/workflow.test.ts "review 2: a reaction to the rewrite, then its handoff: next is the build"'
+    - 'added-stage-first: tests/core/workflow.test.ts "review 2: a stage the person added is taken in its place ..." and "review 2: the votes are over every stage left ..."'
+    - 'skipped-rewrite-skips-its-frame-sheet: tests/core/workflow.test.ts "review 2: a rewrite the person skipped is never recommended ..."; tests/host/workflow.test.ts end to end (no frame-sheet warning after the skip)'
+    - 'show stale null, malformed optional part, derive named in the warning, Not now line, add/after/before quoting: tests/host/workflow.test.ts "review 2: ..." describe block; accepted row and accept.md wording: tests/skill.test.ts'
+    - 'the scenarios carried over from C-26: as in bdd_coverage_c26 and bdd_coverage'
     manual_run_2026-12-15:
       aep_check: PASS
       aep_spec_check: PASS
@@ -99,3 +107,12 @@ data:
       npm_run_bundle: exit 0; rebuilt dist/cli.mjs byte-identical to the committed file, sha256 e4b83c1d5cf8a94b3f29ec8f77288ab8fb7d807762551cf8e8f6da9e1ddb33f6; node dist/cli.mjs --version prints 0.21.1
       npm_run_check: exit 0; all 154 files formatted; no warnings, lint or type errors in 116 files
       npm_test: exit 0 (npm test -- --maxWorkers=4); test files 67 passed (67); tests 1061 passed (1061)
+    manual_run_2026-12-15_after_review_2:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node v24.22.3, npm ci from the unchanged package-lock.json
+      head: b1a047d7a6605aa81f5270f849d365227af026a4
+      note: Run by the implementing agent in the feature worktree, not by aep verify run (no attempt; see aep_bound_evidence). Supersedes the runs at 330e679 and 452ebf6 for C-27; later commits change only this story record.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs byte-identical to the committed file, sha256 d10338e38185ae6dbbcdbb37d056bef0f9981dd0ac090b6cf44adcdeca77deab; node dist/cli.mjs --version prints 0.21.1
+      npm_run_check: exit 0; all 154 files formatted; no warnings, lint or type errors in 116 files
+      npm_test: exit 0 (npm test -- --maxWorkers=4); test files 67 passed (67); tests 1073 passed (1073)
