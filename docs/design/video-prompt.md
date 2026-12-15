@@ -529,8 +529,9 @@ instruction; none is a new refusal outside the mode's shape checks.
   `{ text, except }`, printed as "<text>, except <when>". The writer is
   told a negative never forbids what a beat needs; the reviewer checks
   it. Standing negatives in the layers stay plain text.
-- Camera-text length. bungo reports the longest camera text — a scene's
-  camera section as printed, or a beat's camera — with where it is
+- Camera-text length. bungo reports the longest camera text — any line
+  of the camera section: a scene's camera, a beat's camera or a seam's
+  handover, without the seconds printed before it — with where it is
   (`camera_longest`). An optional `max_camera_chars` in the style's
   `video_prompt` is a warning past it; without it the cinematographer is
   told about 120 characters (`CAMERA_TEXT_GUIDE`), never checked.
