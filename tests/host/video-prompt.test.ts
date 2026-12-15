@@ -3,6 +3,9 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { main } from "../../src/cli.ts";
 import { BungoError } from "../../src/core/errors.ts";
+import { HcTransportError } from "../../src/hc/client.ts";
+import { candidateDigest } from "../../src/core/contracts.ts";
+import { scanDir } from "../../src/host/fsio.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -175,6 +178,10 @@ function gagScript(goalRef: string | null): Script {
 
 interface Seen {
   inputs: Record<string, string[]>;
+  /** The last terminal each step ran in. */
+  terminals: Record<string, string>;
+  /** The previous script a step was handed, as the file held it. */
+  previous: Record<string, string>;
   prompts: Record<string, string>;
   /** The cards input of each step, as the packet listed it and as the file held it. */
   cards: Record<string, { sha256: string; text: string }>;
@@ -187,7 +194,7 @@ function gagAgent(
   cinematography: (script: Script) => void = () => {},
   alignment: (doc: Script) => void = () => {},
 ): Seen {
-  const seen: Seen = { inputs: {}, prompts: {}, cards: {} };
+  const seen: Seen = { inputs: {}, prompts: {}, cards: {}, terminals: {}, previous: {} };
   world.hc.onRun = (params, terminal) => {
     const packet = JSON.parse(
       fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
@@ -203,6 +210,13 @@ function gagAgent(
       return;
     }
     seen.inputs[step] = packet.inputs.map((i) => i.name);
+    seen.terminals[step] = terminal.address;
+    const previous = packet.inputs.find((i) => i.name === "previous-script");
+    if (previous)
+      seen.previous[step] = fs.readFileSync(
+        path.join(params.cwd, ...previous.path.split("/")),
+        "utf8",
+      );
     const cards = packet.inputs.find((i) => i.name === "video-prompt/cards.json");
     if (cards)
       seen.cards[step] = {
@@ -223,6 +237,8 @@ function gagAgent(
       ) as Script;
       script["scenes"] = script["scenes"].map((scene: Script) => ({ ...scene, camera: CAMERA }));
       cinematography(script);
+      // A stand-in may never finish: it writes nothing and keeps working.
+      if (script["__hang"] === true) return;
       // A stand-in may hand in a file that is not JSON at all.
       const raw = script["__raw"];
       fs.writeFileSync(
@@ -1463,6 +1479,12 @@ describe("review 5: what the prompt rests on is kept and told (D-72)", () => {
     expect(procedure).toContain(
       'bungo direction --story <id> --decided-by person --relayed-from chat --verbatim "<their words, exactly>"',
     );
+    // The read-back rule as D-71 to D-73 decided it (Astra 7.7), however the
+    // procedure's lines wrap.
+    const flat = procedure.replace(/\s+/g, " ");
+    expect(flat).toContain(
+      "without `piece`, its old `beats` and `dialogue`, its scene sound and its colour are kept exactly as filed, and beats and dialogue are never read as copy; with `piece`, what does not read is left out.",
+    );
   });
 });
 
@@ -1552,6 +1574,212 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect(record["camera_rounds"]).toEqual([
       expect.objectContaining({ round: 1, failed: expect.any(String), replaced: [] }),
     ]);
+  });
+
+  /** A cinematographer whose pass n (from 1) is changed by its own function. */
+  const passes = (byPass: Record<number, (script: Script) => void>) => {
+    let n = 0;
+    return (script: Script): void => {
+      n += 1;
+      byPass[n]?.(script);
+    };
+  };
+  const TRACK = "slow track right along the counter";
+  /** The second pass mends the camera where the host allows: the camera sections and a state. */
+  const repair = (script: Script): void => {
+    for (const scene of script["scenes"])
+      scene["camera"] = { ...scene["camera"], camera_move: TRACK };
+    script["scenes"][1]["state"] = { start: "Toast in the slots", end: "Toast in the sink" };
+  };
+  const latest = () => readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+  const promptOf = async (rewrite: string): Promise<string> => {
+    const result = await cli(["video-prompt", "--story", QUICK, "--rewrite", rewrite, "--json"]);
+    expect(result.code).toBe(0);
+    return (JSON.parse(result.out) as { markdown: string }).markdown;
+  };
+
+  test("a round that mends the camera is the rewrite: video-prompt and accept read the camera the reviewer passed (Fable 7.1, Astra 7.1)", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    const seen = gagAgent(world, () => {}, passes({ 2: repair }), verdicts(["no", "yes"]));
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    // The round's instruction asks only for what the host takes.
+    expect(seen.prompts["cinematography"]).toContain(
+      "changing only what is yours: each scene's camera section",
+    );
+    expect(seen.prompts["cinematography"]).toContain(
+      "the host refuses a script whose beats changed",
+    );
+    expect(seen.prompts["cinematography"]).not.toContain(
+      "the beats' camera and camera_through, and",
+    );
+    const record = latest();
+    expect(record["camera_rounds"][0]).not.toHaveProperty("failed");
+    const markdown = await promptOf(record["id"]);
+    // The camera sections are the round's; the beat camera stays the writer's.
+    expect(markdown).toContain(`Wide shot, ${TRACK}`);
+    expect(markdown).not.toContain("Wide shot, locked off");
+    expect(markdown).toContain("As the shot starts: Toast in the slots");
+    const accept = await cmdAccept(world.deps, world.root, QUICK, {
+      rewrite: record["id"],
+      relayedFrom: "chat",
+      verbatim: "This is the one we make.",
+    });
+    expect(accept.exit).toBe(0);
+    const accepted = JSON.parse(
+      fs.readFileSync(
+        path.join(world.root, "story-roadmap", "stories", QUICK, "accepted", "script.json"),
+        "utf8",
+      ),
+    ) as Script;
+    expect(accepted["scenes"][0]["camera"]["camera_move"]).toBe(TRACK);
+    // The digest accepted is the tree of the round's script, the run the
+    // record names, never the run it replaced.
+    const piece = latest()["piece"] as { tree_sha256: string };
+    const replacedRef = (
+      record["camera_rounds"][0]["replaced"] as { step: string; run_id: string; evidence: string }[]
+    ).find((r) => r.step === "cinematography");
+    if (!replacedRef) throw new Error("no replaced cinematography run");
+    const tree = (evidence: string) =>
+      candidateDigest(scanDir(path.join(world.root, ...evidence.split("/"), "candidate")));
+    const keptId = (record["runs"] as string[]).find(
+      (id) =>
+        fs.existsSync(
+          path.join(
+            world.root,
+            ...replacedRef.evidence.replace(replacedRef.run_id, id).split("/"),
+            "candidate",
+            "script.json",
+          ),
+        ) &&
+        JSON.parse(
+          fs.readFileSync(
+            path.join(
+              world.root,
+              ...replacedRef.evidence.replace(replacedRef.run_id, id).split("/"),
+              "candidate",
+              "script.json",
+            ),
+            "utf8",
+          ),
+        )["scenes"][0]["camera"]?.["camera_move"] === TRACK,
+    );
+    if (keptId === undefined) throw new Error("the record names no run with the round's camera");
+    expect(piece.tree_sha256).toBe(tree(replacedRef.evidence.replace(replacedRef.run_id, keptId)));
+    expect(piece.tree_sha256).not.toBe(tree(replacedRef.evidence));
+  });
+
+  test("a rewrite from a rewrite that ran a round starts from the camera the reviewer passed", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(world, () => {}, passes({ 2: repair }), verdicts(["no", "yes"]));
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const id = String(latest()["id"]);
+    await cmdFeel(world.deps, world.root, QUICK, {
+      rewrite: id,
+      relayedFrom: "chat",
+      verbatim: "keep the track, slower",
+    });
+    const seen = gagAgent(
+      world,
+      () => {},
+      () => {},
+      verdicts(["yes"]),
+    );
+    expect(
+      (await cmdRewrite(world.deps, world.root, QUICK, "short-gag", { fromRewrite: id })).exit,
+    ).toBe(0);
+    expect(seen.previous["rewrite"]).toContain(TRACK);
+    expect(seen.previous["rewrite"]).not.toContain('"camera_move": "locked off"');
+  });
+
+  test("a good camera pass whose review fails is not kept: the rewrite is the pair the reviewer checked", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    let aligns = 0;
+    const reviewer = verdicts(["no", "yes"]);
+    gagAgent(
+      world,
+      () => {},
+      passes({ 2: repair }),
+      (doc) => {
+        reviewer(doc);
+        aligns += 1;
+        // The second review is handed in without its video_prompt section.
+        if (aligns === 2) delete doc["video_prompt"];
+      },
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const record = latest();
+    expect(record["alignment"]["camera"]).toMatchObject({ fit: "no" });
+    expect(record["camera_rounds"][0]["failed"]).toMatch(/^the reviewer's pass was rejected: /);
+    const markdown = await promptOf(record["id"]);
+    expect(markdown).toContain("Wide shot, locked off");
+    expect(markdown).not.toContain(TRACK);
+  });
+
+  test("a round that changes a beat's camera is refused by the host and keeps the first pass", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(
+      world,
+      () => {},
+      passes({
+        2: (script) => {
+          script["scenes"][1]["beats"][0]["camera"] = "Whip pan to the toaster";
+        },
+      }),
+      verdicts(["no", "yes"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const record = latest();
+    expect(record["camera_rounds"][0]["failed"]).toContain(
+      "the cinematographer's pass was rejected: scenes[1].beats was changed by the cinematographer",
+    );
+    expect(await promptOf(record["id"])).not.toContain("Whip pan to the toaster");
+  });
+
+  test("a round that runs out of time ends its terminal, says so plainly and files the rewrite", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    const seen = gagAgent(
+      world,
+      () => {},
+      passes({ 2: (script) => (script["__hang"] = true) }),
+      verdicts(["no"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    expect(world.hc.killed).toContain(seen.terminals["cinematography"]);
+    const failed = String(latest()["camera_rounds"][0]["failed"]);
+    expect(failed).toMatch(/^the cinematographer did not finish within \d+ s, the wait cap$/);
+    expect(failed).not.toContain("again");
+    expect(latest()["alignment"]["camera"]).toMatchObject({ fit: "no" });
+  });
+
+  test("a round that loses the connection to hc files the rewrite as the reviewer checked it", async () => {
+    configure();
+    withCinematographer();
+    setMode({ camera_rounds: 1 });
+    gagAgent(
+      world,
+      () => {},
+      passes({
+        2: (script) => {
+          script["__hang"] = true;
+          world.hc.get = () => Promise.reject(new HcTransportError("connection lost"));
+        },
+      }),
+      verdicts(["no"]),
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const record = latest();
+    expect(record["camera_rounds"][0]["failed"]).toMatch(/connection to hc (was lost|dropped)/);
+    expect(record["alignment"]["camera"]).toMatchObject({ fit: "no" });
   });
 
   test("rounds stop at the person's number, and without camera_rounds nothing runs again", async () => {
