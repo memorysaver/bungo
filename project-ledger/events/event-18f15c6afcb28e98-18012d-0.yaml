@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c6afcb28e98-18012d-0
+title: Records updated
+status: recorded
+description: 'Release fields before acceptance: released in 0.21.0 (PR #66, tag v0.21.0)'
+refs:
+- RM-79
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:22:20.873Z
+updated_at: 2026-12-15T07:22:20.873Z
+data:
+  recorded_at: 2026-12-15T07:22:20.873Z
+  revisions:
+    RM-79: 6133502ada4c2e60e8263b9abaef7b1ecb46eb5d08ca82a38d66fd850946d40d
+  transitions:
+  - after_revision: 6133502ada4c2e60e8263b9abaef7b1ecb46eb5d08ca82a38d66fd850946d40d
+    before_revision: c5f7335bccd821da9acc3ff4a44c7dcc8f2c9d547c18b2c71bc5e8d9b00d8c68
+    from: pending
+    id: RM-79
+    kind: roadmap
+    to: pending

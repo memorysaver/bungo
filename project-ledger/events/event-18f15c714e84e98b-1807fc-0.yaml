@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c714e84e98b-1807fc-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-15: "那也幫我 rebase 收乾淨，並且確認 0.21.0 的內容也應該符合標準". Implemented in 0.16.0: src/core/rewrite.ts (seams, camera.pairs coverage), tests/core/shotbook.test.ts; a seam out of order has no test.'
+refs:
+- D-53
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:22:48.015Z
+updated_at: 2026-12-15T07:22:48.015Z
+data:
+  recorded_at: 2026-12-15T07:22:48.015Z
+  revisions:
+    D-53: 23e5316c2310e672e72f923a5d68f6d9e07f1d9860168fb04d5e31253816f104
+  transitions:
+  - after_revision: 23e5316c2310e672e72f923a5d68f6d9e07f1d9860168fb04d5e31253816f104
+    before_revision: 9e804a88adaf38f351684d2f4510c3ebfa233e8ab0805ab352f6aae602bf1e23
+    from: pending
+    id: D-53
+    kind: decision
+    to: accepted

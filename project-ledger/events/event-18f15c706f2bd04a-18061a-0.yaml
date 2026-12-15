@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c706f2bd04a-18061a-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-15: "那也幫我 rebase 收乾淨，並且確認 0.21.0 的內容也應該符合標準". Implemented in 0.16.0: src/core/rewrite.ts (buildFrameSheet), tests/core/shotbook.test.ts, tests/host/cinematography.test.ts.'
+refs:
+- D-54
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:22:44.268Z
+updated_at: 2026-12-15T07:22:44.268Z
+data:
+  recorded_at: 2026-12-15T07:22:44.268Z
+  revisions:
+    D-54: c7d9329822e259f7a2be9b78f87e2884e069310b01ef54735553349246c8e237
+  transitions:
+  - after_revision: c7d9329822e259f7a2be9b78f87e2884e069310b01ef54735553349246c8e237
+    before_revision: 67fa72c4ef616f3a0d6f75a448d622652cd9e416f4b7468cded464bc4e084b0e
+    from: pending
+    id: D-54
+    kind: decision
+    to: accepted

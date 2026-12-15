@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c70833e4eca-18074e-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-15: "那也幫我 rebase 收乾淨，並且確認 0.21.0 的內容也應該符合標準". Implemented in 0.18.0: src/core/rewrite.ts (fluencyCheckOf), tests/core/rewrite.test.ts.'
+refs:
+- D-57
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:22:44.605Z
+updated_at: 2026-12-15T07:22:44.605Z
+data:
+  recorded_at: 2026-12-15T07:22:44.605Z
+  revisions:
+    D-57: 5e4e2038892ff90035e6a737b3250988f8a45b27275112c34237c4b76ebe477a
+  transitions:
+  - after_revision: 5e4e2038892ff90035e6a737b3250988f8a45b27275112c34237c4b76ebe477a
+    before_revision: 6755bc8f9c1199a1583ed4f99998821a96bc0d723f36ced47e3f75119d899c8f
+    from: pending
+    id: D-57
+    kind: decision
+    to: accepted

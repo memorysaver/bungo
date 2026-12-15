@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c70985d456b-180796-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-15: "那也幫我 rebase 收乾淨，並且確認 0.21.0 的內容也應該符合標準". Implemented in 0.21.0: src/core/convergence.ts, tests/core/convergence.test.ts, tests/host/convergence.test.ts.'
+refs:
+- RM-79
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:22:44.959Z
+updated_at: 2026-12-15T07:22:44.959Z
+data:
+  recorded_at: 2026-12-15T07:22:44.959Z
+  revisions:
+    RM-79: 86dbbf6dfe885f3eec3c0ec5bf47fa127dadca356162fd99958f76c056c40b0c
+  transitions:
+  - after_revision: 86dbbf6dfe885f3eec3c0ec5bf47fa127dadca356162fd99958f76c056c40b0c
+    before_revision: 6133502ada4c2e60e8263b9abaef7b1ecb46eb5d08ca82a38d66fd850946d40d
+    from: pending
+    id: RM-79
+    kind: roadmap
+    to: accepted
