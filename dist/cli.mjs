@@ -984,7 +984,7 @@ const ITEM_ID = new RegExp(`^[a-z0-9][a-z0-9-]{0,23}$`);
 function tooLong(at, length, max, why) {
 	return `${at} is ${length} characters long; the limit is ${max}${why !== void 0 ? ` (${why})` : ""}`;
 }
-function isRecord$11(value) {
+function isRecord$13(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function unsafePath(path) {
@@ -1043,7 +1043,7 @@ function candidateDigest(entries) {
 * refused, and a digest or nonce copied with a slip is ignored with a note.
 */
 function checkResult(raw, expected, present) {
-	if (!isRecord$11(raw)) return {
+	if (!isRecord$13(raw)) return {
 		problems: ["result.json is not a JSON object"],
 		notes: []
 	};
@@ -1084,7 +1084,7 @@ function checkResult(raw, expected, present) {
 	const artifacts = raw["artifacts"];
 	if (artifacts !== void 0 && artifacts !== null && !Array.isArray(artifacts)) problems.push("artifacts must be a list when it is given (it may be left out)");
 	else for (const item of Array.isArray(artifacts) ? artifacts : []) {
-		const path = isRecord$11(item) ? item["path"] : void 0;
+		const path = isRecord$13(item) ? item["path"] : void 0;
 		if (typeof path !== "string") problems.push("each artifact needs a path");
 		else if (unsafePath(path)) problems.push(`artifact path "${path}" ${unsafePath(path)}`);
 		else if (!present.includes(path)) problems.push(`artifact "${path}" is not in the candidate dir`);
@@ -1105,7 +1105,7 @@ const ABOLISHED_KEYS = [
 /** Find abolished fixed-type fields anywhere in a value. */
 function abolishedKeys(value, at = "$") {
 	if (Array.isArray(value)) return value.flatMap((item, i) => abolishedKeys(item, `${at}[${i}]`));
-	if (!isRecord$11(value)) return [];
+	if (!isRecord$13(value)) return [];
 	const out = [];
 	for (const [key, inner] of Object.entries(value)) {
 		if (ABOLISHED_KEYS.includes(key)) out.push(`${at}.${key}`);
@@ -1121,7 +1121,7 @@ function goalRefProblems(raw, goalId) {
 	if (goalId === null) return [];
 	return echoProblems("goal_ref", raw["goal_ref"], goalId, "id", "another goal");
 }
-function nonEmpty$10(value) {
+function nonEmpty$12(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 /**
@@ -1139,15 +1139,15 @@ function reviewedEchoProblems(entry, target) {
 * only to give it a verdict of its own.
 */
 function validateReview(raw, targets) {
-	if (!isRecord$11(raw)) return ["review.json is not a JSON object"];
+	if (!isRecord$13(raw)) return ["review.json is not a JSON object"];
 	const problems = [...schemaProblems(raw, "bungo-review/v1")];
 	if (raw["verdict"] !== "pass" && raw["verdict"] !== "fail") problems.push("verdict must be pass or fail");
 	if (raw["reviewed"] !== void 0 && raw["reviewed"] !== null && !Array.isArray(raw["reviewed"])) problems.push("reviewed must be a list when it is given (it may be left out)");
 	const reviewed = Array.isArray(raw["reviewed"]) ? raw["reviewed"] : [];
 	const own = [];
 	for (const target of targets) {
-		const hit = reviewed.find((r) => isRecord$11(r) && r["role"] === target.role);
-		if (!isRecord$11(hit)) own.push(void 0);
+		const hit = reviewed.find((r) => isRecord$13(r) && r["role"] === target.role);
+		if (!isRecord$13(hit)) own.push(void 0);
 		else {
 			problems.push(...reviewedEchoProblems(hit, target));
 			const verdict = hit["verdict"];
@@ -1162,8 +1162,8 @@ function validateReview(raw, targets) {
 	else if (raw["verdict"] === "fail" && findings.length === 0) problems.push("a failing review needs at least one finding");
 	const cards = raw["cards"];
 	if (cards !== void 0 && !Array.isArray(cards)) problems.push("cards must be a list");
-	for (const [i, card] of (Array.isArray(cards) ? cards : []).entries()) if (!isRecord$11(card) || !nonEmpty$10(card["rewrite"])) problems.push(`cards[${i}] needs a rewrite`);
-	else if (!nonEmpty$10(card["serves_goal"])) problems.push(`cards[${i}] needs serves_goal: say which confirmed goal the rewrite serves`);
+	for (const [i, card] of (Array.isArray(cards) ? cards : []).entries()) if (!isRecord$13(card) || !nonEmpty$12(card["rewrite"])) problems.push(`cards[${i}] needs a rewrite`);
+	else if (!nonEmpty$12(card["serves_goal"])) problems.push(`cards[${i}] needs serves_goal: say which confirmed goal the rewrite serves`);
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: fixed copy and hook types are abolished`);
 	return problems;
 }
@@ -1172,13 +1172,13 @@ function validateReview(raw, targets) {
 * verdict when it gives one, else the review's verdict.
 */
 function statedTargetVerdicts(raw, targets) {
-	const doc = isRecord$11(raw) ? raw : {};
+	const doc = isRecord$13(raw) ? raw : {};
 	const overall = doc["verdict"] === "pass" ? "pass" : "fail";
 	const reviewed = Array.isArray(doc["reviewed"]) ? doc["reviewed"] : [];
 	const out = {};
 	for (const target of targets) {
-		const hit = reviewed.find((r) => isRecord$11(r) && r["role"] === target.role);
-		const own = isRecord$11(hit) ? hit["verdict"] : void 0;
+		const hit = reviewed.find((r) => isRecord$13(r) && r["role"] === target.role);
+		const own = isRecord$13(hit) ? hit["verdict"] : void 0;
 		out[target.role] = own === "pass" || own === "fail" ? own : overall;
 	}
 	return out;
@@ -1189,7 +1189,7 @@ function statedTargetVerdicts(raw, targets) {
 * or two alternatives.
 */
 function validateRecommendations(raw, goalId) {
-	if (!isRecord$11(raw)) return ["recommendations.json is not a JSON object"];
+	if (!isRecord$13(raw)) return ["recommendations.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-recommendations/v1"));
 	problems.push(...goalRefProblems(raw, goalId));
@@ -1197,35 +1197,35 @@ function validateRecommendations(raw, goalId) {
 	if (!Array.isArray(items) || items.length === 0) problems.push("items must be a non-empty list");
 	for (const [i, item] of (Array.isArray(items) ? items : []).entries()) {
 		const at = `items[${i}]`;
-		if (!isRecord$11(item)) {
+		if (!isRecord$13(item)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
-		if (!nonEmpty$10(item["question"])) problems.push(`${at} needs the question it answers`);
-		if (!nonEmpty$10(item["serves_goal"])) problems.push(`${at} needs serves_goal`);
+		if (!nonEmpty$12(item["question"])) problems.push(`${at} needs the question it answers`);
+		if (!nonEmpty$12(item["serves_goal"])) problems.push(`${at} needs serves_goal`);
 		const def = item["default"];
-		if (!isRecord$11(def) || !nonEmpty$10(def["text"]) || !nonEmpty$10(def["rationale"])) problems.push(`${at}.default needs text and rationale`);
+		if (!isRecord$13(def) || !nonEmpty$12(def["text"]) || !nonEmpty$12(def["rationale"])) problems.push(`${at}.default needs text and rationale`);
 		const sources = item["sources"];
-		if (!(Array.isArray(sources) && sources.length > 0 && sources.every((s) => isRecord$11(s) && nonEmpty$10(s["ref"]))) && !nonEmpty$10(item["no_data_reason"])) problems.push(`${at} needs sources, or no_data_reason saying plainly that there is no data`);
+		if (!(Array.isArray(sources) && sources.length > 0 && sources.every((s) => isRecord$13(s) && nonEmpty$12(s["ref"]))) && !nonEmpty$12(item["no_data_reason"])) problems.push(`${at} needs sources, or no_data_reason saying plainly that there is no data`);
 		const alternatives = item["alternatives"];
 		if (!Array.isArray(alternatives) || alternatives.length < 1 || alternatives.length > 2) problems.push(`${at} needs one or two alternatives`);
-		else if (!alternatives.every((a) => isRecord$11(a) && nonEmpty$10(a["text"]) && nonEmpty$10(a["rationale"]))) problems.push(`${at}.alternatives each need text and rationale`);
+		else if (!alternatives.every((a) => isRecord$13(a) && nonEmpty$12(a["text"]) && nonEmpty$12(a["rationale"]))) problems.push(`${at}.alternatives each need text and rationale`);
 	}
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: fixed copy and hook types are abolished`);
 	return problems;
 }
 function validateResearch(raw) {
-	if (!isRecord$11(raw)) return ["research.json is not a JSON object"];
+	if (!isRecord$13(raw)) return ["research.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-research/v1"));
 	const findings = raw["findings"];
 	if (!Array.isArray(findings)) problems.push("findings must be a list");
-	for (const [i, finding] of (Array.isArray(findings) ? findings : []).entries()) if (!isRecord$11(finding) || !nonEmpty$10(finding["claim"])) problems.push(`findings[${i}] needs a claim`);
+	for (const [i, finding] of (Array.isArray(findings) ? findings : []).entries()) if (!isRecord$13(finding) || !nonEmpty$12(finding["claim"])) problems.push(`findings[${i}] needs a claim`);
 	else if (!Array.isArray(finding["sources"])) problems.push(`findings[${i}] needs a sources list (empty when there is none)`);
 	return [...problems, ...abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`)];
 }
 function validateDraft(raw, goalId) {
-	if (!isRecord$11(raw)) return ["draft.json is not a JSON object"];
+	if (!isRecord$13(raw)) return ["draft.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-draft/v1"));
 	problems.push(...goalRefProblems(raw, goalId));
@@ -1239,7 +1239,7 @@ function validateContract(contract, raw, context) {
 		case "draft": return validateDraft(raw, context.goalId);
 		case "review": return validateReview(raw, context.reviewTargets);
 		case "recommendations": return validateRecommendations(raw, context.goalId);
-		case "generic": return isRecord$11(raw) ? abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`) : ["output is not a JSON object"];
+		case "generic": return isRecord$13(raw) ? abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`) : ["output is not a JSON object"];
 	}
 }
 /**
@@ -1825,10 +1825,10 @@ const FIELD_TEXT = {
 		next: "The person has not seen this. Fill it in from the material, not from your own guess, and do not ask them for it."
 	}
 };
-function isRecord$10(value) {
+function isRecord$12(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$9(value) {
+function nonEmpty$11(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 /** A text without any whitespace, for comparing a quote with where it should come from. */
@@ -1902,7 +1902,7 @@ function unconfirmedReplays(story) {
 }
 const EXTRACTION_SHAPE = "{\"entries\":[{\"field\":\"material_reading|rationale|own_version|blind_spots\",\"quote\":\"<the exact span of the person's words this comes from, copied character for character>\",\"text\":\"<what it says, in one or two plain sentences, in the person's language; for own_version: their line itself, word for word>\"},{\"field\":\"rhetoric\",\"quote\":\"<the exact span>\",\"text\":\"<the preference>\",\"anchor\":{\"description\":\"<the condition the person ties it to, in their terms; empty when they named none>\",\"requires_source_quote\":true}}],\"questions\":[{\"field\":\"<a field you found nothing for>\",\"question\":\"<one short question the person can answer in a line, or skip>\"}]}";
 function anchorProblems(raw, at) {
-	if (!isRecord$10(raw)) return [`${at} is a rhetoric entry and needs anchor: {description, requires_source_quote}`];
+	if (!isRecord$12(raw)) return [`${at} is a rhetoric entry and needs anchor: {description, requires_source_quote}`];
 	const problems = [];
 	if (typeof raw["description"] !== "string") problems.push(`${at}.anchor.description must be text (empty when there is no condition)`);
 	if (typeof raw["requires_source_quote"] !== "boolean") problems.push(`${at}.anchor.requires_source_quote must be true or false`);
@@ -1917,7 +1917,7 @@ function anchorProblems(raw, at) {
 */
 function noAnchor(raw) {
 	if (raw === void 0 || raw === null) return true;
-	if (!isRecord$10(raw)) return false;
+	if (!isRecord$12(raw)) return false;
 	const description = raw["description"];
 	const blank = description === void 0 || typeof description === "string" && description.trim() === "";
 	const asks = raw["requires_source_quote"];
@@ -1930,7 +1930,7 @@ function noAnchor(raw) {
 * "version the person had in mind" that they did not write.
 */
 function validateExtraction(raw, expected) {
-	if (!isRecord$10(raw)) return ["feedback.json is not a JSON object"];
+	if (!isRecord$12(raw)) return ["feedback.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-feedback-extract/v1"));
 	problems.push(...echoProblems("reaction", raw["reaction"], expected.reactionId, "id", "another reaction"));
@@ -1941,7 +1941,7 @@ function validateExtraction(raw, expected) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, entry] of (Array.isArray(entries) ? entries : []).entries()) {
 		const at = `entries[${i}]`;
-		if (!isRecord$10(entry)) {
+		if (!isRecord$12(entry)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -1952,15 +1952,15 @@ function validateExtraction(raw, expected) {
 		}
 		filled.add(field);
 		const quote = entry["quote"];
-		if (!nonEmpty$9(quote)) problems.push(`${at} needs quote: the span of the person's words`);
+		if (!nonEmpty$11(quote)) problems.push(`${at} needs quote: the span of the person's words`);
 		else if (findSpan(expected.words, quote) === null) problems.push(`${at}.quote is not in the person's words, character for character`);
 		const text = entry["text"];
-		if (!nonEmpty$9(text)) problems.push(`${at} needs text`);
+		if (!nonEmpty$11(text)) problems.push(`${at} needs text`);
 		else if (text.length > 600) problems.push(tooLong(`${at}.text`, text.length, 600));
 		else if (field === "own_version" && findSpan(expected.words, text) === null) problems.push(`${at}.text is the person's own version and must be their words, character for character; it is not in what they said`);
 		if (field === "rhetoric") problems.push(...anchorProblems(entry["anchor"], at));
 		else if (!noAnchor(entry["anchor"])) problems.push(`${at}.anchor belongs to rhetoric entries only; leave it out of a ${field} entry`);
-		const key = `${field}\n${nonEmpty$9(quote) ? tight(quote) : ""}\n${nonEmpty$9(text) ? tight(text) : ""}`;
+		const key = `${field}\n${nonEmpty$11(quote) ? tight(quote) : ""}\n${nonEmpty$11(text) ? tight(text) : ""}`;
 		if (seen.has(key)) problems.push(`${at} repeats an earlier entry`);
 		seen.add(key);
 	}
@@ -1969,7 +1969,7 @@ function validateExtraction(raw, expected) {
 	const asked = /* @__PURE__ */ new Set();
 	for (const [i, item] of (Array.isArray(questions) ? questions : []).entries()) {
 		const at = `questions[${i}]`;
-		if (!isRecord$10(item) || !isFeedbackField(item["field"])) {
+		if (!isRecord$12(item) || !isFeedbackField(item["field"])) {
 			problems.push(`${at}.field must be one of ${FEEDBACK_FIELDS.join(", ")}`);
 			continue;
 		}
@@ -1978,7 +1978,7 @@ function validateExtraction(raw, expected) {
 		if (asked.has(field)) problems.push(`${at}: one question per field; "${field}" has two`);
 		asked.add(field);
 		const question = item["question"];
-		if (!nonEmpty$9(question)) problems.push(`${at} needs a question`);
+		if (!nonEmpty$11(question)) problems.push(`${at} needs a question`);
 		else if (question.length > 200) problems.push(tooLong(`${at}.question`, question.length, 200, "keep it to one short line"));
 	}
 	if (Array.isArray(entries) && Array.isArray(questions)) {
@@ -2086,29 +2086,29 @@ function validateReviewFeedback(raw, expected) {
 	if (!Array.isArray(items)) problems.push("feedback must be a list: one item per entry of the person's feedback");
 	const list = Array.isArray(items) ? items : [];
 	for (const entry of expected.entries) {
-		const hit = list.find((item) => isRecord$10(item) && item["entry"] === entry.id);
-		if (!isRecord$10(hit)) {
+		const hit = list.find((item) => isRecord$12(item) && item["entry"] === entry.id);
+		if (!isRecord$12(hit)) {
 			problems.push(`feedback says nothing about entry "${entry.id}" of the person's feedback`);
 			continue;
 		}
 		const per = Array.isArray(hit["variants"]) ? hit["variants"] : [];
-		if (list.filter((item) => isRecord$10(item) && item["entry"] === entry.id).length > 1) problems.push(`feedback speaks to entry "${entry.id}" more than once`);
-		const named = per.map((v) => isRecord$10(v) ? String(v["id"]) : "");
+		if (list.filter((item) => isRecord$12(item) && item["entry"] === entry.id).length > 1) problems.push(`feedback speaks to entry "${entry.id}" more than once`);
+		const named = per.map((v) => isRecord$12(v) ? String(v["id"]) : "");
 		for (const id of new Set(named)) if (!variantIds.includes(id)) problems.push(`feedback on entry "${entry.id}" names "${id}", which is not one of the variants`);
 		else if (named.filter((n) => n === id).length > 1) problems.push(`feedback on entry "${entry.id}" speaks to variant "${id}" more than once`);
 		for (const id of variantIds) {
-			const said = per.find((v) => isRecord$10(v) && v["id"] === id);
+			const said = per.find((v) => isRecord$12(v) && v["id"] === id);
 			const at = `feedback on entry "${entry.id}", variant "${id}"`;
-			if (!isRecord$10(said)) {
+			if (!isRecord$12(said)) {
 				problems.push(`${at}: missing`);
 				continue;
 			}
 			if (!ANSWERED.includes(said["answered"])) problems.push(`${at}: answered must be one of ${ANSWERED.join(", ")}`);
-			if (!nonEmpty$9(said["note"])) problems.push(`${at}: needs a short note`);
+			if (!nonEmpty$11(said["note"])) problems.push(`${at}: needs a short note`);
 			else if (said["note"].length > 400) problems.push(tooLong(`${at}: the note`, said["note"].length, 400));
 		}
 	}
-	for (const item of list) if (isRecord$10(item) && !expected.entries.some((e) => e.id === item["entry"])) problems.push(`feedback on "${String(item["entry"])}", which is not an entry of the person's feedback`);
+	for (const item of list) if (isRecord$12(item) && !expected.entries.some((e) => e.id === item["entry"])) problems.push(`feedback on "${String(item["entry"])}", which is not an entry of the person's feedback`);
 	const anchored = anchoredEntries(expected.entries);
 	if (anchored.length === 0) return problems;
 	const lines = raw["rhetoric"];
@@ -2118,7 +2118,7 @@ function validateReviewFeedback(raw, expected) {
 	}
 	for (const [i, line] of lines.entries()) {
 		const at = `rhetoric[${i}]`;
-		if (!isRecord$10(line)) {
+		if (!isRecord$12(line)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -2127,19 +2127,19 @@ function validateReviewFeedback(raw, expected) {
 			problems.push(`${at}.variant is not one of the variants`);
 			continue;
 		}
-		if (!nonEmpty$9(line["line"])) problems.push(`${at} needs line: the rhetorical line as written`);
+		if (!nonEmpty$11(line["line"])) problems.push(`${at} needs line: the rhetorical line as written`);
 		else if (tight(line["line"]).length < 4) problems.push(`${at}.line is too short to name a line of the variant; give the whole line`);
 		else if (!quotedIn(variant.text, line["line"])) problems.push(`${at}.line is not in variant "${variant.id}" as it is written; copy it exactly`);
 		if (!anchored.some((e) => e.id === line["entry"])) problems.push(`${at}.entry must be a rhetoric entry that needs source quotes (${anchored.map((e) => e.id).join(", ")})`);
 		if (line["status"] !== "traced" && line["status"] !== "rejected") problems.push(`${at}.status must be traced or rejected`);
-		else if (line["status"] === "traced" && (!nonEmpty$9(line["material"]) || !nonEmpty$9(line["quote"]))) problems.push(`${at} is marked traced and needs material and quote: the file and the words in it`);
+		else if (line["status"] === "traced" && (!nonEmpty$11(line["material"]) || !nonEmpty$11(line["quote"]))) problems.push(`${at} is marked traced and needs material and quote: the file and the words in it`);
 	}
 	return problems;
 }
 function reviewFeedbackOf(raw) {
-	return (isRecord$10(raw) && Array.isArray(raw["feedback"]) ? raw["feedback"] : []).filter(isRecord$10).map((item) => ({
+	return (isRecord$12(raw) && Array.isArray(raw["feedback"]) ? raw["feedback"] : []).filter(isRecord$12).map((item) => ({
 		entry: String(item["entry"]),
-		variants: (Array.isArray(item["variants"]) ? item["variants"] : []).filter(isRecord$10).map((v) => ({
+		variants: (Array.isArray(item["variants"]) ? item["variants"] : []).filter(isRecord$12).map((v) => ({
 			id: String(v["id"]),
 			answered: v["answered"],
 			note: String(v["note"])
@@ -2147,7 +2147,7 @@ function reviewFeedbackOf(raw) {
 	}));
 }
 function reviewRhetoricOf(raw) {
-	return (isRecord$10(raw) && Array.isArray(raw["rhetoric"]) ? raw["rhetoric"] : []).filter(isRecord$10).map((line) => ({
+	return (isRecord$12(raw) && Array.isArray(raw["rhetoric"]) ? raw["rhetoric"] : []).filter(isRecord$12).map((line) => ({
 		variant: String(line["variant"]),
 		line: String(line["line"]),
 		entry: String(line["entry"]),
@@ -2451,10 +2451,10 @@ function setupModelProblems(model) {
 	}
 	return problems;
 }
-function isRecord$9(value) {
+function isRecord$11(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$8(value) {
+function nonEmpty$10(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 /** Whitespace-insensitive form of a sentence, used to compare and to find quotes. */
@@ -2462,7 +2462,7 @@ function squash$1(text) {
 	return text.replace(/\s+/g, " ").trim();
 }
 function validateSamples(raw) {
-	if (!isRecord$9(raw)) return ["samples.json is not a JSON object"];
+	if (!isRecord$11(raw)) return ["samples.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-voice-samples/v1"));
 	const pairs = raw["pairs"];
@@ -2471,18 +2471,18 @@ function validateSamples(raw) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, pair] of (Array.isArray(pairs) ? pairs : []).entries()) {
 		const at = `pairs[${i}]`;
-		if (!isRecord$9(pair)) {
+		if (!isRecord$11(pair)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
-		if (!nonEmpty$8(pair["id"])) problems.push(`${at} needs an id`);
+		if (!nonEmpty$10(pair["id"])) problems.push(`${at} needs an id`);
 		else if (seen.has(pair["id"])) problems.push(`${at}: id "${pair["id"]}" is used twice`);
 		else seen.add(pair["id"]);
-		if (!nonEmpty$8(pair["says"])) problems.push(`${at} needs says: what both lines say`);
+		if (!nonEmpty$10(pair["says"])) problems.push(`${at} needs says: what both lines say`);
 		const lines = [];
 		for (const side of ["a", "b"]) {
 			const line = pair[side];
-			if (!isRecord$9(line) || !nonEmpty$8(line["text"]) || !nonEmpty$8(line["trait"])) problems.push(`${at}.${side} needs text and trait`);
+			if (!isRecord$11(line) || !nonEmpty$10(line["text"]) || !nonEmpty$10(line["trait"])) problems.push(`${at}.${side} needs text and trait`);
 			else lines.push({
 				text: line["text"],
 				trait: line["trait"]
@@ -2542,7 +2542,7 @@ function voiceUpdateProposals(entries, since, threshold = 3) {
 }
 /** A proposal may only point at words the host handed out; it cannot bring its own. */
 function validateVoiceLogProposal(raw, allowedRefs) {
-	if (!isRecord$9(raw)) return ["voice-log.json is not a JSON object"];
+	if (!isRecord$11(raw)) return ["voice-log.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-voice-log-proposal/v1"));
 	const entries = raw["entries"];
@@ -2550,23 +2550,23 @@ function validateVoiceLogProposal(raw, allowedRefs) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, entry] of (Array.isArray(entries) ? entries : []).entries()) {
 		const at = `entries[${i}]`;
-		if (!isRecord$9(entry)) {
+		if (!isRecord$11(entry)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
 		const ref = entry["source_ref"];
-		if (!nonEmpty$8(ref) || !allowedRefs.includes(ref)) {
+		if (!nonEmpty$10(ref) || !allowedRefs.includes(ref)) {
 			problems.push(`${at}.source_ref must be one of the refs in person-words.json`);
 			continue;
 		}
-		if (!nonEmpty$8(entry["direction"])) problems.push(`${at} needs a direction`);
+		if (!nonEmpty$10(entry["direction"])) problems.push(`${at} needs a direction`);
 		else if (entry["direction"].length > 80) problems.push(`${at}.direction is longer than 80 characters`);
 		else {
 			const key = `${ref}\n${directionKey(entry["direction"])}`;
 			if (seen.has(key)) problems.push(`${at} repeats an earlier entry`);
 			seen.add(key);
 		}
-		if (!nonEmpty$8(entry["note"])) problems.push(`${at} needs a note`);
+		if (!nonEmpty$10(entry["note"])) problems.push(`${at} needs a note`);
 	}
 	return problems;
 }
@@ -2677,17 +2677,17 @@ function quoted$1(texts, sentence) {
 * sentences it quotes are really there.
 */
 function validateVoiceCheck(raw, expected) {
-	if (!isRecord$9(raw)) return ["voice-check.json is not a JSON object"];
+	if (!isRecord$11(raw)) return ["voice-check.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-voice-check/v1"));
 	const voice = raw["voice"];
-	if (voice !== void 0 && voice !== null && !isRecord$9(voice)) problems.push("voice must be an object when it is given (it may be left out)");
-	else if (isRecord$9(voice)) problems.push(...echoProblems("voice.skill", voice["skill"], expected.voice.id, "id", "another voice"), ...echoProblems("voice.tree_sha256", voice["tree_sha256"], expected.voice.tree_sha256, "digest", "another version of the voice"));
+	if (voice !== void 0 && voice !== null && !isRecord$11(voice)) problems.push("voice must be an object when it is given (it may be left out)");
+	else if (isRecord$11(voice)) problems.push(...echoProblems("voice.skill", voice["skill"], expected.voice.id, "id", "another voice"), ...echoProblems("voice.tree_sha256", voice["tree_sha256"], expected.voice.tree_sha256, "digest", "another version of the voice"));
 	const flags = raw["flags"];
 	if (!Array.isArray(flags)) problems.push("flags must be a list (empty when there is none)");
 	for (const [i, flag] of (Array.isArray(flags) ? flags : []).entries()) {
 		const at = `flags[${i}]`;
-		if (!isRecord$9(flag)) {
+		if (!isRecord$11(flag)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -2699,10 +2699,10 @@ function validateVoiceCheck(raw, expected) {
 		const sentenceId = flag["voice_sentence_id"];
 		if (sentenceId !== void 0) {
 			if (!(expected.sentences ?? []).some((s) => s.id === sentenceId)) problems.push(`${at}.voice_sentence_id is not one of the sentence ids in the scope`);
-		} else if (!nonEmpty$8(flag["voice_sentence"]) || !quoted$1(expected.voice.texts, flag["voice_sentence"])) problems.push(`${at}.voice_sentence does not appear in the voice, word for word; name the sentence by voice_sentence_id from the scope instead`);
-		if (!nonEmpty$8(flag["other_sentence"]) || !quoted$1(other.texts, flag["other_sentence"])) problems.push(`${at}.other_sentence does not appear in "${other.id}", word for word`);
-		if (!nonEmpty$8(flag["problem"])) problems.push(`${at} needs the problem`);
-		if (!nonEmpty$8(flag["recommendation"])) problems.push(`${at} needs a recommendation for the person`);
+		} else if (!nonEmpty$10(flag["voice_sentence"]) || !quoted$1(expected.voice.texts, flag["voice_sentence"])) problems.push(`${at}.voice_sentence does not appear in the voice, word for word; name the sentence by voice_sentence_id from the scope instead`);
+		if (!nonEmpty$10(flag["other_sentence"]) || !quoted$1(other.texts, flag["other_sentence"])) problems.push(`${at}.other_sentence does not appear in "${other.id}", word for word`);
+		if (!nonEmpty$10(flag["problem"])) problems.push(`${at} needs the problem`);
+		if (!nonEmpty$10(flag["recommendation"])) problems.push(`${at} needs a recommendation for the person`);
 	}
 	return problems;
 }
@@ -2719,11 +2719,11 @@ function wholeSentence(texts, quote) {
 * same identity from one run to the next.
 */
 function flagsFromCheck(raw, voiceSkill, texts) {
-	const flags = isRecord$9(raw) && Array.isArray(raw["flags"]) ? raw["flags"] : [];
+	const flags = isRecord$11(raw) && Array.isArray(raw["flags"]) ? raw["flags"] : [];
 	const scope = texts ? scopedSentences(texts.voice) : [];
 	const out = /* @__PURE__ */ new Map();
 	for (const flag of flags) {
-		if (!isRecord$9(flag)) continue;
+		if (!isRecord$11(flag)) continue;
 		const voiceSentence = scope.find((s) => s.id === flag["voice_sentence_id"])?.text ?? (texts ? wholeSentence(texts.voice, String(flag["voice_sentence"])) : squash$1(String(flag["voice_sentence"])));
 		const otherSkill = String(flag["other_skill"]);
 		const otherSentence = texts ? wholeSentence(texts.others[otherSkill] ?? [], String(flag["other_sentence"])) : squash$1(String(flag["other_sentence"]));
@@ -2889,7 +2889,7 @@ function occurrences(texts, needle) {
 * on voice-log entries the host handed out: it cannot bring words of its own.
 */
 function validatePrinciplesProposal(raw, expected) {
-	if (!isRecord$9(raw)) return ["principles-proposal.json is not a JSON object"];
+	if (!isRecord$11(raw)) return ["principles-proposal.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-principles-proposal/v1"));
 	const edits = raw["edits"];
@@ -2897,11 +2897,11 @@ function validatePrinciplesProposal(raw, expected) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, edit] of (Array.isArray(edits) ? edits : []).entries()) {
 		const at = `edits[${i}]`;
-		if (!isRecord$9(edit)) {
+		if (!isRecord$11(edit)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
-		if (!nonEmpty$8(edit["id"])) problems.push(`${at} needs an id`);
+		if (!nonEmpty$10(edit["id"])) problems.push(`${at} needs an id`);
 		else if (seen.has(edit["id"])) problems.push(`${at}: id "${edit["id"]}" is used twice`);
 		else seen.add(edit["id"]);
 		const skill = expected.skills.find((s) => s.id === edit["skill"]);
@@ -2916,10 +2916,10 @@ function validatePrinciplesProposal(raw, expected) {
 		}
 		if (change !== "add") {
 			const find = edit["find"];
-			if (!nonEmpty$8(find)) problems.push(`${at} needs find: the passage as it is written`);
+			if (!nonEmpty$10(find)) problems.push(`${at} needs find: the passage as it is written`);
 			else if (occurrences(skill.texts, find) !== 1) problems.push(`${at}.find must appear exactly once in "${skill.id}", word for word; it appears ${occurrences(skill.texts, find)} time(s)`);
 		}
-		if (change !== "remove" && !nonEmpty$8(edit["text"])) problems.push(`${at} needs text`);
+		if (change !== "remove" && !nonEmpty$10(edit["text"])) problems.push(`${at} needs text`);
 		const because = edit["because"];
 		if (!Array.isArray(because) || because.length === 0 || !because.every((id) => typeof id === "string" && expected.entryIds.includes(id))) problems.push(`${at}.because must name voice-log entries from the input, at least one`);
 		const recurs = edit["recurs"];
@@ -2930,7 +2930,7 @@ function validatePrinciplesProposal(raw, expected) {
 				if (new Set(named.map((p) => p.reaction)).size < 2) problems.push(`${at}.recurs says a ${recurs} came back, so because must name ${recurs} entries from at least two different reactions`);
 			}
 		}
-		if (!nonEmpty$8(edit["note"])) problems.push(`${at} needs a note`);
+		if (!nonEmpty$10(edit["note"])) problems.push(`${at} needs a note`);
 	}
 	if (expected.declarations === true) problems.push(...declarationProblems(Array.isArray(edits) ? edits : [], expected.skills));
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: fixed copy and hook types are abolished`);
@@ -2944,10 +2944,10 @@ function validatePrinciplesProposal(raw, expected) {
 */
 function declarationProblems(edits, skills) {
 	const problems = [];
-	const all = edits.filter(isRecord$9);
-	const byId = new Map(all.filter((e) => nonEmpty$8(e["id"])).map((e) => [e["id"], e]));
+	const all = edits.filter(isRecord$11);
+	const byId = new Map(all.filter((e) => nonEmpty$10(e["id"])).map((e) => [e["id"], e]));
 	for (const [i, edit] of edits.entries()) {
-		if (!isRecord$9(edit)) continue;
+		if (!isRecord$11(edit)) continue;
 		const at = `edits[${i}]`;
 		const scope = edit["scope"];
 		if (!PRINCIPLE_SCOPES.includes(scope)) problems.push(`${at}.scope must be one of ${PRINCIPLE_SCOPES.join(", ")}: where the principle claims to hold`);
@@ -2959,11 +2959,11 @@ function declarationProblems(edits, skills) {
 		const declared = /* @__PURE__ */ new Set();
 		for (const [j, conflict] of conflicts.entries()) {
 			const where = `${at}.conflicts[${j}]`;
-			if (!isRecord$9(conflict)) {
+			if (!isRecord$11(conflict)) {
 				problems.push(`${where} is not an object`);
 				continue;
 			}
-			if (nonEmpty$8(conflict["quote"])) {
+			if (nonEmpty$10(conflict["quote"])) {
 				const key = `${String(conflict["skill"])}\u0000${squash$1(conflict["quote"])}`;
 				if (declared.has(key)) problems.push(`${where}: the edit declares this passage already; give each passage one kind (the one that changes most of what it asks)`);
 				declared.add(key);
@@ -2972,7 +2972,7 @@ function declarationProblems(edits, skills) {
 			const quote = conflict["quote"];
 			const kind = conflict["kind"];
 			if (!skill) problems.push(`${where}.skill is not one of the principle skills this task was given`);
-			if (!nonEmpty$8(quote)) problems.push(`${where} needs quote: the passage exactly as written`);
+			if (!nonEmpty$10(quote)) problems.push(`${where} needs quote: the passage exactly as written`);
 			else if (skill && occurrences(skill.texts, quote) === 0) problems.push(`${where}.quote is not in "${skill.id}" word for word, so the conflict cannot be checked`);
 			if (!CONFLICT_KINDS.includes(kind)) {
 				problems.push(`${where}.kind must be one of ${CONFLICT_KINDS.join(", ")}`);
@@ -2982,7 +2982,7 @@ function declarationProblems(edits, skills) {
 			if (linked !== void 0 && linked !== null) {
 				if (typeof linked !== "string" || !byId.has(linked) || linked === edit["id"]) problems.push(`${where}.edit must name another edit of this proposal`);
 			}
-			if (!skill || !nonEmpty$8(quote) || !conflictNeedsDiscussion(kind)) continue;
+			if (!skill || !nonEmpty$10(quote) || !conflictNeedsDiscussion(kind)) continue;
 			const target = {
 				skill: skill.id,
 				quote
@@ -3000,7 +3000,7 @@ function declarationProblems(edits, skills) {
 }
 /** The edits of a validated proposal. */
 function editsOf(raw) {
-	return (isRecord$9(raw) && Array.isArray(raw["edits"]) ? raw["edits"] : []).filter(isRecord$9).map((e) => ({
+	return (isRecord$11(raw) && Array.isArray(raw["edits"]) ? raw["edits"] : []).filter(isRecord$11).map((e) => ({
 		id: String(e["id"]),
 		skill: String(e["skill"]),
 		change: e["change"],
@@ -3008,7 +3008,7 @@ function editsOf(raw) {
 		...typeof e["text"] === "string" ? { text: e["text"] } : {},
 		because: e["because"].slice(),
 		...typeof e["recurs"] === "string" && isAccumulating(e["recurs"]) ? { recurs: e["recurs"] } : {},
-		...Array.isArray(e["conflicts"]) ? { conflicts: e["conflicts"].filter(isRecord$9).map((c) => ({
+		...Array.isArray(e["conflicts"]) ? { conflicts: e["conflicts"].filter(isRecord$11).map((c) => ({
 			skill: String(c["skill"]),
 			quote: String(c["quote"]),
 			kind: c["kind"],
@@ -3043,13 +3043,13 @@ function linkedGroups(edits) {
 * The overall verdict is pass exactly when at least one edit passes.
 */
 function editVerdictProblems(raw, editIds) {
-	if (!isRecord$9(raw)) return [];
+	if (!isRecord$11(raw)) return [];
 	const problems = [];
 	const given = raw["edits"];
 	if (!Array.isArray(given)) return ["edits must be a list: one verdict, pass or fail, for every edit of the proposal"];
 	const seen = /* @__PURE__ */ new Map();
 	for (const [i, item] of given.entries()) {
-		if (!isRecord$9(item) || typeof item["id"] !== "string" || !editIds.includes(item["id"])) {
+		if (!isRecord$11(item) || typeof item["id"] !== "string" || !editIds.includes(item["id"])) {
 			problems.push(`edits[${i}] must name an edit of the proposal by its id`);
 			continue;
 		}
@@ -3061,7 +3061,7 @@ function editVerdictProblems(raw, editIds) {
 		seen.set(item["id"], item["verdict"]);
 	}
 	for (const id of editIds) if (!seen.has(id)) problems.push(`edit "${id}" has no verdict`);
-	const findings = Array.isArray(raw["findings"]) ? raw["findings"].filter(isRecord$9) : [];
+	const findings = Array.isArray(raw["findings"]) ? raw["findings"].filter(isRecord$11) : [];
 	for (const [id, verdict] of seen) if (verdict === "fail" && !findings.some((f) => f["target"] === id)) problems.push(`edit "${id}" fails, so it needs a finding whose target is "${id}"`);
 	if (editIds.length > 0) {
 		const anyPass = [...seen.values()].includes("pass");
@@ -3076,11 +3076,11 @@ function editVerdictProblems(raw, editIds) {
 * when one of a group fails, every edit of the group counts as failed.
 */
 function editOutcomes(edits, review) {
-	const doc = isRecord$9(review) ? review : {};
+	const doc = isRecord$11(review) ? review : {};
 	const overall = doc["verdict"] === "pass" ? "pass" : "fail";
 	const own = /* @__PURE__ */ new Map();
 	if (Array.isArray(doc["edits"])) {
-		for (const item of doc["edits"].filter(isRecord$9)) if (typeof item["id"] === "string" && (item["verdict"] === "pass" || item["verdict"] === "fail")) own.set(item["id"], item["verdict"]);
+		for (const item of doc["edits"].filter(isRecord$11)) if (typeof item["id"] === "string" && (item["verdict"] === "pass" || item["verdict"] === "fail")) own.set(item["id"], item["verdict"]);
 	}
 	const out = /* @__PURE__ */ new Map();
 	for (const edit of edits) out.set(edit.id, own.get(edit.id) ?? overall);
@@ -3093,9 +3093,9 @@ function editOutcomes(edits, review) {
 * held-back edit has a reason the person and the next proposal can read.
 */
 function heldBackFindings(edits, review) {
-	const doc = isRecord$9(review) ? review : {};
+	const doc = isRecord$11(review) ? review : {};
 	const outcomes = editOutcomes(edits, doc);
-	const findings = (Array.isArray(doc["findings"]) ? doc["findings"] : []).filter(isRecord$9).map((f) => ({
+	const findings = (Array.isArray(doc["findings"]) ? doc["findings"] : []).filter(isRecord$11).map((f) => ({
 		target: typeof f["target"] === "string" ? f["target"] : void 0,
 		problem: typeof f["problem"] === "string" ? f["problem"] : ""
 	}));
@@ -3150,6 +3150,343 @@ function pointsSinceUpdate(entries, updates) {
 	const answered = new Set(updates.flatMap((update) => update.entries ?? []));
 	return entries.filter((e) => isAccumulating(e.kind) && fromPerson(e.source) && !answered.has(e.id));
 }
+// src/core/videoscript.ts
+const EPS = 1e-6;
+function isRecord$10(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function nonEmpty$9(value) {
+	return typeof value === "string" && value.trim().length > 0;
+}
+/** Optional text: absent, null, or text that is not empty. */
+function optionalText(value) {
+	return value === void 0 || value === null || nonEmpty$9(value);
+}
+function finite(value) {
+	return typeof value === "number" && Number.isFinite(value);
+}
+/**
+* A scene's seconds as a number: a positive number, or a number written as
+* text with an optional unit (`6`, `"6"`, `"6.5 s"`). Null when it is not one.
+*/
+function secondsOf(value) {
+	if (finite(value)) return value > 0 ? value : null;
+	if (typeof value !== "string") return null;
+	const match = /^\s*(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds)?\s*$/i.exec(value);
+	if (!match) return null;
+	const n = Number(match[1]);
+	return n > 0 ? n : null;
+}
+/** Seconds as a person reads them: no float noise, no trailing zeros. */
+function fmtSeconds(n) {
+	return String(Math.round(n * 1e3) / 1e3);
+}
+/** Two spoken lines are the same when their words are, whitespace normalised, and nothing else. */
+function sameLine(a, b) {
+	return a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+}
+/** The shape problems of one card (D-67), at `where`. */
+function videoCardProblems(raw, where) {
+	if (!isRecord$10(raw)) return [`${where} is not an object`];
+	const problems = [];
+	for (const field of [
+		"id",
+		"names",
+		"text"
+	]) if (!nonEmpty$9(raw[field])) problems.push(`${where} needs ${field}`);
+	if (raw["kind"] !== void 0 && !nonEmpty$9(raw["kind"])) problems.push(`${where}.kind must be a word, or left out`);
+	const expressions = raw["expressions"];
+	if (expressions !== void 0) {
+		if (!Array.isArray(expressions)) problems.push(`${where}.expressions must be a list`);
+		else {
+			const names = /* @__PURE__ */ new Set();
+			for (const [i, expression] of expressions.entries()) if (!isRecord$10(expression) || !nonEmpty$9(expression["name"]) || !nonEmpty$9(expression["text"])) problems.push(`${where}.expressions[${i}] needs a name and text`);
+			else if (names.has(expression["name"])) problems.push(`${where}.expressions[${i}] name "${expression["name"]}" is used twice`);
+			else names.add(expression["name"]);
+		}
+	}
+	return problems;
+}
+/** The shape problems of a list of cards; ids are used once. */
+function videoCardsProblems(raw, where) {
+	if (!Array.isArray(raw)) return [`${where} must be a list of cards`];
+	const problems = [];
+	const seen = /* @__PURE__ */ new Set();
+	for (const [i, card] of raw.entries()) {
+		problems.push(...videoCardProblems(card, `${where}[${i}]`));
+		if (isRecord$10(card) && nonEmpty$9(card["id"])) {
+			if (seen.has(card["id"])) problems.push(`${where}[${i}] id "${card["id"]}" is used twice`);
+			seen.add(card["id"]);
+		}
+	}
+	return problems;
+}
+function lineProblems$1(raw, where) {
+	if (!isRecord$10(raw) || !nonEmpty$9(raw["speaker"]) || !nonEmpty$9(raw["line"])) return [`${where} needs a speaker and a line`];
+	const at = raw["at_seconds"];
+	if (at !== void 0 && at !== null && !(finite(at) && at >= 0)) return [`${where}.at_seconds must be a number of seconds, or left out`];
+	return [];
+}
+function atOf(raw) {
+	const at = raw["at_seconds"];
+	return finite(at) && at >= 0 ? at : null;
+}
+/** A pair of seconds [from, to] with from < to, both at or after 0. */
+function rangeOf(value) {
+	if (!Array.isArray(value) || value.length !== 2) return null;
+	const [a, b] = value;
+	if (!finite(a) || !finite(b) || a < 0 || b <= a) return null;
+	return [a, b];
+}
+/** Where each scene sits in the piece, from its start; null where a scene's seconds are not a number. */
+function sceneSpans(scenes) {
+	let at = 0;
+	let known = true;
+	return scenes.map((scene) => {
+		const secs = isRecord$10(scene) ? secondsOf(scene["timing_seconds"]) : null;
+		if (secs === null || !known) {
+			known = false;
+			return null;
+		}
+		const span = {
+			start: at,
+			end: at + secs
+		};
+		at += secs;
+		return span;
+	});
+}
+/**
+* The problems of a script's video fields (D-67). Outside the mode
+* (`mode` undefined) only the fields present are checked; in the mode the
+* whole-piece fields, numeric seconds, beats on every scene, performance on
+* at least one beat and, with `requireCamera`, a camera on every scene are
+* required too. `voiceover` is never required.
+*/
+function videoScriptProblems(raw, mode) {
+	const problems = [];
+	const inMode = mode !== void 0;
+	const scenes = Array.isArray(raw["scenes"]) ? raw["scenes"] : [];
+	let piece = null;
+	if (raw["piece"] !== void 0) {
+		if (isRecord$10(raw["piece"])) piece = raw["piece"];
+		else problems.push("piece must be an object: the whole-piece section");
+	}
+	if (inMode && piece === null && raw["piece"] === void 0) problems.push("script needs a piece section: a single-shot video prompt states the whole piece once (total_seconds, art_direction, sound, negatives, punchline), never in scene 1");
+	let total = null;
+	if (piece !== null) {
+		const given = piece["total_seconds"];
+		if (given !== void 0) {
+			if (finite(given) && given > 0) total = given;
+			else problems.push("piece.total_seconds must be a number of seconds");
+		} else if (inMode) problems.push("piece needs total_seconds");
+		for (const field of [
+			"art_direction",
+			"performance",
+			"sound"
+		]) if (!optionalText(piece[field])) problems.push(`piece.${field} must be text`);
+		if (inMode) {
+			for (const field of ["art_direction", "sound"]) if (!nonEmpty$9(piece[field])) problems.push(`piece needs ${field}`);
+		}
+		const negatives = piece["negatives"];
+		if (negatives === void 0) {
+			if (inMode) problems.push("piece needs negatives: at least one thing that appears nowhere");
+		} else if (!Array.isArray(negatives) || negatives.some((n) => !nonEmpty$9(n))) problems.push("piece.negatives must be a list of text");
+		else if (inMode && negatives.length === 0) problems.push("piece needs negatives: at least one thing that appears nowhere");
+		const cards = piece["cards"];
+		const extra = piece["extra_cards"];
+		const extraIds = /* @__PURE__ */ new Set();
+		if (extra !== void 0) {
+			problems.push(...videoCardsProblems(extra, "piece.extra_cards"));
+			if (Array.isArray(extra)) {
+				for (const card of extra) if (isRecord$10(card) && nonEmpty$9(card["id"])) extraIds.add(card["id"]);
+			}
+		}
+		if (cards !== void 0) {
+			if (!Array.isArray(cards) || cards.some((id) => !nonEmpty$9(id)) || new Set(cards).size !== cards.length) problems.push("piece.cards must be a list of card ids, each once");
+			else for (const id of cards) if (extraIds.has(id)) problems.push(`piece.cards names "${id}", which piece.extra_cards also defines; a card is defined once`);
+			else if (mode?.cardIds !== void 0 && !mode.cardIds.includes(id)) problems.push(`piece.cards names "${id}", which is no video_prompt card of the story's rules layers`);
+		}
+		if (mode?.cardIds !== void 0) {
+			for (const id of extraIds) if (mode.cardIds.includes(id)) problems.push(`piece.extra_cards defines "${id}", which is already a card of the rules layers: cite it in piece.cards`);
+		}
+	}
+	const spans = sceneSpans(scenes);
+	let sum = 0;
+	let allNumeric = true;
+	let anyPerformance = false;
+	for (const [i, scene] of scenes.entries()) {
+		if (!isRecord$10(scene)) continue;
+		const secs = secondsOf(scene["timing_seconds"]);
+		if (secs === null) allNumeric = false;
+		else sum += secs;
+		const beats = scene["beats"];
+		if (secs === null && (beats !== void 0 || total !== null || inMode)) problems.push(`scenes[${i}].timing_seconds must be a number of seconds ${beats !== void 0 ? "when the scene has beats" : total !== null ? "when the piece has a total" : "in a single-shot video prompt"}`);
+		if (beats === void 0) {
+			if (inMode) problems.push(`scenes[${i}] needs beats: what happens, second by second`);
+		} else if (!Array.isArray(beats) || beats.length === 0) problems.push(`scenes[${i}].beats must be a list of beats, at least one`);
+		else {
+			let cursor = 0;
+			let shapeOk = true;
+			for (const [j, beat] of beats.entries()) {
+				const where = `scenes[${i}].beats[${j}]`;
+				if (!isRecord$10(beat)) {
+					problems.push(`${where} is not an object`);
+					shapeOk = false;
+					continue;
+				}
+				if (!nonEmpty$9(beat["action"])) problems.push(`${where} needs an action: what happens`);
+				for (const field of [
+					"camera",
+					"performance",
+					"sound"
+				]) if (!optionalText(beat[field])) problems.push(`${where}.${field} must be text or null`);
+				if (nonEmpty$9(beat["performance"])) anyPerformance = true;
+				const hasRange = beat["seconds"] !== void 0;
+				if (hasRange === (beat["duration"] !== void 0)) {
+					problems.push(`${where} needs seconds (a range from the scene's start) or a duration, never both`);
+					shapeOk = false;
+					continue;
+				}
+				if (hasRange) {
+					const range = rangeOf(beat["seconds"]);
+					if (range === null) {
+						problems.push(`${where}.seconds must be [from, to] in seconds, from before to`);
+						shapeOk = false;
+						continue;
+					}
+					if (Math.abs(range[0] - cursor) > EPS) {
+						problems.push(j === 0 ? `${where} starts at ${fmtSeconds(range[0])} s; the scene's first beat starts at 0 s` : `${where} starts at ${fmtSeconds(range[0])} s; the beat before it ends at ${fmtSeconds(cursor)} s`);
+						shapeOk = false;
+					}
+					cursor = range[1];
+				} else {
+					const duration = beat["duration"];
+					if (!finite(duration) || duration <= 0) {
+						problems.push(`${where}.duration must be a number of seconds`);
+						shapeOk = false;
+						continue;
+					}
+					cursor += duration;
+				}
+			}
+			if (shapeOk && secs !== null && Math.abs(cursor - secs) > EPS) problems.push(`scenes[${i}].beats add up to ${fmtSeconds(cursor)} seconds; the scene lasts ${fmtSeconds(secs)}`);
+		}
+		const dialogue = scene["dialogue"];
+		if (dialogue !== void 0) {
+			if (!Array.isArray(dialogue)) problems.push(`scenes[${i}].dialogue must be a list of lines`);
+			else for (const [j, entry] of dialogue.entries()) {
+				const where = `scenes[${i}].dialogue[${j}]`;
+				const shape = lineProblems$1(entry, where);
+				problems.push(...shape);
+				if (shape.length === 0 && secs !== null) {
+					const at = atOf(entry);
+					if (at !== null && at > secs + EPS) problems.push(`${where}.at_seconds ${fmtSeconds(at)} is outside the scene's ${fmtSeconds(secs)} seconds`);
+				}
+			}
+		}
+		if (inMode && mode?.requireCamera === true) {
+			const beatCamera = Array.isArray(beats) && beats.some((b) => isRecord$10(b) && nonEmpty$9(b["camera"]));
+			if (scene["camera"] === void 0 && !beatCamera) problems.push(`scenes[${i}] needs a camera: a camera section, or camera on a beat`);
+		}
+	}
+	if (total !== null && allNumeric && scenes.length > 0 && Math.abs(sum - total) > EPS) problems.push(`the scenes add up to ${fmtSeconds(sum)} seconds; piece.total_seconds is ${fmtSeconds(total)}`);
+	if (inMode && scenes.length > 0 && !anyPerformance) problems.push("at least one beat needs performance: how a character times and shows it");
+	const length = total ?? (allNumeric && scenes.length > 0 ? sum : null);
+	if (piece !== null) {
+		const punchline = piece["punchline"];
+		if (punchline === void 0) {
+			if (inMode) problems.push("piece needs a punchline: how the last seconds land");
+		} else if (!isRecord$10(punchline)) problems.push("piece.punchline must be an object with seconds, setup, beat and reaction");
+		else {
+			const range = rangeOf(punchline["seconds"]);
+			if (range === null) problems.push("piece.punchline.seconds must be [from, to] in seconds from the piece's start");
+			else if (length !== null && range[1] > length + EPS) problems.push(`piece.punchline.seconds end at ${fmtSeconds(range[1])} s; the piece lasts ${fmtSeconds(length)}`);
+			for (const field of [
+				"setup",
+				"beat",
+				"reaction"
+			]) if (!nonEmpty$9(punchline[field])) problems.push(`piece.punchline needs ${field}`);
+			for (const field of [
+				"escalation",
+				"silence",
+				"callback"
+			]) if (!optionalText(punchline[field])) problems.push(`piece.punchline.${field} must be text or null`);
+		}
+		const lock = piece["dialogue_lock"];
+		if (lock !== void 0) {
+			if (!isRecord$10(lock) || typeof lock["no_narration"] !== "boolean" || !Array.isArray(lock["lines"])) problems.push("piece.dialogue_lock needs no_narration (true or false) and lines, the only lines spoken");
+			else {
+				const lines = lock["lines"];
+				let linesOk = true;
+				for (const [k, line] of lines.entries()) {
+					const shape = lineProblems$1(line, `piece.dialogue_lock.lines[${k}]`);
+					if (shape.length > 0) linesOk = false;
+					problems.push(...shape);
+					if (shape.length === 0 && length !== null) {
+						const at = atOf(line);
+						if (at !== null && at >= length - EPS) problems.push(`piece.dialogue_lock.lines[${k}].at_seconds ${fmtSeconds(at)} is outside the piece's ${fmtSeconds(length)} seconds`);
+					}
+				}
+				if (linesOk) problems.push(...lockProblems(scenes, spans, lines, lock["no_narration"]));
+			}
+		}
+	}
+	return problems;
+}
+/** Whether the script's spoken text stays inside a well-shaped lock. */
+function lockProblems(scenes, spans, lines, noNarration) {
+	const problems = [];
+	for (const [i, scene] of scenes.entries()) {
+		if (!isRecord$10(scene)) continue;
+		const voiceover = scene["voiceover"];
+		if (nonEmpty$9(voiceover)) {
+			if (noNarration) problems.push(`scenes[${i}].voiceover narrates, and the dialogue lock says no narration`);
+			else if (!lines.some((line) => sameLine(line.line, voiceover))) problems.push(`scenes[${i}].voiceover "${voiceover}" is not one of the dialogue lock's lines`);
+		}
+		const dialogue = scene["dialogue"];
+		if (!Array.isArray(dialogue)) continue;
+		const span = spans[i] ?? null;
+		for (const [j, entry] of dialogue.entries()) {
+			if (lineProblems$1(entry, "").length > 0) continue;
+			const spoken = entry;
+			const where = `scenes[${i}].dialogue[${j}]`;
+			const locked = lines.filter((line) => sameLine(line.speaker, spoken.speaker) && sameLine(line.line, spoken.line));
+			if (locked.length === 0) {
+				problems.push(`${where} "${spoken.speaker}: ${spoken.line}" is not one of the dialogue lock's lines`);
+				continue;
+			}
+			const seconds = locked.map((line) => atOf(line)).filter((at) => at !== null);
+			if (seconds.length === 0 || span === null) continue;
+			const at = atOf(entry);
+			if (at !== null) {
+				const abs = span.start + at;
+				if (!seconds.some((s) => Math.floor(abs + EPS) === Math.floor(s + EPS))) problems.push(`${where} speaks the locked line "${spoken.line}" at ${fmtSeconds(abs)} s; the lock puts it at ${seconds.map(fmtSeconds).join(" or ")} s`);
+			} else if (!seconds.some((s) => s >= span.start - EPS && s < span.end - EPS)) problems.push(`${where} speaks the locked line "${spoken.line}" in ${fmtSeconds(span.start)}-${fmtSeconds(span.end)} s; the lock puts it at ${seconds.map(fmtSeconds).join(" or ")} s`);
+		}
+	}
+	return problems;
+}
+/** The lock's lines nobody speaks: a warning of the assembly, never a refusal. */
+function unspokenLockLines(raw) {
+	const piece = raw["piece"];
+	if (!isRecord$10(piece) || !isRecord$10(piece["dialogue_lock"])) return [];
+	const lines = piece["dialogue_lock"]["lines"];
+	if (!Array.isArray(lines)) return [];
+	const scenes = Array.isArray(raw["scenes"]) ? raw["scenes"] : [];
+	const spoken = [];
+	for (const scene of scenes) {
+		if (!isRecord$10(scene)) continue;
+		if (Array.isArray(scene["dialogue"])) {
+			for (const entry of scene["dialogue"]) if (isRecord$10(entry) && nonEmpty$9(entry["speaker"]) && nonEmpty$9(entry["line"])) spoken.push(entry);
+		}
+		if (nonEmpty$9(scene["voiceover"])) spoken.push({
+			speaker: "",
+			line: scene["voiceover"]
+		});
+	}
+	return lines.filter((line) => isRecord$10(line) && !spoken.some((s) => sameLine(s.line, line.line) && (s.speaker === "" || sameLine(s.speaker, line.speaker))));
+}
 // src/core/compose.ts
 /**
 * Three-axis skill composition over layered rules.
@@ -3192,6 +3529,7 @@ const LAYER_KEYS = /* @__PURE__ */ new Set([
 	"required_gates",
 	"routing",
 	"script_types",
+	"video_prompt",
 	"review_loop",
 	"fill",
 	"timeouts",
@@ -3219,7 +3557,7 @@ const WEAKENING_KEYS = /* @__PURE__ */ new Set([
 	"hard_rules_remove",
 	"skip_review"
 ]);
-function isRecord$8(value) {
+function isRecord$9(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function refId(ref) {
@@ -3227,23 +3565,23 @@ function refId(ref) {
 }
 function checkSkillSet(skills, where) {
 	if (skills === void 0) return;
-	if (!isRecord$8(skills)) throw configError("invalid_layer", `${where}.skills: expected an object.`);
+	if (!isRecord$9(skills)) throw configError("invalid_layer", `${where}.skills: expected an object.`);
 	for (const [axis, list] of Object.entries(skills)) {
 		if (!AXES.includes(axis)) throw configError("invalid_layer", `${where}.skills: unknown axis "${axis}". Axes: ${AXES.join(", ")}.`);
 		if (!Array.isArray(list)) throw configError("invalid_layer", `${where}.skills.${axis}: expected a list.`);
-		for (const ref of list) if (!(typeof ref === "string" && ref.length > 0 || isRecord$8(ref) && typeof ref["id"] === "string" && ref["id"].length > 0)) throw configError("invalid_layer", `${where}.skills.${axis}: each entry is an id or {id, digest}.`);
+		for (const ref of list) if (!(typeof ref === "string" && ref.length > 0 || isRecord$9(ref) && typeof ref["id"] === "string" && ref["id"].length > 0)) throw configError("invalid_layer", `${where}.skills.${axis}: each entry is an id or {id, digest}.`);
 	}
 }
 function checkModules(raw, where) {
 	if (raw === void 0) return;
-	if (!isRecord$8(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
+	if (!isRecord$9(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
 	for (const [name, value] of Object.entries(raw)) {
 		if (!isModule(name)) throw configError("unknown_module", `${where}: unknown module "${name}". Modules: ${MODULES.join(", ")}.`);
 		if (typeof value !== "boolean") throw configError("invalid_layer", `${where}.${name}: expected true or false.`);
 	}
 }
 function checkScope(raw, where, allowed) {
-	if (!isRecord$8(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
+	if (!isRecord$9(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
 	for (const key of Object.keys(raw)) {
 		if (WEAKENING_KEYS.has(key)) throw configError("gate_cannot_be_weakened", `${where}: "${key}" is not a setting. Required gates and hard rules can only be strengthened.`);
 		if (!allowed.has(key)) throw configError("invalid_layer", `${where}: unknown key "${key}".`);
@@ -3253,7 +3591,7 @@ function checkScope(raw, where, allowed) {
 	if (removals !== void 0) {
 		if (!Array.isArray(removals)) throw configError("invalid_layer", `${where}.skills_remove: expected a list.`);
 		for (const item of removals) {
-			if (!isRecord$8(item) || typeof item["id"] !== "string") throw configError("invalid_layer", `${where}.skills_remove: each entry needs an id.`);
+			if (!isRecord$9(item) || typeof item["id"] !== "string") throw configError("invalid_layer", `${where}.skills_remove: each entry needs an id.`);
 			if (typeof item["reason"] !== "string" || item["reason"].trim() === "") throw configError("removal_needs_reason", `${where}.skills_remove: removing "${item["id"]}" needs a stated reason.`);
 		}
 	}
@@ -3262,7 +3600,7 @@ function checkScope(raw, where, allowed) {
 function checkRouteSpec(spec, at) {
 	const blank = (value) => typeof value !== "string" || value.trim() === "";
 	if (isPlaceholderRoute(spec)) return;
-	if (!isRecord$8(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) throw configError("invalid_layer", `${at}: needs kind, model and effort. bungo does not fill any of them in.`);
+	if (!isRecord$9(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) throw configError("invalid_layer", `${at}: needs kind, model and effort. bungo does not fill any of them in.`);
 	for (const key of Object.keys(spec)) if (![
 		"kind",
 		"model",
@@ -3286,11 +3624,11 @@ function parseLayer(raw, where) {
 	const hard = layer["hard_rules"];
 	if (hard !== void 0) {
 		if (!Array.isArray(hard)) throw configError("invalid_layer", `${where}.hard_rules: expected a list.`);
-		for (const rule of hard) if (!isRecord$8(rule) || typeof rule["id"] !== "string" || typeof rule["text"] !== "string") throw configError("invalid_layer", `${where}.hard_rules: each rule needs id and text.`);
+		for (const rule of hard) if (!isRecord$9(rule) || typeof rule["id"] !== "string" || typeof rule["text"] !== "string") throw configError("invalid_layer", `${where}.hard_rules: each rule needs id and text.`);
 	}
 	const gates = layer["required_gates"];
 	if (gates !== void 0) {
-		if (!isRecord$8(gates)) throw configError("invalid_layer", `${where}.required_gates: expected an object.`);
+		if (!isRecord$9(gates)) throw configError("invalid_layer", `${where}.required_gates: expected an object.`);
 		for (const [stage, list] of Object.entries(gates)) {
 			if (!isStage(stage)) throw configError("unknown_stage", `${where}.required_gates: unknown stage "${stage}".`);
 			if (!Array.isArray(list) || list.some((g) => typeof g !== "string" || g === "")) throw configError("invalid_layer", `${where}.required_gates.${stage}: expected a list of gate ids.`);
@@ -3298,7 +3636,7 @@ function parseLayer(raw, where) {
 	}
 	const routing = layer["routing"];
 	if (routing !== void 0) {
-		if (!isRecord$8(routing)) throw configError("invalid_layer", `${where}.routing: expected an object.`);
+		if (!isRecord$9(routing)) throw configError("invalid_layer", `${where}.routing: expected an object.`);
 		for (const [key, spec] of Object.entries(routing)) {
 			checkRouteKey(key, `${where}.routing`);
 			checkRouteSpec(spec, `${where}.routing.${key}`);
@@ -3306,15 +3644,16 @@ function parseLayer(raw, where) {
 	}
 	const scriptTypes = layer["script_types"];
 	if (scriptTypes !== void 0) {
-		if (!isRecord$8(scriptTypes)) throw configError("invalid_layer", `${where}.script_types: expected an object.`);
+		if (!isRecord$9(scriptTypes)) throw configError("invalid_layer", `${where}.script_types: expected an object.`);
 		for (const [style, def] of Object.entries(scriptTypes)) {
 			const at = `${where}.script_types.${style}`;
-			if (style.trim() === "" || !isRecord$8(def)) throw configError("invalid_layer", `${at}: expected an object for a style word.`);
+			if (style.trim() === "" || !isRecord$9(def)) throw configError("invalid_layer", `${at}: expected an object for a style word.`);
 			for (const key of Object.keys(def)) if (![
 				...SCRIPT_TYPE_ROLES,
 				"vfx_techniques",
 				"reference_images",
-				"shot_book"
+				"shot_book",
+				"video_prompt"
 			].includes(key)) throw configError("invalid_layer", `${at}: unknown key "${key}".`);
 			for (const role of SCRIPT_TYPE_ROLES) if (def[role] !== void 0) checkRouteSpec(def[role], `${at}.${role}`);
 			for (const key of ["vfx_techniques", "reference_images"]) {
@@ -3323,39 +3662,52 @@ function parseLayer(raw, where) {
 			}
 			const shotBook = def["shot_book"];
 			if (shotBook !== void 0) {
-				if (!isRecord$8(shotBook) || Object.keys(shotBook).some((key) => key !== "lock_cards" && key !== "transition_kinds") || typeof shotBook["lock_cards"] !== "string" || shotBook["lock_cards"].trim() === "") throw configError("invalid_layer", `${at}.shot_book: needs lock_cards, a path inside the project, and optionally transition_kinds.`);
+				if (!isRecord$9(shotBook) || Object.keys(shotBook).some((key) => key !== "lock_cards" && key !== "transition_kinds") || typeof shotBook["lock_cards"] !== "string" || shotBook["lock_cards"].trim() === "") throw configError("invalid_layer", `${at}.shot_book: needs lock_cards, a path inside the project, and optionally transition_kinds.`);
 				const kinds = shotBook["transition_kinds"];
 				if (kinds !== void 0 && (!Array.isArray(kinds) || kinds.some((v) => typeof v !== "string" || v.trim() === "") || new Set(kinds).size !== kinds.length)) throw configError("invalid_layer", `${at}.shot_book.transition_kinds: expected a list of words, each once.`);
 			}
+			const mode = def["video_prompt"];
+			if (mode !== void 0 && (!isRecord$9(mode) || Object.keys(mode).some((key) => key !== "label") || mode["label"] !== void 0 && (typeof mode["label"] !== "string" || mode["label"].trim() === ""))) throw configError("invalid_layer", `${at}.video_prompt: expected an object with an optional label (free text).`);
+		}
+	}
+	const videoPrompt = layer["video_prompt"];
+	if (videoPrompt !== void 0) {
+		const at = `${where}.video_prompt`;
+		if (!isRecord$9(videoPrompt) || Object.keys(videoPrompt).some((key) => key !== "art_direction" && key !== "cards")) throw configError("invalid_layer", `${at}: expected an object with art_direction (text) and cards (a list), each optional.`);
+		const art = videoPrompt["art_direction"];
+		if (art !== void 0 && (typeof art !== "string" || art.trim() === "")) throw configError("invalid_layer", `${at}.art_direction: expected text.`);
+		if (videoPrompt["cards"] !== void 0) {
+			const problems = videoCardsProblems(videoPrompt["cards"], `${at}.cards`);
+			if (problems.length > 0) throw configError("invalid_layer", `${problems.join("; ")}.`);
 		}
 	}
 	const techniques = layer["techniques"];
 	if (techniques !== void 0 && (!Array.isArray(techniques) || techniques.some((t) => typeof t !== "string" || t.trim() === "") || new Set(techniques).size !== techniques.length)) throw configError("invalid_layer", `${where}.techniques: expected a list of skill ids, each once.`);
 	const loop = layer["review_loop"];
 	if (loop !== void 0) {
-		const rounds = isRecord$8(loop) ? loop["max_rounds"] : void 0;
-		if (!isRecord$8(loop) || Object.keys(loop).some((key) => key !== "max_rounds") || typeof rounds !== "number" || !Number.isInteger(rounds) || rounds < 1) throw configError("invalid_layer", `${where}.review_loop: needs max_rounds, a whole number of at least 1, and nothing else. bungo does not fill it in.`);
+		const rounds = isRecord$9(loop) ? loop["max_rounds"] : void 0;
+		if (!isRecord$9(loop) || Object.keys(loop).some((key) => key !== "max_rounds") || typeof rounds !== "number" || !Number.isInteger(rounds) || rounds < 1) throw configError("invalid_layer", `${where}.review_loop: needs max_rounds, a whole number of at least 1, and nothing else. bungo does not fill it in.`);
 	}
 	const fill = layer["fill"];
 	if (fill !== void 0) {
 		const whole = (value) => typeof value === "number" && Number.isInteger(value) && value >= 1;
-		if (!isRecord$8(fill) || Object.keys(fill).some((key) => key !== "max_attempts" && key !== "max_gaps") || !whole(fill["max_attempts"]) || !whole(fill["max_gaps"])) throw configError("invalid_layer", `${where}.fill: needs max_attempts and max_gaps, each a whole number of at least 1, and nothing else. bungo does not fill either in.`);
+		if (!isRecord$9(fill) || Object.keys(fill).some((key) => key !== "max_attempts" && key !== "max_gaps") || !whole(fill["max_attempts"]) || !whole(fill["max_gaps"])) throw configError("invalid_layer", `${where}.fill: needs max_attempts and max_gaps, each a whole number of at least 1, and nothing else. bungo does not fill either in.`);
 	}
 	const timeouts = layer["timeouts"];
 	if (timeouts !== void 0) {
-		const keys = isRecord$8(timeouts) ? Object.keys(timeouts) : [];
-		if (!isRecord$8(timeouts) || keys.length === 0 || keys.some((key) => !TIMEOUT_KEYS.includes(key)) || keys.some((key) => {
+		const keys = isRecord$9(timeouts) ? Object.keys(timeouts) : [];
+		if (!isRecord$9(timeouts) || keys.length === 0 || keys.some((key) => !TIMEOUT_KEYS.includes(key)) || keys.some((key) => {
 			const value = timeouts[key];
 			return typeof value !== "number" || !Number.isInteger(value) || value < 1;
 		})) throw configError("invalid_layer", `${where}.timeouts: takes start_seconds and wait_seconds, either or both, each a whole number of seconds of at least 1, and nothing else.`);
 	}
 	const genres = layer["genres"];
 	if (genres !== void 0) {
-		if (!isRecord$8(genres)) throw configError("invalid_layer", `${where}.genres: expected an object.`);
+		if (!isRecord$9(genres)) throw configError("invalid_layer", `${where}.genres: expected an object.`);
 		for (const [id, def] of Object.entries(genres)) {
 			const at = `${where}.genres.${id}`;
 			if (!GENRE_ID.test(id)) throw configError("invalid_layer", `${at}: a genre id uses lowercase letters, digits and "-".`);
-			if (!isRecord$8(def)) throw configError("invalid_layer", `${at}: expected an object.`);
+			if (!isRecord$9(def)) throw configError("invalid_layer", `${at}: expected an object.`);
 			for (const key of Object.keys(def)) if (![
 				"kind",
 				"description",
@@ -3375,19 +3727,19 @@ function parseLayer(raw, where) {
 	if (material !== void 0) {
 		if (!Array.isArray(material)) throw configError("invalid_layer", `${where}.material: expected a list.`);
 		for (const [i, item] of material.entries()) {
-			if (!(isRecord$8(item) && typeof item["path"] === "string" && item["path"].trim() !== "" && (item["kind"] === void 0 || typeof item["kind"] === "string" && item["kind"] !== "") && Object.keys(item).every((key) => key === "path" || key === "kind"))) throw configError("invalid_layer", `${where}.material[${i}]: each entry is {path, kind?}, with the path relative to the project root.`);
+			if (!(isRecord$9(item) && typeof item["path"] === "string" && item["path"].trim() !== "" && (item["kind"] === void 0 || typeof item["kind"] === "string" && item["kind"] !== "") && Object.keys(item).every((key) => key === "path" || key === "kind"))) throw configError("invalid_layer", `${where}.material[${i}]: each entry is {path, kind?}, with the path relative to the project root.`);
 			if (item["kind"] === "fetched") throw configError("invalid_layer", `${where}.material[${i}]: kind "${FETCHED_KIND}" is for what bungo's own fill step fetched. Use another word for a file you attach.`);
 		}
 	}
 	const compounding = layer["compounding"];
 	if (compounding !== void 0) {
-		const count = isRecord$8(compounding) ? compounding["reactions_before_update"] : void 0;
-		const offer = isRecord$8(compounding) ? compounding["offer_on_iterate"] : void 0;
-		if (!isRecord$8(compounding) || Object.keys(compounding).length === 0 || Object.keys(compounding).some((key) => key !== "reactions_before_update" && key !== "offer_on_iterate") || count !== void 0 && (typeof count !== "number" || !Number.isInteger(count) || count < 1) || offer !== void 0 && typeof offer !== "boolean") throw configError("invalid_layer", `${where}.compounding: holds reactions_before_update (a whole number of at least 1), offer_on_iterate (true or false), or both, and nothing else. Either may stand alone. bungo does not fill either in.`);
+		const count = isRecord$9(compounding) ? compounding["reactions_before_update"] : void 0;
+		const offer = isRecord$9(compounding) ? compounding["offer_on_iterate"] : void 0;
+		if (!isRecord$9(compounding) || Object.keys(compounding).length === 0 || Object.keys(compounding).some((key) => key !== "reactions_before_update" && key !== "offer_on_iterate") || count !== void 0 && (typeof count !== "number" || !Number.isInteger(count) || count < 1) || offer !== void 0 && typeof offer !== "boolean") throw configError("invalid_layer", `${where}.compounding: holds reactions_before_update (a whole number of at least 1), offer_on_iterate (true or false), or both, and nothing else. Either may stand alone. bungo does not fill either in.`);
 	}
 	const stages = layer["stages"];
 	if (stages !== void 0) {
-		if (!isRecord$8(stages)) throw configError("invalid_layer", `${where}.stages: expected an object.`);
+		if (!isRecord$9(stages)) throw configError("invalid_layer", `${where}.stages: expected an object.`);
 		for (const [stage, stageRules] of Object.entries(stages)) {
 			if (!isStage(stage)) throw configError("unknown_stage", `${where}.stages: unknown stage "${stage}".`);
 			checkScope(stageRules, `${where}.stages.${stage}`, /* @__PURE__ */ new Set([
@@ -3397,11 +3749,11 @@ function parseLayer(raw, where) {
 			]));
 			const roles = stageRules["roles"];
 			if (roles !== void 0) {
-				if (!isRecord$8(roles)) throw configError("invalid_layer", `${where}.stages.${stage}.roles: expected an object.`);
+				if (!isRecord$9(roles)) throw configError("invalid_layer", `${where}.stages.${stage}.roles: expected an object.`);
 				for (const [role, roleRules] of Object.entries(roles)) {
 					if (!isRole(role)) throw configError("unknown_role", `${where}.stages.${stage}.roles: unknown role "${role}".`);
 					roleDef(stage, role);
-					if (layer["layer"] === "invocation" && isRecord$8(roleRules) && roleRules["skills_remove"] !== void 0) throw configError("invocation_cannot_remove", `${where}: the --with flag can only add skills.`);
+					if (layer["layer"] === "invocation" && isRecord$9(roleRules) && roleRules["skills_remove"] !== void 0) throw configError("invocation_cannot_remove", `${where}: the --with flag can only add skills.`);
 					checkScope(roleRules, `${where}.stages.${stage}.roles.${role}`, /* @__PURE__ */ new Set(["skills", "skills_remove"]));
 				}
 			}
@@ -3411,7 +3763,7 @@ function parseLayer(raw, where) {
 }
 /** True for a route a person has not filled in yet: kind, model and effort all empty. */
 function isPlaceholderRoute(spec) {
-	return isRecord$8(spec) && Object.keys(spec).length === 3 && [
+	return isRecord$9(spec) && Object.keys(spec).length === 3 && [
 		"kind",
 		"model",
 		"effort"
@@ -3653,6 +4005,7 @@ function resolveScriptType(layers, style) {
 	const techniques = [];
 	const images = [];
 	let shotBook;
+	let videoPrompt;
 	for (const layer of layers) {
 		const def = layer.script_types?.[style];
 		if (def === void 0) continue;
@@ -3682,6 +4035,7 @@ function resolveScriptType(layers, style) {
 				transition_kinds: kinds
 			};
 		}
+		if (def.video_prompt !== void 0) videoPrompt = { label: def.video_prompt.label ?? videoPrompt?.label ?? null };
 	}
 	if (!found) return null;
 	const plain = (route) => route === void 0 ? null : {
@@ -3696,6 +4050,7 @@ function resolveScriptType(layers, style) {
 		vfx_techniques: techniques,
 		reference_images: images,
 		...shotBook ? { shot_book: shotBook } : {},
+		...videoPrompt ? { video_prompt: videoPrompt } : {},
 		digest: digestJson({
 			style,
 			writer: plain(routes.writer),
@@ -3703,8 +4058,47 @@ function resolveScriptType(layers, style) {
 			reviewer: plain(routes.reviewer),
 			vfx_techniques: techniques,
 			reference_images: images,
-			...shotBook ? { shot_book: shotBook } : {}
+			...shotBook ? { shot_book: shotBook } : {},
+			...videoPrompt ? { video_prompt: videoPrompt } : {}
 		})
+	};
+}
+/**
+* The video prompt slots over a story's layers (D-67): the latest layer's
+* art direction wins; cards are a union by id in layer order, a later
+* layer's card with the same id replacing the earlier one in its place.
+*/
+function resolveVideoPromptSlots(layers) {
+	let art = null;
+	const cards = [];
+	for (const layer of layers) {
+		const slots = layer.video_prompt;
+		if (slots === void 0) continue;
+		if (slots.art_direction !== void 0) art = {
+			text: slots.art_direction,
+			from: {
+				layer: layer.layer,
+				layer_id: layer.id,
+				scope: "video_prompt.art_direction"
+			}
+		};
+		for (const card of slots.cards ?? []) {
+			const held = {
+				...card,
+				from: {
+					layer: layer.layer,
+					layer_id: layer.id,
+					scope: `video_prompt.cards.${card.id}`
+				}
+			};
+			const at = cards.findIndex((c) => c.id === card.id);
+			if (at === -1) cards.push(held);
+			else cards[at] = held;
+		}
+	}
+	return {
+		art_direction: art,
+		cards
 	};
 }
 function composeRules(layers, stage, role, locked = {}) {
@@ -4161,14 +4555,14 @@ const BRIEF_SHAPE = "{\"reader\":{\"who\":\"<who reads this piece, concretely>\"
 const GOAL_WORDS = /\bgoals?\b|目標|目标/i;
 /** A goal answer shorter than this, without whitespace, is not looked for in a claim: too short to tell a restatement. */
 const GOAL_ECHO = 8;
-function isRecord$7(value) {
+function isRecord$8(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$7(value) {
+function nonEmpty$8(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 function lineProblems(raw, at, max) {
-	if (!nonEmpty$7(raw)) return [`${at} is required`];
+	if (!nonEmpty$8(raw)) return [`${at} is required`];
 	return raw.length > max ? [tooLong(at, raw.length, max, "the brief is short")] : [];
 }
 function listProblems(raw, at, bounds, max) {
@@ -4218,12 +4612,12 @@ function goalClaimProblems(claim, at, goal) {
 * passage it cannot find turns the claim into a gap (see `checkBrief`).
 */
 function validateBrief(raw, expected) {
-	if (!isRecord$7(raw)) return [`${BRIEF_FILE} is not a JSON object`];
+	if (!isRecord$8(raw)) return [`${BRIEF_FILE} is not a JSON object`];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-brief/v1"));
 	problems.push(...goalRefProblems(raw, expected.goalId));
 	const reader = raw["reader"];
-	if (!isRecord$7(reader)) problems.push("reader needs who, knows, takeaways and basis");
+	if (!isRecord$8(reader)) problems.push("reader needs who, knows, takeaways and basis");
 	else {
 		problems.push(...lineProblems(reader["who"], "reader.who", 400));
 		problems.push(...listProblems(reader["knows"], "reader.knows", BRIEF_BOUNDS.knows, 400));
@@ -4237,7 +4631,7 @@ function validateBrief(raw, expected) {
 	const ids = /* @__PURE__ */ new Set();
 	for (const [i, claim] of (Array.isArray(claims) ? claims : []).entries()) {
 		const at = `claims[${i}]`;
-		if (!isRecord$7(claim)) {
+		if (!isRecord$8(claim)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -4246,16 +4640,16 @@ function validateBrief(raw, expected) {
 		else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
 		else ids.add(id);
 		problems.push(...lineProblems(claim["claim"], `${at}.claim`, 400));
-		if (claim["who"] !== null && claim["who"] !== void 0 && !nonEmpty$7(claim["who"])) problems.push(`${at}.who is whose stance it is, or null`);
+		if (claim["who"] !== null && claim["who"] !== void 0 && !nonEmpty$8(claim["who"])) problems.push(`${at}.who is whose stance it is, or null`);
 		problems.push(...goalClaimProblems(claim, at, expected.goal ?? null));
 		const looked = claim["looked_in"];
 		const lookedIn = Array.isArray(looked) ? looked : [];
 		if (looked !== void 0 && !Array.isArray(looked)) problems.push(`${at}.looked_in must be a list of material inputs`);
 		for (const name of lookedIn) if (typeof name !== "string" || !materialNamed(known, name)) problems.push(`${at}.looked_in names "${String(name)}", which is not part of the material`);
 		if (claim["status"] === "explained") {
-			if (!nonEmpty$7(claim["material"]) || !nonEmpty$7(claim["quote"])) problems.push(`${at} is marked explained and needs material and quote: the file and the words in it`);
+			if (!nonEmpty$8(claim["material"]) || !nonEmpty$8(claim["quote"])) problems.push(`${at} is marked explained and needs material and quote: the file and the words in it`);
 		} else if (claim["status"] === "stance") {
-			if (!nonEmpty$7(claim["material"]) || !nonEmpty$7(claim["quote"])) problems.push(`${at} is marked stance and needs material and quote: the file of the person's own words and the words in which they state it`);
+			if (!nonEmpty$8(claim["material"]) || !nonEmpty$8(claim["quote"])) problems.push(`${at} is marked stance and needs material and quote: the file of the person's own words and the words in which they state it`);
 		} else if (claim["status"] === "gap") {
 			problems.push(...lineProblems(claim["missing"], `${at}.missing`, 400));
 			problems.push(...lineProblems(claim["get"], `${at}.get`, 400));
@@ -4270,20 +4664,20 @@ function strings(raw) {
 }
 /** The reader card of a validated brief. */
 function readerOf(raw) {
-	const reader = isRecord$7(raw) && isRecord$7(raw["reader"]) ? raw["reader"] : {};
+	const reader = isRecord$8(raw) && isRecord$8(raw["reader"]) ? raw["reader"] : {};
 	return {
-		who: nonEmpty$7(reader["who"]) ? reader["who"] : "",
+		who: nonEmpty$8(reader["who"]) ? reader["who"] : "",
 		knows: strings(reader["knows"]),
 		takeaways: strings(reader["takeaways"]),
-		basis: nonEmpty$7(reader["basis"]) ? reader["basis"] : ""
+		basis: nonEmpty$8(reader["basis"]) ? reader["basis"] : ""
 	};
 }
 /** The claims of a validated brief, as the agent reported them. */
 function claimsOf(raw) {
-	return (isRecord$7(raw) && Array.isArray(raw["claims"]) ? raw["claims"] : []).filter(isRecord$7).map((claim) => ({
+	return (isRecord$8(raw) && Array.isArray(raw["claims"]) ? raw["claims"] : []).filter(isRecord$8).map((claim) => ({
 		id: String(claim["id"]),
 		claim: String(claim["claim"]),
-		who: nonEmpty$7(claim["who"]) ? claim["who"] : null,
+		who: nonEmpty$8(claim["who"]) ? claim["who"] : null,
 		status: claim["status"] === "explained" || claim["status"] === "stance" ? claim["status"] : "gap",
 		...typeof claim["material"] === "string" ? { material: claim["material"] } : {},
 		...typeof claim["quote"] === "string" ? { quote: claim["quote"] } : {},
@@ -4422,17 +4816,17 @@ function validateReaderValue(raw, variants) {
 	const items = raw["reader_value"];
 	if (!Array.isArray(items)) return ["reader_value must be a list: one item per variant, saying paragraph by paragraph what the reader gains"];
 	const problems = [];
-	for (const item of items) if (isRecord$7(item) && !variants.some((v) => v.id === item["variant"])) problems.push(`reader_value on "${String(item["variant"])}", which is not one of the variants`);
+	for (const item of items) if (isRecord$8(item) && !variants.some((v) => v.id === item["variant"])) problems.push(`reader_value on "${String(item["variant"])}", which is not one of the variants`);
 	for (const variant of variants) {
-		const mine = items.filter((item) => isRecord$7(item) && item["variant"] === variant.id);
+		const mine = items.filter((item) => isRecord$8(item) && item["variant"] === variant.id);
 		const hit = mine[0];
-		if (!isRecord$7(hit)) {
+		if (!isRecord$8(hit)) {
 			problems.push(`reader_value says nothing about variant "${variant.id}"`);
 			continue;
 		}
 		if (mine.length > 1) problems.push(`reader_value speaks to variant "${variant.id}" twice`);
 		const inVariant = (value, at, min) => {
-			if (!nonEmpty$7(value)) return [`${at} is required, copied from the variant`];
+			if (!nonEmpty$8(value)) return [`${at} is required, copied from the variant`];
 			if (tight(value).length < min) return [`${at} is too short to name anything in the variant`];
 			return quotedIn(variant.text, value) ? [] : [`${at} is not in variant "${variant.id}" as it is written; copy it exactly`];
 		};
@@ -4440,27 +4834,27 @@ function validateReaderValue(raw, variants) {
 		if (!Array.isArray(paragraphs) || paragraphs.length === 0) problems.push(`reader_value for variant "${variant.id}" needs paragraphs: every paragraph the reader reads`);
 		for (const [i, paragraph] of (Array.isArray(paragraphs) ? paragraphs : []).entries()) {
 			const at = `reader_value for variant "${variant.id}", paragraphs[${i}]`;
-			if (!isRecord$7(paragraph)) {
+			if (!isRecord$8(paragraph)) {
 				problems.push(`${at} is not an object`);
 				continue;
 			}
 			problems.push(...inVariant(paragraph["starts"], `${at}.starts`, 2));
 			if (!GAINS.includes(paragraph["gain"])) problems.push(`${at}.gain must be one of ${GAINS.join(", ")}`);
-			if (!nonEmpty$7(paragraph["note"])) problems.push(`${at} needs a short note`);
+			if (!nonEmpty$8(paragraph["note"])) problems.push(`${at} needs a short note`);
 			else if (paragraph["note"].length > 400) problems.push(tooLong(`${at}.note`, paragraph["note"].length, 400));
 		}
 		const rejected = hit["rejected"];
 		if (!Array.isArray(rejected)) problems.push(`reader_value for variant "${variant.id}" needs rejected: the terms it uses and never explains (empty when there is none)`);
 		for (const [i, term] of (Array.isArray(rejected) ? rejected : []).entries()) {
 			const at = `reader_value for variant "${variant.id}", rejected[${i}]`;
-			if (!isRecord$7(term)) {
+			if (!isRecord$8(term)) {
 				problems.push(`${at} is not an object`);
 				continue;
 			}
 			problems.push(...inVariant(term["starts"], `${at}.starts`, 2));
 			problems.push(...inVariant(term["term"], `${at}.term`, 1));
 			if (!TERM_PROBLEMS.includes(term["why"])) problems.push(`${at}.why must be one of ${TERM_PROBLEMS.join(", ")}`);
-			if (!nonEmpty$7(term["note"])) problems.push(`${at} needs a short note`);
+			if (!nonEmpty$8(term["note"])) problems.push(`${at} needs a short note`);
 			else if (term["note"].length > 400) problems.push(tooLong(`${at}.note`, term["note"].length, 400));
 		}
 	}
@@ -4468,14 +4862,14 @@ function validateReaderValue(raw, variants) {
 }
 /** What a review says about the reader; empty for a review that was not asked. */
 function readerValueOf(raw) {
-	return (isRecord$7(raw) && Array.isArray(raw["reader_value"]) ? raw["reader_value"] : []).filter(isRecord$7).map((item) => ({
+	return (isRecord$8(raw) && Array.isArray(raw["reader_value"]) ? raw["reader_value"] : []).filter(isRecord$8).map((item) => ({
 		variant: String(item["variant"]),
-		paragraphs: (Array.isArray(item["paragraphs"]) ? item["paragraphs"] : []).filter(isRecord$7).map((p) => ({
+		paragraphs: (Array.isArray(item["paragraphs"]) ? item["paragraphs"] : []).filter(isRecord$8).map((p) => ({
 			starts: String(p["starts"]),
 			gain: p["gain"],
 			note: String(p["note"])
 		})),
-		rejected: (Array.isArray(item["rejected"]) ? item["rejected"] : []).filter(isRecord$7).map((t) => ({
+		rejected: (Array.isArray(item["rejected"]) ? item["rejected"] : []).filter(isRecord$8).map((t) => ({
 			starts: String(t["starts"]),
 			term: String(t["term"]),
 			why: t["why"] === "not_in_material" ? "not_in_material" : "unexplained",
@@ -4551,10 +4945,10 @@ const RECHECK_SHAPE = "{\"claims\":[{\"id\":\"<gap id>\",\"status\":\"explained|
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** A time in a recording: 3:31, 03:31 or 1:02:03. */
 const TIMESTAMP = /(?:^|[^\d:])\d{1,3}:\d{2}(?::\d{2})?(?![\d:])/;
-function isRecord$6(value) {
+function isRecord$7(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$6(value) {
+function nonEmpty$7(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 function isDay(value) {
@@ -4588,7 +4982,7 @@ function gapsToFill(claims) {
 * afterwards, passage by passage (see `checkFill`).
 */
 function validateFill(raw, expected) {
-	if (!isRecord$6(raw)) return [`${FILL_FILE} is not a JSON object`];
+	if (!isRecord$7(raw)) return [`${FILL_FILE} is not a JSON object`];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-fill/v1"));
 	const allowed = snapshotNames();
@@ -4599,7 +4993,7 @@ function validateFill(raw, expected) {
 	const snapshots = /* @__PURE__ */ new Set();
 	for (const [i, source] of (Array.isArray(sources) ? sources : []).entries()) {
 		const at = `sources[${i}]`;
-		if (!isRecord$6(source)) {
+		if (!isRecord$7(source)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -4608,7 +5002,7 @@ function validateFill(raw, expected) {
 		else if (kinds.has(id)) problems.push(`${at}: id "${id}" is used twice`);
 		else kinds.set(id, source["kind"]);
 		if (!isSourceUrl(source["url"])) problems.push(`${at} needs url: the http(s) address of the original source`);
-		if (!nonEmpty$6(source["title"])) problems.push(`${at} needs the title of the source`);
+		if (!nonEmpty$7(source["title"])) problems.push(`${at} needs the title of the source`);
 		else if (source["title"].length > 300) problems.push(tooLong(`${at}.title`, source["title"].length, 300));
 		if (!SOURCE_KINDS.includes(source["kind"])) problems.push(`${at}.kind must be one of ${SOURCE_KINDS.join(", ")}`);
 		if (!isDay(source["retrieved_at"])) problems.push(`${at} needs retrieved_at: the day it was fetched, as YYYY-MM-DD`);
@@ -4623,7 +5017,7 @@ function validateFill(raw, expected) {
 	const answered = /* @__PURE__ */ new Set();
 	for (const [i, gap] of (Array.isArray(gaps) ? gaps : []).entries()) {
 		const at = `gaps[${i}]`;
-		if (!isRecord$6(gap)) {
+		if (!isRecord$7(gap)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -4643,21 +5037,21 @@ function validateFill(raw, expected) {
 			if (passages.length > FILL_BOUNDS.passages.max) problems.push(`${at} ("${id}") holds ${passages.length} passages, more than ${FILL_BOUNDS.passages.max}`);
 			for (const [j, passage] of passages.entries()) {
 				const where = `${at}.passages[${j}]`;
-				if (!isRecord$6(passage)) {
+				if (!isRecord$7(passage)) {
 					problems.push(`${where} is not an object`);
 					continue;
 				}
 				const source = passage["source"];
 				if (typeof source !== "string" || !kinds.has(source)) problems.push(`${where} needs source: the id of one of the sources, so the passage has an address`);
-				if (!nonEmpty$6(passage["quote"])) problems.push(`${where} needs quote: the exact words of the source`);
+				if (!nonEmpty$7(passage["quote"])) problems.push(`${where} needs quote: the exact words of the source`);
 				else if (passage["quote"].length > FILL_BOUNDS.quote.max) problems.push(tooLong(`${where}.quote`, passage["quote"].length, FILL_BOUNDS.quote.max));
-				if (!nonEmpty$6(passage["where"])) problems.push(`${where} needs where: the place in the source the passage is at`);
+				if (!nonEmpty$7(passage["where"])) problems.push(`${where} needs where: the place in the source the passage is at`);
 				else if (passage["where"].length > 600) problems.push(tooLong(`${where}.where`, passage["where"].length, 600));
 				else if (typeof source === "string" && kinds.get(source) === "recording" && !TIMESTAMP.test(passage["where"])) problems.push(`${where}: a passage of a recording needs the time it starts at in where, like 3:31`);
 			}
 		} else if (gap["status"] === "unfilled") {
 			if (!UNFILLED_REASONS.includes(gap["why"])) problems.push(`${at} ("${id}").why must be one of ${UNFILLED_REASONS.join(", ")}`);
-			if (!nonEmpty$6(gap["note"])) problems.push(`${at} ("${id}") needs a note: what you tried, or whose decision it is`);
+			if (!nonEmpty$7(gap["note"])) problems.push(`${at} ("${id}") needs a note: what you tried, or whose decision it is`);
 			else if (gap["note"].length > 600) problems.push(tooLong(`${at} ("${id}").note`, gap["note"].length, 600));
 		} else problems.push(`${at} ("${id}").status must be filled or unfilled`);
 	}
@@ -4666,7 +5060,7 @@ function validateFill(raw, expected) {
 	return problems;
 }
 function sourcesOf(raw, snapshots) {
-	return (isRecord$6(raw) && Array.isArray(raw["sources"]) ? raw["sources"] : []).filter(isRecord$6).map((source) => ({
+	return (isRecord$7(raw) && Array.isArray(raw["sources"]) ? raw["sources"] : []).filter(isRecord$7).map((source) => ({
 		id: String(source["id"]),
 		url: String(source["url"]),
 		title: String(source["title"]).trim(),
@@ -4684,7 +5078,7 @@ function sourcesOf(raw, snapshots) {
 */
 function checkFill(raw, snapshots, gaps) {
 	const sources = sourcesOf(raw, snapshots);
-	const answers = isRecord$6(raw) && Array.isArray(raw["gaps"]) ? raw["gaps"].filter(isRecord$6) : [];
+	const answers = isRecord$7(raw) && Array.isArray(raw["gaps"]) ? raw["gaps"].filter(isRecord$7) : [];
 	return gaps.map((gap) => {
 		const base = {
 			id: gap.id,
@@ -4707,13 +5101,13 @@ function checkFill(raw, snapshots, gaps) {
 				passages: [],
 				rejected: [],
 				why,
-				...nonEmpty$6(answer["note"]) ? { note: answer["note"].trim() } : {}
+				...nonEmpty$7(answer["note"]) ? { note: answer["note"].trim() } : {}
 			};
 		}
 		const passages = [];
 		const rejected = [];
 		const seen = /* @__PURE__ */ new Set();
-		for (const passage of (Array.isArray(answer["passages"]) ? answer["passages"] : []).filter(isRecord$6)) {
+		for (const passage of (Array.isArray(answer["passages"]) ? answer["passages"] : []).filter(isRecord$7)) {
 			const source = sources.find((s) => s.id === passage["source"]);
 			const quote = typeof passage["quote"] === "string" ? passage["quote"] : "";
 			if (!source) continue;
@@ -4826,7 +5220,7 @@ function renderFetched(about, outcomes) {
 * the host afterwards (see `applyRecheck`).
 */
 function validateRecheck(raw, expected) {
-	if (!isRecord$6(raw)) return [`${RECHECK_FILE} is not a JSON object`];
+	if (!isRecord$7(raw)) return [`${RECHECK_FILE} is not a JSON object`];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-recheck/v1"));
 	const claims = raw["claims"];
@@ -4835,7 +5229,7 @@ function validateRecheck(raw, expected) {
 	const answered = /* @__PURE__ */ new Set();
 	for (const [i, claim] of (Array.isArray(claims) ? claims : []).entries()) {
 		const at = `claims[${i}]`;
-		if (!isRecord$6(claim)) {
+		if (!isRecord$7(claim)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -4847,12 +5241,12 @@ function validateRecheck(raw, expected) {
 		if (answered.has(id)) problems.push(`${at}: gap "${id}" is answered twice`);
 		answered.add(id);
 		if (claim["status"] === "explained") {
-			if (!nonEmpty$6(claim["material"]) || !nonEmpty$6(claim["quote"])) problems.push(`${at} ("${id}") is marked explained and needs material and quote: the file and the words in it`);
+			if (!nonEmpty$7(claim["material"]) || !nonEmpty$7(claim["quote"])) problems.push(`${at} ("${id}") is marked explained and needs material and quote: the file and the words in it`);
 			else if (!materialNamed(known, claim["material"])) problems.push(`${at} ("${id}") names "${claim["material"]}", which is not part of the material`);
 		} else if (claim["status"] === "gap") {
-			if (!nonEmpty$6(claim["missing"])) problems.push(`${at} ("${id}") is still a gap and needs missing: what is still not said`);
+			if (!nonEmpty$7(claim["missing"])) problems.push(`${at} ("${id}") is still a gap and needs missing: what is still not said`);
 			else if (claim["missing"].length > 600) problems.push(tooLong(`${at} ("${id}").missing`, claim["missing"].length, 600));
-			if (claim["get"] !== void 0 && claim["get"] !== null && !nonEmpty$6(claim["get"])) problems.push(`${at} ("${id}").get is what someone would still have to get, or left out`);
+			if (claim["get"] !== void 0 && claim["get"] !== null && !nonEmpty$7(claim["get"])) problems.push(`${at} ("${id}").get is what someone would still have to get, or left out`);
 		} else problems.push(`${at} ("${id}").status must be explained or gap`);
 	}
 	for (const id of expected.ids) if (!answered.has(id)) problems.push(`gap "${id}" is not answered; say explained or gap`);
@@ -4865,7 +5259,7 @@ function validateRecheck(raw, expected) {
 * material like any claim of a brief; every other claim stays as it was.
 */
 function applyRecheck(claims, raw, materials, fetched) {
-	const answers = isRecord$6(raw) && Array.isArray(raw["claims"]) ? raw["claims"].filter(isRecord$6) : [];
+	const answers = isRecord$7(raw) && Array.isArray(raw["claims"]) ? raw["claims"].filter(isRecord$7) : [];
 	return claims.map((claim) => {
 		const answer = answers.find((a) => a["id"] === claim.id);
 		if (!answer || claim.status !== "gap") return claim;
@@ -4883,8 +5277,8 @@ function applyRecheck(claims, raw, materials, fetched) {
 			claim: claim.claim,
 			who: claim.who,
 			status: "gap",
-			missing: nonEmpty$6(answer["missing"]) ? answer["missing"] : gapReason(claim),
-			...nonEmpty$6(answer["get"]) ? { get: answer["get"] } : claim.get !== void 0 ? { get: claim.get } : {},
+			missing: nonEmpty$7(answer["missing"]) ? answer["missing"] : gapReason(claim),
+			...nonEmpty$7(answer["get"]) ? { get: answer["get"] } : claim.get !== void 0 ? { get: claim.get } : {},
 			looked_in: lookedIn
 		}], materials)[0] ?? claim;
 	});
@@ -5500,10 +5894,10 @@ const REFRAME_TERMS = {
 	max: 4
 };
 const REFRAME_SHAPE = "{\"reframe\":\"terms\",\"terms\":[{\"origin\":\"bank\",\"bank_id\":\"<the id of a term in the bank>\",\"term_zh\":\"<the bank's Traditional Chinese term, exactly>\",\"term_en\":\"<the bank's English term, exactly>\",\"quote\":\"<the exact span of the person's words it names, copied character for character>\",\"meaning\":\"<one plain line: what it would mean here, in the person's language>\",\"sign\":\"<only when the span could be another of your terms: what tells this one apart>\"},{\"origin\":\"new\",\"category\":\"<a category id>\",\"term_zh\":\"<the term in Traditional Chinese>\",\"term_en\":\"<the English name the field uses>\",\"quote\":\"<the exact span>\",\"meaning\":\"<one plain line>\"}]}  or, when there is nothing to reframe: {\"reframe\":\"none\",\"reason\":\"already_specific|names_a_term|no_evaluative_span\",\"note\":\"<one short line>\"}";
-function isRecord$5(value) {
+function isRecord$6(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$5(value) {
+function nonEmpty$6(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 const HAN = /\p{Script=Han}/u;
@@ -5522,7 +5916,7 @@ function bankNamed(zh, en) {
 * nothing to reframe, with one of the reasons, and proposes nothing.
 */
 function validateReframeProposal(raw, expected) {
-	if (!isRecord$5(raw)) return ["reframe.json is not a JSON object"];
+	if (!isRecord$6(raw)) return ["reframe.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-reframe/v1"));
 	const kind = raw["reframe"];
@@ -5543,16 +5937,16 @@ function validateReframeProposal(raw, expected) {
 	const names = /* @__PURE__ */ new Set();
 	for (const [i, term] of terms.entries()) {
 		const at = `terms[${i}]`;
-		if (!isRecord$5(term)) {
+		if (!isRecord$6(term)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
 		const zh = term["term_zh"];
 		const en = term["term_en"];
-		if (!nonEmpty$5(zh)) problems.push(`${at} needs term_zh: the term in Traditional Chinese`);
+		if (!nonEmpty$6(zh)) problems.push(`${at} needs term_zh: the term in Traditional Chinese`);
 		else if (zh.length > 40) problems.push(tooLong(`${at}.term_zh`, zh.length, 40));
 		else if (!HAN.test(zh)) problems.push(`${at}.term_zh must be the term in Traditional Chinese`);
-		if (!nonEmpty$5(en)) problems.push(`${at} needs term_en: the English name the field uses`);
+		if (!nonEmpty$6(en)) problems.push(`${at} needs term_en: the English name the field uses`);
 		else if (en.length > 40) problems.push(tooLong(`${at}.term_en`, en.length, 40));
 		else if (!LATIN.test(en)) problems.push(`${at}.term_en must be the English name of the term`);
 		const origin = term["origin"];
@@ -5568,16 +5962,16 @@ function validateReframeProposal(raw, expected) {
 			if (term["bank_id"] !== void 0) problems.push(`${at} is origin "new" and has a bank_id; a bank term is origin "bank"`);
 			const category = term["category"];
 			if (typeof category !== "string" || !termCategory(category)) problems.push(`${at}.category must be one of ${TERM_CATEGORIES.map((c) => c.id).join(", ")}`);
-			if (nonEmpty$5(zh) && nonEmpty$5(en)) {
+			if (nonEmpty$6(zh) && nonEmpty$6(en)) {
 				const same = bankNamed(zh, en);
 				if (same.length > 0) problems.push(`${at} is origin "new" but the bank has ${same.map((t) => `"${termText(t)}" (${t.id})`).join(", ")}: name a bank term as origin "bank" with its id`);
 			}
 		} else problems.push(`${at}.origin must be "bank" or "new"`);
 		const quote = term["quote"];
-		if (!nonEmpty$5(quote)) problems.push(`${at} needs quote: the span of the person's words it names`);
+		if (!nonEmpty$6(quote)) problems.push(`${at} needs quote: the span of the person's words it names`);
 		else if (findInParts(expected.parts, quote) === null) problems.push(`${at}.quote is not in the person's words, character for character`);
 		const meaning = term["meaning"];
-		if (!nonEmpty$5(meaning)) problems.push(`${at} needs meaning: one plain line`);
+		if (!nonEmpty$6(meaning)) problems.push(`${at} needs meaning: one plain line`);
 		else if (meaning.length > 200) problems.push(tooLong(`${at}.meaning`, meaning.length, 200));
 		const sign = term["sign"];
 		if (sign !== void 0 && typeof sign !== "string") problems.push(`${at}.sign must be text`);
@@ -5587,7 +5981,7 @@ function validateReframeProposal(raw, expected) {
 			en,
 			origin === "bank" ? term["bank_id"] : void 0
 		]) {
-			if (!nonEmpty$5(name)) continue;
+			if (!nonEmpty$6(name)) continue;
 			const key = tight(name).toLowerCase();
 			if (names.has(key)) problems.push(`${at} repeats "${name}", which an earlier term names`);
 			names.add(key);
@@ -5727,7 +6121,7 @@ function validateReviewReframe(raw, expected) {
 	const items = raw["reframe"];
 	if (!Array.isArray(items)) return ["reframe must be a list: one item per term the person confirmed"];
 	for (const term of expected.terms) {
-		const said = items.filter((item) => isRecord$5(item) && item["term"] === term.id);
+		const said = items.filter((item) => isRecord$6(item) && item["term"] === term.id);
 		if (said.length === 0) {
 			problems.push(`reframe says nothing about term "${term.id}" (${proposedText(term)})`);
 			continue;
@@ -5736,26 +6130,26 @@ function validateReviewReframe(raw, expected) {
 		const per = Array.isArray(said[0]["variants"]) ? said[0]["variants"] : [];
 		for (const id of expected.variantIds) {
 			const at = `reframe on term "${term.id}", variant "${id}"`;
-			const hits = per.filter((v) => isRecord$5(v) && v["id"] === id);
+			const hits = per.filter((v) => isRecord$6(v) && v["id"] === id);
 			const hit = hits[0];
-			if (!isRecord$5(hit)) {
+			if (!isRecord$6(hit)) {
 				problems.push(`${at}: missing`);
 				continue;
 			}
 			if (hits.length > 1) problems.push(`${at}: given more than once`);
 			if (!REFRAME_ANSWERS.includes(hit["answered"])) problems.push(`${at}: answered must be one of ${REFRAME_ANSWERS.join(", ")}`);
-			if (!nonEmpty$5(hit["note"])) problems.push(`${at}: needs a short note`);
+			if (!nonEmpty$6(hit["note"])) problems.push(`${at}: needs a short note`);
 			else if (hit["note"].length > 400) problems.push(tooLong(`${at}: the note`, hit["note"].length, 400));
 		}
-		for (const v of per) if (isRecord$5(v) && !expected.variantIds.includes(String(v["id"]))) problems.push(`reframe on term "${term.id}" names "${String(v["id"])}", which is not one of the variants`);
+		for (const v of per) if (isRecord$6(v) && !expected.variantIds.includes(String(v["id"]))) problems.push(`reframe on term "${term.id}" names "${String(v["id"])}", which is not one of the variants`);
 	}
-	for (const item of items) if (isRecord$5(item) && !expected.terms.some((t) => t.id === item["term"])) problems.push(`reframe on "${String(item["term"])}", which is not a term the person confirmed`);
+	for (const item of items) if (isRecord$6(item) && !expected.terms.some((t) => t.id === item["term"])) problems.push(`reframe on "${String(item["term"])}", which is not a term the person confirmed`);
 	return problems;
 }
 function reviewReframeOf(raw) {
-	return (isRecord$5(raw) && Array.isArray(raw["reframe"]) ? raw["reframe"] : []).filter(isRecord$5).map((item) => ({
+	return (isRecord$6(raw) && Array.isArray(raw["reframe"]) ? raw["reframe"] : []).filter(isRecord$6).map((item) => ({
 		term: String(item["term"]),
-		variants: (Array.isArray(item["variants"]) ? item["variants"] : []).filter(isRecord$5).map((v) => ({
+		variants: (Array.isArray(item["variants"]) ? item["variants"] : []).filter(isRecord$6).map((v) => ({
 			id: String(v["id"]),
 			answered: v["answered"],
 			note: String(v["note"])
@@ -5971,10 +6365,10 @@ function draftPlanProblems(plan) {
 	if (write && review && plan.indexOf(review) < plan.indexOf(write)) problems.push("the review comes before the draft");
 	return problems;
 }
-function isRecord$4(value) {
+function isRecord$5(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$4(value) {
+function nonEmpty$5(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 function squash(text) {
@@ -5982,7 +6376,7 @@ function squash(text) {
 }
 const ABOLISHED = "fixed copy and hook types are abolished";
 function validateVariants(raw, goalId, expected = {}) {
-	if (!isRecord$4(raw)) return ["variants.json is not a JSON object"];
+	if (!isRecord$5(raw)) return ["variants.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-variants/v1"));
 	problems.push(...goalRefProblems(raw, goalId));
@@ -5992,7 +6386,7 @@ function validateVariants(raw, goalId, expected = {}) {
 	const texts = /* @__PURE__ */ new Set();
 	for (const [i, variant] of (Array.isArray(variants) ? variants : []).entries()) {
 		const at = `variants[${i}]`;
-		if (!isRecord$4(variant)) {
+		if (!isRecord$5(variant)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -6000,8 +6394,8 @@ function validateVariants(raw, goalId, expected = {}) {
 		if (typeof id !== "string" || !ITEM_ID.test(id)) problems.push(`${at} needs a short id of lowercase letters, digits and "-", at most 24 characters`);
 		else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
 		else ids.add(id);
-		if (!nonEmpty$4(variant["approach"])) problems.push(`${at} needs approach: one line on what it tries`);
-		if (!nonEmpty$4(variant["text"])) problems.push(`${at} needs text`);
+		if (!nonEmpty$5(variant["approach"])) problems.push(`${at} needs approach: one line on what it tries`);
+		if (!nonEmpty$5(variant["text"])) problems.push(`${at} needs text`);
 		else if (texts.has(squash(variant["text"]))) problems.push(`${at} has the same text as an earlier variant`);
 		else texts.add(squash(variant["text"]));
 		if (expected.baseDraft === true) problems.push(...baseChangeProblems(variant["changes_from_base"], at));
@@ -6021,13 +6415,13 @@ function baseChangeProblems(raw, at) {
 	const problems = [];
 	for (const [i, entry] of raw.entries()) {
 		const where = `${at}.changes_from_base[${i}]`;
-		if (!isRecord$4(entry)) {
+		if (!isRecord$5(entry)) {
 			problems.push(`${where} is not an object`);
 			continue;
 		}
-		if (!nonEmpty$4(entry["passage"])) problems.push(`${where} needs passage: the passage of the base draft, as written there`);
+		if (!nonEmpty$5(entry["passage"])) problems.push(`${where} needs passage: the passage of the base draft, as written there`);
 		if (!BASE_CHANGES.includes(entry["change"])) problems.push(`${where}.change must be one of ${BASE_CHANGES.join(", ")}`);
-		if (!nonEmpty$4(entry["why"])) problems.push(`${where} needs why: what in the goal, the person's words, the direction or a gap of the brief asks for it`);
+		if (!nonEmpty$5(entry["why"])) problems.push(`${where} needs why: what in the goal, the person's words, the direction or a gap of the brief asks for it`);
 		else if (entry["why"].length > 900) problems.push(tooLong(`${where}.why`, entry["why"].length, 900, "keep it short"));
 	}
 	return problems;
@@ -6046,8 +6440,8 @@ function checkBaseChanges(variants, baseText) {
 }
 /** The variants of a validated doc. */
 function variantsOf(raw) {
-	return (isRecord$4(raw) && Array.isArray(raw["variants"]) ? raw["variants"] : []).filter(isRecord$4).map((v) => {
-		const changes = Array.isArray(v["changes_from_base"]) ? v["changes_from_base"].filter(isRecord$4).map((c) => ({
+	return (isRecord$5(raw) && Array.isArray(raw["variants"]) ? raw["variants"] : []).filter(isRecord$5).map((v) => {
+		const changes = Array.isArray(v["changes_from_base"]) ? v["changes_from_base"].filter(isRecord$5).map((c) => ({
 			passage: String(c["passage"]),
 			change: c["change"] === "removed" ? "removed" : "rewritten",
 			why: String(c["why"])
@@ -6066,7 +6460,7 @@ const FITS = [
 	"no"
 ];
 function noteProblems(raw, at) {
-	if (!nonEmpty$4(raw)) return [`${at} needs a short note`];
+	if (!nonEmpty$5(raw)) return [`${at} needs a short note`];
 	return raw.length > 900 ? [tooLong(at, raw.length, 900, "notes are short")] : [];
 }
 /**
@@ -6074,13 +6468,13 @@ function noteProblems(raw, at) {
 * on two questions and a few directions; it has no verdict to pass or fail.
 */
 function validateDraftReview(raw, expected) {
-	if (!isRecord$4(raw)) return ["review.json is not a JSON object"];
+	if (!isRecord$5(raw)) return ["review.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-draft-review/v1"));
 	problems.push(...reviewedProblems(raw["reviewed"], expected.targets));
 	for (const key of ["principles", "goal"]) {
 		const part = raw[key];
-		if (!isRecord$4(part)) {
+		if (!isRecord$5(part)) {
 			problems.push(`${key} needs fit and notes`);
 			continue;
 		}
@@ -6090,18 +6484,18 @@ function validateDraftReview(raw, expected) {
 	const variants = Array.isArray(raw["variants"]) ? raw["variants"] : [];
 	if (!Array.isArray(raw["variants"])) problems.push("variants must be a list");
 	for (const id of expected.variantIds) {
-		const hit = variants.find((v) => isRecord$4(v) && v["id"] === id);
-		if (!isRecord$4(hit)) problems.push(`no notes on variant "${id}"`);
+		const hit = variants.find((v) => isRecord$5(v) && v["id"] === id);
+		if (!isRecord$5(hit)) problems.push(`no notes on variant "${id}"`);
 		else problems.push(...noteProblems(hit["notes"], `the notes on variant "${id}"`));
 	}
-	for (const variant of variants) if (isRecord$4(variant) && !expected.variantIds.includes(String(variant["id"]))) problems.push(`notes on "${String(variant["id"])}", which is not one of the variants`);
+	for (const variant of variants) if (isRecord$5(variant) && !expected.variantIds.includes(String(variant["id"]))) problems.push(`notes on "${String(variant["id"])}", which is not one of the variants`);
 	const directions = raw["directions"];
 	if (!Array.isArray(directions) || directions.length < DIRECTIONS.min || directions.length > DIRECTIONS.max) problems.push(`directions must be a list of ${DIRECTIONS.min} to ${DIRECTIONS.max}${Array.isArray(directions) ? `; it holds ${directions.length}` : ""}`);
 	const ids = /* @__PURE__ */ new Set();
 	const labels = /* @__PURE__ */ new Set();
 	for (const [i, direction] of (Array.isArray(directions) ? directions : []).entries()) {
 		const at = `directions[${i}]`;
-		if (!isRecord$4(direction)) {
+		if (!isRecord$5(direction)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -6110,7 +6504,7 @@ function validateDraftReview(raw, expected) {
 		else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
 		else ids.add(id);
 		const label = direction["label"];
-		if (!nonEmpty$4(label)) problems.push(`${at} needs a label of a few words`);
+		if (!nonEmpty$5(label)) problems.push(`${at} needs a label of a few words`);
 		else if (label.length > 80) problems.push(tooLong(`${at}.label`, label.length, 80));
 		else if (labels.has(squash(label).toLowerCase())) problems.push(`${at} repeats the label of an earlier direction`);
 		else labels.add(squash(label).toLowerCase());
@@ -6119,8 +6513,8 @@ function validateDraftReview(raw, expected) {
 	if (expected.barIds.length > 0) {
 		const bars = Array.isArray(raw["bars"]) ? raw["bars"] : [];
 		for (const id of expected.barIds) {
-			const hit = bars.find((b) => isRecord$4(b) && b["bar"] === id);
-			if (!isRecord$4(hit)) problems.push(`no note on bar "${id}" of the project's scoring standard`);
+			const hit = bars.find((b) => isRecord$5(b) && b["bar"] === id);
+			if (!isRecord$5(hit)) problems.push(`no note on bar "${id}" of the project's scoring standard`);
 			else problems.push(...noteProblems(hit["notes"], `the note on bar "${id}"`));
 		}
 	}
@@ -6129,11 +6523,11 @@ function validateDraftReview(raw, expected) {
 		const notes = Array.isArray(raw["base_draft"]) ? raw["base_draft"] : [];
 		if (!Array.isArray(raw["base_draft"])) problems.push("base_draft must be a list: one note per variant on how it treated the base draft");
 		for (const id of expected.variantIds) {
-			const hit = notes.find((n) => isRecord$4(n) && n["variant"] === id);
-			if (!isRecord$4(hit)) problems.push(`no base_draft note on variant "${id}"`);
+			const hit = notes.find((n) => isRecord$5(n) && n["variant"] === id);
+			if (!isRecord$5(hit)) problems.push(`no base_draft note on variant "${id}"`);
 			else problems.push(...noteProblems(hit["notes"], `the base_draft note on variant "${id}"`));
 		}
-		for (const note of notes) if (isRecord$4(note) && !expected.variantIds.includes(String(note["variant"]))) problems.push(`a base_draft note on "${String(note["variant"])}", which is not one of the variants`);
+		for (const note of notes) if (isRecord$5(note) && !expected.variantIds.includes(String(note["variant"]))) problems.push(`a base_draft note on "${String(note["variant"])}", which is not one of the variants`);
 	}
 	if (expected.feedback) problems.push(...validateReviewFeedback(raw, expected.feedback));
 	if (expected.reframe && expected.reframe.length > 0) problems.push(...validateReviewReframe(raw, {
@@ -6153,8 +6547,8 @@ function reviewedProblems(raw, targets) {
 	const reviewed = Array.isArray(raw) ? raw : [];
 	const problems = [];
 	for (const target of targets) {
-		const hit = reviewed.find((r) => isRecord$4(r) && r["role"] === target.role);
-		if (isRecord$4(hit)) problems.push(...reviewedEchoProblems(hit, target));
+		const hit = reviewed.find((r) => isRecord$5(r) && r["role"] === target.role);
+		if (isRecord$5(hit)) problems.push(...reviewedEchoProblems(hit, target));
 	}
 	return problems;
 }
@@ -6164,7 +6558,7 @@ const CLAIM_STATUSES = [
 	"unclear"
 ];
 function validateFactCheck(raw, expected) {
-	if (!isRecord$4(raw)) return ["fact-check.json is not a JSON object"];
+	if (!isRecord$5(raw)) return ["fact-check.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-fact-check/v1"));
 	problems.push(...reviewedProblems(raw["reviewed"], expected.targets));
@@ -6172,25 +6566,25 @@ function validateFactCheck(raw, expected) {
 	if (!Array.isArray(claims)) problems.push("claims must be a list (empty when nothing is factual)");
 	for (const [i, claim] of (Array.isArray(claims) ? claims : []).entries()) {
 		const at = `claims[${i}]`;
-		if (!isRecord$4(claim)) {
+		if (!isRecord$5(claim)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
 		if (!expected.variantIds.includes(String(claim["variant"]))) problems.push(`${at}.variant is not one of the variants`);
-		if (!nonEmpty$4(claim["sentence"])) problems.push(`${at} needs the sentence it is about`);
+		if (!nonEmpty$5(claim["sentence"])) problems.push(`${at} needs the sentence it is about`);
 		if (!CLAIM_STATUSES.includes(claim["status"])) problems.push(`${at}.status must be one of ${CLAIM_STATUSES.join(", ")}`);
-		else if (claim["status"] === "supported" && !nonEmpty$4(claim["source"])) problems.push(`${at} is marked supported and names no source`);
+		else if (claim["status"] === "supported" && !nonEmpty$5(claim["source"])) problems.push(`${at} is marked supported and names no source`);
 	}
 	return problems;
 }
 function validateOutline(raw) {
-	if (!isRecord$4(raw)) return ["outline.json is not a JSON object"];
+	if (!isRecord$5(raw)) return ["outline.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-outline/v1"));
-	if (!nonEmpty$4(raw["angle"])) problems.push("angle is required");
+	if (!nonEmpty$5(raw["angle"])) problems.push("angle is required");
 	const beats = raw["beats"];
 	if (!Array.isArray(beats) || beats.length === 0) problems.push("beats must be a non-empty list");
-	for (const [i, beat] of (Array.isArray(beats) ? beats : []).entries()) if (!isRecord$4(beat) || !nonEmpty$4(beat["says"])) problems.push(`beats[${i}] needs says`);
+	for (const [i, beat] of (Array.isArray(beats) ? beats : []).entries()) if (!isRecord$5(beat) || !nonEmpty$5(beat["says"])) problems.push(`beats[${i}] needs says`);
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
 	return problems;
 }
@@ -6597,7 +6991,14 @@ const FRAMES_FILE = "frames.json";
 /** The frame sheet the host files with a shot-book rewrite (D-54). */
 const FRAME_SHEET_FILE = "frame-sheet.json";
 /** The shape of a script, as the agents are told it. */
-const REWRITE_SCRIPT_SHAPE = "{\n  \"schema\": \"bungo-script/v1\",\n  \"goal_ref\": \"<the id of the goal the script is for>\",\n  \"scenes\": [\n    {\n      \"id\": \"scene-1\",\n      \"picture\": \"<what the viewer sees>\",\n      \"voiceover\": \"<the words spoken over it>\",\n      \"timing_seconds\": \"<how long it lasts, in seconds, as a number>\",\n      \"on_screen\": \"<text shown on screen, or null>\"\n    }\n  ]\n}";
+const REWRITE_SCRIPT_SHAPE = "{\n  \"schema\": \"bungo-script/v1\",\n  \"goal_ref\": \"<the id of the goal the script is for>\",\n  \"scenes\": [\n    {\n      \"id\": \"scene-1\",\n      \"picture\": \"<what the viewer sees>\",\n      \"voiceover\": \"<the words spoken over it, or null when nothing is narrated>\",\n      \"timing_seconds\": \"<how long it lasts, in seconds, as a number>\",\n      \"on_screen\": \"<text shown on screen, or null>\"\n    }\n  ]\n}";
+/**
+* The script shape of the single-shot video prompt mode (D-67): the v1
+* script with its whole-piece section, beats inside every scene, spoken
+* dialogue and the dialogue lock. bungo assembles the prompt from these
+* fields; the writer never writes the prompt text itself.
+*/
+const REWRITE_SCRIPT_SHAPE_VIDEO = "{\n  \"schema\": \"bungo-script/v1\",\n  \"goal_ref\": \"<the id of the goal the script is for>\",\n  \"piece\": {\n    \"total_seconds\": \"<the whole piece, in seconds, as a number: the scenes add up to it>\",\n    \"art_direction\": \"<what this piece adds to the art-direction anchor, once for the whole piece, never in a scene>\",\n    \"cards\": [\"<the id of a card of the rules layers that appears in the piece>\"],\n    \"extra_cards\": [{ \"id\": \"<short id>\", \"kind\": \"<a free word: character, prop, place>\", \"names\": \"<who or what>\", \"text\": \"<how it looks and moves, once>\", \"expressions\": [{ \"name\": \"<a free word>\", \"text\": \"<how the face reads>\" }] }],\n    \"performance\": \"<the acting register and timing of the whole piece>\",\n    \"sound\": \"<the sound of the whole piece: ambience, music, what is never heard>\",\n    \"negatives\": [\"<a concrete thing that appears nowhere in the piece>\"],\n    \"dialogue_lock\": { \"no_narration\": true, \"lines\": [{ \"speaker\": \"<who>\", \"line\": \"<the exact words>\", \"at_seconds\": \"<optional: the second of the piece it is spoken in>\" }] },\n    \"punchline\": { \"seconds\": [\"<from>\", \"<to>\"], \"setup\": \"<what the viewer is led to expect>\", \"escalation\": \"<how it builds, or null>\", \"silence\": \"<the pause before the beat, or null>\", \"beat\": \"<the turn that lands>\", \"reaction\": \"<the reaction held after it>\", \"callback\": \"<what earlier it pays off, or null>\" }\n  },\n  \"scenes\": [\n    {\n      \"id\": \"scene-1\",\n      \"picture\": \"<what the viewer sees in this shot>\",\n      \"voiceover\": \"<the words narrated over it, or null when nothing is narrated>\",\n      \"timing_seconds\": \"<how long it lasts, in seconds, as a number>\",\n      \"on_screen\": \"<text shown on screen, or null>\",\n      \"beats\": [\n        { \"seconds\": [0, 2], \"action\": \"<what happens>\", \"camera\": \"<the move, by its name, or null>\", \"performance\": \"<timing and expression, or null>\", \"sound\": \"<what is heard, or null>\" },\n        { \"duration\": \"<seconds, as a number>\", \"action\": \"<what happens next>\", \"camera\": null, \"performance\": null, \"sound\": null }\n      ],\n      \"dialogue\": [{ \"speaker\": \"<who>\", \"line\": \"<the exact words, as locked>\", \"at_seconds\": \"<seconds from the scene's start>\" }]\n    }\n  ]\n}";
 /** The script shape with a camera section on every scene (D-43, D-46). */
 const REWRITE_SCRIPT_SHAPE_WITH_CAMERA = REWRITE_SCRIPT_SHAPE.replace("      \"on_screen\": \"<text shown on screen, or null>\"\n", "      \"on_screen\": \"<text shown on screen, or null>\",\n      \"camera\": {\n        \"shot_size\": \"<extreme close-up, close-up, medium, wide, extreme wide, ...>\",\n        \"camera_move\": \"<dolly in, truck left, crane up, orbit, locked off, ...>\",\n        \"motivation\": \"<what the move follows or reveals>\",\n        \"lens\": \"<focal length or field of view, and what it does to the space>\",\n        \"focus\": \"<where focus sits and how it moves; depth behaviour>\",\n        \"transition_in\": \"<how this shot is entered from the previous one>\",\n        \"transition_out\": \"<how it hands over to the next>\",\n        \"vfx\": { \"technique\": \"<one of the configured techniques>\", \"serves\": \"<the technical detail it explains>\" },\n        \"light\": \"<light source, direction and colour behaviour>\"\n      }\n");
 /** The v2 script shape under a shot book (D-51 to D-53). */
@@ -6614,18 +7015,21 @@ const ALIGNMENT_CAMERA_SHAPE = "  \"camera\": {\n    \"fit\": \"<yes|partly|no>\
 /** The sound and frames sections an alignment gains under a shot book (D-52, D-54). */
 const ALIGNMENT_SOUND_SHAPE = "  \"sound\": { \"fit\": \"<yes|partly|no>\", \"notes\": \"<short>\", \"breaks\": [\"<a bed that breaks, a cue serving nothing, a sound stating an unsourced fact>\"] }";
 const ALIGNMENT_FRAMES_SHAPE = "  \"frames\": { \"fit\": \"<yes|partly|no>\", \"notes\": \"<short>\", \"breaks\": [\"<a frame adding what the picture does not have, restating the look, or holding legible text>\"] }";
+/** The section an alignment gains in the single-shot video prompt mode (D-67). */
+const ALIGNMENT_VIDEO_PROMPT_SHAPE = "  \"video_prompt\": { \"fit\": \"<yes|partly|no>\", \"notes\": \"<short>\", \"breaks\": [\"<a beat off its seconds, a camera move named loosely or unmotivated, a performance with no timing, a line outside the lock, a vague negative, a punchline that does not land in the last seconds, a global setting written into a scene>\"] }";
 /** The alignment shape for a cinematographed rewrite, with continuity when it is also an episode. */
 function alignmentShape(has) {
 	const parts = [ALIGNMENT_SHAPE.slice(0, -1)];
 	if (has.continuity) parts.push(ALIGNMENT_CONTINUITY_SHAPE);
 	if (has.camera) parts.push(has.shotBook ? ALIGNMENT_CAMERA_SHAPE.replace("    ]\n  }", "    ],\n    \"pairs\": [{ \"from\": null, \"to\": \"scene-1\", \"holds\": \"yes\", \"note\": \"<short; when no, what does not carry>\" }]\n  }") : ALIGNMENT_CAMERA_SHAPE);
 	if (has.shotBook) parts.push(ALIGNMENT_SOUND_SHAPE, ALIGNMENT_FRAMES_SHAPE);
+	if (has.videoPrompt) parts.push(ALIGNMENT_VIDEO_PROMPT_SHAPE);
 	return `${parts.join(",\n")}\n}`;
 }
-function isRecord$3(value) {
+function isRecord$4(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function nonEmpty$3(value) {
+function nonEmpty$4(value) {
 	return typeof value === "string" && value.trim().length > 0;
 }
 function fitOf$1(value) {
@@ -6656,8 +7060,8 @@ function textListOf(value) {
 			out.push(entry);
 			continue;
 		}
-		if (!isRecord$3(entry)) return null;
-		const field = TEXT_FIELDS.find((name) => nonEmpty$3(entry[name]));
+		if (!isRecord$4(entry)) return null;
+		const field = TEXT_FIELDS.find((name) => nonEmpty$4(entry[name]));
 		if (field === void 0) return null;
 		out.push(entry[field]);
 	}
@@ -6692,39 +7096,39 @@ const COLOUR_KNOBS = [
 ];
 /** The shape problems of one scene's camera section (D-46, D-51). */
 function cameraProblems(raw, index, shotBook = false) {
-	if (!isRecord$3(raw)) return [`scenes[${index}] needs a camera section`];
+	if (!isRecord$4(raw)) return [`scenes[${index}] needs a camera section`];
 	const problems = [];
-	for (const field of shotBook ? CAMERA_V2_FIELDS : CAMERA_FIELDS) if (!nonEmpty$3(raw[field])) problems.push(`scenes[${index}].camera needs ${field}`);
+	for (const field of shotBook ? CAMERA_V2_FIELDS : CAMERA_FIELDS) if (!nonEmpty$4(raw[field])) problems.push(`scenes[${index}].camera needs ${field}`);
 	if (shotBook) {
 		for (const field of ["transition_in", "transition_out"]) if (raw[field] !== void 0) problems.push(`scenes[${index}].camera.${field} does not belong in a v2 script; the seam states the handover`);
 		const colour = raw["colour"];
-		if (!isRecord$3(colour)) problems.push(`scenes[${index}].camera needs colour`);
+		if (!isRecord$4(colour)) problems.push(`scenes[${index}].camera needs colour`);
 		else {
 			for (const field of [
 				"dominant",
 				"accent",
 				"rest"
-			]) if (!nonEmpty$3(colour[field])) problems.push(`scenes[${index}].camera.colour needs ${field}`);
+			]) if (!nonEmpty$4(colour[field])) problems.push(`scenes[${index}].camera.colour needs ${field}`);
 			const departures = colour["departures"];
 			if (!Array.isArray(departures)) problems.push(`scenes[${index}].camera.colour.departures must be a list`);
-			else for (const [j, departure] of departures.entries()) if (!isRecord$3(departure) || typeof departure["knob"] !== "string" || !COLOUR_KNOBS.includes(departure["knob"]) || !nonEmpty$3(departure["to"]) || !nonEmpty$3(departure["why"])) problems.push(`scenes[${index}].camera.colour.departures[${j}] needs a knob (${COLOUR_KNOBS.join("|")}), to and why`);
+			else for (const [j, departure] of departures.entries()) if (!isRecord$4(departure) || typeof departure["knob"] !== "string" || !COLOUR_KNOBS.includes(departure["knob"]) || !nonEmpty$4(departure["to"]) || !nonEmpty$4(departure["why"])) problems.push(`scenes[${index}].camera.colour.departures[${j}] needs a knob (${COLOUR_KNOBS.join("|")}), to and why`);
 		}
 	}
 	const vfx = raw["vfx"];
 	if (vfx !== null && vfx !== void 0) {
-		if (!isRecord$3(vfx) || !nonEmpty$3(vfx["technique"]) || !nonEmpty$3(vfx["serves"])) problems.push(`scenes[${index}].camera.vfx needs a technique and the detail it serves, or null`);
+		if (!isRecord$4(vfx) || !nonEmpty$4(vfx["technique"]) || !nonEmpty$4(vfx["serves"])) problems.push(`scenes[${index}].camera.vfx needs a technique and the detail it serves, or null`);
 	}
 	return problems;
 }
 function nullableText(value) {
-	return value === null || nonEmpty$3(value);
+	return value === null || nonEmpty$4(value);
 }
 /** The shape problems of a v2 script's sound, seams and scene sound (D-52, D-53). */
 function shotBookScriptProblems(raw, scenes) {
 	const problems = [];
 	const sound = raw["sound"];
-	if (!isRecord$3(sound) || !nullableText(sound["bed"]) || !nullableText(sound["music"])) problems.push("script needs sound with bed and music, each text or null");
-	const ids = scenes.map((scene) => isRecord$3(scene) && typeof scene["id"] === "string" ? scene["id"] : null);
+	if (!isRecord$4(sound) || !nullableText(sound["bed"]) || !nullableText(sound["music"])) problems.push("script needs sound with bed and music, each text or null");
+	const ids = scenes.map((scene) => isRecord$4(scene) && typeof scene["id"] === "string" ? scene["id"] : null);
 	const seams = raw["seams"];
 	if (!Array.isArray(seams)) problems.push("script needs seams");
 	else {
@@ -6732,7 +7136,7 @@ function shotBookScriptProblems(raw, scenes) {
 		for (const [i, seam] of seams.entries()) {
 			const from = i === 0 ? null : ids[i - 1] ?? void 0;
 			const to = i === scenes.length ? null : ids[i] ?? void 0;
-			if (!isRecord$3(seam)) {
+			if (!isRecord$4(seam)) {
 				problems.push(`seams[${i}] is not an object`);
 				continue;
 			}
@@ -6741,31 +7145,31 @@ function shotBookScriptProblems(raw, scenes) {
 				"kind",
 				"carries",
 				"state"
-			]) if (!nonEmpty$3(seam[field])) problems.push(`seams[${i}] needs ${field}`);
+			]) if (!nonEmpty$4(seam[field])) problems.push(`seams[${i}] needs ${field}`);
 			if (!nullableText(seam["sound"])) problems.push(`seams[${i}].sound must be text or null`);
 		}
 	}
 	for (const [i, scene] of scenes.entries()) {
-		if (!isRecord$3(scene)) continue;
+		if (!isRecord$4(scene)) continue;
 		const sceneSound = scene["sound"];
-		if (!isRecord$3(sceneSound)) {
+		if (!isRecord$4(sceneSound)) {
 			problems.push(`scenes[${i}] needs a sound section`);
 			continue;
 		}
-		if (!nonEmpty$3(sceneSound["bed"])) problems.push(`scenes[${i}].sound needs bed`);
+		if (!nonEmpty$4(sceneSound["bed"])) problems.push(`scenes[${i}].sound needs bed`);
 		if (!nullableText(sceneSound["music"])) problems.push(`scenes[${i}].sound.music must be text or null`);
 		const cues = sceneSound["cues"];
 		if (!Array.isArray(cues)) problems.push(`scenes[${i}].sound.cues must be a list`);
 		else for (const [j, cue] of cues.entries()) {
-			if (!isRecord$3(cue) || !nonEmpty$3(cue["sound"]) || !nonEmpty$3(cue["serves"])) {
+			if (!isRecord$4(cue) || !nonEmpty$4(cue["sound"]) || !nonEmpty$4(cue["serves"])) {
 				problems.push(`scenes[${i}].sound.cues[${j}] needs sound and serves`);
 				continue;
 			}
 			const hasAt = cue["at"] !== void 0;
 			const hasOn = cue["on"] !== void 0;
 			if (hasAt === hasOn) problems.push(`scenes[${i}].sound.cues[${j}] needs at or on, never both`);
-			if (hasAt && !(typeof cue["at"] === "number" && Number.isFinite(cue["at"]) || nonEmpty$3(cue["at"]))) problems.push(`scenes[${i}].sound.cues[${j}].at must be a number of seconds, or the exact voiceover span it lands on`);
-			if (hasOn && !nonEmpty$3(cue["on"])) problems.push(`scenes[${i}].sound.cues[${j}].on must quote the voiceover`);
+			if (hasAt && !(typeof cue["at"] === "number" && Number.isFinite(cue["at"]) || nonEmpty$4(cue["at"]))) problems.push(`scenes[${i}].sound.cues[${j}].at must be a number of seconds, or the exact voiceover span it lands on`);
+			if (hasOn && !nonEmpty$4(cue["on"])) problems.push(`scenes[${i}].sound.cues[${j}].on must quote the voiceover`);
 		}
 	}
 	return problems;
@@ -6778,7 +7182,7 @@ function shotBookScriptProblems(raw, scenes) {
 */
 function validateScript(raw, goalId, options = {}) {
 	const problems = [];
-	if (!isRecord$3(raw)) return ["script.json is not a JSON object"];
+	if (!isRecord$4(raw)) return ["script.json is not a JSON object"];
 	const wantSchema = options.shotBook ? "bungo-script/v2" : "bungo-script/v1";
 	const readingBack = options.readBack === true;
 	if (readingBack ? raw["schema"] !== "bungo-script/v1" && raw["schema"] !== "bungo-script/v2" : raw["schema"] !== wantSchema) problems.push(`script schema must be ${readingBack ? "bungo-script/v1 or bungo-script/v2" : wantSchema}`);
@@ -6790,13 +7194,14 @@ function validateScript(raw, goalId, options = {}) {
 		return problems;
 	}
 	for (const [i, scene] of scenes.entries()) {
-		if (!isRecord$3(scene)) {
+		if (!isRecord$4(scene)) {
 			problems.push(`scenes[${i}] is not an object`);
 			continue;
 		}
-		if (!nonEmpty$3(scene["id"])) problems.push(`scenes[${i}] needs an id`);
-		if (!nonEmpty$3(scene["picture"])) problems.push(`scenes[${i}] needs a picture`);
-		if (!nonEmpty$3(scene["voiceover"])) problems.push(`scenes[${i}] needs a voiceover`);
+		if (!nonEmpty$4(scene["id"])) problems.push(`scenes[${i}] needs an id`);
+		if (!nonEmpty$4(scene["picture"])) problems.push(`scenes[${i}] needs a picture`);
+		const voiceover = scene["voiceover"];
+		if (voiceover !== void 0 && voiceover !== null && typeof voiceover !== "string") problems.push(`scenes[${i}] voiceover must be text or null`);
 		const timing = scene["timing_seconds"];
 		if (typeof timing !== "string" && typeof timing !== "number") problems.push(`scenes[${i}] needs timing_seconds`);
 		else if (typeof timing === "number" && !Number.isFinite(timing)) problems.push(`scenes[${i}] needs timing_seconds`);
@@ -6805,6 +7210,7 @@ function validateScript(raw, goalId, options = {}) {
 		if (options.camera === true || options.shotBook === true || scene["camera"] !== void 0) problems.push(...cameraProblems(scene["camera"], i, shotBook));
 	}
 	if (shotBook) problems.push(...shotBookScriptProblems(raw, scenes));
+	problems.push(...videoScriptProblems(raw, options.videoPrompt));
 	return problems;
 }
 /**
@@ -6814,60 +7220,62 @@ function validateScript(raw, goalId, options = {}) {
 */
 function validateAlignment(raw, goalId, options = {}) {
 	const problems = [];
-	if (!isRecord$3(raw)) return ["alignment.json is not a JSON object"];
+	if (!isRecord$4(raw)) return ["alignment.json is not a JSON object"];
 	if (raw["schema"] !== "bungo-alignment/v1") problems.push("alignment schema must be bungo-alignment/v1");
 	if (raw["goal_ref"] !== goalId) problems.push("alignment goal_ref must name the goal it is for");
 	const voice = raw["voice"];
-	if (!isRecord$3(voice)) problems.push("alignment needs a voice verdict");
+	if (!isRecord$4(voice)) problems.push("alignment needs a voice verdict");
 	else {
 		if (fitOf$1(voice["fit"]) === null) problems.push("voice fit must be yes, partly or no");
-		if (!nonEmpty$3(voice["notes"])) problems.push("voice needs notes");
+		if (!nonEmpty$4(voice["notes"])) problems.push("voice needs notes");
 		if (!Array.isArray(voice["markers"])) problems.push("voice needs markers, even when it has none");
-		else for (const [i, marker] of voice["markers"].entries()) if (!isRecord$3(marker) || !nonEmpty$3(marker["marker"])) problems.push(`voice markers[${i}] needs a marker`);
+		else for (const [i, marker] of voice["markers"].entries()) if (!isRecord$4(marker) || !nonEmpty$4(marker["marker"])) problems.push(`voice markers[${i}] needs a marker`);
 		else if (marker["found"] !== null && marker["found"] !== void 0 && typeof marker["found"] !== "string") problems.push(`voice markers[${i}] found must be text or null`);
 	}
 	const goal = raw["goal"];
-	if (!isRecord$3(goal) || fitOf$1(goal["fit"]) === null) problems.push("alignment needs a goal fit of yes, partly or no");
-	else if (!nonEmpty$3(goal["notes"])) problems.push("goal needs notes");
+	if (!isRecord$4(goal) || fitOf$1(goal["fit"]) === null) problems.push("alignment needs a goal fit of yes, partly or no");
+	else if (!nonEmpty$4(goal["notes"])) problems.push("goal needs notes");
 	const facts = raw["facts"];
-	if (!isRecord$3(facts)) problems.push("alignment needs facts");
+	if (!isRecord$4(facts)) problems.push("alignment needs facts");
 	else for (const key of [
 		"kept",
 		"missing",
 		"invented"
 	]) if (textListOf(facts[key]) === null) problems.push(`facts.${key} must be a list of text`);
 	const visuals = raw["visuals"];
-	if (!isRecord$3(visuals) || textListOf(visuals["mismatches"]) === null) problems.push("visuals needs mismatches, even when there are none");
+	if (!isRecord$4(visuals) || textListOf(visuals["mismatches"]) === null) problems.push("visuals needs mismatches, even when there are none");
 	if (textListOf(raw["left_out"]) === null) problems.push("left_out must be a list of claim ids");
 	if (options.scenes !== void 0 && raw["fluency"] === void 0) problems.push("alignment needs a fluency section: narration flow and transitions are checked every rewrite");
+	if (options.videoPrompt === true && raw["video_prompt"] === void 0) problems.push("alignment needs a video_prompt section: this rewrite is a single-shot video prompt");
 	for (const section of [
 		"fluency",
 		"continuity",
 		"camera",
 		"sound",
-		"frames"
+		"frames",
+		"video_prompt"
 	]) {
 		const value = raw[section];
 		if (value === void 0) continue;
-		if (!isRecord$3(value)) problems.push(`${section} must be an object`);
+		if (!isRecord$4(value)) problems.push(`${section} must be an object`);
 		else {
 			if (fitOf$1(value["fit"]) === null) problems.push(`${section} fit must be yes, partly or no`);
-			if (!nonEmpty$3(value["notes"])) problems.push(`${section} needs notes`);
+			if (!nonEmpty$4(value["notes"])) problems.push(`${section} needs notes`);
 			if (textListOf(value["breaks"]) === null) problems.push(`${section} breaks must be a list of text`);
 		}
 	}
 	if (options.seams !== void 0) {
 		for (const section of ["sound", "frames"]) if (raw[section] === void 0) problems.push(`alignment needs a ${section} section: this rewrite was shot under a shot book`);
 		const camera = raw["camera"];
-		const pairs = isRecord$3(camera) ? camera["pairs"] : void 0;
+		const pairs = isRecord$4(camera) ? camera["pairs"] : void 0;
 		if (!Array.isArray(pairs)) problems.push("alignment camera needs pairs, one verdict per seam");
 		else for (const seam of options.seams) {
-			const pair = pairs.find((entry) => isRecord$3(entry) && entry["from"] === seam.from && entry["to"] === seam.to);
-			if (!isRecord$3(pair)) problems.push(`alignment camera.pairs has no verdict for the seam ${seam.from ?? "null"} -> ${seam.to ?? "null"}`);
-			else if (holdsOf(pair["holds"]) === null || !nonEmpty$3(pair["note"])) problems.push(`alignment camera.pairs verdict for ${seam.from ?? "null"} -> ${seam.to ?? "null"} needs holds yes or no, and a note`);
+			const pair = pairs.find((entry) => isRecord$4(entry) && entry["from"] === seam.from && entry["to"] === seam.to);
+			if (!isRecord$4(pair)) problems.push(`alignment camera.pairs has no verdict for the seam ${seam.from ?? "null"} -> ${seam.to ?? "null"}`);
+			else if (holdsOf(pair["holds"]) === null || !nonEmpty$4(pair["note"])) problems.push(`alignment camera.pairs verdict for ${seam.from ?? "null"} -> ${seam.to ?? "null"} needs holds yes or no, and a note`);
 		}
 	}
-	if (options.scenes !== void 0 && isRecord$3(raw["fluency"])) {
+	if (options.scenes !== void 0 && isRecord$4(raw["fluency"])) {
 		const pairs = [
 			{
 				from: null,
@@ -6885,9 +7293,9 @@ function validateAlignment(raw, goalId, options = {}) {
 		const transitions = raw["fluency"]["transitions"];
 		if (!Array.isArray(transitions)) problems.push("alignment fluency needs transitions, one verdict per scene handover");
 		else for (const pair of pairs) {
-			const verdict = transitions.find((entry) => isRecord$3(entry) && entry["from"] === pair.from && entry["to"] === pair.to);
-			if (!isRecord$3(verdict)) problems.push(`alignment fluency.transitions has no verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"}`);
-			else if (holdsOf(verdict["holds"]) === null || !nonEmpty$3(verdict["note"])) problems.push(`alignment fluency.transitions verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"} needs holds yes or no, and a note`);
+			const verdict = transitions.find((entry) => isRecord$4(entry) && entry["from"] === pair.from && entry["to"] === pair.to);
+			if (!isRecord$4(verdict)) problems.push(`alignment fluency.transitions has no verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"}`);
+			else if (holdsOf(verdict["holds"]) === null || !nonEmpty$4(verdict["note"])) problems.push(`alignment fluency.transitions verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"} needs holds yes or no, and a note`);
 		}
 	}
 	return problems;
@@ -6900,7 +7308,7 @@ function holdsOf(value) {
 }
 /** One fit/notes/breaks section of an alignment, as the host holds it. */
 function sectionOf(raw, section) {
-	if (!isRecord$3(raw) || !isRecord$3(raw[section])) return null;
+	if (!isRecord$4(raw) || !isRecord$4(raw[section])) return null;
 	const value = raw[section];
 	const fit = fitOf$1(value["fit"]);
 	const breaks = textListOf(value["breaks"]);
@@ -6918,7 +7326,7 @@ function continuityOf(raw) {
 /** The fluency check of an alignment (D-57); null in records filed before it. */
 function fluencyCheckOf(raw) {
 	const base = sectionOf(raw, "fluency");
-	if (base === null || !isRecord$3(raw) || !isRecord$3(raw["fluency"])) return null;
+	if (base === null || !isRecord$4(raw) || !isRecord$4(raw["fluency"])) return null;
 	const transitions = raw["fluency"]["transitions"];
 	if (!Array.isArray(transitions)) return {
 		...base,
@@ -6927,7 +7335,7 @@ function fluencyCheckOf(raw) {
 	return {
 		...base,
 		transitions: transitions.flatMap((entry) => {
-			if (!isRecord$3(entry)) return [];
+			if (!isRecord$4(entry)) return [];
 			const holds = holdsOf(entry["holds"]);
 			if (holds === null) return [];
 			return [{
@@ -6947,14 +7355,18 @@ function soundCheckOf(raw) {
 function framesCheckOf(raw) {
 	return sectionOf(raw, "frames");
 }
+/** The single-shot video prompt check of an alignment, in the mode (D-67). */
+function videoPromptCheckOf(raw) {
+	return sectionOf(raw, "video_prompt");
+}
 /** The camera check of an alignment, as the host holds it; null when not cinematographed. */
 function cameraCheckOf(raw) {
 	const base = sectionOf(raw, "camera");
-	if (base === null || !isRecord$3(raw) || !isRecord$3(raw["camera"])) return base;
+	if (base === null || !isRecord$4(raw) || !isRecord$4(raw["camera"])) return base;
 	const pairs = raw["camera"]["pairs"];
 	if (!Array.isArray(pairs)) return base;
 	const held = pairs.flatMap((pair) => {
-		if (!isRecord$3(pair)) return [];
+		if (!isRecord$4(pair)) return [];
 		const holds = holdsOf(pair["holds"]);
 		if (holds === null) return [];
 		return [{
@@ -6971,8 +7383,8 @@ function cameraCheckOf(raw) {
 }
 /** The scenes of a script, as the host holds them. */
 function scenesOf(raw) {
-	if (!isRecord$3(raw) || !Array.isArray(raw["scenes"])) return [];
-	return raw["scenes"].filter((scene) => isRecord$3(scene) && typeof scene["id"] === "string" && typeof scene["picture"] === "string" && typeof scene["voiceover"] === "string" && (typeof scene["timing_seconds"] === "string" || typeof scene["timing_seconds"] === "number")).map((scene) => {
+	if (!isRecord$4(raw) || !Array.isArray(raw["scenes"])) return [];
+	return raw["scenes"].filter((scene) => isRecord$4(scene) && typeof scene["id"] === "string" && typeof scene["picture"] === "string" && (scene["voiceover"] === void 0 || scene["voiceover"] === null || typeof scene["voiceover"] === "string") && (typeof scene["timing_seconds"] === "string" || typeof scene["timing_seconds"] === "number")).map((scene) => {
 		const { camera, sound, ...rest } = scene;
 		const heldSound = sound ? {
 			...sound,
@@ -6984,6 +7396,7 @@ function scenesOf(raw) {
 		} : void 0;
 		return {
 			...rest,
+			voiceover: typeof rest.voiceover === "string" ? rest.voiceover : "",
 			...heldSound ? { sound: heldSound } : {},
 			timing_seconds: String(scene["timing_seconds"]),
 			...camera !== void 0 && (cameraProblems(camera, 0).length === 0 || cameraProblems(camera, 0, true).length === 0) ? { camera } : {}
@@ -6993,7 +7406,7 @@ function scenesOf(raw) {
 /** A script as the host holds it, either version (D-55 compatibility). */
 function scriptOf(raw) {
 	const scenes = scenesOf(raw);
-	if (!isRecord$3(raw)) return {
+	if (!isRecord$4(raw)) return {
 		schema: "bungo-script/v1",
 		goal_ref: null,
 		scenes
@@ -7003,18 +7416,19 @@ function scriptOf(raw) {
 		schema: v2 ? "bungo-script/v2" : "bungo-script/v1",
 		goal_ref: typeof raw["goal_ref"] === "string" ? raw["goal_ref"] : null,
 		scenes,
-		...v2 && isRecord$3(raw["sound"]) ? { sound: raw["sound"] } : {},
-		...v2 && Array.isArray(raw["seams"]) ? { seams: raw["seams"] } : {}
+		...v2 && isRecord$4(raw["sound"]) ? { sound: raw["sound"] } : {},
+		...v2 && Array.isArray(raw["seams"]) ? { seams: raw["seams"] } : {},
+		...isRecord$4(raw["piece"]) ? { piece: raw["piece"] } : {}
 	};
 }
 /** The voiceover of a script, one scene after another, for looking quotes up in. */
 function scriptText(script) {
-	return script.scenes.map((scene) => `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}`).join("\n");
+	return script.scenes.map((scene) => `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}` + (scene.dialogue ?? []).map((entry) => `\n${entry.line}`).join("")).join("\n");
 }
 /** The markers of an alignment, as the host holds them. */
 function markersOf(raw) {
-	if (!isRecord$3(raw) || !isRecord$3(raw["voice"]) || !Array.isArray(raw["voice"]["markers"])) return [];
-	return raw["voice"]["markers"].filter((marker) => isRecord$3(marker) && typeof marker["marker"] === "string" && (marker["found"] === null || marker["found"] === void 0 || typeof marker["found"] === "string"));
+	if (!isRecord$4(raw) || !isRecord$4(raw["voice"]) || !Array.isArray(raw["voice"]["markers"])) return [];
+	return raw["voice"]["markers"].filter((marker) => isRecord$4(marker) && typeof marker["marker"] === "string" && (marker["found"] === null || marker["found"] === void 0 || typeof marker["found"] === "string"));
 }
 /**
 * A number token in a text: a figure with its unit or scale, the way a
@@ -7086,19 +7500,19 @@ function checkVoiceMarkers(input) {
 /** The shape problems of a lock-cards file (D-50). */
 function validateLockCards(raw, configuredImages = []) {
 	const problems = [];
-	if (!isRecord$3(raw)) return ["lock cards file is not a JSON object"];
+	if (!isRecord$4(raw)) return ["lock cards file is not a JSON object"];
 	if (raw["schema"] !== "bungo-lock-cards/v1") problems.push("lock cards schema must be bungo-lock-cards/v1");
 	const anchor = raw["anchor"];
-	if (!isRecord$3(anchor)) problems.push("lock cards need an anchor");
+	if (!isRecord$4(anchor)) problems.push("lock cards need an anchor");
 	else {
 		for (const field of [
 			"format",
 			"light",
 			"texture"
-		]) if (!nonEmpty$3(anchor[field])) problems.push(`anchor needs ${field}`);
+		]) if (!nonEmpty$4(anchor[field])) problems.push(`anchor needs ${field}`);
 		const colour = anchor["colour"];
-		if (!isRecord$3(colour)) problems.push("anchor needs colour");
-		else for (const knob of COLOUR_KNOBS) if (!nonEmpty$3(colour[knob])) problems.push(`anchor.colour needs ${knob}`);
+		if (!isRecord$4(colour)) problems.push("anchor needs colour");
+		else for (const knob of COLOUR_KNOBS) if (!nonEmpty$4(colour[knob])) problems.push(`anchor.colour needs ${knob}`);
 		if (!nullableText(anchor["sound"])) problems.push("anchor.sound must be text or null");
 		if (textListOf(anchor["negatives"]) === null) problems.push("anchor.negatives must be a list of text");
 	}
@@ -7107,15 +7521,15 @@ function validateLockCards(raw, configuredImages = []) {
 	else {
 		const seen = /* @__PURE__ */ new Set();
 		for (const [i, card] of cards.entries()) {
-			if (!isRecord$3(card)) {
+			if (!isRecord$4(card)) {
 				problems.push(`cards[${i}] is not an object`);
 				continue;
 			}
-			if (!nonEmpty$3(card["id"])) problems.push(`cards[${i}] needs an id`);
+			if (!nonEmpty$4(card["id"])) problems.push(`cards[${i}] needs an id`);
 			else if (seen.has(card["id"])) problems.push(`cards[${i}] id "${card["id"]}" is used twice`);
 			else seen.add(card["id"]);
-			if (!nonEmpty$3(card["names"])) problems.push(`cards[${i}] needs names`);
-			if (!nonEmpty$3(card["text"])) problems.push(`cards[${i}] needs text`);
+			if (!nonEmpty$4(card["names"])) problems.push(`cards[${i}] needs names`);
+			if (!nonEmpty$4(card["text"])) problems.push(`cards[${i}] needs text`);
 			const images = card["reference_images"];
 			if (!Array.isArray(images) || images.some((image) => typeof image !== "string" || image.trim() === "")) problems.push(`cards[${i}].reference_images must be a list of image paths`);
 			else for (const image of images) if (!configuredImages.includes(image)) problems.push(`cards[${i}] reference image "${image}" is not one of the script type's configured reference_images`);
@@ -7125,8 +7539,8 @@ function validateLockCards(raw, configuredImages = []) {
 }
 /** The frames of a frames file, as the host holds them. */
 function framesOf(raw) {
-	if (!isRecord$3(raw) || !Array.isArray(raw["frames"])) return [];
-	return raw["frames"].filter((frame) => isRecord$3(frame) && typeof frame["id"] === "string" && typeof frame["scene"] === "string" && (frame["moment"] === "start" || frame["moment"] === "end" || frame["moment"] === "key" || typeof frame["moment"] === "string" && frame["moment"].startsWith("key-"))).map((frame) => ({
+	if (!isRecord$4(raw) || !Array.isArray(raw["frames"])) return [];
+	return raw["frames"].filter((frame) => isRecord$4(frame) && typeof frame["id"] === "string" && typeof frame["scene"] === "string" && (frame["moment"] === "start" || frame["moment"] === "end" || frame["moment"] === "key" || typeof frame["moment"] === "string" && frame["moment"].startsWith("key-"))).map((frame) => ({
 		...frame,
 		moment: frame.moment.startsWith("key-") ? "key" : frame.moment
 	}));
@@ -7146,7 +7560,7 @@ const FRAME_TEXT_FIELDS = [
 */
 function validateFrames(raw, goalId, scenes, cards, imageNames) {
 	const problems = [];
-	if (!isRecord$3(raw)) return ["frames.json is not a JSON object"];
+	if (!isRecord$4(raw)) return ["frames.json is not a JSON object"];
 	if (raw["schema"] !== "bungo-frames/v1") problems.push("frames schema must be bungo-frames/v1");
 	if (raw["goal_ref"] !== goalId) problems.push("frames goal_ref must name the goal it is for");
 	if (!Array.isArray(raw["frames"]) || raw["frames"].length === 0) {
@@ -7157,12 +7571,12 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 	const cardIds = new Set(cards.map((card) => card.id));
 	const byId = /* @__PURE__ */ new Map();
 	for (const [i, frame] of frames.entries()) {
-		if (!isRecord$3(frame)) {
+		if (!isRecord$4(frame)) {
 			problems.push(`frames[${i}] is not an object`);
 			continue;
 		}
 		const id = frame["id"];
-		if (!nonEmpty$3(id)) problems.push(`frames[${i}] needs an id`);
+		if (!nonEmpty$4(id)) problems.push(`frames[${i}] needs an id`);
 		else if (byId.has(id)) problems.push(`frame id "${id}" is used twice`);
 		else byId.set(id, frame);
 		const sceneIndex = scenes.findIndex((scene) => scene.id === frame["scene"]);
@@ -7178,7 +7592,7 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 			continue;
 		}
 		const idPattern = moment === "key" ? new RegExp(`^${scene.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.key-[a-z0-9][a-z0-9-]*$`) : null;
-		if (nonEmpty$3(id) && (moment === "key" ? !idPattern.test(id) : id !== `${scene.id}.${moment}`)) problems.push(`frame id "${id}" must be ${moment === "key" ? `${scene.id}.key-<word>` : `${scene.id}.${moment}`}`);
+		if (nonEmpty$4(id) && (moment === "key" ? !idPattern.test(id) : id !== `${scene.id}.${moment}`)) problems.push(`frame id "${id}" must be ${moment === "key" ? `${scene.id}.key-<word>` : `${scene.id}.${moment}`}`);
 		const timing = Number.parseFloat(scene.timing_seconds);
 		const at = frame["at_seconds"];
 		if (typeof at !== "number" || !Number.isFinite(at)) problems.push(`frames[${i}].at_seconds must be a number`);
@@ -7196,14 +7610,14 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 			"content",
 			"depth",
 			"light"
-		]) if (!nonEmpty$3(frame[field])) problems.push(`frame ${String(id)} needs ${field}`);
+		]) if (!nonEmpty$4(frame[field])) problems.push(`frame ${String(id)} needs ${field}`);
 		const colour = frame["colour"];
-		if (!isRecord$3(colour)) problems.push(`frame ${String(id)} needs colour`);
+		if (!isRecord$4(colour)) problems.push(`frame ${String(id)} needs colour`);
 		else for (const field of [
 			"dominant",
 			"accent",
 			"rest"
-		]) if (!nonEmpty$3(colour[field])) problems.push(`frame ${String(id)}.colour needs ${field}`);
+		]) if (!nonEmpty$4(colour[field])) problems.push(`frame ${String(id)}.colour needs ${field}`);
 		if (!nullableText(frame["keep_clear"])) problems.push(`frame ${String(id)}.keep_clear must be text or null`);
 		if (textListOf(frame["negatives"]) === null) problems.push(`frame ${String(id)}.negatives must be a list of text`);
 		const cited = frame["cards"];
@@ -7214,7 +7628,7 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 		else for (const image of images) if (!imageNames.includes(image)) problems.push(`frame ${String(id)} cites image "${image}", which is not an input`);
 		const texts = [];
 		for (const field of FRAME_TEXT_FIELDS) if (typeof frame[field] === "string") texts.push(frame[field]);
-		if (isRecord$3(colour)) {
+		if (isRecord$4(colour)) {
 			for (const field of [
 				"dominant",
 				"accent",
@@ -7228,9 +7642,9 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 		for (const moment of ["start", "end"]) if (!byId.has(`${scene.id}.${moment}`)) problems.push(`scene ${scene.id} needs a ${moment} frame`);
 		if (scene.on_screen !== null && scene.on_screen !== void 0 && scene.on_screen !== "") {
 			if (!frames.some((frame) => {
-				if (!isRecord$3(frame) || frame["scene"] !== scene.id) return false;
+				if (!isRecord$4(frame) || frame["scene"] !== scene.id) return false;
 				const resolved = typeof frame["same_as"] === "string" ? byId.get(frame["same_as"]) : frame;
-				return resolved !== void 0 && nonEmpty$3(resolved["keep_clear"]);
+				return resolved !== void 0 && nonEmpty$4(resolved["keep_clear"]);
 			})) problems.push(`scene ${scene.id} has on-screen text but no frame keeps a region clear for it`);
 		}
 	}
@@ -7453,11 +7867,13 @@ function checkCinematography(input) {
 				"timing_seconds"
 			]) if (String(scene[field]) !== String(before[field])) problems.push(`scenes[${i}].${field} was changed by the cinematographer; the copy is the writer's`);
 			if ((scene.on_screen ?? null) !== (before.on_screen ?? null)) problems.push(`scenes[${i}].on_screen was changed by the cinematographer; the copy is the writer's`);
+			for (const field of ["beats", "dialogue"]) if (digestJson(scene[field] ?? null) !== digestJson(before[field] ?? null)) problems.push(`scenes[${i}].${field} was changed by the cinematographer; the beats and lines are the writer's`);
 		}
 		problems.push(...cameraProblems(scene.camera, i, input.shotBook !== void 0));
 		const technique = scene.camera?.vfx?.technique;
 		if (technique !== void 0 && input.techniques.length > 0 && !input.techniques.includes(technique)) problems.push(`scenes[${i}].camera.vfx.technique "${technique}" is not one of the configured techniques (${input.techniques.join(", ")})`);
 	}
+	if (input.piece !== void 0 && digestJson(input.piece.writer ?? null) !== digestJson(input.piece.scenes ?? null)) problems.push("piece was changed by the cinematographer; the whole-piece section is the writer's");
 	if (input.shotBook) {
 		for (const [i, seam] of input.shotBook.seams.entries()) if (input.shotBook.transitionKinds.length > 0 && !input.shotBook.transitionKinds.includes(seam.kind)) problems.push(`seams[${i}].kind "${seam.kind}" is not one of the configured transition kinds (${input.shotBook.transitionKinds.join(", ")})`);
 		for (const [i, scene] of input.scenes.entries()) {
@@ -7564,10 +7980,10 @@ function latestAcceptedSeries(records) {
 function bibleDigest(bible) {
 	return digestJson(bible);
 }
-function isRecord$2(value) {
+function isRecord$3(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function nonEmpty$2(value) {
+function nonEmpty$3(value) {
 	return typeof value === "string" && value.trim().length > 0;
 }
 function fitOf(value) {
@@ -7580,16 +7996,16 @@ function fitOf(value) {
 */
 function validateBible(raw, goalId) {
 	const problems = [];
-	if (!isRecord$2(raw)) return ["bible.json is not a JSON object"];
+	if (!isRecord$3(raw)) return ["bible.json is not a JSON object"];
 	if (raw["schema"] !== "bungo-series/v1") problems.push("bible schema must be bungo-series/v1");
 	if (raw["goal_ref"] !== goalId) problems.push("bible goal_ref must name the goal it is for");
-	if (!nonEmpty$2(raw["logline"])) problems.push("bible needs a logline");
+	if (!nonEmpty$3(raw["logline"])) problems.push("bible needs a logline");
 	const episodes = raw["episodes"];
 	if (!Array.isArray(episodes) || episodes.length === 0) problems.push("bible needs at least one episode");
 	else {
 		const seen = /* @__PURE__ */ new Set();
 		for (const [i, episode] of episodes.entries()) {
-			if (!isRecord$2(episode)) {
+			if (!isRecord$3(episode)) {
 				problems.push(`episodes[${i}] is not an object`);
 				continue;
 			}
@@ -7597,32 +8013,32 @@ function validateBible(raw, goalId) {
 			if (typeof n !== "number" || !Number.isInteger(n) || n < 1) problems.push(`episodes[${i}] needs a whole episode number, from 1`);
 			else if (seen.has(n)) problems.push(`episodes[${i}] repeats episode ${n}`);
 			else seen.add(n);
-			if (!nonEmpty$2(episode["hook"])) problems.push(`episodes[${i}] needs a hook`);
+			if (!nonEmpty$3(episode["hook"])) problems.push(`episodes[${i}] needs a hook`);
 			if (!Array.isArray(episode["owns"]) || episode["owns"].length === 0 || !episode["owns"].every((v) => typeof v === "string" && v.trim().length > 0)) problems.push(`episodes[${i}] needs owns, the details it explains`);
 		}
 	}
-	if (!nonEmpty$2(raw["space"])) problems.push("bible needs a space setting");
+	if (!nonEmpty$3(raw["space"])) problems.push("bible needs a space setting");
 	if (!Array.isArray(raw["handoffs"]) || !raw["handoffs"].every((v) => typeof v === "string")) problems.push("handoffs must be a list of text");
-	if (!nonEmpty$2(raw["facts"])) problems.push("bible needs a fact lock, by reference to the material");
+	if (!nonEmpty$3(raw["facts"])) problems.push("bible needs a fact lock, by reference to the material");
 	return problems;
 }
 /** The shape problems of a bible review. Its findings are notes, never a verdict. */
 function validateSeriesReview(raw, goalId) {
 	const problems = [];
-	if (!isRecord$2(raw)) return ["series-review.json is not a JSON object"];
+	if (!isRecord$3(raw)) return ["series-review.json is not a JSON object"];
 	if (raw["schema"] !== "bungo-series-review/v1") problems.push("series-review schema must be bungo-series-review/v1");
 	if (raw["goal_ref"] !== goalId) problems.push("series-review goal_ref must name the goal it is for");
 	if (fitOf(raw["fit"]) === null) problems.push("series-review fit must be yes, partly or no");
-	if (!nonEmpty$2(raw["notes"])) problems.push("series-review needs notes");
+	if (!nonEmpty$3(raw["notes"])) problems.push("series-review needs notes");
 	if (!Array.isArray(raw["findings"]) || !raw["findings"].every((v) => typeof v === "string")) problems.push("findings must be a list of text");
 	return problems;
 }
 /** The bible of a bible document, as the host holds it. */
 function bibleOf(raw) {
-	if (!isRecord$2(raw) || !Array.isArray(raw["episodes"])) return null;
+	if (!isRecord$3(raw) || !Array.isArray(raw["episodes"])) return null;
 	const episodes = [];
 	for (const episode of raw["episodes"]) {
-		if (!isRecord$2(episode) || typeof episode["n"] !== "number") continue;
+		if (!isRecord$3(episode) || typeof episode["n"] !== "number") continue;
 		episodes.push({
 			n: episode["n"],
 			hook: typeof episode["hook"] === "string" ? episode["hook"] : "",
@@ -7924,6 +8340,30 @@ function limitLines(step, parts = []) {
 * dispatch. The prompt is rendered from the packet, so the agent is told exact
 * skill paths and digests instead of discovering skills on its own.
 */
+/**
+* What the writer, the cinematographer and the reviewer of a single-shot
+* video prompt are told (D-67). bungo assembles the prompt from the
+* script's fields; the composed principle skills decide what is good.
+*/
+function videoPromptSection(v, step) {
+	const lines = [
+		"## Single-shot video prompt",
+		"",
+		`This style makes one whole piece for a single-shot video model${v.label !== null ? ` (the person's label for it: ${v.label})` : ""}. After this rewrite, bungo assembles one paste-ready prompt from the script's fields, in eight sections in this order: art direction, character and prop cards, beats second by second, camera, performance timing, sound and dialogue, negatives, punchline. bungo adds no content of its own: what the prompt says is what these fields say.`,
+		"",
+		`The craft references are the inputs ${v.references.map((name) => `\`${name}\``).join(", ")}: a vocabulary of camera moves and angles, of animation performance and expression, of how a gag lands, and of generic negatives. Use their words by name where they fit. They are vocabulary, not taste: the composed principle skills, the goal and the person's words decide where they differ.`,
+		"",
+		v.anchor !== null ? "The art-direction anchor of the rules layers, written by a person, word for word. It is placed at the top of the prompt as it is: never restate it, and write in piece.art_direction only what this piece adds." : "No art-direction anchor is set in the rules layers: piece.art_direction holds the whole piece's look.",
+		...v.anchor !== null ? ["", ...quoted(v.anchor)] : [],
+		"",
+		v.cards.length > 0 ? `Cards of the rules layers, cited by id in piece.cards and placed in the prompt word for word: ${v.cards.map((card) => `\`${card.id}\` (${card.names})`).join(", ")}. Never retype a card; name a subject the way its card does.` : "No cards are set in the rules layers: a character or prop that must hold across shots goes in piece.extra_cards, once.",
+		""
+	];
+	if (step === "rewrite") lines.push("Write the script in the shape below. Put the whole piece once in `piece` — total_seconds, art_direction, the cards it uses, performance, sound, negatives and the punchline — and never put a global setting into scene 1 or any scene. Split every scene into beats: seconds from the scene's start, or a duration, from 0 to the scene's seconds with no gap or overlap; the scenes add up to total_seconds. The host checks both and names the numbers when they do not add up. Give each beat its action, and where it matters its camera move by name, its performance timing and expression, and its sound. Spoken lines go in each scene's dialogue. When the piece has fixed lines, lock them in piece.dialogue_lock: every spoken line is one of them, word for word, by the same speaker, in its second when the lock gives one; with no_narration true, voiceover is null in every scene. The host checks the lock. Negatives are concrete things that must not appear. The punchline gives its seconds, its setup, the beat and the reaction held after it.", v.cinematographer ? "A cinematographer designs each scene's camera section after you; a beat's camera may name the move that beat needs." : "No cinematographer follows: every scene needs its camera, on its beats.", "");
+	else if (step === "cinematography") lines.push("Hand back the writer's piece section, beats and dialogue exactly as written; the host checks. Design each scene's camera with the camera-move vocabulary by name, so that your camera section and the beats' moves agree.", "");
+	else lines.push("Check the video prompt into the alignment's video_prompt section, after the visuals: every beat says what happens and fits its seconds; camera moves are named from the vocabulary and motivated; performance has timing and a readable expression; every spoken line stays inside the dialogue lock, with no narration where it says so; negatives are concrete; the punchline sets up, lands in the last seconds and holds the reaction; no global setting is written into a scene. Quote each break exactly, as a plain string in video_prompt.breaks.", "");
+	return lines;
+}
 function standardUse(role, scores) {
 	if (scores) return "score";
 	if (role.kind === "content" && role.contract === "draft") return "meet";
@@ -8646,6 +9086,7 @@ function renderPrompt(packet, shape) {
 			lines.push("## Shot book: the locked look", "", `The lock cards are the input \`${book.input}\`, written by a person. The anchor below is word for word and does not change from scene to scene or episode to episode: cite it, never restate it in other words.`, "", "```json", JSON.stringify(book.anchor, null, 2), "```", "", book.cards.length > 0 ? `Lock cards, cited by id in frames: ${book.cards.map((card) => `\`${card.id}\` (${card.names})`).join(", ")}. Their text is in the lock-cards input; the host resolves it word for word, so never retype a card.` : "No lock cards are named; the anchor alone locks the look.", book.transition_kinds.length > 0 ? `A seam's kind may only be one of these configured transition kinds: ${book.transition_kinds.map((kind) => `\`${kind}\``).join(", ")}.` : "No transition kinds are configured: name each seam's kind in the production's own words.", draft.step === "rewrite" ? "Name a subject the way its card does, and leave the look, colour, sound, seams and frames to the cinematographer." : "", "");
 		}
 	}
+	if (draft?.rewrite?.video_prompt && (draft.step === "rewrite" || draft.step === "cinematography" || draft.step === "align")) lines.push(...videoPromptSection(draft.rewrite.video_prompt, draft.step));
 	if (draft?.series) {
 		const s = draft.series;
 		lines.push("## Series bible", "", draft.step === "series" ? `Draft the series bible for this story from the base copy (input \`${s.base?.input ?? "series-base"}\`, ${s.base?.draft ?? ""} variant ${s.base?.variant ?? ""}) and the person's words: the arc in one or two sentences, one episode per concept with its hook and the details it owns, the continuous space the episodes share, the handoffs between them, and the shared fact lock by reference to the material — never a second copy of the facts. Each episode opens with its impossibility and ends on its handoff to the next. Hand in the bible in the shape below.` : draft.step === "series-review" ? "The bible the writer drafted is among your inputs under `series/`. Check it against the goal, the material and the arc: each episode opens with its impossibility, owns only its own details, and ends on a handoff the next episode starts on; every fact it states is one the material sources, by reference. List every finding as a note, not a verdict, and hand in your review in the shape below." : `This round drafts the series bible for this story from the base copy (${s.base?.draft ?? ""} variant ${s.base?.variant ?? ""}) and the person's words: the arc in one or two sentences, one episode per concept with its hook and the details it owns, the continuous space the episodes share, the handoffs between them, and the shared fact lock by reference to the material — never a second copy of the facts.`, "");
@@ -8986,10 +9427,10 @@ function principleSections(skill, texts) {
 	const seen = /* @__PURE__ */ new Set();
 	return out.filter((s) => seen.has(s.id) ? false : (seen.add(s.id), true));
 }
-function isRecord$1(value) {
+function isRecord$2(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$1(value) {
+function nonEmpty$2(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 /**
@@ -8998,14 +9439,14 @@ function nonEmpty$1(value) {
 * audit that misses a section, or quotes what is not there, is rejected.
 */
 function validatePrinciplesAudit(raw, expected) {
-	if (!isRecord$1(raw)) return ["principles-audit.json is not a JSON object"];
+	if (!isRecord$2(raw)) return ["principles-audit.json is not a JSON object"];
 	const problems = [];
 	const verdicts = raw["verdicts"];
 	if (!Array.isArray(verdicts)) return ["verdicts must be a list: one verdict for every section in the scope input"];
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, item] of verdicts.entries()) {
 		const at = `verdicts[${i}]`;
-		if (!isRecord$1(item)) {
+		if (!isRecord$2(item)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -9019,15 +9460,15 @@ function validatePrinciplesAudit(raw, expected) {
 		const verdict = item["verdict"];
 		if (!AUDIT_VERDICTS.includes(verdict)) problems.push(`${at}.verdict must be one of ${AUDIT_VERDICTS.join(", ")}`);
 		const quote = item["quote"];
-		if (!nonEmpty$1(quote)) problems.push(`${at} needs quote: a passage of the section, exactly`);
+		if (!nonEmpty$2(quote)) problems.push(`${at} needs quote: a passage of the section, exactly`);
 		else if (!section.text.includes(quote)) problems.push(`${at}.quote is not in section ${section.id} of "${section.skill}" word for word`);
 		if (verdict === "contradicts" || verdict === "duplicates") {
 			const other = expected.skills.find((s) => s.id === item["other_skill"]);
 			const otherQuote = item["other_quote"];
 			if (!other) problems.push(`${at}.other_skill must name a principle skill of the scope input`);
-			else if (!nonEmpty$1(otherQuote) || !other.texts.some((t) => t.includes(otherQuote))) problems.push(`${at}.other_quote is not in "${other.id}" word for word`);
+			else if (!nonEmpty$2(otherQuote) || !other.texts.some((t) => t.includes(otherQuote))) problems.push(`${at}.other_quote is not in "${other.id}" word for word`);
 		}
-		if (!nonEmpty$1(item["note"])) problems.push(`${at} needs a note`);
+		if (!nonEmpty$2(item["note"])) problems.push(`${at} needs a note`);
 	}
 	for (const section of expected.sections) if (!seen.has(section.id)) problems.push(`section ${section.id} of "${section.skill}" has no verdict`);
 	return problems;
@@ -9044,9 +9485,9 @@ function auditFindingId(input) {
 }
 /** The findings of a validated audit, each with its identity and the run that first raised it. */
 function auditFindings(raw, sections, layersOf, runId, previous) {
-	const verdicts = isRecord$1(raw) && Array.isArray(raw["verdicts"]) ? raw["verdicts"] : [];
+	const verdicts = isRecord$2(raw) && Array.isArray(raw["verdicts"]) ? raw["verdicts"] : [];
 	const out = [];
-	for (const item of verdicts.filter(isRecord$1)) {
+	for (const item of verdicts.filter(isRecord$2)) {
 		const verdict = item["verdict"];
 		if (verdict === "coherent") continue;
 		const section = sections.find((s) => s.id === item["section_id"]);
@@ -9151,10 +9592,10 @@ const BAR_KINDS = [
 	"performance",
 	"other"
 ];
-function isRecord(value) {
+function isRecord$1(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty(value) {
+function nonEmpty$1(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 const BAR_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -9167,7 +9608,7 @@ function barsProblems(raw, at) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, bar] of raw.entries()) {
 		const where = `${at}[${i}]`;
-		if (!isRecord(bar)) {
+		if (!isRecord$1(bar)) {
 			problems.push(`${where} is not an object`);
 			continue;
 		}
@@ -9177,11 +9618,11 @@ function barsProblems(raw, at) {
 		else seen.add(id);
 		const kind = bar["kind"];
 		if (typeof kind !== "string" || !BAR_KINDS.includes(kind)) problems.push(`${where}.kind must be one of ${BAR_KINDS.join(", ")}`);
-		if (!nonEmpty(bar["description"])) problems.push(`${where} needs a description: what is judged, and against what`);
-		if (!nonEmpty(bar["pass"])) problems.push(`${where} needs pass: when a reviewer counts the bar as passed`);
+		if (!nonEmpty$1(bar["description"])) problems.push(`${where} needs a description: what is judged, and against what`);
+		if (!nonEmpty$1(bar["pass"])) problems.push(`${where} needs pass: when a reviewer counts the bar as passed`);
 		const source = bar["evidence_source"];
-		if (source !== void 0 && !nonEmpty(source)) problems.push(`${where}.evidence_source, when given, says where the real data comes from`);
-		if (kind === "performance" && !nonEmpty(source)) problems.push(`${where}: a performance bar is judged from real data, so it needs evidence_source`);
+		if (source !== void 0 && !nonEmpty$1(source)) problems.push(`${where}.evidence_source, when given, says where the real data comes from`);
+		if (kind === "performance" && !nonEmpty$1(source)) problems.push(`${where}: a performance bar is judged from real data, so it needs evidence_source`);
 	}
 	return problems;
 }
@@ -9190,10 +9631,10 @@ function abolished(raw) {
 }
 /** Problems with a stored standard. Empty when it can be used. */
 function standardProblems(raw) {
-	if (!isRecord(raw)) return ["the standard is not a JSON object"];
+	if (!isRecord$1(raw)) return ["the standard is not a JSON object"];
 	const problems = [];
 	if (raw["schema"] !== "bungo-scoring-standard/v1") problems.push(`schema must be "${STANDARD_SCHEMA}"`);
-	if (!nonEmpty(raw["title"])) problems.push("title is required");
+	if (!nonEmpty$1(raw["title"])) problems.push("title is required");
 	if (raw["reason"] !== void 0 && typeof raw["reason"] !== "string") problems.push("reason, when given, is one line of text");
 	problems.push(...barsProblems(raw["bars"], "bars"), ...abolished(raw));
 	return problems;
@@ -9232,7 +9673,7 @@ const PROPOSAL_SCHEMA = "bungo-standard-proposal/v1";
 * the project's standard until a person chooses.
 */
 function validateStandardProposal(raw) {
-	if (!isRecord(raw)) return ["standard-proposal.json is not a JSON object"];
+	if (!isRecord$1(raw)) return ["standard-proposal.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, PROPOSAL_SCHEMA));
 	const candidates = raw["candidates"];
@@ -9243,7 +9684,7 @@ function validateStandardProposal(raw) {
 	let recommended = 0;
 	for (const [i, candidate] of list.entries()) {
 		const at = `candidates[${i}]`;
-		if (!isRecord(candidate)) {
+		if (!isRecord$1(candidate)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -9253,9 +9694,9 @@ function validateStandardProposal(raw) {
 		else ids.add(id);
 		if (candidate["recommended"] === true) recommended += 1;
 		else if (candidate["recommended"] !== void 0 && candidate["recommended"] !== false) problems.push(`${at}.recommended is true or false`);
-		if (!nonEmpty(candidate["title"])) problems.push(`${at} needs a title`);
+		if (!nonEmpty$1(candidate["title"])) problems.push(`${at} needs a title`);
 		const reason = candidate["reason"];
-		if (!nonEmpty(reason)) problems.push(`${at} needs a one-line reason`);
+		if (!nonEmpty$1(reason)) problems.push(`${at} needs a one-line reason`);
 		else if (/[\r\n]/.test(reason.trim()) || reason.trim().length > 240) problems.push(`${at}.reason must be one line of at most 240 characters`);
 		const bars = barsProblems(candidate["bars"], `${at}.bars`);
 		problems.push(...bars);
@@ -9301,7 +9742,7 @@ const SCORED_REVIEW_HINT = "{\"verdict\":\"pass|fail\",\"reviewed\":[{\"role\":\
 * separate question, answered by `judgeScores`.
 */
 function validateScores(raw, standard) {
-	if (!isRecord(raw)) return [];
+	if (!isRecord$1(raw)) return [];
 	const scores = raw["scores"];
 	if (!Array.isArray(scores)) return ["scores must be a list with one entry per bar of the scoring standard"];
 	const problems = [];
@@ -9309,7 +9750,7 @@ function validateScores(raw, standard) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, score] of scores.entries()) {
 		const at = `scores[${i}]`;
-		if (!isRecord(score)) {
+		if (!isRecord$1(score)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -9321,11 +9762,11 @@ function validateScores(raw, standard) {
 		if (seen.has(bar)) problems.push(`${at}: bar "${bar}" is scored twice`);
 		seen.add(bar);
 		if (score["verdict"] !== "pass" && score["verdict"] !== "fail") problems.push(`${at}.verdict must be pass or fail`);
-		if (!nonEmpty(score["notes"])) problems.push(`${at} needs notes that say why`);
+		if (!nonEmpty$1(score["notes"])) problems.push(`${at} needs notes that say why`);
 		const evidence = score["evidence"];
 		if (evidence !== void 0) {
 			if (!Array.isArray(evidence)) problems.push(`${at}.evidence must be a list`);
-			else if (!evidence.every((e) => isRecord(e) && nonEmpty(e["ref"]) && nonEmpty(e["shows"]))) problems.push(`${at}.evidence: each item needs ref (its source) and shows`);
+			else if (!evidence.every((e) => isRecord$1(e) && nonEmpty$1(e["ref"]) && nonEmpty$1(e["shows"]))) problems.push(`${at}.evidence: each item needs ref (its source) and shows`);
 		}
 		if (raw["verdict"] === "pass" && score["verdict"] === "fail") problems.push(`${at}: the review says pass but bar "${bar}" failed`);
 	}
@@ -9336,12 +9777,12 @@ function validateScores(raw, standard) {
 function evidenceRefs(researchDocs) {
 	const refs = /* @__PURE__ */ new Set();
 	const take = (item) => {
-		if (isRecord(item) && nonEmpty(item["ref"])) refs.add(item["ref"].trim());
+		if (isRecord$1(item) && nonEmpty$1(item["ref"])) refs.add(item["ref"].trim());
 	};
 	for (const doc of researchDocs) {
-		if (!isRecord(doc)) continue;
+		if (!isRecord$1(doc)) continue;
 		for (const finding of Array.isArray(doc["findings"]) ? doc["findings"] : []) {
-			if (!isRecord(finding)) continue;
+			if (!isRecord$1(finding)) continue;
 			for (const source of Array.isArray(finding["sources"]) ? finding["sources"] : []) take(source);
 		}
 		for (const example of Array.isArray(doc["examples"]) ? doc["examples"] : []) take(example);
@@ -9355,13 +9796,13 @@ function evidenceRefs(researchDocs) {
 * passes only when the reviewer passed it and every bar passes.
 */
 function judgeScores(raw, standard, allowedRefs) {
-	const doc = isRecord(raw) ? raw : {};
+	const doc = isRecord$1(raw) ? raw : {};
 	const scores = Array.isArray(doc["scores"]) ? doc["scores"] : [];
 	const allowed = new Set(allowedRefs.map((r) => r.trim()));
 	const bars = standard.bars.map((bar) => {
-		const score = scores.find((s) => isRecord(s) && s["bar"] === bar.id);
+		const score = scores.find((s) => isRecord$1(s) && s["bar"] === bar.id);
 		const reviewer = score?.["verdict"] === "pass" ? "pass" : "fail";
-		const cited = (Array.isArray(score?.["evidence"]) ? score["evidence"] : []).filter((e) => isRecord(e) && nonEmpty(e["ref"]) && nonEmpty(e["shows"]));
+		const cited = (Array.isArray(score?.["evidence"]) ? score["evidence"] : []).filter((e) => isRecord$1(e) && nonEmpty$1(e["ref"]) && nonEmpty$1(e["shows"]));
 		const accepted = cited.filter((e) => allowed.has(e.ref.trim())).map((e) => ({
 			ref: e.ref.trim(),
 			shows: e.shows
@@ -9409,7 +9850,7 @@ function scoredTargetVerdicts(stated, judgement, targets) {
 }
 /** The notes a rewrite packet carries: every failed bar with the reviewer's words, plus findings and cards. */
 function buildRevisionNotes(input) {
-	const doc = isRecord(input.doc) ? input.doc : {};
+	const doc = isRecord$1(input.doc) ? input.doc : {};
 	const bar = (id) => input.standard?.bars.find((b) => b.id === id);
 	return {
 		schema: "bungo-revision-notes/v1",
@@ -9475,6 +9916,541 @@ function hcVersionWarning(version) {
 	const order = compareVersions(version, MIN_HC_VERSION);
 	if (order === null || order >= 0) return null;
 	return `hc ${version} is older than ${MIN_HC_VERSION}, the oldest hc bungo supports. The run goes on, but an older core can hand an agent the environment of whatever started it, and can report a failed start for a program that is running. Run \`hc update\`, then check \`hc --version\`.`;
+}
+// src/skill/SKILL.md
+var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.\n---\n\n# bungo\n\nbungo is a CLI that writes copy with agents. You drive it. Your person talks\nto you and to nobody else: there is no editor in between and no other agent\nto hand the work to. bungo starts the agents that write and check, through\nhc, and keeps the record. You run the commands, read the results to your\nperson, and pass on what they say, word for word.\n\n## Start here\n\n1. Read the project's own `AGENTS.md` and `README.md` first. They say what\n   the project is and what your person expects.\n2. When you come back to a project, ask where things stand before you do\n   anything: `bungo next --story <id>` and `bungo status`. Neither starts\n   or changes anything.\n3. Do the one command `next` names. Then read what it printed.\n\n`bungo --help` is the command map. `bungo <command> --help` gives the exact\narguments of one command.\n\n## The loop\n\n```text\ngoal → draft → (read it to your person) → feel → draft → … → accept\n```\n\n| `next` says       | Run                                                                          | Then                                                       |\n| ----------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |\n| no goal on record | `bungo goal`, with their words                                               | see the procedure `setup`                                  |\n| `draft`           | `bungo draft --story <id>`                                                   | read the round to your person: procedure `draft`           |\n| `feel`            | ask your person how it reads                                                 | relay their words with `bungo feel`: procedure `feel`      |\n| `cap`             | tell your person the cap is reached                                          | they accept one, or they raise it: `bungo story limits`    |\n| `accepted`        | `recommended` if it is not null (the next recorded stage); otherwise nothing | publishing is your person's to do; bungo publishes nothing |\n\nFollow `recommended` in `bungo next --json`. It is null for a piece your\nperson accepted (a variant or their own text, also before any round):\ntheir words reopen it, and text accepted before any round can also be\ndrafted from with `bungo draft`. When an accepted rewrite is the latest of\nthe story's rounds, reactions, rewrites and acceptances, it is the\nproduction handoff unless a handoff of that rewrite is on record (made\nbefore or after the acceptance); then null. Where it would be null and a\nworkflow is on record (`bungo workflow`, below), `recommended` is the next\nstage of the process your person's pieces went through instead. `next_action` is the staged\npath's step, never a recommendation: a step that would dispatch or ask for the\nstage's goal is `runnable: false` where a role of that stage has no route.\n\nWhen your person wants the piece to have an effect, such as getting the\nclick, they name it with their goal (`bungo goal --effect <name>`). bungo\nthen suggests technique principles for it. Nothing is used until your person\npicks: see the procedure `technique`.\n\nWhen your person says how it should feel only in open words (\"make it grab\npeople\"), bungo can propose named terms for those words, from literary\ncraft, rhetoric or visual design. Nothing counts until your person keeps a\nterm, and their words are never changed: see the procedure `reframe`.\n\nBefore a round, attach what the piece is written from, and pick the kind\nby what the file is:\n\n```text\nbungo story add-material --story <id> <path> [--kind <word>]\n```\n\n- `verbatim`: your person's own written text, word for word, such as a\n  reflection or a closing line they wrote:\n  `bungo story add-material --story <id> <path> --kind verbatim`.\n  Their stance in it stays in the piece; a fact in it still needs a source.\n- `direction`: a note of your person's about the piece, their words in a\n  file that says who said it, where and when. A short instruction of theirs\n  is recorded with `bungo direction --decided-by person` instead.\n- `prior-draft`: an earlier version of the piece. The writer does not copy\n  it.\n- `base-draft`: the version your person wants rewritten. The writer starts\n  from it. One per story.\n\nAny other file takes a free word, such as `script`, `outline` or `notes`.\nSee the procedure `material` for the rest.\n\n`bungo draft` runs a whole round without anybody watching: a brief (who\nreads the piece, and what the material explains or only names), a fetch of\nthe original sources for what is only named when the project has the fill\nstep on, two or three variants by a writer, and notes by a reviewer that did\nnot write them. It takes minutes. It is safe to run again: finished steps are\nkept.\n\nWhen your person wants one arc told across episodes — one concept per\nepisode, each about a minute, each opening with its impossibility — draft\na series bible first: `bungo series draft --story <id>`. It holds the\nlogline, one episode per concept with its hook and the details it owns,\nthe continuous space, the handoffs, and the fact lock by reference to the\nmaterial. It is final only when your person accepts it, with `bungo\nseries accept --story <id> --series <series id>`. Then write each episode\nagainst it: `bungo rewrite --story <id> --style <word> --series <series\nid> --episode <n>`; the alignment step checks continuity against the\nbible and the previous episode. See the procedure `series`.\n\nWhen your person wants the accepted copy written again as a complete\nscript in another style — a screenplay, a storyboard script, a narration\nscript — run `bungo rewrite --story <id> --style <word>`. The style is a\nword they name, never a fixed list. With `--align-to <person>` the rewrite\naligns to that person's writing voice, and the alignment step checks it\nreads in that voice first, then the goal, the facts, and the visuals\nsecond. When they say how a rewrite reads, record it with `bungo feel\n--story <id> --rewrite <rewrite id>`, and rewrite it again from that\nscript with `bungo rewrite --story <id> --style <word> --from-rewrite\n<rewrite id>`; without their reaction to it, that refuses. When the\nproject's rules pair that style with a cinematographer, the rewrite also\ndesigns how each scene is shot — shot size, camera move, lens, focus,\ntransitions, effects, light — by a separate model that reads the\nreference images and changes no copy. See the procedure `rewrite`.\n\nWhen your person makes the piece with a video model that takes one whole\nprompt for the whole piece (a single-shot video model, any of them), use\na style whose script type sets `video_prompt` (the reference `settings`).\nThe rewrite's writer then fills a whole-piece section (art direction,\ncards, performance, sound, negatives, an optional dialogue lock with only\nthe lines spoken and no narration, the punchline) and splits every scene\ninto beats with their seconds; bungo checks that the seconds add up and\nthe lines stay inside the lock. Then `bungo video-prompt --story <id>\n--rewrite <rewrite id>` assembles one paste-ready prompt in eight\nsections — art direction, character and prop cards, beats second by\nsecond, camera, performance timing, sound and dialogue, negatives,\npunchline — checks it, and records it. bungo calls no video model:\npasting the prompt is your person's step. The writer, cinematographer and\nreviewer are handed four craft references, which you can read too:\n`camera-moves`, `performance`, `punchline` and `negatives`. See the\nprocedure `video-prompt`.\n\nWhen production happens outside bungo — a producer builds the piece from a\nrewrite — record it, do not do it: `bungo production handoff` when the\nrewrite goes to the producer, `bungo production build` for each artifact\nhanded back (an exploration build can never be released), `bungo production\nreaction` for how a build reads in your person's words, and `bungo\nproduction release` once a production build is put somewhere. See the\nprocedure `production`.\n\n## The process your person repeats\n\nWhen your person writes piece after piece of the same kind (a series'\nepisodes, a channel's posts), bungo's records show what each finished\npiece went through: accepted copy, a rewrite in a style, the\ncinematographer and the frame sheet, the video prompt, the production\nhandoff, build and release. Record that once a few pieces are done, and again after more:\n\n```text\nbungo workflow derive --series <id>     # or without --series: the whole project\nbungo workflow show --series <id>\n```\n\nFrom then on `bungo next --story <id>` recommends from it. Where the draft\nloop has nothing to run, `recommended` is the next stage of the process\n(the one most past pieces went on to from where this piece is), the line\nstarts `Run:` and says how many past pieces went through it: after the\ncopy is accepted, that is usually the rewrite, in the style the past\npieces used. When your person reacted to the latest rewrite and neither\naccepted it nor handed it off, it is that rewrite again (`--from-rewrite`).\nWhen that stage names a rewrite, handoff or build the piece does not have\n(your person skipped it), there is no command: `recommended` stays null\nand the line says what is missing. Ask your person.\nDo that stage, or ask your person; do not jump ahead to narration or\nproduction on your own. A warning `went on past <stage> without it` names\na stage this piece skipped that past pieces went through, and how many:\ntell your person. It never blocks anything.\n\nWhen your person changes the process (\"skip the frame sheet for this\none\", \"add the voice session after the frames\"), name the change with its\nflag and pass on their words, word for word, like `feel`:\n\n```text\nbungo workflow edit --series <id> --skip <stage> [--story <id>] --relayed-from chat --verbatim \"<their exact words>\"\nbungo workflow edit --series <id> --add <stage> --after <stage> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\nbungo keeps their words beside the change, and a later derive keeps every\nedit. Never skip a stage they did not ask to skip. See the procedure\n`workflow`.\n\n## When their words should change a principle\n\nAfter `bungo feel` and after a direction of your person's, bungo names\npending principle convergence: their words that no principles update has\nanswered yet, and the one command that moves it on. `next` names it too.\nIt is an offer; nothing converges by itself, and only your person's keep or\ndrop changes a principle.\n\n```text\nbungo setup assist principles          # an agent proposes edits; collect it\nbungo setup assist principles-review   # another agent gives each edit a verdict\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\n- Every edit declares the passages on record it contradicts, narrows,\n  widens, rescopes or duplicates. Before any keep or drop, show your\n  person each conflict that changes a passage (`bungo setup status` shows\n  the old passage, the new one and their words behind each), and record\n  what they decide with `bungo setup decide`. A duplicate needs no\n  decision; it is noted beside the edit.\n- Offer the keep/drop list between pieces: before a round, or after the\n  piece is accepted. `bungo accept` prints no offer: after it, run `bungo\n  next --story <id>`, and if a reviewed proposal waits, offer it then.\n  Inside a piece only when your person asks for the rule itself to change,\n  not only this piece: relay those words of theirs with `bungo direction\n  --decided-by person --house-rule`; a new proposal made from that\n  direction is then offered inside the piece.\n- Show each conflict in full, the old passage and the new one, never a\n  summary: your person decides on those exact words.\n- `bungo setup assist principles-audit` audits every principle section.\n  It changes nothing; your person decides each finding with `bungo setup\n  decide`. A principle that rests on no words of theirs stays: at the next\n  offer, ask whether they agree with it, and if they do, relay their words\n  with `--agree`.\n\nSee the procedure `setup`.\n\n## Your person's words\n\nA goal, how a round reads, and an acceptance are your person's to say. You\npass them on; you never write them.\n\n- Pass on exactly what they said. Not a summary, not a tidied or translated\n  version, not what you think they meant, and never something they did not\n  say. If you are not sure what they meant, ask them; do not fill it in.\n- Always say where they said it: `--relayed-from \"<where>\"`, for example\n  `--relayed-from chat`.\n- Their words go in `--verbatim \"<their exact words>\"`, or in a file with\n  `--verbatim-file <path>` when they are long or have quotes in them.\n- The record says that the words were relayed, where from, and keeps a\n  digest of them. They count as your person's own.\n- Only your person's own words go in feel: how the piece reads to them, as\n  they said it. An instruction for the piece, or anything you or another\n  agent decided for them (also when they said \"you decide\"), goes in\n  direction via `bungo direction --decided-by`, never in feel. See the\n  procedure `feel`.\n\n```text\nbungo goal   --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\nbungo feel   --story <id> --relayed-from chat --verbatim \"<their words>\" [--direction \"<a number above, or their words>\"]\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their instruction>\"\nbungo direction --story <id> --decided-by <your name> --text \"<what you decided>\" [--relayed-from chat --verbatim \"<their words that left it to you>\"]\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their words>\"\n```\n\nWhat your person accepts is named by its flag, never read out of their\nwords: a variant (`--variant`), text they wrote or settled themself, saved\nin a file exactly as they settled it (`--text-file`), or a rewrite's script\n(`--rewrite <rewrite id>`). See the procedure `accept`.\n\n## When to stop and ask your person\n\n- A round was printed. Show it and ask how it reads. Do not answer for them\n  and do not start another round: `bungo draft` refuses until they have\n  reacted.\n- `next` says `cap`, or `draft` says the round cap is reached. If your\n  person wants another round, relay their words with the command the\n  message names: `bungo story limits --story <id> --max-rounds <n>\n  --decided-by person --relayed-from chat --verbatim \"<their words>\"`. Do\n  not raise it on your own; you set it only when they left it to you, and\n  then with `--decided-by <your name>` and the words in which they did.\n- An agent did not start twice (`agent_not_started`): bungo already started\n  it once more. The message says what happened each time and what was\n  waited. On a busy machine give it longer for this run with\n  `--start-timeout <seconds>`, or ask your person whether to set it for\n  the story with `bungo story limits --start-timeout`. A step that takes\n  longer than the wait (`still_working`) is still at work: run the same\n  command again, or wait longer with `--wait-timeout <seconds>`.\n- A command says a route is missing or still a placeholder, a cap is not\n  set, or the lock drifted. Those are project settings and they are your\n  person's: say what the message says, and change a setting only when they\n  tell you to.\n- A gap that is a decision about the piece (\"editorial\"), or one nobody\n  could fill. Tell them; do not fill it yourself.\n- Anything in `bungo setup` that is the person's part, and `approve` on the\n  staged path. Every one of them takes their words relayed like `feel`; no\n  step needs a terminal. Where several things are decided at once (`setup\n  choose`, `log`, `standard`, `principles`), run the command without a relay\n  first: it prints what to show them, numbered and in full, and the\n  relayed form. Then relay what they picked, each item named by its text\n  as shown, and their reply. See the procedure `setup`.\n\n## What you never do\n\n- Write copy yourself in place of a round, or edit a variant.\n- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under\n  `story-roadmap/`. bungo is the only writer of the record.\n- Pick a model. Routes are named in the project's rules layers.\n- Fill a gap from what you know, or relay it to another agent. The fill step\n  does that, from the sources, when the project has it on.\n- Accept for your person, or choose the variant for them.\n- Settle a conflict between two of your person's requirements by choosing\n  one, or keep or reword a principle edit for them.\n- Record an instruction, or a decision you made for your person, with\n  `bungo feel`. That is direction: `bungo direction --decided-by`.\n- Pass your person's own view off as a fact, or a fact off as their view.\n  Their stance, in a direction they gave or in text of theirs attached with\n  `--kind verbatim`, is theirs and stays in the piece; a fact still needs a\n  source.\n\n## Reading results\n\nEvery command prints plain lines. Add `--json` when you need what the lines\nleave out: ids, digests, every claim of the material check, the full text of\neach variant. Progress goes to stderr and the result to stdout. See the\nreference `json`.\n\nExit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3\nwaiting on a person, a run or evidence · 4 conflict. Exit 3 is not a\nfailure: read the message, it names what is waited for.\n\n## Procedures\n\nRead one with `bungo --skill <name>`.\n\n- `setup`: start a project or a story: layout, routes, caps, the goal.\n- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.\n- `technique`: suggest technique principles for an effect, and record your person's pick.\n- `draft`: run a round, read it to your person, and what each part means.\n- `rewrite`: rewrite the accepted copy into a full script in another style, aligned to a named voice; iterate it from a previous rewrite and the person's reaction to it.\n- `series`: draft, feel, accept and show a series bible: one arc across episodes.\n- `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.\n- `reframe`: name how your person wants it to feel, in terms they confirm.\n- `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.\n- `workflow`: the process a series' pieces went through, derived from the ledger; your person's edits to it in their words; what next recommends and warns from it.\n- `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.\n- `video-prompt`: one paste-ready prompt for a single-shot video model: the fields the writer fills, the checks, `bungo video-prompt`.\n\n## References\n\nRead one with `bungo --skill --ref <name>`.\n\n- `settings`: the rules layers: routes, modules, the fill step, the caps.\n- `json`: what `--json` carries for each command.\n- `worker`: for an agent inside a run that bungo started, not for you.\n- `camera-moves`: camera moves and angles, each with what it means and when to use it.\n- `performance`: animation timing and character expression: anticipation, holds, takes, an expression sheet.\n- `punchline`: how a gag is set up and lands in the last seconds of a short piece.\n- `negatives`: generic negatives for a single-shot video prompt, to pick from.\n";
+// src/skill/procedures/accept.md
+var accept_default = "---\nname: bungo-accept\ndescription: Record that your person takes the piece as final - a variant of a round, their own text, or a rewrite.\n---\n\n# Accept\n\nAccepting is your person's decision. You record it only when they said what\nthey take. It is one of three, each named by its own flag, one at a time:\n\n```text\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo accept --story <id> --text-file <path> --relayed-from chat --verbatim \"<their exact words>\"\nbungo accept --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n- `--variant` is the variant they named: its id (`v2`) or its number. If\n  they did not say which, ask. Do not choose for them.\n- `--text-file` is for text your person wrote or settled themself: one\n  variant's middle with another's opening, a closing line of their own.\n  Save it in a file exactly as they settled it, nothing added or tidied,\n  and name the file. bungo records it as their own text, not as a\n  variant, with its digest, and keeps a copy; a later `bungo rewrite` or\n  `bungo series draft` starts from that copy. When you put the file\n  together from what they said (\"round 6's narration with opening A\"),\n  show it to them in full and accept it only once they say it is theirs;\n  those words go in `--verbatim`. Never change a word of it on your own.\n  If your person then wants it changed, they say so with `bungo feel`:\n  the next round is written from their text, which bungo hands to it. Text\n  accepted before any round can be drafted from with `bungo draft`.\n- `--rewrite` is for a script: the rewrite they take as the piece, by its\n  id (`bungo rewrite` and `bungo feel --rewrite` print it). bungo reads the\n  script from its own record and writes it to `accepted/copy.md` as text\n  and to `accepted/script.json`. The draft loop does not move. To change\n  an accepted rewrite, your person says how it reads (`bungo feel --story\n  <id> --rewrite <rewrite id>`) and you rewrite it again with\n  `--from-rewrite`.\n- `--verbatim` is what they said when they accepted it.\n- bungo writes the accepted text to\n  `story-roadmap/stories/<id>/accepted/copy.md` and records the acceptance.\n  It publishes nothing: publishing is your person's to do.\n- If the round was written from words nobody confirmed, the output starts\n  with a note for your person. Read it to them.\n\nIt works at any round, and at the round cap it is one of the two things\nyour person can do (the other is to change the cap).\n\nTo reopen an accepted piece, your person says what should change, and you\nrelay it with `bungo feel`. See the procedure `feel`.\n\nAfter an acceptance the piece stands between pieces: the moment to offer\nprinciple convergence. `bungo accept` prints no offer, so run `bungo next\n--story <id>` right after it. If it says a reviewed proposal waits for the\nperson to keep or drop each edit, offer it to your person then (`bungo\nsetup principles`); if it names another step, such as a conflict to\ndecide, tell them. See the procedure `setup`.\n\nFor the piece itself, run `recommended` from that same `next` if it is\nnot null: the next recorded stage, from the workflow of the series or the\nproject (see the procedure `workflow`). Otherwise there is nothing for\nthe piece.\n";
+// src/skill/procedures/draft.md
+var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round with bungo, read it to your person, and know what each part of it means.\n---\n\n# Draft\n\n```text\nbungo draft --story <id> --dry-run\nbungo draft --story <id>\n```\n\nIt runs in the foreground until the round is written and reviewed. Progress\nis on stderr; the round is on stdout. Let it run: a round takes ten to\nforty minutes, and longer with the fill step. Nobody is asked anything.\n\n## What runs\n\n| Step      | What it does                                                                                   |\n| --------- | ---------------------------------------------------------------------------------------------- |\n| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |\n| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |\n| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |\n| `write`   | a writer writes two or three variants                                                          |\n| `review`  | a reviewer that did not write them gives notes and three or four directions                    |\n\nWith the modules `research`, `outline` and `fact_check` on, their steps run\nin the same round.\n\n## If it stops\n\nRun the same command again. Finished steps are kept, a step still at work\nis picked up, and nothing is started twice.\n\n- exit 3, `still_working`: an agent is still at work after the wait (30\n  minutes unless set). Run it again to keep waiting, or wait longer with\n  `--wait-timeout <seconds>`; a long fact check of several variants may\n  need an hour. For every run of the story: `bungo story limits --story\n  <id> --wait-timeout <seconds>`, with your person's words.\n- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the\n  reasons are listed, each with the limit and what was handed in. Run it\n  again for another attempt of that step only: the next attempt is told\n  these reasons, word for word. Every limit is already in each step's\n  prompt; `bungo draft --story <id> --dry-run --json` shows the first\n  step's prompt (`prompt`).\n- exit 1, `agent_not_started`: an agent never got to work, twice. bungo\n  starts an agent that does not start once more by itself (a start timeout:\n  nothing happened within the start timeout; a boot error: it failed while\n  booting), and keeps both starts on the run. The message says what\n  happened each time, how long was waited, what was on the screen and how\n  to give it longer: `--start-timeout <seconds>` for this run, `bungo story\n  limits --story <id> --start-timeout <seconds>` for the story (your\n  person's decision), `\"timeouts\": {\"start_seconds\": <n>}` in a rules\n  layer. A boot error is the agent's own: fix what its screen shows, then\n  run it again. When the first terminal could not be ended, bungo does not\n  start a second agent next to it: the message names the terminal; end it\n  (`hc kill <terminal>`), then run the command again.\n- exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission\n  dialog that bungo has no safe answer for, or that stayed open after bungo\n  answered it, so bungo ended it at once. bungo answers only the folder-trust\n  dialog it knows for claude and agy, in the run dir it made, and only once\n  the trust option is selected on screen. Tell your person which agent and\n  which screen. Do not change the agent's own settings to get past it.\n- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask\n  your person how it reads. See the procedure `feel`.\n- exit 3, `round_cap_reached`: tell your person. They accept one, or they\n  raise the cap for this story: the message names the command, `bungo\n  story limits --story <id> --max-rounds <n> --decided-by person\n  --relayed-from chat --verbatim \"<their words>\"`. It writes the story's\n  own rules layer and records who decided.\n- exit 2: a setting is missing. The message says which. See the reference `settings`.\n\n## Read the round to your person\n\n`bungo round --story <id>` prints the latest round again at any time.\nShow your person these parts, in this order, and say what each is:\n\n1. **Reader card.** Who the piece is written for. An agent wrote it from\n   their goal and the material; it is not their words. Ask whether that is\n   the reader they mean.\n2. **Fetched for the gaps** (when the fill step ran). For each gap: the\n   source, its address, where in it, and the passage. bungo found each\n   passage in the copy of the source the fetching agent saved; it did not\n   open the source itself. Give your person the addresses.\n3. **Material check.** What is explained, your person's own stance (kept\n   as theirs: never a gap), and the gaps that are left, each with why. Gaps are left out of the piece, and the round ends with a\n   `LEFT OUT` block that says so: how many, which, and why nothing filled\n   them. Say it to your person plainly: these are in no variant. They can\n   attach material that explains one, switch the fill step on, or say the\n   piece does not need it. Once they have reacted, that list is history:\n   `next` says so and names the material attached since. Do not tell\n   anyone to leave those gaps out of the next round; its own brief decides\n   what is still a gap.\n4. **The variants**, in full, each with its one line on what it tries. Do\n   not shorten or rewrite them.\n5. **The reviewer's notes**, and what it rejected: terms used and never\n   explained, rhetorical lines with no real quote behind them.\n6. **The directions** the next round could take, with their numbers.\n\nThen ask: how does it read? Do not suggest an answer.\n\n## What you do not do with a round\n\n- Do not pick the variant, fix a line or merge two variants.\n- Do not start the next round. `bungo draft` refuses until your person has\n  said how this one reads.\n- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;\n  your person decides by how it reads.\n";
+// src/skill/procedures/feel.md
+var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\nOnly the person's own words go in feel: how the piece reads to them, as they\nsaid it. An instruction for the piece (\"make it a minute\", \"use the bakery\nphoto first\"), or anything you or another agent decided for them, also when\nthey said \"you decide\", is not a reaction. It goes in direction via\n`bungo direction`, never in feel:\n\n```text\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their instruction, exactly>\"\nbungo direction --story <id> --decided-by <your name> --text \"<what you decided>\" --relayed-from chat --verbatim \"<the words in which they left it to you>\"\n```\n\n- `--decided-by person` when the instruction is theirs: their exact words go\n  in `--verbatim`, nothing else.\n- `--decided-by <your name>` when you decided it: your wording goes in\n  `--text` (or `--text-file`). When they left it to you, relay the words in\n  which they did; leave the relay out when they did not.\n- bungo records it as material of kind `direction` with who decided it.\n  Later rounds and rewrites are given it, labelled that way. It moves no\n  draft loop and is never read as the person's words.\n- A direction of the person's is also an input of the next principles\n  proposal. When they ask for the rule itself to change, not only this\n  piece, add `--house-rule` to their direction, and only with their own\n  words that ask for it. You never add the mark for an agent's direction.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## Named terms for how it should feel\n\nWhen the project routes a reframer of its own (`feel.reframer` or\n`reframer`; the extractor's route does not start it), bungo then has it read\nthe same words. It prints either nothing to\nreframe, with the reason, or 2 to 4 numbered terms, each next to the words\nit names. Read those back too, and relay what your person decides with\n`bungo reframe`: see the procedure `reframe`. Decide the terms before\n`bungo draft`: once the next round is written they are refused\n(`no_open_reaction`), and the proposal is lost for that reaction.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\nAfter their words are recorded, feel may also name pending principle\nconvergence and one command for it (`bungo setup assist principles`, its\nreview, a conflict to decide, or `bungo setup principles`). Tell your\nperson; run it only with them. Inside a piece the keep/drop list waits\nuntil the piece is accepted, unless a direction of theirs carries\n`--house-rule`. See the procedure `setup`.\n\n## How a rewrite reads\n\nWhen your person read a rewrite — a full script, not a draft round — their\nreaction goes on that rewrite, not on the round:\n\n```text\nbungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<their words>\"]\n```\n\n- The words are recorded exactly as they said them, and go into the\n  project's voice log, the same as a reaction to a round. They do not move\n  the draft loop: the draft loop's next step does not change.\n- The alignment step offers no directions, so `--direction` is only their\n  own words when they gave a direction; leave it out when they chose none,\n  and their words are the direction.\n- No extractor runs for a rewrite reaction, and there are no entries to\n  decide: `--keep-text`, `--edit-text`, `--add`, `--no-entries`,\n  `--needs-source-quote`, `--run`, `--drop` and `--replay` are refused with\n  `--rewrite`. The words are the direction, carried verbatim into the next\n  rewrite.\n- The next rewrite from that rewrite:\n\n```text\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>\n```\n\nIt starts from the previous script and changes only what the person asked\nto change. Without a reaction to that rewrite on record it refuses; record\none first.\n\n## A proposal that was never decided\n\nThe entries an agent proposed are held in a run until the person decides\nthem. If the piece was accepted first, or the person moved on, plain\n`--keep-text` / `--no-entries` is refused with `no_entries_to_decide`, and\nthe refusal names each held run. Decide one by naming it:\n\n```text\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\"\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\nbungo feel --story <id> --run <run id> --drop --relayed-from chat --verbatim \"<the words in which they said to set it aside>\"\n```\n\n- `--run` takes the same entry flags as above. `--drop` takes none of them:\n  it sets the proposal aside, keeps no entry, and records the person's\n  words and where they said them.\n- Neither records a reaction. An accepted piece stays accepted, and no\n  round is written from it. What the person keeps goes into the voice log,\n  for later pieces.\n- Do not record a new reaction to get rid of a held proposal: a reaction\n  after an acceptance reopens the piece.\n- A run that is unknown (`unknown_run`), not a held run of feel for this\n  story (`run_not_held_feel`) or already decided (`run_already_decided`) is\n  refused, and nothing is recorded.\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
+// src/skill/procedures/material.md
+var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\nbungo story remove-material --story <id> <name|sha256>...\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- `--kind verbatim` is your person's own text, word for word: a reflection,\n  an opinion, a closing line they wrote themselves. Attach it exactly as\n  they wrote it, never your summary. Their stance in it is theirs and stays\n  in the piece (see below). A file attached again, byte for byte, under\n  another kind is refused when either kind is `verbatim` or `direction`,\n  also when `--kind` is left out (`material_kind_differs`, nothing\n  attached): take it out with `bungo story remove-material`, then attach\n  it again with the kind it should have (`--kind verbatim` for their own\n  text).\n- A file that is already attached, byte for byte, is not attached twice.\n\n## An earlier draft of the piece\n\nAn earlier version of the same piece is not material about the subject.\nAttach it with its own kind, so the writer is told not to copy its wording\nor structure and to follow the goal and the direction instead, and so the\nbrief does not cite it as evidence:\n\n```text\nbungo story add-material --story <id> <path> --kind prior-draft\n```\n\n## The draft to rewrite\n\nWhen your person says to take a version of the piece as the base and rewrite\nit, attach that version as the base draft:\n\n```text\nbungo story add-material --story <id> <path> --kind base-draft\n```\n\nThe writer starts from it and revises it. Every passage your person did not\nask to change stays; what to change comes from their goal, their words in\n`bungo feel` and the direction they chose. Each variant lists what it removed\nor substantially rewrote of the base draft and why, and the reviewer says\nwhere a passage went without a reason. The base draft is the piece's own\ntext, not evidence: the brief does not cite it, and a claim it states still\nneeds a passage in the other material, or it is a gap.\n\nA story has one base draft. A second is refused (`base_draft_twice`), and so\nis a base draft next to a prior draft, either way round\n(`draft_kinds_mixed`): they mean opposite things, start from this and keep\nit, against do not copy it. Both exit 2 and attach nothing. Ask your person\nwhich they mean, take the other out with `bungo story remove-material`, then\nattach the file with the kind they chose.\n\n## A file that looks like a draft\n\nA file whose name or kind holds the word `draft` (any case: `drafts`,\n`About-Draft`; or `草稿`) attached under another kind is attached with a\nwarning. Ask your person which it is: an earlier version not to copy\n(`prior-draft`) or the version to rewrite (`base-draft`), and attach it\nagain as that. A file attached as either kind never warns. A version mark\nalone, like `v2`, does not warn: a review of a draft can carry one too.\n\n## Take material out\n\n```text\nbungo story remove-material --story <id> <name|sha256>...\n```\n\nName each file as `story show` lists it, or give its sha256 or enough of\nits start to name one file. bungo writes a new revision: the removed entry\nis kept in a record on the ledger, the host's copy stays in the story's\nevidence, and earlier rounds keep citing it as history; later rounds are not\ngiven it. Removing it again changes nothing. Never edit the ledger by hand\nto take material out. A file named by the story's rules layer is taken out\nthere, by your person.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\nA short instruction of theirs is recorded straight from their words, with\nwho decided it, by `bungo direction --decided-by person`. A direction you or\nanother agent decided for your person, also when they said \"you decide\", is\nrecorded the same way with `--decided-by <agent name>` and the agent's own\nwording in `--text`: it is never written up as their note. See the\nprocedure `feel`.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each claim or term the piece\nleans on is either explained (with the passage) or a gap (named, not\nexplained). Your person's own stance is neither: a view, an opinion or a\nreflection they state in their own words, in a direction they gave or in\ntext attached as `verbatim`, is listed as theirs, needs no source, is never\na gap and stays in every variant. Only a view counts: how something works,\na number, an event or what someone else said still needs a source, also\nwhen your person says it. A stance taken from any other material, or from\na direction an agent decided, is a gap. With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
+// src/skill/procedures/reframe.md
+var reframe_default = "---\nname: bungo-reframe\ndescription: Name how your person wants a piece to feel, in terms of literary craft, rhetoric or visual design, from their own words; they confirm each term.\n---\n\n# Reframe\n\nYour person often says how a piece should feel in open words: \"make it grab\npeople\", \"warmer\", \"not so flat\". bungo can have an agent propose named terms\nfor those words, the words a writer, a rhetorician or a designer would use,\neach with a plain line of what it would mean here. Your person keeps, rewords\nor drops each. Their words are never changed: a term is filed next to them,\nas a name for a part of what they said.\n\n## 1. When it runs\n\n- After `bungo feel` records new words, bungo has the reframer read them,\n  when the project routes a reframer of its own (`feel.reframer` or\n  `reframer`). It runs after the words are on record and never holds them\n  up. Deciding a held run (`--run`, `--drop`) and a replay start none.\n- On demand, from words already on record:\n\n```text\nbungo reframe --story <id>                       (the reaction the next round answers, else the goal)\nbungo reframe --story <id> --from goal           (the goal's answers; works before the first round)\nbungo reframe --story <id> --from direction [--material <name>]\n```\n\n`--from direction` reads a note of your person's attached as material of\nkind `direction` (`bungo story add-material --story <id> <file> --kind\ndirection`, or `bungo direction --decided-by person`). bungo reads the words\nfrom the record only. Do not pass words of your own; there is no flag for\nthat. A direction an agent decided (`bungo direction --decided-by <agent\nname>`) is not your person's words, and is refused (`direction_not_person`).\n\n`--from feel` reads the reaction the next round answers. Once a later round\nis written, or the piece is accepted, there is none (`no_open_reaction`):\nreframe the goal or a direction note instead. A replayed reaction counts\nonce your person confirmed it is theirs.\n\nOn demand the route is `feel.reframer`, else `reframer`, else the\nextractor's. With none, `bungo reframe` stops with `no_route`. After `feel`\nonly the reframer's own route starts it, so a project that routes only the\nextractor sees `feel` as before. bungo picks no model: that is your\nperson's setting.\n\n## 2. What it prints\n\nEither nothing to reframe, with the reason (`already_specific`,\n`names_a_term`, `no_evaluative_span`): show nothing and go on; run it again\nwhen your person asks, and the reframer reads the words again. Or 2 to 4\nnumbered terms, each with:\n\n- the term: Traditional Chinese first, the English name in parentheses;\n- where it comes from: bungo's term bank, or `NEW`, an agent's term that is\n  not in the bank; say so when you read it;\n- your person's words it names, exactly as they said them;\n- what it would mean here, in one plain line;\n- for two or three candidates of one span, what tells them apart.\n\nRead the terms back to your person, each with their own words next to it,\nand ask which fit. Do not choose for them.\n\n## 3. What they decide\n\n```text\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<a term, as shown>\" --edit-text \"<another term, as shown>=<their words for what it means>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --add \"<a bank term>=<the words of theirs it names>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --no-terms\n```\n\n- `--verbatim` is their reply, exactly. Never a summary.\n- `--keep-text`: a term they keep, named by its text as shown (the line after\n  its number, for example `懸念 (suspense)`; with `--json`,\n  `proposal.items[].text`). Once per term.\n- `--edit-text \"<term>=<their words>\"`: a term they keep with the meaning in\n  their own words. The term and their words it names stay as they are.\n- `--add \"<bank term>=<their words>\"`: a term of the bank they named\n  themselves, and the span of their words it names. Only a bank term, as\n  `bungo reframe terms` lists it, only when their reply names it, and at\n  most 4. When no term proposal waits (none was made, or the reframer found\n  nothing to reframe), `--add` alone adds the terms they named to those\n  already kept for the same words; the earlier ones stay.\n- `--edit-text` words become one line of at most 200 characters. At a\n  terminal a longer meaning is refused with the limit and asked for again.\n- `--no-terms`: they keep none.\n- A term you do not name is dropped. Nothing is kept by default.\n- The text is matched exactly, apart from spacing. One that names no term\n  of the latest proposal, or two, is refused (`pick_mismatch`,\n  `pick_ambiguous`) and the terms are listed again.\n\n## 4. What it changes\n\n- The writer and the reviewer of later rounds are given each kept term,\n  next to the words of your person's it names. The reviewer notes, for each\n  term and variant, `answered`, `partly` or `not`. These are notes; nothing\n  is passed or failed.\n- A term about a picture (色調, 構圖, 景深 and the like) is applied to what\n  copy controls: cover or thumbnail text, on-screen text, its layout and\n  line breaks, and the image the copy asks for. The rest is a note for\n  whoever makes the picture.\n- A term is not an effect of the goal and not a technique pick. It changes\n  neither; for those see the procedure `technique`.\n- Terms for words that changed (a new reaction, a new goal, an edited note)\n  no longer count. Rounds already written do not change.\n\n## The bank\n\n```text\nbungo reframe terms\n```\n\nprints bungo's term bank: five categories (結構與節奏, 修辭手法, 視角與距離,\n文字上的畫面感, 畫面美學), each term with its id and plain meaning. It\nneeds no project and records nothing.\n";
+// src/skill/procedures/rewrite.md
+var rewrite_default = "---\nname: bungo-rewrite\ndescription: Rewrite the accepted copy into a full script in another style, aligned to a named person's voice.\n---\n\n# Rewrite\n\nRewrite the accepted copy (or a draft variant) into a full script in\nanother style, aligned to a named person's voice.\n\n```text\nbungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]\n```\n\n## What it is\n\nA draft round writes copy variants. A rewrite starts from one of them and\nwrites it again as a complete script — scenes with a picture, a voiceover,\ntiming and on-screen text — in the style the person asked for. The style is\na word, a parameter: `screenplay`, `storyboard-script`, `narration-script`,\nwhatever the person names. There is no fixed list, and bungo never branches\non it: it is a word told to the agents, the way a genre's kind is a word.\n\nThe rewrite is a loop of its own, built on the draft machinery: a brief\nfirst (the reader card and the material check, never a gate), then a writer\nstep on the script stage, then an alignment step by the reviewer's role, in\na run of its own. The writer never reviews its own rewrite. One rewrite\nrecord per invocation goes on the ledger; the script is final only when a\nperson says so.\n\n## The base\n\nThe base is the variant the person accepted. `--from <variant>` names\nanother variant of any round instead, and with no acceptance the latest\nround's `v1`. The base text is read from the round's own evidence, as the\nhost holds it — never from a file handed in now. When the person accepted\ntheir own text (`bungo accept --text-file`), that text is the base: the\nhost's copy of it, checked against the digest the acceptance recorded. A\nstory with no draft round and no accepted text of the person's has nothing\nto rewrite: write one first.\n\n## Iterating a rewrite\n\nA rewrite is polished the way a round is: the person says how it reads,\nand the next rewrite answers them.\n\n```text\nbungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>\n```\n\n- `bungo feel --rewrite <id>` records their reaction to that rewrite, in\n  their own words, relayed verbatim. The alignment step offers no\n  directions, so a direction is their own words when they gave one, else\n  none; their words are the direction. No extractor runs for a rewrite\n  reaction, and there are no entries to decide. The reaction does not move\n  the draft loop.\n- `bungo rewrite --from-rewrite <id>` starts the next rewrite from the\n  previous script — read from the host's own evidence, never from a file\n  handed in now — and answers the person's open reaction to it. It refuses\n  when no reaction to that rewrite is on record. `--from` and\n  `--from-rewrite` together are refused: a rewrite starts from one base.\n- The writer changes only what the person asked to change, and keeps\n  everything else, including the voiceover where they asked for no change.\n  The fact gate holds as before: locked numbers are kept, gaps are never\n  filled, a claim the material says is wrong must not reappear.\n- There is no cap on rewrites: one rewrite per invocation, and the person\n  asks again to rewrite again. See the procedure `feel` for how a rewrite\n  reads.\n\n## Writing an episode of a series\n\nWhen the piece is one episode of a series, it is written against the\nseries bible: see the procedure `series`.\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together. A rewrite bound to a bible that is not\n  accepted is refused, naming `bungo series accept`.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>` alone:\n  the new rewrite is the same episode of the same bible, and it carries\n  that bible and the previous episode's script again. It is not moved to a\n  newer bible on its own: when one was accepted since, the rewrite warns,\n  naming it and the command that rebinds. Every iteration records the episode and the bible digest, so\n  `bungo series show` lists it and marks it stale like any episode.\n  Naming `--series <id> --episode <n>` with it is allowed only for the same\n  episode (to bind it to a bible accepted since); another episode, or an\n  episode for a rewrite that is none, is refused: an episode starts from\n  the accepted base and the bible, not from another episode's script.\n- The writer receives the bible as an input and writes only that episode\n  — one minute, one concept — starting where the previous episode ended\n  and ending where the next one starts. The align step checks continuity\n  after the facts and before the visuals, against the bible and the\n  previous episode's script when one exists; a continuity break is\n  reported like a fact failure. The episode records the bible digest it\n  was written against.\n- A detail the bible gives to another episode is explained there, not\n  here. When this episode must mention it so the piece stands alone,\n  the mention is accurate and minimal: never restated in a form the\n  material contradicts, and never expanded into the other episode's\n  explanation. An accurate minimal mention is not a continuity break; a\n  misstated one is, quoted exactly.\n\n## Alignment: a person's voice, not the visuals\n\n`--align-to` names the person whose writing voice the rewrite aligns to —\na writer, a director, a performer. Alignment means the rewrite reads in\nthat person's voice. It does not mean the script agrees with its visuals;\nthat check is secondary, one line inside alignment.\n\nThe alignment step checks, in this order:\n\n1. **Voice.** Does the script read in the named person's voice? The\n   reviewer names concrete markers — diction, rhythm, sentence shape,\n   devices — and quotes the exact span in the script each marker rests on.\n   The host looks every span up in its own copy of the script; a span it\n   cannot find is rejected. The voice is composed as a skill, the way a\n   persona is a skill: when the project's layers declare a style skill for\n   that person, it is composed for the rewrite and align steps. When none\n   is declared, the person is named as a word and the markers stay\n   unconfirmed, never passed.\n2. **Goal.** Is the content right for the goal the person set?\n3. **Facts.** Every fact-locked number the material explains must be kept,\n   as written; a claim the material says is wrong must not reappear; a\n   claim the material does not source is invented. Gaps are listed by claim\n   id and never filled — by the writer, the reviewer or the host.\n4. **Fluency and transitions.** The reviewer reads the whole\n   voiceover aloud in scene order as one piece of speech: fragment\n   sentences that leave the ear hanging, missing logic bridges,\n   pronouns or negations whose target is unclear, tense or modality\n   that overstates, verbs that exaggerate the sourced process, and\n   repetitions that do no work are breaks, quoted exactly. One verdict\n   per narration transition — opening, each adjacent pair, ending —\n   holds only when a listener hearing it once can carry subject, place,\n   time and logic across without inventing a bridge; the host refuses\n   an alignment that skips a transition.\n5. **Visuals, secondary.** Each scene's visual direction must agree with\n   its words. Every on-screen text that is not spoken in its scene and\n   not flagged screen-only (the writer flags it by ending the text with\n   ` (screen-only)`) is named as a mismatch, every time, scene by\n   scene; none is passed over. A mismatch is a note, not a refusal.\n\nWith no `--align-to`, the alignment step checks genre and style fit, the\ngoal, the fact gate and visual consistency, and says so.\n\nThe alignment file's lists are lists of plain strings, never lists of\nobjects: `facts.kept`, `facts.missing`, `facts.invented`,\n`visuals.mismatches`, `left_out`, `fluency.breaks`, `continuity.breaks`\nand `camera.breaks` all take the same shape:\n\n```json\n\"breaks\": [\"scene 2 leaves the continuous space\"]\n```\n\nnot `\"breaks\": [{ \"text\": \"scene 2 leaves the continuous space\" }]`. The\nhost reads the object form for its text rather than discarding the\nreview, but the plain-string form is the contract; write that.\n\n## Shot language: the cinematographer\n\nHow a scene is shot is part of the rewrite, not a later invention. When\na rules layer's `script_types` entry for this style names a\n`cinematographer` route, the rewrite runs brief, writer,\ncinematography, align:\n\n- The writer writes copy and picture intent, as before.\n- The cinematographer — a separate role on its own model, because shot\n  design is visual work — reads the entry's `reference_images` (the host\n  copies the image files into its packet and names them in the prompt)\n  and hands back the same script with a `camera` section on every scene:\n  shot size, camera move and its motivation, lens, focus and depth\n  behaviour, transition in and out, the effect if the shot needs one,\n  and the light. It changes no copy: scene ids, picture, voiceover,\n  timing and on-screen text must come back exactly as written, and the\n  host rejects a candidate that changes them.\n- An effect may only be one of the entry's `vfx_techniques` — the\n  techniques the production pipeline can actually do — and must name the\n  technical detail it serves. A shot that needs no effect says so.\n- The reviewer checks the camera after continuity and before the\n  visuals: no teleporting out of the continuous space, no effect\n  contradicting the physics, every effect serving its detail, every\n  shot serving the hook. Breaks are listed under `camera.breaks`.\n- Three shot-design principles the cinematographer designs to and the\n  reviewer checks:\n  - **Scale honesty.** A shot must not visually contradict the distance\n    or scale the episode is built on. If a move cannot cover the scale,\n    the shot ends before the event and a later shot owns it; the event\n    never arrives while its scale cue still reads near.\n  - **Continuous-space staging.** Pages, graphics and diagrams are\n    staged inside the bible's continuous space, on the sightline it\n    names, unless the bible explicitly allows leaving it. An interior\n    or cutaway is a break even when its match-cut is motivated.\n  - **Camera geometry.** The design states the camera position relative\n    to the subject's facing, and every surface it calls visible must\n    actually face that position. Light behaviour is written only on\n    surfaces the camera can see.\n- On-screen text is checked at every layer: the writer flags unspoken\n  text screen-only, the cinematographer names any unflagged unspoken\n  text in its notes (it may not change the copy), and the reviewer\n  names each one as a mismatch.\n- Writer, cinematographer and reviewer must be three different models;\n  the assembly refuses otherwise. Nobody reviews their own layer.\n- The record carries the pairing digest, the three routes that ran, the\n  technique list and each reference image's digest, so changing a model\n  in a layer is a recorded change.\n\nA style with no `script_types` entry, or an entry with no\ncinematographer, rewrites exactly as before: no camera section is\nrequired. See the reference `settings` for the pairing shape.\n\n### The shot book\n\nWhen the entry also names a `shot_book`, the look is locked in a\nperson's lock-cards file: an anchor (format, light, the six colour\nfields, texture, the sound of the world, standing negatives) and cards\nfor recurring subjects. The cinematographer never retypes the anchor or\na card; frames cite cards by id and the host resolves their words.\n\n- The script comes back as v2: camera with per-scene colour (dominant,\n  accent, rest, departures naming an anchor knob with a reason), sound\n  on the script and every scene (one bed; cues at a second inside the\n  scene or on an exact quoted voiceover span, each serving something),\n  and n + 1 seams — one statement per adjacent pair, kind from the\n  configured transition kinds, the one state both sides share. There\n  are no `transition_in`/`transition_out` fields; the seam owns the\n  handover.\n- A second file, `frames.json`: a start and end frame per scene, key\n  frames, `same_as` the previous end when the move is continuous.\n  Content and composition only, never the look again, never a figure or\n  legible text; on-screen text is composited into `keep_clear`.\n- The host files `frame-sheet.json` in the rewrite's evidence: each\n  frame as ordered parts with provenance and a digest. Joining the\n  parts, with negatives after them and images attached, is the image\n  prompt; the locked words arrive byte-identical.\n- The reviewer gives one verdict per seam in `camera.pairs` (the host\n  refuses an alignment that skips a pair), colour findings in\n  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs`\n  and `fluency.transitions` are the alignment's only lists of objects;\n  every breaks list stays plain strings.\n- The record carries the lock-cards digest and the frame sheet's;\n  drift is reported (`bungo series show` marks episodes shot against\n  other lock cards), never re-shot and never blocking.\n\n## A single-shot video prompt\n\nWhen the entry sets `video_prompt`, the rewrite is written for a video\nmodel that takes one whole prompt for the whole piece. The writer puts\nevery global setting once in `piece` (total seconds, the art direction\nthis piece adds, the cards it uses, performance, sound, negatives, an\noptional dialogue lock, the punchline) and splits every scene into\nbeats with their seconds; `voiceover` is null when nothing is narrated\nand spoken lines go in each scene's `dialogue`. The host checks the\nseconds and the lock, the cinematographer keeps `piece`, beats and\ndialogue as written, and the reviewer adds a `video_prompt` section.\nThen `bungo video-prompt` assembles the prompt. See the procedure\n`video-prompt`.\n\n`voiceover` is optional in every script, in the mode or not: a scene\nwith nothing narrated gives null (or leaves it out), and the printed\nscript shows no voiceover line for it.\n\n## Routes\n\nThe rewrite and align steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. A `script_types` entry for the style\noverrides the writer, cinematographer and reviewer routes for that\nstyle only. That is not a model pick and not a default route: the routes\nstill come from the project's layers, and bungo still picks no model. A\nrole with no route at all is not dispatched.\n\n## Reading the result\n\nThe command prints the script scene by scene, then the alignment: the\nvoice fit and its notes, the goal fit, the facts the host found kept,\ndropped or invented, any voice markers whose span the host could not find\n(rejected), any markers that stay unconfirmed for want of a voice skill,\nfluency breaks and failed transitions, camera breaks when the rewrite\nwas cinematographed, seam verdicts,\nsound and frames findings under a shot book, the frames with their\njoined parts, visual mismatches,\nand gaps left out. Each scene prints its camera line when it has one. `--json` carries the same, plus the\nrewrite record, the script and the alignment in full.\n\nA rewrite whose alignment did not finish is not on record: the script is\nprinted as not yet aligned, and running the same command again finishes\nit. Finished steps are kept.\n\n## What you never do\n\n- Rewrite from a file the person hands you in chat. The base is a variant\n  on the ledger; a new base is a new draft round, or an acceptance.\n- Present the alignment's voice judgement as checked when it says\n  unconfirmed. Unconfirmed means no voice skill was composed for that\n  person; tell your person, and offer to declare one in a rules layer.\n- Accept a script for your person, or choose the style or the person to\n  align to for them. Those are theirs to name.\n";
+// src/skill/procedures/series.md
+var series_default = "---\nname: bungo-series\ndescription: Draft, feel, accept and show a series bible: one arc told across episodes, each written against it.\n---\n\n# Series\n\nOne arc told across episodes, each written against a bible. A series is\nfour (or two, or six) Shorts, one concept each, told in one continuous\nspace, each opening with why it was impossible and then the trick that\nmakes it possible. Without a layer above the single script, a series is\nseparate rewrites that happen to share a topic. The bible is the layer:\nthe arc is settled first, then each episode is written against it.\n\nTwo things are called a series. The bible here is a record on the story's\nledger, with an id like `series-s1-<hex>`, named by `bungo series` and\n`bungo rewrite --series`. `bungo story add --series <id>` names something\nelse: a rules layer, `story-rules/layers/series/<id>.json`, that must exist\nfirst (`series_layer_missing`). Do not pass a bible id to `story add`.\n\n```text\nbungo series draft --story <id> [--dry-run]\nbungo series feel --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series accept --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series show --story <id> [--series <series id>]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n## What a bible is\n\nA bible is a ledger record of type `series`, one per story: the story's\narc, not a second story. It holds the logline, the episode breakdown (each\nepisode's hook and the technical details it owns), the continuous-space\nsetting, the cross-episode handoffs (what each episode ends on and the\nnext one starts on), and the shared fact lock — by reference to the\nstory's material, never a second copy of the facts.\n\nThere is no fixed episode count, no fixed episode shape, no title or hook\ntemplates: the count and the hooks come from your person's words and the\naccepted copy, the way a draft's variants come from the goal. The bible\nnever branches on a number.\n\n## The loop\n\nA bible is drafted, felt and accepted exactly like a draft round and like\na rewrite: a writer step drafts it from the accepted copy and your\nperson's words, a reviewer step in its own run checks it against the\ngoal, the facts and the arc, and it is final only when your person\naccepts it. The writer never reviews its own bible. The ledger is the\nsingle source of state; bungo is the only writer of it.\n\n- `bungo series draft` writes a new bible. It does not take `--series`:\n  to re-draft, run it again; when your person has said how the previous\n  bible reads, the new draft answers their words. A story with no draft\n  round has nothing to draft from: write one first.\n- `bungo series feel --series <id>` records how the bible reads, in your\n  person's words, relayed verbatim. Their words are the direction for the\n  next draft. No extractor runs for a bible reaction, and there are no\n  entries to decide. The reaction does not move the draft loop: the draft\n  loop and the rewrite loop and the bible loop are separate loops over the\n  same story.\n- `bungo series accept --series <id>` is your person's decision that the\n  bible is the arc. Accepting records its digest on the record. The\n  reviewer never accepts.\n- `bungo series show` lists the bibles and, for each, the episodes\n  written against it with the digest each used. An episode whose digest no\n  longer matches the accepted bible's is marked stale. Nothing is\n  rewritten for it, and staleness never blocks a rewrite: staleness is\n  reported, and your person decides to rewrite.\n\n## Writing an episode against the bible\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together: an episode without a bible is a plain\n  rewrite, and a bible without an episode number names nothing to write.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>`\n  alone. It stays that episode of the bible it was written against: that\n  bible and the previous episode go with every iteration, and each\n  iteration records the bible digest it used. It is never moved to a newer\n  bible on its own: when one has been accepted since, the rewrite warns,\n  naming it and the command that rebinds. `--series` and `--episode` with\n  `--from-rewrite` are taken only for the same episode (to move it to a\n  bible accepted since); another episode is refused: an episode starts\n  from the accepted base and the bible, not from another episode's script.\n- The previous episode is the latest rewrite of episode N-1 against the\n  same bible, else the latest one against any bible of the story, labelled\n  with that bible's id and digest. With none written, the align step is\n  told so, never that the episode is the first.\n- A rewrite bound to a bible that is not accepted is refused, naming\n  `bungo series accept`: an episode written against an arc nobody settled\n  would only guess at it.\n- The writer receives the bible as an input: the bible text, the\n  episode's hook and owned details, and the handoffs into and out of that\n  episode. It writes only that episode's script — one minute, one\n  concept — and starts it where the previous episode ended and ends it\n  where the next one starts.\n- The align step checks continuity the way it checks facts, after the\n  facts and before the visuals: does the opening follow the previous\n  episode's ending and its hook, does the ending hand off to the next, and\n  does it explain only the details the bible gives this episode? The host\n  supplies the previous episode's script as an input when one exists, read\n  from its own evidence; the first episode has no previous script, and the\n  align step says so and checks against the bible's handoffs alone. A\n  continuity break is reported like a fact failure: the person reads the\n  script either way. The host also checks, in its own copy of the script,\n  whether the episode explains a detail the bible gives to another episode,\n  and reports those breaks too.\n- Each episode records the bible digest it was written against. When the\n  bible is re-drafted and re-accepted, the digest changes, and `bungo\n  series show` marks the episodes written against the old digest as stale.\n- Owning a detail means explaining it in that episode. Another episode\n  may mention it so its piece stands alone, accurately and minimally —\n  never in a form the material contradicts, and never expanded into the\n  owning episode's explanation. The align step treats an accurate\n  minimal mention as no break, and a misstated one as a continuity\n  break, quoted exactly.\n\n## The continuous space\n\nThe continuous-space setting is a bible field, not a per-episode\ninvention: an episode that moves the camera to a space the bible does not\nname lists it as a continuity break. The setting itself is words in the\nbible, never a coordinate system in code.\n\n## Routes\n\nThe series and series-review steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. That is not a model pick and not a\ndefault route: the routes still come from the project's layers, and bungo\nstill picks no model. A role with no route at all is not dispatched.\n\n## Reading the result\n\n`bungo series draft` prints the bible — logline, each episode with its\nhook and what it owns, the space, the handoffs, the fact lock — then the\nreview: its fit, notes and findings. `--json` carries the same, plus the\nseries record, the bible and the review in full.\n\nA bible whose review did not finish is not on record: the bible is\nprinted as not yet reviewed, and running the same command again finishes\nit. Finished steps are kept.\n\n## What you never do\n\n- Draft a bible from a file the person hands you in chat. The bible is\n  drafted from the accepted copy; a new base is a new draft round, or an\n  acceptance.\n- Present the review's fit as an acceptance. Only your person accepts.\n- Accept a bible for your person, or choose the episodes, the hooks or\n  the handoffs for them. Those are theirs to name.\n- Rewrite a stale episode on your own, or refuse a rewrite because an\n  episode is stale. Report it; your person decides.\n";
+// src/skill/procedures/setup.md
+var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the\n  shared layer; the setup reviewer falls back to `copy.reviewer`.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\nA contradiction the person already decided is refused (`flag_decided`,\nexit 2) with their earlier decision and its id. When they change their\nmind, relay their new words with `--supersede`: the new decision is\ncurrent and the earlier one stays on record as superseded. A second\nrevision supersedes the current one. A flag whose sentence was reworded or\nremoved can still be decided or revised by the id `bungo setup status`\nshowed for it.\n\n```text\nbungo setup decide --flag <id prefix> --supersede --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat [--keep-text \"<the edit's text>\"]... [--edit-text \"<the edit's text>=<their wording>\"]... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Principle convergence\n\nWhen your person's words should change a principle, bungo says so after\n`bungo feel` and after a direction of theirs, and in `next` and `bungo\nsetup status`: their words no principles update has answered yet, and\nthe one command that moves it on. Those words are their reactions, the\npoints they confirmed from them, their directions (`bungo direction\n--decided-by person`, never an agent's) and their decisions on audit\nfindings. Nothing converges by itself.\n\n1. `bungo setup assist principles`, then `bungo collect --run <id>`. An\n   agent proposes edits that rest on those words. Every edit declares the\n   passages on record it contradicts, narrows, widens, rescopes or\n   duplicates, and where it claims to hold (project, brand, genre, series\n   or story). bungo looks every quoted passage up; one it cannot find\n   rejects the proposal.\n2. `bungo setup assist principles-review`, then collect it. Another agent\n   gives each edit a verdict. An edit that fails is not shown to your\n   person; the next proposal is given it with the findings, and their\n   words that only it rested on stay pending. Edits linked by a conflict\n   pass or fail together; one held back only because its linked edit\n   failed says so.\n3. A declared conflict that changes a passage goes to your person first.\n   `bungo setup status` shows each one: the passage on record, the new\n   requirement, and their words behind each, in full. Show it as it is,\n   ask what they decide, and relay their words. A declared duplicate\n   needs no decision and `bungo setup decide` refuses it.\n\n```text\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\n4. Then the same proposal is offered with `bungo setup principles`, as\n   above, each conflicted edit next to their decision. They keep or drop\n   each edit; which of two requirements stands is their pick, never read\n   out of their decision. `--edit-text` rewords an edit in their words;\n   an edit with a conflict, a linked edit or a removal can only be kept\n   or dropped (`edit_locked`), and linked edits are named together\n   (`linked_edits_split`). For a third wording, their own words lead to a\n   new proposal.\n\nOffer step 4 between pieces: on a story with no round yet, or after the\npiece is accepted (`bungo accept` prints no offer: run `bungo next` after\nit). Inside a piece, bungo only says a proposal is drafted, unless your\nperson asked for the rule itself to change: then relay that direction with\n`--house-rule` and their words that ask for it. Only a proposal made from\nthat direction after the mark, for this story, is offered inside the\npiece; bungo says when a new proposal is needed for it. Marking a\ndirection that an update already answered makes it pending again. Your\nperson can run `bungo setup principles` at any time.\n\nA proposal whose principle skills changed since, or whose words of the\nperson's were removed or revised since (`principles_inputs_changed`), is\nrefused by the review and by `bungo setup principles`; bungo then offers a\nnew proposal.\n\n`bungo setup assist principles-audit` has a reviewer give every section of\nevery principle skill one verdict: coherent, scope too wide or too narrow,\ncontradicts or duplicates another passage, rests on no words of the\nperson's, or stale. It is given all the person's words on record, and a\nconflict, scope or stale verdict comes before \"rests on no words\". bungo\nchecks that every section has one and that every quote is where it says.\nIt changes nothing. Your person decides each finding in their words with\n`bungo setup decide`; that decision is an input of the next principles\nproposal. A principle that rests on no words of theirs stays. At the next\noffer, ask whether they agree with it; if they do, relay their words with\n`--agree`, and they become its basis:\n\n```text\nbungo setup decide --flag <id prefix> --agree --relayed-from chat --verbatim \"<their words>\"\n```\n\nA finding they decided is not raised again until the wording or, for a\nscope finding, the layers that compose the skill change. `bungo setup\nstatus` says when the last audit ran and whether the principles changed\nsince. Good moments for one: after a convergence that declared a\nconflict, and when a new series or genre starts composing an old\nprinciple. bungo schedules none.\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
+// src/skill/procedures/technique.md
+var technique_default = "---\nname: bungo-technique\ndescription: Suggest technique principles for the effect your person wants a piece to have, show them with their reasons and conflicts, and record the ones your person picks.\n---\n\n# Technique principles\n\nA technique principle is advice for one effect a piece should have, such as\na stranger clicking on it or a reader staying to the end. Your person names\nthe effect. bungo suggests the techniques that help it, says why each one\nfits and where it conflicts with what your person said, and records the ones\nyour person picks. Your person owns the piece and the choice. A technique is\nused in a round only after your person picks it.\n\n## What you do without asking, and what needs your person\n\nYou can run these at any time. They read the record and change nothing:\n\n- `bungo technique list [--story <id>] [--effect <name>]` lists the\n  techniques the project offers and the effects they help.\n- `bungo technique suggest --story <id> [--effect <name>]` ranks the\n  techniques for one piece. Without `--effect` it uses the effects of the\n  piece's goal.\n\nThese record your person's own words, so they need your person:\n\n- `bungo goal --story <id> --relayed-from chat --effect <name>` records the\n  effect they want. Use the effect name exactly as `list` shows it.\n- `bungo technique pick` records which techniques they want to use.\n\n## The flow\n\n1. Your person says what the piece should do to people. Show them the\n   effects that `bungo technique list` prints and ask which one they mean.\n   Relay the name they choose with `bungo goal --effect`. Their other goal\n   answers stay as they were.\n2. `bungo goal` prints the suggestion at once. `bungo technique suggest`\n   prints it again.\n3. Read the suggestion to your person in the order it is printed. It starts\n   with the recommendation. Then each technique has the effect it helps,\n   when it fits, when it does not fit, what it needs from the material, the\n   evidence and the source, its place in the order, and any conflict.\n4. Ask which ones they want to use. Then relay their answer:\n\n```text\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<the title, as shown>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<title>\" --skip-text \"<title>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-none --verbatim \"<their exact words>\"\n```\n\n- Name each technique by its title, word for word as it was shown. A title\n  that matches no technique, or two, is refused and nothing is recorded.\n- `--skip-text` records that your person set a technique aside. Use it only\n  when they said so. What they did not mention is neither picked nor set\n  aside.\n- `--verbatim` holds your person's reply. Pass on exactly what they said, not\n  a summary or your own wording.\n- `--pick-none` clears an earlier pick. Later rounds then use no technique.\n\nAfter a pick, run `bungo draft --story <id>`. The writer and the reviewer of\nthat round, and of later rounds, are given the picked techniques. Rounds that\nwere already written do not change.\n\n## How the order is made\n\nThe order comes from your person's own decisions in earlier pieces of the\nsame brand. A technique they picked again after a round used it, or one whose\nround they accepted, moves up. A technique they set aside moves down. When\nthere is no earlier decision, the order is the order the project's rules\nlayers list the techniques in, and the suggestion says so. Tell your person\nthat their picks and set-asides shape later suggestions.\n\nWhat your person said in `bungo feel` after a round that used a technique is\nprinted next to it. It is not scored. bungo does not guess from their words\nwhether a technique worked; their pick, their set-aside and their acceptance\nsay that.\n\n## Conflicts and withheld techniques\n\n- A conflict means a technique works against something your person said: a\n  phrase in their goal or in their confirmed feedback, or an earlier choice\n  to set it aside. Read the conflict to them with the technique. The\n  technique is still offered, and the other suggestions stay as they are.\n  Your person decides.\n- bungo finds a conflict only when the technique's own phrase is in your\n  person's words. Read each \"does not fit when\" line against their goal too,\n  and point out a conflict that bungo did not find.\n- A technique that needs something from the material is withheld while the\n  piece has no material. The suggestion says what it needs. Attaching the\n  material (procedure `material`) brings it back.\n- A technique that is not locked, or that changed since the lock, is\n  withheld with the reason. The lock is your person's setting: tell them\n  what the message says.\n\n## When things are missing\n\n- No effect on the goal: `suggest` exits 3 and lists the effects. Ask your\n  person which one they want, or show them a preview with `--effect`.\n- No technique offered: the project's rules layers offer none. Offering\n  techniques is a project setting. Tell your person; see the reference\n  `settings`.\n- An effect name that is not listed is refused with the list. Use a listed\n  name.\n";
+// src/skill/procedures/production.md
+var production_default = "---\nname: bungo-production\ndescription: Record production done outside bungo — a handoff, a build, your person's reaction to it, and its release — as hashes and references on the ledger.\n---\n\n# Production records\n\nProduction happens outside bungo: another tool, pipeline or person builds\nthe piece from a rewrite. bungo never runs that build and never publishes\nanything. What it keeps is the record, so a released artifact can always\nbe traced back to the rewrite and the design tokens it was made from.\n\n```text\nbungo production handoff --story <id> --rewrite <rewrite id> --design-tokens-sha256 <sha256> --producer \"<who or what>\"\nbungo production build --story <id> --handoff <handoff id> --artifact-sha256 <sha256> --source-ref \"<ref>\" --producer \"<who or what>\" --mode production|exploration\nbungo production reaction --story <id> --build <build id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo production release --story <id> --build <build id> --url <url> --visibility private|public|unlisted\nbungo production list --story <id>\n```\n\n- Record the handoff when a rewrite goes to the producer. The digest is\n  of the design tokens as handed over; the tokens themselves stay with\n  the producer. `--producer` names who or what produces, in your own\n  words for it: a person, a tool, a pipeline.\n- Record each build the producer hands back. `--artifact-sha256` is the\n  digest of the built artifact, `--source-ref` is the producer's own\n  reference to the build source (a commit, a path, a job id). bungo\n  records both as given and fetches neither.\n- `--mode exploration` is for a build made to try something. It is\n  recorded like any build and can never be released: `release` refuses\n  it. When a build is meant to go out, it is `--mode production`.\n- `reaction` is how a build reads, in your person's exact words, never a\n  summary. It is not `bungo feel`: it answers the build, not a round of\n  copy, and it starts nothing. Show them the build first; do not answer\n  for them.\n- `release` records where a production build was put and how visible it\n  is there, after it was put there. Putting it there is your person's\n  and the producer's work. A later change of visibility is a new release\n  record.\n- The chain is checked every time: a handoff names a rewrite on the\n  ledger, a build names its handoff, a reaction and a release name their\n  build. A digest that is not 64 hex characters, or a reference that is\n  not on the ledger, is refused and nothing is recorded.\n- `list` prints the story's production records oldest first, and records\n  nothing. With `--json`, one recording command carries `production`\n  (the record) and `revision`; `list` carries `production` (every\n  record).\n";
+// src/skill/procedures/workflow.md
+var workflow_default = "---\nname: bungo-workflow\ndescription: Record the process a series' pieces went through, derived from bungo's own records, let your person change it in their own words, and read what next recommends from it.\n---\n\n# The recorded process\n\nWhen your person writes the same kind of piece again and again — the\nepisodes of a series, the posts of a channel — bungo's ledger already\nshows what each finished piece went through: its accepted copy, the\nrewrites in each style, the cinematographer and the frame sheet, the\naccepted rewrite, the production handoff, build and release. `bungo\nworkflow` writes that down as one structured JSON record, so you can read\nit, and so `bungo next` can say which stage comes next for the piece in\nhand and warn when a piece went on past a stage the others went through.\n\nIt recommends and warns. It never blocks a command, and it never runs a\nstage for you.\n\n```text\nbungo workflow derive [--series <id>]\nbungo workflow show [--series <id>] [--story <id>]\nbungo workflow edit [--series <id>] --skip <stage> [--story <id>] --relayed-from chat --verbatim \"<their exact words>\"\nbungo workflow edit [--series <id>] --restore <stage> [--story <id>] --relayed-from chat --verbatim \"<their exact words>\"\nbungo workflow edit [--series <id>] --add <stage> --after <stage> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n## When to run it\n\n- Run `bungo workflow derive --series <id>` once a series has pieces\n  behind it, and again after more pieces are done; `--series` is the\n  series a story names (`series` in its story file, a layer under\n  `story-rules/layers/series/`), not a series bible. Without `--series`\n  it derives the project's process from every story. It reads the\n  ledger only, writes `story-ledger/workflows/series/<id>.json` (or\n  `story-ledger/workflows/project.json`) and keeps every edit.\n- Run `bungo workflow show` to read the process to your person: each\n  stage, how many pieces went through it and which ones, and their edits\n  with their words. `--story <id>` adds where that piece stands. It says\n  when the pieces' records changed since the derive; derive again then.\n- Always read `bungo next --story <id>` when you come back to a piece. It\n  reads the series' record (else the project's).\n\n## The stages\n\nA stage is named by what bungo records, never by a label you give it:\n\n- `copy`: the piece's copy accepted by your person.\n- `series-bible`: a series bible your person accepted.\n- `rewrite:<style>`: a finished rewrite in that style (the style is your\n  person's word, compared as written).\n- `cinematography`: a rewrite whose style ran a cinematographer;\n  `frame-sheet`: one that filed a frame sheet (a shot book).\n- `video-prompt`: a single-shot video prompt assembled from the current\n  rewrite (`bungo video-prompt`).\n- `rewrite-accepted`: a rewrite your person accepted as the piece.\n- `production-handoff`, `production-build`, `production-release`: the\n  production records.\n\nEvery stage seen in at least one piece is in the process, with its count.\nbungo sets no threshold: a stage one piece of ten went through is listed\nas 1 of 10, and your person decides what it means.\n\n## Reading next\n\n- Where the draft loop has nothing to run (the piece is accepted, or its\n  rewrite was handed off), `recommended` is the next stage of the process,\n  with the piece's own ids filled in, and `workflow.recommends` is true;\n  the line starts `Run:`. The next stage is the one most past pieces went\n  on to from where this piece is (`went_next`), and the line says how\n  many went through it. A rewrite stage names the style the past pieces\n  used. `rewrite-accepted` is your person's decision: ask them, and relay\n  their words to `bungo accept`.\n- When the next stage acts on a rewrite, handoff or production build the\n  piece does not have (your person skipped the only rewrite, or the\n  build), it has no command: `recommended` stays null, and\n  `workflow.next.missing` names the record and the stages your person\n  skipped; the line says the same. Ask your person what they want; never\n  make up an id.\n- Where the draft loop has a command, that is `recommended`; the\n  workflow line names its stage without a command of its own. Run what\n  `recommended` says.\n- When your person reacted to the latest rewrite and neither accepted it\n  nor handed it off, the next stage is that rewrite again from its script\n  (`--from-rewrite`, `workflow.next.answers_reaction`).\n- Only what the piece has now counts: what your person accepted and did\n  not reopen, the copy or a rewrite. A copy accepted again (also other\n  text of their own) starts the chain over, and an earlier rewrite's\n  handoff or build is not this piece's once another rewrite is accepted\n  or handed off.\n- A stage your person added comes in its place, before the stage most\n  pieces went on to. When they skipped a rewrite, its cinematography and\n  frame sheet are skipped with it: their counts leave out the pieces in\n  that style.\n- A rewrite your person accepted without accepting the copy is where the\n  piece stands; it is no warning about copy.\n- A warning that the record could not be read names the derive for its\n  scope: `bungo workflow derive [--series <id>]` moves the file aside,\n  beside it, and writes a fresh record. The edits in it are not carried\n  over: show your person the moved file and relay their edits again if\n  they still want them. Never edit `story-ledger/` by hand.\n- A step your person added that bungo has no record of (narration, a\n  voice session) is named before the next stage. Do it outside bungo or\n  ask them; bungo will not see it done.\n- A warning `went on past <stage> without it` means the piece reached a\n  later stage of the process without that one, and your person did not\n  skip it. It names how many past pieces went through it. Tell your\n  person. Run the stage if they want it; if they say to leave it out,\n  relay their words with a skip. Never skip a stage on your own.\n- With no workflow on record, `next` is as before, and where it\n  recommends nothing it names `bungo workflow derive`.\n\n## Your person's edits\n\nYour person changes the process in their own words (\"skip the frame sheet\nfor this one\", \"add the voice session after the frames\"). bungo does not\nread a change out of their words: you name the change with its flags, and\npass on what they said, word for word, never a summary, with where they\nsaid it. Both are kept together on the edit.\n\n- `--skip <stage>` leaves a stage out for every piece; with\n  `--story <id>`, for that piece only. `next` then neither recommends nor\n  warns about it, and shows it as skipped with their words.\n- `--restore <stage>` takes a skip back (with the same `--story`).\n- `--add <stage> --after <stage>` or `--before <stage>` puts a stage in.\n  A stage bungo records (such as `frame-sheet`) becomes one `next` checks;\n  any other word is a step outside bungo.\n- `--verbatim-file <path>` takes their words when they do not fit a flag.\n  At a terminal, without a relay, bungo asks them to type their words.\n\nA derive keeps every edit and applies them again in the order they were\nmade: an added stage goes where it was put (to the end, marked, when the\nstage it was put beside is gone), and a skip of a stage that is not in the\nprocess waits, dormant, until that stage is back. A later edit wins over\nan earlier one.\n\nWith `--json`, `derive` and `edit` carry `workflow` (the record) and\n`file`; `show` carries `workflow`, `file` and `stale`; see the reference\n`json`.\n";
+// src/skill/procedures/video-prompt.md
+var video_prompt_default = "---\nname: bungo-videoprompt\ndescription: Make one paste-ready prompt for a single-shot video model from a piece. The routed writer fills a rewrite's fields; bungo video-prompt assembles them into eight sections, checks them and records the prompt. bungo calls no video model.\n---\n\n# A single-shot video prompt\n\nUse this when your person makes the piece with a video model that takes\none whole prompt for the whole piece, rather than building the video\nfrom a designed script. bungo gives them one paste-ready prompt with\neight sections, in this order:\n\n1. Art direction\n2. Character and prop cards\n3. Beats, second by second\n4. Camera\n5. Performance timing\n6. Sound and dialogue\n7. Negatives\n8. Punchline\n\nThe routed writer fills the fields of a rewrite; bungo assembles them,\nchecks them, and records the prompt on the ledger. It works for any\nvideo model: the label is free text, and bungo never branches on it.\nbungo never calls a video model or any generation API; pasting the\nprompt is your person's step.\n\n## 1. The settings (your person's)\n\nThese live in the rules layers, like every setting: change them only when\nyour person tells you to, and say what you changed.\n\nTurn the mode on for a style word in a rules layer:\n\n```json\n\"script_types\": {\n  \"<style word>\": {\n    \"video_prompt\": { \"label\": \"<optional: what your person pastes it into>\" }\n  }\n}\n```\n\nThe entry may also name `writer`, `cinematographer` and `reviewer` routes,\neffects, reference images and a shot book, exactly as any script type.\nWithout routes in the entry, the story's script or copy routes write and\nreview.\n\nThe look every piece of a brand shares goes in the brand layer\n(`story-rules/layers/brand/<id>.json`); the characters and props a\nseries keeps goes in the series layer\n(`story-rules/layers/series/<id>.json`):\n\n```json\n\"video_prompt\": {\n  \"art_direction\": \"<the look, written once by your person>\",\n  \"cards\": [\n    {\n      \"id\": \"<short id>\",\n      \"kind\": \"<a free word: character, prop, place>\",\n      \"names\": \"<who or what>\",\n      \"text\": \"<how it looks and moves>\",\n      \"expressions\": [{ \"name\": \"<a free word>\", \"text\": \"<how the face reads>\" }]\n    }\n  ]\n}\n```\n\nBoth are optional. bungo ships no anchor and no card. The anchor and the\ncards are placed in the prompt word for word; the writer cites cards by\nid and never retypes them.\n\n## 2. The rewrite (the routed writer fills the fields)\n\nWith the copy accepted, ask for the rewrite in that style:\n\n```text\nbungo rewrite --story <id> --style <style word>\n```\n\nIn the mode, the writer is handed the video script shape, the anchor,\nthe cards and four craft references, and the cinematographer (if the\nstyle has one) and the reviewer get the references too. The writer puts\nthe whole piece once in `piece` and splits every scene into beats:\n\n- `piece`: `total_seconds`, `art_direction` (only what this piece adds to\n  the anchor), `cards` (ids of layer cards it uses), `extra_cards` (a\n  card only this piece needs), `performance`, `sound`, `negatives`, an\n  optional `dialogue_lock`, and the `punchline`.\n- Each scene: `timing_seconds` as a number, `beats` (each with `seconds`\n  from the scene's start, or a `duration`, and an `action`, with\n  optional `camera`, `performance` and `sound`), and `dialogue` for the\n  lines spoken in it. `voiceover` is optional: null when nothing is\n  narrated.\n- `dialogue_lock`: the only lines spoken (`speaker`, `line`, optionally\n  `at_seconds` from the piece's start) and `no_narration`.\n\nThe host checks it before the rewrite goes on: beats run from 0 and add\nup to their scene's seconds, scenes add up to `total_seconds`, every\nspoken line is one of the lock's lines (and in its second, when the lock\ngives one), nothing is narrated under `no_narration`, the punchline sits\ninside the piece, and the whole-piece fields, a camera on every scene\nand a performance on at least one beat are there. A writer whose script\nmisses is asked again, with the problems. The reviewer adds a\n`video_prompt` section to the alignment: a note, never a refusal.\n\nRead the round's script and the alignment to your person as for any\nrewrite (procedure `rewrite`). Their reaction to it is `bungo feel\n--story <id> --rewrite <rewrite id>`; the next rewrite answers it with\n`--from-rewrite`.\n\n## 3. The prompt (bungo assembles, checks and records)\n\n```text\nbungo video-prompt --story <id> [--rewrite <rewrite id>] [--label \"<text>\"] [--dry-run]\n```\n\n- Without `--rewrite`, the story's latest finished rewrite.\n- `--label` overrides the style's label for this prompt. bungo shows it\n  at the top and never reads it.\n- It checks the script in the mode and every card id against the layers.\n  Any problem exits 1 (`video_prompt_invalid`), lists every problem, and\n  records nothing. Fix it by rewriting, never by editing the evidence.\n- Otherwise it prints the paste-ready prompt and writes\n  `video-prompt.md` and `video-prompt.json` under\n  `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,\n  with a `video-prompt` record on the ledger. A lock line nobody speaks\n  is a warning.\n- `--dry-run` checks and prints, and writes nothing.\n\nShow your person the prompt. They paste it into their video model\nthemself. What comes back can be recorded as production:\n`bungo production handoff` and `build` (procedure `production`).\n\n## The craft references\n\nFour references ship with bungo. Read them when you or your person want\nthe words for something:\n\n```text\nbungo --skill --ref camera-moves\nbungo --skill --ref performance\nbungo --skill --ref punchline\nbungo --skill --ref negatives\n```\n\nThey are vocabulary in bungo's own words, not taste: the project's\nprinciple skills, the goal and your person's words decide where they\ndiffer.\n\n## The recorded process\n\n`video-prompt` is a stage of `bungo workflow`. Once past pieces went\nthrough it, `bungo next` recommends `bungo video-prompt --story <id>\n--rewrite <its current rewrite>` after the rewrite (procedure\n`workflow`).\n";
+// src/skill/references/camera-moves.md
+var camera_moves_default = "---\nname: bungo-camera-moves\ndescription: A vocabulary of camera moves and angles for a single-shot video prompt — each term, what it means and when to use it — so a beat names its move instead of describing it loosely.\n---\n\n# Camera moves and angles\n\nA vocabulary, not a style. Name a move by its term in a beat's `camera`\nor a scene's camera section, then say what it follows or reveals and\nwhere it ends. A video model holds a named move better than a loose\ndescription of one. The project's principle skills decide which of these\nits pieces use; this list only gives them names.\n\nWrite a move as: the term, the subject, the direction, the speed, and the\nframe it lands on. \"Crash zoom onto the kettle's spout, half a second,\nlands on an extreme close-up\" holds; \"the camera moves closer quickly\"\ndoes not.\n\n## Angles: where the camera stands\n\n| Term                | What it is                                                                                | Use it when                                                                 |\n| ------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |\n| Eye level           | The lens at the subject's eye height.                                                     | The viewer meets the subject as an equal; the neutral default.              |\n| Low angle           | Below the subject, looking up.                                                            | The subject should feel big, threatening or heroic.                         |\n| High angle          | Above the subject, looking down.                                                          | The subject should feel small, trapped or overlooked.                       |\n| Worm's-eye          | From the ground, looking almost straight up.                                              | A towering subject, or a small creature's view of a big world.              |\n| Bird's-eye          | Straight down from above (also: overhead, top shot).                                      | Showing a layout, a pattern, or a character lost in space.                  |\n| Dutch angle         | The horizon tilted.                                                                       | Unease, a world off balance, a mind going wrong; use once, not as a habit.  |\n| Over-the-shoulder   | Past one character's shoulder at another.                                                 | Two characters facing each other, so the viewer knows who sees whom.        |\n| Point of view (POV) | What a character sees, from their eyes.                                                   | The viewer should share a discovery at the same instant the character does. |\n| Rear three-quarter  | Behind the subject and to one side, seeing the back of the head and the side of the face. | Following someone into a place while still reading their reaction.          |\n| Profile             | Straight from the side.                                                                   | A clean silhouette, a race, two faces in opposition.                        |\n\n## Moves: how the camera travels\n\n| Term                        | What it is                                                                                                                         | Use it when                                                                     |\n| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |\n| Locked off                  | The camera does not move at all.                                                                                                   | The action inside the frame is the event; also for deadpan comedy.              |\n| Pan                         | The camera turns left or right on its axis.                                                                                        | Following a subject across, or revealing what sits beside it.                   |\n| Tilt                        | The camera turns up or down on its axis.                                                                                           | Revealing height: from feet to face, from a door to the tower above it.         |\n| Push in (dolly in)          | The camera travels toward the subject.                                                                                             | Growing attention or tension; the moment a realisation lands.                   |\n| Pull out (dolly out)        | The camera travels away from the subject.                                                                                          | A reveal of context, loneliness, or the size of a problem.                      |\n| Truck (track)               | The camera travels sideways alongside the subject.                                                                                 | Keeping pace with someone walking or running past a world.                      |\n| Rear three-quarter tracking | Travelling behind and to one side of a moving subject.                                                                             | A chase or a walk-in where the viewer rides along and still sees the face.      |\n| Leading shot                | Travelling backward in front of a moving subject.                                                                                  | A character advancing on the viewer; a confrontation on the move.               |\n| Crane up / crane down       | The camera rises or sinks through space.                                                                                           | Opening up a scene or settling down into it; a lift into a wide.                |\n| Orbit (arc)                 | The camera circles the subject.                                                                                                    | A character at the centre of a turning point; showing an object from all sides. |\n| Foreshortened push          | A push in with a wide lens close to a near object, so the near thing looms huge and the far thing stays small.                     | Exaggerated action and depth: a fist, a foot or a prop thrust at the lens.      |\n| Handheld                    | Small, organic shake.                                                                                                              | Urgency, documentary feel, a character's nerves; never by default.              |\n| Dolly zoom                  | The camera travels one way while the lens zooms the other, so the subject holds its size and the background stretches or squeezes. | A sudden dread or a world tilting under a character.                            |\n\n## Zooms and focus: changing the lens, not the place\n\n| Term               | What it is                                                                              | Use it when                                                                     |\n| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |\n| Zoom in / zoom out | The lens narrows or widens; the camera stays put.                                       | A deliberate, slightly artificial look at a detail.                             |\n| Snap zoom          | A very fast zoom that stops dead on a detail.                                           | Pointing at the one thing the viewer must notice; comic emphasis.               |\n| Crash zoom         | A snap zoom fast enough to feel like an impact, often with a sound.                     | A shock, a reveal, a punchline accent.                                          |\n| Smash zoom         | A crash zoom timed onto a hard sound or an action peak, landing on an extreme close-up. | The single loudest beat of a gag; once per piece.                               |\n| Rack focus         | Focus shifts from a near subject to a far one (or back) inside one shot.                | Moving the viewer's attention without a cut: from a hand to the face behind it. |\n| Shallow focus      | Only a thin slice of depth is sharp.                                                    | Isolating one subject from a busy world.                                        |\n| Deep focus         | Near and far are both sharp.                                                            | Two events at different depths that the viewer must read together.              |\n\n## Shot sizes: how much of the subject\n\n| Term             | What it is                              | Use it when                                                       |\n| ---------------- | --------------------------------------- | ----------------------------------------------------------------- |\n| Extreme wide     | The place dominates; figures are small. | Establishing a world, or isolating a character in it.             |\n| Wide (full)      | The whole body, head to toe, with room. | Physical comedy and action: the body has to read.                 |\n| Medium           | Waist up.                               | Conversation and gesture.                                         |\n| Close-up         | The face.                               | Emotion and reaction.                                             |\n| Extreme close-up | One feature: an eye, a mouth, a button. | The detail that carries the beat; a reaction pushed to its limit. |\n| Insert           | A close shot of an object or a hand.    | A prop that will matter later; a callback's setup.                |\n\n## Joins: how one shot hands over to the next\n\n| Term                       | What it is                                                                         | Use it when                                                      |\n| -------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- |\n| Hard cut                   | One shot simply replaces the next.                                                 | The default; keep the eye-line and screen direction.             |\n| Smash cut                  | An abrupt cut from one mood or volume to its opposite.                             | Comic contrast: from calm to chaos, from a boast to its failure. |\n| Whip pan                   | A pan so fast the image blurs into streaks.                                        | Switching attention to something beside the subject with energy. |\n| Whip cut (whip transition) | Two whip pans joined in the blur, so one shot hands over to another place or time. | Fast movement between places while keeping momentum.             |\n| Match cut                  | Two shots joined on a shared shape, movement or sound.                             | A clever link between two places, objects or moments.            |\n| Continuous take            | No cut at all; the camera moves through the action.                                | A single-shot piece; immersion; when a cut would cheat a trick.  |\n\n## Habits that keep a single-shot prompt readable\n\n- One named move per beat. Two moves at once (an orbit and a crash zoom)\n  read as noise to a model and to a viewer.\n- Keep screen direction: a subject moving left to right keeps doing so\n  across beats unless a shot shows the turn.\n- Motivate every move by what it follows or reveals; a move for its own\n  sake is the first thing a viewer feels as fake.\n- Save the fastest move (crash zoom, smash zoom, whip) for the beat that\n  needs it. Used everywhere, none of them lands.\n";
+// src/skill/references/negatives.md
+var negatives_default = "---\nname: bungo-negatives\ndescription: Generic negatives for a single-shot video prompt — the failures video models are known for and how to name them — for piece.negatives. A starting list to pick from, not a list bungo adds by itself.\n---\n\n# Negatives\n\n`piece.negatives` lists concrete things that must not appear anywhere in\nthe piece. bungo puts them in the prompt exactly as written and adds none\nof its own: pick the ones this piece needs from the list below, word\nthem for it, and add what is particular to it. The project's principle\nskills and the brand's art direction may add standing ones.\n\nWrite a negative as a concrete, visible thing, one per entry:\n\"captions or subtitles of any kind\" holds; \"bad quality\" does not. Say\nthe positive version in the beats as well; a negative alone is a weak\ninstruction.\n\n## Text and marks\n\n- Subtitles, captions or burned-in text of any kind.\n- Watermarks, logos, signatures or channel marks.\n- Any on-screen text, sign lettering or labels, unless the scene's\n  `on_screen` text names it; then only that text, spelled exactly.\n- Mirrored or garbled lettering on objects.\n- Interface overlays: buttons, progress bars, frame counters, borders.\n\n## Bodies and faces\n\n- Extra or missing limbs, fingers, hands or heads.\n- Fused, bent-backwards or melting fingers.\n- Faces that morph, drift or change identity between beats.\n- Characters who change age, build, clothing or colours mid-piece.\n- Duplicated characters, or a second copy of a character in the background.\n- Mouths moving when no line is spoken; a line spoken with a closed mouth.\n\n## Motion\n\n- Sliding feet, floating walks, puppet-like motion with no weight.\n- Jittery, boiling or flickering outlines.\n- Objects that pass through each other or through the floor.\n- Props that appear, vanish or change shape between beats.\n- Camera shake, unless a beat asks for handheld.\n- Sudden speed-ups or slow motion no beat asks for.\n\n## Style and continuity\n\n- Style drift between shots: a drawn piece turning photographic, a flat\n  palette turning glossy, line weight changing.\n- Lighting or time of day changing without a cause.\n- Screen direction flipping: a subject running left to right, then right\n  to left with no turn shown.\n- A cut in a piece meant as one continuous take.\n- Split screens, picture-in-picture or frames around the image.\n- Lens flares, bloom or film grain the art direction does not ask for.\n\n## Sound and voice\n\n- Narration or voice-over, when the dialogue lock says no narration.\n- Any spoken words outside the locked lines; extra characters talking.\n- Singing, humming or a crowd's chatter, unless the sound section asks\n  for it.\n- Music swelling over a line of dialogue.\n- A laugh track.\n";
+// src/skill/references/performance.md
+var performance_default = "---\nname: bungo-performance\ndescription: Animation performance and character expression for a single-shot video prompt — timing terms, how a body moves into and out of an action, and an expression sheet — so a beat states how a character acts, not only what happens.\n---\n\n# Performance timing and expression\n\nWhat happens in a beat is the `action`. How the character does it is the\n`performance`: when it starts, how long it holds, what the face shows.\nVideo models fill an unstated performance with a generic, floaty one;\nnaming the timing is what gives a character weight. The terms below are\nthe shared vocabulary of animation. The project's principle skills decide\nthe register (broad, subtle, deadpan); this list only names the parts.\n\nWrite a performance as: the timing word, the body part or face, the\nlength in seconds or as fast or slow, and where it settles. \"Anticipation:\nshe crouches for half a second, then leaps; overshoots the landing and\nsettles into a hold\" holds; \"she jumps energetically\" does not.\n\n## Timing: how an action is built\n\n| Term                                   | What it is                                                                                                       | Use it when                                                                  |\n| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |\n| Anticipation                           | A small move in the opposite direction before the main action: a crouch before a jump, a wind-up before a throw. | Before any big action, so the viewer reads it coming.                        |\n| Action                                 | The main move itself, as short as it can be and still read.                                                      | Always; keep it fast after a slow anticipation.                              |\n| Follow-through                         | Parts that keep moving after the body stops: hair, a scarf, ears, a tail.                                        | After a stop, to show weight and momentum.                                   |\n| Overlapping action                     | Different parts move on slightly different timings, not all at once.                                             | Any body in motion; it removes the stiff, puppet look.                       |\n| Overshoot and settle                   | The move goes past its end point, then eases back into place.                                                    | Landings, head turns, a door slammed: anything that should feel physical.    |\n| Ease in / ease out (slow in, slow out) | Movement starts and stops gradually, fast in the middle.                                                         | Natural motion. Leave it out only for mechanical or shocking moves.          |\n| Hold                                   | The character stops completely for a counted moment.                                                             | After a reaction, before a punchline, so the viewer can read the face.       |\n| Moving hold                            | Almost still, with a breath, a blink or a sway.                                                                  | A long hold that should not look frozen.                                     |\n| Squash and stretch                     | A body flattens on impact and lengthens in speed, keeping its volume.                                            | Cartoon physics; bounces, impacts, sudden starts. Match the style's realism. |\n| Smear frame                            | One frame where a fast-moving part is drawn stretched or doubled across its path.                                | Very fast actions in a drawn style; sells speed in a single frame.           |\n| Impact frame                           | A held, graphic frame at the instant of a hit: high contrast, simplified, sometimes inverted.                    | The peak of a punch, a crash or a revelation, for a beat or two.             |\n| Timing on ones / on twos               | A new drawing every frame, or every second frame.                                                                | Twos for a hand-drawn feel; ones for fast, smooth action.                    |\n| Weight                                 | How heavy a thing reads, from its anticipation, speed and settle.                                                | Always; a heavy thing starts slow and stops hard, a light thing floats.      |\n\n## Comic takes\n\n| Term          | What it is                                                         | Use it when                                        |\n| ------------- | ------------------------------------------------------------------ | -------------------------------------------------- |\n| Take          | A big, sudden reaction to something seen: eyes wide, body jolted.  | The moment a character registers the gag.          |\n| Double-take   | A glance away, then a snap back to look again.                     | The character first misses what the viewer saw.    |\n| Slow burn     | A reaction that builds slowly, from blank to furious or horrified. | Frustration that should be savoured, not shouted.  |\n| Spit take     | A drink sprayed out in surprise.                                   | Broad comedy only, and once.                       |\n| Freeze        | The character stops mid-action and holds, eyes moving.             | Caught in the act; a beat of disbelief.            |\n| Reaction shot | Cutting to a face that is not the one acting.                      | The laugh lives in someone watching; keep it held. |\n\n## An expression sheet\n\nName the expression, then what the face does: brows, eyes, mouth, head.\nA card's `expressions` can lock the ones a character uses.\n\n| Expression          | What the face does                                                                       |\n| ------------------- | ---------------------------------------------------------------------------------------- |\n| Deadpan             | No movement at all; level eyes, flat mouth. Lets an absurd situation be funny by itself. |\n| Wide-eyed           | Eyes opened fully, brows raised, pupils small; surprise or alarm.                        |\n| Gritted teeth       | Jaw clenched, lips pulled back over closed teeth; strain or held-in anger.               |\n| Side-eye            | Head still, eyes turned hard to one side; suspicion or judgement.                        |\n| Jaw drop            | Mouth falls open and stays; disbelief.                                                   |\n| Smug                | Half-closed eyes, one corner of the mouth up, chin raised.                               |\n| Forced smile        | Mouth smiling, eyes not; brows tight. Politeness covering panic.                         |\n| Squint              | Eyes narrowed, brows down; scrutiny or doubt.                                            |\n| Thousand-yard stare | Eyes unfocused into the distance; shock that has gone quiet.                             |\n| Wobbling lip        | Mouth trembling, eyes wet; about to cry.                                                 |\n| Nervous sweat       | A drop at the temple, a tight smile, eyes darting; caught out.                           |\n| Determined          | Brows down and together, mouth set, chin forward.                                        |\n\n## Habits that keep a performance readable\n\n- One clear expression per beat; change it on a beat, not in between.\n- Feet stay planted unless the character steps: a sliding foot is the\n  first sign of a fake performance.\n- Hold a reaction long enough to read it (about a second) before the\n  next action starts.\n- Contrast carries comedy: a big action next to a deadpan face.\n";
+// src/skill/references/punchline.md
+var punchline_default = "---\nname: bungo-punchline\ndescription: How a gag is built and how it lands in the last seconds of a short piece — setup, escalation, silence, the beat, the reaction hold, the callback — for the punchline section of a single-shot video prompt.\n---\n\n# Punchline structure\n\nA short comic piece is built backwards from its last seconds. The\n`piece.punchline` section states that ending as parts a viewer feels in\norder. The terms below are the shared craft of comedy writing and\nediting. Whether a piece is comic at all, and what its humour is like,\nis the project's and the person's: the principle skills and the goal\ndecide. A piece that is not a gag still ends on a beat, and the same\nparts describe how that beat lands.\n\n## The parts\n\n| Term                    | What it is                                                                                     | In a prompt                                                              |\n| ----------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |\n| Setup                   | What the viewer is led to expect: the situation, the rule of this world, the character's goal. | Early beats make it plain without explaining it.                         |\n| Premise                 | The one odd idea the gag rests on.                                                             | One sentence the whole piece serves; never two.                          |\n| Escalation              | The situation gets worse or bigger in steps, each one plausible from the last.                 | Middle beats, each a size up from the one before.                        |\n| Rule of three           | Two beats set a pattern, the third breaks it.                                                  | Two near-identical beats, then the turn.                                 |\n| Misdirection            | The setup points one way so the beat can land from another.                                    | The camera and the action look where the gag is not.                     |\n| Silence before the beat | A short pause — sound drops, motion stops — just before the turn.                              | A held beat of a second or less with sound cut out.                      |\n| The beat (the turn)     | The moment expectation flips. The laugh lives here.                                            | One action, one line or one reveal; the shortest beat of the piece.      |\n| Reaction hold           | The camera stays on a face (or the scene) after the beat, letting it land.                     | Hold a second or more on the reaction; do not cut away early.            |\n| Button                  | A small extra beat after the main one that closes the scene.                                   | A last look, a tiny sound, a prop settling.                              |\n| Callback                | Something set up earlier (a prop, a line, a gesture) returns as the payoff.                    | The prop is shown in an early insert, then pays off in the last seconds. |\n| Topper                  | A second laugh on top of the first, bigger or stranger.                                        | Only when the first beat has landed; never instead of it.                |\n\n## Editing for the laugh\n\n| Term                    | What it is                                                | Use it when                                   |\n| ----------------------- | --------------------------------------------------------- | --------------------------------------------- |\n| Cut on the laugh        | End the shot the instant the beat lands.                  | A sharp, fast gag; the cut is the punch.      |\n| Hold for the laugh      | Stay on the shot after the beat.                          | A reaction or an awkward silence is the joke. |\n| Smash cut to the result | Cut straight from a confident setup to its failure.       | The gap between plan and outcome is the gag.  |\n| Deadpan delivery        | Nobody in the scene reacts to the absurd thing.           | The viewer's own reaction is the laugh.       |\n| Straight man            | One character who stays normal while the other is absurd. | The contrast needs a fixed point.             |\n\n## Placing it in a short piece\n\n- Count back from the end: in a piece of ten to twenty seconds the beat\n  usually sits in the last third, followed by a held reaction to the\n  final second.\n- Give the beat its own seconds. Crowding it into a busy beat hides it.\n- One punchline per piece. A second idea in the last seconds competes\n  with the first.\n- If the gag needs a prop, show the prop early in an insert so its\n  return reads as a payoff, not an accident.\n- Cut the sound out just before the beat, then let the beat's sound\n  (or the line) land into the silence.\n- Do not explain the joke: no narration of what just happened, no\n  caption.\n";
+// src/skill/references/json.md
+var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                  | Keys worth reading                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |\n| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `next`                   | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`, `recommended` (the command next recommends; null for a piece the person accepted (a variant or their own text, also before any round: their words reopen it; text accepted before any round can also be drafted from with `bungo draft`); the handoff command when an accepted rewrite is the latest of the story's rounds, reactions, rewrites and acceptances and has not been handed off yet, null once it has; where it would be null and a workflow is on record, the next stage of the recorded process, with `workflow.recommends` true; still null when that stage has no command, `workflow.next.missing`), `workflow` (without a record: `recorded: false` and `derive`, the command that records one; a record that cannot be read: `recorded: false`, `error` and `derive` (the command that moves it aside and writes a fresh one), also a warning; with one: `recorded`, `scope`, `file`, `revision`, `stale` (other pieces' records changed since the derive; null when a story could not be read to tell), `recommends`, `of` (the other pieces the counts are out of), `at` (the latest process stage the piece reached, on its live chain: what it has from the copy or rewrite the person accepted and did not reopen), `reached`, `not_in_process`, `next` (`stage`, `kind`, `pieces`, `observed_in`, `went_next` (how many past pieces went on to it first from where this piece is), `added_by_person`, `answers_reaction` (`rewrite`, `reaction`: only when it is the current rewrite again, from its script), `missing` (`record`, `skipped`: only when the stage names a `rewrite`, `production-handoff` or `production-build` the piece's chain does not have, with the stages of that kind the person skipped; `command` is then null), `command`), `outside_before_next` (steps the person added that bungo has no record of), `passed_without` (`stage`, `pieces`, `observed_in`, `added_by_person`: stages the piece went on past without, each also in `warnings`; never `copy` when the chain starts at a rewrite the person accepted without the copy), `skipped_by_person` (`stage`, `words`, `for`: `scope` or `piece`)), `staged` (`stage`, `set_up`, `missing_routes`), `next_action` (the staged path's derived step, not a recommendation; `runnable: false` when `staged.set_up` is false, which it is only for a step that would dispatch or ask for the stage's goal while a role of that stage has no route), `principles_convergence` (`pending` with `reactions`, `points`, `directions`, `audit_decisions`, `house_rule` and `total`; `stage`; `between_pieces`; `house_rule` (`in_proposal`, `not_in_proposal`: the person's pending directions marked as a house rule, split by whether the drafted proposal was given each after the mark); `basis_questions`; `audit_findings`; only `offer_on_iterate: false` when the project switched the offer off) |\n| `status`                 | the runs bungo knows about, with their state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `story show`             | `topic`, `genre`, `modules`, `material`, `removed_material`, `limits` (when set with `story limits`), `draft` (with `left_out`, `previous_left_out`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |\n| `story limits`           | `layer`, `set`, `before` (what was in force, and where from), `record` (with `decided_by`, `words`), `added`, `draft`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `story remove-material`  | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `draft`                  | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |\n| `draft --dry-run`        | `assembly` (routes, modules, caps, `limits`: the agent timeouts and where each comes from, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `rewrite`                | `rewrite` (the record), `script` (scenes, timing_seconds), `alignment`, `facts` (kept, missing, invented), `voice_markers_found`, `voice_markers_missing`, `voice_markers_unconfirmed`, `assembly`; with `--series`, `continuity` (fit, notes, breaks) and `continuity_breaks_host`; when the style configures a cinematographer, each scene carries `camera` and the record carries `cinematography` (pairing digest, routes, techniques, reference images); with a `shot_book`, `script` also carries `sound` and `seams`, `frame_sheet` carries the filed sheet (frames as ordered parts with digests), and the record's `cinematography.shot_book` carries the lock-cards digest, transition kinds, frame count and sheet digest; in the single-shot video prompt mode, `script.piece` carries the whole-piece section, each scene `beats` and `dialogue`, the record `video_prompt` (`label`), `alignment.video_prompt` (fit, notes, breaks), and `assembly.video_prompt` (`label`, `art_direction` with `from` and `sha256` or null, `cards`, `references`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |\n| `rewrite --dry-run`      | `assembly` (routes, modules, `limits`, steps), `packet` and `prompt` of the first step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |\n| `series draft`           | `series` (the record), `bible` (logline, episodes, space, handoffs, facts), `review` (fit, notes, findings), `assembly`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `series draft --dry-run` | `assembly` (routes, modules, `limits`, steps), `packet` and `prompt` of the first step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |\n| `series feel`            | `reaction`, `voice_log_entry`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `series accept`          | `series` (the id), `digest`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `series show`            | `series` (each bible with its episodes and their rewrites, each with `bible_digest` and `stale`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `round`                  | the same as `draft`, for a round that is already written                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |\n| `feel`                   | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`; with a reframer of its own, `reframe` (`proposal`, or the record) and `reframe_problem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |\n| `reframe`                | `from`, `words_sha256`, `route_key`, `proposal` (`kind` `terms` with `items`, or `none` with `reason`), `reframe` (the record, once decided)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `reframe terms`          | `categories`, `terms` (each `id`, `category`, `zh`, `en`, `meaning`, `meaning_en`, `hints`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |\n| `accept`                 | `acceptance` (with `piece.kind`: `variant`, `own-text` or `rewrite`; records before 0.19.0 have no `piece` and accepted a variant), `output` (where the accepted text is), `script_output` for a rewrite (only the latest acceptance's are current)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `direction`              | `direction` (the material entry, with `decided_by`), `added`, `revision`; `house_rule` on the entry when the person marked it, `house_rule_marked` when a repeat added the mark                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |\n| `goal`                   | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `technique list`         | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |\n| `technique suggest`      | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |\n| `technique pick`         | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |\n| `production handoff`     | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production build`       | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production reaction`    | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production release`     | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production list`        | `production` (every production record, oldest first), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `video-prompt`           | `video_prompt` (the record: `rewrite`, `style`, `label`, `total_seconds`, `sections`, `cards`, `art_direction`, `script_sha256`, `prompt_sha256`, `json_sha256`, `evidence`), `prompt` (`bungo-video-prompt/v1`: `sections`, each `key`, `title` and `parts` with `from`, `text` and `level`; `locks`), `markdown` (the paste-ready text), `warnings`, `revision`; with `--dry-run`, `dry_run` and no record; refused, `error.code` `video_prompt_invalid` with every problem in `error.details`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `workflow derive`        | `workflow` (the record written: `schema`, `scope`, `revision`, `derived` with `pieces` and `stages`, `edits`, `process`, `dormant_edits`), `file`, `moved_aside` (`file`, `reason`: only when a record it could not read was moved aside)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `workflow show`          | `workflow` (the record, or null when none was derived), `file`, `stale` (null when a story could not be read to tell); with `--story`, `piece` (as `workflow` in `next`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |\n| `workflow edit`          | `edit` (`id`, `change`, `words`, `source`, `recorded_at`), `workflow` (the record with the edit applied), `file`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`), `stance` (the person's own\n  view: `material` and `quote` are where they say it; never a gap) or `gap`\n  (with `missing`, `get`, and `why`: `not_own_words` for a stance cited\n  from material that is not the person's own words). `gaps` is the gaps\n  alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup status` carries `principles_convergence`: `pending`, `stage`\n(`none`, `in_flight`, `stale`, `held`, `review_failed`,\n`conflicts_undecided` with `flags`, `ready`), `offer_on_iterate`, `conflicts_undecided` (ids) and\n`audit` (`run_id`, `recorded_at`, `findings`, `undecided`,\n`principles_changed_since`). `bungo setup decide` on a principle conflict or\nan audit finding carries `kind` (`principle-conflict`, `audit-finding`),\n`flag_id`, `decision`, `supersedes` on a revision and `agrees` when the\nperson agreed with a principle. `bungo setup principles` refused while a\nconflict waits carries the conflicts in `error.details.conflicts`\n(`conflicts_undecided`); its listing carries `held_back`, the ids of the\nedits the review did not pass. A principles update records `held_back`\nwith the findings, `proposed_at` (when the proposal it answers was made; a\nhouse-rule mark added later is not answered by it), and on an edit the\nperson reworded `edited` and `proposed_text`. A principle conflict on a\nlinked edit carries `linked` (its skill, change, passage, new text and the\nperson's words it rests on, by ref); its id covers the linked edit too.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`, and `bungo reframe` its terms, in `proposal.items`\n(each with `text`, `origin`, `quote`, `meaning`). A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n\nIn `technique suggest` (and `goal` with an effect), each item of\n`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects\nasked for that it helps), `fits`, `not_for`, `requires`, `evidence`,\n`source`, `score` and `why_here` (why it stands where it stands), `history`\n(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said\nin `feel` after a round that used it, never scored) and `conflicts` (each\nwith `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is\n`layers` when no earlier decision of the person's changed the order.\n`withheld` lists what is not offered, with `code` (`no_material`,\n`unavailable`) and `why`. `bungo technique pick` refused for want of a\nterminal (`needs_person`) carries the techniques in `error.details.items`,\neach with its `number` and its `text` (the title). A relayed pick names a\ntechnique by that `text`.\n";
+// src/skill/references/settings.md
+var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\nbungo starts every agent through hc, and supports hc 0.1.23 or later. Check\nwith `hc --version`; update with `hc update`, which keeps running terminals.\nOn an older hc a run still starts, and each step prints a warning that is\nalso kept in the run's `warnings`; tell your person, and leave the update to\nthem when other work shares the same hc.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\", \"permission_mode\": \"auto\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.reframer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `permission_mode` is optional on a route: `\"auto\"`, `\"acceptEdits\"` or\n  `\"bypassPermissions\"`. When a route names none, the mode is `\"auto\"`.\n  `auto` approves edits and safe commands in the run dir the host made;\n  it never silently turns on bypass mode. `bypassPermissions` is explicit\n  only: a project that names it has said so in its own rules layer, and\n  bungo never invents it. An unknown value is refused as a config error\n  before any agent starts. Mapping: claude `auto` is permission-mode auto,\n  `acceptEdits` is permission-mode acceptEdits, `bypassPermissions` is\n  dangerously-skip-permissions; codex `auto` and `acceptEdits` run\n  sandboxed to the workspace and never ask, `bypassPermissions` is\n  dangerously-bypass-approvals-and-sandbox; agy `auto` is mode auto,\n  `acceptEdits` is mode accept-edits, `bypassPermissions` is\n  dangerously-skip-permissions. Agy's mode is an execution mode, not\n  claude's permission mode: the name is shared, the mechanism is not.\n  Agy's auto needs the terminal sandbox, so on a machine where the sandbox\n  is unavailable it warns and falls back to default mode, which asks before\n  every command; in a headless run those asks are auto-denied, so the agy\n  adapter also passes a per-session allow rule for commands in the run\n  dir, for that run only and never saved.\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- `feel.reframer` proposes named terms for how the person wants a piece to\n  feel. For `bungo reframe` bungo looks up `feel.reframer`, then\n  `reframer`, then the extractor's route (`feel.extractor`, `extractor`),\n  and says which key it used; with none it stops with `no_route`. After\n  `bungo feel` only `feel.reframer` or `reframer` starts it: a project that\n  routes only the extractor sees `feel` as before.\n- Setup work (`bungo setup assist`) is routed from the shared layer,\n  `story-rules/layers/shared.json`: `setup.<role>` first, then the bare\n  `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the\n  output says so; an explicit `setup.reviewer` always wins. No other setup\n  role and no other stage falls back. With none of them set, `setup assist`\n  stops with `no_route` and names `setup.<role>` and the file to add it to.\n- bungo never picks a model. The one fallback is a key of the project's own\n  routing, never another agent or model of bungo's.\n\n## Script types: which model writes, shoots and reviews a style\n\n```json\n\"script_types\": {\n  \"screenplay\": {\n    \"writer\":          { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"cinematographer\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"reviewer\":        { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"vfx_techniques\": [\"<a technique the production pipeline can actually do>\"],\n    \"reference_images\": [\"<image path relative to the project root>\"],\n    \"shot_book\": {\n      \"lock_cards\": \"<lock-cards file inside the project>\",\n      \"transition_kinds\": [\"<a way one shot may hand over to the next>\"]\n    }\n  }\n}\n```\n\nKeyed by the exact style word a rewrite is asked for (`--style\nscreenplay` reads the `screenplay` entry). Layers merge outside-in: a\nlater layer's route for a role wins; the two lists are unions. When the\nentry names a `cinematographer`, `bungo rewrite` designs the shot\nlanguage too — shot size, camera move and motivation, lens, focus,\ntransitions, effect, light — by that model, reading the\n`reference_images` (png, jpg, jpeg, webp, gif or avif files inside the\nproject; a missing or unusable one refuses the rewrite before any agent\nstarts). Effects may only be the listed `vfx_techniques`. Writer,\ncinematographer and reviewer must resolve to three different models.\nAn entry naming only a cinematographer keeps the writer and reviewer\nroutes the story already had; a style with no entry, or no\ncinematographer in it, rewrites as before. The pairing is digested onto\nthe rewrite record with the routes that ran.\n\n`shot_book` is optional and turns on the v2 shot design. `lock_cards`\nnames a person's file inside the project, in the shape\n`bungo-lock-cards/v1`: an `anchor` (format, light, colour with dominant,\naccents, saturation, contrast, blacks and highlights, texture, sound\ntext or null, negatives) and `cards` (id, names, text, reference_images\nchosen from the entry's configured images). A later layer's path\nreplaces an earlier one; `transition_kinds` unions. A missing or\nmisshapen file refuses the rewrite before any agent starts. With a shot\nbook the cinematographer hands back a v2 script (per-scene colour,\nsound, seams) and `frames.json`; the host files `frame-sheet.json` in\nthe evidence. A shot_book with no cinematographer runs nothing, and\n`--dry-run` says so.\n\n`video_prompt` is optional and turns on the single-shot video prompt\n(D-67) for the style: `{}`, or `{ \"label\": \"<free text>\" }` naming what\nyour person pastes the prompt into. bungo shows the label and never\nreads it: there is no model-specific setting. A later layer's label\nwins; an entry without one keeps the earlier one. In the mode the writer\nfills the whole-piece section and the beats, and the writer, any\ncinematographer and the reviewer are handed the craft references\n`camera-moves`, `performance`, `punchline` and `negatives` as packet\ninputs. `bungo video-prompt` assembles the prompt (procedure\n`video-prompt`). The entry needs no routes: without them the story's own\nroutes write and review.\n\n## Video prompt slots: the brand's look, the series' cards\n\n```json\n\"video_prompt\": {\n  \"art_direction\": \"<the look every piece shares, in your person's words>\",\n  \"cards\": [\n    {\n      \"id\": \"<short id>\",\n      \"kind\": \"<optional free word>\",\n      \"names\": \"<who or what>\",\n      \"text\": \"<how it looks and moves>\",\n      \"expressions\": [{ \"name\": \"<free word>\", \"text\": \"<how the face reads>\" }]\n    }\n  ]\n}\n```\n\nA top-level key of any rules layer, used only by a single-shot video\nprompt. It belongs to the brand layer for the art-direction anchor and\nto the series layer for the characters, props and expressions a series\nkeeps; bungo ships none of either. The latest layer's `art_direction`\nwins; `cards` are joined by id, and a later layer's card replaces an\nearlier one with the same id. The anchor and the cards are placed in the\nprompt word for word, each with the layer it came from; the script cites\ncards by id in `piece.cards`, and a card id it names that no layer has is\nrefused. Any other key in the slot, an empty text or a card id given\ntwice in one layer refuses the layer (`invalid_layer`).\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it. For one story, `bungo story limits --story <id>\n  --max-rounds <n>` writes it into the story's own layer, with who decided.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Compounding\n\n```json\n\"compounding\": { \"reactions_before_update\": 3, \"offer_on_iterate\": true }\n```\n\n- `reactions_before_update`: after how many reactions since the last\n  principles update bungo says one is due. Without it bungo only reports\n  the count.\n- `offer_on_iterate`: `false` switches off the offer of principle\n  convergence after `bungo feel` and a direction of the person's, and in\n  `next`. The count, `bungo setup status` and the commands remain. On\n  unless a layer says so.\n- Either key may stand alone; the latest layer that sets one wins. bungo\n  fills neither in.\n\n## Timeouts\n\n```json\n\"timeouts\": { \"start_seconds\": 300, \"wait_seconds\": 3600 }\n```\n\n- `start_seconds`: how long an agent has to show that it started.\n  `wait_seconds`: how long bungo waits for one step before it stops waiting\n  (the agent keeps working; run the command again to keep waiting). Either\n  or both, whole numbers of at least 1; for each, the latest layer that sets\n  it wins. Without them: `hc.start_timeout_seconds` and\n  `hc.wait_timeout_seconds` in `.bungo/config.json` (this machine), then 180\n  seconds and 30 minutes.\n- For one run, `--start-timeout` and `--wait-timeout` on `bungo draft` and\n  `bungo rewrite` come first. For one story, `bungo story limits --story\n  <id> --start-timeout <seconds> --wait-timeout <seconds>`. The assembly\n  says which numbers are in force and where each comes from.\n- An agent that does not start is started once more by itself; both starts\n  are on the run (`start_failures`).\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false, \"rewrite\": false, \"series\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n- `rewrite`: the steps of `bungo rewrite` (the rewrite writer and the\n  align reviewer on the script stage). The command itself is the opt-in:\n  it runs when a person asks for a rewrite, and the module switch does not\n  gate it. It is listed here so a project can name it in its layers.\n- `series`: the steps of `bungo series draft` (the bible writer and the\n  bible reviewer on the script stage). The command itself is the opt-in:\n  it runs when a person asks for a bible, and the module switch does not\n  gate it. It is listed here so a project can name it in its layers.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Technique principles\n\nA technique principle is a `principles` skill whose entry file has a\n`technique:` block in its front matter. A layer offers techniques by id:\n`\"techniques\": [\"house/stakes-title\", \"house/proof-first\"]`. Lists are\nunions over shared, brand, series and story, so a brand or a series can add\nits own. Offering a technique composes it nowhere: only a person's pick\n(`bungo technique pick`) gives it to the writer and the reviewer of a story's\nlater rounds. The block holds one `key: value` per indented line:\n\n```text\n---\nname: stakes-title\ndescription: Put what was at stake in the title, when the piece shows it.\nmetadata:\n  axis: principles\ntechnique:\n  title: Put what was at stake in the title\n  effects: click\n  fits: The piece is about a cost, a near miss or a mistake that the material shows.\n  not_for: The piece is a plain win, or the material does not show the problem.\n  requires: The material shows the problem, the cost or the mistake the title names.\n  evidence: verified (one study of headline tests); the examples are successes only\n  source: The author, \"The title of the article\", 2026-12-02, https://example.com/article\n  clashes: positive only | no negativity\n---\n```\n\n`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.\n`effects` is a comma-separated list of effect names (lowercase letters,\ndigits and hyphens); bungo has no list of its own, and `bungo technique\nlist` shows the names the offered techniques use. `requires` says what the\nmaterial has to hold so the technique does not mislead the reader; while a\nstory has no material, such a technique is withheld. `clashes` holds\nphrases, separated by `|`, that mark a stated preference the technique works\nagainst; a phrase found in the person's goal or confirmed feedback is shown\nas a conflict. Register and lock the skill like any other.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
+// src/skill/references/worker.md
+var worker_default = "---\nname: bungo-worker\ndescription: For an agent that bungo started inside a run. Not for the agent that drives bungo.\n---\n\n# Inside a run\n\nYou were started by bungo in a folder of your own, with a first message\nthat names `packet/prompt.md`. That file is your whole task and the only\nauthority for it: it says what to write, what the output looks like, which\nskills to read and from which paths, and the rules that hold. Where\nanything here differs from your packet, the packet is right.\n\nWhat holds for every run:\n\n- Read `packet/prompt.md` and do exactly what it says. Read the skills it\n  lists from the paths it gives, and no others.\n- Write only inside the output folder the packet names. No other files, no\n  subfolders, no links.\n- Write `result.json` last, exactly as the packet shows it. Never copy a run\n  id, an attempt, a nonce, a digest, a goal id or a schema name into any\n  file: the host knows which attempt this is and binds your files to it.\n- Do not start other agents. Do not ask the person anything: record a\n  question you could not settle where the packet says to.\n- You cannot approve, adopt or publish anything, and you cannot record\n  anything as the person's words. The host checks your files and decides.\n- Do not run `bungo goal`, `bungo feel` or `bungo accept`. They refuse\n  inside a run.\n\nWhat each step of a draft round is for (the packet has the details):\n\n- `brief`: the reader card and the material check. Write no copy, quote the\n  material exactly, mark what it only names as a gap, look nothing up. The\n  person's own stance in their own words is a `stance`, never a gap.\n- `fill`: go to the original sources for the gaps you are given. Save the\n  text of each source as you retrieved it, quote it exactly, give its\n  address and where in it the words are. What you cannot retrieve is\n  unfilled, with the reason. Never write a passage from memory.\n- `recheck`: say for each gap whether what was fetched explains it, and\n  quote the words.\n- `write`: two or three variants. Explain a thing from what you were given\n  or leave it out; never make an explanation up.\n- `review`: notes, not a verdict. You did not write the drafts and you do\n  not edit them.\n\nbungo looks every quote up itself. A quote it cannot find is rejected.\n";
+// src/skill/index.ts
+/**
+* The guidance bungo carries for agents, read straight from the executable:
+* one main skill, a procedure per part of the work, and a few references.
+* The Markdown files next to this one are the source; the bundler puts their
+* text into the single-file CLI, so reading them needs no network, no key
+* and no project.
+*/
+const MAIN_SKILL = {
+	name: "bungo",
+	path: "SKILL.md",
+	summary: "how to drive bungo, end to end",
+	text: SKILL_default
+};
+/** A procedure per part of the work, in the order the work goes. */
+const PROCEDURES = [
+	{
+		name: "setup",
+		path: "procedures/setup.md",
+		summary: "start a project or a story: layout, routes, caps, the goal",
+		text: setup_default
+	},
+	{
+		name: "material",
+		path: "procedures/material.md",
+		summary: "what a piece is written from, and how to attach it",
+		text: material_default
+	},
+	{
+		name: "technique",
+		path: "procedures/technique.md",
+		summary: "suggest technique principles for an effect, and record your person's pick",
+		text: technique_default
+	},
+	{
+		name: "draft",
+		path: "procedures/draft.md",
+		summary: "run a round, read it to your person, and what each part means",
+		text: draft_default
+	},
+	{
+		name: "feel",
+		path: "procedures/feel.md",
+		summary: "record how a round reads, and what it comes down to",
+		text: feel_default
+	},
+	{
+		name: "reframe",
+		path: "procedures/reframe.md",
+		summary: "name how your person wants it to feel, in terms they confirm",
+		text: reframe_default
+	},
+	{
+		name: "rewrite",
+		path: "procedures/rewrite.md",
+		summary: "rewrite the accepted copy into a full script in another style, aligned to a named voice",
+		text: rewrite_default
+	},
+	{
+		name: "series",
+		path: "procedures/series.md",
+		summary: "draft, feel, accept and show a series bible: one arc across episodes",
+		text: series_default
+	},
+	{
+		name: "production",
+		path: "procedures/production.md",
+		summary: "record a handoff, a build, a reaction to it and its release; production itself stays outside bungo",
+		text: production_default
+	},
+	{
+		name: "workflow",
+		path: "procedures/workflow.md",
+		summary: "the process a series' pieces went through, derived from the ledger; your person's edits; what next recommends from it",
+		text: workflow_default
+	},
+	{
+		name: "accept",
+		path: "procedures/accept.md",
+		summary: "record that your person takes the piece: a variant, their own text, or a rewrite",
+		text: accept_default
+	},
+	{
+		name: "video-prompt",
+		path: "procedures/video-prompt.md",
+		summary: "a single-shot video prompt: the writer fills the fields, bungo video-prompt assembles, checks and records one paste-ready prompt",
+		text: video_prompt_default
+	}
+];
+const REFERENCES = [
+	{
+		name: "settings",
+		path: "references/settings.md",
+		summary: "the rules layers: routes, modules, the fill step, the caps",
+		text: settings_default
+	},
+	{
+		name: "json",
+		path: "references/json.md",
+		summary: "what --json carries for each command",
+		text: json_default
+	},
+	{
+		name: "worker",
+		path: "references/worker.md",
+		summary: "for an agent inside a run that bungo started",
+		text: worker_default
+	},
+	{
+		name: "camera-moves",
+		path: "references/camera-moves.md",
+		summary: "camera moves and angles for a single-shot video prompt, each with when to use it",
+		text: camera_moves_default
+	},
+	{
+		name: "performance",
+		path: "references/performance.md",
+		summary: "animation timing and character expression for a single-shot video prompt",
+		text: performance_default
+	},
+	{
+		name: "punchline",
+		path: "references/punchline.md",
+		summary: "how a gag is set up and lands in the last seconds",
+		text: punchline_default
+	},
+	{
+		name: "negatives",
+		path: "references/negatives.md",
+		summary: "generic negatives for a single-shot video prompt, to pick from",
+		text: negatives_default
+	}
+];
+/**
+* The craft references the host copies into the packets of the single-shot
+* video prompt mode (D-67): the writer, the cinematographer and the
+* reviewer read them as inputs named `craft/<name>.md`.
+*/
+const CRAFT_REFERENCES = REFERENCES.filter((doc) => [
+	"camera-moves",
+	"performance",
+	"punchline",
+	"negatives"
+].includes(doc.name));
+/** A procedure by its name. */
+function procedure(name) {
+	return PROCEDURES.find((doc) => doc.name === name.trim().toLowerCase());
+}
+/** A reference by its name or by its path in the skill folder, with or without `.md`. */
+function reference(nameOrPath) {
+	const asked = nameOrPath.trim().replace(/^\.\//, "");
+	const bare = asked.replace(/\.md$/i, "");
+	return [
+		...REFERENCES,
+		...PROCEDURES,
+		MAIN_SKILL
+	].find((doc) => doc.path === asked || doc.path.replace(/\.md$/, "") === bare || REFERENCES.includes(doc) && doc.name === bare.toLowerCase());
+}
+// src/core/videoprompt.ts
+/** The paste-ready prompt, as Markdown. */
+const VIDEO_PROMPT_FILE = "video-prompt.md";
+/** The same prompt as structured parts with where each came from. */
+const VIDEO_PROMPT_JSON_FILE = "video-prompt.json";
+/** The eight sections, in exactly this order. */
+const VIDEO_PROMPT_SECTIONS = [
+	{
+		key: "art-direction",
+		title: "Art direction"
+	},
+	{
+		key: "cards",
+		title: "Character and prop cards"
+	},
+	{
+		key: "beats",
+		title: "Beats, second by second"
+	},
+	{
+		key: "camera",
+		title: "Camera"
+	},
+	{
+		key: "performance",
+		title: "Performance timing"
+	},
+	{
+		key: "sound-dialogue",
+		title: "Sound and dialogue"
+	},
+	{
+		key: "negatives",
+		title: "Negatives"
+	},
+	{
+		key: "punchline",
+		title: "Punchline"
+	}
+];
+/** Every video prompt record of a story, oldest first. */
+function videoPromptsOf(records) {
+	return records.filter((r) => r.type === "video-prompt");
+}
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function nonEmpty(value) {
+	return typeof value === "string" && value.trim().length > 0;
+}
+function range(from, to) {
+	return `${fmtSeconds(from)}–${fmtSeconds(to)} s`;
+}
+function provenance(from) {
+	return `${from.layer}/${from.layer_id}: ${from.scope}`;
+}
+function cardDigest(card) {
+	return digestJson({
+		id: card.id,
+		kind: card.kind ?? null,
+		names: card.names,
+		text: card.text,
+		expressions: card.expressions ?? []
+	});
+}
+function cardParts(card, from) {
+	return [{
+		from,
+		text: `${card.names}${card.kind ? ` (${card.kind})` : ""}: ${card.text}`
+	}, ...(card.expressions ?? []).map((expression) => ({
+		from: `${from}.expressions.${expression.name}`,
+		text: `Expression "${expression.name}": ${expression.text}`,
+		level: 1
+	}))];
+}
+/**
+* Check a rewrite's script in the mode and assemble its prompt (D-67). Any
+* problem returns the problems and nothing else: a prompt is never built
+* from a script that does not hold.
+*/
+function buildVideoPrompt(input) {
+	const raw = input.script;
+	if (!isRecord(raw)) return {
+		ok: false,
+		problems: ["script.json is not a JSON object"]
+	};
+	const problems = validateScript(raw, typeof raw["goal_ref"] === "string" ? raw["goal_ref"] : null, {
+		readBack: true,
+		videoPrompt: {
+			requireCamera: true,
+			cardIds: input.slots.cards.map((card) => card.id)
+		}
+	});
+	if (problems.length > 0) return {
+		ok: false,
+		problems
+	};
+	const script = scriptOf(raw);
+	const piece = raw["piece"] ?? {};
+	const total = piece.total_seconds;
+	let cursor = 0;
+	const placed = script.scenes.map((scene) => {
+		const seconds = secondsOf(scene.timing_seconds);
+		const start = cursor;
+		cursor += seconds;
+		const beats = [];
+		let at = start;
+		for (const [index, beat] of (scene.beats ?? []).entries()) {
+			const length = beat.seconds ? beat.seconds[1] - beat.seconds[0] : beat.duration;
+			beats.push({
+				at: [at, at + length],
+				index
+			});
+			at += length;
+		}
+		return {
+			scene,
+			start,
+			end: start + seconds,
+			beats
+		};
+	});
+	const sceneFrom = (id, field) => `scenes.${id}.${field}`;
+	const sections = new Map(VIDEO_PROMPT_SECTIONS.map((section) => [section.key, []]));
+	const push = (key, part) => {
+		sections.get(key)?.push(part);
+	};
+	const anchor = input.slots.art_direction;
+	if (anchor) push("art-direction", {
+		from: provenance(anchor.from),
+		text: anchor.text
+	});
+	if (nonEmpty(piece.art_direction)) push("art-direction", {
+		from: "piece.art_direction",
+		text: piece.art_direction
+	});
+	const named = piece.cards;
+	const layerCards = named === void 0 ? input.slots.cards : named.flatMap((id) => input.slots.cards.filter((card) => card.id === id));
+	for (const card of layerCards) {
+		const { from, ...plain } = card;
+		for (const part of cardParts(plain, provenance(from))) push("cards", part);
+	}
+	for (const card of piece.extra_cards ?? []) for (const part of cardParts(card, `piece.extra_cards.${card.id}`)) push("cards", part);
+	for (const { scene, start, end, beats } of placed) {
+		push("beats", {
+			from: sceneFrom(scene.id, "picture"),
+			text: `${range(start, end)} · ${scene.id}: ${scene.picture}`
+		});
+		if (scene.on_screen) push("beats", {
+			from: sceneFrom(scene.id, "on_screen"),
+			text: `On screen: ${scene.on_screen}`,
+			level: 1
+		});
+		for (const { at, index } of beats) push("beats", {
+			from: sceneFrom(scene.id, `beats[${index}].action`),
+			text: `${range(at[0], at[1])}: ${(scene.beats ?? [])[index]?.action ?? ""}`,
+			level: 1
+		});
+	}
+	for (const { scene, start, end, beats } of placed) {
+		const line = cameraLine(scene);
+		push("camera", {
+			from: line !== null ? sceneFrom(scene.id, "camera") : sceneFrom(scene.id, "beats"),
+			text: `${range(start, end)} · ${scene.id}${line !== null ? `: ${line}` : ""}`
+		});
+		for (const { at, index } of beats) {
+			const camera = (scene.beats ?? [])[index]?.camera;
+			if (nonEmpty(camera)) push("camera", {
+				from: sceneFrom(scene.id, `beats[${index}].camera`),
+				text: `${range(at[0], at[1])}: ${camera}`,
+				level: 1
+			});
+		}
+	}
+	for (const [k, seam] of (script.seams ?? []).entries()) push("camera", {
+		from: `seams[${k}]`,
+		text: `Handover ${seam.from ?? "opening"} to ${seam.to ?? "ending"} (${seam.kind}): ${seam.state} Carries: ${seam.carries}.`
+	});
+	if (nonEmpty(piece.performance)) push("performance", {
+		from: "piece.performance",
+		text: piece.performance
+	});
+	for (const { scene, beats } of placed) for (const { at, index } of beats) {
+		const performance = (scene.beats ?? [])[index]?.performance;
+		if (nonEmpty(performance)) push("performance", {
+			from: sceneFrom(scene.id, `beats[${index}].performance`),
+			text: `${range(at[0], at[1])}: ${performance}`
+		});
+	}
+	if (nonEmpty(piece.sound)) push("sound-dialogue", {
+		from: "piece.sound",
+		text: piece.sound
+	});
+	if (script.sound?.bed) push("sound-dialogue", {
+		from: "sound.bed",
+		text: `Bed: ${script.sound.bed}`
+	});
+	if (script.sound?.music) push("sound-dialogue", {
+		from: "sound.music",
+		text: `Music: ${script.sound.music}`
+	});
+	for (const { scene, start, end, beats } of placed) {
+		if (scene.sound) {
+			const cues = scene.sound.cues.map((cue) => typeof cue.at === "number" ? `${fmtSeconds(start + cue.at)} s ${cue.sound}` : `on "${cue.on ?? ""}" ${cue.sound}`).join("; ");
+			push("sound-dialogue", {
+				from: sceneFrom(scene.id, "sound"),
+				text: `${range(start, end)} · ${scene.id}: bed ${scene.sound.bed}${cues ? `; ${cues}` : ""}${scene.sound.music ? `; music ${scene.sound.music}` : ""}`
+			});
+		}
+		for (const { at, index } of beats) {
+			const sound = (scene.beats ?? [])[index]?.sound;
+			if (nonEmpty(sound)) push("sound-dialogue", {
+				from: sceneFrom(scene.id, `beats[${index}].sound`),
+				text: `${range(at[0], at[1])}: ${sound}`
+			});
+		}
+	}
+	const lock = piece.dialogue_lock;
+	if (lock) {
+		push("sound-dialogue", {
+			from: "piece.dialogue_lock",
+			text: "Only these lines are spoken, word for word; nothing else is said."
+		});
+		if (lock.no_narration) push("sound-dialogue", {
+			from: "piece.dialogue_lock.no_narration",
+			text: "No narration."
+		});
+	}
+	const spoken = [];
+	for (const { scene, start, end } of placed) {
+		if (nonEmpty(scene.voiceover)) spoken.push({
+			at: start,
+			part: {
+				from: sceneFrom(scene.id, "voiceover"),
+				text: `${range(start, end)} · narration: "${scene.voiceover}"`,
+				...lock ? { level: 1 } : {}
+			}
+		});
+		for (const [j, entry] of (scene.dialogue ?? []).entries()) {
+			const at = typeof entry.at_seconds === "number" ? start + entry.at_seconds : null;
+			spoken.push({
+				at: at ?? start,
+				part: {
+					from: sceneFrom(scene.id, `dialogue[${j}]`),
+					text: `${at !== null ? `${fmtSeconds(at)} s` : range(start, end)} · ${entry.speaker}: "${entry.line}"`,
+					...lock ? { level: 1 } : {}
+				}
+			});
+		}
+	}
+	spoken.sort((a, b) => a.at - b.at);
+	for (const { part } of spoken) push("sound-dialogue", part);
+	if (spoken.length === 0 && !lock) push("sound-dialogue", {
+		from: "scenes",
+		text: "No spoken words."
+	});
+	for (const [k, negative] of (piece.negatives ?? []).entries()) push("negatives", {
+		from: `piece.negatives[${k}]`,
+		text: negative
+	});
+	const punchline = piece.punchline;
+	if (punchline) {
+		const [from, to] = punchline.seconds;
+		push("punchline", {
+			from: "piece.punchline.seconds",
+			text: range(from, to)
+		});
+		for (const [field, label] of [
+			["setup", "Setup"],
+			["escalation", "Escalation"],
+			["silence", "Silence before the beat"],
+			["beat", "The beat"],
+			["reaction", "Reaction hold"],
+			["callback", "Callback"]
+		]) {
+			const text = punchline[field];
+			if (nonEmpty(text)) push("punchline", {
+				from: `piece.punchline.${field}`,
+				text: `${label}: ${text}`,
+				level: 1
+			});
+		}
+	}
+	for (const parts of sections.values()) if (parts.length === 0) parts.push({
+		from: "none",
+		text: "None."
+	});
+	const prompt = {
+		schema: "bungo-video-prompt/v1",
+		story: input.story,
+		rewrite: input.rewrite.id,
+		style: input.rewrite.style,
+		label: input.label,
+		total_seconds: total,
+		locks: {
+			script_sha256: digestJson(raw),
+			art_direction: anchor ? {
+				from: provenance(anchor.from),
+				sha256: sha256(anchor.text)
+			} : null,
+			cards: layerCards.map((card) => {
+				const { from, ...plain } = card;
+				return {
+					id: card.id,
+					from: provenance(from),
+					sha256: cardDigest(plain)
+				};
+			})
+		},
+		sections: VIDEO_PROMPT_SECTIONS.map((section) => ({
+			key: section.key,
+			title: section.title,
+			parts: sections.get(section.key) ?? []
+		}))
+	};
+	const warnings = unspokenLockLines(raw).map((line) => `The dialogue lock's line "${line.speaker}: ${line.line}" is spoken in no scene.`);
+	return {
+		ok: true,
+		prompt,
+		markdown: videoPromptMarkdown(prompt),
+		warnings
+	};
+}
+/** The prompt as paste-ready Markdown: a title line, then the eight sections in order. */
+function videoPromptMarkdown(prompt) {
+	const lines = [`# Single-shot video, ${fmtSeconds(prompt.total_seconds)} seconds`];
+	if (prompt.label !== null) lines.push("", `For: ${prompt.label}`);
+	for (const [i, section] of prompt.sections.entries()) {
+		lines.push("", `## ${i + 1}. ${section.title}`, "");
+		for (const part of section.parts) lines.push(`${part.level === 1 ? "  " : ""}- ${part.text}`);
+	}
+	return `${lines.join("\n")}\n`;
+}
+/** The section keys of a prompt, in order: what a record keeps. */
+function sectionKeys(prompt) {
+	return prompt.sections.map((section) => section.key);
 }
 // src/host/clock.ts
 /**
@@ -9824,8 +10800,9 @@ function sourceText(source) {
 * A piece is a story. What a piece went through is read from its records
 * only, never from a label: an accepted copy, an accepted series bible, a
 * finished rewrite in a style, a rewrite that ran a cinematographer, a
-* rewrite that filed a frame sheet, an accepted rewrite, and the
-* production handoff, build and release. The stage kinds are bungo's own
+* rewrite that filed a frame sheet, a video prompt assembled from a
+* rewrite (D-67), an accepted rewrite, and the production handoff, build
+* and release. The stage kinds are bungo's own
 * record types; a rewrite stage is keyed by its style, which is the
 * person's free word and is only compared, never branched on.
 *
@@ -9853,6 +10830,7 @@ const STAGE_KINDS = [
 	"rewrite",
 	"cinematography",
 	"frame-sheet",
+	"video-prompt",
 	"rewrite-accepted",
 	"production-handoff",
 	"production-build",
@@ -9864,11 +10842,12 @@ const KIND_RANK = {
 	rewrite: 2,
 	cinematography: 3,
 	"frame-sheet": 4,
-	"rewrite-accepted": 5,
-	"production-handoff": 6,
-	"production-build": 7,
-	"production-release": 8,
-	"outside-bungo": 9
+	"video-prompt": 5,
+	"rewrite-accepted": 6,
+	"production-handoff": 7,
+	"production-build": 8,
+	"production-release": 9,
+	"outside-bungo": 10
 };
 const MAX_STAGE_ID = 80;
 /**
@@ -9967,6 +10946,7 @@ function observeRecord(record, add) {
 			return;
 		case "production-handoff":
 		case "production-release":
+		case "video-prompt":
 			add(record.type, record.id);
 			return;
 		default: return;
@@ -10067,6 +11047,8 @@ function liveChain(story) {
 	const at = records.indexOf(now);
 	const after = records.slice(at + 1);
 	const acceptance = after.find((r) => personAccepts(r, now.id));
+	const prompt = after.findLast((r) => r.type === "video-prompt" && ref(r, "rewrite") === now.id);
+	if (prompt) add("video-prompt", prompt.id);
 	if (acceptance) add("rewrite-accepted", acceptance.id);
 	const handoff = after.findLast((r) => r.type === "production-handoff" && ref(r, "rewrite") === now.id);
 	const build = handoff ? after.findLast((r) => r.type === "production-build" && r.mode === "production" && ref(r, "handoff") === handoff.id) : void 0;
@@ -10453,7 +11435,7 @@ function withStylesLeft(stage, others) {
 * the stage names none or the chain has it.
 */
 function chainLacks(kind, chain) {
-	const needs = kind === "rewrite-accepted" || kind === "production-handoff" ? ["rewrite"] : kind === "production-build" ? ["rewrite", "production-handoff"] : kind === "production-release" ? [
+	const needs = kind === "rewrite-accepted" || kind === "production-handoff" || kind === "video-prompt" ? ["rewrite"] : kind === "production-build" ? ["rewrite", "production-handoff"] : kind === "production-release" ? [
 		"rewrite",
 		"production-handoff",
 		"production-build"
@@ -10505,6 +11487,7 @@ function stageCommand(stage, story, chain = liveChain(story)) {
 			const style = usualStyle(stage.styles);
 			return `bungo rewrite --story ${id} --style ${style !== null ? arg(style) : "<style>"}`;
 		}
+		case "video-prompt": return `bungo video-prompt --story ${id} --rewrite ${rewrite}`;
 		case "rewrite-accepted": return `bungo accept --story ${id} --rewrite ${rewrite}`;
 		case "production-handoff": return `bungo production handoff --story ${id} --rewrite ${rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
 		case "production-build": return `bungo production build --story ${id} --handoff ${handoff} --artifact-sha256 <sha256> --source-ref "<ref>" --producer "<who or what>" --mode production|exploration`;
@@ -17876,7 +18859,8 @@ function readRewriteScript(project, storyId, record) {
 	if (problems.length > 0 || scenes.length === 0) throw conflict("evidence_changed", `The script of ${record.id} does not read as a script (${problems.join("; ") || "no scenes"}). It will not be used.`);
 	return {
 		script: scriptOf(doc),
-		evidence: path.join(project.root, ...evidence.split("/"), "candidate")
+		evidence: path.join(project.root, ...evidence.split("/"), "candidate"),
+		doc
 	};
 }
 /**
@@ -18091,6 +19075,7 @@ function assembleRewrite(deps, project, storyId, style, alignTo, fromVariant, fr
 	});
 	warnings.push(...standardWarnings(standard));
 	const hints = [];
+	if (pairing?.video_prompt) hints.push(`Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and after the rewrite bungo video-prompt --story ${storyId} --rewrite ${id} assembles the paste-ready prompt.`);
 	if (pairing?.shot_book && !cinematography) hints.push(`Style "${style}" configures a shot_book but no cinematographer, so the shot book runs nothing and the rewrite is the old three steps.`);
 	if (!standard) hints.push(STANDARD_HINT);
 	if (!genre) hints.push("No genre is named for this piece. To have principles assembled per genre, declare \"genres\" and choose one with \"genre\" in a rules layer.");
@@ -18152,7 +19137,11 @@ function assembleRewrite(deps, project, storyId, style, alignTo, fromVariant, fr
 			},
 			reaction,
 			series,
-			cinematography
+			cinematography,
+			video_prompt: pairing?.video_prompt ? {
+				label: pairing.video_prompt.label,
+				slots: resolveVideoPromptSlots(layers)
+			} : null
 		},
 		series: null
 	};
@@ -18509,14 +19498,16 @@ function draftCollectSpec(project, run) {
 						...(run.reframe_terms ?? []).length > 0 ? { reframe: run.reframe_terms } : {}
 					});
 				}
-				case "rewrite": return validateScript(doc, run.goal_id);
+				case "rewrite": return validateScript(doc, run.goal_id, videoMode(run));
 				case "cinematography": {
 					const problems = validateScript(doc, run.goal_id, {
 						camera: true,
-						shotBook: run.shot_book !== void 0
+						shotBook: run.shot_book !== void 0,
+						...videoMode(run)
 					});
 					const writerRun = listDraftRuns(project, run.story).filter((r) => r.step === "rewrite" && r.rewrite_id === run.rewrite_id && (r.state === "held" || r.state === "adopted")).at(-1);
-					const writerScenes = writerRun ? scenesOf(readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE)) : null;
+					const writerDoc = writerRun ? readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE) : null;
+					const writerScenes = writerDoc === null ? null : scenesOf(writerDoc);
 					if (!writerRun || writerScenes === null) problems.push("the writer's script is not on record to check against");
 					else problems.push(...checkCinematography({
 						writer: writerScenes,
@@ -18525,7 +19516,11 @@ function draftCollectSpec(project, run) {
 						...run.shot_book ? { shotBook: {
 							seams: scriptOf(doc).seams ?? [],
 							transitionKinds: run.shot_book.transition_kinds
-						} } : {}
+						} } : {},
+						piece: {
+							writer: writerDoc?.piece,
+							scenes: doc.piece
+						}
 					}));
 					if (run.shot_book) {
 						const lockFile = path.join(project.root, ...run.shot_book.lock_cards.split("/"));
@@ -18550,7 +19545,8 @@ function draftCollectSpec(project, run) {
 					}
 					const problems = validateAlignment(doc, run.goal_id, {
 						seams,
-						scenes
+						scenes,
+						...run.video_prompt ? { videoPrompt: true } : {}
 					});
 					if (run.vfx_techniques !== void 0 && cameraCheckOf(doc) === null) problems.push("alignment needs a camera section: this rewrite was cinematographed");
 					return problems;
@@ -18561,6 +19557,13 @@ function draftCollectSpec(project, run) {
 		},
 		environment: () => []
 	};
+}
+/** The script check of a step of the single-shot video prompt mode (D-67); nothing outside it. */
+function videoMode(run) {
+	return run.video_prompt ? { videoPrompt: {
+		requireCamera: run.video_prompt.require_camera,
+		cardIds: run.video_prompt.card_ids
+	} } : {};
 }
 /** How a material file is named among a packet's inputs. */
 const MATERIAL_INPUT = "material/";
@@ -18818,6 +19821,37 @@ function planStep(asm, step, held) {
 					})),
 					transition_kinds: book.transition_kinds
 				} } : {}
+			}
+		};
+	}
+	if (asm.rewrite?.video_prompt && rewrite && (step.def.id === "rewrite" || step.def.id === "cinematography" || step.def.id === "align")) {
+		const references = [];
+		for (const doc of CRAFT_REFERENCES) {
+			const name = `craft/${doc.name}.md`;
+			const to = `packet/inputs/${name}`;
+			texts.push({
+				to,
+				text: doc.text
+			});
+			inputs.push({
+				name,
+				path: to,
+				sha256: sha256(doc.text)
+			});
+			references.push(name);
+		}
+		const slots = asm.rewrite.video_prompt.slots;
+		rewrite = {
+			...rewrite,
+			video_prompt: {
+				label: asm.rewrite.video_prompt.label,
+				anchor: slots.art_direction?.text ?? null,
+				cards: slots.cards.map((card) => ({
+					id: card.id,
+					names: card.names
+				})),
+				references,
+				cinematographer: asm.rewrite.cinematography !== null
 			}
 		};
 	}
@@ -19169,8 +20203,9 @@ function buildStep(deps, asm, step, plan, attempt, rejectedBefore = []) {
 		}) : step.def.id === "write" && hasBaseDraft(asm) ? WRITE_SHAPE_WITH_BASE : step.def.id === "align" && asm.rewrite ? alignmentShape({
 			continuity: asm.rewrite.series !== null,
 			camera: asm.rewrite.cinematography !== null,
-			shotBook: asm.rewrite.cinematography?.shot_book != null
-		}) : step.def.shape),
+			shotBook: asm.rewrite.cinematography?.shot_book != null,
+			videoPrompt: asm.rewrite.video_prompt !== null
+		}) : step.def.id === "rewrite" && asm.rewrite?.video_prompt ? REWRITE_SCRIPT_SHAPE_VIDEO : step.def.id === "cinematography" && asm.rewrite?.video_prompt ? `${step.def.shape}\n\nKeep the writer's piece section and every scene's beats and dialogue exactly as written; they are part of ${SCRIPT_FILE} too, and the host checks.` : step.def.shape),
 		argv: adapterFor(step.route.kind).buildArgv({
 			model: step.route.model,
 			effort: step.route.effort,
@@ -19473,6 +20508,10 @@ async function runStep(deps, hc, asm, step, held) {
 				lock_cards_sha256: asm.rewrite.cinematography.shot_book.lock_cards.sha256,
 				transition_kinds: asm.rewrite.cinematography.shot_book.transition_kinds,
 				reference_image_inputs: asm.rewrite.cinematography.reference_images.map((image, i) => `reference-images/${i + 1}-${path.basename(image.path)}`)
+			} } : {},
+			...(name === "rewrite" || name === "cinematography" || name === "align") && asm.rewrite?.video_prompt ? { video_prompt: {
+				card_ids: asm.rewrite.video_prompt.slots.cards.map((card) => card.id),
+				require_camera: name !== "rewrite" || asm.rewrite.cinematography === null
 			} } : {},
 			...plan.recheck ? { recheck_ids: plan.recheck.gaps.map((gap) => gap.id) } : {},
 			discoverable,
@@ -20928,6 +21967,7 @@ function rewriteAssemblyLines(deps, asm) {
 			`  reference images: ${rewrite.cinematography.reference_images.length > 0 ? rewrite.cinematography.reference_images.map((i) => i.path).join(", ") : "none configured"}`,
 			...rewrite.cinematography.shot_book ? [`  shot book:   lock cards ${rewrite.cinematography.shot_book.lock_cards.path} (${rewrite.cinematography.shot_book.lock_cards.cards.cards.map((c) => c.id).join(", ") || "no cards"}), transition kinds ${rewrite.cinematography.shot_book.transition_kinds.join(", ") || "none configured"}`] : []
 		] : [],
+		...rewrite.video_prompt ? [`  video prompt: on (single-shot, D-67)${rewrite.video_prompt.label !== null ? `, label "${rewrite.video_prompt.label}"` : ""}; art direction ${rewrite.video_prompt.slots.art_direction ? `from ${rewrite.video_prompt.slots.art_direction.from.layer}:${rewrite.video_prompt.slots.art_direction.from.layer_id}` : "none set"}; cards ${rewrite.video_prompt.slots.cards.map((c) => c.id).join(", ") || "none set"}; craft references ${CRAFT_REFERENCES.map((doc) => doc.name).join(", ")}`] : [],
 		`  reviewer:    ${routeText(reviewer.route)} as ${reviewer.def.role}`,
 		`  modules:     ${moduleLine(asm.modules)}`,
 		`  standard:    ${asm.standard ? `"${asm.standard.title}" (${asm.standard.bars.map((b) => b.id).join(", ")}); the reviewer notes each bar` : "none; the reviewer judges from the principles and the goal"}`,
@@ -21026,6 +22066,15 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 				transition_kinds: rewrite.cinematography.shot_book.transition_kinds
 			} } : {}
 		} } : {},
+		...rewrite.video_prompt ? { video_prompt: {
+			label: rewrite.video_prompt.label,
+			art_direction: rewrite.video_prompt.slots.art_direction ? {
+				from: rewrite.video_prompt.slots.art_direction.from,
+				sha256: sha256(rewrite.video_prompt.slots.art_direction.text)
+			} : null,
+			cards: rewrite.video_prompt.slots.cards.map((card) => card.id),
+			references: CRAFT_REFERENCES.map((doc) => doc.name)
+		} } : {},
 		genre: packetGenre(asm.genre),
 		topic: asm.topic,
 		material: asm.material.map(({ file: _file, ...rest }) => rest),
@@ -21103,7 +22152,7 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 				deps.progress(`Picture: ${scene.picture}`);
 				const camera = cameraLine(scene);
 				if (camera !== null) deps.progress(`Camera: ${camera}`);
-				deps.progress(`Voiceover: ${scene.voiceover}`);
+				if (scene.voiceover !== "") deps.progress(`Voiceover: ${scene.voiceover}`);
 				if (scene.on_screen !== null) deps.progress(`On screen: ${scene.on_screen}`);
 				deps.progress("");
 			}
@@ -21231,7 +22280,12 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 					notes: "the align step handed in no frames section",
 					breaks: []
 				}
-			} : {}
+			} : {},
+			...rewrite.video_prompt ? { video_prompt: videoPromptCheckOf(alignmentDoc) ?? {
+				fit: "no",
+				notes: "the align step handed in no video_prompt section",
+				breaks: []
+			} } : {}
 		},
 		...rewrite.cinematography ? { cinematography: {
 			pairing_digest: rewrite.cinematography.pairing.digest,
@@ -21260,6 +22314,7 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 			episode: rewrite.series.episode,
 			bible_digest: rewrite.series.bible_digest
 		} } : {},
+		...rewrite.video_prompt ? { video_prompt: { label: rewrite.video_prompt.label } } : {},
 		runs: runs.map((r) => r.run_id),
 		evidence: `story-roadmap/runs/${rewrite.id}`
 	};
@@ -21275,8 +22330,10 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 			`Picture: ${scene.picture}`,
 			...camera !== null ? [`Camera: ${camera}`] : [],
 			...scene.sound ? [`Sound: bed ${scene.sound.bed}; cues ${scene.sound.cues.map((cue) => `${cue.at !== void 0 ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${scene.sound.music ?? "none"}`] : [],
-			`Voiceover: ${scene.voiceover}`,
+			...scene.voiceover !== "" ? [`Voiceover: ${scene.voiceover}`] : [],
 			...scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : [],
+			...(scene.beats ?? []).map((beat) => `Beat ${beat.seconds ? `${beat.seconds[0]}-${beat.seconds[1]} s` : `${beat.duration} s`}: ${beat.action}${beat.camera ? ` Camera: ${beat.camera}.` : ""}${beat.performance ? ` Performance: ${beat.performance}.` : ""}${beat.sound ? ` Sound: ${beat.sound}.` : ""}`),
+			...(scene.dialogue ?? []).map((entry) => `Line${typeof entry.at_seconds === "number" ? ` at ${entry.at_seconds} s` : ""}: ${entry.speaker}: "${entry.line}"`),
 			""
 		];
 	});
@@ -21295,7 +22352,8 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 				scenes,
 				timing_seconds: totalSeconds,
 				...heldScript.sound ? { sound: heldScript.sound } : {},
-				...heldScript.seams ? { seams: heldScript.seams } : {}
+				...heldScript.seams ? { seams: heldScript.seams } : {},
+				...heldScript.piece ? { piece: heldScript.piece } : {}
 			},
 			...frameSheet ? { frame_sheet: frameSheet } : {},
 			alignment: alignmentDoc,
@@ -21325,6 +22383,7 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 			...record.alignment?.sound ? [`Sound: ${record.alignment.sound.fit} — ${record.alignment.sound.notes}`, ...record.alignment.sound.breaks.length > 0 ? [`Sound breaks: ${record.alignment.sound.breaks.join("; ")}`] : []] : [],
 			...record.alignment?.frames ? [`Frames: ${record.alignment.frames.fit} — ${record.alignment.frames.notes}`, ...record.alignment.frames.breaks.length > 0 ? [`Frames breaks: ${record.alignment.frames.breaks.join("; ")}`] : []] : [],
 			...frameLines,
+			...record.alignment?.video_prompt ? [`Video prompt: ${record.alignment.video_prompt.fit} — ${record.alignment.video_prompt.notes}`, ...record.alignment.video_prompt.breaks.length > 0 ? [`Video prompt breaks: ${record.alignment.video_prompt.breaks.join("; ")}`] : []] : [],
 			`Facts kept: ${facts.kept.length > 0 ? facts.kept.join(", ") : "none"}`,
 			...facts.missing.length > 0 ? [`Facts dropped by the script: ${facts.missing.join(", ")}`] : [],
 			...facts.invented.length > 0 ? [`${facts.invented.length} number(s) in the script are in neither the base nor the material: ${facts.invented.join(", ")}`] : [],
@@ -21335,7 +22394,8 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 			"",
 			...asm.hints.map((h) => `Hint: ${h}`),
 			`Next: read the script above. To say how it reads: bungo feel --story ${storyId} --rewrite ${record.id}`,
-			`  To rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`
+			`  To rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
+			...rewrite.video_prompt ? [`  To assemble the single-shot video prompt from it: bungo video-prompt --story ${storyId} --rewrite ${record.id}`] : []
 		]
 	};
 }
@@ -21776,7 +22836,8 @@ async function feelRewrite(deps, project, storyId, rewriteId, options) {
 		for (const scene of script.scenes) {
 			deps.human.say(`── Scene ${scene.id} (${scene.timing_seconds}s) ──`);
 			deps.human.say(`Picture: ${scene.picture}`);
-			deps.human.say(`Voiceover: ${scene.voiceover}`);
+			if (scene.voiceover !== "") deps.human.say(`Voiceover: ${scene.voiceover}`);
+			for (const entry of scene.dialogue ?? []) deps.human.say(`Line: ${entry.speaker}: "${entry.line}"`);
 			if (scene.on_screen !== null) deps.human.say(`On screen: ${scene.on_screen}`);
 			deps.human.say("");
 		}
@@ -23738,6 +24799,103 @@ async function cmdProduction(deps, projectDir, storyId, action, options) {
 		text: recorded([what], [nextStep])
 	};
 }
+/** Where a story's video prompts are kept, by the prompt's id. */
+function videoPromptRel(storyId, id) {
+	return `story-roadmap/stories/${storyId}/evidence/video-prompts/${id}`;
+}
+/**
+* `bungo video-prompt` (D-67): assemble one paste-ready prompt for a
+* single-shot video model from a rewrite's script and the story's layers,
+* check it, write it as Markdown and JSON, and record it on the ledger.
+* The routed writer wrote every field; bungo adds only the section titles
+* and the seconds. It calls no model and no video API, and it knows no
+* model: the label is free text. A script that does not hold in the mode
+* is refused with every problem, and nothing is written or recorded.
+*/
+async function cmdVideoPrompt(deps, projectDir, storyId, options) {
+	const project = openProject(projectDir ?? deps.cwd);
+	const story = loadStory(project, storyId);
+	const rewrites = story.records.filter((r) => r.type === "rewrite");
+	const wanted = options.rewrite?.trim();
+	const rewrite = wanted !== void 0 && wanted !== "" ? rewrites.find((r) => r.id === wanted) : rewrites[rewrites.length - 1];
+	if (!rewrite) throw notReady("rewrite_missing", wanted ? `Story "${storyId}" has no rewrite "${wanted}".${rewrites.length > 0 ? ` Its rewrites: ${rewrites.map((r) => r.id).join(", ")}.` : ""} Nothing was recorded.` : `Story "${storyId}" has no rewrite yet. A single-shot video prompt is assembled from one: bungo rewrite --story ${storyId} --style <a style whose script type sets video_prompt>. Nothing was recorded.`);
+	if (!options.dryRun) requireHost(deps.env, "Recording a video prompt");
+	const layers = loadLayers(project, story);
+	const slots = resolveVideoPromptSlots(layers);
+	const pairing = resolveScriptType(layers, rewrite.style);
+	const flagLabel = options.label?.trim();
+	const label = flagLabel !== void 0 && flagLabel !== "" ? flagLabel : pairing?.video_prompt?.label ?? rewrite.video_prompt?.label ?? null;
+	const { doc } = readRewriteScript(project, storyId, rewrite);
+	const built = buildVideoPrompt({
+		story: storyId,
+		rewrite: {
+			id: rewrite.id,
+			style: rewrite.style
+		},
+		script: doc,
+		slots,
+		label
+	});
+	if (!built.ok) throw checkFailed("video_prompt_invalid", `The script of rewrite ${rewrite.id} does not hold as a single-shot video prompt; nothing was written or recorded:\n${built.problems.map((p) => `  - ${p}`).join("\n")}\nRewrite it in a style whose script type sets video_prompt, so the writer fills these fields: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${rewrite.id}`, built.problems);
+	const { prompt, markdown, warnings } = built;
+	const json = `${JSON.stringify(prompt, null, 2)}\n`;
+	const notInMode = !rewrite.video_prompt && !pairing?.video_prompt ? [`Style "${rewrite.style}" does not turn the mode on (script_types.${rewrite.style}.video_prompt), so its writer was not handed the craft references; the script holds anyway.`] : [];
+	const head = [
+		`Single-shot video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}), ${prompt.total_seconds} seconds${label !== null ? `, for ${label}` : ""}.`,
+		"",
+		...markdown.trimEnd().split("\n"),
+		"",
+		...[...notInMode, ...warnings].map((w) => `Warning: ${w}`)
+	];
+	if (options.dryRun) return {
+		exit: 0,
+		data: {
+			story: storyId,
+			dry_run: true,
+			rewrite: rewrite.id,
+			prompt,
+			markdown,
+			warnings
+		},
+		text: [...head, "Dry run: nothing was written or recorded."]
+	};
+	const id = `video-prompt-${deps.randomHex(8)}`;
+	const rel = videoPromptRel(storyId, id);
+	const dir = path.join(project.root, ...rel.split("/"));
+	ensureDir(dir);
+	fs.writeFileSync(path.join(dir, VIDEO_PROMPT_FILE), markdown);
+	fs.writeFileSync(path.join(dir, VIDEO_PROMPT_JSON_FILE), json);
+	const record = {
+		type: "video-prompt",
+		id,
+		rewrite: rewrite.id,
+		style: rewrite.style,
+		label,
+		total_seconds: prompt.total_seconds,
+		sections: sectionKeys(prompt),
+		cards: prompt.locks.cards.map((card) => card.id),
+		art_direction: prompt.locks.art_direction,
+		script_sha256: prompt.locks.script_sha256,
+		prompt_sha256: sha256(markdown),
+		json_sha256: sha256(json),
+		evidence: rel,
+		recorded_at: deps.now().toISOString()
+	};
+	const next = appendRecords(project, storyId, story.revision, [record]);
+	const earlier = videoPromptsOf(story.records).filter((r) => r.rewrite === rewrite.id);
+	return {
+		exit: 0,
+		data: {
+			story: storyId,
+			video_prompt: record,
+			prompt,
+			markdown,
+			warnings,
+			revision: next.revision
+		},
+		text: [...head, ...recorded([`video prompt ${id} of story ${storyId}, from rewrite ${rewrite.id} (revision ${next.revision}): ${rel}/${VIDEO_PROMPT_FILE} and ${VIDEO_PROMPT_JSON_FILE}${earlier.length > 0 ? `; rewrite ${rewrite.id} already had ${earlier.map((r) => r.id).join(", ")}` : ""}`], ["paste the prompt above into the video model your person uses; bungo calls none. What comes back can be recorded with bungo production handoff and build."])]
+	};
+}
 /**
 * Read a file named by --text-file: a regular file, UTF-8, not empty, at
 * most MAX_MATERIAL_BYTES. `use` says what it holds, in the refusals.
@@ -23784,8 +24942,8 @@ function scriptMarkdown(script) {
 		`## ${scene.id}`,
 		"",
 		`Picture: ${scene.picture}`,
-		"",
-		`Voiceover: ${scene.voiceover}`,
+		...scene.voiceover !== "" ? ["", `Voiceover: ${scene.voiceover}`] : [],
+		...(scene.dialogue ?? []).map((entry) => `\nLine: ${entry.speaker}: "${entry.line}"`),
 		...scene.on_screen ? ["", `On screen: ${scene.on_screen}`] : [],
 		"",
 		`Timing: ${scene.timing_seconds} s`
@@ -24649,153 +25807,6 @@ function workflowForNextOf(project, story, recommended) {
 		recommends
 	};
 }
-// src/skill/SKILL.md
-var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.\n---\n\n# bungo\n\nbungo is a CLI that writes copy with agents. You drive it. Your person talks\nto you and to nobody else: there is no editor in between and no other agent\nto hand the work to. bungo starts the agents that write and check, through\nhc, and keeps the record. You run the commands, read the results to your\nperson, and pass on what they say, word for word.\n\n## Start here\n\n1. Read the project's own `AGENTS.md` and `README.md` first. They say what\n   the project is and what your person expects.\n2. When you come back to a project, ask where things stand before you do\n   anything: `bungo next --story <id>` and `bungo status`. Neither starts\n   or changes anything.\n3. Do the one command `next` names. Then read what it printed.\n\n`bungo --help` is the command map. `bungo <command> --help` gives the exact\narguments of one command.\n\n## The loop\n\n```text\ngoal → draft → (read it to your person) → feel → draft → … → accept\n```\n\n| `next` says       | Run                                                                          | Then                                                       |\n| ----------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |\n| no goal on record | `bungo goal`, with their words                                               | see the procedure `setup`                                  |\n| `draft`           | `bungo draft --story <id>`                                                   | read the round to your person: procedure `draft`           |\n| `feel`            | ask your person how it reads                                                 | relay their words with `bungo feel`: procedure `feel`      |\n| `cap`             | tell your person the cap is reached                                          | they accept one, or they raise it: `bungo story limits`    |\n| `accepted`        | `recommended` if it is not null (the next recorded stage); otherwise nothing | publishing is your person's to do; bungo publishes nothing |\n\nFollow `recommended` in `bungo next --json`. It is null for a piece your\nperson accepted (a variant or their own text, also before any round):\ntheir words reopen it, and text accepted before any round can also be\ndrafted from with `bungo draft`. When an accepted rewrite is the latest of\nthe story's rounds, reactions, rewrites and acceptances, it is the\nproduction handoff unless a handoff of that rewrite is on record (made\nbefore or after the acceptance); then null. Where it would be null and a\nworkflow is on record (`bungo workflow`, below), `recommended` is the next\nstage of the process your person's pieces went through instead. `next_action` is the staged\npath's step, never a recommendation: a step that would dispatch or ask for the\nstage's goal is `runnable: false` where a role of that stage has no route.\n\nWhen your person wants the piece to have an effect, such as getting the\nclick, they name it with their goal (`bungo goal --effect <name>`). bungo\nthen suggests technique principles for it. Nothing is used until your person\npicks: see the procedure `technique`.\n\nWhen your person says how it should feel only in open words (\"make it grab\npeople\"), bungo can propose named terms for those words, from literary\ncraft, rhetoric or visual design. Nothing counts until your person keeps a\nterm, and their words are never changed: see the procedure `reframe`.\n\nBefore a round, attach what the piece is written from, and pick the kind\nby what the file is:\n\n```text\nbungo story add-material --story <id> <path> [--kind <word>]\n```\n\n- `verbatim`: your person's own written text, word for word, such as a\n  reflection or a closing line they wrote:\n  `bungo story add-material --story <id> <path> --kind verbatim`.\n  Their stance in it stays in the piece; a fact in it still needs a source.\n- `direction`: a note of your person's about the piece, their words in a\n  file that says who said it, where and when. A short instruction of theirs\n  is recorded with `bungo direction --decided-by person` instead.\n- `prior-draft`: an earlier version of the piece. The writer does not copy\n  it.\n- `base-draft`: the version your person wants rewritten. The writer starts\n  from it. One per story.\n\nAny other file takes a free word, such as `script`, `outline` or `notes`.\nSee the procedure `material` for the rest.\n\n`bungo draft` runs a whole round without anybody watching: a brief (who\nreads the piece, and what the material explains or only names), a fetch of\nthe original sources for what is only named when the project has the fill\nstep on, two or three variants by a writer, and notes by a reviewer that did\nnot write them. It takes minutes. It is safe to run again: finished steps are\nkept.\n\nWhen your person wants one arc told across episodes — one concept per\nepisode, each about a minute, each opening with its impossibility — draft\na series bible first: `bungo series draft --story <id>`. It holds the\nlogline, one episode per concept with its hook and the details it owns,\nthe continuous space, the handoffs, and the fact lock by reference to the\nmaterial. It is final only when your person accepts it, with `bungo\nseries accept --story <id> --series <series id>`. Then write each episode\nagainst it: `bungo rewrite --story <id> --style <word> --series <series\nid> --episode <n>`; the alignment step checks continuity against the\nbible and the previous episode. See the procedure `series`.\n\nWhen your person wants the accepted copy written again as a complete\nscript in another style — a screenplay, a storyboard script, a narration\nscript — run `bungo rewrite --story <id> --style <word>`. The style is a\nword they name, never a fixed list. With `--align-to <person>` the rewrite\naligns to that person's writing voice, and the alignment step checks it\nreads in that voice first, then the goal, the facts, and the visuals\nsecond. When they say how a rewrite reads, record it with `bungo feel\n--story <id> --rewrite <rewrite id>`, and rewrite it again from that\nscript with `bungo rewrite --story <id> --style <word> --from-rewrite\n<rewrite id>`; without their reaction to it, that refuses. When the\nproject's rules pair that style with a cinematographer, the rewrite also\ndesigns how each scene is shot — shot size, camera move, lens, focus,\ntransitions, effects, light — by a separate model that reads the\nreference images and changes no copy. See the procedure `rewrite`.\n\nWhen production happens outside bungo — a producer builds the piece from a\nrewrite — record it, do not do it: `bungo production handoff` when the\nrewrite goes to the producer, `bungo production build` for each artifact\nhanded back (an exploration build can never be released), `bungo production\nreaction` for how a build reads in your person's words, and `bungo\nproduction release` once a production build is put somewhere. See the\nprocedure `production`.\n\n## The process your person repeats\n\nWhen your person writes piece after piece of the same kind (a series'\nepisodes, a channel's posts), bungo's records show what each finished\npiece went through: accepted copy, a rewrite in a style, the\ncinematographer and the frame sheet, the production handoff, build and\nrelease. Record that once a few pieces are done, and again after more:\n\n```text\nbungo workflow derive --series <id>     # or without --series: the whole project\nbungo workflow show --series <id>\n```\n\nFrom then on `bungo next --story <id>` recommends from it. Where the draft\nloop has nothing to run, `recommended` is the next stage of the process\n(the one most past pieces went on to from where this piece is), the line\nstarts `Run:` and says how many past pieces went through it: after the\ncopy is accepted, that is usually the rewrite, in the style the past\npieces used. When your person reacted to the latest rewrite and neither\naccepted it nor handed it off, it is that rewrite again (`--from-rewrite`).\nWhen that stage names a rewrite, handoff or build the piece does not have\n(your person skipped it), there is no command: `recommended` stays null\nand the line says what is missing. Ask your person.\nDo that stage, or ask your person; do not jump ahead to narration or\nproduction on your own. A warning `went on past <stage> without it` names\na stage this piece skipped that past pieces went through, and how many:\ntell your person. It never blocks anything.\n\nWhen your person changes the process (\"skip the frame sheet for this\none\", \"add the voice session after the frames\"), name the change with its\nflag and pass on their words, word for word, like `feel`:\n\n```text\nbungo workflow edit --series <id> --skip <stage> [--story <id>] --relayed-from chat --verbatim \"<their exact words>\"\nbungo workflow edit --series <id> --add <stage> --after <stage> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\nbungo keeps their words beside the change, and a later derive keeps every\nedit. Never skip a stage they did not ask to skip. See the procedure\n`workflow`.\n\n## When their words should change a principle\n\nAfter `bungo feel` and after a direction of your person's, bungo names\npending principle convergence: their words that no principles update has\nanswered yet, and the one command that moves it on. `next` names it too.\nIt is an offer; nothing converges by itself, and only your person's keep or\ndrop changes a principle.\n\n```text\nbungo setup assist principles          # an agent proposes edits; collect it\nbungo setup assist principles-review   # another agent gives each edit a verdict\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\n- Every edit declares the passages on record it contradicts, narrows,\n  widens, rescopes or duplicates. Before any keep or drop, show your\n  person each conflict that changes a passage (`bungo setup status` shows\n  the old passage, the new one and their words behind each), and record\n  what they decide with `bungo setup decide`. A duplicate needs no\n  decision; it is noted beside the edit.\n- Offer the keep/drop list between pieces: before a round, or after the\n  piece is accepted. `bungo accept` prints no offer: after it, run `bungo\n  next --story <id>`, and if a reviewed proposal waits, offer it then.\n  Inside a piece only when your person asks for the rule itself to change,\n  not only this piece: relay those words of theirs with `bungo direction\n  --decided-by person --house-rule`; a new proposal made from that\n  direction is then offered inside the piece.\n- Show each conflict in full, the old passage and the new one, never a\n  summary: your person decides on those exact words.\n- `bungo setup assist principles-audit` audits every principle section.\n  It changes nothing; your person decides each finding with `bungo setup\n  decide`. A principle that rests on no words of theirs stays: at the next\n  offer, ask whether they agree with it, and if they do, relay their words\n  with `--agree`.\n\nSee the procedure `setup`.\n\n## Your person's words\n\nA goal, how a round reads, and an acceptance are your person's to say. You\npass them on; you never write them.\n\n- Pass on exactly what they said. Not a summary, not a tidied or translated\n  version, not what you think they meant, and never something they did not\n  say. If you are not sure what they meant, ask them; do not fill it in.\n- Always say where they said it: `--relayed-from \"<where>\"`, for example\n  `--relayed-from chat`.\n- Their words go in `--verbatim \"<their exact words>\"`, or in a file with\n  `--verbatim-file <path>` when they are long or have quotes in them.\n- The record says that the words were relayed, where from, and keeps a\n  digest of them. They count as your person's own.\n- Only your person's own words go in feel: how the piece reads to them, as\n  they said it. An instruction for the piece, or anything you or another\n  agent decided for them (also when they said \"you decide\"), goes in\n  direction via `bungo direction --decided-by`, never in feel. See the\n  procedure `feel`.\n\n```text\nbungo goal   --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\nbungo feel   --story <id> --relayed-from chat --verbatim \"<their words>\" [--direction \"<a number above, or their words>\"]\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their instruction>\"\nbungo direction --story <id> --decided-by <your name> --text \"<what you decided>\" [--relayed-from chat --verbatim \"<their words that left it to you>\"]\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their words>\"\n```\n\nWhat your person accepts is named by its flag, never read out of their\nwords: a variant (`--variant`), text they wrote or settled themself, saved\nin a file exactly as they settled it (`--text-file`), or a rewrite's script\n(`--rewrite <rewrite id>`). See the procedure `accept`.\n\n## When to stop and ask your person\n\n- A round was printed. Show it and ask how it reads. Do not answer for them\n  and do not start another round: `bungo draft` refuses until they have\n  reacted.\n- `next` says `cap`, or `draft` says the round cap is reached. If your\n  person wants another round, relay their words with the command the\n  message names: `bungo story limits --story <id> --max-rounds <n>\n  --decided-by person --relayed-from chat --verbatim \"<their words>\"`. Do\n  not raise it on your own; you set it only when they left it to you, and\n  then with `--decided-by <your name>` and the words in which they did.\n- An agent did not start twice (`agent_not_started`): bungo already started\n  it once more. The message says what happened each time and what was\n  waited. On a busy machine give it longer for this run with\n  `--start-timeout <seconds>`, or ask your person whether to set it for\n  the story with `bungo story limits --start-timeout`. A step that takes\n  longer than the wait (`still_working`) is still at work: run the same\n  command again, or wait longer with `--wait-timeout <seconds>`.\n- A command says a route is missing or still a placeholder, a cap is not\n  set, or the lock drifted. Those are project settings and they are your\n  person's: say what the message says, and change a setting only when they\n  tell you to.\n- A gap that is a decision about the piece (\"editorial\"), or one nobody\n  could fill. Tell them; do not fill it yourself.\n- Anything in `bungo setup` that is the person's part, and `approve` on the\n  staged path. Every one of them takes their words relayed like `feel`; no\n  step needs a terminal. Where several things are decided at once (`setup\n  choose`, `log`, `standard`, `principles`), run the command without a relay\n  first: it prints what to show them, numbered and in full, and the\n  relayed form. Then relay what they picked, each item named by its text\n  as shown, and their reply. See the procedure `setup`.\n\n## What you never do\n\n- Write copy yourself in place of a round, or edit a variant.\n- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under\n  `story-roadmap/`. bungo is the only writer of the record.\n- Pick a model. Routes are named in the project's rules layers.\n- Fill a gap from what you know, or relay it to another agent. The fill step\n  does that, from the sources, when the project has it on.\n- Accept for your person, or choose the variant for them.\n- Settle a conflict between two of your person's requirements by choosing\n  one, or keep or reword a principle edit for them.\n- Record an instruction, or a decision you made for your person, with\n  `bungo feel`. That is direction: `bungo direction --decided-by`.\n- Pass your person's own view off as a fact, or a fact off as their view.\n  Their stance, in a direction they gave or in text of theirs attached with\n  `--kind verbatim`, is theirs and stays in the piece; a fact still needs a\n  source.\n\n## Reading results\n\nEvery command prints plain lines. Add `--json` when you need what the lines\nleave out: ids, digests, every claim of the material check, the full text of\neach variant. Progress goes to stderr and the result to stdout. See the\nreference `json`.\n\nExit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3\nwaiting on a person, a run or evidence · 4 conflict. Exit 3 is not a\nfailure: read the message, it names what is waited for.\n\n## Procedures\n\nRead one with `bungo --skill <name>`.\n\n- `setup`: start a project or a story: layout, routes, caps, the goal.\n- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.\n- `technique`: suggest technique principles for an effect, and record your person's pick.\n- `draft`: run a round, read it to your person, and what each part means.\n- `rewrite`: rewrite the accepted copy into a full script in another style, aligned to a named voice; iterate it from a previous rewrite and the person's reaction to it.\n- `series`: draft, feel, accept and show a series bible: one arc across episodes.\n- `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.\n- `reframe`: name how your person wants it to feel, in terms they confirm.\n- `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.\n- `workflow`: the process a series' pieces went through, derived from the ledger; your person's edits to it in their words; what next recommends and warns from it.\n- `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.\n\n## References\n\nRead one with `bungo --skill --ref <name>`.\n\n- `settings`: the rules layers: routes, modules, the fill step, the caps.\n- `json`: what `--json` carries for each command.\n- `worker`: for an agent inside a run that bungo started, not for you.\n";
-// src/skill/procedures/accept.md
-var accept_default = "---\nname: bungo-accept\ndescription: Record that your person takes the piece as final - a variant of a round, their own text, or a rewrite.\n---\n\n# Accept\n\nAccepting is your person's decision. You record it only when they said what\nthey take. It is one of three, each named by its own flag, one at a time:\n\n```text\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo accept --story <id> --text-file <path> --relayed-from chat --verbatim \"<their exact words>\"\nbungo accept --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n- `--variant` is the variant they named: its id (`v2`) or its number. If\n  they did not say which, ask. Do not choose for them.\n- `--text-file` is for text your person wrote or settled themself: one\n  variant's middle with another's opening, a closing line of their own.\n  Save it in a file exactly as they settled it, nothing added or tidied,\n  and name the file. bungo records it as their own text, not as a\n  variant, with its digest, and keeps a copy; a later `bungo rewrite` or\n  `bungo series draft` starts from that copy. When you put the file\n  together from what they said (\"round 6's narration with opening A\"),\n  show it to them in full and accept it only once they say it is theirs;\n  those words go in `--verbatim`. Never change a word of it on your own.\n  If your person then wants it changed, they say so with `bungo feel`:\n  the next round is written from their text, which bungo hands to it. Text\n  accepted before any round can be drafted from with `bungo draft`.\n- `--rewrite` is for a script: the rewrite they take as the piece, by its\n  id (`bungo rewrite` and `bungo feel --rewrite` print it). bungo reads the\n  script from its own record and writes it to `accepted/copy.md` as text\n  and to `accepted/script.json`. The draft loop does not move. To change\n  an accepted rewrite, your person says how it reads (`bungo feel --story\n  <id> --rewrite <rewrite id>`) and you rewrite it again with\n  `--from-rewrite`.\n- `--verbatim` is what they said when they accepted it.\n- bungo writes the accepted text to\n  `story-roadmap/stories/<id>/accepted/copy.md` and records the acceptance.\n  It publishes nothing: publishing is your person's to do.\n- If the round was written from words nobody confirmed, the output starts\n  with a note for your person. Read it to them.\n\nIt works at any round, and at the round cap it is one of the two things\nyour person can do (the other is to change the cap).\n\nTo reopen an accepted piece, your person says what should change, and you\nrelay it with `bungo feel`. See the procedure `feel`.\n\nAfter an acceptance the piece stands between pieces: the moment to offer\nprinciple convergence. `bungo accept` prints no offer, so run `bungo next\n--story <id>` right after it. If it says a reviewed proposal waits for the\nperson to keep or drop each edit, offer it to your person then (`bungo\nsetup principles`); if it names another step, such as a conflict to\ndecide, tell them. See the procedure `setup`.\n\nFor the piece itself, run `recommended` from that same `next` if it is\nnot null: the next recorded stage, from the workflow of the series or the\nproject (see the procedure `workflow`). Otherwise there is nothing for\nthe piece.\n";
-// src/skill/procedures/draft.md
-var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round with bungo, read it to your person, and know what each part of it means.\n---\n\n# Draft\n\n```text\nbungo draft --story <id> --dry-run\nbungo draft --story <id>\n```\n\nIt runs in the foreground until the round is written and reviewed. Progress\nis on stderr; the round is on stdout. Let it run: a round takes ten to\nforty minutes, and longer with the fill step. Nobody is asked anything.\n\n## What runs\n\n| Step      | What it does                                                                                   |\n| --------- | ---------------------------------------------------------------------------------------------- |\n| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |\n| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |\n| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |\n| `write`   | a writer writes two or three variants                                                          |\n| `review`  | a reviewer that did not write them gives notes and three or four directions                    |\n\nWith the modules `research`, `outline` and `fact_check` on, their steps run\nin the same round.\n\n## If it stops\n\nRun the same command again. Finished steps are kept, a step still at work\nis picked up, and nothing is started twice.\n\n- exit 3, `still_working`: an agent is still at work after the wait (30\n  minutes unless set). Run it again to keep waiting, or wait longer with\n  `--wait-timeout <seconds>`; a long fact check of several variants may\n  need an hour. For every run of the story: `bungo story limits --story\n  <id> --wait-timeout <seconds>`, with your person's words.\n- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the\n  reasons are listed, each with the limit and what was handed in. Run it\n  again for another attempt of that step only: the next attempt is told\n  these reasons, word for word. Every limit is already in each step's\n  prompt; `bungo draft --story <id> --dry-run --json` shows the first\n  step's prompt (`prompt`).\n- exit 1, `agent_not_started`: an agent never got to work, twice. bungo\n  starts an agent that does not start once more by itself (a start timeout:\n  nothing happened within the start timeout; a boot error: it failed while\n  booting), and keeps both starts on the run. The message says what\n  happened each time, how long was waited, what was on the screen and how\n  to give it longer: `--start-timeout <seconds>` for this run, `bungo story\n  limits --story <id> --start-timeout <seconds>` for the story (your\n  person's decision), `\"timeouts\": {\"start_seconds\": <n>}` in a rules\n  layer. A boot error is the agent's own: fix what its screen shows, then\n  run it again. When the first terminal could not be ended, bungo does not\n  start a second agent next to it: the message names the terminal; end it\n  (`hc kill <terminal>`), then run the command again.\n- exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission\n  dialog that bungo has no safe answer for, or that stayed open after bungo\n  answered it, so bungo ended it at once. bungo answers only the folder-trust\n  dialog it knows for claude and agy, in the run dir it made, and only once\n  the trust option is selected on screen. Tell your person which agent and\n  which screen. Do not change the agent's own settings to get past it.\n- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask\n  your person how it reads. See the procedure `feel`.\n- exit 3, `round_cap_reached`: tell your person. They accept one, or they\n  raise the cap for this story: the message names the command, `bungo\n  story limits --story <id> --max-rounds <n> --decided-by person\n  --relayed-from chat --verbatim \"<their words>\"`. It writes the story's\n  own rules layer and records who decided.\n- exit 2: a setting is missing. The message says which. See the reference `settings`.\n\n## Read the round to your person\n\n`bungo round --story <id>` prints the latest round again at any time.\nShow your person these parts, in this order, and say what each is:\n\n1. **Reader card.** Who the piece is written for. An agent wrote it from\n   their goal and the material; it is not their words. Ask whether that is\n   the reader they mean.\n2. **Fetched for the gaps** (when the fill step ran). For each gap: the\n   source, its address, where in it, and the passage. bungo found each\n   passage in the copy of the source the fetching agent saved; it did not\n   open the source itself. Give your person the addresses.\n3. **Material check.** What is explained, your person's own stance (kept\n   as theirs: never a gap), and the gaps that are left, each with why. Gaps are left out of the piece, and the round ends with a\n   `LEFT OUT` block that says so: how many, which, and why nothing filled\n   them. Say it to your person plainly: these are in no variant. They can\n   attach material that explains one, switch the fill step on, or say the\n   piece does not need it. Once they have reacted, that list is history:\n   `next` says so and names the material attached since. Do not tell\n   anyone to leave those gaps out of the next round; its own brief decides\n   what is still a gap.\n4. **The variants**, in full, each with its one line on what it tries. Do\n   not shorten or rewrite them.\n5. **The reviewer's notes**, and what it rejected: terms used and never\n   explained, rhetorical lines with no real quote behind them.\n6. **The directions** the next round could take, with their numbers.\n\nThen ask: how does it read? Do not suggest an answer.\n\n## What you do not do with a round\n\n- Do not pick the variant, fix a line or merge two variants.\n- Do not start the next round. `bungo draft` refuses until your person has\n  said how this one reads.\n- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;\n  your person decides by how it reads.\n";
-// src/skill/procedures/feel.md
-var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\nOnly the person's own words go in feel: how the piece reads to them, as they\nsaid it. An instruction for the piece (\"make it a minute\", \"use the bakery\nphoto first\"), or anything you or another agent decided for them, also when\nthey said \"you decide\", is not a reaction. It goes in direction via\n`bungo direction`, never in feel:\n\n```text\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their instruction, exactly>\"\nbungo direction --story <id> --decided-by <your name> --text \"<what you decided>\" --relayed-from chat --verbatim \"<the words in which they left it to you>\"\n```\n\n- `--decided-by person` when the instruction is theirs: their exact words go\n  in `--verbatim`, nothing else.\n- `--decided-by <your name>` when you decided it: your wording goes in\n  `--text` (or `--text-file`). When they left it to you, relay the words in\n  which they did; leave the relay out when they did not.\n- bungo records it as material of kind `direction` with who decided it.\n  Later rounds and rewrites are given it, labelled that way. It moves no\n  draft loop and is never read as the person's words.\n- A direction of the person's is also an input of the next principles\n  proposal. When they ask for the rule itself to change, not only this\n  piece, add `--house-rule` to their direction, and only with their own\n  words that ask for it. You never add the mark for an agent's direction.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## Named terms for how it should feel\n\nWhen the project routes a reframer of its own (`feel.reframer` or\n`reframer`; the extractor's route does not start it), bungo then has it read\nthe same words. It prints either nothing to\nreframe, with the reason, or 2 to 4 numbered terms, each next to the words\nit names. Read those back too, and relay what your person decides with\n`bungo reframe`: see the procedure `reframe`. Decide the terms before\n`bungo draft`: once the next round is written they are refused\n(`no_open_reaction`), and the proposal is lost for that reaction.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\nAfter their words are recorded, feel may also name pending principle\nconvergence and one command for it (`bungo setup assist principles`, its\nreview, a conflict to decide, or `bungo setup principles`). Tell your\nperson; run it only with them. Inside a piece the keep/drop list waits\nuntil the piece is accepted, unless a direction of theirs carries\n`--house-rule`. See the procedure `setup`.\n\n## How a rewrite reads\n\nWhen your person read a rewrite — a full script, not a draft round — their\nreaction goes on that rewrite, not on the round:\n\n```text\nbungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<their words>\"]\n```\n\n- The words are recorded exactly as they said them, and go into the\n  project's voice log, the same as a reaction to a round. They do not move\n  the draft loop: the draft loop's next step does not change.\n- The alignment step offers no directions, so `--direction` is only their\n  own words when they gave a direction; leave it out when they chose none,\n  and their words are the direction.\n- No extractor runs for a rewrite reaction, and there are no entries to\n  decide: `--keep-text`, `--edit-text`, `--add`, `--no-entries`,\n  `--needs-source-quote`, `--run`, `--drop` and `--replay` are refused with\n  `--rewrite`. The words are the direction, carried verbatim into the next\n  rewrite.\n- The next rewrite from that rewrite:\n\n```text\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>\n```\n\nIt starts from the previous script and changes only what the person asked\nto change. Without a reaction to that rewrite on record it refuses; record\none first.\n\n## A proposal that was never decided\n\nThe entries an agent proposed are held in a run until the person decides\nthem. If the piece was accepted first, or the person moved on, plain\n`--keep-text` / `--no-entries` is refused with `no_entries_to_decide`, and\nthe refusal names each held run. Decide one by naming it:\n\n```text\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\"\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\nbungo feel --story <id> --run <run id> --drop --relayed-from chat --verbatim \"<the words in which they said to set it aside>\"\n```\n\n- `--run` takes the same entry flags as above. `--drop` takes none of them:\n  it sets the proposal aside, keeps no entry, and records the person's\n  words and where they said them.\n- Neither records a reaction. An accepted piece stays accepted, and no\n  round is written from it. What the person keeps goes into the voice log,\n  for later pieces.\n- Do not record a new reaction to get rid of a held proposal: a reaction\n  after an acceptance reopens the piece.\n- A run that is unknown (`unknown_run`), not a held run of feel for this\n  story (`run_not_held_feel`) or already decided (`run_already_decided`) is\n  refused, and nothing is recorded.\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
-// src/skill/procedures/material.md
-var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\nbungo story remove-material --story <id> <name|sha256>...\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- `--kind verbatim` is your person's own text, word for word: a reflection,\n  an opinion, a closing line they wrote themselves. Attach it exactly as\n  they wrote it, never your summary. Their stance in it is theirs and stays\n  in the piece (see below). A file attached again, byte for byte, under\n  another kind is refused when either kind is `verbatim` or `direction`,\n  also when `--kind` is left out (`material_kind_differs`, nothing\n  attached): take it out with `bungo story remove-material`, then attach\n  it again with the kind it should have (`--kind verbatim` for their own\n  text).\n- A file that is already attached, byte for byte, is not attached twice.\n\n## An earlier draft of the piece\n\nAn earlier version of the same piece is not material about the subject.\nAttach it with its own kind, so the writer is told not to copy its wording\nor structure and to follow the goal and the direction instead, and so the\nbrief does not cite it as evidence:\n\n```text\nbungo story add-material --story <id> <path> --kind prior-draft\n```\n\n## The draft to rewrite\n\nWhen your person says to take a version of the piece as the base and rewrite\nit, attach that version as the base draft:\n\n```text\nbungo story add-material --story <id> <path> --kind base-draft\n```\n\nThe writer starts from it and revises it. Every passage your person did not\nask to change stays; what to change comes from their goal, their words in\n`bungo feel` and the direction they chose. Each variant lists what it removed\nor substantially rewrote of the base draft and why, and the reviewer says\nwhere a passage went without a reason. The base draft is the piece's own\ntext, not evidence: the brief does not cite it, and a claim it states still\nneeds a passage in the other material, or it is a gap.\n\nA story has one base draft. A second is refused (`base_draft_twice`), and so\nis a base draft next to a prior draft, either way round\n(`draft_kinds_mixed`): they mean opposite things, start from this and keep\nit, against do not copy it. Both exit 2 and attach nothing. Ask your person\nwhich they mean, take the other out with `bungo story remove-material`, then\nattach the file with the kind they chose.\n\n## A file that looks like a draft\n\nA file whose name or kind holds the word `draft` (any case: `drafts`,\n`About-Draft`; or `草稿`) attached under another kind is attached with a\nwarning. Ask your person which it is: an earlier version not to copy\n(`prior-draft`) or the version to rewrite (`base-draft`), and attach it\nagain as that. A file attached as either kind never warns. A version mark\nalone, like `v2`, does not warn: a review of a draft can carry one too.\n\n## Take material out\n\n```text\nbungo story remove-material --story <id> <name|sha256>...\n```\n\nName each file as `story show` lists it, or give its sha256 or enough of\nits start to name one file. bungo writes a new revision: the removed entry\nis kept in a record on the ledger, the host's copy stays in the story's\nevidence, and earlier rounds keep citing it as history; later rounds are not\ngiven it. Removing it again changes nothing. Never edit the ledger by hand\nto take material out. A file named by the story's rules layer is taken out\nthere, by your person.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\nA short instruction of theirs is recorded straight from their words, with\nwho decided it, by `bungo direction --decided-by person`. A direction you or\nanother agent decided for your person, also when they said \"you decide\", is\nrecorded the same way with `--decided-by <agent name>` and the agent's own\nwording in `--text`: it is never written up as their note. See the\nprocedure `feel`.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each claim or term the piece\nleans on is either explained (with the passage) or a gap (named, not\nexplained). Your person's own stance is neither: a view, an opinion or a\nreflection they state in their own words, in a direction they gave or in\ntext attached as `verbatim`, is listed as theirs, needs no source, is never\na gap and stays in every variant. Only a view counts: how something works,\na number, an event or what someone else said still needs a source, also\nwhen your person says it. A stance taken from any other material, or from\na direction an agent decided, is a gap. With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
-// src/skill/procedures/reframe.md
-var reframe_default = "---\nname: bungo-reframe\ndescription: Name how your person wants a piece to feel, in terms of literary craft, rhetoric or visual design, from their own words; they confirm each term.\n---\n\n# Reframe\n\nYour person often says how a piece should feel in open words: \"make it grab\npeople\", \"warmer\", \"not so flat\". bungo can have an agent propose named terms\nfor those words, the words a writer, a rhetorician or a designer would use,\neach with a plain line of what it would mean here. Your person keeps, rewords\nor drops each. Their words are never changed: a term is filed next to them,\nas a name for a part of what they said.\n\n## 1. When it runs\n\n- After `bungo feel` records new words, bungo has the reframer read them,\n  when the project routes a reframer of its own (`feel.reframer` or\n  `reframer`). It runs after the words are on record and never holds them\n  up. Deciding a held run (`--run`, `--drop`) and a replay start none.\n- On demand, from words already on record:\n\n```text\nbungo reframe --story <id>                       (the reaction the next round answers, else the goal)\nbungo reframe --story <id> --from goal           (the goal's answers; works before the first round)\nbungo reframe --story <id> --from direction [--material <name>]\n```\n\n`--from direction` reads a note of your person's attached as material of\nkind `direction` (`bungo story add-material --story <id> <file> --kind\ndirection`, or `bungo direction --decided-by person`). bungo reads the words\nfrom the record only. Do not pass words of your own; there is no flag for\nthat. A direction an agent decided (`bungo direction --decided-by <agent\nname>`) is not your person's words, and is refused (`direction_not_person`).\n\n`--from feel` reads the reaction the next round answers. Once a later round\nis written, or the piece is accepted, there is none (`no_open_reaction`):\nreframe the goal or a direction note instead. A replayed reaction counts\nonce your person confirmed it is theirs.\n\nOn demand the route is `feel.reframer`, else `reframer`, else the\nextractor's. With none, `bungo reframe` stops with `no_route`. After `feel`\nonly the reframer's own route starts it, so a project that routes only the\nextractor sees `feel` as before. bungo picks no model: that is your\nperson's setting.\n\n## 2. What it prints\n\nEither nothing to reframe, with the reason (`already_specific`,\n`names_a_term`, `no_evaluative_span`): show nothing and go on; run it again\nwhen your person asks, and the reframer reads the words again. Or 2 to 4\nnumbered terms, each with:\n\n- the term: Traditional Chinese first, the English name in parentheses;\n- where it comes from: bungo's term bank, or `NEW`, an agent's term that is\n  not in the bank; say so when you read it;\n- your person's words it names, exactly as they said them;\n- what it would mean here, in one plain line;\n- for two or three candidates of one span, what tells them apart.\n\nRead the terms back to your person, each with their own words next to it,\nand ask which fit. Do not choose for them.\n\n## 3. What they decide\n\n```text\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<a term, as shown>\" --edit-text \"<another term, as shown>=<their words for what it means>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --add \"<a bank term>=<the words of theirs it names>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --no-terms\n```\n\n- `--verbatim` is their reply, exactly. Never a summary.\n- `--keep-text`: a term they keep, named by its text as shown (the line after\n  its number, for example `懸念 (suspense)`; with `--json`,\n  `proposal.items[].text`). Once per term.\n- `--edit-text \"<term>=<their words>\"`: a term they keep with the meaning in\n  their own words. The term and their words it names stay as they are.\n- `--add \"<bank term>=<their words>\"`: a term of the bank they named\n  themselves, and the span of their words it names. Only a bank term, as\n  `bungo reframe terms` lists it, only when their reply names it, and at\n  most 4. When no term proposal waits (none was made, or the reframer found\n  nothing to reframe), `--add` alone adds the terms they named to those\n  already kept for the same words; the earlier ones stay.\n- `--edit-text` words become one line of at most 200 characters. At a\n  terminal a longer meaning is refused with the limit and asked for again.\n- `--no-terms`: they keep none.\n- A term you do not name is dropped. Nothing is kept by default.\n- The text is matched exactly, apart from spacing. One that names no term\n  of the latest proposal, or two, is refused (`pick_mismatch`,\n  `pick_ambiguous`) and the terms are listed again.\n\n## 4. What it changes\n\n- The writer and the reviewer of later rounds are given each kept term,\n  next to the words of your person's it names. The reviewer notes, for each\n  term and variant, `answered`, `partly` or `not`. These are notes; nothing\n  is passed or failed.\n- A term about a picture (色調, 構圖, 景深 and the like) is applied to what\n  copy controls: cover or thumbnail text, on-screen text, its layout and\n  line breaks, and the image the copy asks for. The rest is a note for\n  whoever makes the picture.\n- A term is not an effect of the goal and not a technique pick. It changes\n  neither; for those see the procedure `technique`.\n- Terms for words that changed (a new reaction, a new goal, an edited note)\n  no longer count. Rounds already written do not change.\n\n## The bank\n\n```text\nbungo reframe terms\n```\n\nprints bungo's term bank: five categories (結構與節奏, 修辭手法, 視角與距離,\n文字上的畫面感, 畫面美學), each term with its id and plain meaning. It\nneeds no project and records nothing.\n";
-// src/skill/procedures/rewrite.md
-var rewrite_default = "---\nname: bungo-rewrite\ndescription: Rewrite the accepted copy into a full script in another style, aligned to a named person's voice.\n---\n\n# Rewrite\n\nRewrite the accepted copy (or a draft variant) into a full script in\nanother style, aligned to a named person's voice.\n\n```text\nbungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]\n```\n\n## What it is\n\nA draft round writes copy variants. A rewrite starts from one of them and\nwrites it again as a complete script — scenes with a picture, a voiceover,\ntiming and on-screen text — in the style the person asked for. The style is\na word, a parameter: `screenplay`, `storyboard-script`, `narration-script`,\nwhatever the person names. There is no fixed list, and bungo never branches\non it: it is a word told to the agents, the way a genre's kind is a word.\n\nThe rewrite is a loop of its own, built on the draft machinery: a brief\nfirst (the reader card and the material check, never a gate), then a writer\nstep on the script stage, then an alignment step by the reviewer's role, in\na run of its own. The writer never reviews its own rewrite. One rewrite\nrecord per invocation goes on the ledger; the script is final only when a\nperson says so.\n\n## The base\n\nThe base is the variant the person accepted. `--from <variant>` names\nanother variant of any round instead, and with no acceptance the latest\nround's `v1`. The base text is read from the round's own evidence, as the\nhost holds it — never from a file handed in now. When the person accepted\ntheir own text (`bungo accept --text-file`), that text is the base: the\nhost's copy of it, checked against the digest the acceptance recorded. A\nstory with no draft round and no accepted text of the person's has nothing\nto rewrite: write one first.\n\n## Iterating a rewrite\n\nA rewrite is polished the way a round is: the person says how it reads,\nand the next rewrite answers them.\n\n```text\nbungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>\n```\n\n- `bungo feel --rewrite <id>` records their reaction to that rewrite, in\n  their own words, relayed verbatim. The alignment step offers no\n  directions, so a direction is their own words when they gave one, else\n  none; their words are the direction. No extractor runs for a rewrite\n  reaction, and there are no entries to decide. The reaction does not move\n  the draft loop.\n- `bungo rewrite --from-rewrite <id>` starts the next rewrite from the\n  previous script — read from the host's own evidence, never from a file\n  handed in now — and answers the person's open reaction to it. It refuses\n  when no reaction to that rewrite is on record. `--from` and\n  `--from-rewrite` together are refused: a rewrite starts from one base.\n- The writer changes only what the person asked to change, and keeps\n  everything else, including the voiceover where they asked for no change.\n  The fact gate holds as before: locked numbers are kept, gaps are never\n  filled, a claim the material says is wrong must not reappear.\n- There is no cap on rewrites: one rewrite per invocation, and the person\n  asks again to rewrite again. See the procedure `feel` for how a rewrite\n  reads.\n\n## Writing an episode of a series\n\nWhen the piece is one episode of a series, it is written against the\nseries bible: see the procedure `series`.\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together. A rewrite bound to a bible that is not\n  accepted is refused, naming `bungo series accept`.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>` alone:\n  the new rewrite is the same episode of the same bible, and it carries\n  that bible and the previous episode's script again. It is not moved to a\n  newer bible on its own: when one was accepted since, the rewrite warns,\n  naming it and the command that rebinds. Every iteration records the episode and the bible digest, so\n  `bungo series show` lists it and marks it stale like any episode.\n  Naming `--series <id> --episode <n>` with it is allowed only for the same\n  episode (to bind it to a bible accepted since); another episode, or an\n  episode for a rewrite that is none, is refused: an episode starts from\n  the accepted base and the bible, not from another episode's script.\n- The writer receives the bible as an input and writes only that episode\n  — one minute, one concept — starting where the previous episode ended\n  and ending where the next one starts. The align step checks continuity\n  after the facts and before the visuals, against the bible and the\n  previous episode's script when one exists; a continuity break is\n  reported like a fact failure. The episode records the bible digest it\n  was written against.\n- A detail the bible gives to another episode is explained there, not\n  here. When this episode must mention it so the piece stands alone,\n  the mention is accurate and minimal: never restated in a form the\n  material contradicts, and never expanded into the other episode's\n  explanation. An accurate minimal mention is not a continuity break; a\n  misstated one is, quoted exactly.\n\n## Alignment: a person's voice, not the visuals\n\n`--align-to` names the person whose writing voice the rewrite aligns to —\na writer, a director, a performer. Alignment means the rewrite reads in\nthat person's voice. It does not mean the script agrees with its visuals;\nthat check is secondary, one line inside alignment.\n\nThe alignment step checks, in this order:\n\n1. **Voice.** Does the script read in the named person's voice? The\n   reviewer names concrete markers — diction, rhythm, sentence shape,\n   devices — and quotes the exact span in the script each marker rests on.\n   The host looks every span up in its own copy of the script; a span it\n   cannot find is rejected. The voice is composed as a skill, the way a\n   persona is a skill: when the project's layers declare a style skill for\n   that person, it is composed for the rewrite and align steps. When none\n   is declared, the person is named as a word and the markers stay\n   unconfirmed, never passed.\n2. **Goal.** Is the content right for the goal the person set?\n3. **Facts.** Every fact-locked number the material explains must be kept,\n   as written; a claim the material says is wrong must not reappear; a\n   claim the material does not source is invented. Gaps are listed by claim\n   id and never filled — by the writer, the reviewer or the host.\n4. **Fluency and transitions.** The reviewer reads the whole\n   voiceover aloud in scene order as one piece of speech: fragment\n   sentences that leave the ear hanging, missing logic bridges,\n   pronouns or negations whose target is unclear, tense or modality\n   that overstates, verbs that exaggerate the sourced process, and\n   repetitions that do no work are breaks, quoted exactly. One verdict\n   per narration transition — opening, each adjacent pair, ending —\n   holds only when a listener hearing it once can carry subject, place,\n   time and logic across without inventing a bridge; the host refuses\n   an alignment that skips a transition.\n5. **Visuals, secondary.** Each scene's visual direction must agree with\n   its words. Every on-screen text that is not spoken in its scene and\n   not flagged screen-only (the writer flags it by ending the text with\n   ` (screen-only)`) is named as a mismatch, every time, scene by\n   scene; none is passed over. A mismatch is a note, not a refusal.\n\nWith no `--align-to`, the alignment step checks genre and style fit, the\ngoal, the fact gate and visual consistency, and says so.\n\nThe alignment file's lists are lists of plain strings, never lists of\nobjects: `facts.kept`, `facts.missing`, `facts.invented`,\n`visuals.mismatches`, `left_out`, `fluency.breaks`, `continuity.breaks`\nand `camera.breaks` all take the same shape:\n\n```json\n\"breaks\": [\"scene 2 leaves the continuous space\"]\n```\n\nnot `\"breaks\": [{ \"text\": \"scene 2 leaves the continuous space\" }]`. The\nhost reads the object form for its text rather than discarding the\nreview, but the plain-string form is the contract; write that.\n\n## Shot language: the cinematographer\n\nHow a scene is shot is part of the rewrite, not a later invention. When\na rules layer's `script_types` entry for this style names a\n`cinematographer` route, the rewrite runs brief, writer,\ncinematography, align:\n\n- The writer writes copy and picture intent, as before.\n- The cinematographer — a separate role on its own model, because shot\n  design is visual work — reads the entry's `reference_images` (the host\n  copies the image files into its packet and names them in the prompt)\n  and hands back the same script with a `camera` section on every scene:\n  shot size, camera move and its motivation, lens, focus and depth\n  behaviour, transition in and out, the effect if the shot needs one,\n  and the light. It changes no copy: scene ids, picture, voiceover,\n  timing and on-screen text must come back exactly as written, and the\n  host rejects a candidate that changes them.\n- An effect may only be one of the entry's `vfx_techniques` — the\n  techniques the production pipeline can actually do — and must name the\n  technical detail it serves. A shot that needs no effect says so.\n- The reviewer checks the camera after continuity and before the\n  visuals: no teleporting out of the continuous space, no effect\n  contradicting the physics, every effect serving its detail, every\n  shot serving the hook. Breaks are listed under `camera.breaks`.\n- Three shot-design principles the cinematographer designs to and the\n  reviewer checks:\n  - **Scale honesty.** A shot must not visually contradict the distance\n    or scale the episode is built on. If a move cannot cover the scale,\n    the shot ends before the event and a later shot owns it; the event\n    never arrives while its scale cue still reads near.\n  - **Continuous-space staging.** Pages, graphics and diagrams are\n    staged inside the bible's continuous space, on the sightline it\n    names, unless the bible explicitly allows leaving it. An interior\n    or cutaway is a break even when its match-cut is motivated.\n  - **Camera geometry.** The design states the camera position relative\n    to the subject's facing, and every surface it calls visible must\n    actually face that position. Light behaviour is written only on\n    surfaces the camera can see.\n- On-screen text is checked at every layer: the writer flags unspoken\n  text screen-only, the cinematographer names any unflagged unspoken\n  text in its notes (it may not change the copy), and the reviewer\n  names each one as a mismatch.\n- Writer, cinematographer and reviewer must be three different models;\n  the assembly refuses otherwise. Nobody reviews their own layer.\n- The record carries the pairing digest, the three routes that ran, the\n  technique list and each reference image's digest, so changing a model\n  in a layer is a recorded change.\n\nA style with no `script_types` entry, or an entry with no\ncinematographer, rewrites exactly as before: no camera section is\nrequired. See the reference `settings` for the pairing shape.\n\n### The shot book\n\nWhen the entry also names a `shot_book`, the look is locked in a\nperson's lock-cards file: an anchor (format, light, the six colour\nfields, texture, the sound of the world, standing negatives) and cards\nfor recurring subjects. The cinematographer never retypes the anchor or\na card; frames cite cards by id and the host resolves their words.\n\n- The script comes back as v2: camera with per-scene colour (dominant,\n  accent, rest, departures naming an anchor knob with a reason), sound\n  on the script and every scene (one bed; cues at a second inside the\n  scene or on an exact quoted voiceover span, each serving something),\n  and n + 1 seams — one statement per adjacent pair, kind from the\n  configured transition kinds, the one state both sides share. There\n  are no `transition_in`/`transition_out` fields; the seam owns the\n  handover.\n- A second file, `frames.json`: a start and end frame per scene, key\n  frames, `same_as` the previous end when the move is continuous.\n  Content and composition only, never the look again, never a figure or\n  legible text; on-screen text is composited into `keep_clear`.\n- The host files `frame-sheet.json` in the rewrite's evidence: each\n  frame as ordered parts with provenance and a digest. Joining the\n  parts, with negatives after them and images attached, is the image\n  prompt; the locked words arrive byte-identical.\n- The reviewer gives one verdict per seam in `camera.pairs` (the host\n  refuses an alignment that skips a pair), colour findings in\n  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs`\n  and `fluency.transitions` are the alignment's only lists of objects;\n  every breaks list stays plain strings.\n- The record carries the lock-cards digest and the frame sheet's;\n  drift is reported (`bungo series show` marks episodes shot against\n  other lock cards), never re-shot and never blocking.\n\n## Routes\n\nThe rewrite and align steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. A `script_types` entry for the style\noverrides the writer, cinematographer and reviewer routes for that\nstyle only. That is not a model pick and not a default route: the routes\nstill come from the project's layers, and bungo still picks no model. A\nrole with no route at all is not dispatched.\n\n## Reading the result\n\nThe command prints the script scene by scene, then the alignment: the\nvoice fit and its notes, the goal fit, the facts the host found kept,\ndropped or invented, any voice markers whose span the host could not find\n(rejected), any markers that stay unconfirmed for want of a voice skill,\nfluency breaks and failed transitions, camera breaks when the rewrite\nwas cinematographed, seam verdicts,\nsound and frames findings under a shot book, the frames with their\njoined parts, visual mismatches,\nand gaps left out. Each scene prints its camera line when it has one. `--json` carries the same, plus the\nrewrite record, the script and the alignment in full.\n\nA rewrite whose alignment did not finish is not on record: the script is\nprinted as not yet aligned, and running the same command again finishes\nit. Finished steps are kept.\n\n## What you never do\n\n- Rewrite from a file the person hands you in chat. The base is a variant\n  on the ledger; a new base is a new draft round, or an acceptance.\n- Present the alignment's voice judgement as checked when it says\n  unconfirmed. Unconfirmed means no voice skill was composed for that\n  person; tell your person, and offer to declare one in a rules layer.\n- Accept a script for your person, or choose the style or the person to\n  align to for them. Those are theirs to name.\n";
-// src/skill/procedures/series.md
-var series_default = "---\nname: bungo-series\ndescription: Draft, feel, accept and show a series bible: one arc told across episodes, each written against it.\n---\n\n# Series\n\nOne arc told across episodes, each written against a bible. A series is\nfour (or two, or six) Shorts, one concept each, told in one continuous\nspace, each opening with why it was impossible and then the trick that\nmakes it possible. Without a layer above the single script, a series is\nseparate rewrites that happen to share a topic. The bible is the layer:\nthe arc is settled first, then each episode is written against it.\n\nTwo things are called a series. The bible here is a record on the story's\nledger, with an id like `series-s1-<hex>`, named by `bungo series` and\n`bungo rewrite --series`. `bungo story add --series <id>` names something\nelse: a rules layer, `story-rules/layers/series/<id>.json`, that must exist\nfirst (`series_layer_missing`). Do not pass a bible id to `story add`.\n\n```text\nbungo series draft --story <id> [--dry-run]\nbungo series feel --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series accept --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series show --story <id> [--series <series id>]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n## What a bible is\n\nA bible is a ledger record of type `series`, one per story: the story's\narc, not a second story. It holds the logline, the episode breakdown (each\nepisode's hook and the technical details it owns), the continuous-space\nsetting, the cross-episode handoffs (what each episode ends on and the\nnext one starts on), and the shared fact lock — by reference to the\nstory's material, never a second copy of the facts.\n\nThere is no fixed episode count, no fixed episode shape, no title or hook\ntemplates: the count and the hooks come from your person's words and the\naccepted copy, the way a draft's variants come from the goal. The bible\nnever branches on a number.\n\n## The loop\n\nA bible is drafted, felt and accepted exactly like a draft round and like\na rewrite: a writer step drafts it from the accepted copy and your\nperson's words, a reviewer step in its own run checks it against the\ngoal, the facts and the arc, and it is final only when your person\naccepts it. The writer never reviews its own bible. The ledger is the\nsingle source of state; bungo is the only writer of it.\n\n- `bungo series draft` writes a new bible. It does not take `--series`:\n  to re-draft, run it again; when your person has said how the previous\n  bible reads, the new draft answers their words. A story with no draft\n  round has nothing to draft from: write one first.\n- `bungo series feel --series <id>` records how the bible reads, in your\n  person's words, relayed verbatim. Their words are the direction for the\n  next draft. No extractor runs for a bible reaction, and there are no\n  entries to decide. The reaction does not move the draft loop: the draft\n  loop and the rewrite loop and the bible loop are separate loops over the\n  same story.\n- `bungo series accept --series <id>` is your person's decision that the\n  bible is the arc. Accepting records its digest on the record. The\n  reviewer never accepts.\n- `bungo series show` lists the bibles and, for each, the episodes\n  written against it with the digest each used. An episode whose digest no\n  longer matches the accepted bible's is marked stale. Nothing is\n  rewritten for it, and staleness never blocks a rewrite: staleness is\n  reported, and your person decides to rewrite.\n\n## Writing an episode against the bible\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together: an episode without a bible is a plain\n  rewrite, and a bible without an episode number names nothing to write.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>`\n  alone. It stays that episode of the bible it was written against: that\n  bible and the previous episode go with every iteration, and each\n  iteration records the bible digest it used. It is never moved to a newer\n  bible on its own: when one has been accepted since, the rewrite warns,\n  naming it and the command that rebinds. `--series` and `--episode` with\n  `--from-rewrite` are taken only for the same episode (to move it to a\n  bible accepted since); another episode is refused: an episode starts\n  from the accepted base and the bible, not from another episode's script.\n- The previous episode is the latest rewrite of episode N-1 against the\n  same bible, else the latest one against any bible of the story, labelled\n  with that bible's id and digest. With none written, the align step is\n  told so, never that the episode is the first.\n- A rewrite bound to a bible that is not accepted is refused, naming\n  `bungo series accept`: an episode written against an arc nobody settled\n  would only guess at it.\n- The writer receives the bible as an input: the bible text, the\n  episode's hook and owned details, and the handoffs into and out of that\n  episode. It writes only that episode's script — one minute, one\n  concept — and starts it where the previous episode ended and ends it\n  where the next one starts.\n- The align step checks continuity the way it checks facts, after the\n  facts and before the visuals: does the opening follow the previous\n  episode's ending and its hook, does the ending hand off to the next, and\n  does it explain only the details the bible gives this episode? The host\n  supplies the previous episode's script as an input when one exists, read\n  from its own evidence; the first episode has no previous script, and the\n  align step says so and checks against the bible's handoffs alone. A\n  continuity break is reported like a fact failure: the person reads the\n  script either way. The host also checks, in its own copy of the script,\n  whether the episode explains a detail the bible gives to another episode,\n  and reports those breaks too.\n- Each episode records the bible digest it was written against. When the\n  bible is re-drafted and re-accepted, the digest changes, and `bungo\n  series show` marks the episodes written against the old digest as stale.\n- Owning a detail means explaining it in that episode. Another episode\n  may mention it so its piece stands alone, accurately and minimally —\n  never in a form the material contradicts, and never expanded into the\n  owning episode's explanation. The align step treats an accurate\n  minimal mention as no break, and a misstated one as a continuity\n  break, quoted exactly.\n\n## The continuous space\n\nThe continuous-space setting is a bible field, not a per-episode\ninvention: an episode that moves the camera to a space the bible does not\nname lists it as a continuity break. The setting itself is words in the\nbible, never a coordinate system in code.\n\n## Routes\n\nThe series and series-review steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. That is not a model pick and not a\ndefault route: the routes still come from the project's layers, and bungo\nstill picks no model. A role with no route at all is not dispatched.\n\n## Reading the result\n\n`bungo series draft` prints the bible — logline, each episode with its\nhook and what it owns, the space, the handoffs, the fact lock — then the\nreview: its fit, notes and findings. `--json` carries the same, plus the\nseries record, the bible and the review in full.\n\nA bible whose review did not finish is not on record: the bible is\nprinted as not yet reviewed, and running the same command again finishes\nit. Finished steps are kept.\n\n## What you never do\n\n- Draft a bible from a file the person hands you in chat. The bible is\n  drafted from the accepted copy; a new base is a new draft round, or an\n  acceptance.\n- Present the review's fit as an acceptance. Only your person accepts.\n- Accept a bible for your person, or choose the episodes, the hooks or\n  the handoffs for them. Those are theirs to name.\n- Rewrite a stale episode on your own, or refuse a rewrite because an\n  episode is stale. Report it; your person decides.\n";
-// src/skill/procedures/setup.md
-var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the\n  shared layer; the setup reviewer falls back to `copy.reviewer`.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\nA contradiction the person already decided is refused (`flag_decided`,\nexit 2) with their earlier decision and its id. When they change their\nmind, relay their new words with `--supersede`: the new decision is\ncurrent and the earlier one stays on record as superseded. A second\nrevision supersedes the current one. A flag whose sentence was reworded or\nremoved can still be decided or revised by the id `bungo setup status`\nshowed for it.\n\n```text\nbungo setup decide --flag <id prefix> --supersede --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat [--keep-text \"<the edit's text>\"]... [--edit-text \"<the edit's text>=<their wording>\"]... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Principle convergence\n\nWhen your person's words should change a principle, bungo says so after\n`bungo feel` and after a direction of theirs, and in `next` and `bungo\nsetup status`: their words no principles update has answered yet, and\nthe one command that moves it on. Those words are their reactions, the\npoints they confirmed from them, their directions (`bungo direction\n--decided-by person`, never an agent's) and their decisions on audit\nfindings. Nothing converges by itself.\n\n1. `bungo setup assist principles`, then `bungo collect --run <id>`. An\n   agent proposes edits that rest on those words. Every edit declares the\n   passages on record it contradicts, narrows, widens, rescopes or\n   duplicates, and where it claims to hold (project, brand, genre, series\n   or story). bungo looks every quoted passage up; one it cannot find\n   rejects the proposal.\n2. `bungo setup assist principles-review`, then collect it. Another agent\n   gives each edit a verdict. An edit that fails is not shown to your\n   person; the next proposal is given it with the findings, and their\n   words that only it rested on stay pending. Edits linked by a conflict\n   pass or fail together; one held back only because its linked edit\n   failed says so.\n3. A declared conflict that changes a passage goes to your person first.\n   `bungo setup status` shows each one: the passage on record, the new\n   requirement, and their words behind each, in full. Show it as it is,\n   ask what they decide, and relay their words. A declared duplicate\n   needs no decision and `bungo setup decide` refuses it.\n\n```text\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\n4. Then the same proposal is offered with `bungo setup principles`, as\n   above, each conflicted edit next to their decision. They keep or drop\n   each edit; which of two requirements stands is their pick, never read\n   out of their decision. `--edit-text` rewords an edit in their words;\n   an edit with a conflict, a linked edit or a removal can only be kept\n   or dropped (`edit_locked`), and linked edits are named together\n   (`linked_edits_split`). For a third wording, their own words lead to a\n   new proposal.\n\nOffer step 4 between pieces: on a story with no round yet, or after the\npiece is accepted (`bungo accept` prints no offer: run `bungo next` after\nit). Inside a piece, bungo only says a proposal is drafted, unless your\nperson asked for the rule itself to change: then relay that direction with\n`--house-rule` and their words that ask for it. Only a proposal made from\nthat direction after the mark, for this story, is offered inside the\npiece; bungo says when a new proposal is needed for it. Marking a\ndirection that an update already answered makes it pending again. Your\nperson can run `bungo setup principles` at any time.\n\nA proposal whose principle skills changed since, or whose words of the\nperson's were removed or revised since (`principles_inputs_changed`), is\nrefused by the review and by `bungo setup principles`; bungo then offers a\nnew proposal.\n\n`bungo setup assist principles-audit` has a reviewer give every section of\nevery principle skill one verdict: coherent, scope too wide or too narrow,\ncontradicts or duplicates another passage, rests on no words of the\nperson's, or stale. It is given all the person's words on record, and a\nconflict, scope or stale verdict comes before \"rests on no words\". bungo\nchecks that every section has one and that every quote is where it says.\nIt changes nothing. Your person decides each finding in their words with\n`bungo setup decide`; that decision is an input of the next principles\nproposal. A principle that rests on no words of theirs stays. At the next\noffer, ask whether they agree with it; if they do, relay their words with\n`--agree`, and they become its basis:\n\n```text\nbungo setup decide --flag <id prefix> --agree --relayed-from chat --verbatim \"<their words>\"\n```\n\nA finding they decided is not raised again until the wording or, for a\nscope finding, the layers that compose the skill change. `bungo setup\nstatus` says when the last audit ran and whether the principles changed\nsince. Good moments for one: after a convergence that declared a\nconflict, and when a new series or genre starts composing an old\nprinciple. bungo schedules none.\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
-// src/skill/procedures/technique.md
-var technique_default = "---\nname: bungo-technique\ndescription: Suggest technique principles for the effect your person wants a piece to have, show them with their reasons and conflicts, and record the ones your person picks.\n---\n\n# Technique principles\n\nA technique principle is advice for one effect a piece should have, such as\na stranger clicking on it or a reader staying to the end. Your person names\nthe effect. bungo suggests the techniques that help it, says why each one\nfits and where it conflicts with what your person said, and records the ones\nyour person picks. Your person owns the piece and the choice. A technique is\nused in a round only after your person picks it.\n\n## What you do without asking, and what needs your person\n\nYou can run these at any time. They read the record and change nothing:\n\n- `bungo technique list [--story <id>] [--effect <name>]` lists the\n  techniques the project offers and the effects they help.\n- `bungo technique suggest --story <id> [--effect <name>]` ranks the\n  techniques for one piece. Without `--effect` it uses the effects of the\n  piece's goal.\n\nThese record your person's own words, so they need your person:\n\n- `bungo goal --story <id> --relayed-from chat --effect <name>` records the\n  effect they want. Use the effect name exactly as `list` shows it.\n- `bungo technique pick` records which techniques they want to use.\n\n## The flow\n\n1. Your person says what the piece should do to people. Show them the\n   effects that `bungo technique list` prints and ask which one they mean.\n   Relay the name they choose with `bungo goal --effect`. Their other goal\n   answers stay as they were.\n2. `bungo goal` prints the suggestion at once. `bungo technique suggest`\n   prints it again.\n3. Read the suggestion to your person in the order it is printed. It starts\n   with the recommendation. Then each technique has the effect it helps,\n   when it fits, when it does not fit, what it needs from the material, the\n   evidence and the source, its place in the order, and any conflict.\n4. Ask which ones they want to use. Then relay their answer:\n\n```text\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<the title, as shown>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<title>\" --skip-text \"<title>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-none --verbatim \"<their exact words>\"\n```\n\n- Name each technique by its title, word for word as it was shown. A title\n  that matches no technique, or two, is refused and nothing is recorded.\n- `--skip-text` records that your person set a technique aside. Use it only\n  when they said so. What they did not mention is neither picked nor set\n  aside.\n- `--verbatim` holds your person's reply. Pass on exactly what they said, not\n  a summary or your own wording.\n- `--pick-none` clears an earlier pick. Later rounds then use no technique.\n\nAfter a pick, run `bungo draft --story <id>`. The writer and the reviewer of\nthat round, and of later rounds, are given the picked techniques. Rounds that\nwere already written do not change.\n\n## How the order is made\n\nThe order comes from your person's own decisions in earlier pieces of the\nsame brand. A technique they picked again after a round used it, or one whose\nround they accepted, moves up. A technique they set aside moves down. When\nthere is no earlier decision, the order is the order the project's rules\nlayers list the techniques in, and the suggestion says so. Tell your person\nthat their picks and set-asides shape later suggestions.\n\nWhat your person said in `bungo feel` after a round that used a technique is\nprinted next to it. It is not scored. bungo does not guess from their words\nwhether a technique worked; their pick, their set-aside and their acceptance\nsay that.\n\n## Conflicts and withheld techniques\n\n- A conflict means a technique works against something your person said: a\n  phrase in their goal or in their confirmed feedback, or an earlier choice\n  to set it aside. Read the conflict to them with the technique. The\n  technique is still offered, and the other suggestions stay as they are.\n  Your person decides.\n- bungo finds a conflict only when the technique's own phrase is in your\n  person's words. Read each \"does not fit when\" line against their goal too,\n  and point out a conflict that bungo did not find.\n- A technique that needs something from the material is withheld while the\n  piece has no material. The suggestion says what it needs. Attaching the\n  material (procedure `material`) brings it back.\n- A technique that is not locked, or that changed since the lock, is\n  withheld with the reason. The lock is your person's setting: tell them\n  what the message says.\n\n## When things are missing\n\n- No effect on the goal: `suggest` exits 3 and lists the effects. Ask your\n  person which one they want, or show them a preview with `--effect`.\n- No technique offered: the project's rules layers offer none. Offering\n  techniques is a project setting. Tell your person; see the reference\n  `settings`.\n- An effect name that is not listed is refused with the list. Use a listed\n  name.\n";
-// src/skill/procedures/production.md
-var production_default = "---\nname: bungo-production\ndescription: Record production done outside bungo — a handoff, a build, your person's reaction to it, and its release — as hashes and references on the ledger.\n---\n\n# Production records\n\nProduction happens outside bungo: another tool, pipeline or person builds\nthe piece from a rewrite. bungo never runs that build and never publishes\nanything. What it keeps is the record, so a released artifact can always\nbe traced back to the rewrite and the design tokens it was made from.\n\n```text\nbungo production handoff --story <id> --rewrite <rewrite id> --design-tokens-sha256 <sha256> --producer \"<who or what>\"\nbungo production build --story <id> --handoff <handoff id> --artifact-sha256 <sha256> --source-ref \"<ref>\" --producer \"<who or what>\" --mode production|exploration\nbungo production reaction --story <id> --build <build id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo production release --story <id> --build <build id> --url <url> --visibility private|public|unlisted\nbungo production list --story <id>\n```\n\n- Record the handoff when a rewrite goes to the producer. The digest is\n  of the design tokens as handed over; the tokens themselves stay with\n  the producer. `--producer` names who or what produces, in your own\n  words for it: a person, a tool, a pipeline.\n- Record each build the producer hands back. `--artifact-sha256` is the\n  digest of the built artifact, `--source-ref` is the producer's own\n  reference to the build source (a commit, a path, a job id). bungo\n  records both as given and fetches neither.\n- `--mode exploration` is for a build made to try something. It is\n  recorded like any build and can never be released: `release` refuses\n  it. When a build is meant to go out, it is `--mode production`.\n- `reaction` is how a build reads, in your person's exact words, never a\n  summary. It is not `bungo feel`: it answers the build, not a round of\n  copy, and it starts nothing. Show them the build first; do not answer\n  for them.\n- `release` records where a production build was put and how visible it\n  is there, after it was put there. Putting it there is your person's\n  and the producer's work. A later change of visibility is a new release\n  record.\n- The chain is checked every time: a handoff names a rewrite on the\n  ledger, a build names its handoff, a reaction and a release name their\n  build. A digest that is not 64 hex characters, or a reference that is\n  not on the ledger, is refused and nothing is recorded.\n- `list` prints the story's production records oldest first, and records\n  nothing. With `--json`, one recording command carries `production`\n  (the record) and `revision`; `list` carries `production` (every\n  record).\n";
-// src/skill/procedures/workflow.md
-var workflow_default = "---\nname: bungo-workflow\ndescription: Record the process a series' pieces went through, derived from bungo's own records, let your person change it in their own words, and read what next recommends from it.\n---\n\n# The recorded process\n\nWhen your person writes the same kind of piece again and again — the\nepisodes of a series, the posts of a channel — bungo's ledger already\nshows what each finished piece went through: its accepted copy, the\nrewrites in each style, the cinematographer and the frame sheet, the\naccepted rewrite, the production handoff, build and release. `bungo\nworkflow` writes that down as one structured JSON record, so you can read\nit, and so `bungo next` can say which stage comes next for the piece in\nhand and warn when a piece went on past a stage the others went through.\n\nIt recommends and warns. It never blocks a command, and it never runs a\nstage for you.\n\n```text\nbungo workflow derive [--series <id>]\nbungo workflow show [--series <id>] [--story <id>]\nbungo workflow edit [--series <id>] --skip <stage> [--story <id>] --relayed-from chat --verbatim \"<their exact words>\"\nbungo workflow edit [--series <id>] --restore <stage> [--story <id>] --relayed-from chat --verbatim \"<their exact words>\"\nbungo workflow edit [--series <id>] --add <stage> --after <stage> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n## When to run it\n\n- Run `bungo workflow derive --series <id>` once a series has pieces\n  behind it, and again after more pieces are done; `--series` is the\n  series a story names (`series` in its story file, a layer under\n  `story-rules/layers/series/`), not a series bible. Without `--series`\n  it derives the project's process from every story. It reads the\n  ledger only, writes `story-ledger/workflows/series/<id>.json` (or\n  `story-ledger/workflows/project.json`) and keeps every edit.\n- Run `bungo workflow show` to read the process to your person: each\n  stage, how many pieces went through it and which ones, and their edits\n  with their words. `--story <id>` adds where that piece stands. It says\n  when the pieces' records changed since the derive; derive again then.\n- Always read `bungo next --story <id>` when you come back to a piece. It\n  reads the series' record (else the project's).\n\n## The stages\n\nA stage is named by what bungo records, never by a label you give it:\n\n- `copy`: the piece's copy accepted by your person.\n- `series-bible`: a series bible your person accepted.\n- `rewrite:<style>`: a finished rewrite in that style (the style is your\n  person's word, compared as written).\n- `cinematography`: a rewrite whose style ran a cinematographer;\n  `frame-sheet`: one that filed a frame sheet (a shot book).\n- `rewrite-accepted`: a rewrite your person accepted as the piece.\n- `production-handoff`, `production-build`, `production-release`: the\n  production records.\n\nEvery stage seen in at least one piece is in the process, with its count.\nbungo sets no threshold: a stage one piece of ten went through is listed\nas 1 of 10, and your person decides what it means.\n\n## Reading next\n\n- Where the draft loop has nothing to run (the piece is accepted, or its\n  rewrite was handed off), `recommended` is the next stage of the process,\n  with the piece's own ids filled in, and `workflow.recommends` is true;\n  the line starts `Run:`. The next stage is the one most past pieces went\n  on to from where this piece is (`went_next`), and the line says how\n  many went through it. A rewrite stage names the style the past pieces\n  used. `rewrite-accepted` is your person's decision: ask them, and relay\n  their words to `bungo accept`.\n- When the next stage acts on a rewrite, handoff or production build the\n  piece does not have (your person skipped the only rewrite, or the\n  build), it has no command: `recommended` stays null, and\n  `workflow.next.missing` names the record and the stages your person\n  skipped; the line says the same. Ask your person what they want; never\n  make up an id.\n- Where the draft loop has a command, that is `recommended`; the\n  workflow line names its stage without a command of its own. Run what\n  `recommended` says.\n- When your person reacted to the latest rewrite and neither accepted it\n  nor handed it off, the next stage is that rewrite again from its script\n  (`--from-rewrite`, `workflow.next.answers_reaction`).\n- Only what the piece has now counts: what your person accepted and did\n  not reopen, the copy or a rewrite. A copy accepted again (also other\n  text of their own) starts the chain over, and an earlier rewrite's\n  handoff or build is not this piece's once another rewrite is accepted\n  or handed off.\n- A stage your person added comes in its place, before the stage most\n  pieces went on to. When they skipped a rewrite, its cinematography and\n  frame sheet are skipped with it: their counts leave out the pieces in\n  that style.\n- A rewrite your person accepted without accepting the copy is where the\n  piece stands; it is no warning about copy.\n- A warning that the record could not be read names the derive for its\n  scope: `bungo workflow derive [--series <id>]` moves the file aside,\n  beside it, and writes a fresh record. The edits in it are not carried\n  over: show your person the moved file and relay their edits again if\n  they still want them. Never edit `story-ledger/` by hand.\n- A step your person added that bungo has no record of (narration, a\n  voice session) is named before the next stage. Do it outside bungo or\n  ask them; bungo will not see it done.\n- A warning `went on past <stage> without it` means the piece reached a\n  later stage of the process without that one, and your person did not\n  skip it. It names how many past pieces went through it. Tell your\n  person. Run the stage if they want it; if they say to leave it out,\n  relay their words with a skip. Never skip a stage on your own.\n- With no workflow on record, `next` is as before, and where it\n  recommends nothing it names `bungo workflow derive`.\n\n## Your person's edits\n\nYour person changes the process in their own words (\"skip the frame sheet\nfor this one\", \"add the voice session after the frames\"). bungo does not\nread a change out of their words: you name the change with its flags, and\npass on what they said, word for word, never a summary, with where they\nsaid it. Both are kept together on the edit.\n\n- `--skip <stage>` leaves a stage out for every piece; with\n  `--story <id>`, for that piece only. `next` then neither recommends nor\n  warns about it, and shows it as skipped with their words.\n- `--restore <stage>` takes a skip back (with the same `--story`).\n- `--add <stage> --after <stage>` or `--before <stage>` puts a stage in.\n  A stage bungo records (such as `frame-sheet`) becomes one `next` checks;\n  any other word is a step outside bungo.\n- `--verbatim-file <path>` takes their words when they do not fit a flag.\n  At a terminal, without a relay, bungo asks them to type their words.\n\nA derive keeps every edit and applies them again in the order they were\nmade: an added stage goes where it was put (to the end, marked, when the\nstage it was put beside is gone), and a skip of a stage that is not in the\nprocess waits, dormant, until that stage is back. A later edit wins over\nan earlier one.\n\nWith `--json`, `derive` and `edit` carry `workflow` (the record) and\n`file`; `show` carries `workflow`, `file` and `stale`; see the reference\n`json`.\n";
-// src/skill/references/json.md
-var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                  | Keys worth reading                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |\n| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `next`                   | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`, `recommended` (the command next recommends; null for a piece the person accepted (a variant or their own text, also before any round: their words reopen it; text accepted before any round can also be drafted from with `bungo draft`); the handoff command when an accepted rewrite is the latest of the story's rounds, reactions, rewrites and acceptances and has not been handed off yet, null once it has; where it would be null and a workflow is on record, the next stage of the recorded process, with `workflow.recommends` true; still null when that stage has no command, `workflow.next.missing`), `workflow` (without a record: `recorded: false` and `derive`, the command that records one; a record that cannot be read: `recorded: false`, `error` and `derive` (the command that moves it aside and writes a fresh one), also a warning; with one: `recorded`, `scope`, `file`, `revision`, `stale` (other pieces' records changed since the derive; null when a story could not be read to tell), `recommends`, `of` (the other pieces the counts are out of), `at` (the latest process stage the piece reached, on its live chain: what it has from the copy or rewrite the person accepted and did not reopen), `reached`, `not_in_process`, `next` (`stage`, `kind`, `pieces`, `observed_in`, `went_next` (how many past pieces went on to it first from where this piece is), `added_by_person`, `answers_reaction` (`rewrite`, `reaction`: only when it is the current rewrite again, from its script), `missing` (`record`, `skipped`: only when the stage names a `rewrite`, `production-handoff` or `production-build` the piece's chain does not have, with the stages of that kind the person skipped; `command` is then null), `command`), `outside_before_next` (steps the person added that bungo has no record of), `passed_without` (`stage`, `pieces`, `observed_in`, `added_by_person`: stages the piece went on past without, each also in `warnings`; never `copy` when the chain starts at a rewrite the person accepted without the copy), `skipped_by_person` (`stage`, `words`, `for`: `scope` or `piece`)), `staged` (`stage`, `set_up`, `missing_routes`), `next_action` (the staged path's derived step, not a recommendation; `runnable: false` when `staged.set_up` is false, which it is only for a step that would dispatch or ask for the stage's goal while a role of that stage has no route), `principles_convergence` (`pending` with `reactions`, `points`, `directions`, `audit_decisions`, `house_rule` and `total`; `stage`; `between_pieces`; `house_rule` (`in_proposal`, `not_in_proposal`: the person's pending directions marked as a house rule, split by whether the drafted proposal was given each after the mark); `basis_questions`; `audit_findings`; only `offer_on_iterate: false` when the project switched the offer off) |\n| `status`                 | the runs bungo knows about, with their state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `story show`             | `topic`, `genre`, `modules`, `material`, `removed_material`, `limits` (when set with `story limits`), `draft` (with `left_out`, `previous_left_out`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |\n| `story limits`           | `layer`, `set`, `before` (what was in force, and where from), `record` (with `decided_by`, `words`), `added`, `draft`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `story remove-material`  | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `draft`                  | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |\n| `draft --dry-run`        | `assembly` (routes, modules, caps, `limits`: the agent timeouts and where each comes from, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `rewrite`                | `rewrite` (the record), `script` (scenes, timing_seconds), `alignment`, `facts` (kept, missing, invented), `voice_markers_found`, `voice_markers_missing`, `voice_markers_unconfirmed`, `assembly`; with `--series`, `continuity` (fit, notes, breaks) and `continuity_breaks_host`; when the style configures a cinematographer, each scene carries `camera` and the record carries `cinematography` (pairing digest, routes, techniques, reference images); with a `shot_book`, `script` also carries `sound` and `seams`, `frame_sheet` carries the filed sheet (frames as ordered parts with digests), and the record's `cinematography.shot_book` carries the lock-cards digest, transition kinds, frame count and sheet digest                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |\n| `rewrite --dry-run`      | `assembly` (routes, modules, `limits`, steps), `packet` and `prompt` of the first step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |\n| `series draft`           | `series` (the record), `bible` (logline, episodes, space, handoffs, facts), `review` (fit, notes, findings), `assembly`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `series draft --dry-run` | `assembly` (routes, modules, `limits`, steps), `packet` and `prompt` of the first step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |\n| `series feel`            | `reaction`, `voice_log_entry`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `series accept`          | `series` (the id), `digest`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `series show`            | `series` (each bible with its episodes and their rewrites, each with `bible_digest` and `stale`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `round`                  | the same as `draft`, for a round that is already written                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |\n| `feel`                   | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`; with a reframer of its own, `reframe` (`proposal`, or the record) and `reframe_problem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |\n| `reframe`                | `from`, `words_sha256`, `route_key`, `proposal` (`kind` `terms` with `items`, or `none` with `reason`), `reframe` (the record, once decided)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `reframe terms`          | `categories`, `terms` (each `id`, `category`, `zh`, `en`, `meaning`, `meaning_en`, `hints`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |\n| `accept`                 | `acceptance` (with `piece.kind`: `variant`, `own-text` or `rewrite`; records before 0.19.0 have no `piece` and accepted a variant), `output` (where the accepted text is), `script_output` for a rewrite (only the latest acceptance's are current)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `direction`              | `direction` (the material entry, with `decided_by`), `added`, `revision`; `house_rule` on the entry when the person marked it, `house_rule_marked` when a repeat added the mark                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |\n| `goal`                   | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `technique list`         | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |\n| `technique suggest`      | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |\n| `technique pick`         | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |\n| `production handoff`     | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production build`       | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production reaction`    | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production release`     | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production list`        | `production` (every production record, oldest first), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `workflow derive`        | `workflow` (the record written: `schema`, `scope`, `revision`, `derived` with `pieces` and `stages`, `edits`, `process`, `dormant_edits`), `file`, `moved_aside` (`file`, `reason`: only when a record it could not read was moved aside)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `workflow show`          | `workflow` (the record, or null when none was derived), `file`, `stale` (null when a story could not be read to tell); with `--story`, `piece` (as `workflow` in `next`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |\n| `workflow edit`          | `edit` (`id`, `change`, `words`, `source`, `recorded_at`), `workflow` (the record with the edit applied), `file`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`), `stance` (the person's own\n  view: `material` and `quote` are where they say it; never a gap) or `gap`\n  (with `missing`, `get`, and `why`: `not_own_words` for a stance cited\n  from material that is not the person's own words). `gaps` is the gaps\n  alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup status` carries `principles_convergence`: `pending`, `stage`\n(`none`, `in_flight`, `stale`, `held`, `review_failed`,\n`conflicts_undecided` with `flags`, `ready`), `offer_on_iterate`, `conflicts_undecided` (ids) and\n`audit` (`run_id`, `recorded_at`, `findings`, `undecided`,\n`principles_changed_since`). `bungo setup decide` on a principle conflict or\nan audit finding carries `kind` (`principle-conflict`, `audit-finding`),\n`flag_id`, `decision`, `supersedes` on a revision and `agrees` when the\nperson agreed with a principle. `bungo setup principles` refused while a\nconflict waits carries the conflicts in `error.details.conflicts`\n(`conflicts_undecided`); its listing carries `held_back`, the ids of the\nedits the review did not pass. A principles update records `held_back`\nwith the findings, `proposed_at` (when the proposal it answers was made; a\nhouse-rule mark added later is not answered by it), and on an edit the\nperson reworded `edited` and `proposed_text`. A principle conflict on a\nlinked edit carries `linked` (its skill, change, passage, new text and the\nperson's words it rests on, by ref); its id covers the linked edit too.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`, and `bungo reframe` its terms, in `proposal.items`\n(each with `text`, `origin`, `quote`, `meaning`). A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n\nIn `technique suggest` (and `goal` with an effect), each item of\n`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects\nasked for that it helps), `fits`, `not_for`, `requires`, `evidence`,\n`source`, `score` and `why_here` (why it stands where it stands), `history`\n(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said\nin `feel` after a round that used it, never scored) and `conflicts` (each\nwith `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is\n`layers` when no earlier decision of the person's changed the order.\n`withheld` lists what is not offered, with `code` (`no_material`,\n`unavailable`) and `why`. `bungo technique pick` refused for want of a\nterminal (`needs_person`) carries the techniques in `error.details.items`,\neach with its `number` and its `text` (the title). A relayed pick names a\ntechnique by that `text`.\n";
-// src/skill/references/settings.md
-var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\nbungo starts every agent through hc, and supports hc 0.1.23 or later. Check\nwith `hc --version`; update with `hc update`, which keeps running terminals.\nOn an older hc a run still starts, and each step prints a warning that is\nalso kept in the run's `warnings`; tell your person, and leave the update to\nthem when other work shares the same hc.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\", \"permission_mode\": \"auto\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.reframer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `permission_mode` is optional on a route: `\"auto\"`, `\"acceptEdits\"` or\n  `\"bypassPermissions\"`. When a route names none, the mode is `\"auto\"`.\n  `auto` approves edits and safe commands in the run dir the host made;\n  it never silently turns on bypass mode. `bypassPermissions` is explicit\n  only: a project that names it has said so in its own rules layer, and\n  bungo never invents it. An unknown value is refused as a config error\n  before any agent starts. Mapping: claude `auto` is permission-mode auto,\n  `acceptEdits` is permission-mode acceptEdits, `bypassPermissions` is\n  dangerously-skip-permissions; codex `auto` and `acceptEdits` run\n  sandboxed to the workspace and never ask, `bypassPermissions` is\n  dangerously-bypass-approvals-and-sandbox; agy `auto` is mode auto,\n  `acceptEdits` is mode accept-edits, `bypassPermissions` is\n  dangerously-skip-permissions. Agy's mode is an execution mode, not\n  claude's permission mode: the name is shared, the mechanism is not.\n  Agy's auto needs the terminal sandbox, so on a machine where the sandbox\n  is unavailable it warns and falls back to default mode, which asks before\n  every command; in a headless run those asks are auto-denied, so the agy\n  adapter also passes a per-session allow rule for commands in the run\n  dir, for that run only and never saved.\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- `feel.reframer` proposes named terms for how the person wants a piece to\n  feel. For `bungo reframe` bungo looks up `feel.reframer`, then\n  `reframer`, then the extractor's route (`feel.extractor`, `extractor`),\n  and says which key it used; with none it stops with `no_route`. After\n  `bungo feel` only `feel.reframer` or `reframer` starts it: a project that\n  routes only the extractor sees `feel` as before.\n- Setup work (`bungo setup assist`) is routed from the shared layer,\n  `story-rules/layers/shared.json`: `setup.<role>` first, then the bare\n  `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the\n  output says so; an explicit `setup.reviewer` always wins. No other setup\n  role and no other stage falls back. With none of them set, `setup assist`\n  stops with `no_route` and names `setup.<role>` and the file to add it to.\n- bungo never picks a model. The one fallback is a key of the project's own\n  routing, never another agent or model of bungo's.\n\n## Script types: which model writes, shoots and reviews a style\n\n```json\n\"script_types\": {\n  \"screenplay\": {\n    \"writer\":          { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"cinematographer\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"reviewer\":        { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"vfx_techniques\": [\"<a technique the production pipeline can actually do>\"],\n    \"reference_images\": [\"<image path relative to the project root>\"],\n    \"shot_book\": {\n      \"lock_cards\": \"<lock-cards file inside the project>\",\n      \"transition_kinds\": [\"<a way one shot may hand over to the next>\"]\n    }\n  }\n}\n```\n\nKeyed by the exact style word a rewrite is asked for (`--style\nscreenplay` reads the `screenplay` entry). Layers merge outside-in: a\nlater layer's route for a role wins; the two lists are unions. When the\nentry names a `cinematographer`, `bungo rewrite` designs the shot\nlanguage too — shot size, camera move and motivation, lens, focus,\ntransitions, effect, light — by that model, reading the\n`reference_images` (png, jpg, jpeg, webp, gif or avif files inside the\nproject; a missing or unusable one refuses the rewrite before any agent\nstarts). Effects may only be the listed `vfx_techniques`. Writer,\ncinematographer and reviewer must resolve to three different models.\nAn entry naming only a cinematographer keeps the writer and reviewer\nroutes the story already had; a style with no entry, or no\ncinematographer in it, rewrites as before. The pairing is digested onto\nthe rewrite record with the routes that ran.\n\n`shot_book` is optional and turns on the v2 shot design. `lock_cards`\nnames a person's file inside the project, in the shape\n`bungo-lock-cards/v1`: an `anchor` (format, light, colour with dominant,\naccents, saturation, contrast, blacks and highlights, texture, sound\ntext or null, negatives) and `cards` (id, names, text, reference_images\nchosen from the entry's configured images). A later layer's path\nreplaces an earlier one; `transition_kinds` unions. A missing or\nmisshapen file refuses the rewrite before any agent starts. With a shot\nbook the cinematographer hands back a v2 script (per-scene colour,\nsound, seams) and `frames.json`; the host files `frame-sheet.json` in\nthe evidence. A shot_book with no cinematographer runs nothing, and\n`--dry-run` says so.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it. For one story, `bungo story limits --story <id>\n  --max-rounds <n>` writes it into the story's own layer, with who decided.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Compounding\n\n```json\n\"compounding\": { \"reactions_before_update\": 3, \"offer_on_iterate\": true }\n```\n\n- `reactions_before_update`: after how many reactions since the last\n  principles update bungo says one is due. Without it bungo only reports\n  the count.\n- `offer_on_iterate`: `false` switches off the offer of principle\n  convergence after `bungo feel` and a direction of the person's, and in\n  `next`. The count, `bungo setup status` and the commands remain. On\n  unless a layer says so.\n- Either key may stand alone; the latest layer that sets one wins. bungo\n  fills neither in.\n\n## Timeouts\n\n```json\n\"timeouts\": { \"start_seconds\": 300, \"wait_seconds\": 3600 }\n```\n\n- `start_seconds`: how long an agent has to show that it started.\n  `wait_seconds`: how long bungo waits for one step before it stops waiting\n  (the agent keeps working; run the command again to keep waiting). Either\n  or both, whole numbers of at least 1; for each, the latest layer that sets\n  it wins. Without them: `hc.start_timeout_seconds` and\n  `hc.wait_timeout_seconds` in `.bungo/config.json` (this machine), then 180\n  seconds and 30 minutes.\n- For one run, `--start-timeout` and `--wait-timeout` on `bungo draft` and\n  `bungo rewrite` come first. For one story, `bungo story limits --story\n  <id> --start-timeout <seconds> --wait-timeout <seconds>`. The assembly\n  says which numbers are in force and where each comes from.\n- An agent that does not start is started once more by itself; both starts\n  are on the run (`start_failures`).\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false, \"rewrite\": false, \"series\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n- `rewrite`: the steps of `bungo rewrite` (the rewrite writer and the\n  align reviewer on the script stage). The command itself is the opt-in:\n  it runs when a person asks for a rewrite, and the module switch does not\n  gate it. It is listed here so a project can name it in its layers.\n- `series`: the steps of `bungo series draft` (the bible writer and the\n  bible reviewer on the script stage). The command itself is the opt-in:\n  it runs when a person asks for a bible, and the module switch does not\n  gate it. It is listed here so a project can name it in its layers.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Technique principles\n\nA technique principle is a `principles` skill whose entry file has a\n`technique:` block in its front matter. A layer offers techniques by id:\n`\"techniques\": [\"house/stakes-title\", \"house/proof-first\"]`. Lists are\nunions over shared, brand, series and story, so a brand or a series can add\nits own. Offering a technique composes it nowhere: only a person's pick\n(`bungo technique pick`) gives it to the writer and the reviewer of a story's\nlater rounds. The block holds one `key: value` per indented line:\n\n```text\n---\nname: stakes-title\ndescription: Put what was at stake in the title, when the piece shows it.\nmetadata:\n  axis: principles\ntechnique:\n  title: Put what was at stake in the title\n  effects: click\n  fits: The piece is about a cost, a near miss or a mistake that the material shows.\n  not_for: The piece is a plain win, or the material does not show the problem.\n  requires: The material shows the problem, the cost or the mistake the title names.\n  evidence: verified (one study of headline tests); the examples are successes only\n  source: The author, \"The title of the article\", 2026-12-02, https://example.com/article\n  clashes: positive only | no negativity\n---\n```\n\n`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.\n`effects` is a comma-separated list of effect names (lowercase letters,\ndigits and hyphens); bungo has no list of its own, and `bungo technique\nlist` shows the names the offered techniques use. `requires` says what the\nmaterial has to hold so the technique does not mislead the reader; while a\nstory has no material, such a technique is withheld. `clashes` holds\nphrases, separated by `|`, that mark a stated preference the technique works\nagainst; a phrase found in the person's goal or confirmed feedback is shown\nas a conflict. Register and lock the skill like any other.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
-// src/skill/references/worker.md
-var worker_default = "---\nname: bungo-worker\ndescription: For an agent that bungo started inside a run. Not for the agent that drives bungo.\n---\n\n# Inside a run\n\nYou were started by bungo in a folder of your own, with a first message\nthat names `packet/prompt.md`. That file is your whole task and the only\nauthority for it: it says what to write, what the output looks like, which\nskills to read and from which paths, and the rules that hold. Where\nanything here differs from your packet, the packet is right.\n\nWhat holds for every run:\n\n- Read `packet/prompt.md` and do exactly what it says. Read the skills it\n  lists from the paths it gives, and no others.\n- Write only inside the output folder the packet names. No other files, no\n  subfolders, no links.\n- Write `result.json` last, exactly as the packet shows it. Never copy a run\n  id, an attempt, a nonce, a digest, a goal id or a schema name into any\n  file: the host knows which attempt this is and binds your files to it.\n- Do not start other agents. Do not ask the person anything: record a\n  question you could not settle where the packet says to.\n- You cannot approve, adopt or publish anything, and you cannot record\n  anything as the person's words. The host checks your files and decides.\n- Do not run `bungo goal`, `bungo feel` or `bungo accept`. They refuse\n  inside a run.\n\nWhat each step of a draft round is for (the packet has the details):\n\n- `brief`: the reader card and the material check. Write no copy, quote the\n  material exactly, mark what it only names as a gap, look nothing up. The\n  person's own stance in their own words is a `stance`, never a gap.\n- `fill`: go to the original sources for the gaps you are given. Save the\n  text of each source as you retrieved it, quote it exactly, give its\n  address and where in it the words are. What you cannot retrieve is\n  unfilled, with the reason. Never write a passage from memory.\n- `recheck`: say for each gap whether what was fetched explains it, and\n  quote the words.\n- `write`: two or three variants. Explain a thing from what you were given\n  or leave it out; never make an explanation up.\n- `review`: notes, not a verdict. You did not write the drafts and you do\n  not edit them.\n\nbungo looks every quote up itself. A quote it cannot find is rejected.\n";
-// src/skill/index.ts
-/**
-* The guidance bungo carries for agents, read straight from the executable:
-* one main skill, a procedure per part of the work, and a few references.
-* The Markdown files next to this one are the source; the bundler puts their
-* text into the single-file CLI, so reading them needs no network, no key
-* and no project.
-*/
-const MAIN_SKILL = {
-	name: "bungo",
-	path: "SKILL.md",
-	summary: "how to drive bungo, end to end",
-	text: SKILL_default
-};
-/** A procedure per part of the work, in the order the work goes. */
-const PROCEDURES = [
-	{
-		name: "setup",
-		path: "procedures/setup.md",
-		summary: "start a project or a story: layout, routes, caps, the goal",
-		text: setup_default
-	},
-	{
-		name: "material",
-		path: "procedures/material.md",
-		summary: "what a piece is written from, and how to attach it",
-		text: material_default
-	},
-	{
-		name: "technique",
-		path: "procedures/technique.md",
-		summary: "suggest technique principles for an effect, and record your person's pick",
-		text: technique_default
-	},
-	{
-		name: "draft",
-		path: "procedures/draft.md",
-		summary: "run a round, read it to your person, and what each part means",
-		text: draft_default
-	},
-	{
-		name: "feel",
-		path: "procedures/feel.md",
-		summary: "record how a round reads, and what it comes down to",
-		text: feel_default
-	},
-	{
-		name: "reframe",
-		path: "procedures/reframe.md",
-		summary: "name how your person wants it to feel, in terms they confirm",
-		text: reframe_default
-	},
-	{
-		name: "rewrite",
-		path: "procedures/rewrite.md",
-		summary: "rewrite the accepted copy into a full script in another style, aligned to a named voice",
-		text: rewrite_default
-	},
-	{
-		name: "series",
-		path: "procedures/series.md",
-		summary: "draft, feel, accept and show a series bible: one arc across episodes",
-		text: series_default
-	},
-	{
-		name: "production",
-		path: "procedures/production.md",
-		summary: "record a handoff, a build, a reaction to it and its release; production itself stays outside bungo",
-		text: production_default
-	},
-	{
-		name: "workflow",
-		path: "procedures/workflow.md",
-		summary: "the process a series' pieces went through, derived from the ledger; your person's edits; what next recommends from it",
-		text: workflow_default
-	},
-	{
-		name: "accept",
-		path: "procedures/accept.md",
-		summary: "record that your person takes the piece: a variant, their own text, or a rewrite",
-		text: accept_default
-	}
-];
-const REFERENCES = [
-	{
-		name: "settings",
-		path: "references/settings.md",
-		summary: "the rules layers: routes, modules, the fill step, the caps",
-		text: settings_default
-	},
-	{
-		name: "json",
-		path: "references/json.md",
-		summary: "what --json carries for each command",
-		text: json_default
-	},
-	{
-		name: "worker",
-		path: "references/worker.md",
-		summary: "for an agent inside a run that bungo started",
-		text: worker_default
-	}
-];
-/** A procedure by its name. */
-function procedure(name) {
-	return PROCEDURES.find((doc) => doc.name === name.trim().toLowerCase());
-}
-/** A reference by its name or by its path in the skill folder, with or without `.md`. */
-function reference(nameOrPath) {
-	const asked = nameOrPath.trim().replace(/^\.\//, "");
-	const bare = asked.replace(/\.md$/i, "");
-	return [
-		...REFERENCES,
-		...PROCEDURES,
-		MAIN_SKILL
-	].find((doc) => doc.path === asked || doc.path.replace(/\.md$/, "") === bare || REFERENCES.includes(doc) && doc.name === bare.toLowerCase());
-}
 // src/help.ts
 /**
 * What `bungo --help` and `bungo <command> --help` print. It is written for
@@ -24994,6 +26005,7 @@ const COMMAND_GROUPS = [
 					"--from-rewrite names a previous rewrite instead: the next rewrite starts from that script, and answers the person's open reaction to it. It refuses when no reaction to that rewrite is on record; record one first: bungo feel --story <id> --rewrite <rewrite id>. --from and --from-rewrite together are refused.",
 					"--series names the accepted bible the rewrite is an episode of, and --episode which episode: both together, or neither. It refuses a bible that is not accepted, naming bungo series accept. A rewrite --from-rewrite of an episode is that episode again: it carries the bible it was written against and the previous episode and records the binding; it is never moved to a newer bible on its own: the rewrite warns, naming the newer bible and the rebind command. --series and --episode with --from-rewrite are taken only for the same episode, another is refused (series_with_from_rewrite). The previous episode is read under any bible of the story when none is written against this one, labelled with its bible. The align step checks continuity after the facts and before the visuals, against the bible and the previous episode's script when one exists, and a break is reported like a fact failure. Each episode records the bible digest it used.",
 					"When a rules layer's script_types entry for this style names a cinematographer, the rewrite is shot as well as written: the writer writes copy and picture intent, a cinematographer step (its own model, reading the entry's reference images) designs each scene's shot size, camera move and motivation, lens, focus, transitions, effect and light without changing any copy, and the reviewer checks copy, picture and camera. The three roles must be three different models. Effects may only be the entry's vfx_techniques, each serving the detail it explains. A style with no cinematographer configured rewrites as before.",
+					"With video_prompt in the entry ({} or { \"label\": \"<free text>\" }), the rewrite writes a single-shot video prompt (D-67): the writer fills a whole-piece section (total seconds, art direction, cards, performance, sound, negatives, an optional dialogue lock, the punchline) and splits every scene into beats; the writer, the cinematographer and the reviewer are handed the craft references camera-moves, performance, punchline and negatives. The host checks that beats add up to their scene's seconds and scenes to the total, that every spoken line is inside the dialogue lock and nothing is narrated under no_narration; the reviewer adds a video_prompt section. voiceover is optional in every script: null when nothing is narrated.",
 					"With a shot_book in the entry (lock_cards naming a person's bungo-lock-cards/v1 file, optional transition_kinds), the cinematographer instead hands back a v2 script — per-scene colour, sound on the script and every scene, and one seam per adjacent pair — plus frames.json, a start and end frame per scene citing lock cards by id with no figure in any frame. The host files a frame-sheet.json in the rewrite's evidence: each frame as ordered text parts with the anchor and card words resolved byte-identical, ready to join into image prompt text. The reviewer gives one verdict per seam and checks colour, sound and frames. Without a shot_book, the rewrite is exactly as before.",
 					"The writer never reviews its own rewrite, and the cinematographer never reviews their own shot design: the alignment step is the reviewer's role, in a run of its own. A rewrite is final only when a person says so; bungo records it on the ledger.",
 					"--dry-run shows what would be assembled and how the first agent would be started; starts nothing.",
@@ -25115,45 +26127,59 @@ const COMMAND_GROUPS = [
 	},
 	{
 		title: "After copy: the recorded process, production records",
-		commands: [{
-			name: "workflow",
-			summary: "the process a series' pieces went through, derived from the ledger; the person edits it in their words",
-			usage: [
-				"bungo workflow derive [--series <id>]",
-				"bungo workflow show [--series <id>] [--story <id>]",
-				`bungo workflow edit [--series <id>] --skip <stage> [--story <id>] ${RELAY$1} --verbatim "<their words>"`,
-				`bungo workflow edit [--series <id>] --restore <stage> [--story <id>] ${RELAY$1} --verbatim "<their words>"`,
-				`bungo workflow edit [--series <id>] --add <stage> --after <stage> | --before <stage> ${RELAY$1} --verbatim "<their words>"`,
-				"bungo workflow edit ... --skip|--restore|--add ...   (the person, at a terminal)"
-			],
-			notes: [
-				"derive reads the records of every piece (story) of the series (the series a story names; without --series, every story of the project) and writes the stages they went through, in order, with the pieces each was seen in: copy (an accepted copy), series-bible, rewrite:<style>, cinematography, frame-sheet, rewrite-accepted, production-handoff, production-build, production-release. Every stage seen in a piece is in it, with its count; bungo sets no threshold. It writes story-ledger/workflows/series/<id>.json (story-ledger/workflows/project.json without --series) and nothing else, and keeps every edit.",
-				"edit records one change the person asked for, named by its flag, with their words beside it: the person's exact words, never a summary, typed or relayed. bungo reads no change out of the words. --skip leaves a stage out (with --story for that piece only), --restore takes a skip back, --add puts a stage in after or before another; a stage bungo has no record of (narration) is a step outside bungo, named in their word. --verbatim-file <path> takes their words when they do not fit a flag.",
-				"A derive keeps every edit and applies them again in order: an added stage goes where it was put (to the end, marked, when the stage it was put beside is gone), a skip of a stage that is not in the process waits, dormant, until it is back.",
-				"show prints the process, the edits and whether the pieces' records changed since the derive; with --story, where that piece stands, as next says it. Without --series, --story selects the record next reads for it.",
-				"bungo next reads it for what the piece has now (the copy or rewrite the person accepted and did not reopen, the rewrites of it and the current rewrite's handoff and build): where the draft loop has nothing to run, `recommended` is the next stage, the one most past pieces went on to from there, a stage the person added before it first (an open reaction to the current rewrite, not handed off, first of all: --from-rewrite); a stage that names a rewrite, handoff or build the piece does not have has no command, and the line says what is missing; a stage a piece went on past without, that the person did not skip, is a warning that names the stage and how many past pieces went through it. Nothing is ever blocked. derive moves a record it cannot read aside and writes a fresh one."
-			]
-		}, {
-			name: "production",
-			summary: "record a handoff, a build, a person's reaction to it and its release; builds and publishes nothing",
-			usage: [
-				"bungo production handoff --story <id> --rewrite <rewrite id> --design-tokens-sha256 <sha256> --producer \"<who or what>\"",
-				"bungo production build --story <id> --handoff <handoff id> --artifact-sha256 <sha256> --source-ref \"<ref>\" --producer \"<who or what>\" --mode production|exploration",
-				`bungo production reaction --story <id> --build <build id> ${RELAY$1} --verbatim "<their words>"`,
-				"bungo production reaction --story <id> --build <build id>   (the person, at a terminal)",
-				"bungo production release --story <id> --build <build id> --url <url> --visibility private|public|unlisted",
-				"bungo production list --story <id>"
-			],
-			notes: [
-				"Production happens outside bungo, with whatever producer the project uses. These commands only record decisions and bindings on the story's ledger, as hashes and references: bungo runs no build, fetches no artifact and publishes nothing.",
-				"The chain is checked: a handoff names a rewrite on the ledger, a build names its handoff, and a reaction and a release name their build. A reference that is not on the ledger is refused and nothing is recorded.",
-				"--design-tokens-sha256 and --artifact-sha256 take a sha256 digest (64 hex characters); --source-ref is the producer's own reference to the build source (a commit, a path, a job id), recorded as given and never fetched.",
-				"A build is --mode production or --mode exploration. An exploration build can never be released: release refuses it (exploration_not_releasable), and refuses a build whose handoff or rewrite is not on the ledger.",
-				"reaction records how a build reads, in the person's exact words, never a summary, typed or relayed. It is its own record, apart from feel: it answers the build, moves no draft loop and runs no extractor. --verbatim-file <path> takes their words when they do not fit a flag.",
-				"release records where a production build was put and how visible it is there; putting it there, and changing it, stays the person's and the producer's work."
-			],
-			skill: "production"
-		}]
+		commands: [
+			{
+				name: "video-prompt",
+				summary: "assemble one paste-ready single-shot video prompt from a rewrite, check it, record it; calls no video model",
+				usage: ["bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label \"<free text>\"] [--dry-run]"],
+				notes: [
+					"Assembles the rewrite's script (the story's latest rewrite without --rewrite) and the rules layers' video_prompt anchor and cards into one prompt in eight sections, in this order: art direction, character and prop cards, beats second by second, camera, performance timing, sound and dialogue, negatives, punchline. Every line is a field's own text; bungo adds the titles and the seconds from the piece's start. It works for any video model and branches on none: --label (else the style's video_prompt label) is free text shown at the top.",
+					"It checks the script in the mode: beats add up to each scene's seconds, scenes to piece.total_seconds, spoken lines stay inside the dialogue lock, nothing is narrated under no_narration, every card id is in the layers, and the whole-piece fields and a camera per scene are there. Any problem exits 1 (video_prompt_invalid), lists every problem, and writes and records nothing.",
+					"Writes video-prompt.md (paste-ready) and video-prompt.json (bungo-video-prompt/v1: each line with where it came from) under story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/ and a video-prompt record on the ledger. --dry-run checks and prints, and writes nothing. Pasting it into a video model is the person's step; bungo calls no generation API."
+				],
+				skill: "video-prompt"
+			},
+			{
+				name: "workflow",
+				summary: "the process a series' pieces went through, derived from the ledger; the person edits it in their words",
+				usage: [
+					"bungo workflow derive [--series <id>]",
+					"bungo workflow show [--series <id>] [--story <id>]",
+					`bungo workflow edit [--series <id>] --skip <stage> [--story <id>] ${RELAY$1} --verbatim "<their words>"`,
+					`bungo workflow edit [--series <id>] --restore <stage> [--story <id>] ${RELAY$1} --verbatim "<their words>"`,
+					`bungo workflow edit [--series <id>] --add <stage> --after <stage> | --before <stage> ${RELAY$1} --verbatim "<their words>"`,
+					"bungo workflow edit ... --skip|--restore|--add ...   (the person, at a terminal)"
+				],
+				notes: [
+					"derive reads the records of every piece (story) of the series (the series a story names; without --series, every story of the project) and writes the stages they went through, in order, with the pieces each was seen in: copy (an accepted copy), series-bible, rewrite:<style>, cinematography, frame-sheet, video-prompt, rewrite-accepted, production-handoff, production-build, production-release. Every stage seen in a piece is in it, with its count; bungo sets no threshold. It writes story-ledger/workflows/series/<id>.json (story-ledger/workflows/project.json without --series) and nothing else, and keeps every edit.",
+					"edit records one change the person asked for, named by its flag, with their words beside it: the person's exact words, never a summary, typed or relayed. bungo reads no change out of the words. --skip leaves a stage out (with --story for that piece only), --restore takes a skip back, --add puts a stage in after or before another; a stage bungo has no record of (narration) is a step outside bungo, named in their word. --verbatim-file <path> takes their words when they do not fit a flag.",
+					"A derive keeps every edit and applies them again in order: an added stage goes where it was put (to the end, marked, when the stage it was put beside is gone), a skip of a stage that is not in the process waits, dormant, until it is back.",
+					"show prints the process, the edits and whether the pieces' records changed since the derive; with --story, where that piece stands, as next says it. Without --series, --story selects the record next reads for it.",
+					"bungo next reads it for what the piece has now (the copy or rewrite the person accepted and did not reopen, the rewrites of it and the current rewrite's handoff and build): where the draft loop has nothing to run, `recommended` is the next stage, the one most past pieces went on to from there, a stage the person added before it first (an open reaction to the current rewrite, not handed off, first of all: --from-rewrite); a stage that names a rewrite, handoff or build the piece does not have has no command, and the line says what is missing; a stage a piece went on past without, that the person did not skip, is a warning that names the stage and how many past pieces went through it. Nothing is ever blocked. derive moves a record it cannot read aside and writes a fresh one."
+				]
+			},
+			{
+				name: "production",
+				summary: "record a handoff, a build, a person's reaction to it and its release; builds and publishes nothing",
+				usage: [
+					"bungo production handoff --story <id> --rewrite <rewrite id> --design-tokens-sha256 <sha256> --producer \"<who or what>\"",
+					"bungo production build --story <id> --handoff <handoff id> --artifact-sha256 <sha256> --source-ref \"<ref>\" --producer \"<who or what>\" --mode production|exploration",
+					`bungo production reaction --story <id> --build <build id> ${RELAY$1} --verbatim "<their words>"`,
+					"bungo production reaction --story <id> --build <build id>   (the person, at a terminal)",
+					"bungo production release --story <id> --build <build id> --url <url> --visibility private|public|unlisted",
+					"bungo production list --story <id>"
+				],
+				notes: [
+					"Production happens outside bungo, with whatever producer the project uses. These commands only record decisions and bindings on the story's ledger, as hashes and references: bungo runs no build, fetches no artifact and publishes nothing.",
+					"The chain is checked: a handoff names a rewrite on the ledger, a build names its handoff, and a reaction and a release name their build. A reference that is not on the ledger is refused and nothing is recorded.",
+					"--design-tokens-sha256 and --artifact-sha256 take a sha256 digest (64 hex characters); --source-ref is the producer's own reference to the build source (a commit, a path, a job id), recorded as given and never fetched.",
+					"A build is --mode production or --mode exploration. An exploration build can never be released: release refuses it (exploration_not_releasable), and refuses a build whose handoff or rewrite is not on the ledger.",
+					"reaction records how a build reads, in the person's exact words, never a summary, typed or relayed. It is its own record, apart from feel: it answers the build, moves no draft loop and runs no extractor. --verbatim-file <path> takes their words when they do not fit a flag.",
+					"release records where a production build was put and how visible it is there; putting it there, and changing it, stays the person's and the producer's work."
+				],
+				skill: "production"
+			}
+		]
 	},
 	{
 		title: "The staged path (optional modules, one stage at a time)",
@@ -25213,7 +26239,7 @@ const EXAMPLES = [
 	"bungo accept --story ep-12 --variant v2 --relayed-from chat --verbatim \"<their exact words>\""
 ];
 function column(left, right, width = 30) {
-	return `  ${left.padEnd(width)}${right}`;
+	return `  ${left.padEnd(width)}${left.length >= width ? " " : ""}${right}`;
 }
 /** The block every help text ends with: where an agent reads the rest. */
 function agentBlock() {
@@ -25335,7 +26361,8 @@ const VALUE_FLAGS = /* @__PURE__ */ new Set([
 	"skip",
 	"restore",
 	"after",
-	"before"
+	"before",
+	"label"
 ]);
 const BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
 	"json",
@@ -25585,6 +26612,12 @@ const COMMAND_FLAGS = {
 		"visibility"
 	],
 	"production list": ["story"],
+	"video-prompt": [
+		"story",
+		"rewrite",
+		"label",
+		"dry-run"
+	],
 	"workflow derive": ["series"],
 	"workflow show": ["series", "story"],
 	"workflow edit": [
@@ -26002,6 +27035,17 @@ async function main(argv, deps, out, err) {
 					...opt("url", "url"),
 					...opt("visibility", "visibility"),
 					...relayFlags(parsed)
+				});
+				break;
+			}
+			case "video-prompt": {
+				noExtraWords(parsed, 1, "video-prompt takes options only");
+				const rewrite = one(parsed, "rewrite");
+				const label = one(parsed, "label");
+				result = await cmdVideoPrompt(deps, project, need(parsed, "story"), {
+					...rewrite !== void 0 ? { rewrite } : {},
+					...label !== void 0 ? { label } : {},
+					dryRun: parsed.flags.has("dry-run")
 				});
 				break;
 			}
