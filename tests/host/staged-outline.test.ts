@@ -98,6 +98,33 @@ describe("the staged outline is written from the story's goal and material (D-60
     expect(reviewerPrompt).not.toContain("Do not copy its wording");
   });
 
+  test("a base draft is the outline's start, told in words for the outline: no variants, no brief, no gap rule", async () => {
+    attach("my-notes.md", NOTE, "notes");
+    attach("the-version-to-rework.md", "A version that opened on the desk at six.\n", "base-draft");
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "outline");
+    const writerPrompt = promptOf(world, await dispatchAndCollect(world));
+    expect(writerPrompt).toContain("## The base draft of this piece");
+    expect(writerPrompt).toContain("- base-draft: input `material/the-version-to-rework.md`");
+    expect(writerPrompt).toContain(
+      "Outline from it: keep its parts and their order where the person did not ask for a change",
+    );
+    const section = writerPrompt.slice(writerPrompt.indexOf("## The base draft of this piece"));
+    const own = section.slice(0, section.indexOf("\n## ", 5));
+    expect(own).not.toContain("variants");
+    expect(own).not.toContain("the brief");
+    expect(own).not.toContain("Hard rules");
+
+    await advance(
+      world,
+      (s) => s.kind === "dispatch" && s.stage === "outline" && s.role === "reviewer",
+    );
+    const reviewerPrompt = promptOf(world, await dispatchAndCollect(world));
+    expect(reviewerPrompt).toContain(
+      "The writer was told to start from it and keep what the person did not ask to change.",
+    );
+    expect(reviewerPrompt).not.toContain("Outline from it:");
+  });
+
   test("a stage that does not write from the story is not given its material", async () => {
     attach("my-notes.md", NOTE, "notes");
     const topic = await cmdRun(world.deps, world.root, "topic", STORY, { with: [], dryRun: true });

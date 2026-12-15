@@ -1258,7 +1258,7 @@ function stagedMaterialSection(
         undefined,
         reviewer
           ? "The writer was told to start from it and keep what the person did not ask to change. Say in your notes where the outline drops or reorders a part of it that nobody asked to change; it is not a source."
-          : undefined,
+          : "Outline from it: keep its parts and their order where the person did not ask for a change, and change what the goal, the person's words and the direction ask for, and only that. It is not a source: that a fact is in it does not explain it.",
       ),
     );
   return lines;
