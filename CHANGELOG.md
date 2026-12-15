@@ -18,6 +18,11 @@
   - **The audit:** it is given every word of the person's on record (`person_words`), and a contradiction, duplicate, scope or stale verdict comes before `no_person_words`.
   - **Status:** `setup status` notices a principle file changed since the audit before `bungo lock` takes it.
   - **Docs:** the main skill and the `accept` procedure say to run `bungo next` after `bungo accept`, where a waiting proposal is offered.
+- Review fixes on the above (review 2):
+  - **Answered proposals close older ones:** once the person answers a principles proposal, an older one left held is neither offered again nor reported stale. A stale proposal with none of the person's words pending names no command.
+  - **Stale proposals:** a stale proposal's conflicts are not raised in `setup status`. Deciding one points to a new proposal.
+  - **House-rule mark:** a principles update records when its proposal was made (`proposed_at`). A house-rule mark added after that stays pending once the proposal is kept.
+  - **Linked edits:** a conflict changed through a linked edit shows that edit's passage and new text in full.
 - Help (`bungo --help`, `next`, `setup`, `feel`, `direction`), the main skill (`bungo --skill`, new section "When their words should change a principle"), the procedures `setup` and `feel`, and the references `settings` (`compounding`) and `json` say the above. Tests: tests/core/convergence.test.ts, tests/host/convergence.test.ts; the compounding, feedback and relayed-setup tests use the new proposal and review shapes.
 
 ## Unreleased (0.20.1)

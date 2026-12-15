@@ -412,7 +412,10 @@ answers, paraphrased:
   reviewed proposal itself; the copy in the setup dir is for the person
   and `setup decide`. A proposal whose principle skills or person-words
   changed since is stale (`principles_changed`,
-  `principles_inputs_changed`) and a new one is offered.
+  `principles_inputs_changed`) and a new one is offered; its conflicts
+  are not raised. A proposal the person answered closes older ones. An
+  update records when its proposal was made (`proposed_at`), so a
+  house-rule mark added while that proposal waited stays pending.
 - The `principles` task takes `person-directions.json` (ref
   `direction/<story>/<material name>`), `audit-decisions.json` (ref
   `audit/<decision id>`) and `principles-scope.json` (the layer or genre
