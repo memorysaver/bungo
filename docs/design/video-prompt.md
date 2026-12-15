@@ -1,7 +1,14 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68)
 
-Status: accepted; implemented for 0.23.0, not released. Change C-29,
-story S-28, roadmap item RM-83.
+Status: accepted; implemented for 0.23.0, not released. D-68 records
+review 1's corrections (the new field checks only in the mode or on a
+script that carries `piece`, null as absent, a lenient read-back; one
+resolution of the dialogue lock for checking and placing; the cards
+whole in the packets; seam sounds, the screen-only marker and the lock
+lines in the prompt; a missing option value refused; a person's
+`video-prompt` step from before 0.23.0 kept outside bungo). Change C-30
+carries the corrected contract and replaces C-29. Story S-28, roadmap
+item RM-83.
 
 ## Where things stand
 
@@ -76,7 +83,21 @@ text of its own and calls no video model.
 - In the mode, the writer is handed the video script shape, the
   art-direction anchor and the cards in force, and the four craft
   references; the cinematographer and the reviewer get the references,
-  the anchor and the cards too. The host checks the writer's script in
+  the anchor and the cards too. The cards come whole — id, kind, names,
+  text and expressions — listed in the packet and as the hashed input
+  `video-prompt/cards.json`, with where each came from (D-68).
+- The mode's packet section says where it reads the general rewrite
+  task differently (D-68): a voiceover is null where nothing is
+  narrated, and a piece may be silent or have dialogue only; on-screen
+  text spoken in dialogue counts as spoken; the rule for narration that
+  flows applies to every spoken line. The cinematographer times the
+  cues of a scene without narration with `at`. The reviewer reads
+  fluency over what is spoken, in time order, and in a piece with no
+  spoken words gives each transition its verdict on picture and sound.
+  Under a shot book, the writer still writes `piece` once
+  (`art_direction` only adds to the anchors, `sound` is the piece's
+  plan); each scene's look, colour and sound section, the seams and the
+  frames stay the cinematographer's. The host checks the writer's script in
   the mode (below); the cinematographer must hand back `piece`, every
   scene's `beats` and `dialogue` unchanged, as it does the copy; the
   reviewer adds a `video_prompt` section to the alignment.
@@ -171,10 +192,17 @@ Both script versions (`bungo-script/v1` and `v2`) may carry:
   lock and punchline seconds from the piece's start.
 - `piece` is optional outside the mode. It is where global settings go,
   so a writer never puts them into scene 1.
+- Null is absent, for `piece` and every field in it, for `beats` and
+  `dialogue`, and for a line's `at_seconds` (D-68).
+- A card has only `id`, `kind`, `names`, `text` and `expressions`, and an
+  expression only `name` and `text`; any other key is refused, in a
+  layer and in `extra_cards`, so nothing is dropped silently (D-68).
 
 ### What the host checks
 
-Always, when the fields are present (so no script without them changes):
+In the mode, and outside it only on a script that carries `piece`, for
+the fields present (D-68; so a script of a style outside the mode, with
+no `piece`, is never refused for them):
 
 - A scene with beats has a numeric `timing_seconds` (a number, or a
   number written as text, optionally followed by `s`). Its beats run
@@ -184,14 +212,25 @@ Always, when the fields are present (so no script without them changes):
 - With `piece.total_seconds`, every scene's seconds are numeric and the
   scenes add up to it.
 - A dialogue entry has a speaker and a line; its `at_seconds` lies
-  inside its scene.
-- With `piece.dialogue_lock`: every dialogue entry is one of the lock's
-  lines, the same speaker and the same words (whitespace normalised, and
-  nothing else); a lock line with `at_seconds` is spoken in that second
-  of the piece (its entry's start, or its scene when the entry gives
-  none); with `no_narration: true` no scene narrates; without it, a
-  narrated scene's voiceover is one of the lock's lines. A lock line
-  nobody speaks is a warning of the assembly, not a refusal.
+  inside its scene: from 0, before the scene's seconds (a line at the
+  last second is the next scene's).
+- A scene's `sound`, when present, has a bed and cues each with a sound,
+  what it serves and `at` or `on`; a camera's `colour`, when present,
+  has `dominant`, `accent`, `rest` and departures (D-68). A shape the
+  host cannot read is a named problem, never a crash.
+- With `piece.dialogue_lock`, one resolution places every spoken thing
+  and checks it (D-68): a dialogue entry speaks a lock line with the
+  same speaker and the same words (whitespace normalised, and nothing
+  else); with `no_narration: false`, a scene's voiceover speaks a lock
+  line with the same words. A lock line with `at_seconds` is spoken in
+  that second: the entry's own second when it gives one, else its
+  scene's span must hold it — for narration too. Each lock line is
+  spoken once. A spoken thing that fits two lock lines at different
+  seconds is ambiguous and refused, naming the seconds: it gives its
+  own `at_seconds`. With `no_narration: true` no scene narrates. A lock
+  line nobody speaks is a warning of the assembly, not a refusal. The
+  prompt places each line where this resolution put it: its own
+  second, else its lock line's, else its scene.
 - `piece.punchline.seconds` lies inside the piece.
 - Cards have an id, names and text, and ids are used once.
 
@@ -204,6 +243,16 @@ writer's candidate is rejected with these problems like any shape
 problem, and running `bungo rewrite` again asks for another attempt.
 Every id in `piece.cards` must be a card of the layers, and an
 `extra_cards` id must not be one.
+
+A cinematographer's file that is not a JSON object is rejected with its
+problems, like any shape problem (D-68).
+
+Read back — a filed script, for a reaction, a later rewrite, an
+acceptance or the prompt — the fields are checked only in the mode
+(`bungo video-prompt`). Otherwise beats, dialogue, a scene sound, a
+colour or a `piece` that do not read are left out of the script as the
+host holds it, as a camera that does not read always was (D-68), so a
+script filed before these fields never becomes `evidence_changed`.
 
 None of this is a threshold of bungo's own (rule 13): seconds that add
 up and lines that match are lookups, the way a quoted span is.
@@ -241,6 +290,15 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   style's `video_prompt.label`).
 - It checks the script in the mode and the card ids. Any problem exits 1
   (`video_prompt_invalid`), lists every problem, and records nothing.
+  The message gives a command that runs (D-68): `bungo rewrite --story
+  <id> --style <style>` from the copy in force, in the rewrite's style
+  when that turns the mode on, else after setting
+  `script_types.<style>.video_prompt`; and, to start from the rewrite
+  instead, the reaction `--from-rewrite` needs first
+  (`bungo feel --story <id> --rewrite <id>`).
+- A value option given no value is refused before anything is read
+  (D-68): `--label --dry-run` never takes `--dry-run` as the label. A
+  value that starts with `--` is given with `=`.
 - Otherwise it builds eight sections, in exactly this order: art
   direction, character and prop cards, beats second by second, camera,
   performance timing, sound and dialogue, negatives, punchline. Every
@@ -248,10 +306,21 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   script's `piece`, a scene, a beat), the way the frame sheet's parts
   are. Seconds are counted from the piece's start. bungo writes no
   sentence of the prompt's content; its own words are the section
-  titles, the field labels of the punchline, the sentence a dialogue
-  lock implies ("Only these lines are spoken, word for word"), "No
-  narration." under `no_narration`, and "None." for a section the piece
-  leaves empty, so the eight stay in place.
+  titles, the field labels of the punchline, "No narration." under
+  `no_narration` (first), the sentence a dialogue lock implies ("Only
+  these lines are spoken, word for word") with the spoken lines nested
+  under it, "No spoken words." when nothing is spoken, a handover's
+  scenes and second for a seam's sound, and "None." for a section the
+  piece leaves empty, so the eight stay in place.
+- The sound section holds the piece's sound, a v2 script's bed and
+  music, each scene's sound and beat sounds, and every seam's non-null
+  `sound` at its handover's second (D-52 puts a sound that crosses a
+  handover on the seam), from `seams[<n>].sound` (D-68).
+- A trailing ` (screen-only)` on a scene's on-screen text is left out:
+  it is the writer's mark for the reviewer, never text to draw (D-68).
+- A text of several lines (an anchor, a card) stays inside its bullet:
+  every continuation line is indented, so a line starting `## ` is no
+  heading (D-68).
 - It writes `video-prompt.md` (the paste-ready prompt) and
   `video-prompt.json` (`bungo-video-prompt/v1`: the sections and their
   parts, the label, the total, and digests of the script, the anchor and
@@ -275,6 +344,14 @@ when it names the current rewrite; its command is
 no rewrite on the live chain it has none (`missing: rewrite`), as for a
 handoff. Additive: a record derived before 0.23.0 reads as it did.
 
+A person may have added a step of their own named `video-prompt` before
+0.23.0, when it was no kind of bungo's. That add edit has no kind, and
+it stays outside bungo on every derive (D-68): next names it in their
+words and never turns it into the built-in stage. From 0.23.0 an add
+edit records the stage's kind. When the pieces also have bungo's own
+`video-prompt` records, the derived stage keeps the id and the edit
+moves it, as for any stage the person adds that bungo also observes.
+
 ## Compatibility
 
 - Every field is new and optional outside the mode; existing scripts,
@@ -286,6 +363,9 @@ handoff. Additive: a record derived before 0.23.0 reads as it did.
 - The one relaxed check is `voiceover`: a scene without one was refused
   and is now read, as an empty voiceover. No existing test expected the
   refusal.
+- A script filed before 0.23.0 whose scenes had fields of these names in
+  another shape (a `dialogue` string, `beats` as plain text) reads back
+  as before, without them (D-68).
 - The writer's shape now says `voiceover` may be null; the shape of the
   mode is used only in the mode.
 
@@ -301,7 +381,7 @@ handoff. Additive: a record derived before 0.23.0 reads as it did.
 
 ## BDD scenarios
 
-The contract is change C-29 (`project-ledger/changes/C-29/specs/video-prompt/spec.md`).
+The contract is change C-30 (`project-ledger/changes/C-30/specs/video-prompt/spec.md`), which replaces C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -318,6 +398,19 @@ The contract is change C-29 (`project-ledger/changes/C-29/specs/video-prompt/spe
   and are in the packets of the mode.
 - workflow-stage: a past piece's video prompt makes `next` recommend
   `bungo video-prompt` with the piece's current rewrite.
+- legacy-read-back (D-68): a script outside the mode with old-shaped
+  `dialogue`, `beats`, sound or colour validates and reads back; what
+  does not read is left out.
+- lock-resolution (D-68): narration outside its locked second and an
+  ambiguous line are refused; an untimed line is placed at its locked
+  second.
+- cards-in-packets (D-68): the writer, cinematographer and reviewer get
+  each card's text and expressions in a hashed input.
+- seam-sound (D-68): a v2 script's seam sound is in the sound section.
+- missing-option-value (D-68): `--label --dry-run` is refused and
+  nothing is written.
+- legacy-external-stage (D-68): a person's `video-prompt` step from
+  before 0.23.0 stays outside bungo on re-derive.
 
 ## Open questions
 
