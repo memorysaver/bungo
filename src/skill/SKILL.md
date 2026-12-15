@@ -140,8 +140,11 @@ loop has nothing to run, `recommended` is the next stage of the process
 (the one most past pieces went on to from where this piece is), the line
 starts `Run:` and says how many past pieces went through it: after the
 copy is accepted, that is usually the rewrite, in the style the past
-pieces used. When your person reacted to the latest rewrite and did not
-accept it, it is that rewrite again (`--from-rewrite`).
+pieces used. When your person reacted to the latest rewrite and neither
+accepted it nor handed it off, it is that rewrite again (`--from-rewrite`).
+When that stage names a rewrite, handoff or build the piece does not have
+(your person skipped it), there is no command: `recommended` stays null
+and the line says what is missing. Ask your person.
 Do that stage, or ask your person; do not jump ahead to narration or
 production on your own. A warning `went on past <stage> without it` names
 a stage this piece skipped that past pieces went through, and how many:

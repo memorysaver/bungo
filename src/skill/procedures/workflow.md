@@ -69,6 +69,12 @@ as 1 of 10, and your person decides what it means.
   many went through it. A rewrite stage names the style the past pieces
   used. `rewrite-accepted` is your person's decision: ask them, and relay
   their words to `bungo accept`.
+- When the next stage acts on a rewrite, handoff or production build the
+  piece does not have (your person skipped the only rewrite, or the
+  build), it has no command: `recommended` stays null, and
+  `workflow.next.missing` names the record and the stages your person
+  skipped; the line says the same. Ask your person what they want; never
+  make up an id.
 - Where the draft loop has a command, that is `recommended`; the
   workflow line names its stage without a command of its own. Run what
   `recommended` says.
@@ -82,7 +88,10 @@ as 1 of 10, and your person decides what it means.
   or handed off.
 - A stage your person added comes in its place, before the stage most
   pieces went on to. When they skipped a rewrite, its cinematography and
-  frame sheet are skipped with it.
+  frame sheet are skipped with it: their counts leave out the pieces in
+  that style.
+- A rewrite your person accepted without accepting the copy is where the
+  piece stands; it is no warning about copy.
 - A warning that the record could not be read names the derive for its
   scope: `bungo workflow derive [--series <id>]` moves the file aside,
   beside it, and writes a fresh record. The edits in it are not carried

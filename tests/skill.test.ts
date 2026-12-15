@@ -397,4 +397,19 @@ describe("the stance, the start retry and story limits are in the help and the s
     );
     expect(doc("json")).toContain("`proposed_at` (when the proposal it answers was made");
   });
+  test("review 3: the skill, the workflow procedure and the json reference say what the recorded process does now", () => {
+    // A handoff answers a reaction to the rewrite, as an acceptance does (D-65).
+    expect(flat(MAIN_SKILL.text)).toContain(
+      "When your person reacted to the latest rewrite and neither accepted it nor handed it off, it is that rewrite again (`--from-rewrite`).",
+    );
+    // A stage with no record to name has no command (D-66).
+    expect(flat(MAIN_SKILL.text)).toContain("there is no command: `recommended` stays null");
+    expect(flat(doc("workflow"))).toContain("`workflow.next.missing` names the record");
+    expect(doc("json")).toContain("`missing` (`record`, `skipped`");
+    // The chain starts at the copy or the rewrite the person accepted, not only at the copy.
+    expect(doc("json")).toContain(
+      "`at` (the latest process stage the piece reached, on its live chain: what it has from the copy or rewrite the person accepted and did not reopen)",
+    );
+    expect(doc("json")).not.toContain("what it has after the copy accepted now");
+  });
 });
