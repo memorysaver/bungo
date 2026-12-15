@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -39,9 +39,23 @@ filed; the nearest lock second found before ties; references without
 seconds in prose; a visible motivation; the lock from a person's
 direction; `camera_through` counted from 0; no own negatives needed
 under standing ones; a warning for two moves over the same seconds; the
-style quoted in the last next-step lines). Change C-34 carries the
-corrected contract and replaces C-33, which replaced C-32, C-31, C-30
-and C-29. Story S-28, roadmap item RM-83.
+style quoted in the last next-step lines). D-73 records review 6's
+(camera clauses joined with one stop and the entry before the exit; a
+placeholder performance or sound left out and never counted; an
+ordinary script's sound and colour kept as filed in `--json` while the
+renderers read typed values; a beat or line never printed outside its
+scene; a person's old workflow steps given names that never collide) and
+what three video-model readings of assembled prompts and one end-to-end
+test asked for: a title and header that say one generation request of N
+shots (or one continuous take), feasibility warnings, continuity and
+shot state, negatives with an exception, camera-text lengths and
+optional camera rounds. Change C-35 carries the corrected contract and
+replaces C-34, which replaced C-33, C-32, C-31, C-30 and C-29. Story
+S-28, roadmap item RM-83.
+
+"Single-shot" names the mode: one generation request for the whole
+piece. It never means one camera take; a piece may have several shots
+joined by cuts, and the prompt says which (D-73).
 
 ## Where things stand
 
@@ -428,9 +442,12 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   these lines are spoken, word for word") with the spoken lines nested
   under it, "No spoken words." when nothing is spoken, a handover's
   scenes and second for a seam's sound, and "None." for a section the
-  piece leaves empty, so the eight stay in place. Under the title one
-  fixed sentence gives the piece's length and says every second counts
-  from the start of the piece (D-71).
+  piece leaves empty, so the eight stay in place. The title says one
+  video in one generation request; under it one fixed sentence gives the
+  number of shots and the length, says the shots are generated together
+  and joined by the camera section's cuts and transitions, not one
+  continuous take (with one shot: one continuous take, with no cut), and
+  that every second counts from the start of the piece (D-71, D-73).
 - The camera section reads as a video model reads a shot (D-71): each
   scene's camera section over the scene's seconds as plain sentences —
   framing and move with what it follows, the lens, the focus, the
@@ -484,6 +501,51 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
 - `--dry-run` checks and prints and writes nothing.
 - A run's shell cannot record (as for production records). It calls no
   model and no video API.
+
+### What a video model needs, beyond the eight sections (D-73)
+
+Three readings of assembled prompts by video models, and one end-to-end
+test, found the same gaps. Each is a field, a warning or an
+instruction; none is a new refusal outside the mode's shape checks.
+
+- Feasibility. `bungo video-prompt` warns of a spoken line that needs
+  more time than it has before the scene's next line or its end, at a
+  quick pace (`SPEECH_PACE`: 5 characters a second for a language
+  written without spaces, 3 words a second otherwise; natural speech is
+  4 to 5 characters, or 2.5 to 3 words), and of a beat under a second
+  (`CROWDED_BEAT_SECONDS`) that carries an action, a camera move and a
+  performance at once. Both are estimates; they are warnings, in
+  `feasibility` (text, `--json`, the record). The reviewer's checklist
+  has the same two.
+- Continuity. `piece.continuity` (optional: `space`, the layout and
+  screen direction; `light`, where it falls from on the set; `hands`,
+  which hand holds what) is printed in the art direction as kept across
+  every cut. A scene's `state` (optional: `start`, `end`) is printed
+  around its beats. Only their shape is checked (text, or null as
+  absent; no other key). The writer fills them; the cinematographer may
+  make a state more exact; the reviewer checks that a prop never comes
+  back reset and a hand never changes what it holds without a beat.
+- Negatives with an exception. A `piece.negatives` entry is text or
+  `{ text, except }`, printed as "<text>, except <when>". The writer is
+  told a negative never forbids what a beat needs; the reviewer checks
+  it. Standing negatives in the layers stay plain text.
+- Camera-text length. bungo reports the longest camera text — a scene's
+  camera section as printed, or a beat's camera — with where it is
+  (`camera_longest`). An optional `max_camera_chars` in the style's
+  `video_prompt` is a warning past it; without it the cinematographer is
+  told about 120 characters (`CAMERA_TEXT_GUIDE`), never checked.
+- Camera rounds. An optional `camera_rounds` (0 to 3, 0 when left out)
+  in the style's `video_prompt`: in the mode with a cinematographer,
+  when the reviewer's camera check is not "yes", the cinematographer
+  runs again with the check (input `camera-review`) and its previous
+  script (`previous/cinematography/`), then the reviewer checks again,
+  up to that many times. The rewrite's record has `camera_rounds`: each
+  round's check, and the runs it replaced with their evidence; the
+  rewrite's own runs are the last round's. A round that does not finish
+  leaves the rewrite as the reviewer checked it before, with the round's
+  `failed` reason. With 0, the flow is as before.
+- `max_chars`, `max_camera_chars` and `camera_rounds` are never part of
+  the pairing's digest.
 
 ### The workflow stage
 
@@ -542,7 +604,7 @@ person's step by the same id, and is never checked against the stored
 
 ## BDD scenarios
 
-The contract is change C-34 (`project-ledger/changes/C-34/specs/video-prompt/spec.md`), which replaces C-33, which replaced C-32, C-31, C-30 and C-29.
+The contract is change C-35 (`project-ledger/changes/C-35/specs/video-prompt/spec.md`), which replaces C-34, which replaced C-33, C-32, C-31, C-30 and C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -633,6 +695,30 @@ The contract is change C-34 (`project-ledger/changes/C-34/specs/video-prompt/spe
   own is assembled when the layers set standing ones.
 - overlapping-moves (D-72): two moves over the same seconds are a
   warning.
+- camera-joins (D-73): joined camera text ends with one stop, in any
+  script; the entry handover comes before the exit; known and clause
+  handovers keep their order.
+- placeholder-performance (D-73): a "none" performance or sound is left
+  out and never counts as the piece's performance.
+- ordinary-sound-colour-as-filed (D-73): `cues: null` and an empty
+  colour `why` pass through an ordinary rewrite's `--json` as filed.
+- inside-its-scene (D-73): a beat ending a millionth of a second before
+  its scene's end is never printed past it.
+- legacy-names-collision-free (D-73): a person's old steps named
+  `video-prompt` and `video-prompt (outside bungo)` stay two steps.
+- one-request-header (D-73): several shots are one request joined by
+  cuts; one shot is one continuous take.
+- feasibility (D-73): a line too long for its seconds and a crowded beat
+  are warnings, in `--json` and on the record.
+- continuity-and-state (D-73): printed in the art direction and around
+  the beats; a misshapen one is a named problem.
+- scoped-negative (D-73): "<text>, except <when>"; plain text still
+  holds.
+- camera-length (D-73): the longest camera text reported; a warning past
+  `max_camera_chars`.
+- camera-rounds (D-73): off by default; with a number, the
+  cinematographer runs again with the breaks until the camera passes or
+  the rounds run out, each round on the record.
 
 ## Open questions
 
