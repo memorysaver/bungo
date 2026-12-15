@@ -13,7 +13,7 @@
  */
 import type { ResolvedVideoPromptSlots } from "./compose.ts";
 import { digestJson, sha256 } from "./digest.ts";
-import { beatsIn, cameraLine, scriptOf, validateScript } from "./rewrite.ts";
+import { beatsIn, type SceneCamera, scriptOf, validateScript } from "./rewrite.ts";
 import {
   type DialogueLine,
   fmtSeconds,
@@ -92,8 +92,55 @@ export interface VideoPromptRecord {
   /** sha256 of video-prompt.md and of video-prompt.json as written. */
   prompt_sha256: string;
   json_sha256: string;
+  /** The paste-ready prompt's length in characters (D-71). */
+  characters?: number;
+  /** What the rewrite's reviewer said of it, when a check did not pass (D-71). */
+  review?: PromptReview;
   evidence: string;
   recorded_at: string;
+}
+
+/** A reviewer's verdict on one check of the rewrite a prompt is assembled from. */
+export interface ReviewedCheck {
+  check: "camera" | "video_prompt" | "frames" | "sound";
+  fit: "yes" | "partly" | "no";
+  notes: string;
+  breaks: string[];
+}
+
+/**
+ * What the rewrite's reviewer said of the checks a video prompt rests on
+ * (D-71): the worst fit over the camera, video prompt, frames and sound
+ * checks the alignment has, and every check that did not pass, with its
+ * breaks. Null fit when the alignment has none of them.
+ */
+export interface PromptReview {
+  fit: "yes" | "partly" | "no" | null;
+  checks: ReviewedCheck[];
+}
+
+/** The review a prompt rests on, from a rewrite record's alignment (D-71). */
+export function promptReviewOf(
+  alignment: Partial<
+    Record<ReviewedCheck["check"], Omit<ReviewedCheck, "check"> | undefined>
+  > | null,
+): PromptReview {
+  const order = ["yes", "partly", "no"] as const;
+  let fit: PromptReview["fit"] = null;
+  const checks: ReviewedCheck[] = [];
+  for (const check of ["camera", "video_prompt", "frames", "sound"] as const) {
+    const verdict = alignment?.[check];
+    if (verdict === undefined || !order.includes(verdict.fit)) continue;
+    if (fit === null || order.indexOf(verdict.fit) > order.indexOf(fit)) fit = verdict.fit;
+    if (verdict.fit !== "yes")
+      checks.push({
+        check,
+        fit: verdict.fit,
+        notes: verdict.notes ?? "",
+        breaks: Array.isArray(verdict.breaks) ? verdict.breaks : [],
+      });
+  }
+  return { fit, checks };
 }
 
 /** Every video prompt record of a story, oldest first. */
@@ -115,6 +162,91 @@ function range(from: number, to: number): string {
 
 function provenance(from: { layer: string; layer_id: string; scope: string }): string {
   return `${from.layer}/${from.layer_id}: ${from.scope}`;
+}
+
+/** A value that says nothing to show: empty, or a word for none (D-71). */
+function said(value: string | null | undefined): value is string {
+  return (
+    typeof value === "string" &&
+    !["", "none", "n/a", "na", "-", "null", "no", "nothing"].includes(
+      value.trim().toLowerCase().replace(/\.$/, ""),
+    )
+  );
+}
+
+function capitalised(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+/** A sentence: capitalised, ending in a stop. */
+function sentence(text: string): string {
+  const trimmed = capitalised(text);
+  return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/**
+ * A scene's camera section as one line a video model reads (D-71): the
+ * framing and the move, then lens and focus as plain words, the light,
+ * the colour and the handovers, each only when the field says something.
+ * No field names, no ids, no "none". Every word but a few joining words
+ * is the field's own.
+ */
+export function cameraWords(camera: SceneCamera): string {
+  const parts: string[] = [];
+  const size = said(camera.shot_size)
+    ? named(camera.shot_size, /(shot|close-?up|close up|insert|cutaway|frame|view|two)\b/i, "shot")
+    : null;
+  const move = said(camera.camera_move) ? camera.camera_move.trim() : null;
+  const opening = [size, move].filter((p): p is string => p !== null).join(", ");
+  if (opening !== "")
+    parts.push(
+      sentence(`${opening}${said(camera.motivation) ? ` — ${camera.motivation.trim()}` : ""}`),
+    );
+  if (said(camera.lens)) parts.push(sentence(named(camera.lens, /lens/i, "lens")));
+  if (said(camera.focus)) parts.push(sentence(named(camera.focus, /focus/i, "focus")));
+  if (said(camera.light)) parts.push(sentence(camera.light));
+  if (camera.vfx && said(camera.vfx.technique)) parts.push(sentence(camera.vfx.technique));
+  if (camera.colour) {
+    const colour = camera.colour;
+    const palette = [
+      said(colour.dominant) ? `mostly ${colour.dominant.trim()}` : null,
+      said(colour.accent) ? `${colour.accent.trim()} accents` : null,
+      said(colour.rest) ? `${colour.rest.trim()} for the rest` : null,
+    ].filter((p): p is string => p !== null);
+    const shifts = colour.departures
+      .filter((d) => said(d.to))
+      .map((d) => `${d.knob.trim()} goes ${d.to.trim()}`);
+    if (palette.length + shifts.length > 0)
+      parts.push(sentence(`Colour ${[...palette, ...shifts].join(", ")}`));
+  }
+  const handover = [
+    said(camera.transition_in) ? `starts with ${article(camera.transition_in)}` : null,
+    said(camera.transition_out) ? `ends with ${article(camera.transition_out)}` : null,
+  ].filter((p): p is string => p !== null);
+  if (handover.length > 0) parts.push(sentence(handover.join("; ")));
+  return parts.join(" ");
+}
+
+/**
+ * A field's text with the word that names what it is (shot, lens, focus)
+ * after its first words, when they are a short term without it:
+ * "35mm, the whole counter" reads "35mm lens, the whole counter".
+ */
+function named(text: string, has: RegExp, word: string): string {
+  const trimmed = text.trim();
+  const cut = trimmed.search(/[;,(—]/);
+  const head = (cut === -1 ? trimmed : trimmed.slice(0, cut)).trim();
+  const rest = cut === -1 ? "" : trimmed.slice(cut);
+  if (has.test(head) || head.split(/\s+/).length > 3) return trimmed;
+  return `${head} ${word}${rest}`;
+}
+
+/** A handover phrase with an article when it starts without one. */
+function article(text: string): string {
+  const trimmed = text.trim();
+  if (/^(a|an|the|one|no|its|his|her|their)\b/i.test(trimmed)) return trimmed;
+  return `${/^[aeiou]/i.test(trimmed) ? "an" : "a"} ${trimmed}`;
 }
 
 function cardDigest(card: VideoCard): string {
@@ -151,7 +283,14 @@ export function buildVideoPrompt(input: {
   label: string | null;
 }):
   | { ok: false; problems: string[] }
-  | { ok: true; prompt: VideoPrompt; markdown: string; warnings: string[] } {
+  | {
+      ok: true;
+      prompt: VideoPrompt;
+      markdown: string;
+      warnings: string[];
+      /** The paste-ready prompt's length in characters (D-71). */
+      characters: number;
+    } {
   const raw = input.script;
   if (!isRecord(raw)) return { ok: false, problems: ["script.json is not a JSON object"] };
   const goalRef = typeof raw["goal_ref"] === "string" ? raw["goal_ref"] : null;
@@ -230,28 +369,47 @@ export function buildVideoPrompt(input: {
       });
   }
 
-  // 4. Camera: the scene's camera section, its beats' moves, and the seams.
+  // 4. Camera, as a video model reads it (D-71): each scene's camera
+  // section over the scene's seconds, each beat's move over the seconds it
+  // runs, and each handover at its second; no field names, no scene ids.
+  const sceneAt = new Map(placed.map((p) => [p.scene.id, p]));
   for (const { scene, start, end, beats } of placed) {
-    const line = cameraLine(scene);
-    push("camera", {
-      from: line !== null ? sceneFrom(scene.id, "camera") : sceneFrom(scene.id, "beats"),
-      text: `${range(start, end)} · ${scene.id}${line !== null ? `: ${line}` : ""}`,
-    });
-    for (const { at, index } of beats) {
-      const camera = beatsIn(script, scene)[index]?.camera;
-      if (nonEmpty(camera))
-        push("camera", {
-          from: sceneFrom(scene.id, `beats[${index}].camera`),
-          text: `${range(at[0], at[1])}: ${camera}`,
-          level: 1,
-        });
+    const words = scene.camera ? cameraWords(scene.camera) : "";
+    const sceneBeats = beatsIn(script, scene);
+    const moves = beats.filter(({ index }) => nonEmpty(sceneBeats[index]?.camera));
+    if (words !== "")
+      push("camera", {
+        from: sceneFrom(scene.id, "camera"),
+        text: `${range(start, end)}: ${words}`,
+      });
+    else if (moves.length === 0) continue;
+    for (const { at, index } of moves) {
+      const beat = sceneBeats[index];
+      const through = beat?.camera_through;
+      const until =
+        through === "end" ? end : through !== undefined ? (beats[through]?.at[1] ?? at[1]) : at[1];
+      push("camera", {
+        from: sceneFrom(scene.id, `beats[${index}].camera`),
+        text: `${range(at[0], until)}: ${sentence(beat?.camera ?? "")}`,
+        ...(words !== "" ? { level: 1 as const } : {}),
+      });
     }
   }
-  for (const [k, seam] of (script.seams ?? []).entries())
+  for (const [k, seam] of (script.seams ?? []).entries()) {
+    const second =
+      seam.to !== null
+        ? (sceneAt.get(seam.to)?.start ?? 0)
+        : seam.from !== null
+          ? (sceneAt.get(seam.from)?.end ?? total)
+          : 0;
+    const kind = seam.kind.replace(/[-_]+/g, " ").trim();
+    const where =
+      seam.from === null ? "into the first shot" : seam.to === null ? "out of the last shot" : "";
     push("camera", {
       from: `seams[${k}]`,
-      text: `Handover ${seam.from ?? "opening"} to ${seam.to ?? "ending"} (${seam.kind}): ${seam.state} Carries: ${seam.carries}.`,
+      text: `${fmtSeconds(second)} s: ${sentence(`${kind}${where !== "" ? ` ${where}` : ""} — ${seam.state.trim().replace(/\.$/, "")}, carrying ${seam.carries.trim().replace(/\.$/, "")}`)}`,
     });
+  }
 
   // 5. Performance timing: the piece's register, then each beat's.
   if (nonEmpty(piece.performance))
@@ -274,7 +432,6 @@ export function buildVideoPrompt(input: {
     push("sound-dialogue", { from: "sound.bed", text: `Bed: ${script.sound.bed}` });
   if (script.sound?.music)
     push("sound-dialogue", { from: "sound.music", text: `Music: ${script.sound.music}` });
-  const sceneAt = new Map(placed.map((p) => [p.scene.id, p]));
   for (const { scene, start, end, beats } of placed) {
     if (scene.sound) {
       const cues = scene.sound.cues
@@ -352,7 +509,9 @@ export function buildVideoPrompt(input: {
     for (const { part } of spoken) push("sound-dialogue", part);
   }
 
-  // 7. Negatives: the piece's, as written.
+  // 7. Negatives: the layers' standing ones first (D-71), then the piece's, as written.
+  for (const negative of input.slots.negatives)
+    push("negatives", { from: provenance(negative.from), text: negative.text });
   for (const [k, negative] of (piece.negatives ?? []).entries())
     push("negatives", { from: `piece.negatives[${k}]`, text: negative });
 
@@ -409,12 +568,24 @@ export function buildVideoPrompt(input: {
     (line: DialogueLine) =>
       `The dialogue lock's line "${line.speaker}: ${line.line}" is spoken in no scene.`,
   );
-  return { ok: true, prompt, markdown: videoPromptMarkdown(prompt), warnings };
+  // A punchline lands at the end of the piece; one that ends earlier is
+  // told, never refused (D-71).
+  if (punchline && Math.abs(punchline.seconds[1] - total) > 1e-6)
+    warnings.push(
+      `The punchline ends at ${fmtSeconds(punchline.seconds[1])} s; the piece runs ${fmtSeconds(total)} s. A punchline usually lands in the last seconds: check that the time after it is the reaction held, not a new beat.`,
+    );
+  const markdown = videoPromptMarkdown(prompt);
+  return { ok: true, prompt, markdown, warnings, characters: promptCharacters(markdown) };
 }
 
 /** The prompt as paste-ready Markdown: a title line, then the eight sections in order. */
 export function videoPromptMarkdown(prompt: VideoPrompt): string {
-  const lines = [`# Single-shot video, ${fmtSeconds(prompt.total_seconds)} seconds`];
+  const lines = [
+    `# Single-shot video, ${fmtSeconds(prompt.total_seconds)} seconds`,
+    "",
+    // bungo's own fixed sentence, like the section titles (D-71).
+    `One continuous piece of ${fmtSeconds(prompt.total_seconds)} seconds. Every second below counts from the start of the piece.`,
+  ];
   // The label is one line, whatever it was given as (D-69): it never adds a heading.
   if (prompt.label !== null) lines.push("", `For: ${prompt.label.replace(/\s+/g, " ").trim()}`);
   for (const [i, section] of prompt.sections.entries()) {
@@ -429,6 +600,11 @@ export function videoPromptMarkdown(prompt: VideoPrompt): string {
     }
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** The length of a paste-ready prompt in characters, as a person counts them (D-71). */
+export function promptCharacters(markdown: string): number {
+  return Array.from(markdown).length;
 }
 
 /** The section keys of a prompt, in order: what a record keeps. */

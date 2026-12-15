@@ -460,7 +460,9 @@ describe("assembling the prompt (D-67)", () => {
       "## 8. Punchline",
     ]);
     expect(
-      built.markdown.startsWith("# Single-shot video, 12 seconds\n\nFor: any video model\n"),
+      built.markdown.startsWith(
+        "# Single-shot video, 12 seconds\n\nOne continuous piece of 12 seconds. Every second below counts from the start of the piece.\n\nFor: any video model\n",
+      ),
     ).toBe(true);
     expect(videoPromptMarkdown(built.prompt)).toBe(built.markdown);
   });
@@ -505,8 +507,12 @@ describe("assembling the prompt (D-67)", () => {
     expect(md).toContain("- 0–7 s · scene-1: Pip sits on the counter, watching the toaster");
     expect(md).toContain("  - 3–7 s: The lever clicks down; Pip leans in.");
     expect(md).toContain("  - 10.5–12 s: The toast launches.");
-    expect(md).toContain("  - 10.5–12 s: Crash zoom onto Pip's face");
-    expect(md).toContain("- 0–7 s · scene-1: wide; locked off — the stillness is the joke");
+    // The camera as a model reads it (D-71): no field names, no ids, no "none".
+    expect(md).toContain("- 10.5–12 s: Crash zoom onto Pip's face.");
+    expect(md).toContain(
+      "- 0–7 s: Wide shot, locked off — the stillness is the joke. 35mm lens, the whole counter in frame. Deep focus; Pip and the toaster both sharp. Soft window light from frame right. Starts with a cut in from black; ends with a hard cut on the click.",
+    );
+    expect(md).toContain("  - 0–3 s: Insert on the toaster's dent.");
     expect(md).toContain("- Only these lines are spoken, word for word; nothing else is said.");
     expect(md).toContain("- No narration.");
     expect(md).toContain('  - 8 s · Pip: "Not today, toaster."');
@@ -551,7 +557,7 @@ describe("assembling the prompt (D-67)", () => {
         delete doc.piece.cards;
         delete doc.piece.extra_cards;
       }),
-      slots: { art_direction: null, cards: [] },
+      slots: { art_direction: null, cards: [], negatives: [] },
       label: null,
     });
     if (!built.ok) throw new Error(built.problems.join("; "));
@@ -1337,5 +1343,201 @@ describe("review 4 of the single-shot video prompt (D-71)", () => {
       scenes,
     });
     expect(scriptText(withPiece)).toContain("Half price today.");
+  });
+});
+
+// The blind end-to-end test's gaps (D-71): format and warnings, no new gate.
+describe("a prompt a video model reads as given (D-71)", () => {
+  const build = (script: unknown = piece(), extra: Partial<ResolvedVideoPromptSlots> = {}) =>
+    buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: { ...slots(), ...extra },
+      label: null,
+    });
+  const cameraSection = (markdown: string): string =>
+    markdown.slice(markdown.indexOf("## 4. Camera"), markdown.indexOf("## 5. Performance timing"));
+
+  test("the camera section has no field names, no ids and no empty values", () => {
+    const built = build(
+      edit((doc) => {
+        doc.scenes[0].camera = {
+          shot_size: "medium",
+          camera_move: "slow dolly in",
+          motivation: "Pip's patience thinning",
+          lens: "none",
+          focus: "none",
+          transition_in: "none",
+          transition_out: "whip pan",
+          vfx: null,
+          light: "N/A",
+        };
+      }),
+    );
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    const camera = cameraSection(built.markdown);
+    expect(camera).toContain(
+      "- 0–7 s: Medium shot, slow dolly in — Pip's patience thinning. Ends with a whip pan.",
+    );
+    for (const leak of [
+      "vfx",
+      "none",
+      "None",
+      "in:",
+      "out:",
+      "scene-1",
+      "scene-2",
+      "lens ",
+      "focus ",
+      "N/A",
+    ])
+      expect(camera, leak).not.toContain(leak);
+  });
+
+  test("a beat's move that runs on is shown over every second it runs", () => {
+    const through = (value: unknown) =>
+      build(
+        edit((doc) => {
+          doc.scenes[1].beats[0].camera_through = value;
+        }),
+      );
+    const toBeat = through(1);
+    if (!toBeat.ok) throw new Error(toBeat.problems.join("; "));
+    expect(toBeat.markdown).toContain("- 7–10.5 s: Slow push in.");
+    const toEnd = through("end");
+    if (!toEnd.ok) throw new Error(toEnd.problems.join("; "));
+    expect(toEnd.markdown).toContain("- 7–12 s: Slow push in.");
+    // Without it the move is the beat's own.
+    const own = build();
+    if (!own.ok) throw new Error(own.problems.join("; "));
+    expect(own.markdown).toContain("- 7–9 s: Slow push in.");
+    // An earlier beat, a beat past the scene, or no camera to run on: named problems.
+    for (const bad of [0, 3, "later"])
+      expect(
+        validateScript(
+          edit((doc) => {
+            doc.scenes[1].beats[0].camera_through = bad;
+          }),
+          "goal-1",
+          { videoPrompt: MODE },
+        ),
+        String(bad),
+      ).toContain(
+        'scenes[1].beats[0].camera_through must be "end" or the index of a later beat of the scene (1 to 2)',
+      );
+    expect(
+      validateScript(
+        edit((doc) => {
+          doc.scenes[1].beats[1].camera_through = "end";
+        }),
+        "goal-1",
+        { videoPrompt: MODE },
+      ),
+    ).toContain("scenes[1].beats[1].camera_through needs the beat's camera: the move that runs on");
+  });
+
+  test("standing negatives of the layers come first, with where each came from", () => {
+    const layers = [
+      parseLayer(
+        {
+          schema: "bungo-layer/v1",
+          layer: "brand",
+          id: "a-brand",
+          video_prompt: { negatives: ["a watermark or logo", "text on screen"] },
+        },
+        "brand",
+      ),
+      parseLayer(
+        {
+          schema: "bungo-layer/v1",
+          layer: "series",
+          id: "a-series",
+          video_prompt: { negatives: ["text on screen", "a second cat"] },
+        },
+        "series",
+      ),
+    ];
+    const resolved = resolveVideoPromptSlots(layers);
+    expect(resolved.negatives).toEqual([
+      {
+        text: "a watermark or logo",
+        from: { layer: "brand", layer_id: "a-brand", scope: "video_prompt.negatives[0]" },
+      },
+      {
+        text: "text on screen",
+        from: { layer: "brand", layer_id: "a-brand", scope: "video_prompt.negatives[1]" },
+      },
+      {
+        text: "a second cat",
+        from: { layer: "series", layer_id: "a-series", scope: "video_prompt.negatives[1]" },
+      },
+    ]);
+    const built = build(piece(), { negatives: resolved.negatives });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.prompt.sections.find((s) => s.key === "negatives")?.parts).toEqual([
+      { from: "brand/a-brand: video_prompt.negatives[0]", text: "a watermark or logo" },
+      { from: "brand/a-brand: video_prompt.negatives[1]", text: "text on screen" },
+      { from: "series/a-series: video_prompt.negatives[1]", text: "a second cat" },
+      { from: "piece.negatives[0]", text: "captions or subtitles of any kind" },
+      { from: "piece.negatives[1]", text: "a second cat" },
+    ]);
+    const bad = (video_prompt: unknown): string =>
+      code(() =>
+        parseLayer({ schema: "bungo-layer/v1", layer: "brand", id: "b", video_prompt }, "b"),
+      );
+    expect(bad({ negatives: "no logos" })).toBe("invalid_layer");
+    expect(bad({ negatives: ["  "] })).toBe("invalid_layer");
+  });
+
+  test("a punchline that ends before the piece does is told, never refused", () => {
+    const early = build(
+      edit((doc) => {
+        doc.piece.punchline.seconds = [8, 10];
+      }),
+    );
+    if (!early.ok) throw new Error(early.problems.join("; "));
+    expect(early.warnings).toContain(
+      "The punchline ends at 10 s; the piece runs 12 s. A punchline usually lands in the last seconds: check that the time after it is the reaction held, not a new beat.",
+    );
+    const onTime = build();
+    if (!onTime.ok) throw new Error(onTime.problems.join("; "));
+    expect(onTime.warnings.some((w) => w.includes("punchline"))).toBe(false);
+  });
+
+  test("the header says the length and where seconds count from; the length in characters is given", () => {
+    const built = build();
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown.split("\n").slice(0, 3)).toEqual([
+      "# Single-shot video, 12 seconds",
+      "",
+      "One continuous piece of 12 seconds. Every second below counts from the start of the piece.",
+    ]);
+    expect(built.characters).toBe(Array.from(built.markdown).length);
+  });
+
+  test("max_chars is a whole number in the script type, and never part of the pairing's digest", () => {
+    const layer = (video_prompt: unknown) =>
+      parseLayer(
+        {
+          schema: "bungo-layer/v1",
+          layer: "shared",
+          id: "shared",
+          script_types: { "short-gag": { video_prompt } },
+        },
+        "shared",
+      );
+    expect(resolveScriptType([layer({ max_chars: 2000 })], "short-gag")?.video_prompt).toEqual({
+      label: null,
+      max_chars: 2000,
+    });
+    expect(resolveScriptType([layer({ max_chars: 2000 })], "short-gag")?.digest).toBe(
+      resolveScriptType([layer({})], "short-gag")?.digest,
+    );
+    for (const bad of [0, 1.5, "2000"])
+      expect(
+        code(() => layer({ max_chars: bad })),
+        String(bad),
+      ).toBe("invalid_layer");
   });
 });

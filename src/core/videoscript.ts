@@ -18,6 +18,12 @@ export interface Beat {
   duration?: number;
   action: string;
   camera?: string | null;
+  /**
+   * How long the beat's camera move runs (D-71): through a later beat of
+   * the scene, by its index in the scene's beats, or to the scene's
+   * "end". Absent, the move is the beat's own.
+   */
+  camera_through?: number | "end";
   performance?: string | null;
   sound?: string | null;
 }
@@ -274,11 +280,19 @@ export function sceneSoundOf(raw: unknown):
   };
 }
 
+/** Whether a beat's camera_through names the scene's end or a later beat of it (D-71). */
+function throughOk(through: unknown, index: number, count: number): boolean {
+  return (
+    through === "end" ||
+    (typeof through === "number" && Number.isInteger(through) && through > index && through < count)
+  );
+}
+
 /** A scene's beats as the host holds them: the list when every beat reads, else nothing (D-68). */
 export function beatsOf(raw: unknown): Beat[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   const beats: Beat[] = [];
-  for (const beat of raw) {
+  for (const [index, beat] of raw.entries()) {
     if (!isRecord(beat) || !nonEmpty(beat["action"])) return undefined;
     if (!["camera", "performance", "sound"].every((field) => optionalText(beat[field])))
       return undefined;
@@ -287,10 +301,14 @@ export function beatsOf(raw: unknown): Beat[] | undefined {
     if (present(beat["seconds"]) === present(beat["duration"])) return undefined;
     if (present(beat["seconds"]) && range === null) return undefined;
     if (duration !== null && !(finite(duration) && duration > 0)) return undefined;
-    const { seconds: _s, duration: _d, ...rest } = beat;
+    const { seconds: _s, duration: _d, camera_through: through, ...rest } = beat;
     beats.push({
-      ...(rest as Omit<Beat, "seconds" | "duration">),
+      ...(rest as Omit<Beat, "seconds" | "duration" | "camera_through">),
       ...(range !== null ? { seconds: range } : { duration: duration as number }),
+      // A span that does not read is left out: the move is the beat's own.
+      ...(throughOk(through, index, raw.length) && nonEmpty(beat["camera"])
+        ? { camera_through: through as number | "end" }
+        : {}),
     });
   }
   return beats;
@@ -717,6 +735,15 @@ export function videoScriptProblems(
         for (const field of ["camera", "performance", "sound"] as const)
           if (!optionalText(beat[field])) problems.push(`${where}.${field} must be text or null`);
         if (nonEmpty(beat["performance"])) anyPerformance = true;
+        const through = beat["camera_through"];
+        if (present(through)) {
+          if (!nonEmpty(beat["camera"]))
+            problems.push(`${where}.camera_through needs the beat's camera: the move that runs on`);
+          else if (!throughOk(through, j, beats.length))
+            problems.push(
+              `${where}.camera_through must be "end" or the index of a later beat of the scene${j + 1 < beats.length ? ` (${j + 1}${j + 2 < beats.length ? ` to ${beats.length - 1}` : ""})` : ""}`,
+            );
+        }
         const hasRange = present(beat["seconds"]);
         const hasDuration = present(beat["duration"]);
         if (hasRange === hasDuration) {
