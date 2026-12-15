@@ -19075,7 +19075,7 @@ function assembleRewrite(deps, project, storyId, style, alignTo, fromVariant, fr
 	});
 	warnings.push(...standardWarnings(standard));
 	const hints = [];
-	if (pairing?.video_prompt) hints.push(`Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and after the rewrite bungo video-prompt --story ${storyId} --rewrite ${id} assembles the paste-ready prompt.`);
+	if (pairing?.video_prompt) hints.push(`Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and once this rewrite is written, bungo video-prompt --story ${storyId} assembles the paste-ready prompt from it.`);
 	if (pairing?.shot_book && !cinematography) hints.push(`Style "${style}" configures a shot_book but no cinematographer, so the shot book runs nothing and the rewrite is the old three steps.`);
 	if (!standard) hints.push(STANDARD_HINT);
 	if (!genre) hints.push("No genre is named for this piece. To have principles assembled per genre, declare \"genres\" and choose one with \"genre\" in a rules layer.");
