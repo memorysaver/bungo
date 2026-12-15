@@ -104,6 +104,7 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
     const relaying = COMMANDS.filter((c) => c.usage.some((u) => u.includes("--relayed-from")));
     expect(relaying.map((c) => c.name)).toEqual([
       "setup",
+      "story",
       "goal",
       "technique",
       "series",
@@ -143,7 +144,9 @@ describe("bungo --help: a command map for the agent that drives bungo", () => {
                 ? `production ${words[2] ?? "list"}`
                 : words[1] === "reframe" && words[2] === "terms"
                   ? "reframe terms"
-                  : (words[1] as string);
+                  : words[1] === "story" && words[2] === "limits"
+                    ? "story limits"
+                    : (words[1] as string);
         const own = COMMAND_FLAGS[key];
         expect(own, key).toBeDefined();
         for (const typed of flagsNamed(`\`${line}\``)) {
@@ -308,5 +311,46 @@ describe("bungo --skill: the guidance an agent reads straight from the executabl
     expect(draftStep("brief").network).toBe(false);
     expect(worker).toContain("look nothing up");
     expect(draftStep("fill").network).toBe(true);
+  });
+});
+
+describe("the stance, the start retry and story limits are in the help and the skills (D-60)", () => {
+  const doc = (name: string): string =>
+    ([...PROCEDURES, ...REFERENCES].find((d) => d.name === name) as SkillDoc).text.replace(
+      /\s+/g,
+      " ",
+    );
+  const flat = (text: string): string => text.replace(/\s+/g, " ");
+
+  test("bungo story --help names story limits, what it writes and who decides", async () => {
+    const help = await run(["story", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.out).toContain("bungo story limits --story <id> [--max-rounds <n>]");
+    expect(help.out).toContain('"review_loop": {"max_rounds": <n>}');
+    expect(help.out).toContain('"timeouts": {"start_seconds", "wait_seconds"}');
+    expect(help.out).toContain("limits_need_delegation");
+    expect(help.out).toContain("The kind `verbatim` marks the person's own text");
+    expect((await run(["--help"])).out).toContain("its round cap and agent timeouts");
+  });
+
+  test("bungo draft --help and rewrite --help name the timeouts, the retry and the command at the cap", async () => {
+    const draft = await run(["draft", "--help"]);
+    expect(draft.out).toContain("[--start-timeout <seconds>] [--wait-timeout <seconds>]");
+    expect(draft.out).toContain("is started once more");
+    expect(draft.out).toContain("bungo story limits --story <id> --max-rounds <n>");
+    expect(draft.out).toContain("never a gap");
+    expect((await run(["rewrite", "--help"])).out).toContain("--start-timeout <seconds>");
+  });
+
+  test("the main skill, the draft and material procedures and the references say the same", () => {
+    expect(flat(MAIN_SKILL.text)).toContain("bungo story limits --story <id> --max-rounds <n>");
+    expect(flat(MAIN_SKILL.text)).toContain("--kind verbatim");
+    expect(doc("draft")).toContain("bungo story limits --story <id> --max-rounds <n>");
+    expect(doc("draft")).toContain("--wait-timeout <seconds>");
+    expect(doc("material")).toContain("`--kind verbatim` is your person's own text");
+    expect(doc("material")).toContain("is never a gap");
+    expect(doc("settings")).toContain('"timeouts": { "start_seconds": 300, "wait_seconds": 3600 }');
+    expect(doc("json")).toContain("`stance`");
+    expect(doc("worker")).toContain("is a `stance`, never a gap");
   });
 });
