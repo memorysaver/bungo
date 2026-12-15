@@ -72,7 +72,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T20:58:47.364Z
+updated_at: 2026-12-15T20:59:34.529Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
@@ -85,6 +85,7 @@ data:
   fix6_commits_through: df27f2a
   fix7_commits_through: 946317b
   fix8_commits_through: 333b801
+  fix9_commits_through: 7cf774f
   released_in: 0.23.0
   verification:
     adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
@@ -248,6 +249,20 @@ data:
       - 'denied-take-and-seam-kind: tests/core/videoprompt.test.ts ''a handover that denies or ends a continuous take…'' and ''a seam whose kind names a continuous take, hyphenated or underscored…'''
       checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1241 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
       commits: 5be18c8..333b801
+    fix9:
+      bdd_coverage_c38:
+      - 'round-ends-what-it-started (rejected, stopped and erroring passes with a refused kill): tests/host/video-prompt.test.ts ''a rejected camera pass whose terminal could not be ended is named in still_running (Astra 9.1)'', ''a camera pass that stops without a result, whose terminal could not be ended, is named in still_running (Fable 9.2)'' and ''a camera pass hc answers with an error after its terminal started, whose terminal could not be ended, is named in still_running (Fable 9.2)'''
+      - 'named-runs-only (all named runs gone): tests/host/video-prompt.test.ts ''a rewrite whose named runs are all gone, with only a replaced camera left, is not read (Astra 9.4)'''
+      - 'denied-take-and-seam-kind: tests/core/videoprompt.test.ts ''a denying word counts only right before the take''''s name (Fable 9.1)'''
+      - 'still-camera: tests/core/videoprompt.test.ts ''a still camera that then trucks, rises, sinks or leads is a move (Fable 9.3)'''
+      - 'no-zero-length-beat: tests/core/videoprompt.test.ts ''small differences at range edges never add up to a beat with no length (Astra 9.2)'', ''a beat whose length collapses once it starts where the last one ended is refused (Astra 9.2)'' and ''a beat of exactly the minimum, as a range, is not refused (Fable 9.5)'''
+      - 'punchline-inside-piece: tests/core/videoprompt.test.ts ''a punchline that starts at the piece''''s end is refused; a short one inside it prints (Astra 9.3)'''
+      - 'doc comments (Fable 9.4, Astra 9.5): tests/host/video-prompt.test.ts ''each named declaration has one doc comment, and it is its own'''
+      changed_expectations: 'none: no existing test changed; the test stand-in gained a __stop knob'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1252 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 76a956e..7cf774f
+      failing_first: each new test except Astra 9.4 fails against the source before the fix (core 6 of 6, host 4 of 4); Astra 9.4 guards review 8s fix and passes on both
+      review: 'review 9: one approval with five optional items, one approval with fixes (five items); every item fixed, the optional ones included (D-76, C-38 replaces C-37)'
     manual_run_2026-12-16:
       aep_check: PASS (725 records)
       aep_spec_check: PASS
