@@ -1024,4 +1024,54 @@ describe("the single-shot video prompt is a recordable stage (D-67)", () => {
     const bare = piece("ep-5", [copyAccepted("a-5")]);
     expect(stageCommand({ id: "video-prompt", kind: "video-prompt" }, bare)).toBeNull();
   });
+
+  test("a step the person named video-prompt before 0.23.0 stays theirs on every derive (D-68)", () => {
+    // Pieces with no prompt of bungo's: the stage exists only by the edit.
+    const past = ["ep-1", "ep-2"].map((id) =>
+      piece(id, [
+        copyAccepted(`a-${id}`),
+        rewrite(`r-${id}`, "short-gag", "plain"),
+        production("production-handoff", `h-${id}`, { rewrite: `r-${id}` }),
+      ]),
+    );
+    const derived = derive(past, SERIES, AT);
+    // Recorded before 0.23.0: an add with no kind, when video-prompt was no kind of bungo's.
+    const legacy = edit(
+      "e1",
+      { op: "add", stage: "video-prompt", after: "rewrite:short-gag" },
+      "We paste the prompt into the video tool by hand.",
+    );
+    const record = buildRecord(SERIES, derived, [legacy], 1);
+    expect(record.process.find((s) => s.id === "video-prompt")).toMatchObject({
+      kind: "outside-bungo",
+      added: { edit: "e1" },
+    });
+    // Derived again, it keeps its classification: next names the person's step, never a bungo command.
+    const again = buildRecord(SERIES, derive(past, SERIES, AT), record.edits, 2);
+    expect(again.process.find((s) => s.id === "video-prompt")?.kind).toBe("outside-bungo");
+    const fourth = piece("ep-4", [copyAccepted("a-4"), rewrite("r-4", "short-gag", "plain")]);
+    const view = viewPiece(again, fourth);
+    expect(view.next?.stage).toBe("production-handoff");
+    expect(view.outside_before_next).toEqual([
+      { stage: "video-prompt", words: "We paste the prompt into the video tool by hand." },
+    ]);
+    // An add recorded from 0.23.0 on carries its kind, and the built-in stage is bungo's.
+    const current = buildRecord(
+      SERIES,
+      derived,
+      [
+        edit(
+          "e2",
+          { op: "add", stage: "video-prompt", after: "rewrite:short-gag", kind: "video-prompt" },
+          "Assemble the prompt after the rewrite.",
+        ),
+      ],
+      1,
+    );
+    expect(current.process.find((s) => s.id === "video-prompt")?.kind).toBe("video-prompt");
+    expect(viewPiece(current, fourth).next).toMatchObject({
+      stage: "video-prompt",
+      command: "bungo video-prompt --story ep-4 --rewrite r-4",
+    });
+  });
 });

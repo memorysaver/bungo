@@ -514,7 +514,32 @@ function sortedCounts(counts: Record<string, number>): Record<string, number> {
 export type WorkflowChange =
   | { op: "skip"; stage: string; story?: string }
   | { op: "restore"; stage: string; story?: string }
-  | { op: "add"; stage: string; after?: string; before?: string };
+  | {
+      op: "add";
+      stage: string;
+      after?: string;
+      before?: string;
+      /**
+       * The stage's kind when the edit was recorded (D-68). Absent on an
+       * edit recorded before 0.23.0: see addedStage.
+       */
+      kind?: StageKind;
+    };
+
+/**
+ * Kinds bungo has observed only from a release on (D-68). An add recorded
+ * before then, with no kind, named a step of the person's own by that word:
+ * it stays outside bungo on every derive, never turned into the built-in
+ * stage that took the name later.
+ */
+const LATER_KINDS: ReadonlySet<StageKind> = new Set<StageKind>(["video-prompt"]);
+
+/** The stage an add edit names, classified as it was when the person recorded it. */
+export function addedStage(change: { stage: string; kind?: StageKind }): StageRef {
+  const ref = parseStage(change.stage);
+  const kind = change.kind ?? (LATER_KINDS.has(ref.kind) ? "outside-bungo" : ref.kind);
+  return kind === "outside-bungo" && ref.kind !== "outside-bungo" ? { id: ref.id, kind } : ref;
+}
 
 /**
  * One edit of the process: the change, and the person's words that asked
@@ -587,7 +612,7 @@ export function applyEdits(
   for (const edit of edits) {
     const change = edit.change;
     if (change.op === "add") {
-      const ref = parseStage(change.stage);
+      const ref = addedStage(change);
       const index = at(ref.id);
       const existing: ProcessStage =
         index === -1
