@@ -399,6 +399,19 @@ export function sceneSoundOf(raw: unknown):
   };
 }
 
+/**
+ * The shortest a beat may last (D-75): ten times the tolerance the beats'
+ * sum is checked with. The tolerance may take up to a millionth of a
+ * second off the last beat where the scene ends, so a beat this long still
+ * has a length after it, one that six decimals print apart; a shorter one
+ * could be printed, or shown, as no time at all.
+ */
+export const MIN_BEAT_SECONDS = 10 * EPS;
+
+function tooShort(where: string, seconds: number): string {
+  return `${where} lasts ${seconds.toFixed(15).replace(/\.?0+$/, "")} s; a beat lasts at least 0.00001 s`;
+}
+
 /** Whether a beat's camera_through names the scene's end or a later beat of it (D-71). */
 function throughOk(through: unknown, index: number, count: number): boolean {
   return (
@@ -912,6 +925,8 @@ export function videoScriptProblems(
             );
             shapeOk = false;
           }
+          if (range[1] - range[0] < MIN_BEAT_SECONDS)
+            problems.push(tooShort(where, range[1] - range[0]));
           cursor = range[1];
         } else {
           const duration = beat["duration"];
@@ -920,6 +935,7 @@ export function videoScriptProblems(
             shapeOk = false;
             continue;
           }
+          if (duration < MIN_BEAT_SECONDS) problems.push(tooShort(where, duration));
           cursor += duration;
         }
       }

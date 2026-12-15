@@ -214,6 +214,22 @@ function said(value: string | null | undefined): value is string {
   return meaningful(value);
 }
 
+/** A camera that says it stays still (D-75): the vocabulary's "locked off" and its kin. */
+const STATIC_CAMERA =
+  /\b(locked[- ]?off|static|still frame|fixed (frame|camera|shot)|no (camera )?move(ment)?)\b/i;
+/** Words of a move, which a camera that also says it is still still makes. */
+const CAMERA_MOVING =
+  /\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|handheld|arcs?|booms?|drifts?|creeps?|swings?)\b/i;
+
+/**
+ * Whether a beat's camera moves (D-75): it says something, and not only
+ * that the camera stays still. "Locked off wide" is no move; "locked off,
+ * then a whip pan" is one. A crowded beat counts a move, never a still frame.
+ */
+function moves(camera: string | null | undefined): camera is string {
+  return said(camera) && !(STATIC_CAMERA.test(camera) && !CAMERA_MOVING.test(camera));
+}
+
 function capitalised(text: string): string {
   const trimmed = text.trim();
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
@@ -608,7 +624,7 @@ export function buildVideoPrompt(input: {
           : 0;
     // Each clause only when its field says something (D-72).
     const bare = (text: string): string => text.trim().replace(/[.。]$/u, "");
-    const kind = said(seam.kind) ? seam.kind.replace(/[-_]+/g, " ").trim() : "";
+    const kind = said(seam.kind) ? kindWords(seam.kind) : "";
     const where =
       seam.from === null ? "into the first shot" : seam.to === null ? "out of the last shot" : "";
     const head = [kind, where].filter((p) => p !== "").join(" ");
@@ -880,11 +896,19 @@ function feasibilityOf(
     const untimed = spoken.filter((item) => item.at === null);
     const sceneLength = place.end - place.start;
     let warned = false;
-    // Lines that start together share the time to the next start.
-    const starts = [...new Set(timed.map((t) => t.from))];
-    for (const [k, from] of starts.entries()) {
-      const group = timed.filter((t) => Math.abs(t.from - from) <= 1e-6);
-      const next = starts[k + 1];
+    // Lines that start together share the time to the next start. Starts
+    // are grouped once, with the tolerance the checks use, so two seconds
+    // that differ only by arithmetic are one start (D-75).
+    const groups: (typeof timed)[] = [];
+    for (const t of timed) {
+      const open = groups.at(-1);
+      if (open !== undefined && t.from - (open[0] as (typeof timed)[number]).from <= 1e-6)
+        open.push(t);
+      else groups.push([t]);
+    }
+    for (const [k, group] of groups.entries()) {
+      const from = (group[0] as (typeof timed)[number]).from;
+      const next = groups[k + 1]?.[0]?.from;
       const until = next ?? place.end;
       const has = until - from;
       const needs = group.reduce((sum, t) => sum + speakingSeconds(t.item.line), 0);
@@ -915,7 +939,7 @@ function feasibilityOf(
     const beats = beatsIn(script, place.scene);
     const moving = new Set<number>();
     for (const [index, beat] of beats.entries()) {
-      if (!said(beat.camera)) continue;
+      if (!moves(beat.camera)) continue;
       const through = beat.camera_through;
       const last = through === "end" ? beats.length - 1 : (through ?? index);
       for (let j = index; j <= last; j += 1) moving.add(j);
@@ -930,7 +954,7 @@ function feasibilityOf(
       ).length;
       const things = [
         ...(said(beat.action) ? ["an action"] : []),
-        ...(said(beat.camera)
+        ...(moves(beat.camera)
           ? ["a camera move"]
           : moving.has(index)
             ? ["a camera move that runs through it"]
@@ -979,10 +1003,28 @@ export function videoPromptMarkdown(prompt: VideoPrompt): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** The fixed sentence under the title (D-71, D-73). */
 /** Words that say a handover carries the take on without a cut (D-74). */
 const TAKE_ON =
-  /\b(continuous (take|shot|move)|one take|single take|oner|no cut|without a cut|unbroken (take|shot))\b/i;
+  /\b(continuous (take|shot|move)|one take|single take|oner|no cut|without a cut|unbroken (take|shot))\b/gi;
+
+/**
+ * Words before a take's name, in its own clause, that deny or end it
+ * (D-75): "a hard cut, not a continuous take", "the cut that ends the oner".
+ */
+const DENIED =
+  /\b(not|never|no longer|ends?|ending|breaks?|broken|instead of|rather than)\b[^,;.:!?]*$/i;
+
+/** A transition's kind as words: "continuous-take" reads "continuous take" (D-72, D-75). */
+function kindWords(kind: string): string {
+  return kind.replace(/[-_]+/g, " ").trim();
+}
+
+/** Whether a handover's text names a continuous take it does not deny (D-74, D-75). */
+function namesTake(text: string | null | undefined): boolean {
+  if (!said(text)) return false;
+  const words = kindWords(text);
+  return [...words.matchAll(TAKE_ON)].some((match) => !DENIED.test(words.slice(0, match.index)));
+}
 
 /**
  * Whether a handover between two of the script's shots carries the take on
@@ -994,18 +1036,17 @@ function takesOn(script: Script): boolean {
   const last = script.scenes.length - 1;
   const fromCamera = script.scenes.some(
     (scene, i) =>
-      (i > 0 && TAKE_ON.test(scene.camera?.transition_in ?? "")) ||
-      (i < last && TAKE_ON.test(scene.camera?.transition_out ?? "")),
+      (i > 0 && namesTake(scene.camera?.transition_in)) ||
+      (i < last && namesTake(scene.camera?.transition_out)),
   );
   const fromSeams = (script.seams ?? []).some(
     (seam) =>
-      seam.from !== null &&
-      seam.to !== null &&
-      (TAKE_ON.test(seam.kind) || TAKE_ON.test(seam.carries)),
+      seam.from !== null && seam.to !== null && (namesTake(seam.kind) || namesTake(seam.carries)),
   );
   return fromCamera || fromSeams;
 }
 
+/** The fixed sentence under the title (D-71, D-73, D-74). */
 function headerSentence(prompt: VideoPrompt): string {
   const seconds = fmtSeconds(prompt.total_seconds);
   const shots = prompt.shots;

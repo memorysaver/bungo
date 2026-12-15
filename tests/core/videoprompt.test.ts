@@ -2239,33 +2239,67 @@ describe("an ordinary script's sound reads back as 0.22.1 read it (D-74)", () =>
 });
 
 describe("no printed beat has no length (D-74)", () => {
-  test("a beat a few ten-millionths of a second long is printed with the decimals that keep it apart", () => {
-    const built = buildVideoPrompt({
+  const twoBeats = (first: number, second: number) =>
+    edit((doc) => {
+      doc["scenes"][0]["beats"] = [
+        {
+          duration: first,
+          action: "Pip stares at the toaster.",
+          camera: "Locked off wide",
+          performance: "Deadpan.",
+        },
+        { duration: second, action: "The lever clicks." },
+      ];
+    });
+  const assemble = (script: unknown) =>
+    buildVideoPrompt({
       story: "a-story",
       rewrite: { id: "rewrite-1", style: "short-gag" },
-      script: edit((doc) => {
-        doc["scenes"][0]["beats"] = [
-          {
-            duration: 6.9999996,
-            action: "Pip stares at the toaster.",
-            camera: "Locked off wide",
-            performance: "Deadpan.",
-          },
-          { duration: 0.0000004, action: "The lever clicks." },
-        ];
-      }),
+      script,
       slots: slots(),
       label: null,
     });
+
+  test("a beat too short to have a printable length is refused, never printed as no time (D-75)", () => {
+    // The sum's tolerance let these through; placed, the last beat had no length left.
+    for (const [first, second, shown] of [
+      [6.9999996, 0.0000004, "0.0000004"],
+      [7, 0.0000004, "0.0000004"],
+      [6.9999999999996, 0.0000000000004, "0.0000000000004"],
+    ] as const) {
+      const built = assemble(twoBeats(first, second));
+      expect(built.ok).toBe(false);
+      if (!built.ok)
+        expect(built.problems).toContain(
+          `scenes[0].beats[1] lasts ${shown} s; a beat lasts at least 0.00001 s`,
+        );
+    }
+  });
+
+  test("the shortest beat allowed prints with a length, and a line's fine second keeps its decimals (D-74, D-75)", () => {
+    const built = assemble(twoBeats(6.99999, 0.00001));
     if (!built.ok) throw new Error(built.problems.join("; "));
     const beats = built.markdown.slice(
       built.markdown.indexOf("## 3."),
       built.markdown.indexOf("## 4."),
     );
-    expect(beats).toContain("- 0–6.9999996 s: Pip stares at the toaster.");
-    expect(beats).toContain("- 6.9999996–7 s: The lever clicks.");
+    expect(beats).toContain("- 0–6.99999 s: Pip stares at the toaster.");
+    expect(beats).toContain("- 6.99999–7 s: The lever clicks.");
     for (const [, from, to] of beats.matchAll(/(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?) s/g))
       expect(Number(to)).toBeGreaterThan(Number(from));
+    // A line placed a ten-millionth of a second after a beat's edge prints apart from it.
+    const fine = assemble(
+      edit((doc) => {
+        doc["scenes"][0]["dialogue"] = [{ speaker: "Pip", line: "Hm.", at_seconds: 3.0000001 }];
+        doc["piece"]["dialogue_lock"]["lines"].push({
+          speaker: "Pip",
+          line: "Hm.",
+          at_seconds: 3.0000001,
+        });
+      }),
+    );
+    if (!fine.ok) throw new Error(fine.problems.join("; "));
+    expect(fine.markdown).toContain('3.0000001 s · Pip: "Hm."');
   });
 
   test("ordinary seconds print as before", () => {
@@ -2333,5 +2367,221 @@ describe("the header and exceptions say only what the script says (D-74)", () =>
     if (!built.ok) throw new Error(built.problems.join("; "));
     expect(built.prompt.shots).toBe(2);
     expect(built.prompt.takes_on).toBe(false);
+  });
+});
+
+describe("review 8: starts, still cameras and denied takes (D-75)", () => {
+  const assemble = (change: (doc: Record<string, any>) => void) => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit(change),
+      slots: slots(),
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built;
+  };
+  /** Two scenes; the second starts at `start` and lasts 7 s; two short lines locked at `locked`, one given its own second. */
+  const twoAtOnce = (start: number, locked: number, own: number) =>
+    assemble((doc) => {
+      doc["piece"]["total_seconds"] = start + 7;
+      doc["piece"]["punchline"]["seconds"] = [1, start + 7];
+      doc["piece"]["dialogue_lock"] = {
+        no_narration: false,
+        lines: [
+          { speaker: "Narrator", line: "Again.", at_seconds: locked },
+          { speaker: "Pip", line: "Hm.", at_seconds: locked },
+        ],
+      };
+      const scene = (id: string, seconds: number, extra: Record<string, unknown>) => ({
+        id,
+        picture: "Pip at the counter",
+        voiceover: null,
+        timing_seconds: seconds,
+        on_screen: null,
+        beats: [
+          {
+            seconds: [0, seconds],
+            action: "Pip waits.",
+            camera: "Locked off wide",
+            performance: "Deadpan.",
+          },
+        ],
+        ...extra,
+      });
+      doc["scenes"] = [
+        scene("scene-1", start, {}),
+        scene("scene-2", 7, {
+          voiceover: "Again.",
+          dialogue: [{ speaker: "Pip", line: "Hm.", at_seconds: own }],
+        }),
+      ];
+    });
+
+  test("two lines at one second, one of them reached by arithmetic, share the time to the scene's end (Fable 8.2, Astra 8.4)", () => {
+    // 8.4 - 2.3 is 6.1000000000000005, and 0.4 - 0.1 is 0.30000000000000004.
+    for (const [start, locked, own] of [
+      [2.3, 8.4, 6.1],
+      [0.1, 0.4, 0.3],
+    ] as const) {
+      const built = twoAtOnce(start, locked, own);
+      expect(built.feasibility, `${start}`).toEqual([]);
+      expect(built.markdown).not.toContain("have 0 s");
+    }
+  });
+
+  test("lines that start together and do not fit are still one warning, with the time to the scene's end", () => {
+    const built = assemble((doc) => {
+      doc["piece"]["total_seconds"] = 3.3;
+      doc["piece"]["punchline"]["seconds"] = [1, 3.3];
+      doc["piece"]["dialogue_lock"] = {
+        no_narration: false,
+        lines: [
+          {
+            speaker: "Narrator",
+            line: "toast again never morning lever toast again never morning lever.",
+            at_seconds: 0.4,
+          },
+          { speaker: "Pip", line: "Hm.", at_seconds: 0.4 },
+        ],
+      };
+      doc["scenes"] = [
+        {
+          id: "scene-1",
+          picture: "Pip at the counter",
+          voiceover: null,
+          timing_seconds: 0.1,
+          on_screen: null,
+          beats: [{ seconds: [0, 0.1], action: "Pip waits.", camera: "Locked off wide" }],
+        },
+        {
+          id: "scene-2",
+          picture: "Pip at the counter",
+          voiceover: "toast again never morning lever toast again never morning lever.",
+          timing_seconds: 3.2,
+          on_screen: null,
+          dialogue: [{ speaker: "Pip", line: "Hm.", at_seconds: 0.3 }],
+          beats: [
+            {
+              seconds: [0, 3.2],
+              action: "Pip waits.",
+              camera: "Locked off wide",
+              performance: "Deadpan.",
+            },
+          ],
+        },
+      ];
+    });
+    expect(built.feasibility).toHaveLength(1);
+    expect(built.feasibility[0]).toContain("2 lines start together at 0.4 s in scene scene-2");
+    expect(built.feasibility[0]).toContain("and have 2.9 s to the end of its scene");
+  });
+
+  /** One ten-second scene: a long beat whose camera runs to the end, then a half-second beat. */
+  const shortBeat = (camera: string, last: Record<string, unknown> = {}) =>
+    assemble((doc) => {
+      delete doc["piece"]["dialogue_lock"];
+      doc["piece"]["total_seconds"] = 10;
+      doc["piece"]["punchline"]["seconds"] = [1, 10];
+      doc["scenes"] = [
+        {
+          id: "scene-1",
+          picture: "Pip at the counter",
+          voiceover: null,
+          timing_seconds: 10,
+          on_screen: null,
+          beats: [
+            {
+              seconds: [0, 9.5],
+              action: "Pip waits.",
+              camera,
+              camera_through: "end",
+              performance: "Deadpan.",
+            },
+            {
+              seconds: [9.5, 10],
+              action: "The lever clicks.",
+              performance: "A blink.",
+              ...last,
+            },
+          ],
+        },
+      ];
+    }).feasibility;
+
+  test("a locked-off camera held to the end is no move through a short beat (Fable 8.3)", () => {
+    expect(shortBeat("Locked off wide"), "locked off").toEqual([]);
+    expect(shortBeat("Static wide, Pip small in frame"), "static").toEqual([]);
+    // Its own still camera is no move either.
+    expect(shortBeat("Locked off wide", { camera: "Locked-off insert" })).toEqual([]);
+  });
+
+  test("a camera that moves, or says it is still and then moves, still crowds a short beat", () => {
+    expect(shortBeat("Slow push in")).toEqual([
+      expect.stringContaining("an action, a camera move that runs through it and a performance"),
+    ]);
+    expect(shortBeat("Locked off, then a whip pan to the toaster")).toEqual([
+      expect.stringContaining("a camera move that runs through it"),
+    ]);
+  });
+
+  const header = (change: (doc: Record<string, any>) => void) => assemble(change);
+
+  test("a handover that denies or ends a continuous take is not read as one (Fable 8.5)", () => {
+    for (const words of [
+      "hard cut, not a continuous take",
+      "a hard cut that ends the oner",
+      "cut, never one take",
+    ]) {
+      const built = header((doc) => {
+        doc["scenes"][0]["camera"]["transition_out"] = words;
+      });
+      expect(built.prompt.takes_on, words).toBe(false);
+      expect(built.markdown).toContain("; not one continuous take.");
+    }
+    const kept = header((doc) => {
+      doc["scenes"][0]["camera"]["transition_out"] = "no cut: the take runs on";
+    });
+    expect(kept.prompt.takes_on).toBe(true);
+  });
+
+  test("a seam whose kind names a continuous take, hyphenated or underscored, is read as one (Astra 8.5)", () => {
+    for (const kind of ["continuous-take", "continuous_take", "Continuous Take"]) {
+      const built = header((doc) => {
+        doc.schema = "bungo-script/v2";
+        doc.sound = { bed: "room tone", music: null };
+        const seam = (from: string | null, to: string | null, kind: string, state: string) => ({
+          from,
+          to,
+          kind,
+          carries: "Pip's gaze",
+          state,
+          sound: null,
+        });
+        doc.seams = [
+          seam(null, "scene-1", "hard-cut", "Pip small"),
+          seam("scene-1", "scene-2", kind, "Pip turning"),
+          seam("scene-2", null, "hard-cut", "Pip close"),
+        ];
+        for (const scene of doc.scenes) {
+          scene.sound = { bed: "kitchen hum", music: null, cues: [] };
+          scene.camera = {
+            shot_size: "medium",
+            camera_move: "slow drift right",
+            motivation: "Pip's gaze",
+            lens: "35mm",
+            focus: "deep",
+            vfx: null,
+            light: "window light from frame right",
+            colour: { dominant: "cream", accent: "chrome", rest: "grey", departures: [] },
+          };
+        }
+      });
+      expect(built.prompt.takes_on, kind).toBe(true);
+      expect(built.markdown).toContain("some handovers carrying the take on without a cut.");
+      expect(built.markdown).not.toContain("not one continuous take");
+      expect(built.markdown.toLowerCase()).toContain("- 7 s: continuous take — pip turning");
+    }
   });
 });
