@@ -57,7 +57,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T19:16:05.083Z
+updated_at: 2026-12-15T19:16:43.069Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
@@ -65,6 +65,7 @@ data:
   fix1_commits_through: 7a5bdb1
   fix2_commits_through: e0de9f5
   fix3_commits_through: 3b89dac
+  fix4_commits_through: db8cf06
   released_in: 0.23.0
   verification:
     adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
@@ -140,6 +141,36 @@ data:
       - 3b89dac build
       results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1161 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
       review: 'review 3: one approval (two optional items) and one approval with fixes; every finding fixed, the optional items included (D-70, C-32 replaces C-31)'
+    fix4:
+      bdd_coverage_c33_new:
+      - 'lock-tie-order-independent: tests/core/videoprompt.test.ts ''equally close lock seconds are told apart by the second, never by the lock''s order'''
+      - 'ordinary-script-opaque: tests/host/video-prompt.test.ts ''outside the mode a line the cinematographer adds is never copy, and legacy fields pass through as filed (D-71)''; tests/core/videoprompt.test.ts ''a line in a script without piece is not the script''s text; with piece it is'''
+      - 'timed-line-needs-numeric-seconds: tests/core/videoprompt.test.ts ''a scene with a line given its own second needs numeric seconds when the script carries piece'''
+      - 'malformed-workflow-edit: tests/host/workflow.test.ts ''an old edit with a part of the wrong type is refused as a record: a warning in next, a fresh derive, never a crash (D-71)'''
+      - 'review-breaks-reported: tests/host/video-prompt.test.ts ''a check the reviewer did not pass is a warning with its breaks, in --json and on the record; the prompt is still filed'''
+      - 'readable-camera-section: tests/core/videoprompt.test.ts ''the camera section has no field names, no ids and no empty values'''
+      - 'camera-through: tests/core/videoprompt.test.ts ''a beat''s move that runs on is shown over every second it runs'''
+      - 'standing-negatives: tests/core/videoprompt.test.ts ''standing negatives of the layers come first, with where each came from''; host ''the writer, cinematographer and reviewer are told to write what is seen, seconds only in beats, and the standing negatives'''
+      - 'prompt-length: tests/host/video-prompt.test.ts ''the prompt''s length is printed and recorded; a person''s max_chars warns past it and blocks nothing''; core ''max_chars is a whole number in the script type, and never part of the pairing''s digest'''
+      - 'punchline-ends-early: tests/core/videoprompt.test.ts ''a punchline that ends before the piece does is told, never refused'''
+      - 'camera-can-see: tests/host/video-prompt.test.ts ''each reference gives the term, what it means and when to use it'''
+      - 'also: recovery for an ordinary rewrite (host ''the recovery command survives a shell ... in the mode or not yet''), the shot-book voiceover-only cue instruction and a dialogue-only cue via at (host shot-book test), workflow show''s edits list (host legacy workflow test), the header line (core)'
+      changed_expectations: 'only tests added on this branch: the read-back test now expects unreadable beats and dialogue held as filed (Astra 4 #2), the camera lines and the header in the assembly tests (new format), and the shot-book test''s scene-2 cue. No expectation of a test from main changed.'
+      commits:
+      - ff8b454 fix(core)
+      - 267b71b fix(core)
+      - fc50182 fix(workflow)
+      - c5cb4de fix(host)
+      - 58db405 docs(skill)
+      - f81f263 feat(core)
+      - 8fb2496 feat(core)
+      - 281e839 feat(host)
+      - d73a98c docs(skill)
+      - 3392021 docs
+      - 12fcb49 chore(aep)
+      - db8cf06 build
+      results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1175 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
+      review: 'review 4: one approval with three nits, one approval with fixes (2 medium, 3 low, 1 test gap); plus the gaps of an independent blind end-to-end test; every item fixed (D-71, C-33 replaces C-32)'
     manual_run_2026-12-16:
       aep_check: PASS (725 records)
       aep_spec_check: PASS
