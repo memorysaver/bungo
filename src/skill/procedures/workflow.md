@@ -137,7 +137,7 @@ an earlier one.
 A step your person added as `video-prompt` before 0.23.0, when that was
 no stage of bungo's, stays theirs: it shows as `video-prompt (outside
 bungo)`, beside bungo's own `video-prompt` stage when the pieces have
-one, and edits name it by that id.
+one, and edits name it by that id, before and after the next derive.
 
 With `--json`, `derive` and `edit` carry `workflow` (the record) and
 `file`; `show` carries `workflow`, `file` and `stale`; see the reference

@@ -90,7 +90,7 @@ the whole piece once in `piece` and splits every scene into beats:
   the anchor), `cards` (ids of layer cards it uses), `extra_cards` (a
   card only this piece needs), `performance`, `sound`, `negatives`, an
   optional `dialogue_lock`, and the `punchline`.
-- Each scene: `timing_seconds` as a number, `beats` (each with `seconds`
+- Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`
   from the scene's start, or a `duration`, and an `action`, with
   optional `camera`, `performance` and `sound`), and `dialogue` for the
   lines spoken in it (`speaker`, `line`, optionally `at_seconds` from
@@ -102,7 +102,9 @@ the whole piece once in `piece` and splits every scene into beats:
 - A scene's `sound`, when the writer gives one: a `bed` and `cues`, each
   with `at` (seconds from the scene's start, inside the scene) or `on`
   (words the scene speaks, in its voiceover or dialogue, quoted
-  exactly); in a scene where nothing is spoken, `at`.
+  exactly); in a scene where nothing is spoken, `at`. Under a shot book
+  the cinematographer writes the sound, and there `on` quotes the
+  voiceover only: a cue on a dialogue line is timed with `at`.
 - `dialogue_lock`: the only lines spoken (`speaker`, `line`, optionally
   `at_seconds` from the piece's start) and `no_narration`.
 - Null is the same as leaving a field out, in cards too (`kind`,
