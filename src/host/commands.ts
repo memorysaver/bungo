@@ -260,6 +260,7 @@ import {
   rewriteStep,
   type RewriteRecord,
   scenesOf,
+  soundIn,
   beatsIn,
   linesIn,
   SCRIPT_FILE,
@@ -611,6 +612,7 @@ import {
   buildRecord,
   arg,
   flag,
+  legacyNames,
   recordedChange,
   checkChange,
   derive as deriveWorkflow,
@@ -14579,13 +14581,16 @@ export async function cmdRewrite(
   }
   const sceneLines = scenes.flatMap((scene) => {
     const camera = cameraLine(scene);
+    // The sound as a renderer reads it (D-73): a sound held as filed that
+    // does not read is in --json, never printed half.
+    const sound = soundIn(scene);
     return [
       `── Scene ${scene.id} (${scene.timing_seconds}s) ──`,
       `Picture: ${scene.picture}`,
       ...(camera !== null ? [`Camera: ${camera}`] : []),
-      ...(scene.sound
+      ...(sound
         ? [
-            `Sound: bed ${scene.sound.bed}; cues ${scene.sound.cues.map((cue) => `${cue.at !== undefined ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${scene.sound.music ?? "none"}`,
+            `Sound: bed ${sound.bed}; cues ${sound.cues.map((cue) => `${cue.at !== undefined ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${sound.music ?? "none"}`,
           ]
         : []),
       ...(scene.voiceover !== "" ? [`Voiceover: ${scene.voiceover}`] : []),
@@ -19317,9 +19322,10 @@ function workflowLines(record: WorkflowRecord): string[] {
   ];
   if (record.edits.length > 0) {
     lines.push("The person's edits, oldest first (kept by every derive):");
+    const taken = legacyNames(record.edits);
     for (const edit of record.edits) {
-      // As the edit reads now (D-71): a pre-0.23.0 edit names the person's step by its id.
-      const c = recordedChange(edit.change);
+      // As the edit reads now (D-71, D-73): a pre-0.23.0 edit names the person's step by its id.
+      const c = recordedChange(edit.change, taken);
       const what =
         c.op === "add"
           ? `add ${c.stage} ${c.after !== undefined ? `after ${c.after}` : `before ${c.before ?? ""}`}`

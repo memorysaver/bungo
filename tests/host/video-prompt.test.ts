@@ -726,6 +726,19 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
         const first = (script["scenes"] as Script[])[0] as Script;
         first["sound"] = { bed: "Rain", music: "", cues: [] };
         first["camera"] = { ...(first["camera"] as Script), colour: null };
+        // More shapes 0.22.1 held (D-73): null cues, and a colour whose
+        // departure gives no reason.
+        const second = (script["scenes"] as Script[])[1] as Script;
+        second["sound"] = { bed: "Rain", music: "", cues: null };
+        second["camera"] = {
+          ...(second["camera"] as Script),
+          colour: {
+            dominant: "cream",
+            accent: "red",
+            rest: "grey",
+            departures: [{ knob: "warmth", to: "cooler", why: "" }],
+          },
+        };
       },
       (doc) => {
         doc["video_prompt"] = null;
@@ -738,6 +751,10 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     expect(data.script.scenes[0]?.["beats"]).toBe("slow, then fast");
     expect(data.script.scenes[0]?.["sound"]).toEqual({ bed: "Rain", music: "", cues: [] });
     expect(data.script.scenes[0]?.["camera"]).toMatchObject({ colour: null });
+    expect(data.script.scenes[1]?.["sound"]).toEqual({ bed: "Rain", music: "", cues: [] });
+    expect(data.script.scenes[1]?.["camera"]).toMatchObject({
+      colour: { departures: [{ knob: "warmth", to: "cooler", why: "" }] },
+    });
     expect(result.text.join("\n")).not.toContain("half price");
     expect(result.text.join("\n")).not.toContain("PIP: (hums)");
   });
@@ -1429,5 +1446,22 @@ describe("review 5: what the prompt rests on is kept and told (D-72)", () => {
     expect(data.prompt.sections.find((s) => s.key === "negatives")?.parts).toEqual([
       { from: "brand/demo-channel: video_prompt.negatives[0]", text: "a watermark or logo" },
     ]);
+  });
+
+  test("the references' examples keep seconds in the beats, and the procedure gives the command for the person's words (D-72, D-73)", async () => {
+    // A quoted example that "holds" names no seconds: the beat's timing does.
+    const holds = /"([^"]+)"\s+holds/g;
+    for (const name of ["camera-moves", "performance"]) {
+      const text = (await cli(["--skill", "--ref", name])).out;
+      const examples = [...text.matchAll(holds)].map((m) => m[1] ?? "");
+      expect(examples.length, name).toBeGreaterThan(0);
+      for (const example of examples)
+        expect(example, name).not.toMatch(/\bseconds?\b|\d+(\.\d+)?\s?s\b/);
+      expect(text, name).toContain("never a number in the text");
+    }
+    const procedure = (await cli(["--skill", "video-prompt"])).out;
+    expect(procedure).toContain(
+      'bungo direction --story <id> --decided-by person --relayed-from chat --verbatim "<their words, exactly>"',
+    );
   });
 });

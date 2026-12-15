@@ -545,22 +545,60 @@ export const OUTSIDE_SUFFIX = " (outside bungo)";
  * have bungo's stage of that name. The two stay apart: the person's step
  * is never turned into bungo's, and bungo's command is never theirs.
  */
-export function recordedId(id: string, kind: StageKind | undefined): string {
-  if (kind !== undefined || id.endsWith(OUTSIDE_SUFFIX)) return id;
-  return (STAGE_KINDS as readonly string[]).includes(id) && LATER_KINDS.has(id as StageKind)
-    ? `${id}${OUTSIDE_SUFFIX}`
-    : id;
+export function recordedId(
+  id: string,
+  kind: StageKind | undefined,
+  taken: ReadonlySet<string> = new Set(),
+): string {
+  if (kind !== undefined) return id;
+  if (!((STAGE_KINDS as readonly string[]).includes(id) && LATER_KINDS.has(id as StageKind)))
+    return id;
+  // The first name no step of the person's already has (D-73): a person
+  // who also named a step "video-prompt (outside bungo)" keeps it, and
+  // their "video-prompt" becomes "video-prompt (outside bungo 2)".
+  for (let n = 1; ; n += 1) {
+    const name = n === 1 ? `${id}${OUTSIDE_SUFFIX}` : `${id} (outside bungo ${n})`;
+    if (!taken.has(name)) return name;
+  }
 }
 
-/** A change with its stage ids as they were when the person recorded it (D-69). */
-export function recordedChange(change: WorkflowChange): WorkflowChange {
+/**
+ * The ids the person's edits from before 0.23.0 name as written (D-73):
+ * the names a renamed step must not take. They never change, as those
+ * edits are never rewritten, so the name a step gets is the same on every
+ * read, for its stage, its anchors and its skips.
+ */
+export function legacyNames(edits: readonly WorkflowEdit[]): Set<string> {
+  const names = new Set<string>();
+  for (const { change } of edits) {
+    if (change.kind !== undefined) continue;
+    const ids = change.op === "add" ? [change.stage, change.after, change.before] : [change.stage];
+    for (const id of ids)
+      if (
+        id !== undefined &&
+        !(LATER_KINDS.has(id as StageKind) && (STAGE_KINDS as readonly string[]).includes(id))
+      )
+        names.add(id);
+  }
+  return names;
+}
+
+/**
+ * A change with its stage ids as they were when the person recorded it
+ * (D-69), given the names the record's older edits already use (D-73).
+ */
+export function recordedChange(
+  change: WorkflowChange,
+  taken: ReadonlySet<string> = new Set(),
+): WorkflowChange {
   if (change.kind !== undefined) return change;
-  if (change.op !== "add") return { ...change, stage: recordedId(change.stage, undefined) };
+  const id = (value: string): string => recordedId(value, undefined, taken);
+  if (change.op !== "add") return { ...change, stage: id(change.stage) };
   return {
     ...change,
-    stage: recordedId(change.stage, undefined),
-    ...(change.after !== undefined ? { after: recordedId(change.after, undefined) } : {}),
-    ...(change.before !== undefined ? { before: recordedId(change.before, undefined) } : {}),
+    stage: id(change.stage),
+    ...(change.after !== undefined ? { after: id(change.after) } : {}),
+    ...(change.before !== undefined ? { before: id(change.before) } : {}),
   };
 }
 
@@ -632,8 +670,9 @@ export function applyEdits(
   const steps: ProcessStage[] = stages.map((stage) => ({ ...stage }));
   const dormant: string[] = [];
   const at = (id: string): number => steps.findIndex((stage) => stage.id === id);
+  const taken = legacyNames(edits);
   for (const edit of edits) {
-    const change = recordedChange(edit.change);
+    const change = recordedChange(edit.change, taken);
     if (change.op === "add") {
       const ref = parseStage(change.stage);
       const index = at(ref.id);
@@ -703,8 +742,9 @@ export function buildRecord(
  * or checked. Any other record is returned as it is.
  */
 export function currentRecord(record: WorkflowRecord): WorkflowRecord {
+  const taken = legacyNames(record.edits);
   const legacy = record.edits.some(
-    (edit) => digestJson(recordedChange(edit.change)) !== digestJson(edit.change),
+    (edit) => digestJson(recordedChange(edit.change, taken)) !== digestJson(edit.change),
   );
   return legacy ? buildRecord(record.scope, record.derived, record.edits, record.revision) : record;
 }

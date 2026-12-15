@@ -985,6 +985,73 @@ describe("a record stored before 0.23.0 is read as this release reads it (D-70)"
     expect(stored().process.find((s) => s["id"] === ours)?.["skipped"]).toBeUndefined();
   });
 
+  test("a person's own steps named video-prompt and video-prompt (outside bungo) stay two steps, on load and on every derive (D-73)", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    for (const args of [
+      ["--add", ours, "--before", "production-handoff", ...relay("We check the frames by eye.")],
+      ["--add", "video-prompt", "--after", ours, ...relay("Then we paste the prompt by hand.")],
+    ])
+      expect((await cli(["workflow", "edit", "--series", SERIES, ...args])).code).toBe(0);
+    // Stored as 0.22.1 wrote it: no kind on any edit, the skip of the
+    // person's "video-prompt" added by hand as 0.22.1 recorded it.
+    const record = JSON.parse(fs.readFileSync(WORKFLOW(), "utf8")) as {
+      edits: Record<string, any>[];
+      process: Record<string, unknown>[];
+    };
+    for (const edit of record.edits) delete edit["change"]["kind"];
+    const added = record.edits[1] as Record<string, any>;
+    added["change"]["stage"] = "video-prompt";
+    record.edits.push({
+      ...added,
+      id: `${String(added["id"])}-skip`,
+      change: { op: "skip", stage: "video-prompt" },
+      words: "Not now.",
+    });
+    record.process = record.process.filter(
+      (stage) => !String(stage["id"]).startsWith("video-prompt"),
+    );
+    fs.writeFileSync(WORKFLOW(), JSON.stringify(record, null, 2));
+    const second = "video-prompt (outside bungo 2)";
+    const check = (): void => {
+      const steps = stored().process;
+      const ids = steps.map((s) => s["id"]);
+      expect(ids.filter((id) => String(id).startsWith("video-prompt"))).toEqual([ours, second]);
+      expect(ids.indexOf(second)).toBe(ids.indexOf(ours) + 1);
+      expect(steps.find((s) => s["id"] === ours)?.["skipped"]).toBeUndefined();
+      expect(steps.find((s) => s["id"] === second)?.["skipped"]).toMatchObject({
+        words: "Not now.",
+      });
+      expect(steps.find((s) => s["id"] === second)?.["added"]).not.toHaveProperty("anchor_missing");
+      expect(stored().dormant_edits).toEqual([]);
+    };
+    const show = await cli(["workflow", "show", "--series", SERIES]);
+    expect(show.code).toBe(0);
+    expect(show.out).toContain(`add ${second} after ${ours}`);
+    expect(show.out).toContain(`skip ${second}`);
+    // A new edit on the loaded record writes it as this release reads it.
+    expect(
+      (
+        await cli([
+          "workflow",
+          "edit",
+          "--series",
+          SERIES,
+          "--add",
+          "upload",
+          "--after",
+          second,
+          ...relay("Then we upload it."),
+        ])
+      ).code,
+    ).toBe(0);
+    check();
+    expect((await cli(["workflow", "derive", "--series", SERIES])).code).toBe(0);
+    check();
+    expect((await cli(["workflow", "derive", "--series", SERIES])).code).toBe(0);
+    check();
+  });
+
   test("an old edit with a part of the wrong type is refused as a record: a warning in next, a fresh derive, never a crash (D-71)", async () => {
     await legacyRecord();
     const record = JSON.parse(fs.readFileSync(WORKFLOW(), "utf8")) as {
