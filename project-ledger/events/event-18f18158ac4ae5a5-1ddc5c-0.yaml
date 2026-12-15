@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f18158ac4ae5a5-1ddc5c-0
+title: Records updated
+status: recorded
+description: 'Replaced by C-31 (D-69, review 2): C-30 was never released, and its accepted spec is immutable.'
+refs:
+- C-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T18:39:04.145Z
+updated_at: 2026-12-15T18:39:04.145Z
+data:
+  recorded_at: 2026-12-15T18:39:04.145Z
+  revisions:
+    C-30: 967acdcae19cea7ea153524cf4f439ad838d55730f8877b880db258939352c06
+  transitions:
+  - after_revision: 967acdcae19cea7ea153524cf4f439ad838d55730f8877b880db258939352c06
+    before_revision: 708a48597fdf68a659cf6d581cb226c9f9f5495d4e4633913a9aa6498db5a729
+    from: accepted
+    id: C-30
+    kind: change
+    to: cancelled

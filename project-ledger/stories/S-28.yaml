@@ -3,11 +3,12 @@ kind: story
 id: S-28
 title: 'The single-shot video prompt: bungo video-prompt, the mode''s fields and checks, slots, craft references and workflow stage (0.23.0)'
 status: pending
-description: 'Implement C-29 for release 0.23.0 on branch feat/video-prompt, based on 1d13c3e (v0.22.1). The worktree was created by the coordinating agent before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: any call to a video-generation API, model-specific branching, channel settings or example looks, any gate outside the mode''s own checks.'
+description: 'Implement C-31 (the contract of C-29 as corrected by D-68 after review 1 and D-69 after review 2; C-29 and C-30 are replaced) for release 0.23.0 on branch feat/video-prompt, based on 1d13c3e (v0.22.1). The worktree was created by the coordinating agent before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: any call to a video-generation API, model-specific branching, channel settings or example looks, any gate outside the mode''s own checks.'
 refs:
-- C-30
+- C-31
 - D-67
 - D-68
+- D-69
 - RM-83
 paths:
 - CHANGELOG.md
@@ -16,7 +17,11 @@ paths:
 - docs/design/README.md
 - docs/design/video-prompt.md
 - project-ledger/changes/C-29/specs/video-prompt/spec.md
+- project-ledger/changes/C-30/specs/video-prompt/spec.md
+- project-ledger/changes/C-31/specs/video-prompt/spec.md
 - project-roadmap/decisions/D-67.md
+- project-roadmap/decisions/D-68.md
+- project-roadmap/decisions/D-69.md
 - project-roadmap/plans/RM-83.md
 - src/cli.ts
 - src/core/compose.ts
@@ -35,9 +40,9 @@ depends_on: []
 layer: null
 wave: null
 release: null
-change: C-30
+change: C-31
 changes:
-- C-30
+- C-31
 owner: null
 required_checks:
 - test
@@ -45,7 +50,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T18:21:21.318Z
+updated_at: 2026-12-15T18:39:03.991Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt

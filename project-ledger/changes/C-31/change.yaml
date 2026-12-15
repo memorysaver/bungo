@@ -1,0 +1,36 @@
+schema_version: 1
+kind: change
+id: C-31
+title: 'The single-shot video prompt, as corrected by reviews 1 and 2: the mode, its fields and checks, the layer slots, the bundled craft references, bungo video-prompt and its workflow stage'
+status: accepted
+description: 'The contract of C-30 with the corrections of D-69: outside the mode, on a script without piece, beats and dialogue are not compared after the cinematographer and an alignment''s video_prompt is ignored; a locked line is matched at its exact second first, then the nearest in that second, then an untimed one, ambiguity is refused only for an entry with no second, and a locked second lies inside the scene; every screen-only marker is left out; null kind and expressions are absent in cards; mode cues are checked as a shot book''s; an empty, blank or several-line option value of bungo video-prompt is refused with exit 2, a label is one line, and the recovery command is quoted; every workflow edit records its kind, and a person''s pre-0.23.0 video-prompt step stays apart from bungo''s stage as video-prompt (outside bungo) (D-67, D-68, D-69, RM-83). Replaces C-30, whose accepted spec is immutable. Verification: tests/core/videoprompt.test.ts, tests/host/video-prompt.test.ts, tests/core/workflow.test.ts, tests/skill.test.ts, npm test, npm run check.'
+refs:
+- D-67
+- D-68
+- D-69
+- RM-83
+- C-29
+- C-30
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T18:38:55.307Z
+updated_at: 2026-12-15T18:38:55.565Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  released_in: 0.23.0
+  replaces: C-30
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-31/specs/video-prompt/spec.md
