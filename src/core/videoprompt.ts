@@ -1,0 +1,400 @@
+/**
+ * The single-shot video prompt (D-67): one paste-ready prompt for a whole
+ * piece, assembled by the host from a rewrite's script and the story's
+ * layers, in eight sections in a fixed order.
+ *
+ * bungo assembles and checks; the routed writer (and cinematographer)
+ * wrote every field. Every part of the prompt is a field's own text with
+ * where it came from, the way the frame sheet's parts are (D-54); bungo
+ * adds only the section titles, the seconds counted from the piece's
+ * start, and a few fixed labels a field implies (a locked line, no
+ * narration, none). It knows no model: the label is free text it shows
+ * and never reads. It calls no model and no video API.
+ */
+import type { ResolvedVideoPromptSlots } from "./compose.ts";
+import { digestJson, sha256 } from "./digest.ts";
+import { cameraLine, scriptOf, validateScript } from "./rewrite.ts";
+import {
+  type DialogueLine,
+  fmtSeconds,
+  type PieceSection,
+  secondsOf,
+  unspokenLockLines,
+  type VideoCard,
+} from "./videoscript.ts";
+
+/** The paste-ready prompt, as Markdown. */
+export const VIDEO_PROMPT_FILE = "video-prompt.md";
+/** The same prompt as structured parts with where each came from. */
+export const VIDEO_PROMPT_JSON_FILE = "video-prompt.json";
+
+/** The eight sections, in exactly this order. */
+export const VIDEO_PROMPT_SECTIONS = [
+  { key: "art-direction", title: "Art direction" },
+  { key: "cards", title: "Character and prop cards" },
+  { key: "beats", title: "Beats, second by second" },
+  { key: "camera", title: "Camera" },
+  { key: "performance", title: "Performance timing" },
+  { key: "sound-dialogue", title: "Sound and dialogue" },
+  { key: "negatives", title: "Negatives" },
+  { key: "punchline", title: "Punchline" },
+] as const;
+export type VideoPromptSectionKey = (typeof VIDEO_PROMPT_SECTIONS)[number]["key"];
+
+/** One line of a section: a field's text, where it came from, and whether it sits under the line before. */
+export interface PromptPart {
+  from: string;
+  text: string;
+  /** 1 for a line that belongs to the line above it (a beat of a scene). */
+  level?: 1;
+}
+
+/** The prompt as filed: `bungo-video-prompt/v1`. */
+export interface VideoPrompt {
+  schema: "bungo-video-prompt/v1";
+  story: string;
+  rewrite: string;
+  style: string;
+  label: string | null;
+  total_seconds: number;
+  locks: {
+    script_sha256: string;
+    art_direction: { from: string; sha256: string } | null;
+    cards: { id: string; from: string; sha256: string }[];
+  };
+  sections: { key: VideoPromptSectionKey; title: string; parts: PromptPart[] }[];
+}
+
+/** A video prompt on the story's ledger (D-67): hashes and references, never the prompt itself. */
+export interface VideoPromptRecord {
+  type: "video-prompt";
+  id: string;
+  /** The rewrite whose script it was assembled from. */
+  rewrite: string;
+  style: string;
+  label: string | null;
+  total_seconds: number;
+  /** The section keys, in order. */
+  sections: string[];
+  /** The ids of the cards it holds, layer cards first. */
+  cards: string[];
+  /** Where the art-direction anchor came from, and its digest; null without one. */
+  art_direction: { from: string; sha256: string } | null;
+  script_sha256: string;
+  /** sha256 of video-prompt.md and of video-prompt.json as written. */
+  prompt_sha256: string;
+  json_sha256: string;
+  evidence: string;
+  recorded_at: string;
+}
+
+/** Every video prompt record of a story, oldest first. */
+export function videoPromptsOf(records: readonly { type: string }[]): VideoPromptRecord[] {
+  return records.filter((r): r is VideoPromptRecord => r.type === "video-prompt");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmpty(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function range(from: number, to: number): string {
+  return `${fmtSeconds(from)}–${fmtSeconds(to)} s`;
+}
+
+function provenance(from: { layer: string; layer_id: string; scope: string }): string {
+  return `${from.layer}/${from.layer_id}: ${from.scope}`;
+}
+
+function cardDigest(card: VideoCard): string {
+  return digestJson({
+    id: card.id,
+    kind: card.kind ?? null,
+    names: card.names,
+    text: card.text,
+    expressions: card.expressions ?? [],
+  });
+}
+
+function cardParts(card: VideoCard, from: string): PromptPart[] {
+  return [
+    { from, text: `${card.names}${card.kind ? ` (${card.kind})` : ""}: ${card.text}` },
+    ...(card.expressions ?? []).map((expression) => ({
+      from: `${from}.expressions.${expression.name}`,
+      text: `Expression "${expression.name}": ${expression.text}`,
+      level: 1 as const,
+    })),
+  ];
+}
+
+/**
+ * Check a rewrite's script in the mode and assemble its prompt (D-67). Any
+ * problem returns the problems and nothing else: a prompt is never built
+ * from a script that does not hold.
+ */
+export function buildVideoPrompt(input: {
+  story: string;
+  rewrite: { id: string; style: string };
+  script: unknown;
+  slots: ResolvedVideoPromptSlots;
+  label: string | null;
+}):
+  | { ok: false; problems: string[] }
+  | { ok: true; prompt: VideoPrompt; markdown: string; warnings: string[] } {
+  const raw = input.script;
+  if (!isRecord(raw)) return { ok: false, problems: ["script.json is not a JSON object"] };
+  const goalRef = typeof raw["goal_ref"] === "string" ? raw["goal_ref"] : null;
+  const problems = validateScript(raw, goalRef, {
+    readBack: true,
+    videoPrompt: { requireCamera: true, cardIds: input.slots.cards.map((card) => card.id) },
+  });
+  if (problems.length > 0) return { ok: false, problems };
+
+  const script = scriptOf(raw);
+  const piece = (raw["piece"] ?? {}) as PieceSection;
+  const total = piece.total_seconds as number;
+  // Where each scene sits in the piece: every scene's seconds are numbers here.
+  let cursor = 0;
+  const placed = script.scenes.map((scene) => {
+    const seconds = secondsOf(scene.timing_seconds) as number;
+    const start = cursor;
+    cursor += seconds;
+    const beats: { at: [number, number]; index: number }[] = [];
+    let at = start;
+    for (const [index, beat] of (scene.beats ?? []).entries()) {
+      const length = beat.seconds ? beat.seconds[1] - beat.seconds[0] : (beat.duration as number);
+      beats.push({ at: [at, at + length], index });
+      at += length;
+    }
+    return { scene, start, end: start + seconds, beats };
+  });
+  const sceneFrom = (id: string, field: string): string => `scenes.${id}.${field}`;
+
+  const sections = new Map<VideoPromptSectionKey, PromptPart[]>(
+    VIDEO_PROMPT_SECTIONS.map((section) => [section.key, []]),
+  );
+  const push = (key: VideoPromptSectionKey, part: PromptPart): void => {
+    sections.get(key)?.push(part);
+  };
+
+  // 1. Art direction: the anchor of the layers, then what this piece adds.
+  const anchor = input.slots.art_direction;
+  if (anchor) push("art-direction", { from: provenance(anchor.from), text: anchor.text });
+  if (nonEmpty(piece.art_direction))
+    push("art-direction", { from: "piece.art_direction", text: piece.art_direction });
+
+  // 2. Cards: the layers' cards the piece names (all of them when it names
+  // none), word for word, then the piece's own.
+  const named = piece.cards;
+  const layerCards =
+    named === undefined
+      ? input.slots.cards
+      : named.flatMap((id) => input.slots.cards.filter((card) => card.id === id));
+  for (const card of layerCards) {
+    const { from, ...plain } = card;
+    for (const part of cardParts(plain, provenance(from))) push("cards", part);
+  }
+  for (const card of piece.extra_cards ?? [])
+    for (const part of cardParts(card, `piece.extra_cards.${card.id}`)) push("cards", part);
+
+  // 3. Beats: each scene where it sits in the piece, and its beats inside it.
+  for (const { scene, start, end, beats } of placed) {
+    push("beats", {
+      from: sceneFrom(scene.id, "picture"),
+      text: `${range(start, end)} · ${scene.id}: ${scene.picture}`,
+    });
+    if (scene.on_screen)
+      push("beats", {
+        from: sceneFrom(scene.id, "on_screen"),
+        text: `On screen: ${scene.on_screen}`,
+        level: 1,
+      });
+    for (const { at, index } of beats)
+      push("beats", {
+        from: sceneFrom(scene.id, `beats[${index}].action`),
+        text: `${range(at[0], at[1])}: ${(scene.beats ?? [])[index]?.action ?? ""}`,
+        level: 1,
+      });
+  }
+
+  // 4. Camera: the scene's camera section, its beats' moves, and the seams.
+  for (const { scene, start, end, beats } of placed) {
+    const line = cameraLine(scene);
+    push("camera", {
+      from: line !== null ? sceneFrom(scene.id, "camera") : sceneFrom(scene.id, "beats"),
+      text: `${range(start, end)} · ${scene.id}${line !== null ? `: ${line}` : ""}`,
+    });
+    for (const { at, index } of beats) {
+      const camera = (scene.beats ?? [])[index]?.camera;
+      if (nonEmpty(camera))
+        push("camera", {
+          from: sceneFrom(scene.id, `beats[${index}].camera`),
+          text: `${range(at[0], at[1])}: ${camera}`,
+          level: 1,
+        });
+    }
+  }
+  for (const [k, seam] of (script.seams ?? []).entries())
+    push("camera", {
+      from: `seams[${k}]`,
+      text: `Handover ${seam.from ?? "opening"} to ${seam.to ?? "ending"} (${seam.kind}): ${seam.state} Carries: ${seam.carries}.`,
+    });
+
+  // 5. Performance timing: the piece's register, then each beat's.
+  if (nonEmpty(piece.performance))
+    push("performance", { from: "piece.performance", text: piece.performance });
+  for (const { scene, beats } of placed)
+    for (const { at, index } of beats) {
+      const performance = (scene.beats ?? [])[index]?.performance;
+      if (nonEmpty(performance))
+        push("performance", {
+          from: sceneFrom(scene.id, `beats[${index}].performance`),
+          text: `${range(at[0], at[1])}: ${performance}`,
+        });
+    }
+
+  // 6. Sound and dialogue: the piece's sound, each scene's and beat's, then
+  // every spoken line in time order, inside the lock when there is one.
+  if (nonEmpty(piece.sound)) push("sound-dialogue", { from: "piece.sound", text: piece.sound });
+  if (script.sound?.bed)
+    push("sound-dialogue", { from: "sound.bed", text: `Bed: ${script.sound.bed}` });
+  if (script.sound?.music)
+    push("sound-dialogue", { from: "sound.music", text: `Music: ${script.sound.music}` });
+  for (const { scene, start, end, beats } of placed) {
+    if (scene.sound) {
+      const cues = scene.sound.cues
+        .map((cue) =>
+          typeof cue.at === "number"
+            ? `${fmtSeconds(start + cue.at)} s ${cue.sound}`
+            : `on "${cue.on ?? ""}" ${cue.sound}`,
+        )
+        .join("; ");
+      push("sound-dialogue", {
+        from: sceneFrom(scene.id, "sound"),
+        text: `${range(start, end)} · ${scene.id}: bed ${scene.sound.bed}${cues ? `; ${cues}` : ""}${scene.sound.music ? `; music ${scene.sound.music}` : ""}`,
+      });
+    }
+    for (const { at, index } of beats) {
+      const sound = (scene.beats ?? [])[index]?.sound;
+      if (nonEmpty(sound))
+        push("sound-dialogue", {
+          from: sceneFrom(scene.id, `beats[${index}].sound`),
+          text: `${range(at[0], at[1])}: ${sound}`,
+        });
+    }
+  }
+  const lock = piece.dialogue_lock;
+  if (lock) {
+    push("sound-dialogue", {
+      from: "piece.dialogue_lock",
+      text: "Only these lines are spoken, word for word; nothing else is said.",
+    });
+    if (lock.no_narration)
+      push("sound-dialogue", { from: "piece.dialogue_lock.no_narration", text: "No narration." });
+  }
+  const spoken: { at: number; part: PromptPart }[] = [];
+  for (const { scene, start, end } of placed) {
+    if (nonEmpty(scene.voiceover))
+      spoken.push({
+        at: start,
+        part: {
+          from: sceneFrom(scene.id, "voiceover"),
+          text: `${range(start, end)} · narration: "${scene.voiceover}"`,
+          ...(lock ? { level: 1 as const } : {}),
+        },
+      });
+    for (const [j, entry] of (scene.dialogue ?? []).entries()) {
+      const at = typeof entry.at_seconds === "number" ? start + entry.at_seconds : null;
+      spoken.push({
+        at: at ?? start,
+        part: {
+          from: sceneFrom(scene.id, `dialogue[${j}]`),
+          text: `${at !== null ? `${fmtSeconds(at)} s` : range(start, end)} · ${entry.speaker}: "${entry.line}"`,
+          ...(lock ? { level: 1 as const } : {}),
+        },
+      });
+    }
+  }
+  spoken.sort((a, b) => a.at - b.at);
+  for (const { part } of spoken) push("sound-dialogue", part);
+  if (spoken.length === 0 && !lock)
+    push("sound-dialogue", { from: "scenes", text: "No spoken words." });
+
+  // 7. Negatives: the piece's, as written.
+  for (const [k, negative] of (piece.negatives ?? []).entries())
+    push("negatives", { from: `piece.negatives[${k}]`, text: negative });
+
+  // 8. Punchline: how the last seconds land.
+  const punchline = piece.punchline;
+  if (punchline) {
+    const [from, to] = punchline.seconds;
+    push("punchline", { from: "piece.punchline.seconds", text: range(from, to) });
+    const labelled: [keyof typeof punchline, string][] = [
+      ["setup", "Setup"],
+      ["escalation", "Escalation"],
+      ["silence", "Silence before the beat"],
+      ["beat", "The beat"],
+      ["reaction", "Reaction hold"],
+      ["callback", "Callback"],
+    ];
+    for (const [field, label] of labelled) {
+      const text = punchline[field];
+      if (nonEmpty(text))
+        push("punchline", {
+          from: `piece.punchline.${field}`,
+          text: `${label}: ${text}`,
+          level: 1,
+        });
+    }
+  }
+
+  // A section a piece leaves empty says so, so the eight stay in place.
+  for (const parts of sections.values())
+    if (parts.length === 0) parts.push({ from: "none", text: "None." });
+
+  const prompt: VideoPrompt = {
+    schema: "bungo-video-prompt/v1",
+    story: input.story,
+    rewrite: input.rewrite.id,
+    style: input.rewrite.style,
+    label: input.label,
+    total_seconds: total,
+    locks: {
+      script_sha256: digestJson(raw),
+      art_direction: anchor ? { from: provenance(anchor.from), sha256: sha256(anchor.text) } : null,
+      cards: layerCards.map((card) => {
+        const { from, ...plain } = card;
+        return { id: card.id, from: provenance(from), sha256: cardDigest(plain) };
+      }),
+    },
+    sections: VIDEO_PROMPT_SECTIONS.map((section) => ({
+      key: section.key,
+      title: section.title,
+      parts: sections.get(section.key) ?? [],
+    })),
+  };
+  const warnings = unspokenLockLines(raw).map(
+    (line: DialogueLine) =>
+      `The dialogue lock's line "${line.speaker}: ${line.line}" is spoken in no scene.`,
+  );
+  return { ok: true, prompt, markdown: videoPromptMarkdown(prompt), warnings };
+}
+
+/** The prompt as paste-ready Markdown: a title line, then the eight sections in order. */
+export function videoPromptMarkdown(prompt: VideoPrompt): string {
+  const lines = [`# Single-shot video, ${fmtSeconds(prompt.total_seconds)} seconds`];
+  if (prompt.label !== null) lines.push("", `For: ${prompt.label}`);
+  for (const [i, section] of prompt.sections.entries()) {
+    lines.push("", `## ${i + 1}. ${section.title}`, "");
+    for (const part of section.parts) lines.push(`${part.level === 1 ? "  " : ""}- ${part.text}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** The section keys of a prompt, in order: what a record keeps. */
+export function sectionKeys(prompt: VideoPrompt): string[] {
+  return prompt.sections.map((section) => section.key);
+}

@@ -30,6 +30,7 @@ import type { BarResult } from "./standard.ts";
 import type { ReframeRecord } from "./reframe.ts";
 import type { TechniqueChoiceRecord } from "./technique.ts";
 import type { ProductionRecord } from "./production.ts";
+import type { VideoPromptRecord } from "./videoprompt.ts";
 
 /** What a person typed at a terminal carries this source. Workers cannot produce it. */
 export interface HumanSource {
@@ -198,6 +199,7 @@ export type LedgerRecord =
   | TechniqueChoiceRecord
   | ReframeRecord
   | ProductionRecord
+  | VideoPromptRecord
   | LimitsRecord;
 
 /**

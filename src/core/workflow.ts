@@ -7,8 +7,9 @@
  * A piece is a story. What a piece went through is read from its records
  * only, never from a label: an accepted copy, an accepted series bible, a
  * finished rewrite in a style, a rewrite that ran a cinematographer, a
- * rewrite that filed a frame sheet, an accepted rewrite, and the
- * production handoff, build and release. The stage kinds are bungo's own
+ * rewrite that filed a frame sheet, a video prompt assembled from a
+ * rewrite (D-67), an accepted rewrite, and the production handoff, build
+ * and release. The stage kinds are bungo's own
  * record types; a rewrite stage is keyed by its style, which is the
  * person's free word and is only compared, never branched on.
  *
@@ -54,6 +55,7 @@ export const STAGE_KINDS = [
   "rewrite",
   "cinematography",
   "frame-sheet",
+  "video-prompt",
   "rewrite-accepted",
   "production-handoff",
   "production-build",
@@ -76,11 +78,12 @@ const KIND_RANK: Record<StageKind, number> = {
   rewrite: 2,
   cinematography: 3,
   "frame-sheet": 4,
-  "rewrite-accepted": 5,
-  "production-handoff": 6,
-  "production-build": 7,
-  "production-release": 8,
-  "outside-bungo": 9,
+  "video-prompt": 5,
+  "rewrite-accepted": 6,
+  "production-handoff": 7,
+  "production-build": 8,
+  "production-release": 9,
+  "outside-bungo": 10,
 };
 
 const MAX_STAGE_ID = 80;
@@ -194,6 +197,7 @@ function observeRecord(
       return;
     case "production-handoff":
     case "production-release":
+    case "video-prompt":
       add(record.type, record.id);
       return;
     default:
@@ -381,6 +385,9 @@ export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
   const at = records.indexOf(now);
   const after = records.slice(at + 1);
   const acceptance = after.find((r) => personAccepts(r, now.id));
+  // A video prompt counts only when it was assembled from the current rewrite (D-67).
+  const prompt = after.findLast((r) => r.type === "video-prompt" && ref(r, "rewrite") === now.id);
+  if (prompt) add("video-prompt", prompt.id);
   if (acceptance) add("rewrite-accepted", acceptance.id);
   const handoff = after.findLast(
     (r) => r.type === "production-handoff" && ref(r, "rewrite") === now.id,
@@ -1077,7 +1084,7 @@ export function chainLacks(
   chain: Pick<LiveChain, "rewrite" | "handoff" | "build">,
 ): MissingRecord | null {
   const needs: MissingRecord[] =
-    kind === "rewrite-accepted" || kind === "production-handoff"
+    kind === "rewrite-accepted" || kind === "production-handoff" || kind === "video-prompt"
       ? ["rewrite"]
       : kind === "production-build"
         ? ["rewrite", "production-handoff"]
@@ -1152,6 +1159,8 @@ export function stageCommand(
       const style = usualStyle(stage.styles);
       return `bungo rewrite --story ${id} --style ${style !== null ? arg(style) : "<style>"}`;
     }
+    case "video-prompt":
+      return `bungo video-prompt --story ${id} --rewrite ${rewrite}`;
     case "rewrite-accepted":
       return `bungo accept --story ${id} --rewrite ${rewrite}`;
     case "production-handoff":
