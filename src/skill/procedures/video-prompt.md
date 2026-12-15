@@ -66,13 +66,17 @@ each scene's camera section and state, and under a shot book the
 scene's sound, the seams and the frames — because the host refuses a
 script whose beats changed, a beat's camera and `camera_through`
 included; it mends a break about a beat's move in the scene's camera
-section. A round that does not finish — its pass rejected, its wait run
-out, or the connection to hc lost — ends what it left running, records
+section. A round that does not finish — its pass rejected, its agent
+not started, its wait run out, or the connection to hc lost — ends what
+it started (over a new connection when the old one dropped), records
 why in plain words (`failed`), and leaves the rewrite as the reviewer
-checked it before; the rewrite is still filed. Every later command —
-`bungo video-prompt`, `accept --rewrite`, `feel --rewrite`,
+checked it before; the rewrite is still filed. A terminal bungo could
+not end or find is named in the round's `still_running` and printed,
+with how to end it: end it before you run anything else. Every later
+command — `bungo video-prompt`, `accept --rewrite`, `feel --rewrite`,
 `--from-rewrite` — reads the script of the run the rewrite's record
-names, the one the reviewer passed. None of these three numbers changes
+names, the one the reviewer passed; when that run is no longer on
+record, they refuse (`evidence_missing`) rather than read another. None of these three numbers changes
 what the writer is paired with.
 
 The look every piece of a brand shares goes in the brand layer
@@ -149,7 +153,7 @@ the whole piece once in `piece` and splits every scene into beats:
   written with its exception. The prompt prints it as "<text>, except
   <when>"; an exception that says nothing ("none", "n/a") is none.
 - Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`
-  from the scene's start, or a `duration`, and an `action`, with
+  from the scene's start, or a `duration`, lasting at least 0.00001 s, and an `action`, with
   optional `camera`, `performance` and `sound`; a `camera` move that
   runs on over later beats is written once, on the beat it starts, with
   `camera_through`: the index of the last beat it runs through,
@@ -287,7 +291,9 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   longer than its whole scene; the lines of a scene that together need
   more than the scene; and a beat under a second that carries three of
   an action, a camera move (its own, or one that runs on through it
-  with `camera_through`), a performance and the start of a spoken line.
+  with `camera_through`; a camera that only stays still, such as
+  "locked off", is no move), a performance and the start of a spoken
+  line.
   These are estimates: a warning, never a refusal.
 - `--dry-run` checks and prints, and writes nothing.
 
