@@ -228,6 +228,19 @@ export interface PacketDraft {
         transition_kinds: string[];
       };
     };
+    /**
+     * The single-shot video prompt mode (D-67), when the style turns it
+     * on: the label, the art-direction anchor word for word, the cards of
+     * the layers by id, the packet inputs that hold the craft references,
+     * and whether a cinematographer designs the camera after the writer.
+     */
+    video_prompt?: {
+      label: string | null;
+      anchor: string | null;
+      cards: { id: string; names: string }[];
+      references: string[];
+      cinematographer: boolean;
+    };
   };
   /**
    * The series and series-review steps: the base copy the bible is drafted
@@ -252,6 +265,61 @@ export interface PacketDraft {
    * recent first, bounded in number and length. Absent on a first attempt.
    */
   rejected_before?: string[];
+}
+
+/**
+ * What the writer, the cinematographer and the reviewer of a single-shot
+ * video prompt are told (D-67). bungo assembles the prompt from the
+ * script's fields; the composed principle skills decide what is good.
+ */
+function videoPromptSection(
+  v: NonNullable<NonNullable<PacketDraft["rewrite"]>["video_prompt"]>,
+  step: string,
+): string[] {
+  const lines = [
+    "## Single-shot video prompt",
+    "",
+    `This style makes one whole piece for a single-shot video model${v.label !== null ? ` (the person's label for it: ${v.label})` : ""}. ` +
+      "After this rewrite, bungo assembles one paste-ready prompt from the script's fields, in eight sections in this order: " +
+      "art direction, character and prop cards, beats second by second, camera, performance timing, sound and dialogue, negatives, punchline. " +
+      "bungo adds no content of its own: what the prompt says is what these fields say.",
+    "",
+    `The craft references are the inputs ${v.references.map((name) => `\`${name}\``).join(", ")}: a vocabulary of camera moves and angles, of animation performance and expression, of how a gag lands, and of generic negatives. ` +
+      "Use their words by name where they fit. They are vocabulary, not taste: the composed principle skills, the goal and the person's words decide where they differ.",
+    "",
+    v.anchor !== null
+      ? "The art-direction anchor of the rules layers, written by a person, word for word. It is placed at the top of the prompt as it is: never restate it, and write in piece.art_direction only what this piece adds."
+      : "No art-direction anchor is set in the rules layers: piece.art_direction holds the whole piece's look.",
+    ...(v.anchor !== null ? ["", ...quoted(v.anchor)] : []),
+    "",
+    v.cards.length > 0
+      ? `Cards of the rules layers, cited by id in piece.cards and placed in the prompt word for word: ${v.cards.map((card) => `\`${card.id}\` (${card.names})`).join(", ")}. Never retype a card; name a subject the way its card does.`
+      : "No cards are set in the rules layers: a character or prop that must hold across shots goes in piece.extra_cards, once.",
+    "",
+  ];
+  if (step === "rewrite")
+    lines.push(
+      "Write the script in the shape below. Put the whole piece once in `piece` — total_seconds, art_direction, the cards it uses, performance, sound, negatives and the punchline — and never put a global setting into scene 1 or any scene. " +
+        "Split every scene into beats: seconds from the scene's start, or a duration, from 0 to the scene's seconds with no gap or overlap; the scenes add up to total_seconds. The host checks both and names the numbers when they do not add up. " +
+        "Give each beat its action, and where it matters its camera move by name, its performance timing and expression, and its sound. " +
+        "Spoken lines go in each scene's dialogue. When the piece has fixed lines, lock them in piece.dialogue_lock: every spoken line is one of them, word for word, by the same speaker, in its second when the lock gives one; with no_narration true, voiceover is null in every scene. The host checks the lock. " +
+        "Negatives are concrete things that must not appear. The punchline gives its seconds, its setup, the beat and the reaction held after it.",
+      v.cinematographer
+        ? "A cinematographer designs each scene's camera section after you; a beat's camera may name the move that beat needs."
+        : "No cinematographer follows: every scene needs its camera, on its beats.",
+      "",
+    );
+  else if (step === "cinematography")
+    lines.push(
+      "Hand back the writer's piece section, beats and dialogue exactly as written; the host checks. Design each scene's camera with the camera-move vocabulary by name, so that your camera section and the beats' moves agree.",
+      "",
+    );
+  else
+    lines.push(
+      "Check the video prompt into the alignment's video_prompt section, after the visuals: every beat says what happens and fits its seconds; camera moves are named from the vocabulary and motivated; performance has timing and a readable expression; every spoken line stays inside the dialogue lock, with no narration where it says so; negatives are concrete; the punchline sets up, lands in the last seconds and holds the reaction; no global setting is written into a scene. Quote each break exactly, as a plain string in video_prompt.breaks.",
+      "",
+    );
+  return lines;
 }
 
 /**
@@ -1710,6 +1778,11 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       );
     }
   }
+  if (
+    draft?.rewrite?.video_prompt &&
+    (draft.step === "rewrite" || draft.step === "cinematography" || draft.step === "align")
+  )
+    lines.push(...videoPromptSection(draft.rewrite.video_prompt, draft.step));
   if (draft?.series) {
     const s = draft.series;
     lines.push(

@@ -33,6 +33,7 @@ import {
   cmdStory,
   cmdStoryLimits,
   cmdTechnique,
+  cmdVideoPrompt,
   cmdWorkflow,
   type CommandResult,
   type Deps,
@@ -119,6 +120,7 @@ export const VALUE_FLAGS = new Set([
   "restore",
   "after",
   "before",
+  "label",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -227,6 +229,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "production reaction": ["story", "build", ...RELAY],
   "production release": ["story", "build", "url", "visibility"],
   "production list": ["story"],
+  "video-prompt": ["story", "rewrite", "label", "dry-run"],
   "workflow derive": ["series"],
   "workflow show": ["series", "story"],
   "workflow edit": ["series", "story", "skip", "restore", "add", "after", "before", ...RELAY],
@@ -760,6 +763,17 @@ export async function main(
             ...relayFlags(parsed),
           },
         );
+        break;
+      }
+      case "video-prompt": {
+        noExtraWords(parsed, 1, "video-prompt takes options only");
+        const rewrite = one(parsed, "rewrite");
+        const label = one(parsed, "label");
+        result = await cmdVideoPrompt(deps, project, need(parsed, "story"), {
+          ...(rewrite !== undefined ? { rewrite } : {}),
+          ...(label !== undefined ? { label } : {}),
+          dryRun: parsed.flags.has("dry-run"),
+        });
         break;
       }
       case "workflow": {

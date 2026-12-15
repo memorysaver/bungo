@@ -232,6 +232,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "--from-rewrite names a previous rewrite instead: the next rewrite starts from that script, and answers the person's open reaction to it. It refuses when no reaction to that rewrite is on record; record one first: bungo feel --story <id> --rewrite <rewrite id>. --from and --from-rewrite together are refused.",
           "--series names the accepted bible the rewrite is an episode of, and --episode which episode: both together, or neither. It refuses a bible that is not accepted, naming bungo series accept. A rewrite --from-rewrite of an episode is that episode again: it carries the bible it was written against and the previous episode and records the binding; it is never moved to a newer bible on its own: the rewrite warns, naming the newer bible and the rebind command. --series and --episode with --from-rewrite are taken only for the same episode, another is refused (series_with_from_rewrite). The previous episode is read under any bible of the story when none is written against this one, labelled with its bible. The align step checks continuity after the facts and before the visuals, against the bible and the previous episode's script when one exists, and a break is reported like a fact failure. Each episode records the bible digest it used.",
           "When a rules layer's script_types entry for this style names a cinematographer, the rewrite is shot as well as written: the writer writes copy and picture intent, a cinematographer step (its own model, reading the entry's reference images) designs each scene's shot size, camera move and motivation, lens, focus, transitions, effect and light without changing any copy, and the reviewer checks copy, picture and camera. The three roles must be three different models. Effects may only be the entry's vfx_techniques, each serving the detail it explains. A style with no cinematographer configured rewrites as before.",
+          'With video_prompt in the entry ({} or { "label": "<free text>" }), the rewrite writes a single-shot video prompt (D-67): the writer fills a whole-piece section (total seconds, art direction, cards, performance, sound, negatives, an optional dialogue lock, the punchline) and splits every scene into beats; the writer, the cinematographer and the reviewer are handed the craft references camera-moves, performance, punchline and negatives. The host checks that beats add up to their scene\'s seconds and scenes to the total, that every spoken line is inside the dialogue lock and nothing is narrated under no_narration; the reviewer adds a video_prompt section. voiceover is optional in every script: null when nothing is narrated.',
           "With a shot_book in the entry (lock_cards naming a person's bungo-lock-cards/v1 file, optional transition_kinds), the cinematographer instead hands back a v2 script — per-scene colour, sound on the script and every scene, and one seam per adjacent pair — plus frames.json, a start and end frame per scene citing lock cards by id with no figure in any frame. The host files a frame-sheet.json in the rewrite's evidence: each frame as ordered text parts with the anchor and card words resolved byte-identical, ready to join into image prompt text. The reviewer gives one verdict per seam and checks colour, sound and frames. Without a shot_book, the rewrite is exactly as before.",
           "The writer never reviews its own rewrite, and the cinematographer never reviews their own shot design: the alignment step is the reviewer's role, in a run of its own. A rewrite is final only when a person says so; bungo records it on the ledger.",
           "--dry-run shows what would be assembled and how the first agent would be started; starts nothing.",
@@ -359,6 +360,20 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     title: "After copy: the recorded process, production records",
     commands: [
       {
+        name: "video-prompt",
+        summary:
+          "assemble one paste-ready single-shot video prompt from a rewrite, check it, record it; calls no video model",
+        usage: [
+          'bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<free text>"] [--dry-run]',
+        ],
+        notes: [
+          "Assembles the rewrite's script (the story's latest rewrite without --rewrite) and the rules layers' video_prompt anchor and cards into one prompt in eight sections, in this order: art direction, character and prop cards, beats second by second, camera, performance timing, sound and dialogue, negatives, punchline. Every line is a field's own text; bungo adds the titles and the seconds from the piece's start. It works for any video model and branches on none: --label (else the style's video_prompt label) is free text shown at the top.",
+          "It checks the script in the mode: beats add up to each scene's seconds, scenes to piece.total_seconds, spoken lines stay inside the dialogue lock, nothing is narrated under no_narration, every card id is in the layers, and the whole-piece fields and a camera per scene are there. Any problem exits 1 (video_prompt_invalid), lists every problem, and writes and records nothing.",
+          "Writes video-prompt.md (paste-ready) and video-prompt.json (bungo-video-prompt/v1: each line with where it came from) under story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/ and a video-prompt record on the ledger. --dry-run checks and prints, and writes nothing. Pasting it into a video model is the person's step; bungo calls no generation API.",
+        ],
+        skill: "video-prompt",
+      },
+      {
         name: "workflow",
         summary:
           "the process a series' pieces went through, derived from the ledger; the person edits it in their words",
@@ -371,7 +386,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
           "bungo workflow edit ... --skip|--restore|--add ...   (the person, at a terminal)",
         ],
         notes: [
-          "derive reads the records of every piece (story) of the series (the series a story names; without --series, every story of the project) and writes the stages they went through, in order, with the pieces each was seen in: copy (an accepted copy), series-bible, rewrite:<style>, cinematography, frame-sheet, rewrite-accepted, production-handoff, production-build, production-release. Every stage seen in a piece is in it, with its count; bungo sets no threshold. It writes story-ledger/workflows/series/<id>.json (story-ledger/workflows/project.json without --series) and nothing else, and keeps every edit.",
+          "derive reads the records of every piece (story) of the series (the series a story names; without --series, every story of the project) and writes the stages they went through, in order, with the pieces each was seen in: copy (an accepted copy), series-bible, rewrite:<style>, cinematography, frame-sheet, video-prompt, rewrite-accepted, production-handoff, production-build, production-release. Every stage seen in a piece is in it, with its count; bungo sets no threshold. It writes story-ledger/workflows/series/<id>.json (story-ledger/workflows/project.json without --series) and nothing else, and keeps every edit.",
           "edit records one change the person asked for, named by its flag, with their words beside it: the person's exact words, never a summary, typed or relayed. bungo reads no change out of the words. --skip leaves a stage out (with --story for that piece only), --restore takes a skip back, --add puts a stage in after or before another; a stage bungo has no record of (narration) is a step outside bungo, named in their word. --verbatim-file <path> takes their words when they do not fit a flag.",
           "A derive keeps every edit and applies them again in order: an added stage goes where it was put (to the end, marked, when the stage it was put beside is gone), a skip of a stage that is not in the process waits, dormant, until it is back.",
           "show prints the process, the edits and whether the pieces' records changed since the derive; with --story, where that piece stands, as next says it. Without --series, --story selects the record next reads for it.",
@@ -472,7 +487,8 @@ const EXAMPLES = [
 ];
 
 function column(left: string, right: string, width = 30): string {
-  return `  ${left.padEnd(width)}${right}`;
+  // A name as long as the column still gets one space before its text.
+  return `  ${left.padEnd(width)}${left.length >= width ? " " : ""}${right}`;
 }
 
 /** The block every help text ends with: where an agent reads the rest. */

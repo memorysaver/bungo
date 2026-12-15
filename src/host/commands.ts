@@ -35,6 +35,8 @@ import {
   resolveModules,
   resolveScriptType,
   type ResolvedScriptType,
+  resolveVideoPromptSlots,
+  type ResolvedVideoPromptSlots,
   agentTimeouts,
   parseLayer,
   reviewLoopCap,
@@ -253,6 +255,7 @@ import {
   type LockCards,
   markersOf,
   newRewriteRecord,
+  REWRITE_SCRIPT_SHAPE_VIDEO,
   REWRITE_STEPS,
   rewriteStep,
   type RewriteRecord,
@@ -267,6 +270,7 @@ import {
   validateFrames,
   validateLockCards,
   validateScript,
+  videoPromptCheckOf,
 } from "../core/rewrite.ts";
 import {
   bibleDigest,
@@ -455,6 +459,15 @@ import {
   REQUIRED_METHODS,
 } from "../hc/client.ts";
 import { hcVersionWarning } from "../hc/version.ts";
+import { CRAFT_REFERENCES } from "../skill/index.ts";
+import {
+  buildVideoPrompt,
+  sectionKeys,
+  VIDEO_PROMPT_FILE,
+  VIDEO_PROMPT_JSON_FILE,
+  type VideoPromptRecord,
+  videoPromptsOf,
+} from "../core/videoprompt.ts";
 import { clock, elapsed, stamp } from "./clock.ts";
 import { type Discoverable, scanDiscoverable } from "./discover.ts";
 import {
@@ -9044,6 +9057,12 @@ interface Assembly {
         transition_kinds: string[];
       } | null;
     } | null;
+    /**
+     * The single-shot video prompt mode (D-67), when the style turns it
+     * on: the label and the art-direction anchor and cards in force for
+     * the story. Null for a rewrite outside the mode.
+     */
+    video_prompt: { label: string | null; slots: ResolvedVideoPromptSlots } | null;
   } | null;
   /**
    * When this assembly is a series draft, not a draft round or a rewrite:
@@ -9427,7 +9446,7 @@ function readRewriteScript(
   project: Project,
   storyId: string,
   record: RewriteRecord,
-): { script: Script; evidence: string } {
+): { script: Script; evidence: string; doc: unknown } {
   const runs = listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id);
   const run =
     runs.find((r) => r.step === "cinematography") ?? runs.find((r) => r.step === "rewrite");
@@ -9460,6 +9479,7 @@ function readRewriteScript(
   return {
     script: scriptOf(doc),
     evidence: path.join(project.root, ...evidence.split("/"), "candidate"),
+    doc,
   };
 }
 
@@ -9845,6 +9865,10 @@ function assembleRewrite(
   });
   warnings.push(...standardWarnings(standard));
   const hints: string[] = [];
+  if (pairing?.video_prompt)
+    hints.push(
+      `Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and after the rewrite bungo video-prompt --story ${storyId} --rewrite ${id} assembles the paste-ready prompt.`,
+    );
   if (pairing?.shot_book && !cinematography)
     hints.push(
       `Style "${style}" configures a shot_book but no cinematographer, so the shot book runs nothing and the rewrite is the old three steps.`,
@@ -9937,6 +9961,9 @@ function assembleRewrite(
       reaction,
       series,
       cinematography,
+      video_prompt: pairing?.video_prompt
+        ? { label: pairing.video_prompt.label, slots: resolveVideoPromptSlots(layers) }
+        : null,
     },
     series: null,
   };
@@ -10416,11 +10443,12 @@ function draftCollectSpec(
           });
         }
         case "rewrite":
-          return validateScript(doc, run.goal_id);
+          return validateScript(doc, run.goal_id, videoMode(run));
         case "cinematography": {
           const problems = validateScript(doc, run.goal_id, {
             camera: true,
             shotBook: run.shot_book !== undefined,
+            ...videoMode(run),
           });
           // The copy is the writer's (D-43): checked against the host's own
           // copy of the writer's script, and every effect against the
@@ -10433,9 +10461,10 @@ function draftCollectSpec(
                 (r.state === "held" || r.state === "adopted"),
             )
             .at(-1);
-          const writerScenes = writerRun
-            ? scenesOf(readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE))
+          const writerDoc = writerRun
+            ? readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE)
             : null;
+          const writerScenes = writerDoc === null ? null : scenesOf(writerDoc);
           if (!writerRun || writerScenes === null)
             problems.push("the writer's script is not on record to check against");
           else
@@ -10452,6 +10481,11 @@ function draftCollectSpec(
                       },
                     }
                   : {}),
+                // The whole-piece section is the writer's (D-67).
+                piece: {
+                  writer: (writerDoc as { piece?: unknown } | null)?.piece,
+                  scenes: (doc as { piece?: unknown }).piece,
+                },
               }),
             );
           if (run.shot_book) {
@@ -10508,7 +10542,11 @@ function draftCollectSpec(
                   .seams ?? [])
               : [];
           }
-          const problems = validateAlignment(doc, run.goal_id, { seams, scenes });
+          const problems = validateAlignment(doc, run.goal_id, {
+            seams,
+            scenes,
+            ...(run.video_prompt ? { videoPrompt: true } : {}),
+          });
           if (run.vfx_techniques !== undefined && cameraCheckOf(doc) === null)
             problems.push("alignment needs a camera section: this rewrite was cinematographed");
           return problems;
@@ -10521,6 +10559,20 @@ function draftCollectSpec(
     },
     environment: () => [],
   };
+}
+
+/** The script check of a step of the single-shot video prompt mode (D-67); nothing outside it. */
+function videoMode(run: DraftRunFile): {
+  videoPrompt?: { requireCamera: boolean; cardIds: string[] };
+} {
+  return run.video_prompt
+    ? {
+        videoPrompt: {
+          requireCamera: run.video_prompt.require_camera,
+          cardIds: run.video_prompt.card_ids,
+        },
+      }
+    : {};
 }
 
 /** How a material file is named among a packet's inputs. */
@@ -10688,6 +10740,14 @@ interface StepPlan {
         cards: { id: string; names: string }[];
         transition_kinds: string[];
       };
+    };
+    /** The single-shot video prompt mode (D-67), when the style turns it on. */
+    video_prompt?: {
+      label: string | null;
+      anchor: string | null;
+      cards: { id: string; names: string }[];
+      references: string[];
+      cinematographer: boolean;
     };
   };
   /** The series and series-review steps: the base copy the bible is drafted from. */
@@ -10886,6 +10946,34 @@ function planStep(
               },
             }
           : {}),
+      },
+    };
+  }
+  // The single-shot video prompt mode (D-67): the craft references, as
+  // bungo ships them, copied into the writer's, the cinematographer's and
+  // the reviewer's packets as inputs; the anchor and the cards in force.
+  if (
+    asm.rewrite?.video_prompt &&
+    rewrite &&
+    (step.def.id === "rewrite" || step.def.id === "cinematography" || step.def.id === "align")
+  ) {
+    const references: string[] = [];
+    for (const doc of CRAFT_REFERENCES) {
+      const name = `craft/${doc.name}.md`;
+      const to = `packet/inputs/${name}`;
+      texts.push({ to, text: doc.text });
+      inputs.push({ name, path: to, sha256: sha256(doc.text) });
+      references.push(name);
+    }
+    const slots = asm.rewrite.video_prompt.slots;
+    rewrite = {
+      ...rewrite,
+      video_prompt: {
+        label: asm.rewrite.video_prompt.label,
+        anchor: slots.art_direction?.text ?? null,
+        cards: slots.cards.map((card) => ({ id: card.id, names: card.names })),
+        references,
+        cinematographer: asm.rewrite.cinematography !== null,
       },
     };
   }
@@ -11308,8 +11396,13 @@ function buildStep(
               continuity: asm.rewrite.series !== null,
               camera: asm.rewrite.cinematography !== null,
               shotBook: asm.rewrite.cinematography?.shot_book != null,
+              videoPrompt: asm.rewrite.video_prompt !== null,
             })
-          : step.def.shape;
+          : step.def.id === "rewrite" && asm.rewrite?.video_prompt
+            ? REWRITE_SCRIPT_SHAPE_VIDEO
+            : step.def.id === "cinematography" && asm.rewrite?.video_prompt
+              ? `${step.def.shape}\n\nKeep the writer's piece section and every scene's beats and dialogue exactly as written; they are part of ${SCRIPT_FILE} too, and the host checks.`
+              : step.def.shape;
   const prompt = renderPrompt(packet, shape);
   const argv = adapterFor(step.route.kind).buildArgv({
     model: step.route.model,
@@ -11778,6 +11871,16 @@ async function runStep(
               reference_image_inputs: asm.rewrite.cinematography.reference_images.map(
                 (image, i) => `reference-images/${i + 1}-${path.basename(image.path)}`,
               ),
+            },
+          }
+        : {}),
+      ...((name === "rewrite" || name === "cinematography" || name === "align") &&
+      asm.rewrite?.video_prompt
+        ? {
+            video_prompt: {
+              card_ids: asm.rewrite.video_prompt.slots.cards.map((card) => card.id),
+              // The writer states a camera only when no cinematographer follows it.
+              require_camera: name !== "rewrite" || asm.rewrite.cinematography === null,
             },
           }
         : {}),
@@ -13875,6 +13978,11 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
             : []),
         ]
       : []),
+    ...(rewrite.video_prompt
+      ? [
+          `  video prompt: on (single-shot, D-67)${rewrite.video_prompt.label !== null ? `, label "${rewrite.video_prompt.label}"` : ""}; art direction ${rewrite.video_prompt.slots.art_direction ? `from ${rewrite.video_prompt.slots.art_direction.from.layer}:${rewrite.video_prompt.slots.art_direction.from.layer_id}` : "none set"}; cards ${rewrite.video_prompt.slots.cards.map((c) => c.id).join(", ") || "none set"}; craft references ${CRAFT_REFERENCES.map((doc) => doc.name).join(", ")}`,
+        ]
+      : []),
     `  reviewer:    ${routeText(reviewer.route)} as ${reviewer.def.role}`,
     `  modules:     ${moduleLine(asm.modules)}`,
     `  standard:    ${
@@ -14046,6 +14154,21 @@ export async function cmdRewrite(
           },
         }
       : {}),
+    ...(rewrite.video_prompt
+      ? {
+          video_prompt: {
+            label: rewrite.video_prompt.label,
+            art_direction: rewrite.video_prompt.slots.art_direction
+              ? {
+                  from: rewrite.video_prompt.slots.art_direction.from,
+                  sha256: sha256(rewrite.video_prompt.slots.art_direction.text),
+                }
+              : null,
+            cards: rewrite.video_prompt.slots.cards.map((card) => card.id),
+            references: CRAFT_REFERENCES.map((doc) => doc.name),
+          },
+        }
+      : {}),
     genre: packetGenre(asm.genre),
     topic: asm.topic,
     material: asm.material.map(({ file: _file, ...rest }) => rest),
@@ -14143,7 +14266,7 @@ export async function cmdRewrite(
         deps.progress(`Picture: ${scene.picture}`);
         const camera = cameraLine(scene);
         if (camera !== null) deps.progress(`Camera: ${camera}`);
-        deps.progress(`Voiceover: ${scene.voiceover}`);
+        if (scene.voiceover !== "") deps.progress(`Voiceover: ${scene.voiceover}`);
         if (scene.on_screen !== null) deps.progress(`On screen: ${scene.on_screen}`);
         deps.progress("");
       }
@@ -14328,6 +14451,15 @@ export async function cmdRewrite(
             },
           }
         : {}),
+      ...(rewrite.video_prompt
+        ? {
+            video_prompt: videoPromptCheckOf(alignmentDoc) ?? {
+              fit: "no" as const,
+              notes: "the align step handed in no video_prompt section",
+              breaks: [],
+            },
+          }
+        : {}),
     },
     ...(rewrite.cinematography
       ? {
@@ -14368,6 +14500,7 @@ export async function cmdRewrite(
           },
         }
       : {}),
+    ...(rewrite.video_prompt ? { video_prompt: { label: rewrite.video_prompt.label } } : {}),
     runs: runs.map((r) => r.run_id),
     evidence: `story-roadmap/runs/${rewrite.id}`,
   };
@@ -14392,8 +14525,17 @@ export async function cmdRewrite(
             `Sound: bed ${scene.sound.bed}; cues ${scene.sound.cues.map((cue) => `${cue.at !== undefined ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${scene.sound.music ?? "none"}`,
           ]
         : []),
-      `Voiceover: ${scene.voiceover}`,
+      ...(scene.voiceover !== "" ? [`Voiceover: ${scene.voiceover}`] : []),
       ...(scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : []),
+      // The beats and the spoken lines of a single-shot video prompt (D-67).
+      ...(scene.beats ?? []).map(
+        (beat) =>
+          `Beat ${beat.seconds ? `${beat.seconds[0]}-${beat.seconds[1]} s` : `${beat.duration} s`}: ${beat.action}${beat.camera ? ` Camera: ${beat.camera}.` : ""}${beat.performance ? ` Performance: ${beat.performance}.` : ""}${beat.sound ? ` Sound: ${beat.sound}.` : ""}`,
+      ),
+      ...(scene.dialogue ?? []).map(
+        (entry) =>
+          `Line${typeof entry.at_seconds === "number" ? ` at ${entry.at_seconds} s` : ""}: ${entry.speaker}: "${entry.line}"`,
+      ),
       "",
     ];
   });
@@ -14418,6 +14560,7 @@ export async function cmdRewrite(
         timing_seconds: totalSeconds,
         ...(heldScript.sound ? { sound: heldScript.sound } : {}),
         ...(heldScript.seams ? { seams: heldScript.seams } : {}),
+        ...(heldScript.piece ? { piece: heldScript.piece } : {}),
       },
       ...(frameSheet ? { frame_sheet: frameSheet } : {}),
       alignment: alignmentDoc,
@@ -14489,6 +14632,14 @@ export async function cmdRewrite(
           ]
         : []),
       ...frameLines,
+      ...(record.alignment?.video_prompt
+        ? [
+            `Video prompt: ${record.alignment.video_prompt.fit} — ${record.alignment.video_prompt.notes}`,
+            ...(record.alignment.video_prompt.breaks.length > 0
+              ? [`Video prompt breaks: ${record.alignment.video_prompt.breaks.join("; ")}`]
+              : []),
+          ]
+        : []),
       `Facts kept: ${facts.kept.length > 0 ? facts.kept.join(", ") : "none"}`,
       ...(facts.missing.length > 0
         ? [`Facts dropped by the script: ${facts.missing.join(", ")}`]
@@ -14518,6 +14669,11 @@ export async function cmdRewrite(
       ...asm.hints.map((h) => `Hint: ${h}`),
       `Next: read the script above. To say how it reads: bungo feel --story ${storyId} --rewrite ${record.id}`,
       `  To rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
+      ...(rewrite.video_prompt
+        ? [
+            `  To assemble the single-shot video prompt from it: bungo video-prompt --story ${storyId} --rewrite ${record.id}`,
+          ]
+        : []),
     ],
   };
 }
@@ -15194,7 +15350,9 @@ async function feelRewrite(
     for (const scene of script.scenes) {
       deps.human.say(`── Scene ${scene.id} (${scene.timing_seconds}s) ──`);
       deps.human.say(`Picture: ${scene.picture}`);
-      deps.human.say(`Voiceover: ${scene.voiceover}`);
+      if (scene.voiceover !== "") deps.human.say(`Voiceover: ${scene.voiceover}`);
+      for (const entry of scene.dialogue ?? [])
+        deps.human.say(`Line: ${entry.speaker}: "${entry.line}"`);
       if (scene.on_screen !== null) deps.human.say(`On screen: ${scene.on_screen}`);
       deps.human.say("");
     }
@@ -17925,6 +18083,141 @@ export async function cmdProduction(
   };
 }
 
+export interface VideoPromptOptions {
+  /** The rewrite to assemble from; the story's latest rewrite when absent. */
+  rewrite?: string;
+  /** Free text shown at the top of the prompt; bungo never reads it (D-67). */
+  label?: string;
+  dryRun?: boolean;
+}
+
+/** Where a story's video prompts are kept, by the prompt's id. */
+function videoPromptRel(storyId: string, id: string): string {
+  return `story-roadmap/stories/${storyId}/evidence/video-prompts/${id}`;
+}
+
+/**
+ * `bungo video-prompt` (D-67): assemble one paste-ready prompt for a
+ * single-shot video model from a rewrite's script and the story's layers,
+ * check it, write it as Markdown and JSON, and record it on the ledger.
+ * The routed writer wrote every field; bungo adds only the section titles
+ * and the seconds. It calls no model and no video API, and it knows no
+ * model: the label is free text. A script that does not hold in the mode
+ * is refused with every problem, and nothing is written or recorded.
+ */
+export async function cmdVideoPrompt(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: VideoPromptOptions,
+): Promise<CommandResult> {
+  const project = openProject(projectDir ?? deps.cwd);
+  const story = loadStory(project, storyId);
+  const rewrites = story.records.filter((r): r is RewriteRecord => r.type === "rewrite");
+  const wanted = options.rewrite?.trim();
+  const rewrite =
+    wanted !== undefined && wanted !== ""
+      ? rewrites.find((r) => r.id === wanted)
+      : rewrites[rewrites.length - 1];
+  if (!rewrite)
+    throw notReady(
+      "rewrite_missing",
+      wanted
+        ? `Story "${storyId}" has no rewrite "${wanted}".${rewrites.length > 0 ? ` Its rewrites: ${rewrites.map((r) => r.id).join(", ")}.` : ""} Nothing was recorded.`
+        : `Story "${storyId}" has no rewrite yet. A single-shot video prompt is assembled from one: bungo rewrite --story ${storyId} --style <a style whose script type sets video_prompt>. Nothing was recorded.`,
+    );
+  if (!options.dryRun) requireHost(deps.env, "Recording a video prompt");
+  const layers = loadLayers(project, story);
+  const slots = resolveVideoPromptSlots(layers);
+  const pairing = resolveScriptType(layers, rewrite.style);
+  const flagLabel = options.label?.trim();
+  const label =
+    flagLabel !== undefined && flagLabel !== ""
+      ? flagLabel
+      : (pairing?.video_prompt?.label ?? rewrite.video_prompt?.label ?? null);
+  const { doc } = readRewriteScript(project, storyId, rewrite);
+  const built = buildVideoPrompt({
+    story: storyId,
+    rewrite: { id: rewrite.id, style: rewrite.style },
+    script: doc,
+    slots,
+    label,
+  });
+  if (!built.ok)
+    throw checkFailed(
+      "video_prompt_invalid",
+      `The script of rewrite ${rewrite.id} does not hold as a single-shot video prompt; nothing was written or recorded:\n${built.problems.map((p) => `  - ${p}`).join("\n")}\nRewrite it in a style whose script type sets video_prompt, so the writer fills these fields: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${rewrite.id}`,
+      built.problems,
+    );
+  const { prompt, markdown, warnings } = built;
+  const json = `${JSON.stringify(prompt, null, 2)}\n`;
+  const notInMode =
+    !rewrite.video_prompt && !pairing?.video_prompt
+      ? [
+          `Style "${rewrite.style}" does not turn the mode on (script_types.${rewrite.style}.video_prompt), so its writer was not handed the craft references; the script holds anyway.`,
+        ]
+      : [];
+  const head = [
+    `Single-shot video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}), ${prompt.total_seconds} seconds${label !== null ? `, for ${label}` : ""}.`,
+    "",
+    ...markdown.trimEnd().split("\n"),
+    "",
+    ...[...notInMode, ...warnings].map((w) => `Warning: ${w}`),
+  ];
+  if (options.dryRun)
+    return {
+      exit: 0,
+      data: { story: storyId, dry_run: true, rewrite: rewrite.id, prompt, markdown, warnings },
+      text: [...head, "Dry run: nothing was written or recorded."],
+    };
+  const id = `video-prompt-${deps.randomHex(8)}`;
+  const rel = videoPromptRel(storyId, id);
+  const dir = path.join(project.root, ...rel.split("/"));
+  ensureDir(dir);
+  fs.writeFileSync(path.join(dir, VIDEO_PROMPT_FILE), markdown);
+  fs.writeFileSync(path.join(dir, VIDEO_PROMPT_JSON_FILE), json);
+  const record: VideoPromptRecord = {
+    type: "video-prompt",
+    id,
+    rewrite: rewrite.id,
+    style: rewrite.style,
+    label,
+    total_seconds: prompt.total_seconds,
+    sections: sectionKeys(prompt),
+    cards: prompt.locks.cards.map((card) => card.id),
+    art_direction: prompt.locks.art_direction,
+    script_sha256: prompt.locks.script_sha256,
+    prompt_sha256: sha256(markdown),
+    json_sha256: sha256(json),
+    evidence: rel,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  const earlier = videoPromptsOf(story.records).filter((r) => r.rewrite === rewrite.id);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      video_prompt: record,
+      prompt,
+      markdown,
+      warnings,
+      revision: next.revision,
+    },
+    text: [
+      ...head,
+      ...recorded(
+        [
+          `video prompt ${id} of story ${storyId}, from rewrite ${rewrite.id} (revision ${next.revision}): ${rel}/${VIDEO_PROMPT_FILE} and ${VIDEO_PROMPT_JSON_FILE}${earlier.length > 0 ? `; rewrite ${rewrite.id} already had ${earlier.map((r) => r.id).join(", ")}` : ""}`,
+        ],
+        [
+          "paste the prompt above into the video model your person uses; bungo calls none. What comes back can be recorded with bungo production handoff and build.",
+        ],
+      ),
+    ],
+  };
+}
+
 export interface AcceptOptions extends RelayOptions {
   variant?: string;
   /** A file that holds the person's own text: what they wrote or settled themself (D-58). */
@@ -18008,8 +18301,9 @@ function scriptMarkdown(script: Script): string {
         `## ${scene.id}`,
         "",
         `Picture: ${scene.picture}`,
-        "",
-        `Voiceover: ${scene.voiceover}`,
+        // Nothing narrated (D-67): no voiceover line; spoken lines instead.
+        ...(scene.voiceover !== "" ? ["", `Voiceover: ${scene.voiceover}`] : []),
+        ...(scene.dialogue ?? []).map((entry) => `\nLine: ${entry.speaker}: "${entry.line}"`),
         ...(scene.on_screen ? ["", `On screen: ${scene.on_screen}`] : []),
         "",
         `Timing: ${scene.timing_seconds} s`,
