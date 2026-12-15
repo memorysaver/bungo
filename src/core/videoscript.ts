@@ -393,6 +393,26 @@ export function resolveSpoken(raw: Record<string, unknown>): {
   const secondsText = (ks: readonly number[]): string =>
     ks.map((k) => (at(k) === null ? "no second" : `${fmtSeconds(at(k) as number)} s`)).join(", ");
 
+  // Lock lines that fit equally well are told apart by what they hold,
+  // never by where they stand in the lock (D-71): the earlier second, an
+  // untimed line last, then the speaker, then the words; only lines that
+  // are the same in all of these fall back to the lock's order, and they
+  // are interchangeable.
+  const byContent = (a: number, b: number): number => {
+    const ta = at(a) ?? Number.POSITIVE_INFINITY;
+    const tb = at(b) ?? Number.POSITIVE_INFINITY;
+    if (ta !== tb) return ta - tb;
+    const la = lines[a];
+    const lb = lines[b];
+    const sa = la?.speaker ?? "";
+    const sb = lb?.speaker ?? "";
+    if (sa !== sb) return sa < sb ? -1 : 1;
+    const wa = la?.line ?? "";
+    const wb = lb?.line ?? "";
+    if (wa !== wb) return wa < wb ? -1 : 1;
+    return a - b;
+  };
+
   const inWindow = (locked: number, span: { start: number; end: number } | null): boolean =>
     span === null || (locked >= span.start - EPS && locked < span.end - EPS);
 
@@ -427,18 +447,22 @@ export function resolveSpoken(raw: Record<string, unknown>): {
       const locked = at(k);
       return locked !== null && inWindow(locked, span);
     });
-    const untimed = open.filter((k) => at(k) === null);
+    const untimed = open.filter((k) => at(k) === null).sort(byContent);
     let chosen: number | undefined;
     if (own !== null) {
       const sameSecond = timed.filter(
         (k) => Math.floor(own + EPS) === Math.floor((at(k) as number) + EPS),
       );
       const distance = (k: number): number => Math.abs((at(k) as number) - own);
-      const exact = sameSecond.find((k) => distance(k) <= EPS);
-      const nearest = [...sameSecond].sort((a, b) => distance(a) - distance(b) || a - b)[0];
+      const exact = sameSecond.filter((k) => distance(k) <= EPS).sort(byContent)[0];
+      const nearest = [...sameSecond].sort(
+        (a, b) =>
+          (Math.abs(distance(a) - distance(b)) <= EPS ? 0 : distance(a) - distance(b)) ||
+          byContent(a, b),
+      )[0];
       chosen = exact ?? nearest ?? untimed[0];
     } else {
-      const fits = [...timed, ...untimed].sort((a, b) => a - b);
+      const fits = [...timed, ...untimed].sort(byContent);
       const seconds = new Set(fits.map((k) => at(k)));
       if (seconds.size > 1) {
         out.push(
@@ -663,9 +687,17 @@ export function videoScriptProblems(
     if (secs === null) allNumeric = false;
     else sum += secs;
     const beats = present(scene["beats"]) ? scene["beats"] : undefined;
-    if (secs === null && (beats !== undefined || total !== null || inMode || placedInTime))
+    // A line given its own second is placed in the scene's time (D-71).
+    const timedLine =
+      piece !== null &&
+      Array.isArray(scene["dialogue"]) &&
+      scene["dialogue"].some((entry) => atOf(entry) !== null);
+    if (
+      secs === null &&
+      (beats !== undefined || total !== null || inMode || placedInTime || timedLine)
+    )
       problems.push(
-        `scenes[${i}].timing_seconds must be a number of seconds ${beats !== undefined ? "when the scene has beats" : total !== null ? "when the piece has a total" : inMode ? "in a single-shot video prompt" : "when the piece places a locked line or a punchline in time"}`,
+        `scenes[${i}].timing_seconds must be a number of seconds ${beats !== undefined ? "when the scene has beats" : total !== null ? "when the piece has a total" : inMode ? "in a single-shot video prompt" : placedInTime ? "when the piece places a locked line or a punchline in time" : "when one of its lines has at_seconds"}`,
       );
     if (beats === undefined) {
       if (inMode) problems.push(`scenes[${i}] needs beats: what happens, second by second`);

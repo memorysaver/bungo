@@ -8,9 +8,12 @@ import {
 } from "../../src/core/compose.ts";
 import { BungoError } from "../../src/core/errors.ts";
 import {
+  beatsIn,
   checkCinematography,
+  linesIn,
   scenesOf,
   scriptOf,
+  scriptText,
   validateAlignment,
   validateScript,
 } from "../../src/core/rewrite.ts";
@@ -19,7 +22,7 @@ import {
   VIDEO_PROMPT_SECTIONS,
   videoPromptMarkdown,
 } from "../../src/core/videoprompt.ts";
-import { secondsOf, videoScriptProblems } from "../../src/core/videoscript.ts";
+import { resolveSpoken, secondsOf, videoScriptProblems } from "../../src/core/videoscript.ts";
 
 // An invented piece: a small grey cat, a toaster that pops too early, and
 // one line. Nothing here comes from any real piece or channel.
@@ -729,10 +732,15 @@ describe("scripts filed before the video fields, and styles outside the mode (D-
 
   test("read back, what does not read is left out and the rest reads as before", () => {
     for (const shape of shapes) {
-      const scene = scriptOf(legacy(shape)).scenes[0];
+      const script = scriptOf(legacy(shape));
+      const scene = script.scenes[0];
       expect(scene?.voiceover).toBe("Water.");
-      expect(scene?.beats).toBeUndefined();
-      expect(scene?.dialogue).toBeUndefined();
+      // Without piece, beats and dialogue are held as filed and never read (D-71).
+      if (scene === undefined) throw new Error("no scene");
+      expect(scene.beats).toEqual(shape["beats"]);
+      expect(scene.dialogue).toEqual(shape["dialogue"]);
+      expect(beatsIn(script, scene)).toEqual([]);
+      expect(linesIn(script, scene)).toEqual([]);
       expect(scene?.sound).toBeUndefined();
       expect((scene?.camera as Record<string, unknown> | undefined)?.["colour"]).toBeUndefined();
     }
@@ -1244,5 +1252,90 @@ describe("review 3 of the single-shot video prompt (D-70)", () => {
     // A legacy script without piece is not affected.
     const legacy = { schema: "bungo-script/v1", goal_ref: "goal-1", scenes: [loose.scenes[0]] };
     expect(validateScript(legacy, "goal-1")).toEqual([]);
+  });
+});
+
+// Review 4 (D-71). Every fixture is invented.
+describe("review 4 of the single-shot video prompt (D-71)", () => {
+  test("equally close lock seconds are told apart by the second, never by the lock's order", () => {
+    const placements: string[] = [];
+    for (const reverse of [false, true])
+      for (const narrated of [false, true]) {
+        const doc = edit((doc) => {
+          const ready = [
+            { speaker: "Pip", line: "Ready.", at_seconds: 7.25 },
+            { speaker: "Pip", line: "Ready.", at_seconds: 7.75 },
+            ...(narrated ? [{ speaker: "Narrator", line: "Ready." }] : []),
+          ];
+          doc.piece.dialogue_lock.no_narration = !narrated;
+          doc.piece.dialogue_lock.lines = [
+            ...doc.piece.dialogue_lock.lines,
+            ...(reverse ? ready.reverse() : ready),
+          ];
+          doc.scenes[1].dialogue = [
+            ...doc.scenes[1].dialogue,
+            { speaker: "Pip", line: "Ready.", at_seconds: 0.5 },
+            { speaker: "Pip", line: "Ready." },
+          ];
+          if (narrated) doc.scenes[1].voiceover = "Ready.";
+        });
+        expect(
+          validateScript(doc, "goal-1", { videoPrompt: MODE }),
+          `${reverse} ${narrated}`,
+        ).toEqual([]);
+        const spoken = resolveSpoken(doc).items.filter((item) => item.line === "Ready.");
+        placements.push(
+          `${narrated}:` + spoken.map((item) => `${item.kind}@${String(item.at)}`).join(","),
+        );
+      }
+    // Reversed or not, the timed line takes the earlier of the two ties, so the untimed one lands at 7.75.
+    expect(placements[0]).toBe(placements[2]);
+    expect(placements[1]).toBe(placements[3]);
+    expect(placements[0]).toBe("false:dialogue@7.5,dialogue@7.75");
+  });
+
+  test("a scene with a line given its own second needs numeric seconds when the script carries piece", () => {
+    const scene = {
+      id: "scene-1",
+      picture: "A bus stop",
+      voiceover: null,
+      timing_seconds: "about 4 s",
+      dialogue: [{ speaker: "Pip", line: "Late again.", at_seconds: 50 }],
+    };
+    const withPiece = {
+      schema: "bungo-script/v1",
+      goal_ref: "goal-1",
+      piece: { negatives: ["no captions"] },
+      scenes: [scene],
+    };
+    expect(validateScript(withPiece, "goal-1")).toContain(
+      "scenes[0].timing_seconds must be a number of seconds when one of its lines has at_seconds",
+    );
+    // With a number, the second is checked against the scene.
+    const numeric = { ...withPiece, scenes: [{ ...scene, timing_seconds: 4 }] };
+    expect(validateScript(numeric, "goal-1").join(" ")).toContain("at_seconds 50");
+    // Without piece, as before.
+    expect(validateScript({ ...withPiece, piece: undefined }, "goal-1")).toEqual([]);
+  });
+
+  test("a line in a script without piece is not the script's text; with piece it is", () => {
+    const scenes = [
+      {
+        id: "s1",
+        picture: "A shop window",
+        voiceover: "Pip looks in.",
+        timing_seconds: "3",
+        dialogue: [{ speaker: "Pip", line: "Half price today." }],
+      },
+    ];
+    const plain = scriptOf({ schema: "bungo-script/v1", goal_ref: "goal-1", scenes });
+    expect(scriptText(plain)).not.toContain("Half price");
+    const withPiece = scriptOf({
+      schema: "bungo-script/v1",
+      goal_ref: "goal-1",
+      piece: { negatives: ["no text"] },
+      scenes,
+    });
+    expect(scriptText(withPiece)).toContain("Half price today.");
   });
 });
