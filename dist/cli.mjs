@@ -984,7 +984,7 @@ const ITEM_ID = new RegExp(`^[a-z0-9][a-z0-9-]{0,23}$`);
 function tooLong(at, length, max, why) {
 	return `${at} is ${length} characters long; the limit is ${max}${why !== void 0 ? ` (${why})` : ""}`;
 }
-function isRecord$10(value) {
+function isRecord$11(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function unsafePath(path) {
@@ -1043,7 +1043,7 @@ function candidateDigest(entries) {
 * refused, and a digest or nonce copied with a slip is ignored with a note.
 */
 function checkResult(raw, expected, present) {
-	if (!isRecord$10(raw)) return {
+	if (!isRecord$11(raw)) return {
 		problems: ["result.json is not a JSON object"],
 		notes: []
 	};
@@ -1084,7 +1084,7 @@ function checkResult(raw, expected, present) {
 	const artifacts = raw["artifacts"];
 	if (artifacts !== void 0 && artifacts !== null && !Array.isArray(artifacts)) problems.push("artifacts must be a list when it is given (it may be left out)");
 	else for (const item of Array.isArray(artifacts) ? artifacts : []) {
-		const path = isRecord$10(item) ? item["path"] : void 0;
+		const path = isRecord$11(item) ? item["path"] : void 0;
 		if (typeof path !== "string") problems.push("each artifact needs a path");
 		else if (unsafePath(path)) problems.push(`artifact path "${path}" ${unsafePath(path)}`);
 		else if (!present.includes(path)) problems.push(`artifact "${path}" is not in the candidate dir`);
@@ -1105,7 +1105,7 @@ const ABOLISHED_KEYS = [
 /** Find abolished fixed-type fields anywhere in a value. */
 function abolishedKeys(value, at = "$") {
 	if (Array.isArray(value)) return value.flatMap((item, i) => abolishedKeys(item, `${at}[${i}]`));
-	if (!isRecord$10(value)) return [];
+	if (!isRecord$11(value)) return [];
 	const out = [];
 	for (const [key, inner] of Object.entries(value)) {
 		if (ABOLISHED_KEYS.includes(key)) out.push(`${at}.${key}`);
@@ -1121,7 +1121,7 @@ function goalRefProblems(raw, goalId) {
 	if (goalId === null) return [];
 	return echoProblems("goal_ref", raw["goal_ref"], goalId, "id", "another goal");
 }
-function nonEmpty$9(value) {
+function nonEmpty$10(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 /**
@@ -1139,15 +1139,15 @@ function reviewedEchoProblems(entry, target) {
 * only to give it a verdict of its own.
 */
 function validateReview(raw, targets) {
-	if (!isRecord$10(raw)) return ["review.json is not a JSON object"];
+	if (!isRecord$11(raw)) return ["review.json is not a JSON object"];
 	const problems = [...schemaProblems(raw, "bungo-review/v1")];
 	if (raw["verdict"] !== "pass" && raw["verdict"] !== "fail") problems.push("verdict must be pass or fail");
 	if (raw["reviewed"] !== void 0 && raw["reviewed"] !== null && !Array.isArray(raw["reviewed"])) problems.push("reviewed must be a list when it is given (it may be left out)");
 	const reviewed = Array.isArray(raw["reviewed"]) ? raw["reviewed"] : [];
 	const own = [];
 	for (const target of targets) {
-		const hit = reviewed.find((r) => isRecord$10(r) && r["role"] === target.role);
-		if (!isRecord$10(hit)) own.push(void 0);
+		const hit = reviewed.find((r) => isRecord$11(r) && r["role"] === target.role);
+		if (!isRecord$11(hit)) own.push(void 0);
 		else {
 			problems.push(...reviewedEchoProblems(hit, target));
 			const verdict = hit["verdict"];
@@ -1162,8 +1162,8 @@ function validateReview(raw, targets) {
 	else if (raw["verdict"] === "fail" && findings.length === 0) problems.push("a failing review needs at least one finding");
 	const cards = raw["cards"];
 	if (cards !== void 0 && !Array.isArray(cards)) problems.push("cards must be a list");
-	for (const [i, card] of (Array.isArray(cards) ? cards : []).entries()) if (!isRecord$10(card) || !nonEmpty$9(card["rewrite"])) problems.push(`cards[${i}] needs a rewrite`);
-	else if (!nonEmpty$9(card["serves_goal"])) problems.push(`cards[${i}] needs serves_goal: say which confirmed goal the rewrite serves`);
+	for (const [i, card] of (Array.isArray(cards) ? cards : []).entries()) if (!isRecord$11(card) || !nonEmpty$10(card["rewrite"])) problems.push(`cards[${i}] needs a rewrite`);
+	else if (!nonEmpty$10(card["serves_goal"])) problems.push(`cards[${i}] needs serves_goal: say which confirmed goal the rewrite serves`);
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: fixed copy and hook types are abolished`);
 	return problems;
 }
@@ -1172,13 +1172,13 @@ function validateReview(raw, targets) {
 * verdict when it gives one, else the review's verdict.
 */
 function statedTargetVerdicts(raw, targets) {
-	const doc = isRecord$10(raw) ? raw : {};
+	const doc = isRecord$11(raw) ? raw : {};
 	const overall = doc["verdict"] === "pass" ? "pass" : "fail";
 	const reviewed = Array.isArray(doc["reviewed"]) ? doc["reviewed"] : [];
 	const out = {};
 	for (const target of targets) {
-		const hit = reviewed.find((r) => isRecord$10(r) && r["role"] === target.role);
-		const own = isRecord$10(hit) ? hit["verdict"] : void 0;
+		const hit = reviewed.find((r) => isRecord$11(r) && r["role"] === target.role);
+		const own = isRecord$11(hit) ? hit["verdict"] : void 0;
 		out[target.role] = own === "pass" || own === "fail" ? own : overall;
 	}
 	return out;
@@ -1189,7 +1189,7 @@ function statedTargetVerdicts(raw, targets) {
 * or two alternatives.
 */
 function validateRecommendations(raw, goalId) {
-	if (!isRecord$10(raw)) return ["recommendations.json is not a JSON object"];
+	if (!isRecord$11(raw)) return ["recommendations.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-recommendations/v1"));
 	problems.push(...goalRefProblems(raw, goalId));
@@ -1197,35 +1197,35 @@ function validateRecommendations(raw, goalId) {
 	if (!Array.isArray(items) || items.length === 0) problems.push("items must be a non-empty list");
 	for (const [i, item] of (Array.isArray(items) ? items : []).entries()) {
 		const at = `items[${i}]`;
-		if (!isRecord$10(item)) {
+		if (!isRecord$11(item)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
-		if (!nonEmpty$9(item["question"])) problems.push(`${at} needs the question it answers`);
-		if (!nonEmpty$9(item["serves_goal"])) problems.push(`${at} needs serves_goal`);
+		if (!nonEmpty$10(item["question"])) problems.push(`${at} needs the question it answers`);
+		if (!nonEmpty$10(item["serves_goal"])) problems.push(`${at} needs serves_goal`);
 		const def = item["default"];
-		if (!isRecord$10(def) || !nonEmpty$9(def["text"]) || !nonEmpty$9(def["rationale"])) problems.push(`${at}.default needs text and rationale`);
+		if (!isRecord$11(def) || !nonEmpty$10(def["text"]) || !nonEmpty$10(def["rationale"])) problems.push(`${at}.default needs text and rationale`);
 		const sources = item["sources"];
-		if (!(Array.isArray(sources) && sources.length > 0 && sources.every((s) => isRecord$10(s) && nonEmpty$9(s["ref"]))) && !nonEmpty$9(item["no_data_reason"])) problems.push(`${at} needs sources, or no_data_reason saying plainly that there is no data`);
+		if (!(Array.isArray(sources) && sources.length > 0 && sources.every((s) => isRecord$11(s) && nonEmpty$10(s["ref"]))) && !nonEmpty$10(item["no_data_reason"])) problems.push(`${at} needs sources, or no_data_reason saying plainly that there is no data`);
 		const alternatives = item["alternatives"];
 		if (!Array.isArray(alternatives) || alternatives.length < 1 || alternatives.length > 2) problems.push(`${at} needs one or two alternatives`);
-		else if (!alternatives.every((a) => isRecord$10(a) && nonEmpty$9(a["text"]) && nonEmpty$9(a["rationale"]))) problems.push(`${at}.alternatives each need text and rationale`);
+		else if (!alternatives.every((a) => isRecord$11(a) && nonEmpty$10(a["text"]) && nonEmpty$10(a["rationale"]))) problems.push(`${at}.alternatives each need text and rationale`);
 	}
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: fixed copy and hook types are abolished`);
 	return problems;
 }
 function validateResearch(raw) {
-	if (!isRecord$10(raw)) return ["research.json is not a JSON object"];
+	if (!isRecord$11(raw)) return ["research.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-research/v1"));
 	const findings = raw["findings"];
 	if (!Array.isArray(findings)) problems.push("findings must be a list");
-	for (const [i, finding] of (Array.isArray(findings) ? findings : []).entries()) if (!isRecord$10(finding) || !nonEmpty$9(finding["claim"])) problems.push(`findings[${i}] needs a claim`);
+	for (const [i, finding] of (Array.isArray(findings) ? findings : []).entries()) if (!isRecord$11(finding) || !nonEmpty$10(finding["claim"])) problems.push(`findings[${i}] needs a claim`);
 	else if (!Array.isArray(finding["sources"])) problems.push(`findings[${i}] needs a sources list (empty when there is none)`);
 	return [...problems, ...abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`)];
 }
 function validateDraft(raw, goalId) {
-	if (!isRecord$10(raw)) return ["draft.json is not a JSON object"];
+	if (!isRecord$11(raw)) return ["draft.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-draft/v1"));
 	problems.push(...goalRefProblems(raw, goalId));
@@ -1239,7 +1239,7 @@ function validateContract(contract, raw, context) {
 		case "draft": return validateDraft(raw, context.goalId);
 		case "review": return validateReview(raw, context.reviewTargets);
 		case "recommendations": return validateRecommendations(raw, context.goalId);
-		case "generic": return isRecord$10(raw) ? abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`) : ["output is not a JSON object"];
+		case "generic": return isRecord$11(raw) ? abolishedKeys(raw).map((w) => `${w}: fixed copy and hook types are abolished`) : ["output is not a JSON object"];
 	}
 }
 /**
@@ -1825,10 +1825,10 @@ const FIELD_TEXT = {
 		next: "The person has not seen this. Fill it in from the material, not from your own guess, and do not ask them for it."
 	}
 };
-function isRecord$9(value) {
+function isRecord$10(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$8(value) {
+function nonEmpty$9(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 /** A text without any whitespace, for comparing a quote with where it should come from. */
@@ -1902,7 +1902,7 @@ function unconfirmedReplays(story) {
 }
 const EXTRACTION_SHAPE = "{\"entries\":[{\"field\":\"material_reading|rationale|own_version|blind_spots\",\"quote\":\"<the exact span of the person's words this comes from, copied character for character>\",\"text\":\"<what it says, in one or two plain sentences, in the person's language; for own_version: their line itself, word for word>\"},{\"field\":\"rhetoric\",\"quote\":\"<the exact span>\",\"text\":\"<the preference>\",\"anchor\":{\"description\":\"<the condition the person ties it to, in their terms; empty when they named none>\",\"requires_source_quote\":true}}],\"questions\":[{\"field\":\"<a field you found nothing for>\",\"question\":\"<one short question the person can answer in a line, or skip>\"}]}";
 function anchorProblems(raw, at) {
-	if (!isRecord$9(raw)) return [`${at} is a rhetoric entry and needs anchor: {description, requires_source_quote}`];
+	if (!isRecord$10(raw)) return [`${at} is a rhetoric entry and needs anchor: {description, requires_source_quote}`];
 	const problems = [];
 	if (typeof raw["description"] !== "string") problems.push(`${at}.anchor.description must be text (empty when there is no condition)`);
 	if (typeof raw["requires_source_quote"] !== "boolean") problems.push(`${at}.anchor.requires_source_quote must be true or false`);
@@ -1917,7 +1917,7 @@ function anchorProblems(raw, at) {
 */
 function noAnchor(raw) {
 	if (raw === void 0 || raw === null) return true;
-	if (!isRecord$9(raw)) return false;
+	if (!isRecord$10(raw)) return false;
 	const description = raw["description"];
 	const blank = description === void 0 || typeof description === "string" && description.trim() === "";
 	const asks = raw["requires_source_quote"];
@@ -1930,7 +1930,7 @@ function noAnchor(raw) {
 * "version the person had in mind" that they did not write.
 */
 function validateExtraction(raw, expected) {
-	if (!isRecord$9(raw)) return ["feedback.json is not a JSON object"];
+	if (!isRecord$10(raw)) return ["feedback.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-feedback-extract/v1"));
 	problems.push(...echoProblems("reaction", raw["reaction"], expected.reactionId, "id", "another reaction"));
@@ -1941,7 +1941,7 @@ function validateExtraction(raw, expected) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, entry] of (Array.isArray(entries) ? entries : []).entries()) {
 		const at = `entries[${i}]`;
-		if (!isRecord$9(entry)) {
+		if (!isRecord$10(entry)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -1952,15 +1952,15 @@ function validateExtraction(raw, expected) {
 		}
 		filled.add(field);
 		const quote = entry["quote"];
-		if (!nonEmpty$8(quote)) problems.push(`${at} needs quote: the span of the person's words`);
+		if (!nonEmpty$9(quote)) problems.push(`${at} needs quote: the span of the person's words`);
 		else if (findSpan(expected.words, quote) === null) problems.push(`${at}.quote is not in the person's words, character for character`);
 		const text = entry["text"];
-		if (!nonEmpty$8(text)) problems.push(`${at} needs text`);
+		if (!nonEmpty$9(text)) problems.push(`${at} needs text`);
 		else if (text.length > 600) problems.push(tooLong(`${at}.text`, text.length, 600));
 		else if (field === "own_version" && findSpan(expected.words, text) === null) problems.push(`${at}.text is the person's own version and must be their words, character for character; it is not in what they said`);
 		if (field === "rhetoric") problems.push(...anchorProblems(entry["anchor"], at));
 		else if (!noAnchor(entry["anchor"])) problems.push(`${at}.anchor belongs to rhetoric entries only; leave it out of a ${field} entry`);
-		const key = `${field}\n${nonEmpty$8(quote) ? tight(quote) : ""}\n${nonEmpty$8(text) ? tight(text) : ""}`;
+		const key = `${field}\n${nonEmpty$9(quote) ? tight(quote) : ""}\n${nonEmpty$9(text) ? tight(text) : ""}`;
 		if (seen.has(key)) problems.push(`${at} repeats an earlier entry`);
 		seen.add(key);
 	}
@@ -1969,7 +1969,7 @@ function validateExtraction(raw, expected) {
 	const asked = /* @__PURE__ */ new Set();
 	for (const [i, item] of (Array.isArray(questions) ? questions : []).entries()) {
 		const at = `questions[${i}]`;
-		if (!isRecord$9(item) || !isFeedbackField(item["field"])) {
+		if (!isRecord$10(item) || !isFeedbackField(item["field"])) {
 			problems.push(`${at}.field must be one of ${FEEDBACK_FIELDS.join(", ")}`);
 			continue;
 		}
@@ -1978,7 +1978,7 @@ function validateExtraction(raw, expected) {
 		if (asked.has(field)) problems.push(`${at}: one question per field; "${field}" has two`);
 		asked.add(field);
 		const question = item["question"];
-		if (!nonEmpty$8(question)) problems.push(`${at} needs a question`);
+		if (!nonEmpty$9(question)) problems.push(`${at} needs a question`);
 		else if (question.length > 200) problems.push(tooLong(`${at}.question`, question.length, 200, "keep it to one short line"));
 	}
 	if (Array.isArray(entries) && Array.isArray(questions)) {
@@ -2086,29 +2086,29 @@ function validateReviewFeedback(raw, expected) {
 	if (!Array.isArray(items)) problems.push("feedback must be a list: one item per entry of the person's feedback");
 	const list = Array.isArray(items) ? items : [];
 	for (const entry of expected.entries) {
-		const hit = list.find((item) => isRecord$9(item) && item["entry"] === entry.id);
-		if (!isRecord$9(hit)) {
+		const hit = list.find((item) => isRecord$10(item) && item["entry"] === entry.id);
+		if (!isRecord$10(hit)) {
 			problems.push(`feedback says nothing about entry "${entry.id}" of the person's feedback`);
 			continue;
 		}
 		const per = Array.isArray(hit["variants"]) ? hit["variants"] : [];
-		if (list.filter((item) => isRecord$9(item) && item["entry"] === entry.id).length > 1) problems.push(`feedback speaks to entry "${entry.id}" more than once`);
-		const named = per.map((v) => isRecord$9(v) ? String(v["id"]) : "");
+		if (list.filter((item) => isRecord$10(item) && item["entry"] === entry.id).length > 1) problems.push(`feedback speaks to entry "${entry.id}" more than once`);
+		const named = per.map((v) => isRecord$10(v) ? String(v["id"]) : "");
 		for (const id of new Set(named)) if (!variantIds.includes(id)) problems.push(`feedback on entry "${entry.id}" names "${id}", which is not one of the variants`);
 		else if (named.filter((n) => n === id).length > 1) problems.push(`feedback on entry "${entry.id}" speaks to variant "${id}" more than once`);
 		for (const id of variantIds) {
-			const said = per.find((v) => isRecord$9(v) && v["id"] === id);
+			const said = per.find((v) => isRecord$10(v) && v["id"] === id);
 			const at = `feedback on entry "${entry.id}", variant "${id}"`;
-			if (!isRecord$9(said)) {
+			if (!isRecord$10(said)) {
 				problems.push(`${at}: missing`);
 				continue;
 			}
 			if (!ANSWERED.includes(said["answered"])) problems.push(`${at}: answered must be one of ${ANSWERED.join(", ")}`);
-			if (!nonEmpty$8(said["note"])) problems.push(`${at}: needs a short note`);
+			if (!nonEmpty$9(said["note"])) problems.push(`${at}: needs a short note`);
 			else if (said["note"].length > 400) problems.push(tooLong(`${at}: the note`, said["note"].length, 400));
 		}
 	}
-	for (const item of list) if (isRecord$9(item) && !expected.entries.some((e) => e.id === item["entry"])) problems.push(`feedback on "${String(item["entry"])}", which is not an entry of the person's feedback`);
+	for (const item of list) if (isRecord$10(item) && !expected.entries.some((e) => e.id === item["entry"])) problems.push(`feedback on "${String(item["entry"])}", which is not an entry of the person's feedback`);
 	const anchored = anchoredEntries(expected.entries);
 	if (anchored.length === 0) return problems;
 	const lines = raw["rhetoric"];
@@ -2118,7 +2118,7 @@ function validateReviewFeedback(raw, expected) {
 	}
 	for (const [i, line] of lines.entries()) {
 		const at = `rhetoric[${i}]`;
-		if (!isRecord$9(line)) {
+		if (!isRecord$10(line)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -2127,19 +2127,19 @@ function validateReviewFeedback(raw, expected) {
 			problems.push(`${at}.variant is not one of the variants`);
 			continue;
 		}
-		if (!nonEmpty$8(line["line"])) problems.push(`${at} needs line: the rhetorical line as written`);
+		if (!nonEmpty$9(line["line"])) problems.push(`${at} needs line: the rhetorical line as written`);
 		else if (tight(line["line"]).length < 4) problems.push(`${at}.line is too short to name a line of the variant; give the whole line`);
 		else if (!quotedIn(variant.text, line["line"])) problems.push(`${at}.line is not in variant "${variant.id}" as it is written; copy it exactly`);
 		if (!anchored.some((e) => e.id === line["entry"])) problems.push(`${at}.entry must be a rhetoric entry that needs source quotes (${anchored.map((e) => e.id).join(", ")})`);
 		if (line["status"] !== "traced" && line["status"] !== "rejected") problems.push(`${at}.status must be traced or rejected`);
-		else if (line["status"] === "traced" && (!nonEmpty$8(line["material"]) || !nonEmpty$8(line["quote"]))) problems.push(`${at} is marked traced and needs material and quote: the file and the words in it`);
+		else if (line["status"] === "traced" && (!nonEmpty$9(line["material"]) || !nonEmpty$9(line["quote"]))) problems.push(`${at} is marked traced and needs material and quote: the file and the words in it`);
 	}
 	return problems;
 }
 function reviewFeedbackOf(raw) {
-	return (isRecord$9(raw) && Array.isArray(raw["feedback"]) ? raw["feedback"] : []).filter(isRecord$9).map((item) => ({
+	return (isRecord$10(raw) && Array.isArray(raw["feedback"]) ? raw["feedback"] : []).filter(isRecord$10).map((item) => ({
 		entry: String(item["entry"]),
-		variants: (Array.isArray(item["variants"]) ? item["variants"] : []).filter(isRecord$9).map((v) => ({
+		variants: (Array.isArray(item["variants"]) ? item["variants"] : []).filter(isRecord$10).map((v) => ({
 			id: String(v["id"]),
 			answered: v["answered"],
 			note: String(v["note"])
@@ -2147,7 +2147,7 @@ function reviewFeedbackOf(raw) {
 	}));
 }
 function reviewRhetoricOf(raw) {
-	return (isRecord$9(raw) && Array.isArray(raw["rhetoric"]) ? raw["rhetoric"] : []).filter(isRecord$9).map((line) => ({
+	return (isRecord$10(raw) && Array.isArray(raw["rhetoric"]) ? raw["rhetoric"] : []).filter(isRecord$10).map((line) => ({
 		variant: String(line["variant"]),
 		line: String(line["line"]),
 		entry: String(line["entry"]),
@@ -2313,7 +2313,12 @@ function kindsToCompare(entries) {
 *   principles      a writer proposes edits to the principle skills from the
 *                   reactions in the voice log
 *   principles-review a reviewer, in its own run, reviews exactly those
-*                   edits; the person sees them only after it passes
+*                   edits, one verdict per edit; the person sees only the
+*                   edits that pass
+*   principles-audit a reviewer reads every principle skill section by
+*                   section and gives one verdict per section; it writes
+*                   nothing, and a finding reaches an edit only through the
+*                   person's decision on it (D-59)
 *
 * Setup is a project-level step, not a story stage. Its roles come from the
 * same closed list as every other role.
@@ -2328,7 +2333,8 @@ const SETUP_TASKS = [
 	"standard",
 	"standard-review",
 	"principles",
-	"principles-review"
+	"principles-review",
+	"principles-audit"
 ];
 const SETUP_MODEL = [
 	{
@@ -2395,21 +2401,31 @@ const SETUP_MODEL = [
 		id: "principles",
 		role: "writer",
 		kind: "content",
-		task: "Read the person's reactions in the voice log in your inputs. Each is what they said, in their own words, after reading a round of drafts. Where several reactions point the same way, propose an edit to one of the principle skills listed below, so that the next piece starts closer to what this person wants. The input may also list single points the person confirmed from those reactions, each with its kind: a rationale (why they decided something) or a rhetoric preference (with the condition it is tied to). When two points of the same kind, from two different reactions, say the same thing in whatever words, that point has come back: propose adding it to the principles, name both in `because` and set `recurs` to their kind. Judge by what they mean, not by shared wording, and keep a rhetoric preference together with its condition. Two points that only sound alike have not come back. An edit adds a passage, replaces one or removes one. Quote the passage you replace or remove exactly as it is written, on one line. Name the voice-log entries each edit rests on, and propose nothing their words do not support. Propose an empty list when nothing is supported yet. A principle says what good copy is like for this project: it is not a formula, a template or a fixed copy or hook type. The person confirms each edit; nothing changes until they do.",
+		task: "Read the person's words in your inputs: the reactions in the voice log, each what they said, in their own words, after reading a round of drafts; the person's directions (`person-directions`), each an instruction they gave for a piece, in their own words; and the person's decisions on findings of a principles audit (`audit-decisions`), each what they said should happen to a principle section. Where those words point the same way, or where one of them asks for a principle to change, propose an edit to one of the principle skills listed below, so that the next piece starts closer to what this person wants. The input may also list single points the person confirmed from those reactions, each with its kind: a rationale (why they decided something) or a rhetoric preference (with the condition it is tied to). When two points of the same kind, from two different reactions, say the same thing in whatever words, that point has come back: propose adding it to the principles, name both in `because` and set `recurs` to their kind. Judge by what they mean, not by shared wording, and keep a rhetoric preference together with its condition. Two points that only sound alike have not come back. An edit adds a passage, replaces one or removes one. Quote the passage you replace or remove exactly as it is written, on one line. Name the entries each edit rests on in `because`, by the ids and refs your inputs give them, and propose nothing their words do not support. Propose an empty list when nothing is supported yet. Check every edit against the principles already on record, all of them, whatever layer composes them (`principles-scope` says which layer or genre composes each skill). In `conflicts`, declare every existing passage the edit contradicts, narrows, widens, rescopes or duplicates: the skill, the passage quoted exactly, and the kind. Give an empty list when there is none. An edit that contradicts, narrows, widens or rescopes a passage has to change that passage: make it a replace or remove whose `find` holds the quote, or name in `edit` another edit of this proposal that does; the two are then kept or dropped together. In `scope`, say where the principle claims to hold: project, brand, genre, series or story. A rule for one series or genre does not claim the whole project. Conflicts you declare are not a reason to hold an edit back: the person is shown them and decides. A conflict you leave out fails the edit in review. Edits an earlier review held back are in `earlier-proposals` with the findings: answer each finding, or leave the edit out. A principle says what good copy is like for this project: it is not a formula, a template or a fixed copy or hook type. The person confirms each edit; nothing changes until they do.",
 		reviews: [],
 		required: ["principles-proposal.json"],
 		optional: ["notes.md"],
-		shape: "{\"edits\":[{\"id\":\"e1\",\"skill\":\"<id of a principle skill listed above>\",\"change\":\"add|replace|remove\",\"find\":\"<replace and remove only: the passage as it is written, exactly>\",\"text\":\"<add and replace only: the new passage>\",\"because\":[\"<voice-log entry ids>\"],\"recurs\":\"<only for a point that came back: rationale|rhetoric>\",\"note\":\"<why these reactions point this way>\"}]}"
+		shape: "{\"edits\":[{\"id\":\"e1\",\"skill\":\"<id of a principle skill listed above>\",\"change\":\"add|replace|remove\",\"find\":\"<replace and remove only: the passage as it is written, exactly>\",\"text\":\"<add and replace only: the new passage>\",\"because\":[\"<voice-log entry ids, direction refs or audit decision refs from the input>\"],\"conflicts\":[{\"skill\":\"<skill id>\",\"quote\":\"<the existing passage, exactly as written>\",\"kind\":\"contradicts|narrows|widens|rescopes|duplicates\",\"edit\":\"<optional: the id of another edit of this proposal that changes the passage>\"}],\"scope\":\"project|brand|genre|series|story\",\"recurs\":\"<only for a point that came back: rationale|rhetoric>\",\"note\":\"<why these words point this way>\"}]}"
 	},
 	{
 		id: "principles-review",
 		role: "reviewer",
 		kind: "review",
-		task: "Review the proposed principle edits in your inputs as a reader who has not seen how they were written. You run in your own context and you are never their author. For each edit check that the voice-log entries it names really say what it claims, that it goes no further than the person's words, that it does not contradict another principle or the voice, that two points an edit says have come back really say the same thing and are not just worded alike, that a passage it replaces or removes is quoted exactly, and that it is a principle and not a formula, a template or a fixed copy or hook type. Pass only when the person could safely confirm any of the edits. Report findings; do not edit them.",
+		task: "Review the proposed principle edits in your inputs as a reader who has not seen how they were written. You run in your own context and you are never their author. Give every edit its own verdict, pass or fail, in `edits`; an edit you fail needs a finding that names it as its target. For each edit check that the person's words it names (reactions, points, directions, decisions on audit findings) really say what it claims, that it goes no further than the person's words, that it declares every real conflict with a principle on record or the voice (contradicts, narrows, widens, rescopes or duplicates) and that each declared kind is right, that its scope says honestly where the principle holds, so a rule for one series or genre does not claim the whole project, that two points an edit says have come back really say the same thing and are not just worded alike, that a passage it replaces or removes is quoted exactly, and that it is a principle and not a formula, a template or a fixed copy or hook type. A declared conflict is not a reason to fail an edit: the person is shown it and decides. A real conflict the edit does not declare fails it. The overall verdict is pass when at least one edit passes. Report findings; do not edit them.",
 		reviews: ["principles"],
 		required: ["review.json"],
 		optional: ["notes.md"],
-		shape: "{\"verdict\":\"pass|fail\",\"findings\":[{\"target\":\"<edit id>\",\"problem\":\"...\"}],\"cards\":[]}"
+		shape: "{\"verdict\":\"pass|fail\",\"edits\":[{\"id\":\"<edit id>\",\"verdict\":\"pass|fail\"}],\"findings\":[{\"target\":\"<edit id>\",\"problem\":\"...\"}],\"cards\":[]}"
+	},
+	{
+		id: "principles-audit",
+		role: "reviewer",
+		kind: "review",
+		task: "Audit the project's principles one by one. You run in your own context and you wrote none of them. The input `principles-audit-scope` lays out every section of every principle skill, each with an id, the layers or genres that compose its skill, and the person's words on record behind each skill. Give every section exactly one verdict: coherent (it holds as scoped); scope_too_wide or scope_too_narrow (it claims more or less than where it should hold, judged from the layers that compose it and what it governs); contradicts (it cannot be followed together with another principle passage, which you quote); duplicates (another passage says the same, which you quote); no_person_words (no words of the person's on record support it); stale (what it governs no longer exists in this project). Quote, for each verdict, a passage of that section exactly as written, and for contradicts and duplicates also the other passage, exactly, with its skill. Say in a note why. Do not edit anything and do not pick a side: the person decides what happens to each finding.",
+		reviews: [],
+		required: ["principles-audit.json"],
+		optional: ["notes.md"],
+		shape: "{\"verdicts\":[{\"section_id\":\"<id from the scope input>\",\"verdict\":\"coherent|scope_too_wide|scope_too_narrow|contradicts|duplicates|no_person_words|stale\",\"quote\":\"<a passage of that section, exactly>\",\"other_skill\":\"<contradicts and duplicates only: the skill of the other passage>\",\"other_quote\":\"<contradicts and duplicates only: the other passage, exactly>\",\"note\":\"<why>\"}]}"
 	}
 ];
 function isSetupTask(value) {
@@ -2435,10 +2451,10 @@ function setupModelProblems(model) {
 	}
 	return problems;
 }
-function isRecord$8(value) {
+function isRecord$9(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$7(value) {
+function nonEmpty$8(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 /** Whitespace-insensitive form of a sentence, used to compare and to find quotes. */
@@ -2446,7 +2462,7 @@ function squash$1(text) {
 	return text.replace(/\s+/g, " ").trim();
 }
 function validateSamples(raw) {
-	if (!isRecord$8(raw)) return ["samples.json is not a JSON object"];
+	if (!isRecord$9(raw)) return ["samples.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-voice-samples/v1"));
 	const pairs = raw["pairs"];
@@ -2455,18 +2471,18 @@ function validateSamples(raw) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, pair] of (Array.isArray(pairs) ? pairs : []).entries()) {
 		const at = `pairs[${i}]`;
-		if (!isRecord$8(pair)) {
+		if (!isRecord$9(pair)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
-		if (!nonEmpty$7(pair["id"])) problems.push(`${at} needs an id`);
+		if (!nonEmpty$8(pair["id"])) problems.push(`${at} needs an id`);
 		else if (seen.has(pair["id"])) problems.push(`${at}: id "${pair["id"]}" is used twice`);
 		else seen.add(pair["id"]);
-		if (!nonEmpty$7(pair["says"])) problems.push(`${at} needs says: what both lines say`);
+		if (!nonEmpty$8(pair["says"])) problems.push(`${at} needs says: what both lines say`);
 		const lines = [];
 		for (const side of ["a", "b"]) {
 			const line = pair[side];
-			if (!isRecord$8(line) || !nonEmpty$7(line["text"]) || !nonEmpty$7(line["trait"])) problems.push(`${at}.${side} needs text and trait`);
+			if (!isRecord$9(line) || !nonEmpty$8(line["text"]) || !nonEmpty$8(line["trait"])) problems.push(`${at}.${side} needs text and trait`);
 			else lines.push({
 				text: line["text"],
 				trait: line["trait"]
@@ -2526,7 +2542,7 @@ function voiceUpdateProposals(entries, since, threshold = 3) {
 }
 /** A proposal may only point at words the host handed out; it cannot bring its own. */
 function validateVoiceLogProposal(raw, allowedRefs) {
-	if (!isRecord$8(raw)) return ["voice-log.json is not a JSON object"];
+	if (!isRecord$9(raw)) return ["voice-log.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-voice-log-proposal/v1"));
 	const entries = raw["entries"];
@@ -2534,23 +2550,23 @@ function validateVoiceLogProposal(raw, allowedRefs) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, entry] of (Array.isArray(entries) ? entries : []).entries()) {
 		const at = `entries[${i}]`;
-		if (!isRecord$8(entry)) {
+		if (!isRecord$9(entry)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
 		const ref = entry["source_ref"];
-		if (!nonEmpty$7(ref) || !allowedRefs.includes(ref)) {
+		if (!nonEmpty$8(ref) || !allowedRefs.includes(ref)) {
 			problems.push(`${at}.source_ref must be one of the refs in person-words.json`);
 			continue;
 		}
-		if (!nonEmpty$7(entry["direction"])) problems.push(`${at} needs a direction`);
+		if (!nonEmpty$8(entry["direction"])) problems.push(`${at} needs a direction`);
 		else if (entry["direction"].length > 80) problems.push(`${at}.direction is longer than 80 characters`);
 		else {
 			const key = `${ref}\n${directionKey(entry["direction"])}`;
 			if (seen.has(key)) problems.push(`${at} repeats an earlier entry`);
 			seen.add(key);
 		}
-		if (!nonEmpty$7(entry["note"])) problems.push(`${at} needs a note`);
+		if (!nonEmpty$8(entry["note"])) problems.push(`${at} needs a note`);
 	}
 	return problems;
 }
@@ -2661,17 +2677,17 @@ function quoted$1(texts, sentence) {
 * sentences it quotes are really there.
 */
 function validateVoiceCheck(raw, expected) {
-	if (!isRecord$8(raw)) return ["voice-check.json is not a JSON object"];
+	if (!isRecord$9(raw)) return ["voice-check.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-voice-check/v1"));
 	const voice = raw["voice"];
-	if (voice !== void 0 && voice !== null && !isRecord$8(voice)) problems.push("voice must be an object when it is given (it may be left out)");
-	else if (isRecord$8(voice)) problems.push(...echoProblems("voice.skill", voice["skill"], expected.voice.id, "id", "another voice"), ...echoProblems("voice.tree_sha256", voice["tree_sha256"], expected.voice.tree_sha256, "digest", "another version of the voice"));
+	if (voice !== void 0 && voice !== null && !isRecord$9(voice)) problems.push("voice must be an object when it is given (it may be left out)");
+	else if (isRecord$9(voice)) problems.push(...echoProblems("voice.skill", voice["skill"], expected.voice.id, "id", "another voice"), ...echoProblems("voice.tree_sha256", voice["tree_sha256"], expected.voice.tree_sha256, "digest", "another version of the voice"));
 	const flags = raw["flags"];
 	if (!Array.isArray(flags)) problems.push("flags must be a list (empty when there is none)");
 	for (const [i, flag] of (Array.isArray(flags) ? flags : []).entries()) {
 		const at = `flags[${i}]`;
-		if (!isRecord$8(flag)) {
+		if (!isRecord$9(flag)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -2683,10 +2699,10 @@ function validateVoiceCheck(raw, expected) {
 		const sentenceId = flag["voice_sentence_id"];
 		if (sentenceId !== void 0) {
 			if (!(expected.sentences ?? []).some((s) => s.id === sentenceId)) problems.push(`${at}.voice_sentence_id is not one of the sentence ids in the scope`);
-		} else if (!nonEmpty$7(flag["voice_sentence"]) || !quoted$1(expected.voice.texts, flag["voice_sentence"])) problems.push(`${at}.voice_sentence does not appear in the voice, word for word; name the sentence by voice_sentence_id from the scope instead`);
-		if (!nonEmpty$7(flag["other_sentence"]) || !quoted$1(other.texts, flag["other_sentence"])) problems.push(`${at}.other_sentence does not appear in "${other.id}", word for word`);
-		if (!nonEmpty$7(flag["problem"])) problems.push(`${at} needs the problem`);
-		if (!nonEmpty$7(flag["recommendation"])) problems.push(`${at} needs a recommendation for the person`);
+		} else if (!nonEmpty$8(flag["voice_sentence"]) || !quoted$1(expected.voice.texts, flag["voice_sentence"])) problems.push(`${at}.voice_sentence does not appear in the voice, word for word; name the sentence by voice_sentence_id from the scope instead`);
+		if (!nonEmpty$8(flag["other_sentence"]) || !quoted$1(other.texts, flag["other_sentence"])) problems.push(`${at}.other_sentence does not appear in "${other.id}", word for word`);
+		if (!nonEmpty$8(flag["problem"])) problems.push(`${at} needs the problem`);
+		if (!nonEmpty$8(flag["recommendation"])) problems.push(`${at} needs a recommendation for the person`);
 	}
 	return problems;
 }
@@ -2703,11 +2719,11 @@ function wholeSentence(texts, quote) {
 * same identity from one run to the next.
 */
 function flagsFromCheck(raw, voiceSkill, texts) {
-	const flags = isRecord$8(raw) && Array.isArray(raw["flags"]) ? raw["flags"] : [];
+	const flags = isRecord$9(raw) && Array.isArray(raw["flags"]) ? raw["flags"] : [];
 	const scope = texts ? scopedSentences(texts.voice) : [];
 	const out = /* @__PURE__ */ new Map();
 	for (const flag of flags) {
-		if (!isRecord$8(flag)) continue;
+		if (!isRecord$9(flag)) continue;
 		const voiceSentence = scope.find((s) => s.id === flag["voice_sentence_id"])?.text ?? (texts ? wholeSentence(texts.voice, String(flag["voice_sentence"])) : squash$1(String(flag["voice_sentence"])));
 		const otherSkill = String(flag["other_skill"]);
 		const otherSentence = texts ? wholeSentence(texts.others[otherSkill] ?? [], String(flag["other_sentence"])) : squash$1(String(flag["other_sentence"]));
@@ -2738,10 +2754,6 @@ function flagStatuses(record, decisions, texts) {
 		decided: decided.has(flag.id)
 	}));
 }
-/**
-* A decision's id: the digest of the record as it was written. Decisions are
-* appended and never edited, so the id does not change.
-*/
 function decisionId(decision) {
 	return digestJson(decision);
 }
@@ -2833,6 +2845,34 @@ const PRINCIPLE_CHANGES = [
 	"replace",
 	"remove"
 ];
+/**
+* How an edit meets a principle passage already on record (D-59). All but
+* `duplicates` change what the passage asks, so keeping such an edit has to
+* change the passage; a duplicate is noted and settled without discussion.
+*/
+const CONFLICT_KINDS = [
+	"contradicts",
+	"narrows",
+	"widens",
+	"rescopes",
+	"duplicates"
+];
+/** The kinds of conflict the person discusses before any keep or drop: every change of what a passage asks. */
+function conflictNeedsDiscussion(kind) {
+	return kind !== "duplicates";
+}
+/** Where a principle claims to hold. */
+const PRINCIPLE_SCOPES = [
+	"project",
+	"brand",
+	"genre",
+	"series",
+	"story"
+];
+/** True when an edit changes the quoted passage: a replace or remove in that skill whose find holds it. */
+function changesPassage(edit, conflict) {
+	return edit.change !== "add" && edit.skill === conflict.skill && edit.find !== void 0 && edit.find.includes(conflict.quote);
+}
 function occurrences(texts, needle) {
 	let count = 0;
 	for (const text of texts) {
@@ -2849,7 +2889,7 @@ function occurrences(texts, needle) {
 * on voice-log entries the host handed out: it cannot bring words of its own.
 */
 function validatePrinciplesProposal(raw, expected) {
-	if (!isRecord$8(raw)) return ["principles-proposal.json is not a JSON object"];
+	if (!isRecord$9(raw)) return ["principles-proposal.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-principles-proposal/v1"));
 	const edits = raw["edits"];
@@ -2857,11 +2897,11 @@ function validatePrinciplesProposal(raw, expected) {
 	const seen = /* @__PURE__ */ new Set();
 	for (const [i, edit] of (Array.isArray(edits) ? edits : []).entries()) {
 		const at = `edits[${i}]`;
-		if (!isRecord$8(edit)) {
+		if (!isRecord$9(edit)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
-		if (!nonEmpty$7(edit["id"])) problems.push(`${at} needs an id`);
+		if (!nonEmpty$8(edit["id"])) problems.push(`${at} needs an id`);
 		else if (seen.has(edit["id"])) problems.push(`${at}: id "${edit["id"]}" is used twice`);
 		else seen.add(edit["id"]);
 		const skill = expected.skills.find((s) => s.id === edit["skill"]);
@@ -2876,10 +2916,10 @@ function validatePrinciplesProposal(raw, expected) {
 		}
 		if (change !== "add") {
 			const find = edit["find"];
-			if (!nonEmpty$7(find)) problems.push(`${at} needs find: the passage as it is written`);
+			if (!nonEmpty$8(find)) problems.push(`${at} needs find: the passage as it is written`);
 			else if (occurrences(skill.texts, find) !== 1) problems.push(`${at}.find must appear exactly once in "${skill.id}", word for word; it appears ${occurrences(skill.texts, find)} time(s)`);
 		}
-		if (change !== "remove" && !nonEmpty$7(edit["text"])) problems.push(`${at} needs text`);
+		if (change !== "remove" && !nonEmpty$8(edit["text"])) problems.push(`${at} needs text`);
 		const because = edit["because"];
 		if (!Array.isArray(because) || because.length === 0 || !because.every((id) => typeof id === "string" && expected.entryIds.includes(id))) problems.push(`${at}.because must name voice-log entries from the input, at least one`);
 		const recurs = edit["recurs"];
@@ -2890,14 +2930,71 @@ function validatePrinciplesProposal(raw, expected) {
 				if (new Set(named.map((p) => p.reaction)).size < 2) problems.push(`${at}.recurs says a ${recurs} came back, so because must name ${recurs} entries from at least two different reactions`);
 			}
 		}
-		if (!nonEmpty$7(edit["note"])) problems.push(`${at} needs a note`);
+		if (!nonEmpty$8(edit["note"])) problems.push(`${at} needs a note`);
 	}
+	if (expected.declarations === true) problems.push(...declarationProblems(Array.isArray(edits) ? edits : [], expected.skills));
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: fixed copy and hook types are abolished`);
+	return problems;
+}
+/**
+* The conflicts and scope every edit declares (D-59). The host looks every
+* quoted passage up, word for word, in the skill it names (rule 16), and
+* checks that an edit which changes what a passage asks also changes the
+* passage, itself or through the linked edit it names.
+*/
+function declarationProblems(edits, skills) {
+	const problems = [];
+	const all = edits.filter(isRecord$9);
+	const byId = new Map(all.filter((e) => nonEmpty$8(e["id"])).map((e) => [e["id"], e]));
+	for (const [i, edit] of edits.entries()) {
+		if (!isRecord$9(edit)) continue;
+		const at = `edits[${i}]`;
+		const scope = edit["scope"];
+		if (!PRINCIPLE_SCOPES.includes(scope)) problems.push(`${at}.scope must be one of ${PRINCIPLE_SCOPES.join(", ")}: where the principle claims to hold`);
+		const conflicts = edit["conflicts"];
+		if (!Array.isArray(conflicts)) {
+			problems.push(`${at}.conflicts must be a list: every passage on record the edit contradicts, narrows, widens, rescopes or duplicates, or an empty list when there is none`);
+			continue;
+		}
+		for (const [j, conflict] of conflicts.entries()) {
+			const where = `${at}.conflicts[${j}]`;
+			if (!isRecord$9(conflict)) {
+				problems.push(`${where} is not an object`);
+				continue;
+			}
+			const skill = skills.find((s) => s.id === conflict["skill"]);
+			const quote = conflict["quote"];
+			const kind = conflict["kind"];
+			if (!skill) problems.push(`${where}.skill is not one of the principle skills this task was given`);
+			if (!nonEmpty$8(quote)) problems.push(`${where} needs quote: the passage exactly as written`);
+			else if (skill && occurrences(skill.texts, quote) === 0) problems.push(`${where}.quote is not in "${skill.id}" word for word, so the conflict cannot be checked`);
+			if (!CONFLICT_KINDS.includes(kind)) {
+				problems.push(`${where}.kind must be one of ${CONFLICT_KINDS.join(", ")}`);
+				continue;
+			}
+			const linked = conflict["edit"];
+			if (linked !== void 0 && linked !== null) {
+				if (typeof linked !== "string" || !byId.has(linked) || linked === edit["id"]) problems.push(`${where}.edit must name another edit of this proposal`);
+			}
+			if (!skill || !nonEmpty$8(quote) || !conflictNeedsDiscussion(kind)) continue;
+			const target = {
+				skill: skill.id,
+				quote
+			};
+			const asEdit = (e) => ({
+				skill: String(e["skill"]),
+				change: e["change"],
+				...typeof e["find"] === "string" ? { find: e["find"] } : {}
+			});
+			const other = typeof linked === "string" ? byId.get(linked) : void 0;
+			if (!changesPassage(asEdit(edit), target) && !(other && changesPassage(asEdit(other), target))) problems.push(`${where}: an edit that ${kind} a passage has to change it: make it a replace or remove in "${skill.id}" whose find holds the quote, or name in edit another edit of this proposal that does`);
+		}
+	}
 	return problems;
 }
 /** The edits of a validated proposal. */
 function editsOf(raw) {
-	return (isRecord$8(raw) && Array.isArray(raw["edits"]) ? raw["edits"] : []).filter(isRecord$8).map((e) => ({
+	return (isRecord$9(raw) && Array.isArray(raw["edits"]) ? raw["edits"] : []).filter(isRecord$9).map((e) => ({
 		id: String(e["id"]),
 		skill: String(e["skill"]),
 		change: e["change"],
@@ -2905,8 +3002,84 @@ function editsOf(raw) {
 		...typeof e["text"] === "string" ? { text: e["text"] } : {},
 		because: e["because"].slice(),
 		...typeof e["recurs"] === "string" && isAccumulating(e["recurs"]) ? { recurs: e["recurs"] } : {},
+		...Array.isArray(e["conflicts"]) ? { conflicts: e["conflicts"].filter(isRecord$9).map((c) => ({
+			skill: String(c["skill"]),
+			quote: String(c["quote"]),
+			kind: c["kind"],
+			...typeof c["edit"] === "string" ? { edit: c["edit"] } : {}
+		})) } : {},
+		...typeof e["scope"] === "string" ? { scope: e["scope"] } : {},
 		note: String(e["note"])
 	}));
+}
+/**
+* Edits that are kept or dropped together: an edit and every edit a
+* conflict of it names, transitively. Each group lists ids in proposal order.
+*/
+function linkedGroups(edits) {
+	const parent = new Map(edits.map((e) => [e.id, e.id]));
+	const find = (id) => {
+		let at = id;
+		while (parent.get(at) !== at) at = parent.get(at);
+		return at;
+	};
+	for (const edit of edits) for (const conflict of edit.conflicts ?? []) if (conflict.edit !== void 0 && parent.has(conflict.edit)) parent.set(find(conflict.edit), find(edit.id));
+	const groups = /* @__PURE__ */ new Map();
+	for (const edit of edits) {
+		const root = find(edit.id);
+		groups.set(root, [...groups.get(root) ?? [], edit.id]);
+	}
+	return [...groups.values()];
+}
+/**
+* The per-edit verdicts a principles review must give (D-59): one for every
+* edit of the proposal, pass or fail, and a finding for every edit it fails.
+* The overall verdict is pass exactly when at least one edit passes.
+*/
+function editVerdictProblems(raw, editIds) {
+	if (!isRecord$9(raw)) return [];
+	const problems = [];
+	const given = raw["edits"];
+	if (!Array.isArray(given)) return ["edits must be a list: one verdict, pass or fail, for every edit of the proposal"];
+	const seen = /* @__PURE__ */ new Map();
+	for (const [i, item] of given.entries()) {
+		if (!isRecord$9(item) || typeof item["id"] !== "string" || !editIds.includes(item["id"])) {
+			problems.push(`edits[${i}] must name an edit of the proposal by its id`);
+			continue;
+		}
+		if (item["verdict"] !== "pass" && item["verdict"] !== "fail") {
+			problems.push(`edits[${i}].verdict must be pass or fail`);
+			continue;
+		}
+		if (seen.has(item["id"])) problems.push(`edits[${i}]: edit "${item["id"]}" has a verdict already`);
+		seen.set(item["id"], item["verdict"]);
+	}
+	for (const id of editIds) if (!seen.has(id)) problems.push(`edit "${id}" has no verdict`);
+	const findings = Array.isArray(raw["findings"]) ? raw["findings"].filter(isRecord$9) : [];
+	for (const [id, verdict] of seen) if (verdict === "fail" && !findings.some((f) => f["target"] === id)) problems.push(`edit "${id}" fails, so it needs a finding whose target is "${id}"`);
+	if (editIds.length > 0) {
+		const anyPass = [...seen.values()].includes("pass");
+		if (anyPass && raw["verdict"] !== "pass") problems.push("the overall verdict is pass when at least one edit passes");
+		if (!anyPass && seen.size === editIds.length && raw["verdict"] !== "fail") problems.push("the overall verdict is fail when no edit passes");
+	}
+	return problems;
+}
+/**
+* What the review's outcome is for each edit: its own verdict, or, for a
+* review without per-edit verdicts, the overall one. Linked edits share it:
+* when one of a group fails, every edit of the group counts as failed.
+*/
+function editOutcomes(edits, review) {
+	const doc = isRecord$9(review) ? review : {};
+	const overall = doc["verdict"] === "pass" ? "pass" : "fail";
+	const own = /* @__PURE__ */ new Map();
+	if (Array.isArray(doc["edits"])) {
+		for (const item of doc["edits"].filter(isRecord$9)) if (typeof item["id"] === "string" && (item["verdict"] === "pass" || item["verdict"] === "fail")) own.set(item["id"], item["verdict"]);
+	}
+	const out = /* @__PURE__ */ new Map();
+	for (const edit of edits) out.set(edit.id, own.get(edit.id) ?? overall);
+	for (const group of linkedGroups(edits)) if (group.some((id) => out.get(id) === "fail")) for (const id of group) out.set(id, "fail");
+	return out;
 }
 /**
 * Apply one edit to the text of a file. Null when the passage it names is
@@ -3002,7 +3175,7 @@ const WEAKENING_KEYS = /* @__PURE__ */ new Set([
 	"hard_rules_remove",
 	"skip_review"
 ]);
-function isRecord$7(value) {
+function isRecord$8(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function refId(ref) {
@@ -3010,23 +3183,23 @@ function refId(ref) {
 }
 function checkSkillSet(skills, where) {
 	if (skills === void 0) return;
-	if (!isRecord$7(skills)) throw configError("invalid_layer", `${where}.skills: expected an object.`);
+	if (!isRecord$8(skills)) throw configError("invalid_layer", `${where}.skills: expected an object.`);
 	for (const [axis, list] of Object.entries(skills)) {
 		if (!AXES.includes(axis)) throw configError("invalid_layer", `${where}.skills: unknown axis "${axis}". Axes: ${AXES.join(", ")}.`);
 		if (!Array.isArray(list)) throw configError("invalid_layer", `${where}.skills.${axis}: expected a list.`);
-		for (const ref of list) if (!(typeof ref === "string" && ref.length > 0 || isRecord$7(ref) && typeof ref["id"] === "string" && ref["id"].length > 0)) throw configError("invalid_layer", `${where}.skills.${axis}: each entry is an id or {id, digest}.`);
+		for (const ref of list) if (!(typeof ref === "string" && ref.length > 0 || isRecord$8(ref) && typeof ref["id"] === "string" && ref["id"].length > 0)) throw configError("invalid_layer", `${where}.skills.${axis}: each entry is an id or {id, digest}.`);
 	}
 }
 function checkModules(raw, where) {
 	if (raw === void 0) return;
-	if (!isRecord$7(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
+	if (!isRecord$8(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
 	for (const [name, value] of Object.entries(raw)) {
 		if (!isModule(name)) throw configError("unknown_module", `${where}: unknown module "${name}". Modules: ${MODULES.join(", ")}.`);
 		if (typeof value !== "boolean") throw configError("invalid_layer", `${where}.${name}: expected true or false.`);
 	}
 }
 function checkScope(raw, where, allowed) {
-	if (!isRecord$7(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
+	if (!isRecord$8(raw)) throw configError("invalid_layer", `${where}: expected an object.`);
 	for (const key of Object.keys(raw)) {
 		if (WEAKENING_KEYS.has(key)) throw configError("gate_cannot_be_weakened", `${where}: "${key}" is not a setting. Required gates and hard rules can only be strengthened.`);
 		if (!allowed.has(key)) throw configError("invalid_layer", `${where}: unknown key "${key}".`);
@@ -3036,7 +3209,7 @@ function checkScope(raw, where, allowed) {
 	if (removals !== void 0) {
 		if (!Array.isArray(removals)) throw configError("invalid_layer", `${where}.skills_remove: expected a list.`);
 		for (const item of removals) {
-			if (!isRecord$7(item) || typeof item["id"] !== "string") throw configError("invalid_layer", `${where}.skills_remove: each entry needs an id.`);
+			if (!isRecord$8(item) || typeof item["id"] !== "string") throw configError("invalid_layer", `${where}.skills_remove: each entry needs an id.`);
 			if (typeof item["reason"] !== "string" || item["reason"].trim() === "") throw configError("removal_needs_reason", `${where}.skills_remove: removing "${item["id"]}" needs a stated reason.`);
 		}
 	}
@@ -3045,7 +3218,7 @@ function checkScope(raw, where, allowed) {
 function checkRouteSpec(spec, at) {
 	const blank = (value) => typeof value !== "string" || value.trim() === "";
 	if (isPlaceholderRoute(spec)) return;
-	if (!isRecord$7(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) throw configError("invalid_layer", `${at}: needs kind, model and effort. bungo does not fill any of them in.`);
+	if (!isRecord$8(spec) || blank(spec["kind"]) || blank(spec["model"]) || blank(spec["effort"])) throw configError("invalid_layer", `${at}: needs kind, model and effort. bungo does not fill any of them in.`);
 	for (const key of Object.keys(spec)) if (![
 		"kind",
 		"model",
@@ -3069,11 +3242,11 @@ function parseLayer(raw, where) {
 	const hard = layer["hard_rules"];
 	if (hard !== void 0) {
 		if (!Array.isArray(hard)) throw configError("invalid_layer", `${where}.hard_rules: expected a list.`);
-		for (const rule of hard) if (!isRecord$7(rule) || typeof rule["id"] !== "string" || typeof rule["text"] !== "string") throw configError("invalid_layer", `${where}.hard_rules: each rule needs id and text.`);
+		for (const rule of hard) if (!isRecord$8(rule) || typeof rule["id"] !== "string" || typeof rule["text"] !== "string") throw configError("invalid_layer", `${where}.hard_rules: each rule needs id and text.`);
 	}
 	const gates = layer["required_gates"];
 	if (gates !== void 0) {
-		if (!isRecord$7(gates)) throw configError("invalid_layer", `${where}.required_gates: expected an object.`);
+		if (!isRecord$8(gates)) throw configError("invalid_layer", `${where}.required_gates: expected an object.`);
 		for (const [stage, list] of Object.entries(gates)) {
 			if (!isStage(stage)) throw configError("unknown_stage", `${where}.required_gates: unknown stage "${stage}".`);
 			if (!Array.isArray(list) || list.some((g) => typeof g !== "string" || g === "")) throw configError("invalid_layer", `${where}.required_gates.${stage}: expected a list of gate ids.`);
@@ -3081,7 +3254,7 @@ function parseLayer(raw, where) {
 	}
 	const routing = layer["routing"];
 	if (routing !== void 0) {
-		if (!isRecord$7(routing)) throw configError("invalid_layer", `${where}.routing: expected an object.`);
+		if (!isRecord$8(routing)) throw configError("invalid_layer", `${where}.routing: expected an object.`);
 		for (const [key, spec] of Object.entries(routing)) {
 			checkRouteKey(key, `${where}.routing`);
 			checkRouteSpec(spec, `${where}.routing.${key}`);
@@ -3089,10 +3262,10 @@ function parseLayer(raw, where) {
 	}
 	const scriptTypes = layer["script_types"];
 	if (scriptTypes !== void 0) {
-		if (!isRecord$7(scriptTypes)) throw configError("invalid_layer", `${where}.script_types: expected an object.`);
+		if (!isRecord$8(scriptTypes)) throw configError("invalid_layer", `${where}.script_types: expected an object.`);
 		for (const [style, def] of Object.entries(scriptTypes)) {
 			const at = `${where}.script_types.${style}`;
-			if (style.trim() === "" || !isRecord$7(def)) throw configError("invalid_layer", `${at}: expected an object for a style word.`);
+			if (style.trim() === "" || !isRecord$8(def)) throw configError("invalid_layer", `${at}: expected an object for a style word.`);
 			for (const key of Object.keys(def)) if (![
 				...SCRIPT_TYPE_ROLES,
 				"vfx_techniques",
@@ -3106,7 +3279,7 @@ function parseLayer(raw, where) {
 			}
 			const shotBook = def["shot_book"];
 			if (shotBook !== void 0) {
-				if (!isRecord$7(shotBook) || Object.keys(shotBook).some((key) => key !== "lock_cards" && key !== "transition_kinds") || typeof shotBook["lock_cards"] !== "string" || shotBook["lock_cards"].trim() === "") throw configError("invalid_layer", `${at}.shot_book: needs lock_cards, a path inside the project, and optionally transition_kinds.`);
+				if (!isRecord$8(shotBook) || Object.keys(shotBook).some((key) => key !== "lock_cards" && key !== "transition_kinds") || typeof shotBook["lock_cards"] !== "string" || shotBook["lock_cards"].trim() === "") throw configError("invalid_layer", `${at}.shot_book: needs lock_cards, a path inside the project, and optionally transition_kinds.`);
 				const kinds = shotBook["transition_kinds"];
 				if (kinds !== void 0 && (!Array.isArray(kinds) || kinds.some((v) => typeof v !== "string" || v.trim() === "") || new Set(kinds).size !== kinds.length)) throw configError("invalid_layer", `${at}.shot_book.transition_kinds: expected a list of words, each once.`);
 			}
@@ -3116,29 +3289,29 @@ function parseLayer(raw, where) {
 	if (techniques !== void 0 && (!Array.isArray(techniques) || techniques.some((t) => typeof t !== "string" || t.trim() === "") || new Set(techniques).size !== techniques.length)) throw configError("invalid_layer", `${where}.techniques: expected a list of skill ids, each once.`);
 	const loop = layer["review_loop"];
 	if (loop !== void 0) {
-		const rounds = isRecord$7(loop) ? loop["max_rounds"] : void 0;
-		if (!isRecord$7(loop) || Object.keys(loop).some((key) => key !== "max_rounds") || typeof rounds !== "number" || !Number.isInteger(rounds) || rounds < 1) throw configError("invalid_layer", `${where}.review_loop: needs max_rounds, a whole number of at least 1, and nothing else. bungo does not fill it in.`);
+		const rounds = isRecord$8(loop) ? loop["max_rounds"] : void 0;
+		if (!isRecord$8(loop) || Object.keys(loop).some((key) => key !== "max_rounds") || typeof rounds !== "number" || !Number.isInteger(rounds) || rounds < 1) throw configError("invalid_layer", `${where}.review_loop: needs max_rounds, a whole number of at least 1, and nothing else. bungo does not fill it in.`);
 	}
 	const fill = layer["fill"];
 	if (fill !== void 0) {
 		const whole = (value) => typeof value === "number" && Number.isInteger(value) && value >= 1;
-		if (!isRecord$7(fill) || Object.keys(fill).some((key) => key !== "max_attempts" && key !== "max_gaps") || !whole(fill["max_attempts"]) || !whole(fill["max_gaps"])) throw configError("invalid_layer", `${where}.fill: needs max_attempts and max_gaps, each a whole number of at least 1, and nothing else. bungo does not fill either in.`);
+		if (!isRecord$8(fill) || Object.keys(fill).some((key) => key !== "max_attempts" && key !== "max_gaps") || !whole(fill["max_attempts"]) || !whole(fill["max_gaps"])) throw configError("invalid_layer", `${where}.fill: needs max_attempts and max_gaps, each a whole number of at least 1, and nothing else. bungo does not fill either in.`);
 	}
 	const timeouts = layer["timeouts"];
 	if (timeouts !== void 0) {
-		const keys = isRecord$7(timeouts) ? Object.keys(timeouts) : [];
-		if (!isRecord$7(timeouts) || keys.length === 0 || keys.some((key) => !TIMEOUT_KEYS.includes(key)) || keys.some((key) => {
+		const keys = isRecord$8(timeouts) ? Object.keys(timeouts) : [];
+		if (!isRecord$8(timeouts) || keys.length === 0 || keys.some((key) => !TIMEOUT_KEYS.includes(key)) || keys.some((key) => {
 			const value = timeouts[key];
 			return typeof value !== "number" || !Number.isInteger(value) || value < 1;
 		})) throw configError("invalid_layer", `${where}.timeouts: takes start_seconds and wait_seconds, either or both, each a whole number of seconds of at least 1, and nothing else.`);
 	}
 	const genres = layer["genres"];
 	if (genres !== void 0) {
-		if (!isRecord$7(genres)) throw configError("invalid_layer", `${where}.genres: expected an object.`);
+		if (!isRecord$8(genres)) throw configError("invalid_layer", `${where}.genres: expected an object.`);
 		for (const [id, def] of Object.entries(genres)) {
 			const at = `${where}.genres.${id}`;
 			if (!GENRE_ID.test(id)) throw configError("invalid_layer", `${at}: a genre id uses lowercase letters, digits and "-".`);
-			if (!isRecord$7(def)) throw configError("invalid_layer", `${at}: expected an object.`);
+			if (!isRecord$8(def)) throw configError("invalid_layer", `${at}: expected an object.`);
 			for (const key of Object.keys(def)) if (![
 				"kind",
 				"description",
@@ -3158,18 +3331,19 @@ function parseLayer(raw, where) {
 	if (material !== void 0) {
 		if (!Array.isArray(material)) throw configError("invalid_layer", `${where}.material: expected a list.`);
 		for (const [i, item] of material.entries()) {
-			if (!(isRecord$7(item) && typeof item["path"] === "string" && item["path"].trim() !== "" && (item["kind"] === void 0 || typeof item["kind"] === "string" && item["kind"] !== "") && Object.keys(item).every((key) => key === "path" || key === "kind"))) throw configError("invalid_layer", `${where}.material[${i}]: each entry is {path, kind?}, with the path relative to the project root.`);
+			if (!(isRecord$8(item) && typeof item["path"] === "string" && item["path"].trim() !== "" && (item["kind"] === void 0 || typeof item["kind"] === "string" && item["kind"] !== "") && Object.keys(item).every((key) => key === "path" || key === "kind"))) throw configError("invalid_layer", `${where}.material[${i}]: each entry is {path, kind?}, with the path relative to the project root.`);
 			if (item["kind"] === "fetched") throw configError("invalid_layer", `${where}.material[${i}]: kind "${FETCHED_KIND}" is for what bungo's own fill step fetched. Use another word for a file you attach.`);
 		}
 	}
 	const compounding = layer["compounding"];
 	if (compounding !== void 0) {
-		const count = isRecord$7(compounding) ? compounding["reactions_before_update"] : void 0;
-		if (!isRecord$7(compounding) || Object.keys(compounding).some((key) => key !== "reactions_before_update") || typeof count !== "number" || !Number.isInteger(count) || count < 1) throw configError("invalid_layer", `${where}.compounding: needs reactions_before_update, a whole number of at least 1, and nothing else. bungo does not fill it in.`);
+		const count = isRecord$8(compounding) ? compounding["reactions_before_update"] : void 0;
+		const offer = isRecord$8(compounding) ? compounding["offer_on_iterate"] : void 0;
+		if (!isRecord$8(compounding) || Object.keys(compounding).length === 0 || Object.keys(compounding).some((key) => key !== "reactions_before_update" && key !== "offer_on_iterate") || count !== void 0 && (typeof count !== "number" || !Number.isInteger(count) || count < 1) || offer !== void 0 && typeof offer !== "boolean") throw configError("invalid_layer", `${where}.compounding: holds reactions_before_update (a whole number of at least 1), offer_on_iterate (true or false), or both, and nothing else. Either may stand alone. bungo does not fill either in.`);
 	}
 	const stages = layer["stages"];
 	if (stages !== void 0) {
-		if (!isRecord$7(stages)) throw configError("invalid_layer", `${where}.stages: expected an object.`);
+		if (!isRecord$8(stages)) throw configError("invalid_layer", `${where}.stages: expected an object.`);
 		for (const [stage, stageRules] of Object.entries(stages)) {
 			if (!isStage(stage)) throw configError("unknown_stage", `${where}.stages: unknown stage "${stage}".`);
 			checkScope(stageRules, `${where}.stages.${stage}`, /* @__PURE__ */ new Set([
@@ -3179,11 +3353,11 @@ function parseLayer(raw, where) {
 			]));
 			const roles = stageRules["roles"];
 			if (roles !== void 0) {
-				if (!isRecord$7(roles)) throw configError("invalid_layer", `${where}.stages.${stage}.roles: expected an object.`);
+				if (!isRecord$8(roles)) throw configError("invalid_layer", `${where}.stages.${stage}.roles: expected an object.`);
 				for (const [role, roleRules] of Object.entries(roles)) {
 					if (!isRole(role)) throw configError("unknown_role", `${where}.stages.${stage}.roles: unknown role "${role}".`);
 					roleDef(stage, role);
-					if (layer["layer"] === "invocation" && isRecord$7(roleRules) && roleRules["skills_remove"] !== void 0) throw configError("invocation_cannot_remove", `${where}: the --with flag can only add skills.`);
+					if (layer["layer"] === "invocation" && isRecord$8(roleRules) && roleRules["skills_remove"] !== void 0) throw configError("invocation_cannot_remove", `${where}: the --with flag can only add skills.`);
 					checkScope(roleRules, `${where}.stages.${stage}.roles.${role}`, /* @__PURE__ */ new Set(["skills", "skills_remove"]));
 				}
 			}
@@ -3193,7 +3367,7 @@ function parseLayer(raw, where) {
 }
 /** True for a route a person has not filled in yet: kind, model and effort all empty. */
 function isPlaceholderRoute(spec) {
-	return isRecord$7(spec) && Object.keys(spec).length === 3 && [
+	return isRecord$8(spec) && Object.keys(spec).length === 3 && [
 		"kind",
 		"model",
 		"effort"
@@ -3395,8 +3569,25 @@ function storyBrief(layers) {
 */
 function compoundingThreshold(layers) {
 	let threshold;
-	for (const layer of layers) if (layer.compounding !== void 0) threshold = layer.compounding.reactions_before_update;
+	for (const layer of layers) {
+		const count = layer.compounding?.reactions_before_update;
+		if (count !== void 0) threshold = count;
+	}
 	return threshold;
+}
+/**
+* Whether principle convergence is offered after the steps that add the
+* person's words (`feel`, `direction --decided-by person`): on unless the
+* latest layer that says so switches it off (D-59). Switching it off keeps
+* the count and the manual command.
+*/
+function offerOnIterate(layers) {
+	let offer = true;
+	for (const layer of layers) {
+		const value = layer.compounding?.offer_on_iterate;
+		if (value !== void 0) offer = value;
+	}
+	return offer;
 }
 function checkOrder(layers) {
 	let last = -1;
@@ -3926,14 +4117,14 @@ const BRIEF_SHAPE = "{\"reader\":{\"who\":\"<who reads this piece, concretely>\"
 const GOAL_WORDS = /\bgoals?\b|目標|目标/i;
 /** A goal answer shorter than this, without whitespace, is not looked for in a claim: too short to tell a restatement. */
 const GOAL_ECHO = 8;
-function isRecord$6(value) {
+function isRecord$7(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$6(value) {
+function nonEmpty$7(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 function lineProblems(raw, at, max) {
-	if (!nonEmpty$6(raw)) return [`${at} is required`];
+	if (!nonEmpty$7(raw)) return [`${at} is required`];
 	return raw.length > max ? [tooLong(at, raw.length, max, "the brief is short")] : [];
 }
 function listProblems(raw, at, bounds, max) {
@@ -3983,12 +4174,12 @@ function goalClaimProblems(claim, at, goal) {
 * passage it cannot find turns the claim into a gap (see `checkBrief`).
 */
 function validateBrief(raw, expected) {
-	if (!isRecord$6(raw)) return [`${BRIEF_FILE} is not a JSON object`];
+	if (!isRecord$7(raw)) return [`${BRIEF_FILE} is not a JSON object`];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-brief/v1"));
 	problems.push(...goalRefProblems(raw, expected.goalId));
 	const reader = raw["reader"];
-	if (!isRecord$6(reader)) problems.push("reader needs who, knows, takeaways and basis");
+	if (!isRecord$7(reader)) problems.push("reader needs who, knows, takeaways and basis");
 	else {
 		problems.push(...lineProblems(reader["who"], "reader.who", 400));
 		problems.push(...listProblems(reader["knows"], "reader.knows", BRIEF_BOUNDS.knows, 400));
@@ -4002,7 +4193,7 @@ function validateBrief(raw, expected) {
 	const ids = /* @__PURE__ */ new Set();
 	for (const [i, claim] of (Array.isArray(claims) ? claims : []).entries()) {
 		const at = `claims[${i}]`;
-		if (!isRecord$6(claim)) {
+		if (!isRecord$7(claim)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -4011,16 +4202,16 @@ function validateBrief(raw, expected) {
 		else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
 		else ids.add(id);
 		problems.push(...lineProblems(claim["claim"], `${at}.claim`, 400));
-		if (claim["who"] !== null && claim["who"] !== void 0 && !nonEmpty$6(claim["who"])) problems.push(`${at}.who is whose stance it is, or null`);
+		if (claim["who"] !== null && claim["who"] !== void 0 && !nonEmpty$7(claim["who"])) problems.push(`${at}.who is whose stance it is, or null`);
 		problems.push(...goalClaimProblems(claim, at, expected.goal ?? null));
 		const looked = claim["looked_in"];
 		const lookedIn = Array.isArray(looked) ? looked : [];
 		if (looked !== void 0 && !Array.isArray(looked)) problems.push(`${at}.looked_in must be a list of material inputs`);
 		for (const name of lookedIn) if (typeof name !== "string" || !materialNamed(known, name)) problems.push(`${at}.looked_in names "${String(name)}", which is not part of the material`);
 		if (claim["status"] === "explained") {
-			if (!nonEmpty$6(claim["material"]) || !nonEmpty$6(claim["quote"])) problems.push(`${at} is marked explained and needs material and quote: the file and the words in it`);
+			if (!nonEmpty$7(claim["material"]) || !nonEmpty$7(claim["quote"])) problems.push(`${at} is marked explained and needs material and quote: the file and the words in it`);
 		} else if (claim["status"] === "stance") {
-			if (!nonEmpty$6(claim["material"]) || !nonEmpty$6(claim["quote"])) problems.push(`${at} is marked stance and needs material and quote: the file of the person's own words and the words in which they state it`);
+			if (!nonEmpty$7(claim["material"]) || !nonEmpty$7(claim["quote"])) problems.push(`${at} is marked stance and needs material and quote: the file of the person's own words and the words in which they state it`);
 		} else if (claim["status"] === "gap") {
 			problems.push(...lineProblems(claim["missing"], `${at}.missing`, 400));
 			problems.push(...lineProblems(claim["get"], `${at}.get`, 400));
@@ -4035,20 +4226,20 @@ function strings(raw) {
 }
 /** The reader card of a validated brief. */
 function readerOf(raw) {
-	const reader = isRecord$6(raw) && isRecord$6(raw["reader"]) ? raw["reader"] : {};
+	const reader = isRecord$7(raw) && isRecord$7(raw["reader"]) ? raw["reader"] : {};
 	return {
-		who: nonEmpty$6(reader["who"]) ? reader["who"] : "",
+		who: nonEmpty$7(reader["who"]) ? reader["who"] : "",
 		knows: strings(reader["knows"]),
 		takeaways: strings(reader["takeaways"]),
-		basis: nonEmpty$6(reader["basis"]) ? reader["basis"] : ""
+		basis: nonEmpty$7(reader["basis"]) ? reader["basis"] : ""
 	};
 }
 /** The claims of a validated brief, as the agent reported them. */
 function claimsOf(raw) {
-	return (isRecord$6(raw) && Array.isArray(raw["claims"]) ? raw["claims"] : []).filter(isRecord$6).map((claim) => ({
+	return (isRecord$7(raw) && Array.isArray(raw["claims"]) ? raw["claims"] : []).filter(isRecord$7).map((claim) => ({
 		id: String(claim["id"]),
 		claim: String(claim["claim"]),
-		who: nonEmpty$6(claim["who"]) ? claim["who"] : null,
+		who: nonEmpty$7(claim["who"]) ? claim["who"] : null,
 		status: claim["status"] === "explained" || claim["status"] === "stance" ? claim["status"] : "gap",
 		...typeof claim["material"] === "string" ? { material: claim["material"] } : {},
 		...typeof claim["quote"] === "string" ? { quote: claim["quote"] } : {},
@@ -4187,17 +4378,17 @@ function validateReaderValue(raw, variants) {
 	const items = raw["reader_value"];
 	if (!Array.isArray(items)) return ["reader_value must be a list: one item per variant, saying paragraph by paragraph what the reader gains"];
 	const problems = [];
-	for (const item of items) if (isRecord$6(item) && !variants.some((v) => v.id === item["variant"])) problems.push(`reader_value on "${String(item["variant"])}", which is not one of the variants`);
+	for (const item of items) if (isRecord$7(item) && !variants.some((v) => v.id === item["variant"])) problems.push(`reader_value on "${String(item["variant"])}", which is not one of the variants`);
 	for (const variant of variants) {
-		const mine = items.filter((item) => isRecord$6(item) && item["variant"] === variant.id);
+		const mine = items.filter((item) => isRecord$7(item) && item["variant"] === variant.id);
 		const hit = mine[0];
-		if (!isRecord$6(hit)) {
+		if (!isRecord$7(hit)) {
 			problems.push(`reader_value says nothing about variant "${variant.id}"`);
 			continue;
 		}
 		if (mine.length > 1) problems.push(`reader_value speaks to variant "${variant.id}" twice`);
 		const inVariant = (value, at, min) => {
-			if (!nonEmpty$6(value)) return [`${at} is required, copied from the variant`];
+			if (!nonEmpty$7(value)) return [`${at} is required, copied from the variant`];
 			if (tight(value).length < min) return [`${at} is too short to name anything in the variant`];
 			return quotedIn(variant.text, value) ? [] : [`${at} is not in variant "${variant.id}" as it is written; copy it exactly`];
 		};
@@ -4205,27 +4396,27 @@ function validateReaderValue(raw, variants) {
 		if (!Array.isArray(paragraphs) || paragraphs.length === 0) problems.push(`reader_value for variant "${variant.id}" needs paragraphs: every paragraph the reader reads`);
 		for (const [i, paragraph] of (Array.isArray(paragraphs) ? paragraphs : []).entries()) {
 			const at = `reader_value for variant "${variant.id}", paragraphs[${i}]`;
-			if (!isRecord$6(paragraph)) {
+			if (!isRecord$7(paragraph)) {
 				problems.push(`${at} is not an object`);
 				continue;
 			}
 			problems.push(...inVariant(paragraph["starts"], `${at}.starts`, 2));
 			if (!GAINS.includes(paragraph["gain"])) problems.push(`${at}.gain must be one of ${GAINS.join(", ")}`);
-			if (!nonEmpty$6(paragraph["note"])) problems.push(`${at} needs a short note`);
+			if (!nonEmpty$7(paragraph["note"])) problems.push(`${at} needs a short note`);
 			else if (paragraph["note"].length > 400) problems.push(tooLong(`${at}.note`, paragraph["note"].length, 400));
 		}
 		const rejected = hit["rejected"];
 		if (!Array.isArray(rejected)) problems.push(`reader_value for variant "${variant.id}" needs rejected: the terms it uses and never explains (empty when there is none)`);
 		for (const [i, term] of (Array.isArray(rejected) ? rejected : []).entries()) {
 			const at = `reader_value for variant "${variant.id}", rejected[${i}]`;
-			if (!isRecord$6(term)) {
+			if (!isRecord$7(term)) {
 				problems.push(`${at} is not an object`);
 				continue;
 			}
 			problems.push(...inVariant(term["starts"], `${at}.starts`, 2));
 			problems.push(...inVariant(term["term"], `${at}.term`, 1));
 			if (!TERM_PROBLEMS.includes(term["why"])) problems.push(`${at}.why must be one of ${TERM_PROBLEMS.join(", ")}`);
-			if (!nonEmpty$6(term["note"])) problems.push(`${at} needs a short note`);
+			if (!nonEmpty$7(term["note"])) problems.push(`${at} needs a short note`);
 			else if (term["note"].length > 400) problems.push(tooLong(`${at}.note`, term["note"].length, 400));
 		}
 	}
@@ -4233,14 +4424,14 @@ function validateReaderValue(raw, variants) {
 }
 /** What a review says about the reader; empty for a review that was not asked. */
 function readerValueOf(raw) {
-	return (isRecord$6(raw) && Array.isArray(raw["reader_value"]) ? raw["reader_value"] : []).filter(isRecord$6).map((item) => ({
+	return (isRecord$7(raw) && Array.isArray(raw["reader_value"]) ? raw["reader_value"] : []).filter(isRecord$7).map((item) => ({
 		variant: String(item["variant"]),
-		paragraphs: (Array.isArray(item["paragraphs"]) ? item["paragraphs"] : []).filter(isRecord$6).map((p) => ({
+		paragraphs: (Array.isArray(item["paragraphs"]) ? item["paragraphs"] : []).filter(isRecord$7).map((p) => ({
 			starts: String(p["starts"]),
 			gain: p["gain"],
 			note: String(p["note"])
 		})),
-		rejected: (Array.isArray(item["rejected"]) ? item["rejected"] : []).filter(isRecord$6).map((t) => ({
+		rejected: (Array.isArray(item["rejected"]) ? item["rejected"] : []).filter(isRecord$7).map((t) => ({
 			starts: String(t["starts"]),
 			term: String(t["term"]),
 			why: t["why"] === "not_in_material" ? "not_in_material" : "unexplained",
@@ -4316,10 +4507,10 @@ const RECHECK_SHAPE = "{\"claims\":[{\"id\":\"<gap id>\",\"status\":\"explained|
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** A time in a recording: 3:31, 03:31 or 1:02:03. */
 const TIMESTAMP = /(?:^|[^\d:])\d{1,3}:\d{2}(?::\d{2})?(?![\d:])/;
-function isRecord$5(value) {
+function isRecord$6(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$5(value) {
+function nonEmpty$6(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 function isDay(value) {
@@ -4353,7 +4544,7 @@ function gapsToFill(claims) {
 * afterwards, passage by passage (see `checkFill`).
 */
 function validateFill(raw, expected) {
-	if (!isRecord$5(raw)) return [`${FILL_FILE} is not a JSON object`];
+	if (!isRecord$6(raw)) return [`${FILL_FILE} is not a JSON object`];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-fill/v1"));
 	const allowed = snapshotNames();
@@ -4364,7 +4555,7 @@ function validateFill(raw, expected) {
 	const snapshots = /* @__PURE__ */ new Set();
 	for (const [i, source] of (Array.isArray(sources) ? sources : []).entries()) {
 		const at = `sources[${i}]`;
-		if (!isRecord$5(source)) {
+		if (!isRecord$6(source)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -4373,7 +4564,7 @@ function validateFill(raw, expected) {
 		else if (kinds.has(id)) problems.push(`${at}: id "${id}" is used twice`);
 		else kinds.set(id, source["kind"]);
 		if (!isSourceUrl(source["url"])) problems.push(`${at} needs url: the http(s) address of the original source`);
-		if (!nonEmpty$5(source["title"])) problems.push(`${at} needs the title of the source`);
+		if (!nonEmpty$6(source["title"])) problems.push(`${at} needs the title of the source`);
 		else if (source["title"].length > 300) problems.push(tooLong(`${at}.title`, source["title"].length, 300));
 		if (!SOURCE_KINDS.includes(source["kind"])) problems.push(`${at}.kind must be one of ${SOURCE_KINDS.join(", ")}`);
 		if (!isDay(source["retrieved_at"])) problems.push(`${at} needs retrieved_at: the day it was fetched, as YYYY-MM-DD`);
@@ -4388,7 +4579,7 @@ function validateFill(raw, expected) {
 	const answered = /* @__PURE__ */ new Set();
 	for (const [i, gap] of (Array.isArray(gaps) ? gaps : []).entries()) {
 		const at = `gaps[${i}]`;
-		if (!isRecord$5(gap)) {
+		if (!isRecord$6(gap)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -4408,21 +4599,21 @@ function validateFill(raw, expected) {
 			if (passages.length > FILL_BOUNDS.passages.max) problems.push(`${at} ("${id}") holds ${passages.length} passages, more than ${FILL_BOUNDS.passages.max}`);
 			for (const [j, passage] of passages.entries()) {
 				const where = `${at}.passages[${j}]`;
-				if (!isRecord$5(passage)) {
+				if (!isRecord$6(passage)) {
 					problems.push(`${where} is not an object`);
 					continue;
 				}
 				const source = passage["source"];
 				if (typeof source !== "string" || !kinds.has(source)) problems.push(`${where} needs source: the id of one of the sources, so the passage has an address`);
-				if (!nonEmpty$5(passage["quote"])) problems.push(`${where} needs quote: the exact words of the source`);
+				if (!nonEmpty$6(passage["quote"])) problems.push(`${where} needs quote: the exact words of the source`);
 				else if (passage["quote"].length > FILL_BOUNDS.quote.max) problems.push(tooLong(`${where}.quote`, passage["quote"].length, FILL_BOUNDS.quote.max));
-				if (!nonEmpty$5(passage["where"])) problems.push(`${where} needs where: the place in the source the passage is at`);
+				if (!nonEmpty$6(passage["where"])) problems.push(`${where} needs where: the place in the source the passage is at`);
 				else if (passage["where"].length > 600) problems.push(tooLong(`${where}.where`, passage["where"].length, 600));
 				else if (typeof source === "string" && kinds.get(source) === "recording" && !TIMESTAMP.test(passage["where"])) problems.push(`${where}: a passage of a recording needs the time it starts at in where, like 3:31`);
 			}
 		} else if (gap["status"] === "unfilled") {
 			if (!UNFILLED_REASONS.includes(gap["why"])) problems.push(`${at} ("${id}").why must be one of ${UNFILLED_REASONS.join(", ")}`);
-			if (!nonEmpty$5(gap["note"])) problems.push(`${at} ("${id}") needs a note: what you tried, or whose decision it is`);
+			if (!nonEmpty$6(gap["note"])) problems.push(`${at} ("${id}") needs a note: what you tried, or whose decision it is`);
 			else if (gap["note"].length > 600) problems.push(tooLong(`${at} ("${id}").note`, gap["note"].length, 600));
 		} else problems.push(`${at} ("${id}").status must be filled or unfilled`);
 	}
@@ -4431,7 +4622,7 @@ function validateFill(raw, expected) {
 	return problems;
 }
 function sourcesOf(raw, snapshots) {
-	return (isRecord$5(raw) && Array.isArray(raw["sources"]) ? raw["sources"] : []).filter(isRecord$5).map((source) => ({
+	return (isRecord$6(raw) && Array.isArray(raw["sources"]) ? raw["sources"] : []).filter(isRecord$6).map((source) => ({
 		id: String(source["id"]),
 		url: String(source["url"]),
 		title: String(source["title"]).trim(),
@@ -4449,7 +4640,7 @@ function sourcesOf(raw, snapshots) {
 */
 function checkFill(raw, snapshots, gaps) {
 	const sources = sourcesOf(raw, snapshots);
-	const answers = isRecord$5(raw) && Array.isArray(raw["gaps"]) ? raw["gaps"].filter(isRecord$5) : [];
+	const answers = isRecord$6(raw) && Array.isArray(raw["gaps"]) ? raw["gaps"].filter(isRecord$6) : [];
 	return gaps.map((gap) => {
 		const base = {
 			id: gap.id,
@@ -4472,13 +4663,13 @@ function checkFill(raw, snapshots, gaps) {
 				passages: [],
 				rejected: [],
 				why,
-				...nonEmpty$5(answer["note"]) ? { note: answer["note"].trim() } : {}
+				...nonEmpty$6(answer["note"]) ? { note: answer["note"].trim() } : {}
 			};
 		}
 		const passages = [];
 		const rejected = [];
 		const seen = /* @__PURE__ */ new Set();
-		for (const passage of (Array.isArray(answer["passages"]) ? answer["passages"] : []).filter(isRecord$5)) {
+		for (const passage of (Array.isArray(answer["passages"]) ? answer["passages"] : []).filter(isRecord$6)) {
 			const source = sources.find((s) => s.id === passage["source"]);
 			const quote = typeof passage["quote"] === "string" ? passage["quote"] : "";
 			if (!source) continue;
@@ -4591,7 +4782,7 @@ function renderFetched(about, outcomes) {
 * the host afterwards (see `applyRecheck`).
 */
 function validateRecheck(raw, expected) {
-	if (!isRecord$5(raw)) return [`${RECHECK_FILE} is not a JSON object`];
+	if (!isRecord$6(raw)) return [`${RECHECK_FILE} is not a JSON object`];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-recheck/v1"));
 	const claims = raw["claims"];
@@ -4600,7 +4791,7 @@ function validateRecheck(raw, expected) {
 	const answered = /* @__PURE__ */ new Set();
 	for (const [i, claim] of (Array.isArray(claims) ? claims : []).entries()) {
 		const at = `claims[${i}]`;
-		if (!isRecord$5(claim)) {
+		if (!isRecord$6(claim)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -4612,12 +4803,12 @@ function validateRecheck(raw, expected) {
 		if (answered.has(id)) problems.push(`${at}: gap "${id}" is answered twice`);
 		answered.add(id);
 		if (claim["status"] === "explained") {
-			if (!nonEmpty$5(claim["material"]) || !nonEmpty$5(claim["quote"])) problems.push(`${at} ("${id}") is marked explained and needs material and quote: the file and the words in it`);
+			if (!nonEmpty$6(claim["material"]) || !nonEmpty$6(claim["quote"])) problems.push(`${at} ("${id}") is marked explained and needs material and quote: the file and the words in it`);
 			else if (!materialNamed(known, claim["material"])) problems.push(`${at} ("${id}") names "${claim["material"]}", which is not part of the material`);
 		} else if (claim["status"] === "gap") {
-			if (!nonEmpty$5(claim["missing"])) problems.push(`${at} ("${id}") is still a gap and needs missing: what is still not said`);
+			if (!nonEmpty$6(claim["missing"])) problems.push(`${at} ("${id}") is still a gap and needs missing: what is still not said`);
 			else if (claim["missing"].length > 600) problems.push(tooLong(`${at} ("${id}").missing`, claim["missing"].length, 600));
-			if (claim["get"] !== void 0 && claim["get"] !== null && !nonEmpty$5(claim["get"])) problems.push(`${at} ("${id}").get is what someone would still have to get, or left out`);
+			if (claim["get"] !== void 0 && claim["get"] !== null && !nonEmpty$6(claim["get"])) problems.push(`${at} ("${id}").get is what someone would still have to get, or left out`);
 		} else problems.push(`${at} ("${id}").status must be explained or gap`);
 	}
 	for (const id of expected.ids) if (!answered.has(id)) problems.push(`gap "${id}" is not answered; say explained or gap`);
@@ -4630,7 +4821,7 @@ function validateRecheck(raw, expected) {
 * material like any claim of a brief; every other claim stays as it was.
 */
 function applyRecheck(claims, raw, materials, fetched) {
-	const answers = isRecord$5(raw) && Array.isArray(raw["claims"]) ? raw["claims"].filter(isRecord$5) : [];
+	const answers = isRecord$6(raw) && Array.isArray(raw["claims"]) ? raw["claims"].filter(isRecord$6) : [];
 	return claims.map((claim) => {
 		const answer = answers.find((a) => a["id"] === claim.id);
 		if (!answer || claim.status !== "gap") return claim;
@@ -4648,8 +4839,8 @@ function applyRecheck(claims, raw, materials, fetched) {
 			claim: claim.claim,
 			who: claim.who,
 			status: "gap",
-			missing: nonEmpty$5(answer["missing"]) ? answer["missing"] : gapReason(claim),
-			...nonEmpty$5(answer["get"]) ? { get: answer["get"] } : claim.get !== void 0 ? { get: claim.get } : {},
+			missing: nonEmpty$6(answer["missing"]) ? answer["missing"] : gapReason(claim),
+			...nonEmpty$6(answer["get"]) ? { get: answer["get"] } : claim.get !== void 0 ? { get: claim.get } : {},
 			looked_in: lookedIn
 		}], materials)[0] ?? claim;
 	});
@@ -5265,10 +5456,10 @@ const REFRAME_TERMS = {
 	max: 4
 };
 const REFRAME_SHAPE = "{\"reframe\":\"terms\",\"terms\":[{\"origin\":\"bank\",\"bank_id\":\"<the id of a term in the bank>\",\"term_zh\":\"<the bank's Traditional Chinese term, exactly>\",\"term_en\":\"<the bank's English term, exactly>\",\"quote\":\"<the exact span of the person's words it names, copied character for character>\",\"meaning\":\"<one plain line: what it would mean here, in the person's language>\",\"sign\":\"<only when the span could be another of your terms: what tells this one apart>\"},{\"origin\":\"new\",\"category\":\"<a category id>\",\"term_zh\":\"<the term in Traditional Chinese>\",\"term_en\":\"<the English name the field uses>\",\"quote\":\"<the exact span>\",\"meaning\":\"<one plain line>\"}]}  or, when there is nothing to reframe: {\"reframe\":\"none\",\"reason\":\"already_specific|names_a_term|no_evaluative_span\",\"note\":\"<one short line>\"}";
-function isRecord$4(value) {
+function isRecord$5(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$4(value) {
+function nonEmpty$5(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 const HAN = /\p{Script=Han}/u;
@@ -5287,7 +5478,7 @@ function bankNamed(zh, en) {
 * nothing to reframe, with one of the reasons, and proposes nothing.
 */
 function validateReframeProposal(raw, expected) {
-	if (!isRecord$4(raw)) return ["reframe.json is not a JSON object"];
+	if (!isRecord$5(raw)) return ["reframe.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-reframe/v1"));
 	const kind = raw["reframe"];
@@ -5308,16 +5499,16 @@ function validateReframeProposal(raw, expected) {
 	const names = /* @__PURE__ */ new Set();
 	for (const [i, term] of terms.entries()) {
 		const at = `terms[${i}]`;
-		if (!isRecord$4(term)) {
+		if (!isRecord$5(term)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
 		const zh = term["term_zh"];
 		const en = term["term_en"];
-		if (!nonEmpty$4(zh)) problems.push(`${at} needs term_zh: the term in Traditional Chinese`);
+		if (!nonEmpty$5(zh)) problems.push(`${at} needs term_zh: the term in Traditional Chinese`);
 		else if (zh.length > 40) problems.push(tooLong(`${at}.term_zh`, zh.length, 40));
 		else if (!HAN.test(zh)) problems.push(`${at}.term_zh must be the term in Traditional Chinese`);
-		if (!nonEmpty$4(en)) problems.push(`${at} needs term_en: the English name the field uses`);
+		if (!nonEmpty$5(en)) problems.push(`${at} needs term_en: the English name the field uses`);
 		else if (en.length > 40) problems.push(tooLong(`${at}.term_en`, en.length, 40));
 		else if (!LATIN.test(en)) problems.push(`${at}.term_en must be the English name of the term`);
 		const origin = term["origin"];
@@ -5333,16 +5524,16 @@ function validateReframeProposal(raw, expected) {
 			if (term["bank_id"] !== void 0) problems.push(`${at} is origin "new" and has a bank_id; a bank term is origin "bank"`);
 			const category = term["category"];
 			if (typeof category !== "string" || !termCategory(category)) problems.push(`${at}.category must be one of ${TERM_CATEGORIES.map((c) => c.id).join(", ")}`);
-			if (nonEmpty$4(zh) && nonEmpty$4(en)) {
+			if (nonEmpty$5(zh) && nonEmpty$5(en)) {
 				const same = bankNamed(zh, en);
 				if (same.length > 0) problems.push(`${at} is origin "new" but the bank has ${same.map((t) => `"${termText(t)}" (${t.id})`).join(", ")}: name a bank term as origin "bank" with its id`);
 			}
 		} else problems.push(`${at}.origin must be "bank" or "new"`);
 		const quote = term["quote"];
-		if (!nonEmpty$4(quote)) problems.push(`${at} needs quote: the span of the person's words it names`);
+		if (!nonEmpty$5(quote)) problems.push(`${at} needs quote: the span of the person's words it names`);
 		else if (findInParts(expected.parts, quote) === null) problems.push(`${at}.quote is not in the person's words, character for character`);
 		const meaning = term["meaning"];
-		if (!nonEmpty$4(meaning)) problems.push(`${at} needs meaning: one plain line`);
+		if (!nonEmpty$5(meaning)) problems.push(`${at} needs meaning: one plain line`);
 		else if (meaning.length > 200) problems.push(tooLong(`${at}.meaning`, meaning.length, 200));
 		const sign = term["sign"];
 		if (sign !== void 0 && typeof sign !== "string") problems.push(`${at}.sign must be text`);
@@ -5352,7 +5543,7 @@ function validateReframeProposal(raw, expected) {
 			en,
 			origin === "bank" ? term["bank_id"] : void 0
 		]) {
-			if (!nonEmpty$4(name)) continue;
+			if (!nonEmpty$5(name)) continue;
 			const key = tight(name).toLowerCase();
 			if (names.has(key)) problems.push(`${at} repeats "${name}", which an earlier term names`);
 			names.add(key);
@@ -5492,7 +5683,7 @@ function validateReviewReframe(raw, expected) {
 	const items = raw["reframe"];
 	if (!Array.isArray(items)) return ["reframe must be a list: one item per term the person confirmed"];
 	for (const term of expected.terms) {
-		const said = items.filter((item) => isRecord$4(item) && item["term"] === term.id);
+		const said = items.filter((item) => isRecord$5(item) && item["term"] === term.id);
 		if (said.length === 0) {
 			problems.push(`reframe says nothing about term "${term.id}" (${proposedText(term)})`);
 			continue;
@@ -5501,26 +5692,26 @@ function validateReviewReframe(raw, expected) {
 		const per = Array.isArray(said[0]["variants"]) ? said[0]["variants"] : [];
 		for (const id of expected.variantIds) {
 			const at = `reframe on term "${term.id}", variant "${id}"`;
-			const hits = per.filter((v) => isRecord$4(v) && v["id"] === id);
+			const hits = per.filter((v) => isRecord$5(v) && v["id"] === id);
 			const hit = hits[0];
-			if (!isRecord$4(hit)) {
+			if (!isRecord$5(hit)) {
 				problems.push(`${at}: missing`);
 				continue;
 			}
 			if (hits.length > 1) problems.push(`${at}: given more than once`);
 			if (!REFRAME_ANSWERS.includes(hit["answered"])) problems.push(`${at}: answered must be one of ${REFRAME_ANSWERS.join(", ")}`);
-			if (!nonEmpty$4(hit["note"])) problems.push(`${at}: needs a short note`);
+			if (!nonEmpty$5(hit["note"])) problems.push(`${at}: needs a short note`);
 			else if (hit["note"].length > 400) problems.push(tooLong(`${at}: the note`, hit["note"].length, 400));
 		}
-		for (const v of per) if (isRecord$4(v) && !expected.variantIds.includes(String(v["id"]))) problems.push(`reframe on term "${term.id}" names "${String(v["id"])}", which is not one of the variants`);
+		for (const v of per) if (isRecord$5(v) && !expected.variantIds.includes(String(v["id"]))) problems.push(`reframe on term "${term.id}" names "${String(v["id"])}", which is not one of the variants`);
 	}
-	for (const item of items) if (isRecord$4(item) && !expected.terms.some((t) => t.id === item["term"])) problems.push(`reframe on "${String(item["term"])}", which is not a term the person confirmed`);
+	for (const item of items) if (isRecord$5(item) && !expected.terms.some((t) => t.id === item["term"])) problems.push(`reframe on "${String(item["term"])}", which is not a term the person confirmed`);
 	return problems;
 }
 function reviewReframeOf(raw) {
-	return (isRecord$4(raw) && Array.isArray(raw["reframe"]) ? raw["reframe"] : []).filter(isRecord$4).map((item) => ({
+	return (isRecord$5(raw) && Array.isArray(raw["reframe"]) ? raw["reframe"] : []).filter(isRecord$5).map((item) => ({
 		term: String(item["term"]),
-		variants: (Array.isArray(item["variants"]) ? item["variants"] : []).filter(isRecord$4).map((v) => ({
+		variants: (Array.isArray(item["variants"]) ? item["variants"] : []).filter(isRecord$5).map((v) => ({
 			id: String(v["id"]),
 			answered: v["answered"],
 			note: String(v["note"])
@@ -5736,10 +5927,10 @@ function draftPlanProblems(plan) {
 	if (write && review && plan.indexOf(review) < plan.indexOf(write)) problems.push("the review comes before the draft");
 	return problems;
 }
-function isRecord$3(value) {
+function isRecord$4(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function nonEmpty$3(value) {
+function nonEmpty$4(value) {
 	return typeof value === "string" && value.trim() !== "";
 }
 function squash(text) {
@@ -5747,7 +5938,7 @@ function squash(text) {
 }
 const ABOLISHED = "fixed copy and hook types are abolished";
 function validateVariants(raw, goalId, expected = {}) {
-	if (!isRecord$3(raw)) return ["variants.json is not a JSON object"];
+	if (!isRecord$4(raw)) return ["variants.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-variants/v1"));
 	problems.push(...goalRefProblems(raw, goalId));
@@ -5757,7 +5948,7 @@ function validateVariants(raw, goalId, expected = {}) {
 	const texts = /* @__PURE__ */ new Set();
 	for (const [i, variant] of (Array.isArray(variants) ? variants : []).entries()) {
 		const at = `variants[${i}]`;
-		if (!isRecord$3(variant)) {
+		if (!isRecord$4(variant)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -5765,8 +5956,8 @@ function validateVariants(raw, goalId, expected = {}) {
 		if (typeof id !== "string" || !ITEM_ID.test(id)) problems.push(`${at} needs a short id of lowercase letters, digits and "-", at most 24 characters`);
 		else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
 		else ids.add(id);
-		if (!nonEmpty$3(variant["approach"])) problems.push(`${at} needs approach: one line on what it tries`);
-		if (!nonEmpty$3(variant["text"])) problems.push(`${at} needs text`);
+		if (!nonEmpty$4(variant["approach"])) problems.push(`${at} needs approach: one line on what it tries`);
+		if (!nonEmpty$4(variant["text"])) problems.push(`${at} needs text`);
 		else if (texts.has(squash(variant["text"]))) problems.push(`${at} has the same text as an earlier variant`);
 		else texts.add(squash(variant["text"]));
 		if (expected.baseDraft === true) problems.push(...baseChangeProblems(variant["changes_from_base"], at));
@@ -5786,13 +5977,13 @@ function baseChangeProblems(raw, at) {
 	const problems = [];
 	for (const [i, entry] of raw.entries()) {
 		const where = `${at}.changes_from_base[${i}]`;
-		if (!isRecord$3(entry)) {
+		if (!isRecord$4(entry)) {
 			problems.push(`${where} is not an object`);
 			continue;
 		}
-		if (!nonEmpty$3(entry["passage"])) problems.push(`${where} needs passage: the passage of the base draft, as written there`);
+		if (!nonEmpty$4(entry["passage"])) problems.push(`${where} needs passage: the passage of the base draft, as written there`);
 		if (!BASE_CHANGES.includes(entry["change"])) problems.push(`${where}.change must be one of ${BASE_CHANGES.join(", ")}`);
-		if (!nonEmpty$3(entry["why"])) problems.push(`${where} needs why: what in the goal, the person's words, the direction or a gap of the brief asks for it`);
+		if (!nonEmpty$4(entry["why"])) problems.push(`${where} needs why: what in the goal, the person's words, the direction or a gap of the brief asks for it`);
 		else if (entry["why"].length > 900) problems.push(tooLong(`${where}.why`, entry["why"].length, 900, "keep it short"));
 	}
 	return problems;
@@ -5811,8 +6002,8 @@ function checkBaseChanges(variants, baseText) {
 }
 /** The variants of a validated doc. */
 function variantsOf(raw) {
-	return (isRecord$3(raw) && Array.isArray(raw["variants"]) ? raw["variants"] : []).filter(isRecord$3).map((v) => {
-		const changes = Array.isArray(v["changes_from_base"]) ? v["changes_from_base"].filter(isRecord$3).map((c) => ({
+	return (isRecord$4(raw) && Array.isArray(raw["variants"]) ? raw["variants"] : []).filter(isRecord$4).map((v) => {
+		const changes = Array.isArray(v["changes_from_base"]) ? v["changes_from_base"].filter(isRecord$4).map((c) => ({
 			passage: String(c["passage"]),
 			change: c["change"] === "removed" ? "removed" : "rewritten",
 			why: String(c["why"])
@@ -5831,7 +6022,7 @@ const FITS = [
 	"no"
 ];
 function noteProblems(raw, at) {
-	if (!nonEmpty$3(raw)) return [`${at} needs a short note`];
+	if (!nonEmpty$4(raw)) return [`${at} needs a short note`];
 	return raw.length > 900 ? [tooLong(at, raw.length, 900, "notes are short")] : [];
 }
 /**
@@ -5839,13 +6030,13 @@ function noteProblems(raw, at) {
 * on two questions and a few directions; it has no verdict to pass or fail.
 */
 function validateDraftReview(raw, expected) {
-	if (!isRecord$3(raw)) return ["review.json is not a JSON object"];
+	if (!isRecord$4(raw)) return ["review.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-draft-review/v1"));
 	problems.push(...reviewedProblems(raw["reviewed"], expected.targets));
 	for (const key of ["principles", "goal"]) {
 		const part = raw[key];
-		if (!isRecord$3(part)) {
+		if (!isRecord$4(part)) {
 			problems.push(`${key} needs fit and notes`);
 			continue;
 		}
@@ -5855,18 +6046,18 @@ function validateDraftReview(raw, expected) {
 	const variants = Array.isArray(raw["variants"]) ? raw["variants"] : [];
 	if (!Array.isArray(raw["variants"])) problems.push("variants must be a list");
 	for (const id of expected.variantIds) {
-		const hit = variants.find((v) => isRecord$3(v) && v["id"] === id);
-		if (!isRecord$3(hit)) problems.push(`no notes on variant "${id}"`);
+		const hit = variants.find((v) => isRecord$4(v) && v["id"] === id);
+		if (!isRecord$4(hit)) problems.push(`no notes on variant "${id}"`);
 		else problems.push(...noteProblems(hit["notes"], `the notes on variant "${id}"`));
 	}
-	for (const variant of variants) if (isRecord$3(variant) && !expected.variantIds.includes(String(variant["id"]))) problems.push(`notes on "${String(variant["id"])}", which is not one of the variants`);
+	for (const variant of variants) if (isRecord$4(variant) && !expected.variantIds.includes(String(variant["id"]))) problems.push(`notes on "${String(variant["id"])}", which is not one of the variants`);
 	const directions = raw["directions"];
 	if (!Array.isArray(directions) || directions.length < DIRECTIONS.min || directions.length > DIRECTIONS.max) problems.push(`directions must be a list of ${DIRECTIONS.min} to ${DIRECTIONS.max}${Array.isArray(directions) ? `; it holds ${directions.length}` : ""}`);
 	const ids = /* @__PURE__ */ new Set();
 	const labels = /* @__PURE__ */ new Set();
 	for (const [i, direction] of (Array.isArray(directions) ? directions : []).entries()) {
 		const at = `directions[${i}]`;
-		if (!isRecord$3(direction)) {
+		if (!isRecord$4(direction)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
@@ -5875,7 +6066,7 @@ function validateDraftReview(raw, expected) {
 		else if (ids.has(id)) problems.push(`${at}: id "${id}" is used twice`);
 		else ids.add(id);
 		const label = direction["label"];
-		if (!nonEmpty$3(label)) problems.push(`${at} needs a label of a few words`);
+		if (!nonEmpty$4(label)) problems.push(`${at} needs a label of a few words`);
 		else if (label.length > 80) problems.push(tooLong(`${at}.label`, label.length, 80));
 		else if (labels.has(squash(label).toLowerCase())) problems.push(`${at} repeats the label of an earlier direction`);
 		else labels.add(squash(label).toLowerCase());
@@ -5884,8 +6075,8 @@ function validateDraftReview(raw, expected) {
 	if (expected.barIds.length > 0) {
 		const bars = Array.isArray(raw["bars"]) ? raw["bars"] : [];
 		for (const id of expected.barIds) {
-			const hit = bars.find((b) => isRecord$3(b) && b["bar"] === id);
-			if (!isRecord$3(hit)) problems.push(`no note on bar "${id}" of the project's scoring standard`);
+			const hit = bars.find((b) => isRecord$4(b) && b["bar"] === id);
+			if (!isRecord$4(hit)) problems.push(`no note on bar "${id}" of the project's scoring standard`);
 			else problems.push(...noteProblems(hit["notes"], `the note on bar "${id}"`));
 		}
 	}
@@ -5894,11 +6085,11 @@ function validateDraftReview(raw, expected) {
 		const notes = Array.isArray(raw["base_draft"]) ? raw["base_draft"] : [];
 		if (!Array.isArray(raw["base_draft"])) problems.push("base_draft must be a list: one note per variant on how it treated the base draft");
 		for (const id of expected.variantIds) {
-			const hit = notes.find((n) => isRecord$3(n) && n["variant"] === id);
-			if (!isRecord$3(hit)) problems.push(`no base_draft note on variant "${id}"`);
+			const hit = notes.find((n) => isRecord$4(n) && n["variant"] === id);
+			if (!isRecord$4(hit)) problems.push(`no base_draft note on variant "${id}"`);
 			else problems.push(...noteProblems(hit["notes"], `the base_draft note on variant "${id}"`));
 		}
-		for (const note of notes) if (isRecord$3(note) && !expected.variantIds.includes(String(note["variant"]))) problems.push(`a base_draft note on "${String(note["variant"])}", which is not one of the variants`);
+		for (const note of notes) if (isRecord$4(note) && !expected.variantIds.includes(String(note["variant"]))) problems.push(`a base_draft note on "${String(note["variant"])}", which is not one of the variants`);
 	}
 	if (expected.feedback) problems.push(...validateReviewFeedback(raw, expected.feedback));
 	if (expected.reframe && expected.reframe.length > 0) problems.push(...validateReviewReframe(raw, {
@@ -5918,8 +6109,8 @@ function reviewedProblems(raw, targets) {
 	const reviewed = Array.isArray(raw) ? raw : [];
 	const problems = [];
 	for (const target of targets) {
-		const hit = reviewed.find((r) => isRecord$3(r) && r["role"] === target.role);
-		if (isRecord$3(hit)) problems.push(...reviewedEchoProblems(hit, target));
+		const hit = reviewed.find((r) => isRecord$4(r) && r["role"] === target.role);
+		if (isRecord$4(hit)) problems.push(...reviewedEchoProblems(hit, target));
 	}
 	return problems;
 }
@@ -5929,7 +6120,7 @@ const CLAIM_STATUSES = [
 	"unclear"
 ];
 function validateFactCheck(raw, expected) {
-	if (!isRecord$3(raw)) return ["fact-check.json is not a JSON object"];
+	if (!isRecord$4(raw)) return ["fact-check.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-fact-check/v1"));
 	problems.push(...reviewedProblems(raw["reviewed"], expected.targets));
@@ -5937,25 +6128,25 @@ function validateFactCheck(raw, expected) {
 	if (!Array.isArray(claims)) problems.push("claims must be a list (empty when nothing is factual)");
 	for (const [i, claim] of (Array.isArray(claims) ? claims : []).entries()) {
 		const at = `claims[${i}]`;
-		if (!isRecord$3(claim)) {
+		if (!isRecord$4(claim)) {
 			problems.push(`${at} is not an object`);
 			continue;
 		}
 		if (!expected.variantIds.includes(String(claim["variant"]))) problems.push(`${at}.variant is not one of the variants`);
-		if (!nonEmpty$3(claim["sentence"])) problems.push(`${at} needs the sentence it is about`);
+		if (!nonEmpty$4(claim["sentence"])) problems.push(`${at} needs the sentence it is about`);
 		if (!CLAIM_STATUSES.includes(claim["status"])) problems.push(`${at}.status must be one of ${CLAIM_STATUSES.join(", ")}`);
-		else if (claim["status"] === "supported" && !nonEmpty$3(claim["source"])) problems.push(`${at} is marked supported and names no source`);
+		else if (claim["status"] === "supported" && !nonEmpty$4(claim["source"])) problems.push(`${at} is marked supported and names no source`);
 	}
 	return problems;
 }
 function validateOutline(raw) {
-	if (!isRecord$3(raw)) return ["outline.json is not a JSON object"];
+	if (!isRecord$4(raw)) return ["outline.json is not a JSON object"];
 	const problems = [];
 	problems.push(...schemaProblems(raw, "bungo-outline/v1"));
-	if (!nonEmpty$3(raw["angle"])) problems.push("angle is required");
+	if (!nonEmpty$4(raw["angle"])) problems.push("angle is required");
 	const beats = raw["beats"];
 	if (!Array.isArray(beats) || beats.length === 0) problems.push("beats must be a non-empty list");
-	for (const [i, beat] of (Array.isArray(beats) ? beats : []).entries()) if (!isRecord$3(beat) || !nonEmpty$3(beat["says"])) problems.push(`beats[${i}] needs says`);
+	for (const [i, beat] of (Array.isArray(beats) ? beats : []).entries()) if (!isRecord$4(beat) || !nonEmpty$4(beat["says"])) problems.push(`beats[${i}] needs says`);
 	for (const where of abolishedKeys(raw)) problems.push(`${where}: ${ABOLISHED}`);
 	return problems;
 }
@@ -6387,10 +6578,10 @@ function alignmentShape(has) {
 	if (has.shotBook) parts.push(ALIGNMENT_SOUND_SHAPE, ALIGNMENT_FRAMES_SHAPE);
 	return `${parts.join(",\n")}\n}`;
 }
-function isRecord$2(value) {
+function isRecord$3(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function nonEmpty$2(value) {
+function nonEmpty$3(value) {
 	return typeof value === "string" && value.trim().length > 0;
 }
 function fitOf$1(value) {
@@ -6421,8 +6612,8 @@ function textListOf(value) {
 			out.push(entry);
 			continue;
 		}
-		if (!isRecord$2(entry)) return null;
-		const field = TEXT_FIELDS.find((name) => nonEmpty$2(entry[name]));
+		if (!isRecord$3(entry)) return null;
+		const field = TEXT_FIELDS.find((name) => nonEmpty$3(entry[name]));
 		if (field === void 0) return null;
 		out.push(entry[field]);
 	}
@@ -6457,39 +6648,39 @@ const COLOUR_KNOBS = [
 ];
 /** The shape problems of one scene's camera section (D-46, D-51). */
 function cameraProblems(raw, index, shotBook = false) {
-	if (!isRecord$2(raw)) return [`scenes[${index}] needs a camera section`];
+	if (!isRecord$3(raw)) return [`scenes[${index}] needs a camera section`];
 	const problems = [];
-	for (const field of shotBook ? CAMERA_V2_FIELDS : CAMERA_FIELDS) if (!nonEmpty$2(raw[field])) problems.push(`scenes[${index}].camera needs ${field}`);
+	for (const field of shotBook ? CAMERA_V2_FIELDS : CAMERA_FIELDS) if (!nonEmpty$3(raw[field])) problems.push(`scenes[${index}].camera needs ${field}`);
 	if (shotBook) {
 		for (const field of ["transition_in", "transition_out"]) if (raw[field] !== void 0) problems.push(`scenes[${index}].camera.${field} does not belong in a v2 script; the seam states the handover`);
 		const colour = raw["colour"];
-		if (!isRecord$2(colour)) problems.push(`scenes[${index}].camera needs colour`);
+		if (!isRecord$3(colour)) problems.push(`scenes[${index}].camera needs colour`);
 		else {
 			for (const field of [
 				"dominant",
 				"accent",
 				"rest"
-			]) if (!nonEmpty$2(colour[field])) problems.push(`scenes[${index}].camera.colour needs ${field}`);
+			]) if (!nonEmpty$3(colour[field])) problems.push(`scenes[${index}].camera.colour needs ${field}`);
 			const departures = colour["departures"];
 			if (!Array.isArray(departures)) problems.push(`scenes[${index}].camera.colour.departures must be a list`);
-			else for (const [j, departure] of departures.entries()) if (!isRecord$2(departure) || typeof departure["knob"] !== "string" || !COLOUR_KNOBS.includes(departure["knob"]) || !nonEmpty$2(departure["to"]) || !nonEmpty$2(departure["why"])) problems.push(`scenes[${index}].camera.colour.departures[${j}] needs a knob (${COLOUR_KNOBS.join("|")}), to and why`);
+			else for (const [j, departure] of departures.entries()) if (!isRecord$3(departure) || typeof departure["knob"] !== "string" || !COLOUR_KNOBS.includes(departure["knob"]) || !nonEmpty$3(departure["to"]) || !nonEmpty$3(departure["why"])) problems.push(`scenes[${index}].camera.colour.departures[${j}] needs a knob (${COLOUR_KNOBS.join("|")}), to and why`);
 		}
 	}
 	const vfx = raw["vfx"];
 	if (vfx !== null && vfx !== void 0) {
-		if (!isRecord$2(vfx) || !nonEmpty$2(vfx["technique"]) || !nonEmpty$2(vfx["serves"])) problems.push(`scenes[${index}].camera.vfx needs a technique and the detail it serves, or null`);
+		if (!isRecord$3(vfx) || !nonEmpty$3(vfx["technique"]) || !nonEmpty$3(vfx["serves"])) problems.push(`scenes[${index}].camera.vfx needs a technique and the detail it serves, or null`);
 	}
 	return problems;
 }
 function nullableText(value) {
-	return value === null || nonEmpty$2(value);
+	return value === null || nonEmpty$3(value);
 }
 /** The shape problems of a v2 script's sound, seams and scene sound (D-52, D-53). */
 function shotBookScriptProblems(raw, scenes) {
 	const problems = [];
 	const sound = raw["sound"];
-	if (!isRecord$2(sound) || !nullableText(sound["bed"]) || !nullableText(sound["music"])) problems.push("script needs sound with bed and music, each text or null");
-	const ids = scenes.map((scene) => isRecord$2(scene) && typeof scene["id"] === "string" ? scene["id"] : null);
+	if (!isRecord$3(sound) || !nullableText(sound["bed"]) || !nullableText(sound["music"])) problems.push("script needs sound with bed and music, each text or null");
+	const ids = scenes.map((scene) => isRecord$3(scene) && typeof scene["id"] === "string" ? scene["id"] : null);
 	const seams = raw["seams"];
 	if (!Array.isArray(seams)) problems.push("script needs seams");
 	else {
@@ -6497,7 +6688,7 @@ function shotBookScriptProblems(raw, scenes) {
 		for (const [i, seam] of seams.entries()) {
 			const from = i === 0 ? null : ids[i - 1] ?? void 0;
 			const to = i === scenes.length ? null : ids[i] ?? void 0;
-			if (!isRecord$2(seam)) {
+			if (!isRecord$3(seam)) {
 				problems.push(`seams[${i}] is not an object`);
 				continue;
 			}
@@ -6506,31 +6697,31 @@ function shotBookScriptProblems(raw, scenes) {
 				"kind",
 				"carries",
 				"state"
-			]) if (!nonEmpty$2(seam[field])) problems.push(`seams[${i}] needs ${field}`);
+			]) if (!nonEmpty$3(seam[field])) problems.push(`seams[${i}] needs ${field}`);
 			if (!nullableText(seam["sound"])) problems.push(`seams[${i}].sound must be text or null`);
 		}
 	}
 	for (const [i, scene] of scenes.entries()) {
-		if (!isRecord$2(scene)) continue;
+		if (!isRecord$3(scene)) continue;
 		const sceneSound = scene["sound"];
-		if (!isRecord$2(sceneSound)) {
+		if (!isRecord$3(sceneSound)) {
 			problems.push(`scenes[${i}] needs a sound section`);
 			continue;
 		}
-		if (!nonEmpty$2(sceneSound["bed"])) problems.push(`scenes[${i}].sound needs bed`);
+		if (!nonEmpty$3(sceneSound["bed"])) problems.push(`scenes[${i}].sound needs bed`);
 		if (!nullableText(sceneSound["music"])) problems.push(`scenes[${i}].sound.music must be text or null`);
 		const cues = sceneSound["cues"];
 		if (!Array.isArray(cues)) problems.push(`scenes[${i}].sound.cues must be a list`);
 		else for (const [j, cue] of cues.entries()) {
-			if (!isRecord$2(cue) || !nonEmpty$2(cue["sound"]) || !nonEmpty$2(cue["serves"])) {
+			if (!isRecord$3(cue) || !nonEmpty$3(cue["sound"]) || !nonEmpty$3(cue["serves"])) {
 				problems.push(`scenes[${i}].sound.cues[${j}] needs sound and serves`);
 				continue;
 			}
 			const hasAt = cue["at"] !== void 0;
 			const hasOn = cue["on"] !== void 0;
 			if (hasAt === hasOn) problems.push(`scenes[${i}].sound.cues[${j}] needs at or on, never both`);
-			if (hasAt && !(typeof cue["at"] === "number" && Number.isFinite(cue["at"]) || nonEmpty$2(cue["at"]))) problems.push(`scenes[${i}].sound.cues[${j}].at must be a number of seconds, or the exact voiceover span it lands on`);
-			if (hasOn && !nonEmpty$2(cue["on"])) problems.push(`scenes[${i}].sound.cues[${j}].on must quote the voiceover`);
+			if (hasAt && !(typeof cue["at"] === "number" && Number.isFinite(cue["at"]) || nonEmpty$3(cue["at"]))) problems.push(`scenes[${i}].sound.cues[${j}].at must be a number of seconds, or the exact voiceover span it lands on`);
+			if (hasOn && !nonEmpty$3(cue["on"])) problems.push(`scenes[${i}].sound.cues[${j}].on must quote the voiceover`);
 		}
 	}
 	return problems;
@@ -6543,7 +6734,7 @@ function shotBookScriptProblems(raw, scenes) {
 */
 function validateScript(raw, goalId, options = {}) {
 	const problems = [];
-	if (!isRecord$2(raw)) return ["script.json is not a JSON object"];
+	if (!isRecord$3(raw)) return ["script.json is not a JSON object"];
 	const wantSchema = options.shotBook ? "bungo-script/v2" : "bungo-script/v1";
 	const readingBack = options.readBack === true;
 	if (readingBack ? raw["schema"] !== "bungo-script/v1" && raw["schema"] !== "bungo-script/v2" : raw["schema"] !== wantSchema) problems.push(`script schema must be ${readingBack ? "bungo-script/v1 or bungo-script/v2" : wantSchema}`);
@@ -6555,13 +6746,13 @@ function validateScript(raw, goalId, options = {}) {
 		return problems;
 	}
 	for (const [i, scene] of scenes.entries()) {
-		if (!isRecord$2(scene)) {
+		if (!isRecord$3(scene)) {
 			problems.push(`scenes[${i}] is not an object`);
 			continue;
 		}
-		if (!nonEmpty$2(scene["id"])) problems.push(`scenes[${i}] needs an id`);
-		if (!nonEmpty$2(scene["picture"])) problems.push(`scenes[${i}] needs a picture`);
-		if (!nonEmpty$2(scene["voiceover"])) problems.push(`scenes[${i}] needs a voiceover`);
+		if (!nonEmpty$3(scene["id"])) problems.push(`scenes[${i}] needs an id`);
+		if (!nonEmpty$3(scene["picture"])) problems.push(`scenes[${i}] needs a picture`);
+		if (!nonEmpty$3(scene["voiceover"])) problems.push(`scenes[${i}] needs a voiceover`);
 		const timing = scene["timing_seconds"];
 		if (typeof timing !== "string" && typeof timing !== "number") problems.push(`scenes[${i}] needs timing_seconds`);
 		else if (typeof timing === "number" && !Number.isFinite(timing)) problems.push(`scenes[${i}] needs timing_seconds`);
@@ -6579,30 +6770,30 @@ function validateScript(raw, goalId, options = {}) {
 */
 function validateAlignment(raw, goalId, options = {}) {
 	const problems = [];
-	if (!isRecord$2(raw)) return ["alignment.json is not a JSON object"];
+	if (!isRecord$3(raw)) return ["alignment.json is not a JSON object"];
 	if (raw["schema"] !== "bungo-alignment/v1") problems.push("alignment schema must be bungo-alignment/v1");
 	if (raw["goal_ref"] !== goalId) problems.push("alignment goal_ref must name the goal it is for");
 	const voice = raw["voice"];
-	if (!isRecord$2(voice)) problems.push("alignment needs a voice verdict");
+	if (!isRecord$3(voice)) problems.push("alignment needs a voice verdict");
 	else {
 		if (fitOf$1(voice["fit"]) === null) problems.push("voice fit must be yes, partly or no");
-		if (!nonEmpty$2(voice["notes"])) problems.push("voice needs notes");
+		if (!nonEmpty$3(voice["notes"])) problems.push("voice needs notes");
 		if (!Array.isArray(voice["markers"])) problems.push("voice needs markers, even when it has none");
-		else for (const [i, marker] of voice["markers"].entries()) if (!isRecord$2(marker) || !nonEmpty$2(marker["marker"])) problems.push(`voice markers[${i}] needs a marker`);
+		else for (const [i, marker] of voice["markers"].entries()) if (!isRecord$3(marker) || !nonEmpty$3(marker["marker"])) problems.push(`voice markers[${i}] needs a marker`);
 		else if (marker["found"] !== null && marker["found"] !== void 0 && typeof marker["found"] !== "string") problems.push(`voice markers[${i}] found must be text or null`);
 	}
 	const goal = raw["goal"];
-	if (!isRecord$2(goal) || fitOf$1(goal["fit"]) === null) problems.push("alignment needs a goal fit of yes, partly or no");
-	else if (!nonEmpty$2(goal["notes"])) problems.push("goal needs notes");
+	if (!isRecord$3(goal) || fitOf$1(goal["fit"]) === null) problems.push("alignment needs a goal fit of yes, partly or no");
+	else if (!nonEmpty$3(goal["notes"])) problems.push("goal needs notes");
 	const facts = raw["facts"];
-	if (!isRecord$2(facts)) problems.push("alignment needs facts");
+	if (!isRecord$3(facts)) problems.push("alignment needs facts");
 	else for (const key of [
 		"kept",
 		"missing",
 		"invented"
 	]) if (textListOf(facts[key]) === null) problems.push(`facts.${key} must be a list of text`);
 	const visuals = raw["visuals"];
-	if (!isRecord$2(visuals) || textListOf(visuals["mismatches"]) === null) problems.push("visuals needs mismatches, even when there are none");
+	if (!isRecord$3(visuals) || textListOf(visuals["mismatches"]) === null) problems.push("visuals needs mismatches, even when there are none");
 	if (textListOf(raw["left_out"]) === null) problems.push("left_out must be a list of claim ids");
 	if (options.scenes !== void 0 && raw["fluency"] === void 0) problems.push("alignment needs a fluency section: narration flow and transitions are checked every rewrite");
 	for (const section of [
@@ -6614,25 +6805,25 @@ function validateAlignment(raw, goalId, options = {}) {
 	]) {
 		const value = raw[section];
 		if (value === void 0) continue;
-		if (!isRecord$2(value)) problems.push(`${section} must be an object`);
+		if (!isRecord$3(value)) problems.push(`${section} must be an object`);
 		else {
 			if (fitOf$1(value["fit"]) === null) problems.push(`${section} fit must be yes, partly or no`);
-			if (!nonEmpty$2(value["notes"])) problems.push(`${section} needs notes`);
+			if (!nonEmpty$3(value["notes"])) problems.push(`${section} needs notes`);
 			if (textListOf(value["breaks"]) === null) problems.push(`${section} breaks must be a list of text`);
 		}
 	}
 	if (options.seams !== void 0) {
 		for (const section of ["sound", "frames"]) if (raw[section] === void 0) problems.push(`alignment needs a ${section} section: this rewrite was shot under a shot book`);
 		const camera = raw["camera"];
-		const pairs = isRecord$2(camera) ? camera["pairs"] : void 0;
+		const pairs = isRecord$3(camera) ? camera["pairs"] : void 0;
 		if (!Array.isArray(pairs)) problems.push("alignment camera needs pairs, one verdict per seam");
 		else for (const seam of options.seams) {
-			const pair = pairs.find((entry) => isRecord$2(entry) && entry["from"] === seam.from && entry["to"] === seam.to);
-			if (!isRecord$2(pair)) problems.push(`alignment camera.pairs has no verdict for the seam ${seam.from ?? "null"} -> ${seam.to ?? "null"}`);
-			else if (holdsOf(pair["holds"]) === null || !nonEmpty$2(pair["note"])) problems.push(`alignment camera.pairs verdict for ${seam.from ?? "null"} -> ${seam.to ?? "null"} needs holds yes or no, and a note`);
+			const pair = pairs.find((entry) => isRecord$3(entry) && entry["from"] === seam.from && entry["to"] === seam.to);
+			if (!isRecord$3(pair)) problems.push(`alignment camera.pairs has no verdict for the seam ${seam.from ?? "null"} -> ${seam.to ?? "null"}`);
+			else if (holdsOf(pair["holds"]) === null || !nonEmpty$3(pair["note"])) problems.push(`alignment camera.pairs verdict for ${seam.from ?? "null"} -> ${seam.to ?? "null"} needs holds yes or no, and a note`);
 		}
 	}
-	if (options.scenes !== void 0 && isRecord$2(raw["fluency"])) {
+	if (options.scenes !== void 0 && isRecord$3(raw["fluency"])) {
 		const pairs = [
 			{
 				from: null,
@@ -6650,9 +6841,9 @@ function validateAlignment(raw, goalId, options = {}) {
 		const transitions = raw["fluency"]["transitions"];
 		if (!Array.isArray(transitions)) problems.push("alignment fluency needs transitions, one verdict per scene handover");
 		else for (const pair of pairs) {
-			const verdict = transitions.find((entry) => isRecord$2(entry) && entry["from"] === pair.from && entry["to"] === pair.to);
-			if (!isRecord$2(verdict)) problems.push(`alignment fluency.transitions has no verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"}`);
-			else if (holdsOf(verdict["holds"]) === null || !nonEmpty$2(verdict["note"])) problems.push(`alignment fluency.transitions verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"} needs holds yes or no, and a note`);
+			const verdict = transitions.find((entry) => isRecord$3(entry) && entry["from"] === pair.from && entry["to"] === pair.to);
+			if (!isRecord$3(verdict)) problems.push(`alignment fluency.transitions has no verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"}`);
+			else if (holdsOf(verdict["holds"]) === null || !nonEmpty$3(verdict["note"])) problems.push(`alignment fluency.transitions verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"} needs holds yes or no, and a note`);
 		}
 	}
 	return problems;
@@ -6665,7 +6856,7 @@ function holdsOf(value) {
 }
 /** One fit/notes/breaks section of an alignment, as the host holds it. */
 function sectionOf(raw, section) {
-	if (!isRecord$2(raw) || !isRecord$2(raw[section])) return null;
+	if (!isRecord$3(raw) || !isRecord$3(raw[section])) return null;
 	const value = raw[section];
 	const fit = fitOf$1(value["fit"]);
 	const breaks = textListOf(value["breaks"]);
@@ -6683,7 +6874,7 @@ function continuityOf(raw) {
 /** The fluency check of an alignment (D-57); null in records filed before it. */
 function fluencyCheckOf(raw) {
 	const base = sectionOf(raw, "fluency");
-	if (base === null || !isRecord$2(raw) || !isRecord$2(raw["fluency"])) return null;
+	if (base === null || !isRecord$3(raw) || !isRecord$3(raw["fluency"])) return null;
 	const transitions = raw["fluency"]["transitions"];
 	if (!Array.isArray(transitions)) return {
 		...base,
@@ -6692,7 +6883,7 @@ function fluencyCheckOf(raw) {
 	return {
 		...base,
 		transitions: transitions.flatMap((entry) => {
-			if (!isRecord$2(entry)) return [];
+			if (!isRecord$3(entry)) return [];
 			const holds = holdsOf(entry["holds"]);
 			if (holds === null) return [];
 			return [{
@@ -6715,11 +6906,11 @@ function framesCheckOf(raw) {
 /** The camera check of an alignment, as the host holds it; null when not cinematographed. */
 function cameraCheckOf(raw) {
 	const base = sectionOf(raw, "camera");
-	if (base === null || !isRecord$2(raw) || !isRecord$2(raw["camera"])) return base;
+	if (base === null || !isRecord$3(raw) || !isRecord$3(raw["camera"])) return base;
 	const pairs = raw["camera"]["pairs"];
 	if (!Array.isArray(pairs)) return base;
 	const held = pairs.flatMap((pair) => {
-		if (!isRecord$2(pair)) return [];
+		if (!isRecord$3(pair)) return [];
 		const holds = holdsOf(pair["holds"]);
 		if (holds === null) return [];
 		return [{
@@ -6736,8 +6927,8 @@ function cameraCheckOf(raw) {
 }
 /** The scenes of a script, as the host holds them. */
 function scenesOf(raw) {
-	if (!isRecord$2(raw) || !Array.isArray(raw["scenes"])) return [];
-	return raw["scenes"].filter((scene) => isRecord$2(scene) && typeof scene["id"] === "string" && typeof scene["picture"] === "string" && typeof scene["voiceover"] === "string" && (typeof scene["timing_seconds"] === "string" || typeof scene["timing_seconds"] === "number")).map((scene) => {
+	if (!isRecord$3(raw) || !Array.isArray(raw["scenes"])) return [];
+	return raw["scenes"].filter((scene) => isRecord$3(scene) && typeof scene["id"] === "string" && typeof scene["picture"] === "string" && typeof scene["voiceover"] === "string" && (typeof scene["timing_seconds"] === "string" || typeof scene["timing_seconds"] === "number")).map((scene) => {
 		const { camera, sound, ...rest } = scene;
 		const heldSound = sound ? {
 			...sound,
@@ -6758,7 +6949,7 @@ function scenesOf(raw) {
 /** A script as the host holds it, either version (D-55 compatibility). */
 function scriptOf(raw) {
 	const scenes = scenesOf(raw);
-	if (!isRecord$2(raw)) return {
+	if (!isRecord$3(raw)) return {
 		schema: "bungo-script/v1",
 		goal_ref: null,
 		scenes
@@ -6768,7 +6959,7 @@ function scriptOf(raw) {
 		schema: v2 ? "bungo-script/v2" : "bungo-script/v1",
 		goal_ref: typeof raw["goal_ref"] === "string" ? raw["goal_ref"] : null,
 		scenes,
-		...v2 && isRecord$2(raw["sound"]) ? { sound: raw["sound"] } : {},
+		...v2 && isRecord$3(raw["sound"]) ? { sound: raw["sound"] } : {},
 		...v2 && Array.isArray(raw["seams"]) ? { seams: raw["seams"] } : {}
 	};
 }
@@ -6778,8 +6969,8 @@ function scriptText(script) {
 }
 /** The markers of an alignment, as the host holds them. */
 function markersOf(raw) {
-	if (!isRecord$2(raw) || !isRecord$2(raw["voice"]) || !Array.isArray(raw["voice"]["markers"])) return [];
-	return raw["voice"]["markers"].filter((marker) => isRecord$2(marker) && typeof marker["marker"] === "string" && (marker["found"] === null || marker["found"] === void 0 || typeof marker["found"] === "string"));
+	if (!isRecord$3(raw) || !isRecord$3(raw["voice"]) || !Array.isArray(raw["voice"]["markers"])) return [];
+	return raw["voice"]["markers"].filter((marker) => isRecord$3(marker) && typeof marker["marker"] === "string" && (marker["found"] === null || marker["found"] === void 0 || typeof marker["found"] === "string"));
 }
 /**
 * A number token in a text: a figure with its unit or scale, the way a
@@ -6851,19 +7042,19 @@ function checkVoiceMarkers(input) {
 /** The shape problems of a lock-cards file (D-50). */
 function validateLockCards(raw, configuredImages = []) {
 	const problems = [];
-	if (!isRecord$2(raw)) return ["lock cards file is not a JSON object"];
+	if (!isRecord$3(raw)) return ["lock cards file is not a JSON object"];
 	if (raw["schema"] !== "bungo-lock-cards/v1") problems.push("lock cards schema must be bungo-lock-cards/v1");
 	const anchor = raw["anchor"];
-	if (!isRecord$2(anchor)) problems.push("lock cards need an anchor");
+	if (!isRecord$3(anchor)) problems.push("lock cards need an anchor");
 	else {
 		for (const field of [
 			"format",
 			"light",
 			"texture"
-		]) if (!nonEmpty$2(anchor[field])) problems.push(`anchor needs ${field}`);
+		]) if (!nonEmpty$3(anchor[field])) problems.push(`anchor needs ${field}`);
 		const colour = anchor["colour"];
-		if (!isRecord$2(colour)) problems.push("anchor needs colour");
-		else for (const knob of COLOUR_KNOBS) if (!nonEmpty$2(colour[knob])) problems.push(`anchor.colour needs ${knob}`);
+		if (!isRecord$3(colour)) problems.push("anchor needs colour");
+		else for (const knob of COLOUR_KNOBS) if (!nonEmpty$3(colour[knob])) problems.push(`anchor.colour needs ${knob}`);
 		if (!nullableText(anchor["sound"])) problems.push("anchor.sound must be text or null");
 		if (textListOf(anchor["negatives"]) === null) problems.push("anchor.negatives must be a list of text");
 	}
@@ -6872,15 +7063,15 @@ function validateLockCards(raw, configuredImages = []) {
 	else {
 		const seen = /* @__PURE__ */ new Set();
 		for (const [i, card] of cards.entries()) {
-			if (!isRecord$2(card)) {
+			if (!isRecord$3(card)) {
 				problems.push(`cards[${i}] is not an object`);
 				continue;
 			}
-			if (!nonEmpty$2(card["id"])) problems.push(`cards[${i}] needs an id`);
+			if (!nonEmpty$3(card["id"])) problems.push(`cards[${i}] needs an id`);
 			else if (seen.has(card["id"])) problems.push(`cards[${i}] id "${card["id"]}" is used twice`);
 			else seen.add(card["id"]);
-			if (!nonEmpty$2(card["names"])) problems.push(`cards[${i}] needs names`);
-			if (!nonEmpty$2(card["text"])) problems.push(`cards[${i}] needs text`);
+			if (!nonEmpty$3(card["names"])) problems.push(`cards[${i}] needs names`);
+			if (!nonEmpty$3(card["text"])) problems.push(`cards[${i}] needs text`);
 			const images = card["reference_images"];
 			if (!Array.isArray(images) || images.some((image) => typeof image !== "string" || image.trim() === "")) problems.push(`cards[${i}].reference_images must be a list of image paths`);
 			else for (const image of images) if (!configuredImages.includes(image)) problems.push(`cards[${i}] reference image "${image}" is not one of the script type's configured reference_images`);
@@ -6890,8 +7081,8 @@ function validateLockCards(raw, configuredImages = []) {
 }
 /** The frames of a frames file, as the host holds them. */
 function framesOf(raw) {
-	if (!isRecord$2(raw) || !Array.isArray(raw["frames"])) return [];
-	return raw["frames"].filter((frame) => isRecord$2(frame) && typeof frame["id"] === "string" && typeof frame["scene"] === "string" && (frame["moment"] === "start" || frame["moment"] === "end" || frame["moment"] === "key" || typeof frame["moment"] === "string" && frame["moment"].startsWith("key-"))).map((frame) => ({
+	if (!isRecord$3(raw) || !Array.isArray(raw["frames"])) return [];
+	return raw["frames"].filter((frame) => isRecord$3(frame) && typeof frame["id"] === "string" && typeof frame["scene"] === "string" && (frame["moment"] === "start" || frame["moment"] === "end" || frame["moment"] === "key" || typeof frame["moment"] === "string" && frame["moment"].startsWith("key-"))).map((frame) => ({
 		...frame,
 		moment: frame.moment.startsWith("key-") ? "key" : frame.moment
 	}));
@@ -6911,7 +7102,7 @@ const FRAME_TEXT_FIELDS = [
 */
 function validateFrames(raw, goalId, scenes, cards, imageNames) {
 	const problems = [];
-	if (!isRecord$2(raw)) return ["frames.json is not a JSON object"];
+	if (!isRecord$3(raw)) return ["frames.json is not a JSON object"];
 	if (raw["schema"] !== "bungo-frames/v1") problems.push("frames schema must be bungo-frames/v1");
 	if (raw["goal_ref"] !== goalId) problems.push("frames goal_ref must name the goal it is for");
 	if (!Array.isArray(raw["frames"]) || raw["frames"].length === 0) {
@@ -6922,12 +7113,12 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 	const cardIds = new Set(cards.map((card) => card.id));
 	const byId = /* @__PURE__ */ new Map();
 	for (const [i, frame] of frames.entries()) {
-		if (!isRecord$2(frame)) {
+		if (!isRecord$3(frame)) {
 			problems.push(`frames[${i}] is not an object`);
 			continue;
 		}
 		const id = frame["id"];
-		if (!nonEmpty$2(id)) problems.push(`frames[${i}] needs an id`);
+		if (!nonEmpty$3(id)) problems.push(`frames[${i}] needs an id`);
 		else if (byId.has(id)) problems.push(`frame id "${id}" is used twice`);
 		else byId.set(id, frame);
 		const sceneIndex = scenes.findIndex((scene) => scene.id === frame["scene"]);
@@ -6943,7 +7134,7 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 			continue;
 		}
 		const idPattern = moment === "key" ? new RegExp(`^${scene.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.key-[a-z0-9][a-z0-9-]*$`) : null;
-		if (nonEmpty$2(id) && (moment === "key" ? !idPattern.test(id) : id !== `${scene.id}.${moment}`)) problems.push(`frame id "${id}" must be ${moment === "key" ? `${scene.id}.key-<word>` : `${scene.id}.${moment}`}`);
+		if (nonEmpty$3(id) && (moment === "key" ? !idPattern.test(id) : id !== `${scene.id}.${moment}`)) problems.push(`frame id "${id}" must be ${moment === "key" ? `${scene.id}.key-<word>` : `${scene.id}.${moment}`}`);
 		const timing = Number.parseFloat(scene.timing_seconds);
 		const at = frame["at_seconds"];
 		if (typeof at !== "number" || !Number.isFinite(at)) problems.push(`frames[${i}].at_seconds must be a number`);
@@ -6961,14 +7152,14 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 			"content",
 			"depth",
 			"light"
-		]) if (!nonEmpty$2(frame[field])) problems.push(`frame ${String(id)} needs ${field}`);
+		]) if (!nonEmpty$3(frame[field])) problems.push(`frame ${String(id)} needs ${field}`);
 		const colour = frame["colour"];
-		if (!isRecord$2(colour)) problems.push(`frame ${String(id)} needs colour`);
+		if (!isRecord$3(colour)) problems.push(`frame ${String(id)} needs colour`);
 		else for (const field of [
 			"dominant",
 			"accent",
 			"rest"
-		]) if (!nonEmpty$2(colour[field])) problems.push(`frame ${String(id)}.colour needs ${field}`);
+		]) if (!nonEmpty$3(colour[field])) problems.push(`frame ${String(id)}.colour needs ${field}`);
 		if (!nullableText(frame["keep_clear"])) problems.push(`frame ${String(id)}.keep_clear must be text or null`);
 		if (textListOf(frame["negatives"]) === null) problems.push(`frame ${String(id)}.negatives must be a list of text`);
 		const cited = frame["cards"];
@@ -6979,7 +7170,7 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 		else for (const image of images) if (!imageNames.includes(image)) problems.push(`frame ${String(id)} cites image "${image}", which is not an input`);
 		const texts = [];
 		for (const field of FRAME_TEXT_FIELDS) if (typeof frame[field] === "string") texts.push(frame[field]);
-		if (isRecord$2(colour)) {
+		if (isRecord$3(colour)) {
 			for (const field of [
 				"dominant",
 				"accent",
@@ -6993,9 +7184,9 @@ function validateFrames(raw, goalId, scenes, cards, imageNames) {
 		for (const moment of ["start", "end"]) if (!byId.has(`${scene.id}.${moment}`)) problems.push(`scene ${scene.id} needs a ${moment} frame`);
 		if (scene.on_screen !== null && scene.on_screen !== void 0 && scene.on_screen !== "") {
 			if (!frames.some((frame) => {
-				if (!isRecord$2(frame) || frame["scene"] !== scene.id) return false;
+				if (!isRecord$3(frame) || frame["scene"] !== scene.id) return false;
 				const resolved = typeof frame["same_as"] === "string" ? byId.get(frame["same_as"]) : frame;
-				return resolved !== void 0 && nonEmpty$2(resolved["keep_clear"]);
+				return resolved !== void 0 && nonEmpty$3(resolved["keep_clear"]);
 			})) problems.push(`scene ${scene.id} has on-screen text but no frame keeps a region clear for it`);
 		}
 	}
@@ -7329,10 +7520,10 @@ function latestAcceptedSeries(records) {
 function bibleDigest(bible) {
 	return digestJson(bible);
 }
-function isRecord$1(value) {
+function isRecord$2(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function nonEmpty$1(value) {
+function nonEmpty$2(value) {
 	return typeof value === "string" && value.trim().length > 0;
 }
 function fitOf(value) {
@@ -7345,16 +7536,16 @@ function fitOf(value) {
 */
 function validateBible(raw, goalId) {
 	const problems = [];
-	if (!isRecord$1(raw)) return ["bible.json is not a JSON object"];
+	if (!isRecord$2(raw)) return ["bible.json is not a JSON object"];
 	if (raw["schema"] !== "bungo-series/v1") problems.push("bible schema must be bungo-series/v1");
 	if (raw["goal_ref"] !== goalId) problems.push("bible goal_ref must name the goal it is for");
-	if (!nonEmpty$1(raw["logline"])) problems.push("bible needs a logline");
+	if (!nonEmpty$2(raw["logline"])) problems.push("bible needs a logline");
 	const episodes = raw["episodes"];
 	if (!Array.isArray(episodes) || episodes.length === 0) problems.push("bible needs at least one episode");
 	else {
 		const seen = /* @__PURE__ */ new Set();
 		for (const [i, episode] of episodes.entries()) {
-			if (!isRecord$1(episode)) {
+			if (!isRecord$2(episode)) {
 				problems.push(`episodes[${i}] is not an object`);
 				continue;
 			}
@@ -7362,32 +7553,32 @@ function validateBible(raw, goalId) {
 			if (typeof n !== "number" || !Number.isInteger(n) || n < 1) problems.push(`episodes[${i}] needs a whole episode number, from 1`);
 			else if (seen.has(n)) problems.push(`episodes[${i}] repeats episode ${n}`);
 			else seen.add(n);
-			if (!nonEmpty$1(episode["hook"])) problems.push(`episodes[${i}] needs a hook`);
+			if (!nonEmpty$2(episode["hook"])) problems.push(`episodes[${i}] needs a hook`);
 			if (!Array.isArray(episode["owns"]) || episode["owns"].length === 0 || !episode["owns"].every((v) => typeof v === "string" && v.trim().length > 0)) problems.push(`episodes[${i}] needs owns, the details it explains`);
 		}
 	}
-	if (!nonEmpty$1(raw["space"])) problems.push("bible needs a space setting");
+	if (!nonEmpty$2(raw["space"])) problems.push("bible needs a space setting");
 	if (!Array.isArray(raw["handoffs"]) || !raw["handoffs"].every((v) => typeof v === "string")) problems.push("handoffs must be a list of text");
-	if (!nonEmpty$1(raw["facts"])) problems.push("bible needs a fact lock, by reference to the material");
+	if (!nonEmpty$2(raw["facts"])) problems.push("bible needs a fact lock, by reference to the material");
 	return problems;
 }
 /** The shape problems of a bible review. Its findings are notes, never a verdict. */
 function validateSeriesReview(raw, goalId) {
 	const problems = [];
-	if (!isRecord$1(raw)) return ["series-review.json is not a JSON object"];
+	if (!isRecord$2(raw)) return ["series-review.json is not a JSON object"];
 	if (raw["schema"] !== "bungo-series-review/v1") problems.push("series-review schema must be bungo-series-review/v1");
 	if (raw["goal_ref"] !== goalId) problems.push("series-review goal_ref must name the goal it is for");
 	if (fitOf(raw["fit"]) === null) problems.push("series-review fit must be yes, partly or no");
-	if (!nonEmpty$1(raw["notes"])) problems.push("series-review needs notes");
+	if (!nonEmpty$2(raw["notes"])) problems.push("series-review needs notes");
 	if (!Array.isArray(raw["findings"]) || !raw["findings"].every((v) => typeof v === "string")) problems.push("findings must be a list of text");
 	return problems;
 }
 /** The bible of a bible document, as the host holds it. */
 function bibleOf(raw) {
-	if (!isRecord$1(raw) || !Array.isArray(raw["episodes"])) return null;
+	if (!isRecord$2(raw) || !Array.isArray(raw["episodes"])) return null;
 	const episodes = [];
 	for (const episode of raw["episodes"]) {
-		if (!isRecord$1(episode) || typeof episode["n"] !== "number") continue;
+		if (!isRecord$2(episode) || typeof episode["n"] !== "number") continue;
 		episodes.push({
 			n: episode["n"],
 			hook: typeof episode["hook"] === "string" ? episode["hook"] : "",
@@ -8437,7 +8628,10 @@ function renderPrompt(packet, shape) {
 	if (draft?.fill) lines.push(...fillSection(draft.fill));
 	if (draft?.recheck) lines.push(...recheckSection(draft.recheck));
 	if (draft?.fetched) lines.push(...fetchedSection(draft.fetched, draft.step));
-	if (packet.scope) {
+	if (packet.scope && packet.setup_task === "principles-audit") {
+		lines.push("## Scope of this audit", "");
+		lines.push(`The input \`${packet.scope.input}\` lays out exactly what is audited: ${packet.scope.sentences} section(s) of ${packet.scope.skills} principle skill(s), each section with an id. Give every section exactly one verdict, by its id, and nothing else.`, "Quote a passage of the section exactly as it is written. The host looks every quote up and rejects an audit that misses a section or quotes what is not there.", packet.scope.known > 0 ? `${packet.scope.known} finding(s) are on record from an earlier audit. A finding the person decided is not raised again while its wording stays the same.` : "No finding is on record yet.", "");
+	} else if (packet.scope) {
 		lines.push("## Scope of this check", "");
 		lines.push(`The input \`${packet.scope.input}\` lays out exactly what is compared: ${packet.scope.sentences} voice sentence(s), each with an id, against ${packet.scope.skills} skill(s). Go through every voice sentence against every skill, in that order, and nothing else.`, "Name a voice sentence by its id from that input, and quote the other sentence exactly as it is written, whole.", packet.scope.known > 0 ? `${packet.scope.known} pair(s) are already on record there. When a pair you find is one of them, repeat it with the same quotes; do not report it again under different wording.` : "No pair is on record yet.", "");
 	}
@@ -8448,7 +8642,7 @@ function renderPrompt(packet, shape) {
 	lines.push("## Skills to read", "");
 	if (packet.skills.length === 0) lines.push("None were composed for this role.", "");
 	for (const skill of packet.skills) lines.push(`- [${skill.axis}] \`${skill.id}\` (${skill.why}): read \`${skill.path}/${skill.entry}\``);
-	lines.push("", packet.setup_task === "voice-check" ? "Read exactly these copies. Where the voice and another skill disagree is what you report; do not settle it." : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.", "");
+	lines.push("", packet.setup_task === "voice-check" ? "Read exactly these copies. Where the voice and another skill disagree is what you report; do not settle it." : packet.setup_task === "principles" || packet.setup_task === "principles-review" || packet.setup_task === "principles-audit" ? "Read exactly these copies. Where two of them, or an edit and one of them, disagree is what you declare or report; do not settle it: the person decides." : "Read exactly these copies. If two of them disagree, stop and report it as a blocker instead of choosing one.", "");
 	if (packet.skills.some((skill) => skill.axis === "persona" && skill.why === "selected")) lines.push("A skill marked [persona] is about how you talk to the person in what they read from you: your notes, questions and read-backs. It is not about the copy, which follows the style and principles skills.", "");
 	if (packet.standard) {
 		lines.push("## Scoring standard", "");
@@ -8492,6 +8686,323 @@ function renderPrompt(packet, shape) {
 	lines.push("Use outcome \"blocked\" with `blockers` filled in when you cannot finish. Do not start other agents.", "Write no run id, attempt, nonce or digest into any file: the host knows which attempt this is and binds your files to it itself.");
 	lines.push("You cannot approve, adopt or publish anything: the host decides that after checking your files.", "");
 	return lines.join("\n");
+}
+// src/core/convergence.ts
+/**
+* Principle convergence (D-59): which of the person's words no principles
+* update has answered yet, and what bungo offers about them.
+*
+* Pure logic over what the host read. Convergence is offered, never run by
+* itself: the offer names a command, and only the person's keep or drop in
+* `bungo setup principles` changes a principle skill (rule 10). There is no
+* threshold here (rule 13): pending means that words exist that no recorded
+* principles update answered, not a count that reaches a number.
+*/
+/** A direction of the person's is handed to the `principles` task under this ref: story id and material name. */
+function directionRef(story, name) {
+	return `direction/${story}/${name}`;
+}
+/** Refs every recorded principles update answered. */
+function answeredRefs(updates) {
+	return new Set(updates.flatMap((update) => update.entries ?? []));
+}
+/**
+* The person-words on record that no principles update answered: the inputs
+* a `principles` task can rest an edit on. An agent's direction is never one
+* (D-58), and neither are the voice log's choice and feedback entries.
+*/
+function pendingConvergence(input) {
+	const answered = answeredRefs(input.updates);
+	const reactions = reactionsSinceUpdate(input.voiceLog, input.updates).map((e) => e.id);
+	const points = pointsSinceUpdate(input.voiceLog, input.updates).map((e) => e.id);
+	const directions = input.directions.filter((d) => fromPerson(d.source) && !answered.has(d.ref));
+	const audit = input.auditDecisions.filter((d) => !answered.has(d.ref)).map((d) => d.ref);
+	return {
+		reactions,
+		points,
+		directions: directions.map((d) => d.ref),
+		audit_decisions: audit,
+		house_rule: directions.filter((d) => d.house_rule).map((d) => d.ref),
+		total: reactions.length + points.length + directions.length + audit.length
+	};
+}
+function plural$1(n, one, many = `${one}s`) {
+	return `${n} ${n === 1 ? one : many}`;
+}
+/** What the pending words are, in a few words. */
+function pendingParts(pending) {
+	return [
+		pending.reactions.length > 0 ? plural$1(pending.reactions.length, "reaction") : "",
+		pending.points.length > 0 ? plural$1(pending.points.length, "confirmed point") : "",
+		pending.directions.length > 0 ? plural$1(pending.directions.length, "direction") : "",
+		pending.audit_decisions.length > 0 ? plural$1(pending.audit_decisions.length, "decision on an audit finding", "decisions on audit findings") : ""
+	].filter((p) => p !== "").join(", ");
+}
+/** True when there is anything to offer: pending words, a proposal waiting, or a question from an audit. */
+function offerShown(offer) {
+	return offer.pending.total > 0 || offer.stage.kind !== "none" || offer.basis_questions.length > 0 || offer.audit_findings.length > 0;
+}
+/**
+* The lines that offer principle convergence. They name what is pending and
+* the one command that moves it on; they never run it. The request to keep
+* or drop edits is offered between pieces (D-21's boundary); inside a piece
+* it is only announced, unless a pending direction of the person's carries
+* the house-rule mark, which asks for the rule itself to change now.
+*/
+function offerLines(offer) {
+	if (!offerShown(offer)) return [];
+	const lines = [];
+	const { pending, stage } = offer;
+	const houseRule = pending.house_rule.length > 0;
+	if (pending.total > 0) lines.push(`Principle convergence pending: ${plural$1(pending.total, "piece")} of the person's words on record that no principles update has answered (${pendingParts(pending)}).`);
+	const askNow = offer.between_pieces !== false || houseRule;
+	switch (stage.kind) {
+		case "none":
+		case "review_failed":
+			if (pending.total > 0) lines.push(`  Next for it: bungo setup assist principles (an agent proposes edits resting on those words, each edit declaring any conflict with a principle on record; an independent review follows; nothing changes until the person keeps an edit)${stage.kind === "review_failed" ? ". The last proposal passed no edit in review; the new one is given the findings" : ""}.`);
+			break;
+		case "in_flight":
+			lines.push(`  A ${stage.task} run is under way: bungo collect --run ${stage.run_id}`);
+			break;
+		case "held":
+			lines.push("  A proposal is collected and not reviewed yet: bungo setup assist principles-review");
+			break;
+		case "conflicts_undecided":
+			lines.push(`  The reviewed proposal declares ${plural$1(stage.flags.length, "conflict")} with principles on record. Each is discussed with the person before any keep or drop: \`bungo setup status\` shows the old passage, the new requirement and the person's words behind each; record what the person decides in their words: bungo setup decide --flag <id prefix> (${stage.flags.map((f) => f.slice(0, 12)).join(", ")}).`);
+			break;
+		case "ready": lines.push(askNow ? "  A reviewed proposal waits for the person to keep or drop each edit: bungo setup principles" : "  A reviewed proposal is drafted. It is offered between pieces (after this piece is accepted, or on a story with no round yet); `bungo setup principles` can be run at any time.");
+	}
+	if (houseRule && offer.between_pieces === false && stage.kind !== "in_flight") lines.push("  The person asked, in a direction marked as a house rule, for the rule itself to change, so this is offered inside the piece. Conflicts with principles on record are checked first and discussed with the person before any keep or drop.");
+	if (offer.basis_questions.length > 0) lines.push(`  The principles audit found ${plural$1(offer.basis_questions.length, "principle section")} that rest on no words of the person's on record. Each stays as it is; ask the person whether they agree with it, and record their answer in their words: bungo setup decide --flag <id prefix> (with --agree when they agree) (${offer.basis_questions.map((f) => f.slice(0, 12)).join(", ")}).`);
+	if (offer.audit_findings.length > 0) lines.push(`  The principles audit raised ${plural$1(offer.audit_findings.length, "finding")} the person has not decided: bungo setup status lists them; bungo setup decide --flag <id prefix> records the person's words (${offer.audit_findings.map((f) => f.slice(0, 12)).join(", ")}).`);
+	return lines;
+}
+const LAYER_SCOPE = {
+	shared: "project",
+	brand: "brand",
+	series: "series",
+	story: "story"
+};
+/**
+* Every place a layer names a skill, found by walking the layer as written.
+* Routing names models, never skills, and is not walked. Under `genres`, the
+* skill is the genre's, whatever layer declares the genre.
+*/
+function composedBy(layers, skillId) {
+	const out = [];
+	for (const layer of layers) {
+		const walk = (value, at, genre) => {
+			if (typeof value === "string") {
+				if (value === skillId) out.push({
+					layer: layer.label,
+					scope: genre !== void 0 ? "genre" : LAYER_SCOPE[layer.kind] ?? "project",
+					...genre !== void 0 ? { genre } : {},
+					at: at.filter((p) => !/^\d+$/.test(p)).join(".")
+				});
+				return;
+			}
+			if (Array.isArray(value)) {
+				value.forEach((item, i) => walk(item, [...at, String(i)], genre));
+				return;
+			}
+			if (value === null || typeof value !== "object") return;
+			for (const [key, item] of Object.entries(value)) {
+				if (at.length === 0 && (key === "routing" || key === "script_types")) continue;
+				const inGenre = at.length === 1 && at[0] === "genres" ? key : genre;
+				walk(item, [...at, key], inGenre);
+			}
+		};
+		walk(layer.doc, [], void 0);
+	}
+	return out;
+}
+function conflictFlagId(conflict, edit) {
+	return digestJson({
+		kind: "principle-conflict",
+		skill: conflict.skill,
+		quote: squash$1(conflict.quote),
+		new: edit.text !== void 0 ? squash$1(edit.text) : `${edit.change}:${squash$1(edit.find ?? "")}`
+	});
+}
+/** The conflict flags of the edits that passed review: what the person is asked about, and what is only noted. */
+function conflictFlags(edits, outcomes, at) {
+	const out = [];
+	for (const edit of edits) {
+		if (outcomes.get(edit.id) !== "pass") continue;
+		for (const conflict of edit.conflicts ?? []) {
+			const id = conflictFlagId(conflict, edit);
+			if (out.some((f) => f.id === id)) continue;
+			out.push({
+				id,
+				run_id: at.run_id,
+				review_run_id: at.review_run_id,
+				edit_id: edit.id,
+				skill: conflict.skill,
+				quote: conflict.quote,
+				kind: conflict.kind,
+				discuss: conflictNeedsDiscussion(conflict.kind),
+				edit: {
+					skill: edit.skill,
+					change: edit.change,
+					...edit.find !== void 0 ? { find: edit.find } : {},
+					...edit.text !== void 0 ? { text: edit.text } : {},
+					because: edit.because.slice()
+				},
+				...conflict.edit !== void 0 ? { linked_edit: conflict.edit } : {},
+				recorded_at: at.recorded_at
+			});
+		}
+	}
+	return out;
+}
+const AUDIT_VERDICTS = [
+	"coherent",
+	"scope_too_wide",
+	"scope_too_narrow",
+	"contradicts",
+	"duplicates",
+	"no_person_words",
+	"stale"
+];
+const HEADING = /^#{1,6}\s+(.*)$/;
+/**
+* The sections of a principle skill's markdown: front matter is left out, a
+* heading starts a section and a section with nothing under its heading is
+* part of the next one. The id changes only with the section's wording.
+*/
+function principleSections(skill, texts) {
+	const out = [];
+	for (const raw of texts) {
+		const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+		let heading = "";
+		let lines = [];
+		const flush = () => {
+			const text = lines.join("\n").trim();
+			if (lines.filter((l) => !HEADING.test(l)).join("\n").trim() !== "") out.push({
+				id: `s-${digestJson({
+					skill,
+					text: squash$1(text)
+				}).slice(0, 12)}`,
+				skill,
+				heading,
+				text
+			});
+		};
+		for (const line of body.split(/\r?\n/)) {
+			const match = HEADING.exec(line);
+			if (match) {
+				if (lines.filter((l) => !HEADING.test(l)).join("").trim() !== "") {
+					flush();
+					lines = [];
+				}
+				heading = (match[1] ?? "").trim();
+				lines.push(line);
+				continue;
+			}
+			lines.push(line);
+		}
+		flush();
+	}
+	const seen = /* @__PURE__ */ new Set();
+	return out.filter((s) => seen.has(s.id) ? false : (seen.add(s.id), true));
+}
+function isRecord$1(value) {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function nonEmpty$1(value) {
+	return typeof value === "string" && value.trim() !== "";
+}
+/**
+* The host's check of an audit: one verdict for every section it laid out,
+* and every quote found word for word where the verdict says it is. An
+* audit that misses a section, or quotes what is not there, is rejected.
+*/
+function validatePrinciplesAudit(raw, expected) {
+	if (!isRecord$1(raw)) return ["principles-audit.json is not a JSON object"];
+	const problems = [];
+	const verdicts = raw["verdicts"];
+	if (!Array.isArray(verdicts)) return ["verdicts must be a list: one verdict for every section in the scope input"];
+	const seen = /* @__PURE__ */ new Set();
+	for (const [i, item] of verdicts.entries()) {
+		const at = `verdicts[${i}]`;
+		if (!isRecord$1(item)) {
+			problems.push(`${at} is not an object`);
+			continue;
+		}
+		const section = expected.sections.find((s) => s.id === item["section_id"]);
+		if (!section) {
+			problems.push(`${at}.section_id is not a section of the scope input`);
+			continue;
+		}
+		if (seen.has(section.id)) problems.push(`${at}: section ${section.id} has a verdict already`);
+		seen.add(section.id);
+		const verdict = item["verdict"];
+		if (!AUDIT_VERDICTS.includes(verdict)) problems.push(`${at}.verdict must be one of ${AUDIT_VERDICTS.join(", ")}`);
+		const quote = item["quote"];
+		if (!nonEmpty$1(quote)) problems.push(`${at} needs quote: a passage of the section, exactly`);
+		else if (!section.text.includes(quote)) problems.push(`${at}.quote is not in section ${section.id} of "${section.skill}" word for word`);
+		if (verdict === "contradicts" || verdict === "duplicates") {
+			const other = expected.skills.find((s) => s.id === item["other_skill"]);
+			const otherQuote = item["other_quote"];
+			if (!other) problems.push(`${at}.other_skill must name a principle skill of the scope input`);
+			else if (!nonEmpty$1(otherQuote) || !other.texts.some((t) => t.includes(otherQuote))) problems.push(`${at}.other_quote is not in "${other.id}" word for word`);
+		}
+		if (!nonEmpty$1(item["note"])) problems.push(`${at} needs a note`);
+	}
+	for (const section of expected.sections) if (!seen.has(section.id)) problems.push(`section ${section.id} of "${section.skill}" has no verdict`);
+	return problems;
+}
+function auditFindingId(input) {
+	return digestJson({
+		kind: "principles-audit",
+		skill: input.skill,
+		section: squash$1(input.section),
+		verdict: input.verdict,
+		...input.other_quote !== void 0 ? { other: squash$1(input.other_quote) } : {},
+		...input.layers !== void 0 ? { layers: [...input.layers].sort() } : {}
+	});
+}
+/** The findings of a validated audit, each with its identity and the run that first raised it. */
+function auditFindings(raw, sections, layersOf, runId, previous) {
+	const verdicts = isRecord$1(raw) && Array.isArray(raw["verdicts"]) ? raw["verdicts"] : [];
+	const out = [];
+	for (const item of verdicts.filter(isRecord$1)) {
+		const verdict = item["verdict"];
+		if (verdict === "coherent") continue;
+		const section = sections.find((s) => s.id === item["section_id"]);
+		if (!section) continue;
+		const pair = verdict === "contradicts" || verdict === "duplicates";
+		const layers = verdict === "scope_too_wide" || verdict === "scope_too_narrow" ? layersOf(section.skill) : void 0;
+		const id = auditFindingId({
+			skill: section.skill,
+			section: section.text,
+			verdict,
+			...pair && typeof item["other_quote"] === "string" ? { other_quote: item["other_quote"] } : {},
+			...layers !== void 0 ? { layers } : {}
+		});
+		if (out.some((f) => f.id === id)) continue;
+		out.push({
+			id,
+			skill: section.skill,
+			section_id: section.id,
+			heading: section.heading,
+			section: section.text,
+			verdict,
+			quote: String(item["quote"]),
+			...pair ? {
+				other_skill: String(item["other_skill"]),
+				other_quote: String(item["other_quote"])
+			} : {},
+			...layers !== void 0 ? { layers } : {},
+			note: String(item["note"]),
+			raised_by: previous.find((p) => p.id === id)?.raised_by ?? runId
+		});
+	}
+	return out;
+}
+/** The ref a decision on an audit finding is handed to the `principles` task under. */
+function auditDecisionRef(decisionId) {
+	return `audit/${decisionId.slice(0, 16)}`;
 }
 // src/core/suggest.ts
 /**
@@ -9631,7 +10142,11 @@ function setupFiles(project) {
 		voiceCheck: path.join(project.setupDir, "voice-check.json"),
 		decisions: path.join(project.setupDir, "voice-check-decisions.json"),
 		standard: path.join(project.setupDir, "standard.json"),
-		principlesUpdates: path.join(project.setupDir, "principles-updates.json")
+		principlesUpdates: path.join(project.setupDir, "principles-updates.json"),
+		principleConflicts: path.join(project.setupDir, "principle-conflicts.json"),
+		principleConflictDecisions: path.join(project.setupDir, "principle-conflict-decisions.json"),
+		principlesAudit: path.join(project.setupDir, "principles-audit.json"),
+		principlesAuditDecisions: path.join(project.setupDir, "principles-audit-decisions.json")
 	};
 }
 const STANDARD_REL = `${SETUP_REL}/standard.json`;
@@ -10795,11 +11310,20 @@ function cmdNext(deps, projectDir, storyId) {
 		runnable: false
 	};
 	data["recommended"] = recommendedCommand(ctx.story, loop, goalLines.length > 0);
+	const convergence = offerOnIterate(ctx.layers) ? convergenceOffer(project, ctx.story) : null;
+	data["principles_convergence"] = convergence ? {
+		pending: convergence.pending,
+		stage: convergence.stage,
+		between_pieces: convergence.between_pieces,
+		basis_questions: convergence.basis_questions,
+		audit_findings: convergence.audit_findings
+	} : { offer_on_iterate: false };
 	const text = [
 		`Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
 		...goalLines,
 		...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
 		...acceptedPieceLines(ctx.story),
+		...convergence ? offerLines(convergence) : [],
 		`Modules: ${moduleLine(ctx.modules)}`,
 		"Staged path (optional; `bungo draft` does not need it):",
 		...stagedSetUp ? describeStep(step).map((line) => `  ${line}`) : [`  not set up for stage ${stagedStage}: no route for ${missingRoutes.join(", ")}. Nothing on it can run, so nothing on it is recommended, and it asks for nothing; the draft loop above is the way on. To use it, a person names those routes in a rules layer; bungo picks no model.`, ...step.kind === "dispatch" && !ctx.compose(step.stage, step.role).route ? ["  Route: not configured for this role"] : []]
@@ -13048,14 +13572,22 @@ function setupCollectSpec(project, loaded) {
 				case "standard": return validateStandardProposal(doc);
 				case "samples-review":
 				case "standard-review":
-				case "principles-review": return validateReview(doc, loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest));
+				case "principles-review": return [...validateReview(doc, loaded.review_targets.map(({ run_id: _ignored, ...rest }) => rest)), ...loaded.context.edit_ids !== void 0 ? editVerdictProblems(doc, loaded.context.edit_ids) : []];
+				case "principles-audit": {
+					const skills = principleTexts(project, loaded);
+					return skills ? validatePrinciplesAudit(doc, {
+						sections: skills.flatMap((t) => principleSections(t.id, t.texts)),
+						skills
+					}) : ["a principle skill changed since this audit was dispatched; run `bungo setup assist principles-audit` again"];
+				}
 				case "voice-log": return validateVoiceLogProposal(doc, loaded.context.refs ?? []);
 				case "principles": {
 					const skills = principleTexts(project, loaded);
 					return skills ? validatePrinciplesProposal(doc, {
 						skills,
 						entryIds: loaded.context.entries ?? [],
-						points: loaded.context.points ?? []
+						points: loaded.context.points ?? [],
+						declarations: loaded.context.declarations === true
 					}) : ["a principle skill changed since this proposal was dispatched; run `bungo setup assist principles` again"];
 				}
 				case "voice-check": {
@@ -13085,18 +13617,15 @@ function setupCollectSpec(project, loaded) {
 					lines: ["The proposed principle edits are held. They are not shown to anyone until an independent review passes.", "Next: bungo setup assist principles-review"],
 					data: {}
 				};
+				case "principles-review": return principlesReviewHeld(project, run, readCandidateJson(frozen, main), at);
+				case "principles-audit": return principlesAuditHeld(project, run, readCandidateJson(frozen, main), at);
 				case "samples-review":
-				case "standard-review":
-				case "principles-review": {
+				case "standard-review": {
 					const review = readCandidateJson(frozen, main);
 					const words = run.task === "samples-review" ? {
 						what: "the sample lines",
 						choose: "choose",
 						again: "samples (a new set)"
-					} : run.task === "principles-review" ? {
-						what: "the proposed principle edits",
-						choose: "principles",
-						again: "principles (a new proposal; it is given these findings)"
 					} : {
 						what: "the proposed scoring standards",
 						choose: "standard",
@@ -13162,6 +13691,295 @@ function setupCollectSpec(project, loaded) {
 		alreadyHeld: "Next: bungo setup status"
 	};
 }
+/**
+* A principles review is collected (D-59). It gives a verdict per edit:
+* the edits that pass are offered and those that fail are not, with the
+* findings. Linked edits share the outcome. The conflicts the edits that
+* passed declare are copied into the setup dir, so `setup decide` can find
+* them; the ones the person discusses hold back the keep/drop list until
+* each has a decision, and a duplicate is only noted.
+*/
+function principlesReviewHeld(project, run, doc, at) {
+	const review = doc;
+	const target = run.review_targets[0];
+	const proposalRun = listSetupRuns(project, "principles").find((r) => r.run_id === target?.run_id);
+	const edits = proposalRun ? editsOf(frozenDoc(project, proposalRun)) : [];
+	const outcomes = editOutcomes(edits, doc);
+	const passed = edits.filter((e) => outcomes.get(e.id) === "pass");
+	const failed = edits.filter((e) => outcomes.get(e.id) === "fail");
+	const findingLines = (ids) => review.findings.filter((f) => ids === null || f.target === void 0 || ids.has(f.target)).map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`);
+	if (passed.length === 0 && (edits.length > 0 || review.verdict !== "pass")) return {
+		run,
+		lines: [
+			"The independent review of the proposed principle edits passed none of them; they will not be shown:",
+			...findingLines(null),
+			"Next: bungo setup assist principles (a new proposal; it is given these findings)"
+		],
+		data: {
+			verdict: "fail",
+			passed: [],
+			failed: failed.map((e) => e.id)
+		}
+	};
+	const fresh = conflictFlags(edits, outcomes, {
+		run_id: proposalRun?.run_id ?? "",
+		review_run_id: run.run_id,
+		recorded_at: at
+	});
+	const record = loadConflictRecord(project);
+	const added = fresh.filter((f) => !record.flags.some((k) => k.id === f.id && k.run_id === f.run_id));
+	if (added.length > 0) writeJson(setupFiles(project).principleConflicts, {
+		schema: "bungo-principle-conflicts/v1",
+		flags: [...record.flags, ...added]
+	});
+	const decisions = loadConflictDecisions(project);
+	const discuss = fresh.filter((f) => f.discuss && !currentDecision(decisions, f.id));
+	const noted = fresh.filter((f) => !f.discuss);
+	return {
+		run,
+		lines: [
+			`The independent review of the proposed principle edits passed ${passed.length} of ${edits.length}: ${passed.map((e) => e.id).join(", ") || "none"}.`,
+			...failed.length > 0 ? [`Held back, not shown to the person (${failed.map((e) => e.id).join(", ")}); the next proposal is given them with the findings:`, ...findingLines(new Set(failed.map((e) => e.id)))] : [],
+			...noted.length > 0 ? [`${noted.length} declared duplicate(s) of a passage on record: noted beside the edit and settled without discussion; the person still keeps or drops the edit.`] : [],
+			...discuss.length > 0 ? [
+				`${discuss.length} declared conflict(s) with principles on record go to the person first. The keep/drop list is held back until each has the person's decision:`,
+				...discuss.map((f) => `  ${f.id.slice(0, 12)}  ${f.kind}: ${f.edit_id} against ${f.skill}: "${brief(f.quote, 200)}"`),
+				"Show the person each conflict (bungo setup status shows the old passage, the new requirement and their words behind each) and record what they decide, in their words: bungo setup decide --flag <id prefix>"
+			] : ["Next, the person decides: bungo setup principles (at a terminal; without one it prints what to show them and the relayed form)"]
+		],
+		data: {
+			verdict: "pass",
+			passed: passed.map((e) => e.id),
+			failed: failed.map((e) => e.id),
+			conflicts: fresh,
+			undecided_conflicts: discuss.map((f) => f.id)
+		}
+	};
+}
+/**
+* What the person is shown about a declared conflict before any keep or
+* drop (D-59): the old passage and the person's words on record behind it,
+* the new requirement and the person's words behind it.
+*/
+function conflictDiscussionLines(project, setup, flag, words = wordsByRef(project, setup)) {
+	const behindOld = loadPrinciplesUpdates(project).flatMap((u) => u.edits.filter((e) => e.skill === flag.skill && e.confirmed && e.applied && (e.text ?? "").includes(flag.quote)).flatMap((e) => e.because.map((ref) => words.get(ref)).filter((w) => w !== void 0)));
+	const decisions = loadAuditDecisions(project);
+	const agreed = decisions.filter((d) => d.agrees === true && d.skill === flag.skill && d.section.includes(flag.quote) && currentDecision(decisions, d.flag_id) === d);
+	const behindNew = flag.edit.because.map((ref) => words.get(ref)).filter((w) => w !== void 0);
+	const change = flag.edit.change === "add" ? `add to ${flag.edit.skill}: ${flag.edit.text ?? ""}` : flag.edit.change === "remove" ? `remove from ${flag.edit.skill}: ${flag.edit.find ?? ""}` : `replace in ${flag.edit.skill}: ${flag.edit.find ?? ""} -> ${flag.edit.text ?? ""}`;
+	return [
+		`  ${flag.id.slice(0, 12)}  the new edit ${flag.kind} a principle on record (edit ${flag.edit_id}${flag.linked_edit !== void 0 ? `, together with ${flag.linked_edit}` : ""})`,
+		`      on record, ${flag.skill}: "${brief(flag.quote, 300)}"`,
+		...behindOld.length + agreed.length > 0 ? [
+			"      the person's words behind it:",
+			...behindOld.map((w) => `        "${brief(w, 200)}"`),
+			...agreed.map((d) => `        "${brief(d.verbatim, 200)}"`)
+		] : ["      no words of the person's are on record behind it"],
+		`      the new requirement: ${brief(change, 300)}`,
+		"      the person's words behind it:",
+		...behindNew.map((w) => `        "${brief(w, 200)}"`)
+	];
+}
+/**
+* The principle conflicts and audit findings whose id starts with the prefix,
+* on record or decided before (a finding a later audit did not raise again
+* is found by its decision).
+*/
+function principleFlagsMatching(project, prefix) {
+	const out = [];
+	const conflictDecisions = loadConflictDecisions(project);
+	for (const flag of loadConflictRecord(project).flags) {
+		if (!flag.id.startsWith(prefix) || out.some((h) => h.id === flag.id)) continue;
+		out.push({
+			kind: "conflict",
+			id: flag.id,
+			flag,
+			decided: currentDecision(conflictDecisions, flag.id) !== void 0
+		});
+	}
+	const auditDecisions = loadAuditDecisions(project);
+	for (const finding of loadAuditRecord(project)?.findings ?? []) {
+		if (!finding.id.startsWith(prefix)) continue;
+		const decision = currentDecision(auditDecisions, finding.id) ?? null;
+		out.push({
+			kind: "audit",
+			id: finding.id,
+			finding,
+			decision,
+			decided: decision !== null
+		});
+	}
+	for (const decision of auditDecisions) {
+		if (!decision.flag_id.startsWith(prefix) || out.some((h) => h.id === decision.flag_id)) continue;
+		out.push({
+			kind: "audit",
+			id: decision.flag_id,
+			finding: null,
+			decision: currentDecision(auditDecisions, decision.flag_id) ?? decision,
+			decided: true
+		});
+	}
+	return out;
+}
+/**
+* `bungo setup decide` on a principle conflict or an audit finding (D-59):
+* the person's decision, in their own words, typed or relayed, in its own
+* decisions file. A decided flag is not raised again (`flag_decided`);
+* `--supersede` revises the person's earlier decision, as in D-25.
+*/
+async function decidePrincipleFlag(deps, project, setup, hits, relay, options, at) {
+	const supersede = options.supersede === true;
+	const undecided = hits.filter((h) => !h.decided);
+	const decidedHits = hits.filter((h) => h.decided);
+	const what = (h) => h.kind === "conflict" ? "Principle conflict" : "Audit finding";
+	let hit;
+	if (!supersede) {
+		if (undecided.length === 1) hit = undecided[0];
+		else if (undecided.length === 0 && decidedHits.length === 1) {
+			const old = decidedHits[0];
+			const short = old.id.slice(0, 12);
+			const decision = old.kind === "conflict" ? currentDecision(loadConflictDecisions(project), old.id) : old.decision;
+			throw configError("flag_decided", `${what(old)} ${short} is already decided${decision ? `, ${sourceText(decision.source)}, recorded ${stamp(decision.recorded_at, deps.timeZone)}: "${brief(decision.verbatim, 200)}"` : ""}. Nothing was recorded. If the person changed their mind, record their new words as a revision; the earlier decision stays on record as superseded:\n  bungo setup decide --flag ${short} --supersede ${RELAY_HINT}`, {
+				flag_id: old.id,
+				...decision ? { decision: decisionId(decision) } : {},
+				command: `bungo setup decide --flag ${short} --supersede ${RELAY_HINT}`
+			});
+		} else throw configError("flag_not_found", `"${options.flag ?? ""}" does not name exactly one undecided flag. See \`bungo setup status\`.`);
+	} else if (decidedHits.length === 1) hit = decidedHits[0];
+	else if (decidedHits.length === 0 && undecided.length === 1) {
+		const short = undecided[0].id.slice(0, 12);
+		throw configError("flag_not_decided", `${what(undecided[0])} ${short} has no decision yet, so there is nothing to supersede. Nothing was recorded. Record the person's first decision without --supersede:\n  bungo setup decide --flag ${short} ${RELAY_HINT}`, { flag_id: undecided[0].id });
+	} else throw configError("flag_not_found", `"${options.flag ?? ""}" does not name exactly one decided flag to revise. See \`bungo setup status\`.`);
+	const basisQuestion = hit.kind === "audit" && (hit.finding?.verdict ?? hit.decision?.verdict) === "no_person_words";
+	if (options.agree === true && !basisQuestion) throw configError("agree_not_basis", "--agree is only for a finding of the principles audit that a principle rests on no words of the person's. Nothing was recorded.");
+	const earlier = supersede && hit.kind === "conflict" ? currentDecision(loadConflictDecisions(project), hit.id) : supersede && hit.kind === "audit" ? hit.decision ?? void 0 : void 0;
+	let verbatim;
+	let source = HUMAN_SOURCE;
+	let agrees = options.agree === true;
+	if (relay) {
+		verbatim = relay.words;
+		source = relayedSource(relay.from, relay.words);
+	} else {
+		const shown = hit.kind === "conflict" ? conflictDiscussionLines(project, setup, hit.flag) : auditFindingLines(hit.finding ? [hit.finding] : []);
+		heading(deps.human, hit.kind === "conflict" ? "Project setup: a proposed principle edit conflicts with one on record" : "Project setup: a finding of the principles audit", [...shown, ...earlier ? [`You decided before (${decisionId(earlier).slice(0, 12)}, ${sourceText(earlier.source)}): "${brief(earlier.verbatim, 200)}". Your new decision supersedes it; it stays on record as superseded.`] : []]);
+		if (basisQuestion) {
+			const answer = await deps.human.ask("This principle rests on no words of yours on record. It stays as it is either way. Do you agree with it as it stands? [y] yes, it stays as mine  ·  [n] no");
+			agrees = ["y", "yes"].includes(answer.trim().toLowerCase());
+		}
+		verbatim = await deps.human.ask(hit.kind === "conflict" ? "What do you decide? Answer in your own words: which one should stand, or how the two go together." : basisQuestion && agrees ? "In your own words, why does it stay? Your words become its basis." : "What should happen to this principle? Answer in your own words.");
+		if (verbatim.trim() === "") throw notReady("decision_empty", "No answer was typed. Nothing was recorded.");
+		await confirm(deps.human, [`your decision about this ${hit.kind === "conflict" ? "conflict" : "finding"}: "${brief(verbatim, 200)}"${agrees ? " (you agree with the principle as it stands)" : ""}`], "decision_declined");
+	}
+	const supersedes = earlier ? { supersedes: decisionId(earlier) } : {};
+	let id;
+	if (hit.kind === "conflict") {
+		const flag = hit.flag;
+		const decision = {
+			flag_id: flag.id,
+			skill: flag.skill,
+			quote: flag.quote,
+			kind: flag.kind,
+			new: flag.edit.text ?? `${flag.edit.change}: ${flag.edit.find ?? ""}`,
+			verbatim,
+			source,
+			recorded_at: at,
+			...supersedes
+		};
+		writeJson(setupFiles(project).principleConflictDecisions, {
+			schema: "bungo-principle-conflict-decisions/v1",
+			decisions: [...loadConflictDecisions(project), decision]
+		});
+		id = decisionId(decision);
+	} else {
+		const base = hit.finding ?? hit.decision;
+		const decision = {
+			flag_id: hit.id,
+			skill: base?.skill ?? "",
+			section: hit.finding?.section ?? (hit.decision ? hit.decision.section : ""),
+			verdict: hit.finding?.verdict ?? hit.decision?.verdict,
+			verbatim,
+			source,
+			recorded_at: at,
+			...supersedes,
+			...agrees ? { agrees: true } : {}
+		};
+		writeJson(setupFiles(project).principlesAuditDecisions, {
+			schema: "bungo-principles-audit-decisions/v1",
+			decisions: [...loadAuditDecisions(project), decision]
+		});
+		id = decisionId(decision);
+	}
+	const who = relay ? `the person's decision, ${sourceText(source)}: "${brief(verbatim, 200)}"` : "your decision";
+	const lines = [];
+	const next = [];
+	if (hit.kind === "conflict") {
+		const left = undecidedConflicts(project, hit.flag.run_id);
+		lines.push(`${who} ${id.slice(0, 12)} about conflict ${hit.id.slice(0, 12)} (${hit.flag.kind} ${hit.flag.skill}), in ${SETUP_REL}/principle-conflict-decisions.json. It is not raised again unless the wording of the passage or of the edit changes.${earlier ? ` It supersedes ${decisionId(earlier).slice(0, 12)}, which stays on record as superseded.` : ""}`);
+		if (left.length > 0) next.push(`${left.length} more conflict(s) of the proposal wait for the person: bungo setup decide --flag <id prefix> (bungo setup status lists them)`);
+		else next.push("the same proposal resumes: the person keeps or drops each edit, a conflicted edit next to their decision: bungo setup principles");
+	} else if (agrees) {
+		lines.push(`${who} ${id.slice(0, 12)}: the person agrees with the principle as it stands; their words are recorded as its basis in ${SETUP_REL}/principles-audit-decisions.json, and a later audit is shown them.${earlier ? ` It supersedes ${decisionId(earlier).slice(0, 12)}.` : ""}`);
+		next.push("bungo setup status");
+	} else {
+		lines.push(`${who} ${id.slice(0, 12)} about audit finding ${hit.id.slice(0, 12)}, in ${SETUP_REL}/principles-audit-decisions.json. It is pending for the next principles proposal, which may rest an edit on it.${earlier ? ` It supersedes ${decisionId(earlier).slice(0, 12)}, which stays on record as superseded.` : ""}`);
+		next.push("bungo setup assist principles");
+	}
+	return {
+		exit: 0,
+		data: {
+			kind: hit.kind === "conflict" ? "principle-conflict" : "audit-finding",
+			flag_id: hit.id,
+			decision: id,
+			source,
+			...earlier ? { supersedes: decisionId(earlier) } : {},
+			...agrees ? { agrees: true } : {}
+		},
+		text: recorded(lines, next)
+	};
+}
+/**
+* A principles audit is collected (D-59). The host checked that it gives one
+* verdict per section and that every quote is where it says. Its findings
+* are recorded as flags right away, as the voice check's are: raising one
+* needs no confirmation, deciding one does. A finding the person already
+* decided is not raised again.
+*/
+function principlesAuditHeld(project, run, doc, at) {
+	const texts = principleTexts(project, run) ?? [];
+	const sections = texts.flatMap((t) => principleSections(t.id, t.texts));
+	const previous = loadAuditRecord(project);
+	const findings = auditFindings(doc, sections, (skill) => composingLayers(project, skill), run.run_id, previous?.findings ?? []);
+	const record = {
+		schema: "bungo-principles-audit-record/v1",
+		run_id: run.run_id,
+		attempt_id: attemptId(run),
+		recorded_at: at,
+		skills: run.context.principles ?? [],
+		sections: sections.length,
+		findings
+	};
+	writeJson(setupFiles(project).principlesAudit, record);
+	const recorded = saveRun(project, run, "adopted", `${findings.length} finding(s) recorded in ${SETUP_REL}/principles-audit.json`, at);
+	const decisions = loadAuditDecisions(project);
+	const open = findings.filter((f) => !currentDecision(decisions, f.id));
+	const decided = findings.length - open.length;
+	return {
+		run: recorded,
+		lines: [
+			`Recorded the principles audit: ${sections.length} section(s) of ${texts.length} principle skill(s), one verdict each; ${findings.length} finding(s), ${open.length} not decided yet${decided > 0 ? ` (${decided} the person decided before are not raised again)` : ""}.`,
+			...auditFindingLines(open),
+			...open.length > 0 ? ["Nothing is changed by an audit. The person decides each finding in their own words: bungo setup decide --flag <id prefix>. A principle that rests on no words of theirs stays as it is; ask whether they agree with it (--agree records their agreement as its basis)."] : []
+		],
+		data: {
+			findings,
+			undecided: open.length,
+			sections: sections.length
+		}
+	};
+}
+function auditFindingLines(findings) {
+	return findings.map((f) => `  ${f.id.slice(0, 12)}  ${f.verdict} in ${f.skill}${f.heading !== "" ? ` (${f.heading})` : ""}: "${brief(f.quote, 200)}"${f.other_quote !== void 0 ? `\n      the other passage, ${f.other_skill ?? ""}: "${brief(f.other_quote, 200)}"` : ""}${f.layers !== void 0 ? `\n      composed by: ${f.layers.join(", ") || "no layer"}` : ""}\n      the auditor's note: ${f.note}`);
+}
 function lockedSkill(lock, id) {
 	const item = lock.skills[id];
 	return {
@@ -13210,15 +14028,307 @@ function earlierFailed(project, task) {
 		const frozen = frozenDir(project, run.run_id);
 		if (candidateDigest(scanDir(frozen)) !== run.tree_sha256) continue;
 		const review = samplesReview(project, run);
-		if (!review || review.verdict !== "fail") continue;
+		if (!review) continue;
+		const proposal = readCandidateJson(frozen, setupTaskDef(task).required[0] ?? "");
+		if (review.verdict === "fail") {
+			out.push({
+				run_id: run.run_id,
+				round: run.round,
+				proposal,
+				findings: review.findings
+			});
+			continue;
+		}
+		if (task !== "principles") continue;
+		const state = principlesReviewState(project, run);
+		if (!state || state.failed.length === 0) continue;
+		const failed = new Set(state.failed.map((e) => e.id));
+		const doc = proposal;
 		out.push({
 			run_id: run.run_id,
 			round: run.round,
-			proposal: readCandidateJson(frozen, setupTaskDef(task).required[0] ?? ""),
-			findings: review.findings
+			proposal: {
+				...doc,
+				edits: (doc.edits ?? []).filter((e) => e.id !== void 0 && failed.has(e.id))
+			},
+			findings: review.findings.filter((f) => f.target === void 0 || failed.has(f.target))
 		});
 	}
 	return out;
+}
+/**
+* The person's own directions on every story, with their words read from the
+* host's copy. A copy whose digest no longer matches is left out. An agent's
+* direction is never one of them (D-58).
+*/
+function personDirections(project) {
+	const out = [];
+	for (const id of listStoryIds(project)) {
+		let story;
+		try {
+			story = loadStory(project, id);
+		} catch (error) {
+			if (error instanceof BungoError) continue;
+			throw error;
+		}
+		for (const m of story.material ?? []) {
+			if (m.kind !== "direction" || m.decided_by?.by !== "person") continue;
+			const file = path.join(project.root, ...m.path.split("/"));
+			if (!exists(file)) continue;
+			const words = fs.readFileSync(file, "utf8");
+			if (sha256(words) !== m.sha256) continue;
+			out.push({
+				ref: directionRef(story.id, m.name),
+				story: story.id,
+				name: m.name,
+				sha256: m.sha256,
+				words,
+				source: m.decided_by.source,
+				added_at: m.added_at,
+				house_rule: m.house_rule !== void 0
+			});
+		}
+	}
+	return out;
+}
+function loadConflictRecord(project) {
+	return readJsonIfExists(setupFiles(project).principleConflicts) ?? {
+		schema: "bungo-principle-conflicts/v1",
+		flags: []
+	};
+}
+function loadConflictDecisions(project) {
+	return readJsonIfExists(setupFiles(project).principleConflictDecisions)?.decisions ?? [];
+}
+function loadAuditRecord(project) {
+	return readJsonIfExists(setupFiles(project).principlesAudit) ?? null;
+}
+function loadAuditDecisions(project) {
+	return readJsonIfExists(setupFiles(project).principlesAuditDecisions)?.decisions ?? [];
+}
+/** The person's current decisions on audit findings that ask for something: inputs of the `principles` task. */
+function auditDecisionInputs(project) {
+	const decisions = loadAuditDecisions(project);
+	const out = [];
+	for (const state of decisionStates(decisions)) {
+		if (state.state !== "current") continue;
+		const d = decisions.find((x) => decisionId(x) === state.id);
+		if (!d || d.agrees === true) continue;
+		out.push({
+			ref: auditDecisionRef(state.id),
+			flag_id: d.flag_id,
+			skill: d.skill,
+			section: d.section,
+			verdict: d.verdict,
+			words: d.verbatim,
+			source: d.source,
+			recorded_at: d.recorded_at
+		});
+	}
+	return out;
+}
+/** Audit findings on record that the person has not decided. */
+function openAuditFindings(project) {
+	const record = loadAuditRecord(project);
+	if (!record) return [];
+	const decisions = loadAuditDecisions(project);
+	return record.findings.filter((f) => !currentDecision(decisions, f.id));
+}
+function pendingNow(project, setup = loadSetup(project)) {
+	return pendingConvergence({
+		voiceLog: setup.voiceLog,
+		updates: loadPrinciplesUpdates(project),
+		directions: personDirections(project),
+		auditDecisions: auditDecisionInputs(project)
+	});
+}
+/** The frozen document of a held or adopted setup run, by its id; null when there is none. */
+function frozenDocOf(project, runId) {
+	const run = listSetupRuns(project).find((r) => r.run_id === runId);
+	return run ? frozenDoc(project, run) : null;
+}
+/** A principles proposal's review, with what it says about each edit (D-59). Null when it is not reviewed. */
+function principlesReviewState(project, proposal) {
+	const review = samplesReview(project, proposal);
+	if (!review) return null;
+	const edits = editsOf(frozenDoc(project, proposal));
+	const outcomes = editOutcomes(edits, frozenDocOf(project, review.run_id));
+	return {
+		review,
+		edits,
+		outcomes,
+		passed: edits.filter((e) => outcomes.get(e.id) === "pass"),
+		failed: edits.filter((e) => outcomes.get(e.id) === "fail")
+	};
+}
+/** Conflicts of a proposal's reviewed edits that the person discusses and has not decided yet. */
+function undecidedConflicts(project, runId) {
+	const decisions = loadConflictDecisions(project);
+	return loadConflictRecord(project).flags.filter((f) => f.run_id === runId && f.discuss && !currentDecision(decisions, f.id));
+}
+function convergenceStage(project) {
+	const flying = listSetupRuns(project).find((r) => IN_FLIGHT.includes(r.state) && (r.task === "principles" || r.task === "principles-review"));
+	if (flying) return {
+		kind: "in_flight",
+		run_id: flying.run_id,
+		task: flying.task
+	};
+	const proposal = latestHeld(project, "principles");
+	if (!proposal) return { kind: "none" };
+	let state;
+	try {
+		state = principlesReviewState(project, proposal);
+	} catch (error) {
+		if (error instanceof BungoError) return { kind: "held" };
+		throw error;
+	}
+	if (!state) return { kind: "held" };
+	if (state.edits.length === 0 ? state.review.verdict !== "pass" : state.passed.length === 0) return { kind: "review_failed" };
+	const open = undecidedConflicts(project, proposal.run_id);
+	if (open.length > 0) return {
+		kind: "conflicts_undecided",
+		flags: open.map((f) => f.id)
+	};
+	return { kind: "ready" };
+}
+/**
+* A story stands between pieces when nothing was written for it yet, or when
+* the person accepted a piece after the last round, rewrite or reaction.
+*/
+function betweenPieces(story) {
+	let lastWork = -1;
+	let lastAccept = -1;
+	story.records.forEach((r, i) => {
+		if (r.type === "draft" || r.type === "rewrite" || r.type === "reaction") lastWork = i;
+		if (r.type === "acceptance" && fromPerson(r.source)) lastAccept = i;
+	});
+	return lastWork === -1 || lastAccept > lastWork;
+}
+function convergenceOffer(project, story) {
+	const open = openAuditFindings(project);
+	return {
+		pending: pendingNow(project),
+		stage: convergenceStage(project),
+		between_pieces: story ? betweenPieces(story) : null,
+		basis_questions: open.filter((f) => f.verdict === "no_person_words").map((f) => f.id),
+		audit_findings: open.filter((f) => f.verdict !== "no_person_words").map((f) => f.id)
+	};
+}
+/**
+* The offer of principle convergence after a step that added the person's
+* words (`feel`, `direction --decided-by person`) and in `next`: nothing
+* when the project switched it off (`compounding.offer_on_iterate: false`).
+*/
+function convergenceLines(project, layers, story) {
+	if (!offerOnIterate(layers)) return [];
+	return offerLines(convergenceOffer(project, story));
+}
+/** Whether the shared layer leaves the offer on; `setup status` has no story, so only the shared layer counts. */
+function offerOnIterateShared(project) {
+	return exists(path.join(project.rules, "layers", "shared.json")) ? offerOnIterate([loadSharedLayer(project)]) : true;
+}
+/** The rules layers as written, each with its label, for finding where a skill is composed. */
+function layerDocs(project) {
+	const base = path.join(project.rules, "layers");
+	const out = [];
+	const shared = path.join(base, "shared.json");
+	if (exists(shared)) out.push({
+		label: "shared",
+		kind: "shared",
+		doc: readJson(shared)
+	});
+	for (const kind of [
+		"brand",
+		"series",
+		"story"
+	]) {
+		const dir = path.join(base, kind);
+		if (!exists(dir)) continue;
+		for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".json")).sort()) out.push({
+			label: `${kind}/${name.slice(0, -5)}`,
+			kind,
+			doc: readJson(path.join(dir, name))
+		});
+	}
+	return out;
+}
+/** Which layer or genre composes each principle skill, for the packet of a principles task or audit. */
+function principlesScope(project, ids) {
+	const docs = layerDocs(project);
+	return {
+		schema: "bungo-principles-scope/v1",
+		note: "Where each principle skill is composed: the layer (shared is the whole project) or the genre that names it. A skill named nowhere is locked and composed by no layer.",
+		skills: ids.map((id) => ({
+			id,
+			composed_by: composedBy(docs, id)
+		}))
+	};
+}
+/** The labels of the layers that compose a skill, for the identity of a scope finding. */
+function composingLayers(project, id) {
+	return [...new Set(composedBy(layerDocs(project), id).map((c) => c.genre !== void 0 ? `${c.layer}#genre/${c.genre}` : c.layer))].sort();
+}
+/** What the `principles` task is given of the person's directions. */
+function directionsInput(directions) {
+	return {
+		schema: "bungo-person-directions/v1",
+		note: "Each is an instruction the person gave for a piece, in their own words, typed or relayed word for word. Name it in because by its ref. house_rule is true when the person asked for the rule itself to change, not only that piece.",
+		directions: directions.map((d) => ({
+			ref: d.ref,
+			story: d.story,
+			words: d.words,
+			recorded_at: d.added_at,
+			house_rule: d.house_rule
+		}))
+	};
+}
+/** What the `principles` task is given of the person's decisions on audit findings. */
+function auditDecisionsInput(decisions) {
+	return {
+		schema: "bungo-audit-decisions/v1",
+		note: "Each is what the person decided, in their own words, about a finding of the principles audit on one section of a principle skill. Name it in because by its ref.",
+		decisions: decisions.map((d) => ({
+			ref: d.ref,
+			skill: d.skill,
+			section: d.section,
+			verdict: d.verdict,
+			words: d.words,
+			recorded_at: d.recorded_at
+		}))
+	};
+}
+/** The words a principles update or a decision rests on, by id or ref, as recorded. */
+function wordsByRef(project, setup) {
+	const out = /* @__PURE__ */ new Map();
+	for (const e of setup.voiceLog) out.set(e.id, e.words);
+	for (const d of personDirections(project)) out.set(d.ref, d.words);
+	const decisions = loadAuditDecisions(project);
+	for (const d of decisions) out.set(auditDecisionRef(decisionId(d)), d.verbatim);
+	return out;
+}
+/**
+* The person's words on record behind each principle skill: the edits the
+* host wrote into it from a principles update, with the words each rested
+* on, and the person's agreement with a section an audit found resting on
+* no words of theirs (D-59). Shown to the audit, so it can judge that verdict.
+*/
+function principleBasis(project, setup, ids) {
+	const words = wordsByRef(project, setup);
+	const decisions = loadAuditDecisions(project);
+	const agreed = decisionStates(decisions).filter((st) => st.state === "current").map((st) => decisions.find((d) => decisionId(d) === st.id)).filter((d) => d !== void 0 && d.agrees === true);
+	return ids.map((id) => ({
+		skill: id,
+		from_updates: loadPrinciplesUpdates(project).flatMap((u) => u.edits.filter((e) => e.skill === id && e.confirmed && e.applied).map((e) => ({
+			text: e.text ?? null,
+			change: e.change,
+			words: e.because.map((ref) => words.get(ref)).filter((w) => w !== void 0)
+		}))),
+		agreed: agreed.filter((d) => d.skill === id).map((d) => ({
+			section: d.section,
+			words: d.verbatim,
+			recorded_at: d.recorded_at
+		}))
+	}));
 }
 /**
 * `bungo setup assist <task>`: dispatch one setup task to an agent. The
@@ -13343,7 +14453,10 @@ async function setupAssist(deps, project, setup, options) {
 			const updates = loadPrinciplesUpdates(project);
 			const reactions = reactionsSinceUpdate(setup.voiceLog, updates);
 			const points = pointsSinceUpdate(setup.voiceLog, updates);
-			if (reactions.length === 0 && points.length === 0) throw notReady("no_reactions", "No reaction is in the voice log since the last principles update. Reactions are recorded by `bungo feel`.");
+			const pending = pendingNow(project, setup);
+			const directions = personDirections(project).filter((d) => pending.directions.includes(d.ref));
+			const auditDecisions = auditDecisionInputs(project).filter((d) => pending.audit_decisions.includes(d.ref));
+			if (reactions.length === 0 && points.length === 0 && directions.length === 0 && auditDecisions.length === 0) throw notReady("no_reactions", "None of the person's words is pending since the last principles update: no reaction (recorded by `bungo feel`), no direction of theirs (`bungo direction --decided-by person`) and no decision on an audit finding (`bungo setup decide`).");
 			lock = loadLock(project);
 			if (!lock) throw conflict("no_lock", `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`);
 			const locked = lock;
@@ -13366,18 +14479,72 @@ async function setupAssist(deps, project, setup, options) {
 				})),
 				points: points.map(pointView)
 			});
-			context.entries = [...reactions, ...points].map((e) => e.id);
+			if (directions.length > 0) addText("person-directions", "packet/inputs/person-directions.json", directionsInput(directions));
+			if (auditDecisions.length > 0) addText("audit-decisions", "packet/inputs/audit-decisions.json", auditDecisionsInput(auditDecisions));
+			addText("principles-scope", "packet/inputs/principles-scope.json", principlesScope(project, ids));
+			context.entries = [
+				...[...reactions, ...points].map((e) => e.id),
+				...directions.map((d) => d.ref),
+				...auditDecisions.map((d) => d.ref)
+			];
 			context.points = points.map((e) => ({
 				id: e.id,
 				kind: e.kind,
 				reaction: e.origin.reaction ?? e.id
 			}));
+			context.directions = directions.map((d) => ({
+				ref: d.ref,
+				sha256: d.sha256
+			}));
+			context.declarations = true;
 			context.principles = ids.map((id) => ({
 				id,
 				tree_sha256: locked.skills[id].tree_sha256
 			}));
 			genre = packetGenre(resolveGenre([shared]));
 			addEarlier("principles");
+			break;
+		}
+		case "principles-audit": {
+			lock = loadLock(project);
+			if (!lock) throw conflict("no_lock", `${RULES_DIR}/skills-lock.json does not exist. Run \`bungo lock\` and review it first.`);
+			const locked = lock;
+			const ids = Object.entries(lockedInfo(lock)).filter(([, info]) => info.axis === "principles").map(([id]) => id).sort();
+			if (ids.length === 0) throw notReady("no_principles", "No skill is locked on the principles axis, so there is nothing to audit.");
+			sources = loadSources(project);
+			const drift = verifyLock(lock, observeSkills(project, sources, ids), ids);
+			if (drift.length > 0) throw conflict("lock_drift", `Skills differ from the lock. Review and run \`bungo lock\` first.\n${drift.map((d) => `  ${d.id}: ${d.kind} — ${d.detail}`).join("\n")}`, drift);
+			const from = sources;
+			skills = ids.map((id) => lockedSkill(locked, id));
+			context.principles = ids.map((id) => ({
+				id,
+				tree_sha256: locked.skills[id].tree_sha256
+			}));
+			if (setup.goal) goal = {
+				id: SETUP_DEFAULT_GOAL,
+				answers: setup.goal.answers,
+				recorded_at: setup.goal.recorded_at
+			};
+			const sections = (context.principles ?? []).map((s) => skillText(project, from, s)).flatMap((t) => principleSections(t.id, t.texts));
+			const scopeDoc = principlesScope(project, ids);
+			addText("principles-audit-scope", "packet/inputs/principles-audit-scope.json", {
+				schema: "bungo-principles-audit-scope/v1",
+				note: "Every section of every principle skill, by id: give each exactly one verdict. composed_by says which layer or genre composes each skill; basis lists the person's words on record behind each skill.",
+				sections: sections.map((sec) => ({
+					id: sec.id,
+					skill: sec.skill,
+					heading: sec.heading,
+					text: sec.text
+				})),
+				skills: scopeDoc.skills,
+				basis: principleBasis(project, setup, ids)
+			});
+			scope = {
+				input: "principles-audit-scope",
+				sentences: sections.length,
+				skills: ids.length,
+				known: (loadAuditRecord(project)?.findings ?? []).length
+			};
 			break;
 		}
 		case "samples-review":
@@ -13437,6 +14604,14 @@ async function setupAssist(deps, project, setup, options) {
 					})),
 					points: setup.voiceLog.filter((e) => handed.has(e.id) && isAccumulating(e.kind)).map(pointView)
 				});
+				const directions = personDirections(project).filter((d) => handed.has(d.ref));
+				if (directions.length > 0) addText("person-directions", "packet/inputs/person-directions.json", directionsInput(directions));
+				const decided = auditDecisionInputs(project).filter((d) => handed.has(d.ref));
+				if (decided.length > 0) addText("audit-decisions", "packet/inputs/audit-decisions.json", auditDecisionsInput(decided));
+				if (samples.context.declarations === true) {
+					addText("principles-scope", "packet/inputs/principles-scope.json", principlesScope(project, ids));
+					context.edit_ids = editsOf(frozenDoc(project, samples)).map((e) => e.id);
+				}
 			}
 			frozenDoc(project, samples);
 			const frozen = frozenDir(project, samples.run_id);
@@ -13657,7 +14832,7 @@ function barLine(bar) {
 /** The relayed forms of the setup steps that decide several items at once. */
 const CHOOSE_RELAY = `bungo setup choose --relayed-from "<where they said it>" --pick-text "<the line's text>"... --verbatim "<their exact words>"   (--pick-none when they pick no line; a pair not named is set aside)`;
 const STANDARD_RELAY = `bungo setup standard --relayed-from "<where they said it>" --pick-text "<the standard's title>" [--keep-text "<bar text>"]... [--drop-text "<bar text>"]... [--edit-text "<bar text>=<their pass criterion>"]... --verbatim "<their exact words>"   (--pick-none when they choose none; every bar of the standard is named once)`;
-const PRINCIPLES_RELAY = `bungo setup principles --relayed-from "<where they said it>" --keep-text "<the edit's text>"... --verbatim "<their exact words>"   (--no-entries when they confirm none; an edit not named is not made)`;
+const PRINCIPLES_RELAY = `bungo setup principles --relayed-from "<where they said it>" [--keep-text "<the edit's text>"]... [--edit-text "<the edit's text>=<their wording>"]... --verbatim "<their exact words>"   (--no-entries when they confirm none; an edit not named is not made)`;
 const LOG_RELAY = `bungo setup log --relayed-from "<where they said it>" [--keep-text "<the entry's text>"]... [--edit-text "<the entry's text>=<the direction in their words>"]... --verbatim "<their exact words>"   (--no-entries when they keep none; an entry not named is not filed)`;
 /** How a relayed pick names an item, said wherever items are listed for one. */
 const BY_TEXT = "Relay each item the person picks by its text, word for word as it is shown after its number, up to the first line marked with a dot (with --json: items[].text). Spacing and line breaks may differ; nothing else may. A number or an id is not taken.";
@@ -13843,9 +15018,21 @@ async function cmdSetup(deps, projectDir, action, options) {
 		}
 		const edits = latestHeld(project, "principles");
 		if (edits) {
-			const review = samplesReview(project, edits);
-			waiting.push(review === null ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review" : review.verdict === "pass" ? "proposed principle edits passed their independent review; a person confirms each: bungo setup principles" : "proposed principle edits failed their independent review: bungo setup assist principles (a new proposal; it is given the findings)");
+			const review = principlesReviewState(project, edits);
+			const open = review ? undecidedConflicts(project, edits.run_id) : [];
+			waiting.push(review === null ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review" : (review.edits.length === 0 ? review.review.verdict === "pass" : review.passed.length > 0) ? open.length > 0 ? `proposed principle edits passed their independent review (${review.passed.length} of ${review.edits.length}); ${open.length} declared conflict(s) go to the person first: bungo setup decide --flag <id prefix>, then bungo setup principles` : `proposed principle edits passed their independent review (${review.passed.length} of ${review.edits.length}); a person confirms each: bungo setup principles` : "proposed principle edits failed their independent review: bungo setup assist principles (a new proposal; it is given the findings)");
 		}
+		const offer = convergenceOffer(project, null);
+		const conflictRecord = loadConflictRecord(project);
+		const conflictDecisions = loadConflictDecisions(project);
+		const openConflicts = conflictRecord.flags.filter((f) => f.discuss && !currentDecision(conflictDecisions, f.id) && f.run_id === edits?.run_id);
+		const audit = loadAuditRecord(project);
+		const openFindings = openAuditFindings(project);
+		const auditChanged = audit !== null && lock !== null ? (() => {
+			const now = Object.entries(lockedInfo(lock)).filter(([, info]) => info.axis === "principles").map(([id, info]) => `${id}@${info.tree_sha256}`).sort();
+			const then = audit.skills.map((s) => `${s.id}@${s.tree_sha256}`).sort();
+			return now.join("\n") !== then.join("\n");
+		})() : null;
 		const updates = loadPrinciplesUpdates(project);
 		const compounding = principlesUpdate(reactionsSinceUpdate(setup.voiceLog, updates).length, exists(path.join(project.rules, "layers", "shared.json")) ? compoundingThreshold([loadSharedLayer(project)]) : void 0);
 		const when = (iso) => iso !== void 0 ? stamp(iso, deps.timeZone) : "";
@@ -13859,6 +15046,11 @@ async function cmdSetup(deps, projectDir, action, options) {
 			...revisionLines(decisions),
 			`  voice log: ${setup.voiceLog.length} entr${setup.voiceLog.length === 1 ? "y" : "ies"} on record`,
 			`  principles update: ${compounding.due ? `due: ${compounding.reactions} reaction(s) since the last one reach the project's threshold (${compounding.threshold}): bungo setup assist principles` : compounding.threshold !== null ? `not due: ${compounding.reactions} reaction(s) since the last one, due at ${compounding.threshold}` : `${compounding.reactions} reaction(s) since the last one; the project sets no threshold ("compounding" in a rules layer), so bungo only reports the count`}${updates.length > 0 ? `; last confirmed ${when(updates[updates.length - 1]?.recorded_at)}` : ""}`,
+			`  principle convergence: ${offer.pending.total > 0 ? `${offer.pending.total} of the person's words pending (no principles update answered them)` : "nothing pending"}${offerOnIterateShared(project) ? "" : "; the offer after feel and direction is switched off (compounding.offer_on_iterate), the count and the commands remain"}`,
+			...offerLines(offer).map((line) => `    ${line.trim()}`),
+			...openConflicts.length > 0 ? [`  principle conflicts: ${openConflicts.length} declared by reviewed edits wait for the person's decision; show them each, then bungo setup decide --flag <id prefix>:`, ...openConflicts.flatMap((f) => conflictDiscussionLines(project, setup, f))] : [],
+			`  principles audit: ${audit === null ? "never run (bungo setup assist principles-audit; bungo schedules none)" : `last run ${when(audit.recorded_at)} (${audit.run_id}), ${audit.findings.length} finding(s), ${openFindings.length} undecided; principles ${auditChanged === true ? "CHANGED since" : auditChanged === false ? "unchanged since" : "not locked now, so not compared"}`}`,
+			...auditFindingLines(openFindings),
 			...recurrenceLines(project).map((line) => `  came back?: ${line}`),
 			...proposals.length > 0 ? proposalLines(proposals).map((line) => `  voice update: ${line}`) : [`  voice update: none proposed (needs 3 confirmed entries pointing the same way)`],
 			`  scoring standard: ${standard ? `"${standard.title}", ${standard.bars.length} bar(s) (${standard.bars.map((b) => b.id).join(", ")}), ${standard.source !== void 0 && fromPerson(standard.source) ? `chosen by a person ${when(standard.recorded_at)}`.trim() + `, ${sourceText(standard.source)}` : "written into the rules dir by hand"}` : "none. `bungo draft` works without one (the reviewer judges from the principles and the goal); the staged copy stage needs one. bungo has no standard of its own: bungo setup assist standard"}`,
@@ -13884,6 +15076,19 @@ async function cmdSetup(deps, projectDir, action, options) {
 				voice_log_entries: setup.voiceLog.length,
 				voice_update_proposals: proposals,
 				principles_update: compounding,
+				principles_convergence: {
+					pending: offer.pending,
+					stage: offer.stage,
+					offer_on_iterate: offerOnIterateShared(project),
+					conflicts_undecided: openConflicts.map((f) => f.id),
+					audit: audit ? {
+						run_id: audit.run_id,
+						recorded_at: audit.recorded_at,
+						findings: audit.findings.length,
+						undecided: openFindings.map((f) => f.id),
+						principles_changed_since: auditChanged
+					} : null
+				},
 				standard: standard ? {
 					title: standard.title,
 					sha256: standardDigest(standard),
@@ -14314,54 +15519,88 @@ async function cmdSetup(deps, projectDir, action, options) {
 		const decided = (options.keepText ?? []).length > 0 || (options.editText ?? []).length > 0 || options.noEntries === true;
 		const relay = setupRelay(deps, options, what, decided, PRINCIPLES_RELAY);
 		const proposal = latestHeld(project, "principles");
-		if (!proposal) throw notReady("principles_missing", "No proposed principle edits are waiting. An agent can propose some from your reactions: `bungo setup assist principles`.");
-		const review = samplesReview(project, proposal);
-		if (!review) throw notReady("principles_not_reviewed", "The proposed principle edits have not passed an independent review, so they are not shown. Run `bungo setup assist principles-review` and collect it first.");
-		if (review.verdict !== "pass") throw checkFailed("principles_review_failed", `The proposed principle edits failed their independent review, so they are not shown:\n${review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`).join("\n")}\nRun \`bungo setup assist principles\` for a new proposal.`, review.findings);
+		if (!proposal) throw notReady("principles_missing", "No proposed principle edits are waiting. An agent can propose some from the person's words: `bungo setup assist principles`.");
+		const state = principlesReviewState(project, proposal);
+		if (!state) throw notReady("principles_not_reviewed", "The proposed principle edits have not passed an independent review, so they are not shown. Run `bungo setup assist principles-review` and collect it first.");
+		const review = state.review;
+		if (state.edits.length === 0 ? review.verdict !== "pass" : state.passed.length === 0) throw checkFailed("principles_review_failed", `The independent review passed none of the proposed principle edits, so they are not shown:\n${review.findings.map((f) => `  - ${f.target ?? ""}: ${f.problem ?? ""}`).join("\n")}\nRun \`bungo setup assist principles\` for a new proposal.`, review.findings);
 		const doc = frozenDoc(project, proposal);
 		const given = principleTexts(project, proposal);
 		if (!given) throw conflict("principles_changed", "A principle skill changed since these edits were proposed. Run `bungo setup assist principles` for a new proposal.");
 		const contract = validatePrinciplesProposal(doc, {
 			skills: given,
 			entryIds: proposal.context.entries ?? [],
-			points: proposal.context.points ?? []
+			points: proposal.context.points ?? [],
+			declarations: proposal.context.declarations === true
 		});
 		if (contract.length > 0) throw checkFailed("contract", `The proposal is not valid: ${contract.join("; ")}`);
-		const proposed = editsOf(doc);
-		const byId = new Map(setup.voiceLog.map((e) => [e.id, e]));
-		const intro = `${proposed.length} edit(s), proposed by an agent from what you said about drafts and reviewed independently. Only what you confirm changes anything.`;
-		const editLines = proposed.map((edit) => {
-			const said = edit.because.map((id) => byId.get(id)).filter((e) => e !== void 0);
-			return [
-				`${edit.id}: ${edit.change} in ${edit.skill}${edit.recurs !== void 0 ? ` (a ${edit.recurs} that came back)` : ""}`,
-				...edit.find !== void 0 ? [`  now:  ${edit.find}`] : [],
-				...edit.text !== void 0 ? [`  new:  ${edit.text}`] : [],
-				"  it rests on what you said:",
-				...said.map((e) => `    "${brief(e.words, 200)}"`),
-				`  the agent's note: ${edit.note}`
-			].join("\n");
+		const words = wordsByRef(project, setup);
+		const flagsOfRun = loadConflictRecord(project).flags.filter((f) => f.run_id === proposal.run_id);
+		const conflictDecisions = loadConflictDecisions(project);
+		const open = flagsOfRun.filter((f) => f.discuss && !currentDecision(conflictDecisions, f.id));
+		if (open.length > 0) throw notReady("conflicts_undecided", [
+			`The reviewed proposal declares ${open.length} conflict(s) with principles on record. Each goes to the person before any keep or drop; the list is not shown until each has their decision. Show them:`,
+			...open.flatMap((f) => conflictDiscussionLines(project, setup, f, words)),
+			"Then record what the person decides, in their own words: bungo setup decide --flag <id prefix> " + RELAY_HINT
+		].join("\n"), { conflicts: open });
+		const proposed = state.passed;
+		const heldBack = state.failed;
+		const groups = linkedGroups(state.edits).filter((g) => g.some((id) => proposed.some((e) => e.id === id)));
+		const groupOf = (id) => groups.find((g) => g.includes(id)) ?? [id];
+		const flagsOf = (edit) => flagsOfRun.filter((f) => f.edit_id === edit.id);
+		const locked = (edit) => (edit.conflicts ?? []).length > 0 || groupOf(edit.id).length > 1;
+		const restsOn = (edit) => edit.because.map((ref) => words.get(ref)).filter((w) => w !== void 0);
+		const conflictText = (edit) => flagsOf(edit).map((f) => {
+			const decision = currentDecision(conflictDecisions, f.id);
+			return f.discuss ? `${f.kind} ${f.skill}: "${brief(f.quote, 200)}"; the person decided${decision ? ` (${sourceText(decision.source)})` : ""}: "${brief(decision?.verbatim ?? "", 200)}"` : `duplicates ${f.skill}: "${brief(f.quote, 200)}" (noted; settled without discussion)`;
 		});
+		const intro = `${proposed.length} edit(s), proposed by an agent from what the person said and reviewed independently, edit by edit. Only what the person keeps changes anything.`;
+		const heldLines = heldBack.map((e) => `held back by the review, not offered: ${e.id} (${principleEditText(e)}): ${review.findings.filter((f) => f.target === e.id).map((f) => f.problem ?? "").join("; ")}`);
+		const editLines = proposed.map((edit) => [
+			`${edit.id}: ${edit.change} in ${edit.skill}${edit.recurs !== void 0 ? ` (a ${edit.recurs} that came back)` : ""}${edit.scope !== void 0 ? `; it claims to hold for: ${edit.scope}` : ""}`,
+			...edit.find !== void 0 ? [`  now:  ${edit.find}`] : [],
+			...edit.text !== void 0 ? [`  new:  ${edit.text}`] : [],
+			...conflictText(edit).map((line) => `  conflict: ${line}`),
+			...groupOf(edit.id).length > 1 ? [`  kept or dropped together with: ${groupOf(edit.id).filter((id) => id !== edit.id).join(", ")}`] : [],
+			"  it rests on what you said:",
+			...restsOn(edit).map((w) => `    "${brief(w, 200)}"`),
+			`  the agent's note: ${edit.note}`
+		].join("\n"));
 		const editItems = proposed.map((edit, i) => ({
 			number: String(i + 1),
 			text: principleEditText(edit),
 			id: edit.id
 		}));
-		const listing = proposed.map((edit, i) => {
-			const said = edit.because.map((id) => byId.get(id)).filter((e) => e !== void 0);
-			return listItem(String(i + 1), editItems[i]?.text ?? "", [
-				`id: ${edit.id}${edit.recurs !== void 0 ? ` (a ${edit.recurs} that came back)` : ""}`,
-				"it rests on what you said:",
-				...said.map((e) => `  "${brief(e.words, 200)}"`),
-				`the agent's note: ${edit.note}`
-			]);
-		});
-		if (!relay) requireTerminalOr(deps, what, PRINCIPLES_RELAY, [intro, ...listing], {
+		const listing = proposed.map((edit, i) => listItem(String(i + 1), editItems[i]?.text ?? "", [
+			`id: ${edit.id}${edit.recurs !== void 0 ? ` (a ${edit.recurs} that came back)` : ""}${edit.scope !== void 0 ? `; it claims to hold for: ${edit.scope}` : ""}`,
+			...conflictText(edit).map((line) => `conflict: ${line}`),
+			...groupOf(edit.id).length > 1 ? [`kept or dropped together with: ${groupOf(edit.id).filter((id) => id !== edit.id).join(", ")} (name all of them, or none)`] : [],
+			...locked(edit) || edit.change === "remove" ? ["can only be kept or dropped, not reworded"] : [],
+			"it rests on what the person said:",
+			...restsOn(edit).map((w) => `  "${brief(w, 200)}"`),
+			`the agent's note: ${edit.note}`
+		]));
+		if (!relay) requireTerminalOr(deps, what, PRINCIPLES_RELAY, [
+			intro,
+			...listing,
+			...heldLines
+		], {
 			edits: proposed,
-			items: editItems
+			items: editItems,
+			held_back: heldBack.map((e) => e.id)
 		});
-		else if (!decided) throw decisionRequired(what, PRINCIPLES_RELAY, listing);
+		else if (!decided) throw decisionRequired(what, PRINCIPLES_RELAY, [...listing, ...heldLines]);
 		const answered = [];
 		let source = HUMAN_SOURCE;
+		const reworded = (edit, wording) => ({
+			...edit,
+			text: wording,
+			proposed_text: edit.text ?? "",
+			edited: true,
+			answer: "",
+			confirmed: true,
+			applied: false
+		});
 		if (relay) {
 			source = relayedSource(relay.from, relay.words);
 			const kept = relayedSelection({
@@ -14372,29 +15611,80 @@ async function cmdSetup(deps, projectDir, action, options) {
 				numbers: editItems.map((item) => item.number),
 				listing,
 				items: editItems
-			}, options, null);
-			for (const [i, edit] of proposed.entries()) answered.push({
-				...edit,
-				answer: relay.words,
-				confirmed: kept.has(i),
-				applied: false,
-				...kept.has(i) ? { picked: contentPick(editItems[i]?.text ?? "") } : {}
-			});
-		} else {
-			heading(deps.human, "Project setup: principle edits from your reactions", [intro]);
+			}, options, "<the edit's text>=<their wording>");
+			for (const [i, wording] of kept) {
+				const edit = proposed[i];
+				if (wording !== null && (locked(edit) || edit.change === "remove")) throw configError("edit_locked", `Edit ${edit.id} ${edit.change === "remove" ? "removes a passage and has no text to reword" : "declares a conflict or is linked to another edit, so it can only be kept or dropped: a new wording would be covered neither by the review nor by the person's decision"}. Name it with --keep-text, or leave it out to drop it; for a third wording, the person's own words lead to a new proposal. Nothing was recorded.`);
+			}
+			for (const group of groups) {
+				const at = group.map((id) => proposed.findIndex((e) => e.id === id)).filter((i) => i !== -1);
+				const named = at.filter((i) => kept.has(i));
+				if (named.length > 0 && named.length < at.length) throw configError("linked_edits_split", `Edits ${group.join(", ")} are kept or dropped together: one changes the passage the other's conflict names. Name all of them with --keep-text, or none. Nothing was recorded.`);
+			}
 			for (const [i, edit] of proposed.entries()) {
+				const wording = kept.get(i);
+				answered.push(wording !== void 0 && wording !== null ? {
+					...reworded(edit, wording),
+					answer: relay.words,
+					picked: contentPick(editItems[i]?.text ?? "")
+				} : {
+					...edit,
+					answer: relay.words,
+					confirmed: kept.has(i),
+					applied: false,
+					...kept.has(i) ? { picked: contentPick(editItems[i]?.text ?? "") } : {}
+				});
+			}
+		} else {
+			heading(deps.human, "Project setup: principle edits from your words", [intro, ...heldLines]);
+			const done = /* @__PURE__ */ new Map();
+			for (const [i, edit] of proposed.entries()) {
+				if (done.has(edit.id)) continue;
+				const group = groupOf(edit.id).map((id) => proposed.find((e) => e.id === id)).filter((e) => e !== void 0);
+				if (group.length > 1) {
+					for (const member of group) deps.human.say(editLines[proposed.indexOf(member)]);
+					const answer = await deps.human.ask(`Make these ${group.length} edits together (${group.map((e) => e.id).join(", ")})? [y] keep all  ·  [n] drop all`);
+					const yes = ["y", "yes"].includes(answer.trim().toLowerCase());
+					for (const member of group) done.set(member.id, {
+						...member,
+						answer,
+						confirmed: yes,
+						applied: false
+					});
+					continue;
+				}
 				deps.human.say(editLines[i]);
-				const answer = await deps.human.ask("Make this edit? [y] yes  ·  [n] no");
-				answered.push({
+				const canEdit = !locked(edit) && edit.change !== "remove";
+				const answer = await deps.human.ask(canEdit ? "Make this edit? [y] keep  ·  [e] edit (your own wording)  ·  [n] drop" : "Make this edit? [y] keep  ·  [n] drop");
+				const typed = answer.trim().toLowerCase();
+				if (canEdit && (typed === "e" || typed === "edit")) {
+					const wording = await deps.human.ask("Your wording for the new passage:");
+					if (wording.trim() === "") {
+						done.set(edit.id, {
+							...edit,
+							answer,
+							confirmed: false,
+							applied: false
+						});
+						continue;
+					}
+					done.set(edit.id, {
+						...reworded(edit, wording.trim()),
+						answer: `${answer}: ${wording.trim()}`
+					});
+					continue;
+				}
+				done.set(edit.id, {
 					...edit,
 					answer,
-					confirmed: answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "yes",
+					confirmed: typed === "y" || typed === "yes",
 					applied: false
 				});
 			}
+			for (const edit of proposed) answered.push(done.get(edit.id));
 		}
 		const wanted = answered.filter((e) => e.confirmed);
-		if (!relay) await confirm(deps.human, wanted.length > 0 ? wanted.map((e) => `${e.id}: ${e.change} in ${e.skill}`) : ["no edit; these proposals are set aside"], "principles_declined");
+		if (!relay) await confirm(deps.human, wanted.length > 0 ? wanted.map((e) => `${e.id}: ${e.change} in ${e.skill}${e.edited === true ? ` (in your wording: "${brief(e.text ?? "", 200)}")` : ""}`) : ["no edit; these proposals are set aside"], "principles_declined");
 		const sources = loadSources(project);
 		for (const edit of wanted) {
 			const skill = sources.skills[edit.skill];
@@ -14412,12 +15702,20 @@ async function cmdSetup(deps, projectDir, action, options) {
 			edit.applied = true;
 			edit.file = path.relative(project.root, full).split(path.sep).join("/");
 		}
+		const handed = proposal.context.entries ?? [];
+		const shownRefs = new Set(proposed.flatMap((e) => e.because));
+		const heldRefs = new Set(heldBack.flatMap((e) => e.because));
+		const answeredRefs = handed.filter((ref) => shownRefs.has(ref) || !heldRefs.has(ref));
 		const update = {
 			id: `principles-${deps.randomHex(8)}`,
 			run_id: proposal.run_id,
 			review_run_id: review.run_id,
 			edits: answered,
-			entries: proposal.context.entries ?? [],
+			entries: answeredRefs,
+			...heldBack.length > 0 ? { held_back: heldBack.map((e) => ({
+				id: e.id,
+				findings: review.findings.filter((f) => f.target === e.id).map((f) => f.problem ?? "")
+			})) } : {},
 			source,
 			recorded_at: at
 		};
@@ -14429,13 +15727,14 @@ async function cmdSetup(deps, projectDir, action, options) {
 		saveRun(project, proposal, "adopted", `${wanted.length} edit(s) confirmed by a person`, at);
 		const applied = wanted.filter((e) => e.applied);
 		const byHand = wanted.filter((e) => !e.applied);
+		const stillPending = handed.filter((ref) => !answeredRefs.includes(ref));
 		return {
 			exit: 0,
 			data: { update },
 			text: [
-				...recorded([relay ? `${wanted.length} principle edit(s) the person confirmed (${wanted.map((e) => e.id).join(", ") || "none"}), in ${SETUP_REL}/principles-updates.json, ${sourceText(source)}: "${brief(relay.words, 200)}"` : `${wanted.length} principle edit(s) you confirmed, in ${SETUP_REL}/principles-updates.json`, ...applied.map((e) => `${e.id} written into ${e.file}`)], applied.length > 0 ? ["review the change to the skill files, then: bungo lock"] : ["bungo setup status"]),
+				...recorded([relay ? `${wanted.length} principle edit(s) the person confirmed (${wanted.map((e) => `${e.id}${e.edited === true ? " in their wording" : ""}`).join(", ") || "none"}), in ${SETUP_REL}/principles-updates.json, ${sourceText(source)}: "${brief(relay.words, 200)}"` : `${wanted.length} principle edit(s) you confirmed, in ${SETUP_REL}/principles-updates.json`, ...applied.map((e) => `${e.id} written into ${e.file}`)], applied.length > 0 ? ["review the change to the skill files, then: bungo lock"] : ["bungo setup status"]),
 				...byHand.map((e) => `Not written by bungo (the skill is kept outside this project, or the passage moved): ${e.id}, ${e.change} in ${e.skill}. Make it there by hand.`),
-				"The count of reactions towards the next principles update starts over from here."
+				stillPending.length > 0 ? `The count of reactions towards the next principles update starts over from here, except for ${stillPending.length} of the person's words that only edits the review held back rest on: they stay pending, and the next proposal is given those edits with the findings.` : "The count of reactions towards the next principles update starts over from here."
 			]
 		};
 	}
@@ -14546,7 +15845,13 @@ async function cmdSetup(deps, projectDir, action, options) {
 		if (!relay) requirePerson(deps.human, deps.env, "Recording a decision about a contradiction", template);
 		if (options.flag === void 0) throw configError("flag_required", "setup decide needs --flag <id prefix>. See `bungo setup status`.");
 		const prefix = options.flag;
-		const undecided = contradictionStatus(project, loadSources(project), setup).filter((f) => !f.decided && f.id.startsWith(prefix));
+		const statuses = contradictionStatus(project, loadSources(project), setup);
+		const voiceHits = statuses.some((f) => f.id.startsWith(prefix)) || setup.decisions.some((d) => d.flag_id.startsWith(prefix));
+		const principleHits = principleFlagsMatching(project, prefix);
+		if (principleHits.length > 0 && voiceHits) throw configError("flag_not_found", `"${prefix}" names flags of more than one kind. Give more of the id. See \`bungo setup status\`.`);
+		if (principleHits.length > 0) return decidePrincipleFlag(deps, project, setup, principleHits, relay, options, at);
+		if (options.agree === true) throw configError("agree_not_basis", "--agree is only for a finding of the principles audit that a principle rests on no words of the person's. Nothing was recorded.");
+		const undecided = statuses.filter((f) => !f.decided && f.id.startsWith(prefix));
 		const live = undecided.filter((f) => f.live);
 		const decidedHits = decisionStates(setup.decisions).filter((d) => d.state === "current" && d.flag_id.startsWith(prefix));
 		let flag;
@@ -19382,6 +20687,7 @@ async function seriesFeel(deps, project, storyId, seriesId, options) {
 				`the same words in the project's voice log (${SETUP_REL}/voice-log.json)`
 			], []),
 			compoundingLine(project, loadLayers(project, next)),
+			...convergenceLines(project, loadLayers(project, next), next),
 			...recurrenceLines(project),
 			`Next: draft the bible again from these words: bungo series draft --story ${storyId}`
 		]
@@ -19592,6 +20898,7 @@ async function feelRewrite(deps, project, storyId, rewriteId, options) {
 				`the same words in the project's voice log (${SETUP_REL}/voice-log.json)`
 			], []),
 			compoundingLine(project, loadLayers(project, next)),
+			...convergenceLines(project, loadLayers(project, next), next),
 			...recurrenceLines(project),
 			`Next: rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}`
 		]
@@ -19650,6 +20957,7 @@ async function cmdFeel(deps, projectDir, storyId, options = {}) {
 				...text,
 				...lines,
 				compoundingLine(project, layers),
+				...convergenceLines(project, layers, story),
 				...recurrenceLines(project)
 			]
 		};
@@ -19943,6 +21251,7 @@ async function feelRelayed(deps, project, storyId, options, relay) {
 			text: [
 				...lines,
 				compoundingLine(project, layers),
+				...convergenceLines(project, layers, story),
 				...recurrenceLines(project)
 			]
 		};
@@ -20319,6 +21628,7 @@ async function feelHeldRun(deps, project, storyId, options) {
 			...stands,
 			`Next: ${nextAfterFeel(storyId, after, !drop && entries.length > 0)}`,
 			compoundingLine(project, layers),
+			...convergenceLines(project, layers, story),
 			...recurrenceLines(project)
 		]
 	};
@@ -21780,6 +23090,7 @@ async function cmdDirection(deps, projectDir, storyId, options) {
 	const given = options.text !== void 0 || options.textFile !== void 0;
 	if (byPerson && given) throw configError("direction_person_takes_words", `A direction the person gave is their own words: relay them exactly with --relayed-from "<where>" --verbatim "<their exact words>", never a summary, and no --text. If you decided it yourself, say so: --decided-by <your name> --text "<the direction>". Nothing was recorded.`);
 	if (!byPerson && !given) throw configError("direction_text_required", `A direction an agent decided needs its text: --text "<the direction>" or --text-file <path>. ${DIRECTION_TEMPLATE(storyId)}. Nothing was recorded.`);
+	if (options.houseRule === true && !byPerson) throw configError("house_rule_person_only", "--house-rule marks the person's own request for the rule itself to change. It is taken only with --decided-by person and their own words; an agent's direction never marks one. Nothing was recorded.");
 	const relay = relayed(deps, options, "Recording a direction", DIRECTION_TEMPLATE(storyId));
 	const story = loadStory(project, storyId);
 	let text;
@@ -21795,7 +23106,7 @@ async function cmdDirection(deps, projectDir, storyId, options) {
 			heading(deps.human, `A direction for story ${storyId}`, ["This is an instruction for the piece, not how a round reads. Your words are kept as typed."]);
 			text = await deps.human.ask("What is your direction for the piece?");
 			if (text.trim() === "") throw notReady("direction_empty", "No direction was given. Nothing was recorded.");
-			await confirm(deps.human, [`your direction for story ${storyId}: "${brief(text, 200)}"`], "direction_declined");
+			await confirm(deps.human, [`your direction for story ${storyId}: "${brief(text, 200)}"`, ...options.houseRule === true ? ["marked as a house rule: you ask for the rule itself to change, not only this piece"] : []], "direction_declined");
 			source = HUMAN_SOURCE;
 		}
 		decider = {
@@ -21824,6 +23135,32 @@ async function cmdDirection(deps, projectDir, storyId, options) {
 	const digest = sha256(text);
 	const sameDecider = (other) => other !== void 0 && (decider.by === "person" ? other.by === "person" : other.by === "agent" && other.agent === decider.agent && (decider.delegation === void 0 || other.delegation?.words === decider.delegation.words));
 	const already = (story.material ?? []).find((m) => m.kind === "direction" && m.sha256 === digest && sameDecider(m.decided_by));
+	const houseRule = options.houseRule === true && decider.by === "person" ? {
+		marked_at: deps.now().toISOString(),
+		source: decider.source
+	} : void 0;
+	const offerAfter = (current) => decider.by === "person" ? convergenceLines(project, loadLayers(project, current), current) : [];
+	if (already && houseRule !== void 0 && already.house_rule === void 0) {
+		const marked = updateStory(project, storyId, story.revision, (current) => ({
+			...current,
+			material: (current.material ?? []).map((m) => m.name === already.name ? {
+				...m,
+				house_rule: houseRule
+			} : m)
+		}));
+		const entry = (marked.material ?? []).find((m) => m.name === already.name);
+		return {
+			exit: 0,
+			data: {
+				story: storyId,
+				revision: marked.revision,
+				direction: entry,
+				added: false,
+				house_rule_marked: true
+			},
+			text: [...recorded([`the house-rule mark on the person's direction ${already.name} for story ${storyId}, ${sourceText(houseRule.source)}: they ask for the rule itself to change, not only this piece (revision ${marked.revision})`], [`bungo next --story ${storyId}`]), ...offerAfter(marked)]
+		};
+	}
 	if (already) return {
 		exit: 0,
 		data: {
@@ -21832,7 +23169,7 @@ async function cmdDirection(deps, projectDir, storyId, options) {
 			direction: already,
 			added: false
 		},
-		text: [`Nothing new: this direction is already on record for story ${storyId} as ${already.name}.`]
+		text: [`Nothing new: this direction is already on record for story ${storyId} as ${already.name}${already.house_rule !== void 0 ? ", marked as a house rule" : ""}.`]
 	};
 	const name = uniqueName(`direction-${digest.slice(0, 12)}.md`, new Set((story.material ?? []).map((m) => m.name)));
 	const rel = `${materialRel(storyId)}/${name}`;
@@ -21847,7 +23184,8 @@ async function cmdDirection(deps, projectDir, storyId, options) {
 		path: rel,
 		from,
 		added_at: deps.now().toISOString(),
-		decided_by: decider
+		decided_by: decider,
+		...houseRule !== void 0 ? { house_rule: houseRule } : {}
 	};
 	const next = updateStory(project, storyId, story.revision, (current) => ({
 		...current,
@@ -21862,7 +23200,11 @@ async function cmdDirection(deps, projectDir, storyId, options) {
 			direction: entry,
 			added: true
 		},
-		text: recorded([`${who} for story ${storyId}, as material ${name} (kind ${DIRECTION_KIND}, sha256 ${digest.slice(0, 12)}, revision ${next.revision})`, `"${brief(text, 200)}"`], ["later rounds and rewrites are given it, with who decided it; it is not a reaction and moves no draft loop.", `bungo next --story ${storyId}`])
+		text: [
+			...recorded([`${who} for story ${storyId}, as material ${name} (kind ${DIRECTION_KIND}, sha256 ${digest.slice(0, 12)}, revision ${next.revision})`, `"${brief(text, 200)}"`], ["later rounds and rewrites are given it, with who decided it; it is not a reaction and moves no draft loop.", `bungo next --story ${storyId}`]),
+			...houseRule !== void 0 ? ["Marked as a house rule: the person asks for the rule itself to change, not only this piece."] : [],
+			...offerAfter(next)
+		]
 	};
 }
 const LIMITS_TEMPLATE = (storyId) => `bungo story limits --story ${storyId} [--max-rounds <n>] [--start-timeout <seconds>] [--wait-timeout <seconds>] --decided-by person ${RELAY_HINT}   or   --decided-by <agent name> ${RELAY_HINT} (the person's words that left it to the agent)`;
@@ -22054,13 +23396,13 @@ function limitsText(set) {
 	].join(", ");
 }
 // src/skill/SKILL.md
-var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.\n---\n\n# bungo\n\nbungo is a CLI that writes copy with agents. You drive it. Your person talks\nto you and to nobody else: there is no editor in between and no other agent\nto hand the work to. bungo starts the agents that write and check, through\nhc, and keeps the record. You run the commands, read the results to your\nperson, and pass on what they say, word for word.\n\n## Start here\n\n1. Read the project's own `AGENTS.md` and `README.md` first. They say what\n   the project is and what your person expects.\n2. When you come back to a project, ask where things stand before you do\n   anything: `bungo next --story <id>` and `bungo status`. Neither starts\n   or changes anything.\n3. Do the one command `next` names. Then read what it printed.\n\n`bungo --help` is the command map. `bungo <command> --help` gives the exact\narguments of one command.\n\n## The loop\n\n```text\ngoal → draft → (read it to your person) → feel → draft → … → accept\n```\n\n| `next` says       | Run                                 | Then                                                       |\n| ----------------- | ----------------------------------- | ---------------------------------------------------------- |\n| no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |\n| `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |\n| `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |\n| `cap`             | tell your person the cap is reached | they accept one, or they raise it: `bungo story limits`    |\n| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |\n\nFollow `recommended` in `bungo next --json`. It is null for a piece your\nperson accepted (a variant or their own text, also before any round):\ntheir words reopen it, and text accepted before any round can also be\ndrafted from with `bungo draft`. When an accepted rewrite is the latest of\nthe story's rounds, reactions, rewrites and acceptances, it is the\nproduction handoff unless a handoff of that rewrite is on record (made\nbefore or after the acceptance); then null. `next_action` is the staged\npath's step, never a recommendation: a step that would dispatch or ask for the\nstage's goal is `runnable: false` where a role of that stage has no route.\n\nWhen your person wants the piece to have an effect, such as getting the\nclick, they name it with their goal (`bungo goal --effect <name>`). bungo\nthen suggests technique principles for it. Nothing is used until your person\npicks: see the procedure `technique`.\n\nWhen your person says how it should feel only in open words (\"make it grab\npeople\"), bungo can propose named terms for those words, from literary\ncraft, rhetoric or visual design. Nothing counts until your person keeps a\nterm, and their words are never changed: see the procedure `reframe`.\n\nBefore a round, attach what the piece is written from, and pick the kind\nby what the file is:\n\n```text\nbungo story add-material --story <id> <path> [--kind <word>]\n```\n\n- `verbatim`: your person's own written text, word for word, such as a\n  reflection or a closing line they wrote:\n  `bungo story add-material --story <id> <path> --kind verbatim`.\n  Their stance in it stays in the piece; a fact in it still needs a source.\n- `direction`: a note of your person's about the piece, their words in a\n  file that says who said it, where and when. A short instruction of theirs\n  is recorded with `bungo direction --decided-by person` instead.\n- `prior-draft`: an earlier version of the piece. The writer does not copy\n  it.\n- `base-draft`: the version your person wants rewritten. The writer starts\n  from it. One per story.\n\nAny other file takes a free word, such as `script`, `outline` or `notes`.\nSee the procedure `material` for the rest.\n\n`bungo draft` runs a whole round without anybody watching: a brief (who\nreads the piece, and what the material explains or only names), a fetch of\nthe original sources for what is only named when the project has the fill\nstep on, two or three variants by a writer, and notes by a reviewer that did\nnot write them. It takes minutes. It is safe to run again: finished steps are\nkept.\n\nWhen your person wants one arc told across episodes — one concept per\nepisode, each about a minute, each opening with its impossibility — draft\na series bible first: `bungo series draft --story <id>`. It holds the\nlogline, one episode per concept with its hook and the details it owns,\nthe continuous space, the handoffs, and the fact lock by reference to the\nmaterial. It is final only when your person accepts it, with `bungo\nseries accept --story <id> --series <series id>`. Then write each episode\nagainst it: `bungo rewrite --story <id> --style <word> --series <series\nid> --episode <n>`; the alignment step checks continuity against the\nbible and the previous episode. See the procedure `series`.\n\nWhen your person wants the accepted copy written again as a complete\nscript in another style — a screenplay, a storyboard script, a narration\nscript — run `bungo rewrite --story <id> --style <word>`. The style is a\nword they name, never a fixed list. With `--align-to <person>` the rewrite\naligns to that person's writing voice, and the alignment step checks it\nreads in that voice first, then the goal, the facts, and the visuals\nsecond. When they say how a rewrite reads, record it with `bungo feel\n--story <id> --rewrite <rewrite id>`, and rewrite it again from that\nscript with `bungo rewrite --story <id> --style <word> --from-rewrite\n<rewrite id>`; without their reaction to it, that refuses. When the\nproject's rules pair that style with a cinematographer, the rewrite also\ndesigns how each scene is shot — shot size, camera move, lens, focus,\ntransitions, effects, light — by a separate model that reads the\nreference images and changes no copy. See the procedure `rewrite`.\n\nWhen production happens outside bungo — a producer builds the piece from a\nrewrite — record it, do not do it: `bungo production handoff` when the\nrewrite goes to the producer, `bungo production build` for each artifact\nhanded back (an exploration build can never be released), `bungo production\nreaction` for how a build reads in your person's words, and `bungo\nproduction release` once a production build is put somewhere. See the\nprocedure `production`.\n\n## Your person's words\n\nA goal, how a round reads, and an acceptance are your person's to say. You\npass them on; you never write them.\n\n- Pass on exactly what they said. Not a summary, not a tidied or translated\n  version, not what you think they meant, and never something they did not\n  say. If you are not sure what they meant, ask them; do not fill it in.\n- Always say where they said it: `--relayed-from \"<where>\"`, for example\n  `--relayed-from chat`.\n- Their words go in `--verbatim \"<their exact words>\"`, or in a file with\n  `--verbatim-file <path>` when they are long or have quotes in them.\n- The record says that the words were relayed, where from, and keeps a\n  digest of them. They count as your person's own.\n- Only your person's own words go in feel: how the piece reads to them, as\n  they said it. An instruction for the piece, or anything you or another\n  agent decided for them (also when they said \"you decide\"), goes in\n  direction via `bungo direction --decided-by`, never in feel. See the\n  procedure `feel`.\n\n```text\nbungo goal   --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\nbungo feel   --story <id> --relayed-from chat --verbatim \"<their words>\" [--direction \"<a number above, or their words>\"]\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their instruction>\"\nbungo direction --story <id> --decided-by <your name> --text \"<what you decided>\" [--relayed-from chat --verbatim \"<their words that left it to you>\"]\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their words>\"\n```\n\nWhat your person accepts is named by its flag, never read out of their\nwords: a variant (`--variant`), text they wrote or settled themself, saved\nin a file exactly as they settled it (`--text-file`), or a rewrite's script\n(`--rewrite <rewrite id>`). See the procedure `accept`.\n\n## When to stop and ask your person\n\n- A round was printed. Show it and ask how it reads. Do not answer for them\n  and do not start another round: `bungo draft` refuses until they have\n  reacted.\n- `next` says `cap`, or `draft` says the round cap is reached. If your\n  person wants another round, relay their words with the command the\n  message names: `bungo story limits --story <id> --max-rounds <n>\n  --decided-by person --relayed-from chat --verbatim \"<their words>\"`. Do\n  not raise it on your own; you set it only when they left it to you, and\n  then with `--decided-by <your name>` and the words in which they did.\n- An agent did not start twice (`agent_not_started`): bungo already started\n  it once more. The message says what happened each time and what was\n  waited. On a busy machine give it longer for this run with\n  `--start-timeout <seconds>`, or ask your person whether to set it for\n  the story with `bungo story limits --start-timeout`. A step that takes\n  longer than the wait (`still_working`) is still at work: run the same\n  command again, or wait longer with `--wait-timeout <seconds>`.\n- A command says a route is missing or still a placeholder, a cap is not\n  set, or the lock drifted. Those are project settings and they are your\n  person's: say what the message says, and change a setting only when they\n  tell you to.\n- A gap that is a decision about the piece (\"editorial\"), or one nobody\n  could fill. Tell them; do not fill it yourself.\n- Anything in `bungo setup` that is the person's part, and `approve` on the\n  staged path. Every one of them takes their words relayed like `feel`; no\n  step needs a terminal. Where several things are decided at once (`setup\n  choose`, `log`, `standard`, `principles`), run the command without a relay\n  first: it prints what to show them, numbered and in full, and the\n  relayed form. Then relay what they picked, each item named by its text\n  as shown, and their reply. See the procedure `setup`.\n\n## What you never do\n\n- Write copy yourself in place of a round, or edit a variant.\n- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under\n  `story-roadmap/`. bungo is the only writer of the record.\n- Pick a model. Routes are named in the project's rules layers.\n- Fill a gap from what you know, or relay it to another agent. The fill step\n  does that, from the sources, when the project has it on.\n- Accept for your person, or choose the variant for them.\n- Record an instruction, or a decision you made for your person, with\n  `bungo feel`. That is direction: `bungo direction --decided-by`.\n- Pass your person's own view off as a fact, or a fact off as their view.\n  Their stance, in a direction they gave or in text of theirs attached with\n  `--kind verbatim`, is theirs and stays in the piece; a fact still needs a\n  source.\n\n## Reading results\n\nEvery command prints plain lines. Add `--json` when you need what the lines\nleave out: ids, digests, every claim of the material check, the full text of\neach variant. Progress goes to stderr and the result to stdout. See the\nreference `json`.\n\nExit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3\nwaiting on a person, a run or evidence · 4 conflict. Exit 3 is not a\nfailure: read the message, it names what is waited for.\n\n## Procedures\n\nRead one with `bungo --skill <name>`.\n\n- `setup`: start a project or a story: layout, routes, caps, the goal.\n- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.\n- `technique`: suggest technique principles for an effect, and record your person's pick.\n- `draft`: run a round, read it to your person, and what each part means.\n- `rewrite`: rewrite the accepted copy into a full script in another style, aligned to a named voice; iterate it from a previous rewrite and the person's reaction to it.\n- `series`: draft, feel, accept and show a series bible: one arc across episodes.\n- `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.\n- `reframe`: name how your person wants it to feel, in terms they confirm.\n- `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.\n- `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.\n\n## References\n\nRead one with `bungo --skill --ref <name>`.\n\n- `settings`: the rules layers: routes, modules, the fill step, the caps.\n- `json`: what `--json` carries for each command.\n- `worker`: for an agent inside a run that bungo started, not for you.\n";
+var SKILL_default = "---\nname: bungo\ndescription: Write copy with bungo. You are the agent your person talks to. You run one command that drafts a round with other agents (brief, fetch, write, review), read the round back to your person, and record what they say in their own words. Use when your person asks for a title, a description, a script or a post in a project that has a story-rules/ folder.\n---\n\n# bungo\n\nbungo is a CLI that writes copy with agents. You drive it. Your person talks\nto you and to nobody else: there is no editor in between and no other agent\nto hand the work to. bungo starts the agents that write and check, through\nhc, and keeps the record. You run the commands, read the results to your\nperson, and pass on what they say, word for word.\n\n## Start here\n\n1. Read the project's own `AGENTS.md` and `README.md` first. They say what\n   the project is and what your person expects.\n2. When you come back to a project, ask where things stand before you do\n   anything: `bungo next --story <id>` and `bungo status`. Neither starts\n   or changes anything.\n3. Do the one command `next` names. Then read what it printed.\n\n`bungo --help` is the command map. `bungo <command> --help` gives the exact\narguments of one command.\n\n## The loop\n\n```text\ngoal → draft → (read it to your person) → feel → draft → … → accept\n```\n\n| `next` says       | Run                                 | Then                                                       |\n| ----------------- | ----------------------------------- | ---------------------------------------------------------- |\n| no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |\n| `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |\n| `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |\n| `cap`             | tell your person the cap is reached | they accept one, or they raise it: `bungo story limits`    |\n| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |\n\nFollow `recommended` in `bungo next --json`. It is null for a piece your\nperson accepted (a variant or their own text, also before any round):\ntheir words reopen it, and text accepted before any round can also be\ndrafted from with `bungo draft`. When an accepted rewrite is the latest of\nthe story's rounds, reactions, rewrites and acceptances, it is the\nproduction handoff unless a handoff of that rewrite is on record (made\nbefore or after the acceptance); then null. `next_action` is the staged\npath's step, never a recommendation: a step that would dispatch or ask for the\nstage's goal is `runnable: false` where a role of that stage has no route.\n\nWhen your person wants the piece to have an effect, such as getting the\nclick, they name it with their goal (`bungo goal --effect <name>`). bungo\nthen suggests technique principles for it. Nothing is used until your person\npicks: see the procedure `technique`.\n\nWhen your person says how it should feel only in open words (\"make it grab\npeople\"), bungo can propose named terms for those words, from literary\ncraft, rhetoric or visual design. Nothing counts until your person keeps a\nterm, and their words are never changed: see the procedure `reframe`.\n\nBefore a round, attach what the piece is written from, and pick the kind\nby what the file is:\n\n```text\nbungo story add-material --story <id> <path> [--kind <word>]\n```\n\n- `verbatim`: your person's own written text, word for word, such as a\n  reflection or a closing line they wrote:\n  `bungo story add-material --story <id> <path> --kind verbatim`.\n  Their stance in it stays in the piece; a fact in it still needs a source.\n- `direction`: a note of your person's about the piece, their words in a\n  file that says who said it, where and when. A short instruction of theirs\n  is recorded with `bungo direction --decided-by person` instead.\n- `prior-draft`: an earlier version of the piece. The writer does not copy\n  it.\n- `base-draft`: the version your person wants rewritten. The writer starts\n  from it. One per story.\n\nAny other file takes a free word, such as `script`, `outline` or `notes`.\nSee the procedure `material` for the rest.\n\n`bungo draft` runs a whole round without anybody watching: a brief (who\nreads the piece, and what the material explains or only names), a fetch of\nthe original sources for what is only named when the project has the fill\nstep on, two or three variants by a writer, and notes by a reviewer that did\nnot write them. It takes minutes. It is safe to run again: finished steps are\nkept.\n\nWhen your person wants one arc told across episodes — one concept per\nepisode, each about a minute, each opening with its impossibility — draft\na series bible first: `bungo series draft --story <id>`. It holds the\nlogline, one episode per concept with its hook and the details it owns,\nthe continuous space, the handoffs, and the fact lock by reference to the\nmaterial. It is final only when your person accepts it, with `bungo\nseries accept --story <id> --series <series id>`. Then write each episode\nagainst it: `bungo rewrite --story <id> --style <word> --series <series\nid> --episode <n>`; the alignment step checks continuity against the\nbible and the previous episode. See the procedure `series`.\n\nWhen your person wants the accepted copy written again as a complete\nscript in another style — a screenplay, a storyboard script, a narration\nscript — run `bungo rewrite --story <id> --style <word>`. The style is a\nword they name, never a fixed list. With `--align-to <person>` the rewrite\naligns to that person's writing voice, and the alignment step checks it\nreads in that voice first, then the goal, the facts, and the visuals\nsecond. When they say how a rewrite reads, record it with `bungo feel\n--story <id> --rewrite <rewrite id>`, and rewrite it again from that\nscript with `bungo rewrite --story <id> --style <word> --from-rewrite\n<rewrite id>`; without their reaction to it, that refuses. When the\nproject's rules pair that style with a cinematographer, the rewrite also\ndesigns how each scene is shot — shot size, camera move, lens, focus,\ntransitions, effects, light — by a separate model that reads the\nreference images and changes no copy. See the procedure `rewrite`.\n\nWhen production happens outside bungo — a producer builds the piece from a\nrewrite — record it, do not do it: `bungo production handoff` when the\nrewrite goes to the producer, `bungo production build` for each artifact\nhanded back (an exploration build can never be released), `bungo production\nreaction` for how a build reads in your person's words, and `bungo\nproduction release` once a production build is put somewhere. See the\nprocedure `production`.\n\n## When their words should change a principle\n\nAfter `bungo feel` and after a direction of your person's, bungo names\npending principle convergence: their words that no principles update has\nanswered yet, and the one command that moves it on. `next` names it too.\nIt is an offer; nothing converges by itself, and only your person's keep or\ndrop changes a principle.\n\n```text\nbungo setup assist principles          # an agent proposes edits; collect it\nbungo setup assist principles-review   # another agent gives each edit a verdict\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\n- Every edit declares the passages on record it contradicts, narrows,\n  widens, rescopes or duplicates. Before any keep or drop, show your\n  person each conflict that changes a passage (`bungo setup status` shows\n  the old passage, the new one and their words behind each), and record\n  what they decide with `bungo setup decide`. A duplicate needs no\n  decision; it is noted beside the edit.\n- Offer the keep/drop list between pieces: before a round, or after the\n  piece is accepted. Inside a piece only when your person asks for the\n  rule itself to change, not only this piece: relay those words of theirs\n  with `bungo direction --decided-by person --house-rule`.\n- `bungo setup assist principles-audit` audits every principle section.\n  It changes nothing; your person decides each finding with `bungo setup\n  decide`. A principle that rests on no words of theirs stays: at the next\n  offer, ask whether they agree with it, and if they do, relay their words\n  with `--agree`.\n\nSee the procedure `setup`.\n\n## Your person's words\n\nA goal, how a round reads, and an acceptance are your person's to say. You\npass them on; you never write them.\n\n- Pass on exactly what they said. Not a summary, not a tidied or translated\n  version, not what you think they meant, and never something they did not\n  say. If you are not sure what they meant, ask them; do not fill it in.\n- Always say where they said it: `--relayed-from \"<where>\"`, for example\n  `--relayed-from chat`.\n- Their words go in `--verbatim \"<their exact words>\"`, or in a file with\n  `--verbatim-file <path>` when they are long or have quotes in them.\n- The record says that the words were relayed, where from, and keeps a\n  digest of them. They count as your person's own.\n- Only your person's own words go in feel: how the piece reads to them, as\n  they said it. An instruction for the piece, or anything you or another\n  agent decided for them (also when they said \"you decide\"), goes in\n  direction via `bungo direction --decided-by`, never in feel. See the\n  procedure `feel`.\n\n```text\nbungo goal   --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\nbungo feel   --story <id> --relayed-from chat --verbatim \"<their words>\" [--direction \"<a number above, or their words>\"]\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their instruction>\"\nbungo direction --story <id> --decided-by <your name> --text \"<what you decided>\" [--relayed-from chat --verbatim \"<their words that left it to you>\"]\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their words>\"\n```\n\nWhat your person accepts is named by its flag, never read out of their\nwords: a variant (`--variant`), text they wrote or settled themself, saved\nin a file exactly as they settled it (`--text-file`), or a rewrite's script\n(`--rewrite <rewrite id>`). See the procedure `accept`.\n\n## When to stop and ask your person\n\n- A round was printed. Show it and ask how it reads. Do not answer for them\n  and do not start another round: `bungo draft` refuses until they have\n  reacted.\n- `next` says `cap`, or `draft` says the round cap is reached. If your\n  person wants another round, relay their words with the command the\n  message names: `bungo story limits --story <id> --max-rounds <n>\n  --decided-by person --relayed-from chat --verbatim \"<their words>\"`. Do\n  not raise it on your own; you set it only when they left it to you, and\n  then with `--decided-by <your name>` and the words in which they did.\n- An agent did not start twice (`agent_not_started`): bungo already started\n  it once more. The message says what happened each time and what was\n  waited. On a busy machine give it longer for this run with\n  `--start-timeout <seconds>`, or ask your person whether to set it for\n  the story with `bungo story limits --start-timeout`. A step that takes\n  longer than the wait (`still_working`) is still at work: run the same\n  command again, or wait longer with `--wait-timeout <seconds>`.\n- A command says a route is missing or still a placeholder, a cap is not\n  set, or the lock drifted. Those are project settings and they are your\n  person's: say what the message says, and change a setting only when they\n  tell you to.\n- A gap that is a decision about the piece (\"editorial\"), or one nobody\n  could fill. Tell them; do not fill it yourself.\n- Anything in `bungo setup` that is the person's part, and `approve` on the\n  staged path. Every one of them takes their words relayed like `feel`; no\n  step needs a terminal. Where several things are decided at once (`setup\n  choose`, `log`, `standard`, `principles`), run the command without a relay\n  first: it prints what to show them, numbered and in full, and the\n  relayed form. Then relay what they picked, each item named by its text\n  as shown, and their reply. See the procedure `setup`.\n\n## What you never do\n\n- Write copy yourself in place of a round, or edit a variant.\n- Edit `story-ledger/`, `story-rules/skills-lock.json` or anything under\n  `story-roadmap/`. bungo is the only writer of the record.\n- Pick a model. Routes are named in the project's rules layers.\n- Fill a gap from what you know, or relay it to another agent. The fill step\n  does that, from the sources, when the project has it on.\n- Accept for your person, or choose the variant for them.\n- Settle a conflict between two of your person's requirements by choosing\n  one, or keep or reword a principle edit for them.\n- Record an instruction, or a decision you made for your person, with\n  `bungo feel`. That is direction: `bungo direction --decided-by`.\n- Pass your person's own view off as a fact, or a fact off as their view.\n  Their stance, in a direction they gave or in text of theirs attached with\n  `--kind verbatim`, is theirs and stays in the piece; a fact still needs a\n  source.\n\n## Reading results\n\nEvery command prints plain lines. Add `--json` when you need what the lines\nleave out: ids, digests, every claim of the material check, the full text of\neach variant. Progress goes to stderr and the result to stdout. See the\nreference `json`.\n\nExit codes: 0 ok · 1 a check failed · 2 bad arguments or settings · 3\nwaiting on a person, a run or evidence · 4 conflict. Exit 3 is not a\nfailure: read the message, it names what is waited for.\n\n## Procedures\n\nRead one with `bungo --skill <name>`.\n\n- `setup`: start a project or a story: layout, routes, caps, the goal.\n- `material`: what a piece is written from, how to attach it, how to mark an earlier draft, and how to take it out.\n- `technique`: suggest technique principles for an effect, and record your person's pick.\n- `draft`: run a round, read it to your person, and what each part means.\n- `rewrite`: rewrite the accepted copy into a full script in another style, aligned to a named voice; iterate it from a previous rewrite and the person's reaction to it.\n- `series`: draft, feel, accept and show a series bible: one arc across episodes.\n- `feel`: record how a round reads, and what it comes down to. Also how a rewrite reads.\n- `reframe`: name how your person wants it to feel, in terms they confirm.\n- `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.\n- `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.\n\n## References\n\nRead one with `bungo --skill --ref <name>`.\n\n- `settings`: the rules layers: routes, modules, the fill step, the caps.\n- `json`: what `--json` carries for each command.\n- `worker`: for an agent inside a run that bungo started, not for you.\n";
 // src/skill/procedures/accept.md
 var accept_default = "---\nname: bungo-accept\ndescription: Record that your person takes the piece as final - a variant of a round, their own text, or a rewrite.\n---\n\n# Accept\n\nAccepting is your person's decision. You record it only when they said what\nthey take. It is one of three, each named by its own flag, one at a time:\n\n```text\nbungo accept --story <id> --variant <id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo accept --story <id> --text-file <path> --relayed-from chat --verbatim \"<their exact words>\"\nbungo accept --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n- `--variant` is the variant they named: its id (`v2`) or its number. If\n  they did not say which, ask. Do not choose for them.\n- `--text-file` is for text your person wrote or settled themself: one\n  variant's middle with another's opening, a closing line of their own.\n  Save it in a file exactly as they settled it, nothing added or tidied,\n  and name the file. bungo records it as their own text, not as a\n  variant, with its digest, and keeps a copy; a later `bungo rewrite` or\n  `bungo series draft` starts from that copy. When you put the file\n  together from what they said (\"round 6's narration with opening A\"),\n  show it to them in full and accept it only once they say it is theirs;\n  those words go in `--verbatim`. Never change a word of it on your own.\n  If your person then wants it changed, they say so with `bungo feel`:\n  the next round is written from their text, which bungo hands to it. Text\n  accepted before any round can be drafted from with `bungo draft`.\n- `--rewrite` is for a script: the rewrite they take as the piece, by its\n  id (`bungo rewrite` and `bungo feel --rewrite` print it). bungo reads the\n  script from its own record and writes it to `accepted/copy.md` as text\n  and to `accepted/script.json`. The draft loop does not move. To change\n  an accepted rewrite, your person says how it reads (`bungo feel --story\n  <id> --rewrite <rewrite id>`) and you rewrite it again with\n  `--from-rewrite`.\n- `--verbatim` is what they said when they accepted it.\n- bungo writes the accepted text to\n  `story-roadmap/stories/<id>/accepted/copy.md` and records the acceptance.\n  It publishes nothing: publishing is your person's to do.\n- If the round was written from words nobody confirmed, the output starts\n  with a note for your person. Read it to them.\n\nIt works at any round, and at the round cap it is one of the two things\nyour person can do (the other is to change the cap).\n\nTo reopen an accepted piece, your person says what should change, and you\nrelay it with `bungo feel`. See the procedure `feel`.\n";
 // src/skill/procedures/draft.md
 var draft_default = "---\nname: bungo-draft\ndescription: Run one draft round with bungo, read it to your person, and know what each part of it means.\n---\n\n# Draft\n\n```text\nbungo draft --story <id> --dry-run\nbungo draft --story <id>\n```\n\nIt runs in the foreground until the round is written and reviewed. Progress\nis on stderr; the round is on stdout. Let it run: a round takes ten to\nforty minutes, and longer with the fill step. Nobody is asked anything.\n\n## What runs\n\n| Step      | What it does                                                                                   |\n| --------- | ---------------------------------------------------------------------------------------------- |\n| `brief`   | a reader card, and a check of what the material explains and what it only names (the gaps)     |\n| `fill`    | only with the fill step on and a gap found: an agent fetches the original sources for the gaps |\n| `recheck` | only when something was fetched: another agent says whether each gap is now explained          |\n| `write`   | a writer writes two or three variants                                                          |\n| `review`  | a reviewer that did not write them gives notes and three or four directions                    |\n\nWith the modules `research`, `outline` and `fact_check` on, their steps run\nin the same round.\n\n## If it stops\n\nRun the same command again. Finished steps are kept, a step still at work\nis picked up, and nothing is started twice.\n\n- exit 3, `still_working`: an agent is still at work after the wait (30\n  minutes unless set). Run it again to keep waiting, or wait longer with\n  `--wait-timeout <seconds>`; a long fact check of several variants may\n  need an hour. For every run of the story: `bungo story limits --story\n  <id> --wait-timeout <seconds>`, with your person's words.\n- exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the\n  reasons are listed, each with the limit and what was handed in. Run it\n  again for another attempt of that step only: the next attempt is told\n  these reasons, word for word. Every limit is already in each step's\n  prompt; `bungo draft --story <id> --dry-run --json` shows the first\n  step's prompt (`prompt`).\n- exit 1, `agent_not_started`: an agent never got to work, twice. bungo\n  starts an agent that does not start once more by itself (a start timeout:\n  nothing happened within the start timeout; a boot error: it failed while\n  booting), and keeps both starts on the run. The message says what\n  happened each time, how long was waited, what was on the screen and how\n  to give it longer: `--start-timeout <seconds>` for this run, `bungo story\n  limits --story <id> --start-timeout <seconds>` for the story (your\n  person's decision), `\"timeouts\": {\"start_seconds\": <n>}` in a rules\n  layer. A boot error is the agent's own: fix what its screen shows, then\n  run it again. When the first terminal could not be ended, bungo does not\n  start a second agent next to it: the message names the terminal; end it\n  (`hc kill <terminal>`), then run the command again.\n- exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission\n  dialog that bungo has no safe answer for, or that stayed open after bungo\n  answered it, so bungo ended it at once. bungo answers only the folder-trust\n  dialog it knows for claude and agy, in the run dir it made, and only once\n  the trust option is selected on screen. Tell your person which agent and\n  which screen. Do not change the agent's own settings to get past it.\n- exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask\n  your person how it reads. See the procedure `feel`.\n- exit 3, `round_cap_reached`: tell your person. They accept one, or they\n  raise the cap for this story: the message names the command, `bungo\n  story limits --story <id> --max-rounds <n> --decided-by person\n  --relayed-from chat --verbatim \"<their words>\"`. It writes the story's\n  own rules layer and records who decided.\n- exit 2: a setting is missing. The message says which. See the reference `settings`.\n\n## Read the round to your person\n\n`bungo round --story <id>` prints the latest round again at any time.\nShow your person these parts, in this order, and say what each is:\n\n1. **Reader card.** Who the piece is written for. An agent wrote it from\n   their goal and the material; it is not their words. Ask whether that is\n   the reader they mean.\n2. **Fetched for the gaps** (when the fill step ran). For each gap: the\n   source, its address, where in it, and the passage. bungo found each\n   passage in the copy of the source the fetching agent saved; it did not\n   open the source itself. Give your person the addresses.\n3. **Material check.** What is explained, your person's own stance (kept\n   as theirs: never a gap), and the gaps that are left, each with why. Gaps are left out of the piece, and the round ends with a\n   `LEFT OUT` block that says so: how many, which, and why nothing filled\n   them. Say it to your person plainly: these are in no variant. They can\n   attach material that explains one, switch the fill step on, or say the\n   piece does not need it. Once they have reacted, that list is history:\n   `next` says so and names the material attached since. Do not tell\n   anyone to leave those gaps out of the next round; its own brief decides\n   what is still a gap.\n4. **The variants**, in full, each with its one line on what it tries. Do\n   not shorten or rewrite them.\n5. **The reviewer's notes**, and what it rejected: terms used and never\n   explained, rhetorical lines with no real quote behind them.\n6. **The directions** the next round could take, with their numbers.\n\nThen ask: how does it read? Do not suggest an answer.\n\n## What you do not do with a round\n\n- Do not pick the variant, fix a line or merge two variants.\n- Do not start the next round. `bungo draft` refuses until your person has\n  said how this one reads.\n- Do not treat the reviewer's notes as a verdict. Nothing passed or failed;\n  your person decides by how it reads.\n";
 // src/skill/procedures/feel.md
-var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\nOnly the person's own words go in feel: how the piece reads to them, as they\nsaid it. An instruction for the piece (\"make it a minute\", \"use the bakery\nphoto first\"), or anything you or another agent decided for them, also when\nthey said \"you decide\", is not a reaction. It goes in direction via\n`bungo direction`, never in feel:\n\n```text\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their instruction, exactly>\"\nbungo direction --story <id> --decided-by <your name> --text \"<what you decided>\" --relayed-from chat --verbatim \"<the words in which they left it to you>\"\n```\n\n- `--decided-by person` when the instruction is theirs: their exact words go\n  in `--verbatim`, nothing else.\n- `--decided-by <your name>` when you decided it: your wording goes in\n  `--text` (or `--text-file`). When they left it to you, relay the words in\n  which they did; leave the relay out when they did not.\n- bungo records it as material of kind `direction` with who decided it.\n  Later rounds and rewrites are given it, labelled that way. It moves no\n  draft loop and is never read as the person's words.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## Named terms for how it should feel\n\nWhen the project routes a reframer of its own (`feel.reframer` or\n`reframer`; the extractor's route does not start it), bungo then has it read\nthe same words. It prints either nothing to\nreframe, with the reason, or 2 to 4 numbered terms, each next to the words\nit names. Read those back too, and relay what your person decides with\n`bungo reframe`: see the procedure `reframe`. Decide the terms before\n`bungo draft`: once the next round is written they are refused\n(`no_open_reaction`), and the proposal is lost for that reaction.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\n## How a rewrite reads\n\nWhen your person read a rewrite — a full script, not a draft round — their\nreaction goes on that rewrite, not on the round:\n\n```text\nbungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<their words>\"]\n```\n\n- The words are recorded exactly as they said them, and go into the\n  project's voice log, the same as a reaction to a round. They do not move\n  the draft loop: the draft loop's next step does not change.\n- The alignment step offers no directions, so `--direction` is only their\n  own words when they gave a direction; leave it out when they chose none,\n  and their words are the direction.\n- No extractor runs for a rewrite reaction, and there are no entries to\n  decide: `--keep-text`, `--edit-text`, `--add`, `--no-entries`,\n  `--needs-source-quote`, `--run`, `--drop` and `--replay` are refused with\n  `--rewrite`. The words are the direction, carried verbatim into the next\n  rewrite.\n- The next rewrite from that rewrite:\n\n```text\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>\n```\n\nIt starts from the previous script and changes only what the person asked\nto change. Without a reaction to that rewrite on record it refuses; record\none first.\n\n## A proposal that was never decided\n\nThe entries an agent proposed are held in a run until the person decides\nthem. If the piece was accepted first, or the person moved on, plain\n`--keep-text` / `--no-entries` is refused with `no_entries_to_decide`, and\nthe refusal names each held run. Decide one by naming it:\n\n```text\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\"\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\nbungo feel --story <id> --run <run id> --drop --relayed-from chat --verbatim \"<the words in which they said to set it aside>\"\n```\n\n- `--run` takes the same entry flags as above. `--drop` takes none of them:\n  it sets the proposal aside, keeps no entry, and records the person's\n  words and where they said them.\n- Neither records a reaction. An accepted piece stays accepted, and no\n  round is written from it. What the person keeps goes into the voice log,\n  for later pieces.\n- Do not record a new reaction to get rid of a held proposal: a reaction\n  after an acceptance reopens the piece.\n- A run that is unknown (`unknown_run`), not a held run of feel for this\n  story (`run_not_held_feel`) or already decided (`run_already_decided`) is\n  refused, and nothing is recorded.\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
+var feel_default = "---\nname: bungo-feel\ndescription: Record how your person says a draft round reads, in their own words, and what those words come down to.\n---\n\n# Feel\n\nYour person read the round and told you how it reads. Record it.\n\nOnly the person's own words go in feel: how the piece reads to them, as they\nsaid it. An instruction for the piece (\"make it a minute\", \"use the bakery\nphoto first\"), or anything you or another agent decided for them, also when\nthey said \"you decide\", is not a reaction. It goes in direction via\n`bungo direction`, never in feel:\n\n```text\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their instruction, exactly>\"\nbungo direction --story <id> --decided-by <your name> --text \"<what you decided>\" --relayed-from chat --verbatim \"<the words in which they left it to you>\"\n```\n\n- `--decided-by person` when the instruction is theirs: their exact words go\n  in `--verbatim`, nothing else.\n- `--decided-by <your name>` when you decided it: your wording goes in\n  `--text` (or `--text-file`). When they left it to you, relay the words in\n  which they did; leave the relay out when they did not.\n- bungo records it as material of kind `direction` with who decided it.\n  Later rounds and rewrites are given it, labelled that way. It moves no\n  draft loop and is never read as the person's words.\n- A direction of the person's is also an input of the next principles\n  proposal. When they ask for the rule itself to change, not only this\n  piece, add `--house-rule` to their direction, and only with their own\n  words that ask for it. You never add the mark for an agent's direction.\n\n## 1. Their words\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<number or id of a direction, or their own words>\"]\nbungo feel --story <id> --relayed-from chat --verbatim-file <path> [--direction ...]\n```\n\n- `--verbatim` is what they said about the round, exactly: every sentence,\n  in their language, with their typos. Use `--verbatim-file` for long words\n  or words with quotes in them.\n- `--direction` only when they chose one: the number or id of one the\n  reviewer offered, or a direction in their own words. Leave it out when\n  they chose none; their words are then the direction.\n- `--relayed-from` says where they said it.\n\nThis counts exactly as if they had typed it at a terminal: the next round is\nwritten from it, and it goes into the project's voice log.\n\n## 2. What the words come down to\n\nWhen the project routes an extractor (`feel.extractor`), bungo then has an\nagent read the words and propose entries in five fields: how they read the\nmaterial, why they decided, rhetoric they want and what it is tied to, a\nversion of their own, and what they say they have not seen. The entries are\nprinted with numbers and their full text, each next to the words it was\ntaken from, and a `?` line is a question for a field that came back empty.\n\nRead the entries back to your person and ask which are right. Nothing\ncounts until they say so. Then relay what they decided, each entry named\nby its text as you read it back (what follows its number, up to the first\nline marked with a dot; with `--json`, `proposal.items[].text`), with the\nwords in which they answered:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\" --edit-text \"<another entry's text>=<their wording>\" --add \"rationale=<their words>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\n```\n\n- `--keep-text \"<the entry's text>\"`: an entry they said is right, once per entry.\n- `--edit-text \"<the entry's text>=<their words>\"`: an entry they reworded.\n- `--add \"<field>=<their words>\"`: something they added, or their answer to\n  a `?` line. Fields: `material_reading`, `rationale`, `rhetoric`,\n  `own_version`, `blind_spots`. With `--needs-source-quote`, an added\n  `rhetoric` entry asks that every rhetorical line rest on a real quote.\n- `--no-entries`: they keep none.\n- An entry you do not name is dropped. Do not keep one for them.\n- The text is matched exactly, apart from spacing. One that names no entry\n  of the latest proposal, or two, is refused and the entries are listed\n  again: read those back to your person and ask again.\n\nYou may skip this step: `bungo draft` then writes the next round from their\nwords alone.\n\n## Named terms for how it should feel\n\nWhen the project routes a reframer of its own (`feel.reframer` or\n`reframer`; the extractor's route does not start it), bungo then has it read\nthe same words. It prints either nothing to\nreframe, with the reason, or 2 to 4 numbered terms, each next to the words\nit names. Read those back too, and relay what your person decides with\n`bungo reframe`: see the procedure `reframe`. Decide the terms before\n`bungo draft`: once the next round is written they are refused\n(`no_open_reaction`), and the proposal is lost for that reaction.\n\n## 3. The next round\n\n```text\nbungo draft --story <id>\n```\n\nAfter their words are recorded, feel may also name pending principle\nconvergence and one command for it (`bungo setup assist principles`, its\nreview, a conflict to decide, or `bungo setup principles`). Tell your\nperson; run it only with them. Inside a piece the keep/drop list waits\nuntil the piece is accepted, unless a direction of theirs carries\n`--house-rule`. See the procedure `setup`.\n\n## How a rewrite reads\n\nWhen your person read a rewrite — a full script, not a draft round — their\nreaction goes on that rewrite, not on the round:\n\n```text\nbungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\" [--direction \"<their words>\"]\n```\n\n- The words are recorded exactly as they said them, and go into the\n  project's voice log, the same as a reaction to a round. They do not move\n  the draft loop: the draft loop's next step does not change.\n- The alignment step offers no directions, so `--direction` is only their\n  own words when they gave a direction; leave it out when they chose none,\n  and their words are the direction.\n- No extractor runs for a rewrite reaction, and there are no entries to\n  decide: `--keep-text`, `--edit-text`, `--add`, `--no-entries`,\n  `--needs-source-quote`, `--run`, `--drop` and `--replay` are refused with\n  `--rewrite`. The words are the direction, carried verbatim into the next\n  rewrite.\n- The next rewrite from that rewrite:\n\n```text\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>\n```\n\nIt starts from the previous script and changes only what the person asked\nto change. Without a reaction to that rewrite on record it refuses; record\none first.\n\n## A proposal that was never decided\n\nThe entries an agent proposed are held in a run until the person decides\nthem. If the piece was accepted first, or the person moved on, plain\n`--keep-text` / `--no-entries` is refused with `no_entries_to_decide`, and\nthe refusal names each held run. Decide one by naming it:\n\n```text\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<an entry's text>\"\nbungo feel --story <id> --run <run id> --relayed-from chat --verbatim \"<the words in which they answered>\" --no-entries\nbungo feel --story <id> --run <run id> --drop --relayed-from chat --verbatim \"<the words in which they said to set it aside>\"\n```\n\n- `--run` takes the same entry flags as above. `--drop` takes none of them:\n  it sets the proposal aside, keeps no entry, and records the person's\n  words and where they said them.\n- Neither records a reaction. An accepted piece stays accepted, and no\n  round is written from it. What the person keeps goes into the voice log,\n  for later pieces.\n- Do not record a new reaction to get rid of a held proposal: a reaction\n  after an acceptance reopens the piece.\n- A run that is unknown (`unknown_run`), not a held run of feel for this\n  story (`run_not_held_feel`) or already decided (`run_already_decided`) is\n  refused, and nothing is recorded.\n\n## Words that were replayed earlier\n\nIf `next` or `feel` says a replay is unconfirmed (words read from a file\nwith `--replay`, which nobody confirmed), settle that first. Show your\nperson the words and ask whether they are theirs:\n\n```text\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words mine --keep-text \"<an entry's text>\"\nbungo feel --story <id> --relayed-from chat --verbatim \"<their answer>\" --replayed-words not-mine\n```\n\n`--replay <file> --replay-source \"<where>\"` itself is for words you did not\nhear from your person yourself, such as an old log. It records them as\nunconfirmed. For what your person tells you, use `--relayed-from`.\n";
 // src/skill/procedures/material.md
 var material_default = "---\nname: bungo-material\ndescription: Say what a piece is about and attach what it is written from.\n---\n\n# Material\n\nA piece is written from its topic and its material: an existing script, an\noutline, notes, a transcript. The writer works from the material and does not\nstart again from the topic. Never paste material into a prompt yourself.\n\n```text\nbungo story show --story <id>\nbungo story topic --story <id> \"<what the piece is about>\"\nbungo story add-material --story <id> <path>... [--kind <word>]\nbungo story remove-material --story <id> <name|sha256>...\n```\n\n- bungo copies and hashes every file into the story's evidence. A later\n  change to the original changes nothing: attach the new file.\n- `--kind` is a free word that tells the agents what the file is: `script`,\n  `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's\n  own fill step attaches.\n- `--kind verbatim` is your person's own text, word for word: a reflection,\n  an opinion, a closing line they wrote themselves. Attach it exactly as\n  they wrote it, never your summary. Their stance in it is theirs and stays\n  in the piece (see below). A file attached again, byte for byte, under\n  another kind is refused when either kind is `verbatim` or `direction`,\n  also when `--kind` is left out (`material_kind_differs`, nothing\n  attached): take it out with `bungo story remove-material`, then attach\n  it again with the kind it should have (`--kind verbatim` for their own\n  text).\n- A file that is already attached, byte for byte, is not attached twice.\n\n## An earlier draft of the piece\n\nAn earlier version of the same piece is not material about the subject.\nAttach it with its own kind, so the writer is told not to copy its wording\nor structure and to follow the goal and the direction instead, and so the\nbrief does not cite it as evidence:\n\n```text\nbungo story add-material --story <id> <path> --kind prior-draft\n```\n\n## The draft to rewrite\n\nWhen your person says to take a version of the piece as the base and rewrite\nit, attach that version as the base draft:\n\n```text\nbungo story add-material --story <id> <path> --kind base-draft\n```\n\nThe writer starts from it and revises it. Every passage your person did not\nask to change stays; what to change comes from their goal, their words in\n`bungo feel` and the direction they chose. Each variant lists what it removed\nor substantially rewrote of the base draft and why, and the reviewer says\nwhere a passage went without a reason. The base draft is the piece's own\ntext, not evidence: the brief does not cite it, and a claim it states still\nneeds a passage in the other material, or it is a gap.\n\nA story has one base draft. A second is refused (`base_draft_twice`), and so\nis a base draft next to a prior draft, either way round\n(`draft_kinds_mixed`): they mean opposite things, start from this and keep\nit, against do not copy it. Both exit 2 and attach nothing. Ask your person\nwhich they mean, take the other out with `bungo story remove-material`, then\nattach the file with the kind they chose.\n\n## A file that looks like a draft\n\nA file whose name or kind holds the word `draft` (any case: `drafts`,\n`About-Draft`; or `草稿`) attached under another kind is attached with a\nwarning. Ask your person which it is: an earlier version not to copy\n(`prior-draft`) or the version to rewrite (`base-draft`), and attach it\nagain as that. A file attached as either kind never warns. A version mark\nalone, like `v2`, does not warn: a review of a draft can carry one too.\n\n## Take material out\n\n```text\nbungo story remove-material --story <id> <name|sha256>...\n```\n\nName each file as `story show` lists it, or give its sha256 or enough of\nits start to name one file. bungo writes a new revision: the removed entry\nis kept in a record on the ledger, the host's copy stays in the story's\nevidence, and earlier rounds keep citing it as history; later rounds are not\ngiven it. Removing it again changes nothing. Never edit the ledger by hand\nto take material out. A file named by the story's rules layer is taken out\nthere, by your person.\n\n## A note from your person about the piece\n\nWhen your person tells you something about this piece that is not a\nreaction to a round (a direction, a part to drop, a decision), write their\nwords into a file, say in its first lines who said it, where and when, and\nattach it with its own kind:\n\n```text\nbungo story add-material --story <id> <path> --kind direction\n```\n\nThe brief and the writer read it like any material. It is material, not\ntheir goal and not their reaction: say so to your person.\n\nA short instruction of theirs is recorded straight from their words, with\nwho decided it, by `bungo direction --decided-by person`. A direction you or\nanother agent decided for your person, also when they said \"you decide\", is\nrecorded the same way with `--decided-by <agent name>` and the agent's own\nwording in `--text`: it is never written up as their note. See the\nprocedure `feel`.\n\n## What the brief says about the material\n\nEvery round starts by checking the material: each claim or term the piece\nleans on is either explained (with the passage) or a gap (named, not\nexplained). Your person's own stance is neither: a view, an opinion or a\nreflection they state in their own words, in a direction they gave or in\ntext attached as `verbatim`, is listed as theirs, needs no source, is never\na gap and stays in every variant. Only a view counts: how something works,\na number, an event or what someone else said still needs a source, also\nwhen your person says it. A stance taken from any other material, or from\na direction an agent decided, is a gap. With the fill step on, bungo sends an agent to the original\nsources for the gaps and attaches what it brings back as material of the\nkind `fetched`, each passage with its address. See the procedure `draft`.\n\nA gap that stays a gap is left out of the piece. To have it in, attach\nmaterial that explains it and write another round.\n";
 // src/skill/procedures/reframe.md
@@ -22070,15 +23412,15 @@ var rewrite_default = "---\nname: bungo-rewrite\ndescription: Rewrite the accept
 // src/skill/procedures/series.md
 var series_default = "---\nname: bungo-series\ndescription: Draft, feel, accept and show a series bible: one arc told across episodes, each written against it.\n---\n\n# Series\n\nOne arc told across episodes, each written against a bible. A series is\nfour (or two, or six) Shorts, one concept each, told in one continuous\nspace, each opening with why it was impossible and then the trick that\nmakes it possible. Without a layer above the single script, a series is\nseparate rewrites that happen to share a topic. The bible is the layer:\nthe arc is settled first, then each episode is written against it.\n\nTwo things are called a series. The bible here is a record on the story's\nledger, with an id like `series-s1-<hex>`, named by `bungo series` and\n`bungo rewrite --series`. `bungo story add --series <id>` names something\nelse: a rules layer, `story-rules/layers/series/<id>.json`, that must exist\nfirst (`series_layer_missing`). Do not pass a bible id to `story add`.\n\n```text\nbungo series draft --story <id> [--dry-run]\nbungo series feel --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series accept --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series show --story <id> [--series <series id>]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n## What a bible is\n\nA bible is a ledger record of type `series`, one per story: the story's\narc, not a second story. It holds the logline, the episode breakdown (each\nepisode's hook and the technical details it owns), the continuous-space\nsetting, the cross-episode handoffs (what each episode ends on and the\nnext one starts on), and the shared fact lock — by reference to the\nstory's material, never a second copy of the facts.\n\nThere is no fixed episode count, no fixed episode shape, no title or hook\ntemplates: the count and the hooks come from your person's words and the\naccepted copy, the way a draft's variants come from the goal. The bible\nnever branches on a number.\n\n## The loop\n\nA bible is drafted, felt and accepted exactly like a draft round and like\na rewrite: a writer step drafts it from the accepted copy and your\nperson's words, a reviewer step in its own run checks it against the\ngoal, the facts and the arc, and it is final only when your person\naccepts it. The writer never reviews its own bible. The ledger is the\nsingle source of state; bungo is the only writer of it.\n\n- `bungo series draft` writes a new bible. It does not take `--series`:\n  to re-draft, run it again; when your person has said how the previous\n  bible reads, the new draft answers their words. A story with no draft\n  round has nothing to draft from: write one first.\n- `bungo series feel --series <id>` records how the bible reads, in your\n  person's words, relayed verbatim. Their words are the direction for the\n  next draft. No extractor runs for a bible reaction, and there are no\n  entries to decide. The reaction does not move the draft loop: the draft\n  loop and the rewrite loop and the bible loop are separate loops over the\n  same story.\n- `bungo series accept --series <id>` is your person's decision that the\n  bible is the arc. Accepting records its digest on the record. The\n  reviewer never accepts.\n- `bungo series show` lists the bibles and, for each, the episodes\n  written against it with the digest each used. An episode whose digest no\n  longer matches the accepted bible's is marked stale. Nothing is\n  rewritten for it, and staleness never blocks a rewrite: staleness is\n  reported, and your person decides to rewrite.\n\n## Writing an episode against the bible\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together: an episode without a bible is a plain\n  rewrite, and a bible without an episode number names nothing to write.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>`\n  alone. It stays that episode of the bible it was written against: that\n  bible and the previous episode go with every iteration, and each\n  iteration records the bible digest it used. It is never moved to a newer\n  bible on its own: when one has been accepted since, the rewrite warns,\n  naming it and the command that rebinds. `--series` and `--episode` with\n  `--from-rewrite` are taken only for the same episode (to move it to a\n  bible accepted since); another episode is refused: an episode starts\n  from the accepted base and the bible, not from another episode's script.\n- The previous episode is the latest rewrite of episode N-1 against the\n  same bible, else the latest one against any bible of the story, labelled\n  with that bible's id and digest. With none written, the align step is\n  told so, never that the episode is the first.\n- A rewrite bound to a bible that is not accepted is refused, naming\n  `bungo series accept`: an episode written against an arc nobody settled\n  would only guess at it.\n- The writer receives the bible as an input: the bible text, the\n  episode's hook and owned details, and the handoffs into and out of that\n  episode. It writes only that episode's script — one minute, one\n  concept — and starts it where the previous episode ended and ends it\n  where the next one starts.\n- The align step checks continuity the way it checks facts, after the\n  facts and before the visuals: does the opening follow the previous\n  episode's ending and its hook, does the ending hand off to the next, and\n  does it explain only the details the bible gives this episode? The host\n  supplies the previous episode's script as an input when one exists, read\n  from its own evidence; the first episode has no previous script, and the\n  align step says so and checks against the bible's handoffs alone. A\n  continuity break is reported like a fact failure: the person reads the\n  script either way. The host also checks, in its own copy of the script,\n  whether the episode explains a detail the bible gives to another episode,\n  and reports those breaks too.\n- Each episode records the bible digest it was written against. When the\n  bible is re-drafted and re-accepted, the digest changes, and `bungo\n  series show` marks the episodes written against the old digest as stale.\n- Owning a detail means explaining it in that episode. Another episode\n  may mention it so its piece stands alone, accurately and minimally —\n  never in a form the material contradicts, and never expanded into the\n  owning episode's explanation. The align step treats an accurate\n  minimal mention as no break, and a misstated one as a continuity\n  break, quoted exactly.\n\n## The continuous space\n\nThe continuous-space setting is a bible field, not a per-episode\ninvention: an episode that moves the camera to a space the bible does not\nname lists it as a continuity break. The setting itself is words in the\nbible, never a coordinate system in code.\n\n## Routes\n\nThe series and series-review steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. That is not a model pick and not a\ndefault route: the routes still come from the project's layers, and bungo\nstill picks no model. A role with no route at all is not dispatched.\n\n## Reading the result\n\n`bungo series draft` prints the bible — logline, each episode with its\nhook and what it owns, the space, the handoffs, the fact lock — then the\nreview: its fit, notes and findings. `--json` carries the same, plus the\nseries record, the bible and the review in full.\n\nA bible whose review did not finish is not on record: the bible is\nprinted as not yet reviewed, and running the same command again finishes\nit. Finished steps are kept.\n\n## What you never do\n\n- Draft a bible from a file the person hands you in chat. The bible is\n  drafted from the accepted copy; a new base is a new draft round, or an\n  acceptance.\n- Present the review's fit as an acceptance. Only your person accepts.\n- Accept a bible for your person, or choose the episodes, the hooks or\n  the handoffs for them. Those are theirs to name.\n- Rewrite a stale episode on your own, or refuse a rewrite because an\n  episode is stale. Report it; your person decides.\n";
 // src/skill/procedures/setup.md
-var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the\n  shared layer; the setup reviewer falls back to `copy.reviewer`.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\nA contradiction the person already decided is refused (`flag_decided`,\nexit 2) with their earlier decision and its id. When they change their\nmind, relay their new words with `--supersede`: the new decision is\ncurrent and the earlier one stays on record as superseded. A second\nrevision supersedes the current one. A flag whose sentence was reworded or\nremoved can still be decided or revised by the id `bungo setup status`\nshowed for it.\n\n```text\nbungo setup decide --flag <id prefix> --supersede --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat --keep-text \"<the edit's text>\"... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
+var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/`, a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs (see the reference `settings`):\n\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a goal from `bungo setup goal` or `bungo goal --story <id>`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the\n  shared layer; the setup reviewer falls back to `copy.reviewer`.\n\nVoice and the scoring standard are not required for `draft`.\n\nAsk your person for the routes and caps, and write their choices into\n`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form when a story has no goal yet.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\nA contradiction the person already decided is refused (`flag_decided`,\nexit 2) with their earlier decision and its id. When they change their\nmind, relay their new words with `--supersede`: the new decision is\ncurrent and the earlier one stays on record as superseded. A second\nrevision supersedes the current one. A flag whose sentence was reworded or\nremoved can still be decided or revised by the id `bungo setup status`\nshowed for it.\n\n```text\nbungo setup decide --flag <id prefix> --supersede --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat [--keep-text \"<the edit's text>\"]... [--edit-text \"<the edit's text>=<their wording>\"]... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Principle convergence\n\nWhen your person's words should change a principle, bungo says so after\n`bungo feel` and after a direction of theirs, and in `next` and `bungo\nsetup status`: their words no principles update has answered yet, and\nthe one command that moves it on. Those words are their reactions, the\npoints they confirmed from them, their directions (`bungo direction\n--decided-by person`, never an agent's) and their decisions on audit\nfindings. Nothing converges by itself.\n\n1. `bungo setup assist principles`, then `bungo collect --run <id>`. An\n   agent proposes edits that rest on those words. Every edit declares the\n   passages on record it contradicts, narrows, widens, rescopes or\n   duplicates, and where it claims to hold (project, brand, genre, series\n   or story). bungo looks every quoted passage up; one it cannot find\n   rejects the proposal.\n2. `bungo setup assist principles-review`, then collect it. Another agent\n   gives each edit a verdict. An edit that fails is not shown to your\n   person; the next proposal is given it with the findings, and their\n   words that only it rested on stay pending. Edits linked by a conflict\n   pass or fail together.\n3. A declared conflict that changes a passage goes to your person first.\n   `bungo setup status` shows each one: the passage on record, the new\n   requirement, and their words behind each. Show it, ask what they\n   decide, and relay their words. A declared duplicate needs no decision.\n\n```text\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\n4. Then the same proposal is offered with `bungo setup principles`, as\n   above, each conflicted edit next to their decision. They keep or drop\n   each edit; which of two requirements stands is their pick, never read\n   out of their decision. `--edit-text` rewords an edit in their words;\n   an edit with a conflict, a linked edit or a removal can only be kept\n   or dropped (`edit_locked`), and linked edits are named together\n   (`linked_edits_split`). For a third wording, their own words lead to a\n   new proposal.\n\nOffer step 4 between pieces: on a story with no round yet, or after the\npiece is accepted. Inside a piece, bungo only says a proposal is drafted,\nunless your person asked for the rule itself to change: then relay that\ndirection with `--house-rule` and their words that ask for it. Your person\ncan run `bungo setup principles` at any time.\n\n`bungo setup assist principles-audit` has a reviewer give every section of\nevery principle skill one verdict: coherent, scope too wide or too narrow,\ncontradicts or duplicates another passage, rests on no words of the\nperson's, or stale. bungo checks that every section has one and that every\nquote is where it says. It changes nothing. Your person decides each\nfinding in their words with `bungo setup decide`; that decision is an input\nof the next principles proposal. A principle that rests on no words of\ntheirs stays. At the next offer, ask whether they agree with it; if they\ndo, relay their words with `--agree`, and they become its basis:\n\n```text\nbungo setup decide --flag <id prefix> --agree --relayed-from chat --verbatim \"<their words>\"\n```\n\nA finding they decided is not raised again until the wording or, for a\nscope finding, the layers that compose the skill change. `bungo setup\nstatus` says when the last audit ran and whether the principles changed\nsince. Good moments for one: after a convergence that declared a\nconflict, and when a new series or genre starts composing an old\nprinciple. bungo schedules none.\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
 // src/skill/procedures/technique.md
 var technique_default = "---\nname: bungo-technique\ndescription: Suggest technique principles for the effect your person wants a piece to have, show them with their reasons and conflicts, and record the ones your person picks.\n---\n\n# Technique principles\n\nA technique principle is advice for one effect a piece should have, such as\na stranger clicking on it or a reader staying to the end. Your person names\nthe effect. bungo suggests the techniques that help it, says why each one\nfits and where it conflicts with what your person said, and records the ones\nyour person picks. Your person owns the piece and the choice. A technique is\nused in a round only after your person picks it.\n\n## What you do without asking, and what needs your person\n\nYou can run these at any time. They read the record and change nothing:\n\n- `bungo technique list [--story <id>] [--effect <name>]` lists the\n  techniques the project offers and the effects they help.\n- `bungo technique suggest --story <id> [--effect <name>]` ranks the\n  techniques for one piece. Without `--effect` it uses the effects of the\n  piece's goal.\n\nThese record your person's own words, so they need your person:\n\n- `bungo goal --story <id> --relayed-from chat --effect <name>` records the\n  effect they want. Use the effect name exactly as `list` shows it.\n- `bungo technique pick` records which techniques they want to use.\n\n## The flow\n\n1. Your person says what the piece should do to people. Show them the\n   effects that `bungo technique list` prints and ask which one they mean.\n   Relay the name they choose with `bungo goal --effect`. Their other goal\n   answers stay as they were.\n2. `bungo goal` prints the suggestion at once. `bungo technique suggest`\n   prints it again.\n3. Read the suggestion to your person in the order it is printed. It starts\n   with the recommendation. Then each technique has the effect it helps,\n   when it fits, when it does not fit, what it needs from the material, the\n   evidence and the source, its place in the order, and any conflict.\n4. Ask which ones they want to use. Then relay their answer:\n\n```text\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<the title, as shown>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-text \"<title>\" --skip-text \"<title>\" --verbatim \"<their exact words>\"\nbungo technique pick --story <id> --relayed-from chat --pick-none --verbatim \"<their exact words>\"\n```\n\n- Name each technique by its title, word for word as it was shown. A title\n  that matches no technique, or two, is refused and nothing is recorded.\n- `--skip-text` records that your person set a technique aside. Use it only\n  when they said so. What they did not mention is neither picked nor set\n  aside.\n- `--verbatim` holds your person's reply. Pass on exactly what they said, not\n  a summary or your own wording.\n- `--pick-none` clears an earlier pick. Later rounds then use no technique.\n\nAfter a pick, run `bungo draft --story <id>`. The writer and the reviewer of\nthat round, and of later rounds, are given the picked techniques. Rounds that\nwere already written do not change.\n\n## How the order is made\n\nThe order comes from your person's own decisions in earlier pieces of the\nsame brand. A technique they picked again after a round used it, or one whose\nround they accepted, moves up. A technique they set aside moves down. When\nthere is no earlier decision, the order is the order the project's rules\nlayers list the techniques in, and the suggestion says so. Tell your person\nthat their picks and set-asides shape later suggestions.\n\nWhat your person said in `bungo feel` after a round that used a technique is\nprinted next to it. It is not scored. bungo does not guess from their words\nwhether a technique worked; their pick, their set-aside and their acceptance\nsay that.\n\n## Conflicts and withheld techniques\n\n- A conflict means a technique works against something your person said: a\n  phrase in their goal or in their confirmed feedback, or an earlier choice\n  to set it aside. Read the conflict to them with the technique. The\n  technique is still offered, and the other suggestions stay as they are.\n  Your person decides.\n- bungo finds a conflict only when the technique's own phrase is in your\n  person's words. Read each \"does not fit when\" line against their goal too,\n  and point out a conflict that bungo did not find.\n- A technique that needs something from the material is withheld while the\n  piece has no material. The suggestion says what it needs. Attaching the\n  material (procedure `material`) brings it back.\n- A technique that is not locked, or that changed since the lock, is\n  withheld with the reason. The lock is your person's setting: tell them\n  what the message says.\n\n## When things are missing\n\n- No effect on the goal: `suggest` exits 3 and lists the effects. Ask your\n  person which one they want, or show them a preview with `--effect`.\n- No technique offered: the project's rules layers offer none. Offering\n  techniques is a project setting. Tell your person; see the reference\n  `settings`.\n- An effect name that is not listed is refused with the list. Use a listed\n  name.\n";
 // src/skill/procedures/production.md
 var production_default = "---\nname: bungo-production\ndescription: Record production done outside bungo — a handoff, a build, your person's reaction to it, and its release — as hashes and references on the ledger.\n---\n\n# Production records\n\nProduction happens outside bungo: another tool, pipeline or person builds\nthe piece from a rewrite. bungo never runs that build and never publishes\nanything. What it keeps is the record, so a released artifact can always\nbe traced back to the rewrite and the design tokens it was made from.\n\n```text\nbungo production handoff --story <id> --rewrite <rewrite id> --design-tokens-sha256 <sha256> --producer \"<who or what>\"\nbungo production build --story <id> --handoff <handoff id> --artifact-sha256 <sha256> --source-ref \"<ref>\" --producer \"<who or what>\" --mode production|exploration\nbungo production reaction --story <id> --build <build id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo production release --story <id> --build <build id> --url <url> --visibility private|public|unlisted\nbungo production list --story <id>\n```\n\n- Record the handoff when a rewrite goes to the producer. The digest is\n  of the design tokens as handed over; the tokens themselves stay with\n  the producer. `--producer` names who or what produces, in your own\n  words for it: a person, a tool, a pipeline.\n- Record each build the producer hands back. `--artifact-sha256` is the\n  digest of the built artifact, `--source-ref` is the producer's own\n  reference to the build source (a commit, a path, a job id). bungo\n  records both as given and fetches neither.\n- `--mode exploration` is for a build made to try something. It is\n  recorded like any build and can never be released: `release` refuses\n  it. When a build is meant to go out, it is `--mode production`.\n- `reaction` is how a build reads, in your person's exact words, never a\n  summary. It is not `bungo feel`: it answers the build, not a round of\n  copy, and it starts nothing. Show them the build first; do not answer\n  for them.\n- `release` records where a production build was put and how visible it\n  is there, after it was put there. Putting it there is your person's\n  and the producer's work. A later change of visibility is a new release\n  record.\n- The chain is checked every time: a handoff names a rewrite on the\n  ledger, a build names its handoff, a reaction and a release name their\n  build. A digest that is not 64 hex characters, or a reference that is\n  not on the ledger, is refused and nothing is recorded.\n- `list` prints the story's production records oldest first, and records\n  nothing. With `--json`, one recording command carries `production`\n  (the record) and `revision`; `list` carries `production` (every\n  record).\n";
 // src/skill/references/json.md
-var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                  | Keys worth reading                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |\n| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `next`                   | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`, `recommended` (the command next recommends; null for a piece the person accepted (a variant or their own text, also before any round: their words reopen it; text accepted before any round can also be drafted from with `bungo draft`); the handoff command when an accepted rewrite is the latest of the story's rounds, reactions, rewrites and acceptances and has not been handed off yet, null once it has), `staged` (`stage`, `set_up`, `missing_routes`), `next_action` (the staged path's derived step, not a recommendation; `runnable: false` when `staged.set_up` is false, which it is only for a step that would dispatch or ask for the stage's goal while a role of that stage has no route) |\n| `status`                 | the runs bungo knows about, with their state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `story show`             | `topic`, `genre`, `modules`, `material`, `removed_material`, `limits` (when set with `story limits`), `draft` (with `left_out`, `previous_left_out`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |\n| `story limits`           | `layer`, `set`, `before` (what was in force, and where from), `record` (with `decided_by`, `words`), `added`, `draft`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `story remove-material`  | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |\n| `draft`                  | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |\n| `draft --dry-run`        | `assembly` (routes, modules, caps, `limits`: the agent timeouts and where each comes from, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `rewrite`                | `rewrite` (the record), `script` (scenes, timing_seconds), `alignment`, `facts` (kept, missing, invented), `voice_markers_found`, `voice_markers_missing`, `voice_markers_unconfirmed`, `assembly`; with `--series`, `continuity` (fit, notes, breaks) and `continuity_breaks_host`; when the style configures a cinematographer, each scene carries `camera` and the record carries `cinematography` (pairing digest, routes, techniques, reference images); with a `shot_book`, `script` also carries `sound` and `seams`, `frame_sheet` carries the filed sheet (frames as ordered parts with digests), and the record's `cinematography.shot_book` carries the lock-cards digest, transition kinds, frame count and sheet digest                                                                                                                                   |\n| `rewrite --dry-run`      | `assembly` (routes, modules, `limits`, steps), `packet` and `prompt` of the first step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |\n| `series draft`           | `series` (the record), `bible` (logline, episodes, space, handoffs, facts), `review` (fit, notes, findings), `assembly`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |\n| `series draft --dry-run` | `assembly` (routes, modules, `limits`, steps), `packet` and `prompt` of the first step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |\n| `series feel`            | `reaction`, `voice_log_entry`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |\n| `series accept`          | `series` (the id), `digest`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |\n| `series show`            | `series` (each bible with its episodes and their rewrites, each with `bible_digest` and `stale`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |\n| `round`                  | the same as `draft`, for a round that is already written                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `feel`                   | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`; with a reframer of its own, `reframe` (`proposal`, or the record) and `reframe_problem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `reframe`                | `from`, `words_sha256`, `route_key`, `proposal` (`kind` `terms` with `items`, or `none` with `reason`), `reframe` (the record, once decided)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `reframe terms`          | `categories`, `terms` (each `id`, `category`, `zh`, `en`, `meaning`, `meaning_en`, `hints`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |\n| `accept`                 | `acceptance` (with `piece.kind`: `variant`, `own-text` or `rewrite`; records before 0.19.0 have no `piece` and accepted a variant), `output` (where the accepted text is), `script_output` for a rewrite (only the latest acceptance's are current)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |\n| `direction`              | `direction` (the material entry, with `decided_by`), `added`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `goal`                   | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |\n| `technique list`         | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `technique suggest`      | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |\n| `technique pick`         | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `production handoff`     | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `production build`       | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `production reaction`    | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `production release`     | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `production list`        | `production` (every production record, oldest first), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`), `stance` (the person's own\n  view: `material` and `quote` are where they say it; never a gap) or `gap`\n  (with `missing`, `get`, and `why`: `not_own_words` for a stance cited\n  from material that is not the person's own words). `gaps` is the gaps\n  alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`, and `bungo reframe` its terms, in `proposal.items`\n(each with `text`, `origin`, `quote`, `meaning`). A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n\nIn `technique suggest` (and `goal` with an effect), each item of\n`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects\nasked for that it helps), `fits`, `not_for`, `requires`, `evidence`,\n`source`, `score` and `why_here` (why it stands where it stands), `history`\n(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said\nin `feel` after a round that used it, never scored) and `conflicts` (each\nwith `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is\n`layers` when no earlier decision of the person's changed the order.\n`withheld` lists what is not offered, with `code` (`no_material`,\n`unavailable`) and `why`. `bungo technique pick` refused for want of a\nterminal (`needs_person`) carries the techniques in `error.details.items`,\neach with its `number` and its `text` (the title). A relayed pick names a\ntechnique by that `text`.\n";
+var json_default = "---\nname: bungo-json\ndescription: What bungo prints with --json, command by command.\n---\n\n# --json\n\nEvery command takes `--json` and then prints one JSON document on stdout:\n`{\"ok\": true|false, \"exit\": <code>, ...}`. On an error it carries\n`\"error\": {\"code\", \"message\", \"details\"}`. Progress stays on stderr.\n\n| Command                  | Keys worth reading                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |\n| `next`                   | `draft.next` (`draft`, `feel`, `cap`, `accepted`), `draft.command`, `draft.rounds`, `draft.left_out`, `draft.previous_left_out`, `modules`, `warnings`, `recommended` (the command next recommends; null for a piece the person accepted (a variant or their own text, also before any round: their words reopen it; text accepted before any round can also be drafted from with `bungo draft`); the handoff command when an accepted rewrite is the latest of the story's rounds, reactions, rewrites and acceptances and has not been handed off yet, null once it has), `staged` (`stage`, `set_up`, `missing_routes`), `next_action` (the staged path's derived step, not a recommendation; `runnable: false` when `staged.set_up` is false, which it is only for a step that would dispatch or ask for the stage's goal while a role of that stage has no route), `principles_convergence` (`pending` with `reactions`, `points`, `directions`, `audit_decisions`, `house_rule` and `total`; `stage`; `between_pieces`; `basis_questions`; `audit_findings`; only `offer_on_iterate: false` when the project switched the offer off) |\n| `status`                 | the runs bungo knows about, with their state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `story show`             | `topic`, `genre`, `modules`, `material`, `removed_material`, `limits` (when set with `story limits`), `draft` (with `left_out`, `previous_left_out`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |\n| `story limits`           | `layer`, `set`, `before` (what was in force, and where from), `record` (with `decided_by`, `words`), `added`, `draft`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `story remove-material`  | `removed`, `already_removed`, `cited_by`, `record`, `revision`, `material` (what is left)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `draft`                  | `round`, `variants` (id, approach, full text), `review`, `reader`, `material_check`, `gaps`, `left_out`, `fill`, `reader_value`, `rejected_terms`, `rhetoric_check`, `next`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |\n| `draft --dry-run`        | `assembly` (routes, modules, caps, `limits`: the agent timeouts and where each comes from, steps), `packet` and `prompt` of the first step, `fill` (how the fetching agent would be started)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `rewrite`                | `rewrite` (the record), `script` (scenes, timing_seconds), `alignment`, `facts` (kept, missing, invented), `voice_markers_found`, `voice_markers_missing`, `voice_markers_unconfirmed`, `assembly`; with `--series`, `continuity` (fit, notes, breaks) and `continuity_breaks_host`; when the style configures a cinematographer, each scene carries `camera` and the record carries `cinematography` (pairing digest, routes, techniques, reference images); with a `shot_book`, `script` also carries `sound` and `seams`, `frame_sheet` carries the filed sheet (frames as ordered parts with digests), and the record's `cinematography.shot_book` carries the lock-cards digest, transition kinds, frame count and sheet digest                                                                                                                                                                                                                                                                                                                                                                                                       |\n| `rewrite --dry-run`      | `assembly` (routes, modules, `limits`, steps), `packet` and `prompt` of the first step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |\n| `series draft`           | `series` (the record), `bible` (logline, episodes, space, handoffs, facts), `review` (fit, notes, findings), `assembly`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |\n| `series draft --dry-run` | `assembly` (routes, modules, `limits`, steps), `packet` and `prompt` of the first step                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |\n| `series feel`            | `reaction`, `voice_log_entry`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |\n| `series accept`          | `series` (the id), `digest`, `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |\n| `series show`            | `series` (each bible with its episodes and their rewrites, each with `bible_digest` and `stale`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `round`                  | the same as `draft`, for a round that is already written                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |\n| `feel`                   | `reaction`, `proposal` (the entries to read back, in order), `feedback`, `draft.next`; with a reframer of its own, `reframe` (`proposal`, or the record) and `reframe_problem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| `reframe`                | `from`, `words_sha256`, `route_key`, `proposal` (`kind` `terms` with `items`, or `none` with `reason`), `reframe` (the record, once decided)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |\n| `reframe terms`          | `categories`, `terms` (each `id`, `category`, `zh`, `en`, `meaning`, `meaning_en`, `hints`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |\n| `accept`                 | `acceptance` (with `piece.kind`: `variant`, `own-text` or `rewrite`; records before 0.19.0 have no `piece` and accepted a variant), `output` (where the accepted text is), `script_output` for a rewrite (only the latest acceptance's are current)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |\n| `direction`              | `direction` (the material entry, with `decided_by`), `added`, `revision`; `house_rule` on the entry when the person marked it, `house_rule_marked` when a repeat added the mark                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |\n| `goal`                   | `goal` (with `effects`), `suggestion` when the goal names an effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |\n| `technique list`         | `effects` (each `name` and its `techniques`), `techniques` (each `skill`, `title`, `effects`, `fits`, `not_for`, `evidence`, `source`, `problem`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |\n| `technique suggest`      | `effects`, `suggestion` (`offered`, `withheld`, `ordered_by`), `choice` (the latest pick, or null)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |\n| `technique pick`         | `choice` (`offered`, `picked`, `set_aside`, `words`, `source`), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |\n| `production handoff`     | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `production build`       | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `production reaction`    | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `production release`     | `production` (the record), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |\n| `production list`        | `production` (every production record, oldest first), `revision`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n\nIn `draft` and `round`:\n\n- `reader`: the reader card. `material_check`: every claim with `status`\n  `explained` (with `material` and `quote`), `stance` (the person's own\n  view: `material` and `quote` are where they say it; never a gap) or `gap`\n  (with `missing`, `get`, and `why`: `not_own_words` for a stance cited\n  from material that is not the person's own words). `gaps` is the gaps\n  alone.\n- `left_out`: the gaps the writer was told to leave out because nothing\n  explains them, with `because` `fill_off` (nothing was fetched) or\n  `not_filled` (a fetch ran and did not fill them). Null when none was left\n  out. Tell your person: these are not in any variant. `next` and\n  `story show` carry the same for the latest round under `draft.left_out`\n  while that round waits for your person (or is at the cap, or accepted).\n  Once they have reacted and a new round is next, `draft.left_out` is null\n  and the old list is `draft.previous_left_out`, with\n  `material_added_since`: history, given the material that round had. It\n  is not an instruction: the next round's brief checks the material again,\n  and its writer leaves out only what that brief still finds unexplained.\n- `fill`: `state`, `attempts`, and `gaps`, each with `status` `filled` (and\n  `passages`: `source.url`, `source.title`, `where`, `quote`,\n  `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo\n  `rejected`. Null when nothing was fetched.\n- `review.directions`: the directions, in the order their numbers follow.\n\nA source of a person's words is `{\"kind\": \"human\"}` when typed at a\nterminal, `{\"kind\": \"relayed\", \"said_at\", \"words_sha256\"}` when you relayed\nthem, and `{\"kind\": \"replay\", ...}` for unconfirmed words read from a file.\nThe same source is on the project's default goal, the scoring standard, the\nvoice-log entries and the principles updates that `bungo setup` records.\nFor a goal, `words_sha256` is the digest of the answers that were given, as\na JSON list of `[key, words]` pairs.\n\n`bungo setup status` carries `principles_convergence`: `pending`, `stage`\n(`none`, `in_flight`, `held`, `review_failed`, `conflicts_undecided` with\n`flags`, `ready`), `offer_on_iterate`, `conflicts_undecided` (ids) and\n`audit` (`run_id`, `recorded_at`, `findings`, `undecided`,\n`principles_changed_since`). `bungo setup decide` on a principle conflict or\nan audit finding carries `kind` (`principle-conflict`, `audit-finding`),\n`flag_id`, `decision`, `supersedes` on a revision and `agrees` when the\nperson agreed with a principle. `bungo setup principles` refused while a\nconflict waits carries the conflicts in `error.details.conflicts`\n(`conflicts_undecided`); its listing carries `held_back`, the ids of the\nedits the review did not pass. A principles update records `held_back`\nwith the findings, and on an edit the person reworded `edited` and\n`proposed_text`.\n\n`bungo setup choose`, `log`, `standard` and `principles` refused for want of\na terminal (`needs_person`) carry in `error.details` what the person decides\non: `pairs`, `entries`, `candidates` or `edits`, and `items`, each with its\n`number` and its full `text` (a standard's items hold its `bars`, each with\nits own `number` and `text`). A relayed pick names an item by that `text`.\n`bungo feel` prints the extractor's entries the same way, in\n`proposal.items`, and `bungo reframe` its terms, in `proposal.items`\n(each with `text`, `origin`, `quote`, `meaning`). A pick that names no item of the latest proposal, or two,\nis refused (`pick_mismatch`, `pick_ambiguous`), and `error.details.items`\nholds the items proposed now.\n\nA record made from a relayed pick holds what was matched, as the person was\nshown it: `picked: {\"text\", \"matched_by\": \"content\"}` on a voice-log entry\nand on a confirmed principle edit, `picked` with `bars` on the scoring\nstandard, and `picked: [{\"entry\", \"text\", \"matched_by\"}]` on a feedback\nrecord.\n\nIn `technique suggest` (and `goal` with an effect), each item of\n`suggestion.offered` has `rank`, `skill`, `title`, `serves` (the effects\nasked for that it helps), `fits`, `not_for`, `requires`, `evidence`,\n`source`, `score` and `why_here` (why it stands where it stands), `history`\n(`kept`, `accepted`, `dropped`, `set_aside`, and `said`: what the person said\nin `feel` after a round that used it, never scored) and `conflicts` (each\nwith `kind` `stated` or `set-aside`, `where`, `quote`). `ordered_by` is\n`layers` when no earlier decision of the person's changed the order.\n`withheld` lists what is not offered, with `code` (`no_material`,\n`unavailable`) and `why`. `bungo technique pick` refused for want of a\nterminal (`needs_person`) carries the techniques in `error.details.items`,\neach with its `number` and its `text` (the title). A relayed pick names a\ntechnique by that `text`.\n";
 // src/skill/references/settings.md
-var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\nbungo starts every agent through hc, and supports hc 0.1.23 or later. Check\nwith `hc --version`; update with `hc update`, which keeps running terminals.\nOn an older hc a run still starts, and each step prints a warning that is\nalso kept in the run's `warnings`; tell your person, and leave the update to\nthem when other work shares the same hc.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\", \"permission_mode\": \"auto\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.reframer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `permission_mode` is optional on a route: `\"auto\"`, `\"acceptEdits\"` or\n  `\"bypassPermissions\"`. When a route names none, the mode is `\"auto\"`.\n  `auto` approves edits and safe commands in the run dir the host made;\n  it never silently turns on bypass mode. `bypassPermissions` is explicit\n  only: a project that names it has said so in its own rules layer, and\n  bungo never invents it. An unknown value is refused as a config error\n  before any agent starts. Mapping: claude `auto` is permission-mode auto,\n  `acceptEdits` is permission-mode acceptEdits, `bypassPermissions` is\n  dangerously-skip-permissions; codex `auto` and `acceptEdits` run\n  sandboxed to the workspace and never ask, `bypassPermissions` is\n  dangerously-bypass-approvals-and-sandbox; agy `auto` is mode auto,\n  `acceptEdits` is mode accept-edits, `bypassPermissions` is\n  dangerously-skip-permissions. Agy's mode is an execution mode, not\n  claude's permission mode: the name is shared, the mechanism is not.\n  Agy's auto needs the terminal sandbox, so on a machine where the sandbox\n  is unavailable it warns and falls back to default mode, which asks before\n  every command; in a headless run those asks are auto-denied, so the agy\n  adapter also passes a per-session allow rule for commands in the run\n  dir, for that run only and never saved.\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- `feel.reframer` proposes named terms for how the person wants a piece to\n  feel. For `bungo reframe` bungo looks up `feel.reframer`, then\n  `reframer`, then the extractor's route (`feel.extractor`, `extractor`),\n  and says which key it used; with none it stops with `no_route`. After\n  `bungo feel` only `feel.reframer` or `reframer` starts it: a project that\n  routes only the extractor sees `feel` as before.\n- Setup work (`bungo setup assist`) is routed from the shared layer,\n  `story-rules/layers/shared.json`: `setup.<role>` first, then the bare\n  `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the\n  output says so; an explicit `setup.reviewer` always wins. No other setup\n  role and no other stage falls back. With none of them set, `setup assist`\n  stops with `no_route` and names `setup.<role>` and the file to add it to.\n- bungo never picks a model. The one fallback is a key of the project's own\n  routing, never another agent or model of bungo's.\n\n## Script types: which model writes, shoots and reviews a style\n\n```json\n\"script_types\": {\n  \"screenplay\": {\n    \"writer\":          { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"cinematographer\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"reviewer\":        { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"vfx_techniques\": [\"<a technique the production pipeline can actually do>\"],\n    \"reference_images\": [\"<image path relative to the project root>\"],\n    \"shot_book\": {\n      \"lock_cards\": \"<lock-cards file inside the project>\",\n      \"transition_kinds\": [\"<a way one shot may hand over to the next>\"]\n    }\n  }\n}\n```\n\nKeyed by the exact style word a rewrite is asked for (`--style\nscreenplay` reads the `screenplay` entry). Layers merge outside-in: a\nlater layer's route for a role wins; the two lists are unions. When the\nentry names a `cinematographer`, `bungo rewrite` designs the shot\nlanguage too — shot size, camera move and motivation, lens, focus,\ntransitions, effect, light — by that model, reading the\n`reference_images` (png, jpg, jpeg, webp, gif or avif files inside the\nproject; a missing or unusable one refuses the rewrite before any agent\nstarts). Effects may only be the listed `vfx_techniques`. Writer,\ncinematographer and reviewer must resolve to three different models.\nAn entry naming only a cinematographer keeps the writer and reviewer\nroutes the story already had; a style with no entry, or no\ncinematographer in it, rewrites as before. The pairing is digested onto\nthe rewrite record with the routes that ran.\n\n`shot_book` is optional and turns on the v2 shot design. `lock_cards`\nnames a person's file inside the project, in the shape\n`bungo-lock-cards/v1`: an `anchor` (format, light, colour with dominant,\naccents, saturation, contrast, blacks and highlights, texture, sound\ntext or null, negatives) and `cards` (id, names, text, reference_images\nchosen from the entry's configured images). A later layer's path\nreplaces an earlier one; `transition_kinds` unions. A missing or\nmisshapen file refuses the rewrite before any agent starts. With a shot\nbook the cinematographer hands back a v2 script (per-scene colour,\nsound, seams) and `frames.json`; the host files `frame-sheet.json` in\nthe evidence. A shot_book with no cinematographer runs nothing, and\n`--dry-run` says so.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it. For one story, `bungo story limits --story <id>\n  --max-rounds <n>` writes it into the story's own layer, with who decided.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Timeouts\n\n```json\n\"timeouts\": { \"start_seconds\": 300, \"wait_seconds\": 3600 }\n```\n\n- `start_seconds`: how long an agent has to show that it started.\n  `wait_seconds`: how long bungo waits for one step before it stops waiting\n  (the agent keeps working; run the command again to keep waiting). Either\n  or both, whole numbers of at least 1; for each, the latest layer that sets\n  it wins. Without them: `hc.start_timeout_seconds` and\n  `hc.wait_timeout_seconds` in `.bungo/config.json` (this machine), then 180\n  seconds and 30 minutes.\n- For one run, `--start-timeout` and `--wait-timeout` on `bungo draft` and\n  `bungo rewrite` come first. For one story, `bungo story limits --story\n  <id> --start-timeout <seconds> --wait-timeout <seconds>`. The assembly\n  says which numbers are in force and where each comes from.\n- An agent that does not start is started once more by itself; both starts\n  are on the run (`start_failures`).\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false, \"rewrite\": false, \"series\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n- `rewrite`: the steps of `bungo rewrite` (the rewrite writer and the\n  align reviewer on the script stage). The command itself is the opt-in:\n  it runs when a person asks for a rewrite, and the module switch does not\n  gate it. It is listed here so a project can name it in its layers.\n- `series`: the steps of `bungo series draft` (the bible writer and the\n  bible reviewer on the script stage). The command itself is the opt-in:\n  it runs when a person asks for a bible, and the module switch does not\n  gate it. It is listed here so a project can name it in its layers.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Technique principles\n\nA technique principle is a `principles` skill whose entry file has a\n`technique:` block in its front matter. A layer offers techniques by id:\n`\"techniques\": [\"house/stakes-title\", \"house/proof-first\"]`. Lists are\nunions over shared, brand, series and story, so a brand or a series can add\nits own. Offering a technique composes it nowhere: only a person's pick\n(`bungo technique pick`) gives it to the writer and the reviewer of a story's\nlater rounds. The block holds one `key: value` per indented line:\n\n```text\n---\nname: stakes-title\ndescription: Put what was at stake in the title, when the piece shows it.\nmetadata:\n  axis: principles\ntechnique:\n  title: Put what was at stake in the title\n  effects: click\n  fits: The piece is about a cost, a near miss or a mistake that the material shows.\n  not_for: The piece is a plain win, or the material does not show the problem.\n  requires: The material shows the problem, the cost or the mistake the title names.\n  evidence: verified (one study of headline tests); the examples are successes only\n  source: The author, \"The title of the article\", 2026-12-02, https://example.com/article\n  clashes: positive only | no negativity\n---\n```\n\n`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.\n`effects` is a comma-separated list of effect names (lowercase letters,\ndigits and hyphens); bungo has no list of its own, and `bungo technique\nlist` shows the names the offered techniques use. `requires` says what the\nmaterial has to hold so the technique does not mislead the reader; while a\nstory has no material, such a technique is withheld. `clashes` holds\nphrases, separated by `|`, that mark a stated preference the technique works\nagainst; a phrase found in the person's goal or confirmed feedback is shown\nas a conflict. Register and lock the skill like any other.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
+var settings_default = "---\nname: bungo-settings\ndescription: The settings of a bungo project that a draft round needs, and where they live.\n---\n\n# Settings\n\nThey live in the project's rules layers, `story-rules/layers/`: `shared.json`\nfor the whole project, then `brand/`, `series/` and `story/` layers on top.\nThe more specific layer wins. They are your person's choices: change one\nonly when they tell you to, and tell them what you changed. After changing a\nskill, run `bungo lock`.\n\nBefore `bungo draft`, fill the `copy.writer` and `copy.reviewer` routes\n(`init` writes empty placeholders), set `\"review_loop\": {\"max_rounds\": <n>}`\nin a rules layer, record a goal with `bungo setup goal` or\n`bungo goal --story <id>`, and give a topic or material with `bungo story topic` or\n`bungo story add-material`. Voice and the scoring standard are optional for\n`draft`. With fill on, also set the `copy.researcher` route and fill caps.\n\nAt a terminal, `init` may ask: \"Record the project's default goal now? It is\nfive short answers.\" It can be skipped. Without a terminal, the project's\ndefault goal is relayed word for word with `bungo setup goal --relayed-from`\nand its five answer flags, and a piece's goal with `bungo goal --story <id>`;\nthe `setup` procedure has both.\n\nbungo starts every agent through hc, and supports hc 0.1.23 or later. Check\nwith `hc --version`; update with `hc update`, which keeps running terminals.\nOn an older hc a run still starts, and each step prints a warning that is\nalso kept in the run's `warnings`; tell your person, and leave the update to\nthem when other work shares the same hc.\n\n`bungo init --brand <id>` and `bungo story add --story <id> --brand <id>`\nattach a brand to a new story. Fresh `init` writes a missing brand layer as\na stub. To set or change an existing story's brand without a terminal:\n`bungo story brand --story <id> --brand <id>`. The layer at\n`story-rules/layers/brand/<id>.json` must already exist, as it must when\n`init` only adds a story to an existing project.\n\n## Routes: which agent does what\n\n```json\n\"routing\": {\n  \"copy.writer\":     { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\", \"permission_mode\": \"auto\" },\n  \"copy.reviewer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"copy.researcher\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.extractor\":  { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n  \"feel.reframer\":   { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" }\n}\n```\n\n- `permission_mode` is optional on a route: `\"auto\"`, `\"acceptEdits\"` or\n  `\"bypassPermissions\"`. When a route names none, the mode is `\"auto\"`.\n  `auto` approves edits and safe commands in the run dir the host made;\n  it never silently turns on bypass mode. `bypassPermissions` is explicit\n  only: a project that names it has said so in its own rules layer, and\n  bungo never invents it. An unknown value is refused as a config error\n  before any agent starts. Mapping: claude `auto` is permission-mode auto,\n  `acceptEdits` is permission-mode acceptEdits, `bypassPermissions` is\n  dangerously-skip-permissions; codex `auto` and `acceptEdits` run\n  sandboxed to the workspace and never ask, `bypassPermissions` is\n  dangerously-bypass-approvals-and-sandbox; agy `auto` is mode auto,\n  `acceptEdits` is mode accept-edits, `bypassPermissions` is\n  dangerously-skip-permissions. Agy's mode is an execution mode, not\n  claude's permission mode: the name is shared, the mechanism is not.\n  Agy's auto needs the terminal sandbox, so on a machine where the sandbox\n  is unavailable it warns and falls back to default mode, which asks before\n  every command; in a headless run those asks are auto-denied, so the agy\n  adapter also passes a per-session allow rule for commands in the run\n  dir, for that run only and never saved.\n\n- `kind` is the agent CLI: `claude`, `codex` or `agy`. A key may be written\n  without the stage (`\"writer\"`): a bare key applies to that role in every\n  stage. A stage key does not reach another stage: `outline.*` and\n  `script.*` routes (`outline.writer`, `outline.reviewer`, `script.writer`)\n  do not inherit `copy.*`.\n- `copy.writer` writes the variants. `copy.reviewer` makes the brief, the\n  re-check and the review. `copy.researcher` runs the fill step (and the\n  `research` module). `feel.extractor` reads a reaction for entries; without\n  it the words are recorded and nothing is taken from them.\n- `feel.reframer` proposes named terms for how the person wants a piece to\n  feel. For `bungo reframe` bungo looks up `feel.reframer`, then\n  `reframer`, then the extractor's route (`feel.extractor`, `extractor`),\n  and says which key it used; with none it stops with `no_route`. After\n  `bungo feel` only `feel.reframer` or `reframer` starts it: a project that\n  routes only the extractor sees `feel` as before.\n- Setup work (`bungo setup assist`) is routed from the shared layer,\n  `story-rules/layers/shared.json`: `setup.<role>` first, then the bare\n  `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the\n  output says so; an explicit `setup.reviewer` always wins. No other setup\n  role and no other stage falls back. With none of them set, `setup assist`\n  stops with `no_route` and names `setup.<role>` and the file to add it to.\n- bungo never picks a model. The one fallback is a key of the project's own\n  routing, never another agent or model of bungo's.\n\n## Script types: which model writes, shoots and reviews a style\n\n```json\n\"script_types\": {\n  \"screenplay\": {\n    \"writer\":          { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"cinematographer\": { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"reviewer\":        { \"kind\": \"<agent cli>\", \"model\": \"<model>\", \"effort\": \"<effort>\" },\n    \"vfx_techniques\": [\"<a technique the production pipeline can actually do>\"],\n    \"reference_images\": [\"<image path relative to the project root>\"],\n    \"shot_book\": {\n      \"lock_cards\": \"<lock-cards file inside the project>\",\n      \"transition_kinds\": [\"<a way one shot may hand over to the next>\"]\n    }\n  }\n}\n```\n\nKeyed by the exact style word a rewrite is asked for (`--style\nscreenplay` reads the `screenplay` entry). Layers merge outside-in: a\nlater layer's route for a role wins; the two lists are unions. When the\nentry names a `cinematographer`, `bungo rewrite` designs the shot\nlanguage too — shot size, camera move and motivation, lens, focus,\ntransitions, effect, light — by that model, reading the\n`reference_images` (png, jpg, jpeg, webp, gif or avif files inside the\nproject; a missing or unusable one refuses the rewrite before any agent\nstarts). Effects may only be the listed `vfx_techniques`. Writer,\ncinematographer and reviewer must resolve to three different models.\nAn entry naming only a cinematographer keeps the writer and reviewer\nroutes the story already had; a style with no entry, or no\ncinematographer in it, rewrites as before. The pairing is digested onto\nthe rewrite record with the routes that ran.\n\n`shot_book` is optional and turns on the v2 shot design. `lock_cards`\nnames a person's file inside the project, in the shape\n`bungo-lock-cards/v1`: an `anchor` (format, light, colour with dominant,\naccents, saturation, contrast, blacks and highlights, texture, sound\ntext or null, negatives) and `cards` (id, names, text, reference_images\nchosen from the entry's configured images). A later layer's path\nreplaces an earlier one; `transition_kinds` unions. A missing or\nmisshapen file refuses the rewrite before any agent starts. With a shot\nbook the cinematographer hands back a v2 script (per-scene colour,\nsound, seams) and `frames.json`; the host files `frame-sheet.json` in\nthe evidence. A shot_book with no cinematographer runs nothing, and\n`--dry-run` says so.\n\n## Caps\n\n```json\n\"review_loop\": { \"max_rounds\": 3 },\n\"fill\": { \"max_attempts\": 2, \"max_gaps\": 8 }\n```\n\n- `max_rounds`: how many rounds are written. At the cap the person accepts\n  one, or raises it. For one story, `bungo story limits --story <id>\n  --max-rounds <n>` writes it into the story's own layer, with who decided.\n- `fill.max_attempts`: how many times one round may send an agent to fetch,\n  counting attempts whose result was rejected. `fill.max_gaps`: how many\n  gaps one fetch is given; the rest stay gaps.\n\n## Compounding\n\n```json\n\"compounding\": { \"reactions_before_update\": 3, \"offer_on_iterate\": true }\n```\n\n- `reactions_before_update`: after how many reactions since the last\n  principles update bungo says one is due. Without it bungo only reports\n  the count.\n- `offer_on_iterate`: `false` switches off the offer of principle\n  convergence after `bungo feel` and a direction of the person's, and in\n  `next`. The count, `bungo setup status` and the commands remain. On\n  unless a layer says so.\n- Either key may stand alone; the latest layer that sets one wins. bungo\n  fills neither in.\n\n## Timeouts\n\n```json\n\"timeouts\": { \"start_seconds\": 300, \"wait_seconds\": 3600 }\n```\n\n- `start_seconds`: how long an agent has to show that it started.\n  `wait_seconds`: how long bungo waits for one step before it stops waiting\n  (the agent keeps working; run the command again to keep waiting). Either\n  or both, whole numbers of at least 1; for each, the latest layer that sets\n  it wins. Without them: `hc.start_timeout_seconds` and\n  `hc.wait_timeout_seconds` in `.bungo/config.json` (this machine), then 180\n  seconds and 30 minutes.\n- For one run, `--start-timeout` and `--wait-timeout` on `bungo draft` and\n  `bungo rewrite` come first. For one story, `bungo story limits --story\n  <id> --start-timeout <seconds> --wait-timeout <seconds>`. The assembly\n  says which numbers are in force and where each comes from.\n- An agent that does not start is started once more by itself; both starts\n  are on the run (`start_failures`).\n\n## Modules\n\n```json\n\"modules\": { \"fill\": true, \"research\": false, \"outline\": false, \"fact_check\": false, \"rewrite\": false, \"series\": false }\n```\n\nEvery module is off unless a layer switches it on, for the project, for a\ngenre (`\"genres\": {\"<id>\": {\"modules\": {...}}}`) or for one story.\n\n- `fill`: after the brief, an agent with network access fetches the\n  original sources for the gaps. It needs the `copy.researcher` route and\n  the `fill` caps. Switch it off for a genre that has no sources.\n- `research`, `outline`, `fact_check`: steps before and after the writer.\n  `outline` is written by the `outline.writer` route, not `copy.writer`; with\n  no `outline.writer` and no bare `writer`, `draft` stops with `no_route` and\n  names the key to add.\n- `rewrite`: the steps of `bungo rewrite` (the rewrite writer and the\n  align reviewer on the script stage). The command itself is the opt-in:\n  it runs when a person asks for a rewrite, and the module switch does not\n  gate it. It is listed here so a project can name it in its layers.\n- `series`: the steps of `bungo series draft` (the bible writer and the\n  bible reviewer on the script stage). The command itself is the opt-in:\n  it runs when a person asks for a bible, and the module switch does not\n  gate it. It is listed here so a project can name it in its layers.\n\n## Genres and skills\n\nA project declares its genres under `\"genres\"` and names one with\n`\"genre\"`. A genre can carry its own principle skills and switch modules.\nSkills sit on four axes: `route` (what a step does), `style` (the voice),\n`principles` (quality floors), `persona` (how an agent talks to the person).\nbungo ships none; the project composes them by layer.\n\n## Technique principles\n\nA technique principle is a `principles` skill whose entry file has a\n`technique:` block in its front matter. A layer offers techniques by id:\n`\"techniques\": [\"house/stakes-title\", \"house/proof-first\"]`. Lists are\nunions over shared, brand, series and story, so a brand or a series can add\nits own. Offering a technique composes it nowhere: only a person's pick\n(`bungo technique pick`) gives it to the writer and the reviewer of a story's\nlater rounds. The block holds one `key: value` per indented line:\n\n```text\n---\nname: stakes-title\ndescription: Put what was at stake in the title, when the piece shows it.\nmetadata:\n  axis: principles\ntechnique:\n  title: Put what was at stake in the title\n  effects: click\n  fits: The piece is about a cost, a near miss or a mistake that the material shows.\n  not_for: The piece is a plain win, or the material does not show the problem.\n  requires: The material shows the problem, the cost or the mistake the title names.\n  evidence: verified (one study of headline tests); the examples are successes only\n  source: The author, \"The title of the article\", 2026-12-02, https://example.com/article\n  clashes: positive only | no negativity\n---\n```\n\n`title`, `effects`, `fits`, `not_for`, `evidence` and `source` are required.\n`effects` is a comma-separated list of effect names (lowercase letters,\ndigits and hyphens); bungo has no list of its own, and `bungo technique\nlist` shows the names the offered techniques use. `requires` says what the\nmaterial has to hold so the technique does not mislead the reader; while a\nstory has no material, such a technique is withheld. `clashes` holds\nphrases, separated by `|`, that mark a stated preference the technique works\nagainst; a phrase found in the person's goal or confirmed feedback is shown\nas a conflict. Register and lock the skill like any other.\n\n## Register an existing skill folder\n\nUse small skill folders. If an existing kit must not move, link only the\nneeded files into them:\n\n```bash\nmkdir -p skills/voice skills/youtube-ops\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\nln -s ../../brand/kit/upload-defaults.md skills/youtube-ops/upload-defaults.md\n```\n\nRegister them in `story-rules/skill-sources.json`, alongside `house`:\n\n```json\n{\n  \"schema\": \"bungo-skill-sources/v1\",\n  \"roots\": {\n    \"house\": { \"kind\": \"in-repo\", \"path\": \"story-rules/skills\" },\n    \"kit\": { \"kind\": \"in-repo\", \"path\": \"skills\" }\n  },\n  \"skills\": {\n    \"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" },\n    \"house/principles\": { \"root\": \"house\", \"path\": \"principles\", \"axis\": \"principles\" },\n    \"house/youtube-ops\": {\n      \"root\": \"kit\",\n      \"path\": \"youtube-ops\",\n      \"entry\": \"upload-defaults.md\",\n      \"axis\": \"route\"\n    }\n  }\n}\n```\n\n`root` names a configured root relative to the project. `path` is the skill\nfolder inside it; `entry` is its file, defaulting to `SKILL.md`. `axis` is\n`route`, `style`, `principles` or `persona`; the id's prefix does not choose\nthe root. The entry must resolve to a regular file. Symlinks to regular\nfiles inside the project are followed; links outside the project, to\ndirectories or special files, dangling links and loops are refused.\nPackets freeze the target content as regular files at the links' paths.\n\nKeep data files (json, keyword lists, About paste), dated logs and binaries\n(png, mp4) out of skill folders. `bungo lock` and the packet copy everything\nin the folder. Do not register `path: \".\"` for a whole kit. Relative links\nto files missing from the locked tree warn.\n\nBrand-specific principles, route and style skills belong in the brand\nlayer, `story-rules/layers/brand/<id>.json`. For example:\n\n```json\n\"skills\": { \"principles\": [\"house/principles\"] },\n\"stages\": {\n  \"copy\": {\n    \"skills\": { \"style\": [\"house/voice\"] },\n    \"roles\": {\n      \"writer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } },\n      \"reviewer\": { \"skills\": { \"route\": [\"house/youtube-ops\"] } }\n    }\n  },\n  \"script\": { \"skills\": { \"style\": [\"house/voice\"] } },\n  \"social\": { \"skills\": { \"style\": [\"house/voice\"] } }\n}\n```\n\nThe reviewer judges titles, descriptions and tags against the route skill\ntoo. Shared holds only what applies to every brand. Run `bungo lock` and\nreview the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills.\n\n## See what a round would be assembled from\n\n```text\nbungo draft --story <id> --dry-run\nbungo story show --story <id>\n```\n";
 // src/skill/references/worker.md
 var worker_default = "---\nname: bungo-worker\ndescription: For an agent that bungo started inside a run. Not for the agent that drives bungo.\n---\n\n# Inside a run\n\nYou were started by bungo in a folder of your own, with a first message\nthat names `packet/prompt.md`. That file is your whole task and the only\nauthority for it: it says what to write, what the output looks like, which\nskills to read and from which paths, and the rules that hold. Where\nanything here differs from your packet, the packet is right.\n\nWhat holds for every run:\n\n- Read `packet/prompt.md` and do exactly what it says. Read the skills it\n  lists from the paths it gives, and no others.\n- Write only inside the output folder the packet names. No other files, no\n  subfolders, no links.\n- Write `result.json` last, exactly as the packet shows it. Never copy a run\n  id, an attempt, a nonce, a digest, a goal id or a schema name into any\n  file: the host knows which attempt this is and binds your files to it.\n- Do not start other agents. Do not ask the person anything: record a\n  question you could not settle where the packet says to.\n- You cannot approve, adopt or publish anything, and you cannot record\n  anything as the person's words. The host checks your files and decides.\n- Do not run `bungo goal`, `bungo feel` or `bungo accept`. They refuse\n  inside a run.\n\nWhat each step of a draft round is for (the packet has the details):\n\n- `brief`: the reader card and the material check. Write no copy, quote the\n  material exactly, mark what it only names as a gap, look nothing up. The\n  person's own stance in their own words is a `stance`, never a gap.\n- `fill`: go to the original sources for the gaps you are given. Save the\n  text of each source as you retrieved it, quote it exactly, give its\n  address and where in it the words are. What you cannot retrieve is\n  unfilled, with the reason. Never write a passage from memory.\n- `recheck`: say for each gap whether what was fetched explains it, and\n  quote the words.\n- `write`: two or three variants. Explain a thing from what you were given\n  or leave it out; never make an explanation up.\n- `review`: notes, not a verdict. You did not write the drafts and you do\n  not edit them.\n\nbungo looks every quote up itself. A quote it cannot find is rejected.\n";
 // src/skill/index.ts
@@ -22210,7 +23552,8 @@ const COMMAND_GROUPS = [
 			notes: [
 				"Reads the ledger only. `draft.next` in --json is one of draft, feel, cap, accepted; `recommended` is the command it recommends: null for a piece the person accepted (a variant or their own text, also before any round: their words reopen it; text accepted before any round can also be drafted from with `bungo draft`); the handoff command when an accepted rewrite is the latest of the story's rounds, reactions, rewrites and acceptances and has not been handed off yet, null once it has.",
 				"Also reports the staged path and the skills its next step applies, only where every role of that stage has a route. Where one has none, a step that would dispatch or ask for the stage's goal is not offered: next says the staged path is not set up there, names the missing routes (`staged` in --json), asks for nothing on it, and marks `next_action` with `runnable: false`. A run already in flight is still shown to collect, adopt or approve. `next_action` is the staged path's derived step, not a recommendation: follow `recommended`.",
-				"The draft loop asks for a goal only when neither the story nor the project (bungo setup goal) has one. A staged path that is set up keeps its own goal gate: each piece's goal is confirmed for its stage (goal-confirmed)."
+				"The draft loop asks for a goal only when neither the story nor the project (bungo setup goal) has one. A staged path that is set up keeps its own goal gate: each piece's goal is confirmed for its stage (goal-confirmed).",
+				"Also names pending principle convergence (`principles_convergence` in --json): the person's words no principles update answered yet, where the latest proposal stands, and the one command that moves it on. It is an offer: nothing converges by itself. The keep/drop list is offered between pieces (no round yet, or the piece accepted); inside a piece it is only announced, unless a direction of the person's marked --house-rule is pending. compounding.offer_on_iterate: false in a rules layer switches the offer off."
 			]
 		}, {
 			name: "status",
@@ -22242,7 +23585,7 @@ const COMMAND_GROUPS = [
 					"bungo setup status [--skill <id>]",
 					"bungo setup lint [--skill <id>]",
 					"bungo setup assist <task> [--skill <id>] [--story <id>] [--dry-run]",
-					"    tasks: samples, samples-review, voice-check, voice-log, standard, standard-review, principles, principles-review",
+					"    tasks: samples, samples-review, voice-check, voice-log, standard, standard-review, principles, principles-review, principles-audit",
 					"bungo setup goal",
 					`bungo setup goal ${RELAY$1} --channel "<their words>" --language "<their words>" --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"`,
 					`bungo setup goal ${RELAY$1} --verbatim-file <answers.json>`,
@@ -22259,11 +23602,12 @@ const COMMAND_GROUPS = [
 					"bungo setup decide --flag <id prefix>",
 					`bungo setup decide --flag <id prefix> ${RELAY$1} --verbatim "<their words>"`,
 					`bungo setup decide --flag <id prefix> --supersede ${RELAY$1} --verbatim "<their words>"`,
+					`bungo setup decide --flag <id prefix> --agree ${RELAY$1} --verbatim "<their words>"`,
 					"bungo setup standard",
 					`bungo setup standard ${RELAY$1} --pick-text "<the standard's title>" [--keep-text "<bar text>"]... [--drop-text "<bar text>"]... [--edit-text "<bar text>=<their pass criterion>"]... --verbatim "<their words>"`,
 					`bungo setup standard ${RELAY$1} --pick-none --verbatim "<their words>"`,
 					"bungo setup principles",
-					`bungo setup principles ${RELAY$1} --keep-text "<the edit's text>"... --verbatim "<their words>"`,
+					`bungo setup principles ${RELAY$1} [--keep-text "<the edit's text>"]... [--edit-text "<the edit's text>=<their wording>"]... --verbatim "<their words>"`,
 					`bungo setup principles ${RELAY$1} --no-entries --verbatim "<their words>"`
 				],
 				notes: [
@@ -22275,6 +23619,9 @@ const COMMAND_GROUPS = [
 					"A relayed pick names each item by its text, word for word as shown; spacing may differ, nothing else. It is matched against the latest reviewed proposal and recorded only if every pick names exactly one item; otherwise nothing is recorded and the items now proposed are listed (pick_mismatch, pick_ambiguous). Numbers and ids are not taken.",
 					"What is not named is not chosen: a pair not picked is set aside, an entry or edit not kept is not filed or made (--pick-none, --no-entries for none). Every bar of the chosen standard is named once: kept, dropped or given their own pass criterion.",
 					"decide refuses a contradiction already decided (flag_decided) and names the decision on record; --supersede records the person's new words as the current decision, and the earlier one stays on record as superseded. A flag whose sentence was reworded or removed can still be decided or revised by its id.",
+					"decide also takes a principle conflict (a passage on record that a reviewed edit contradicts, narrows, widens or rescopes) and a finding of the principles audit, each by its id from setup status, each in its own decisions file. A declared duplicate is noted and needs no decision. --agree is only for an audit finding that a principle rests on no words of the person's: the principle stays, and their words become its basis.",
+					"principles: the review gives a verdict per edit; only edits that pass are shown, and the held-back ones are listed with the findings. While a declared conflict has no decision of the person's, the list is not shown (conflicts_undecided). --edit-text rewords an edit in the person's words; an edit that declares a conflict, is linked to another or removes a passage can only be kept or dropped (edit_locked), and linked edits are named together or not at all (linked_edits_split).",
+					"assist principles takes the person's reactions, confirmed points, their directions (direction --decided-by person) and their decisions on audit findings; every edit declares its conflicts and scope, and bungo looks each quoted passage up. assist principles-audit gives every section of every principle skill one verdict, checked by bungo; it writes nothing. status says when the last audit ran and whether the principles changed since; bungo schedules no audit.",
 					"None of them is needed for a first round once the story has a goal (`bungo goal`)."
 				],
 				skill: "setup"
@@ -22437,6 +23784,7 @@ const COMMAND_GROUPS = [
 					"Relayed words are the person's exact words, never a summary; they count the same as typed words.",
 					"The first form records the words. With an extractor routed it then prints numbered entries to read back.",
 					"--rewrite records the person's reaction to a rewrite, not a round: the words are the direction for the next rewrite from that rewrite, and no extractor runs for them. It takes no entry-deciding flags and no --replay.",
+					"After the words are recorded, feel names pending principle convergence: the person's words no principles update answered, and the one command that moves it on (bungo setup assist principles, its review, a conflict to decide, or bungo setup principles between pieces). Nothing converges by itself.",
 					"The --keep-text/--edit-text/--add form records what the person decided; an entry that is not named is dropped.",
 					"--keep-text and --edit-text name an entry by its text as it was read back, word for word (spacing may differ); a text that names no entry of the latest proposal, or two, is refused and the entries are listed again.",
 					"--run <run id> decides the proposal of one held run of feel (shown by `no_entries_to_decide` and `bungo status --story <id>`), also after the piece is accepted; --drop sets it aside with no entry. Neither records a reaction or reopens the piece; kept entries count for later pieces.",
@@ -22451,12 +23799,14 @@ const COMMAND_GROUPS = [
 					`bungo direction --story <id> --decided-by person ${RELAY$1} --verbatim "<their instruction>"`,
 					`bungo direction --story <id> --decided-by <agent name> --text "<the direction>" [${RELAY$1} --verbatim "<the person's words that left it to the agent>"]`,
 					"bungo direction --story <id> --decided-by <agent name> --text-file <path> [...]",
-					"bungo direction --story <id> --decided-by person   (the person, at a terminal)"
+					"bungo direction --story <id> --decided-by person   (the person, at a terminal)",
+					`bungo direction --story <id> --decided-by person --house-rule ${RELAY$1} --verbatim "<their words that ask for the rule to change>"`
 				],
 				notes: [
 					"Feel holds only how the person says a piece reads, in their own words. An instruction they gave, or what an agent decided because the person left it to it (\"you decide\"), goes here, never in feel.",
 					"--decided-by person: the direction is the person's exact words, never a summary, relayed with --verbatim or --verbatim-file (no --text). --decided-by <agent name>: the direction is that agent's, in --text or --text-file; when the person left the decision to it, relay the words in which they did.",
-					"It is recorded as material of kind direction with who decided it (decided_by), copied and hashed like other material: later rounds and rewrites are given it, labelled with who decided it. It moves no draft loop and starts no extractor. A direction an agent decided is never read as the person's words: bungo reframe --from direction refuses it (direction_not_person)."
+					"It is recorded as material of kind direction with who decided it (decided_by), copied and hashed like other material: later rounds and rewrites are given it, labelled with who decided it. It moves no draft loop and starts no extractor. A direction an agent decided is never read as the person's words: bungo reframe --from direction refuses it (direction_not_person).",
+					"A direction of the person's is also an input of the next principles proposal, and bungo names pending principle convergence after it, as after feel. --house-rule marks it as their request for the rule itself to change, not only this piece: only with --decided-by person, relayed only together with their own words that ask for it. It lets the keep/drop list be offered inside the piece. Given again with the mark, the mark is added to the direction on record."
 				],
 				skill: "feel"
 			},
@@ -22713,6 +24063,8 @@ const BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
 	"no-entries",
 	"pick-none",
 	"supersede",
+	"agree",
+	"house-rule",
 	"needs-source-quote",
 	"drop",
 	"no-terms"
@@ -22821,6 +24173,7 @@ const COMMAND_FLAGS = {
 		"decided-by",
 		"text",
 		"text-file",
+		"house-rule",
 		...RELAY
 	],
 	next: ["story"],
@@ -22884,6 +24237,7 @@ const COMMAND_FLAGS = {
 	"setup decide": [
 		"flag",
 		"supersede",
+		"agree",
 		...RELAY
 	],
 	"setup standard": [
@@ -22896,6 +24250,7 @@ const COMMAND_FLAGS = {
 	],
 	"setup principles": [
 		"keep-text",
+		"edit-text",
 		"no-entries",
 		...RELAY
 	],
@@ -23248,6 +24603,7 @@ async function main(argv, deps, out, err) {
 					...decidedBy !== void 0 ? { decidedBy } : {},
 					...text !== void 0 ? { text } : {},
 					...textFile !== void 0 ? { textFile } : {},
+					...parsed.flags.has("house-rule") ? { houseRule: true } : {},
 					...relayFlags(parsed)
 				});
 				break;
@@ -23372,6 +24728,7 @@ async function main(argv, deps, out, err) {
 					...sentence !== void 0 ? { sentence } : {},
 					...flag !== void 0 ? { flag } : {},
 					...parsed.flags.has("supersede") ? { supersede: true } : {},
+					...parsed.flags.has("agree") ? { agree: true } : {},
 					...task !== void 0 ? { task } : {},
 					...channel !== void 0 ? { channel } : {},
 					...language !== void 0 ? { language } : {},
