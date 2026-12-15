@@ -377,4 +377,13 @@ describe("the stance, the start retry and story limits are in the help and the s
     expect(loop).toContain("bungo direction --decided-by person");
     expect(loop).toContain("See the procedure `material`");
   });
+  test("the main skill and the accept procedure say to run next after an acceptance, where a waiting proposal is offered", () => {
+    expect(flat(MAIN_SKILL.text)).toContain(
+      "`bungo accept` prints no offer: after it, run `bungo next --story <id>`, and if a reviewed proposal waits, offer it then.",
+    );
+    expect(doc("accept")).toContain(
+      "`bungo accept` prints no offer, so run `bungo next --story <id>` right after it.",
+    );
+    expect(flat(MAIN_SKILL.text)).toContain("Show each conflict in full");
+  });
 });

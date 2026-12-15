@@ -35,7 +35,7 @@ goal → draft → (read it to your person) → feel → draft → … → accep
 | `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |
 | `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |
 | `cap`             | tell your person the cap is reached | they accept one, or they raise it: `bungo story limits`    |
-| `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |
+| `accepted`        | nothing for the piece               | publishing is your person's to do; bungo publishes nothing |
 
 Follow `recommended` in `bungo next --json`. It is null for a piece your
 person accepted (a variant or their own text, also before any round):
@@ -142,9 +142,14 @@ bungo setup principles --relayed-from chat --keep-text "<the edit's text>"... --
   what they decide with `bungo setup decide`. A duplicate needs no
   decision; it is noted beside the edit.
 - Offer the keep/drop list between pieces: before a round, or after the
-  piece is accepted. Inside a piece only when your person asks for the
-  rule itself to change, not only this piece: relay those words of theirs
-  with `bungo direction --decided-by person --house-rule`.
+  piece is accepted. `bungo accept` prints no offer: after it, run `bungo
+  next --story <id>`, and if a reviewed proposal waits, offer it then.
+  Inside a piece only when your person asks for the rule itself to change,
+  not only this piece: relay those words of theirs with `bungo direction
+  --decided-by person --house-rule`; a new proposal made from that
+  direction is then offered inside the piece.
+- Show each conflict in full, the old passage and the new one, never a
+  summary: your person decides on those exact words.
 - `bungo setup assist principles-audit` audits every principle section.
   It changes nothing; your person decides each finding with `bungo setup
   decide`. A principle that rests on no words of theirs stays: at the next

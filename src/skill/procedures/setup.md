@@ -238,11 +238,13 @@ findings. Nothing converges by itself.
    gives each edit a verdict. An edit that fails is not shown to your
    person; the next proposal is given it with the findings, and their
    words that only it rested on stay pending. Edits linked by a conflict
-   pass or fail together.
+   pass or fail together; one held back only because its linked edit
+   failed says so.
 3. A declared conflict that changes a passage goes to your person first.
    `bungo setup status` shows each one: the passage on record, the new
-   requirement, and their words behind each. Show it, ask what they
-   decide, and relay their words. A declared duplicate needs no decision.
+   requirement, and their words behind each, in full. Show it as it is,
+   ask what they decide, and relay their words. A declared duplicate
+   needs no decision and `bungo setup decide` refuses it.
 
 ```text
 bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their words>"
@@ -258,15 +260,25 @@ bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their wor
    new proposal.
 
 Offer step 4 between pieces: on a story with no round yet, or after the
-piece is accepted. Inside a piece, bungo only says a proposal is drafted,
-unless your person asked for the rule itself to change: then relay that
-direction with `--house-rule` and their words that ask for it. Your person
-can run `bungo setup principles` at any time.
+piece is accepted (`bungo accept` prints no offer: run `bungo next` after
+it). Inside a piece, bungo only says a proposal is drafted, unless your
+person asked for the rule itself to change: then relay that direction with
+`--house-rule` and their words that ask for it. Only a proposal made from
+that direction after the mark, for this story, is offered inside the
+piece; bungo says when a new proposal is needed for it. Marking a
+direction that an update already answered makes it pending again. Your
+person can run `bungo setup principles` at any time.
+
+A proposal whose principle skills changed since, or whose words of the
+person's were removed or revised since (`principles_inputs_changed`), is
+refused by the review and by `bungo setup principles`; bungo then offers a
+new proposal.
 
 `bungo setup assist principles-audit` has a reviewer give every section of
 every principle skill one verdict: coherent, scope too wide or too narrow,
 contradicts or duplicates another passage, rests on no words of the
-person's, or stale. bungo checks that every section has one and that every
+person's, or stale. It is given all the person's words on record, and a
+conflict, scope or stale verdict comes before "rests on no words". bungo checks that every section has one and that every
 quote is where it says. It changes nothing. Your person decides each
 finding in their words with `bungo setup decide`; that decision is an input
 of the next principles proposal. A principle that rests on no words of
