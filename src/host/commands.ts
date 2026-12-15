@@ -14587,13 +14587,20 @@ export async function cmdRewrite(
     // still sees the script, marked as not yet aligned.
     const written = held.get("cinematography") ?? held.get("rewrite");
     if (error instanceof BungoError && written && !held.has("align")) {
-      const scenes = scenesOf(readCandidateJson(written.frozen, SCRIPT_FILE));
-      for (const scene of scenes) {
+      const shown = scriptOf(readCandidateJson(written.frozen, SCRIPT_FILE));
+      for (const [index, scene] of shown.scenes.entries()) {
         deps.progress(`── Scene ${scene.id} (${scene.timing_seconds}s, not yet aligned) ──`);
         deps.progress(`Picture: ${scene.picture}`);
         const camera = cameraLine(scene);
         if (camera !== null) deps.progress(`Camera: ${camera}`);
-        if (scene.voiceover !== "") deps.progress(`Voiceover: ${scene.voiceover}`);
+        // Narration and lines in the order they are spoken (D-79), as the
+        // other displays show them; a script without piece, its voiceover.
+        for (const said of spokenIn(shown, index))
+          deps.progress(
+            said.kind === "narration"
+              ? `Voiceover: ${said.line}`
+              : `Line: ${said.entry.speaker}: "${said.entry.line}"`,
+          );
         if (scene.on_screen !== null) deps.progress(`On screen: ${scene.on_screen}`);
         deps.progress("");
       }

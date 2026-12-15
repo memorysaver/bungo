@@ -2424,3 +2424,48 @@ describe("narration and lines are shown in the order they are spoken (Astra 11.1
     before(copy, 'Line: Pip: "Not today, toaster."', `Voiceover: ${NARRATION}`);
   });
 });
+
+describe("a rewrite whose alignment did not finish shows its lines (Fable 12.1, D-79)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+  });
+
+  test("a dialogue-only script with a failed alignment prints its lines in the order they are spoken", async () => {
+    configure();
+    gagAgent(
+      world,
+      (script) => {
+        // Written in the other order; the lock says "Fine." comes first.
+        script["piece"]["dialogue_lock"]["lines"] = [
+          { speaker: "Pip", line: "Fine.", at_seconds: 4 },
+          { speaker: "Pip", line: "Not today, toaster.", at_seconds: 8 },
+        ];
+        script["scenes"][1]["dialogue"] = [
+          { speaker: "Pip", line: "Not today, toaster." },
+          { speaker: "Pip", line: "Fine." },
+        ];
+      },
+      () => {},
+      // The reviewer hands in an alignment the host rejects.
+      (doc) => {
+        delete doc["voice"];
+      },
+    );
+    const failed = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {}).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(failed).toBeInstanceOf(BungoError);
+    const progress = world.progress.join("\n");
+    expect(progress).toContain("not yet aligned");
+    const fine = progress.indexOf('Line: Pip: "Fine."');
+    const notToday = progress.indexOf('Line: Pip: "Not today, toaster."');
+    expect(fine).toBeGreaterThan(-1);
+    expect(notToday).toBeGreaterThan(fine);
+    expect(progress).not.toContain("Voiceover:");
+  });
+});
