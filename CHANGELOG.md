@@ -77,7 +77,7 @@
 
 ## Unreleased
 
-- Docs: the design status table and decision headings mark shipped work as released in 0.7.0, 0.8.0, 0.9.0 or 0.10.0. Roadmap items RM-52 to RM-61 and RM-67 to RM-74 record that in `data.design_status` (their official status stays pending: aep 5.0.1 has no delivered or closed state for roadmap items; accepted 2026-12-14). RM-62 to RM-66 stay open as an accepted design that is not built (D-21).
+- Docs: the design status table and decision headings mark shipped work as released in 0.7.0, 0.8.0, 0.9.0 or 0.10.0. Roadmap items RM-52 to RM-61 and RM-67 to RM-74 record that in `data.design_status`. Their official status stayed pending, because aep 5.0.1 has no delivered or closed state for roadmap items, until they were accepted on 2026-12-14. RM-62 to RM-66 stay open as an accepted design that is not built (D-21).
 
 ## 0.12.0 (2026-12-10)
 
