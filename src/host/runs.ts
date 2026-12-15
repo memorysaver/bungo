@@ -97,6 +97,8 @@ export interface RunCore {
    * not be ended, or its candidate dir already holds files.
    */
   start_not_retried?: string;
+  /** A terminal of this run bungo could not end and that may still be running (D-60). */
+  left_running?: string;
   warnings: string[];
   history: { at: string; state: RunState; note: string }[];
 }

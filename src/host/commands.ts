@@ -1916,12 +1916,14 @@ async function launchRun<T extends AnyRun>(
       // A program seen to have ended is not running, whatever hc said to the kill.
       const exited = check.ended === true;
       const ended = endedText(started.address, notEnded, exited);
+      // A terminal that may still be running is named in the message, not only in the history.
+      const left = notEnded !== null && !exited ? { left_running: started.address } : {};
       const at = deps.now().toISOString();
       const screen = screenTail(check.screen);
       if (check.prompt !== undefined) {
         run = saveRun(
           project,
-          { ...run, start_screen: screen, start_prompt: check.prompt },
+          { ...run, ...left, start_screen: screen, start_prompt: check.prompt },
           "failed",
           `the agent did not start: ${check.reason ?? "unknown"}; ${ended}`,
           at,
@@ -1943,17 +1945,17 @@ async function launchRun<T extends AnyRun>(
       // Started again only when nothing of the first start is left: a
       // terminal that could not be ended, or files in the candidate dir,
       // would mean two agents at one candidate dir.
-      const left = filesIn(path.join(run.run_dir, ...run.candidate_dir.split("/")));
+      const files = filesIn(path.join(run.run_dir, ...run.candidate_dir.split("/")));
       const notAgain =
         notEnded !== null && !exited
           ? `bungo did not start it again, so that two agents never work in one run dir`
-          : left.length > 0
-            ? `bungo did not start it again, because its candidate dir already holds ${left.join(", ")}, so that two agents never write one candidate dir`
+          : files.length > 0
+            ? `bungo did not start it again, because its candidate dir already holds ${files.join(", ")}, so that two agents never write one candidate dir`
             : null;
       if (start === 1 && notAgain !== null) {
         run = saveRun(
           project,
-          { ...run, start_screen: screen, start_not_retried: notAgain },
+          { ...run, ...left, start_screen: screen, start_not_retried: notAgain },
           "failed",
           `the agent did not start (${startFailureText(failure)}); ${ended}; ${notAgain}`,
           at,
@@ -1966,7 +1968,7 @@ async function launchRun<T extends AnyRun>(
       }
       run = saveRun(
         project,
-        { ...run, start_screen: screen },
+        { ...run, ...left, start_screen: screen },
         "failed",
         `the agent did not start, twice: ${(run.start_failures ?? []).map(startFailureText).join("; then ")}; ${ended}`,
         at,
@@ -2044,6 +2046,49 @@ function notStartedLines(run: AnyRun): string[] {
       ? ["What was on the agent's screen:", ...screen.map((line) => `  | ${line}`)]
       : []),
     ...(run.start_prompt !== undefined ? trustPromptLines(run) : []),
+    ...leftRunningLines(run),
+    // A start timeout that was not tried again: how to give the next start longer.
+    ...(run.start_prompt === undefined && failures.some((f) => f.kind === "start_timeout")
+      ? raiseStartLines(
+          run,
+          "On a busy machine an agent can need longer to boot. To give it longer:",
+        )
+      : []),
+  ];
+}
+
+/** A terminal bungo could not end, named so the person ends it before anything runs again. */
+function leftRunningLines(run: AnyRun): string[] {
+  return run.left_running !== undefined
+    ? [
+        `Terminal ${run.left_running} could not be ended and may still be running. End it first: hc kill ${run.left_running}`,
+      ]
+    : [];
+}
+
+/** The start timeout in force, and every place it can be raised that applies to this run. */
+function raiseStartLines(run: AnyRun, intro: string): string[] {
+  const story = "story" in run && typeof run.story === "string" ? run.story : null;
+  const command = timeoutCommandOf(run);
+  return [
+    ...(run.limits !== undefined
+      ? [
+          `Start timeout in force: ${secondsText(run.limits.start_seconds)} (${run.limits.from.start}).`,
+        ]
+      : []),
+    intro,
+    ...(command !== null
+      ? [`  for this run:        ${command} ... --start-timeout <seconds>`]
+      : []),
+    ...(story !== null
+      ? [
+          `  for this story:      bungo story limits --story ${story} --start-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"`,
+        ]
+      : []),
+    story !== null
+      ? `  for the project:     "timeouts": {"start_seconds": <seconds>} in a rules layer`
+      : `  for the project:     "timeouts": {"start_seconds": <seconds>} in ${RULES_DIR}/layers/shared.json`,
+    `  for this machine:    "hc": {"start_timeout_seconds": <seconds>} in ${STATE_DIR}/config.json`,
   ];
 }
 
@@ -2053,8 +2098,6 @@ function notStartedLines(run: AnyRun): string[] {
  */
 function startFailureLines(run: AnyRun): string[] {
   const failures = run.start_failures ?? [];
-  const story = "story" in run && typeof run.story === "string" ? run.story : null;
-  const command = timeoutCommandOf(run);
   const start = run.limits?.start_seconds;
   const lines = [
     `Run ${run.run_id}: the ${run.route.kind} agent did not start, and bungo started it once more; that did not start either.`,
@@ -2068,26 +2111,14 @@ function startFailureLines(run: AnyRun): string[] {
     if (failure.screen.length > 0)
       lines.push("  What was on its screen:", ...failure.screen.map((line) => `    | ${line}`));
   }
-  if (run.limits !== undefined)
-    lines.push(
-      `Start timeout in force: ${secondsText(run.limits.start_seconds)} (${run.limits.from.start}).`,
-    );
   lines.push(
-    failures.some((f) => f.kind === "start_timeout")
-      ? "On a busy machine an agent can need longer to boot. To give it longer:"
-      : "A boot error is the agent's own (its login, its network, its config): check it in a terminal of your own. To give a slow boot longer:",
-    ...(command !== null
-      ? [`  for this run:        ${command} ... --start-timeout <seconds>`]
-      : []),
-    ...(story !== null
-      ? [
-          `  for this story:      bungo story limits --story ${story} --start-timeout <seconds> --decided-by person --relayed-from "<where>" --verbatim "<their words>"`,
-        ]
-      : []),
-    story !== null
-      ? `  for the project:     "timeouts": {"start_seconds": <seconds>} in a rules layer`
-      : `  for the project:     "timeouts": {"start_seconds": <seconds>} in ${RULES_DIR}/layers/shared.json`,
-    `  for this machine:    "hc": {"start_timeout_seconds": <seconds>} in ${STATE_DIR}/config.json`,
+    ...leftRunningLines(run),
+    ...raiseStartLines(
+      run,
+      failures.some((f) => f.kind === "start_timeout")
+        ? "On a busy machine an agent can need longer to boot. To give it longer:"
+        : "A boot error is the agent's own (its login, its network, its config): check it in a terminal of your own. To give a slow boot longer:",
+    ),
   );
   return lines;
 }

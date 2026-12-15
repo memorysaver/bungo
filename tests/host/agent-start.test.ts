@@ -150,10 +150,39 @@ describe("an agent that does not start is started once more (D-60)", () => {
       "bungo did not start it again, so that two agents never work in one run dir",
     );
     expect(error.message).not.toContain("t1 was ended");
+    // The message itself names the live terminal and how to give the next start longer.
+    expect(error.message).toContain(
+      "Terminal t1 could not be ended and may still be running. End it first: hc kill t1",
+    );
+    expect(error.message).toContain("Start timeout in force: 3 minutes (built-in default).");
+    expect(error.message).toContain(
+      "for this run:        bungo draft ... --start-timeout <seconds>",
+    );
     const [run] = runsOf();
     expect(run?.state).toBe("failed");
     expect(run?.start_failures).toHaveLength(1);
     expect(run?.start_not_retried).toContain("did not start it again");
+    expect(run?.left_running).toBe("t1");
+  });
+
+  test("when the second start's terminal cannot be ended, the two-start message says so", async () => {
+    world.hc.screens = ["booting ..."];
+    failFirst(2, () => "start_timeout");
+    const play = world.hc.onRun;
+    let starts = 0;
+    world.hc.onRun = (params, terminal) => {
+      starts += 1;
+      // From the second start on, hc refuses every kill.
+      if (starts === 2) world.hc.unavailable.kill = 100;
+      return play?.(params, terminal);
+    };
+    const error = await failure(() => draft());
+    expect(error.code).toBe("agent_not_started");
+    expect(error.message).toContain("bungo started it once more; that did not start either.");
+    expect(error.message).toContain(
+      "Terminal t2 could not be ended and may still be running. End it first: hc kill t2",
+    );
+    expect(world.hc.terminals).toHaveLength(2);
   });
 
   test("a program that already exited is started again even when hc refuses the kill: nothing of it is running", async () => {
