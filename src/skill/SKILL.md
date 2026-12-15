@@ -120,6 +120,39 @@ reaction` for how a build reads in your person's words, and `bungo
 production release` once a production build is put somewhere. See the
 procedure `production`.
 
+## When their words should change a principle
+
+After `bungo feel` and after a direction of your person's, bungo names
+pending principle convergence: their words that no principles update has
+answered yet, and the one command that moves it on. `next` names it too.
+It is an offer; nothing converges by itself, and only your person's keep or
+drop changes a principle.
+
+```text
+bungo setup assist principles          # an agent proposes edits; collect it
+bungo setup assist principles-review   # another agent gives each edit a verdict
+bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their words>"
+bungo setup principles --relayed-from chat --keep-text "<the edit's text>"... --verbatim "<their reply>"
+```
+
+- Every edit declares the passages on record it contradicts, narrows,
+  widens, rescopes or duplicates. Before any keep or drop, show your
+  person each conflict that changes a passage (`bungo setup status` shows
+  the old passage, the new one and their words behind each), and record
+  what they decide with `bungo setup decide`. A duplicate needs no
+  decision; it is noted beside the edit.
+- Offer the keep/drop list between pieces: before a round, or after the
+  piece is accepted. Inside a piece only when your person asks for the
+  rule itself to change, not only this piece: relay those words of theirs
+  with `bungo direction --decided-by person --house-rule`.
+- `bungo setup assist principles-audit` audits every principle section.
+  It changes nothing; your person decides each finding with `bungo setup
+  decide`. A principle that rests on no words of theirs stays: at the next
+  offer, ask whether they agree with it, and if they do, relay their words
+  with `--agree`.
+
+See the procedure `setup`.
+
 ## Your person's words
 
 A goal, how a round reads, and an acceptance are your person's to say. You
@@ -194,6 +227,8 @@ in a file exactly as they settled it (`--text-file`), or a rewrite's script
 - Fill a gap from what you know, or relay it to another agent. The fill step
   does that, from the sources, when the project has it on.
 - Accept for your person, or choose the variant for them.
+- Settle a conflict between two of your person's requirements by choosing
+  one, or keep or reword a principle edit for them.
 - Record an instruction, or a decision you made for your person, with
   `bungo feel`. That is direction: `bungo direction --decided-by`.
 - Pass your person's own view off as a fact, or a fact off as their view.
