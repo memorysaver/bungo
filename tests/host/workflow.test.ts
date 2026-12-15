@@ -899,6 +899,9 @@ describe("a record stored before 0.23.0 is read as this release reads it (D-70)"
     const show = await cli(["workflow", "show", "--series", SERIES]);
     expect(show.code).toBe(0);
     expect(show.out).toContain(`${ours}  a step outside bungo`);
+    // The edits list names the person's step as the process does (D-71).
+    expect(show.out).toContain(`add ${ours} before production-handoff`);
+    expect(show.out).not.toContain("add video-prompt before");
     // bungo's own stage is not in this process: a skip of it is refused, never put on the person's step.
     expect(
       await json(["workflow", "edit", "--series", SERIES, "--skip", "video-prompt", ...relay("x")]),
@@ -980,5 +983,26 @@ describe("a record stored before 0.23.0 is read as this release reads it (D-70)"
     ]);
     expect(restore["ok"]).toBe(true);
     expect(stored().process.find((s) => s["id"] === ours)?.["skipped"]).toBeUndefined();
+  });
+
+  test("an old edit with a part of the wrong type is refused as a record: a warning in next, a fresh derive, never a crash (D-71)", async () => {
+    await legacyRecord();
+    const record = JSON.parse(fs.readFileSync(WORKFLOW(), "utf8")) as {
+      edits: { change: Record<string, unknown> }[];
+    };
+    const edit = record.edits[0];
+    if (edit === undefined) throw new Error("no edit");
+    edit.change["before"] = undefined;
+    edit.change["after"] = null;
+    fs.writeFileSync(WORKFLOW(), JSON.stringify(record, null, 2));
+    writeStory("ep-4", [copyAccepted("acceptance-ep-4")]);
+    const next = cmdNext(world.deps, world.root, "ep-4");
+    expect(next.exit).toBe(0);
+    expect(next.data["workflow"]).toMatchObject({ error: { code: "invalid_workflow" } });
+    expect(await json(["workflow", "show", "--series", SERIES])).toMatchObject({
+      ok: false,
+      error: { code: "invalid_workflow" },
+    });
+    expect((await cli(["workflow", "derive", "--series", SERIES])).code).toBe(0);
   });
 });

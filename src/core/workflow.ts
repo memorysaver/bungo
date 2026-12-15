@@ -757,12 +757,34 @@ function workflowShape(value: unknown): value is WorkflowRecord {
         isText(e["id"]) &&
         isText(e["words"]) &&
         isObject(e["source"]) &&
-        isObject(e["change"]) &&
-        ["skip", "restore", "add"].includes(e["change"]["op"] as string) &&
-        isText(e["change"]["stage"]),
+        changeShape(e["change"]),
     ) &&
     listOf(value["process"], stageShape) &&
     listOf(value["dormant_edits"], isText)
+  );
+}
+
+/**
+ * A recorded change, with each optional part it has of the type a reader
+ * uses (D-71): an anchor or story that is there is text, and a kind is one
+ * of bungo's kinds. Reading an old record rebuilds its process from its
+ * edits, so a part of another type would otherwise fail there.
+ */
+function changeShape(change: unknown): boolean {
+  if (
+    !isObject(change) ||
+    !["skip", "restore", "add"].includes(change["op"] as string) ||
+    !isText(change["stage"])
+  )
+    return false;
+  const optionalText = (key: string): boolean => change[key] === undefined || isText(change[key]);
+  return (
+    optionalText("after") &&
+    optionalText("before") &&
+    optionalText("story") &&
+    (change["kind"] === undefined ||
+      change["kind"] === "outside-bungo" ||
+      (STAGE_KINDS as readonly unknown[]).includes(change["kind"]))
   );
 }
 
