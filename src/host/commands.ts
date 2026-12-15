@@ -9525,11 +9525,9 @@ function readRewriteScript(
       "evidence_changed",
       `The script of ${record.id} does not read as a script (${problems.join("; ") || "no scenes"}). It will not be used.`,
     );
-  return {
-    script: scriptOf(doc),
-    evidence: path.join(project.root, ...evidence.split("/"), "candidate"),
-    doc,
-  };
+  // The copy that matched its digest, for every file read from it (D-77):
+  // never the filed one when only the frozen copy holds.
+  return { script: scriptOf(doc), evidence: dir, doc };
 }
 
 /**
@@ -14906,7 +14904,7 @@ export async function cmdRewrite(
       ...(camera !== null ? [`Camera: ${camera}`] : []),
       ...(sound
         ? [
-            `Sound: bed ${sound.bed}; cues ${sound.cues.map((cue) => `${cue.at !== undefined ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${sound.music ?? "none"}`,
+            `Sound: bed ${sound.bed}; cues ${sound.cues.map((cue) => `${typeof cue.at === "number" ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${sound.music ?? "none"}`,
           ]
         : []),
       ...(scene.voiceover !== "" ? [`Voiceover: ${scene.voiceover}`] : []),

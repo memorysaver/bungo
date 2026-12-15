@@ -9,6 +9,7 @@ import { scanDir } from "../../src/host/fsio.ts";
 import { openProject } from "../../src/host/project.ts";
 import { listDraftRuns } from "../../src/host/runs.ts";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import {
   cmdAccept,
@@ -1339,6 +1340,10 @@ describe("what bungo video-prompt tells the agent (D-71)", () => {
       expect(prompt, step).toContain("Keep each beat's camera to a short phrase");
       expect(prompt, step).toContain("- a watermark or logo");
     }
+    // The host refuses a piece with no beat performance, so the writer is told it is required (Astra 10.2).
+    expect(seen.prompts["rewrite"]).toContain(
+      'At least one beat must give its performance: how a character times and shows it, never "none"; the host refuses a piece without one.',
+    );
     const built = await cli(["video-prompt", "--story", QUICK, "--json"]);
     const data = JSON.parse(built.out) as {
       prompt: { sections: { key: string; parts: { from: string; text: string }[] }[] };
@@ -2162,6 +2167,30 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect((await cli(["video-prompt", "--story", QUICK, "--rewrite", record["id"]])).code).toBe(0);
   });
 
+  test("a cue timed by its quote, with at null, prints the quote and never 'nulls' (Astra 10.3)", async () => {
+    configure();
+    withCinematographer();
+    gagAgent(
+      world,
+      () => {},
+      (script) => {
+        script["scenes"][1]["sound"] = {
+          bed: "kitchen hum",
+          music: null,
+          cues: [{ at: null, on: "Not today", sound: "a dry sniff", serves: "the line" }],
+        };
+      },
+      () => {},
+    );
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(result.exit).toBe(0);
+    const text = result.text.join("\n");
+    expect(text).toContain(
+      'Sound: bed kitchen hum; cues on "Not today" a dry sniff (serves the line)',
+    );
+    expect(text).not.toContain("nulls");
+  });
+
   test("rounds stop at the person's number, and without camera_rounds nothing runs again", async () => {
     configure();
     withCinematographer();
@@ -2293,7 +2322,7 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
 describe("doc comments sit on their own functions (Fable 9.4, Astra 9.5)", () => {
   const source = fs.readFileSync(
     path.join(
-      path.dirname(new URL(import.meta.url).pathname),
+      path.dirname(fileURLToPath(import.meta.url)),
       "..",
       "..",
       "src",
