@@ -1,0 +1,31 @@
+schema_version: 1
+kind: change
+id: C-29
+title: 'The single-shot video prompt: the mode, its fields and checks, the layer slots, the bundled craft references, bungo video-prompt and its workflow stage'
+status: accepted
+description: 'script_types.<style>.video_prompt turns the single-shot video prompt mode on; the script gains an optional piece section, per-scene beats and dialogue, a dialogue lock and an optional voiceover, checked by the host (beats and scenes add up, dialogue stays inside the lock, no narration when locked out); a top-level video_prompt layer slot holds the brand anchor and the series cards; four craft references ship and reach the mode''s packets; bungo video-prompt assembles the eight sections in order into video-prompt.md and .json and records a video-prompt record; video-prompt is a workflow stage (D-67, RM-83). Verification: tests/core/videoprompt.test.ts, tests/host/video-prompt.test.ts, tests/core/workflow.test.ts, tests/skill.test.ts, npm test, npm run check.'
+refs:
+- D-67
+- RM-83
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T17:35:47.677Z
+updated_at: 2026-12-15T17:35:48.213Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  released_in: 0.23.0
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-29/specs/video-prompt/spec.md

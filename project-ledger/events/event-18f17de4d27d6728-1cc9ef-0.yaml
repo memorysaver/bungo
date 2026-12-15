@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f17de4d27d6728-1cc9ef-0
+title: Records updated
+status: recorded
+description: accepted under the owner's approval of the single-shot video prompt scope for 0.23.0
+refs:
+- RM-83
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T17:35:48.034Z
+updated_at: 2026-12-15T17:35:48.034Z
+data:
+  recorded_at: 2026-12-15T17:35:48.034Z
+  revisions:
+    RM-83: ef03770f96de7b159cab099c8289da53ab705b73614690759dec50ea5df0d85d
+  transitions:
+  - after_revision: ef03770f96de7b159cab099c8289da53ab705b73614690759dec50ea5df0d85d
+    before_revision: d5420ac5cbc05eb6d54b8e256107d4cfc9b5941363ed3c4c4504b4e7a3f7c41d
+    from: pending
+    id: RM-83
+    kind: roadmap
+    to: accepted
