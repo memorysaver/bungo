@@ -247,6 +247,8 @@ export interface PacketDraft {
       }[];
       /** The packet input that holds the same cards, hashed, with where each came from. */
       cards_input: string | null;
+      /** The layers' standing negatives (D-71), when any are set. */
+      negatives?: string[];
       references: string[];
       cinematographer: boolean;
       /** The rewrite also runs under a shot book (D-52): the scene look, sound, seams and frames are the cinematographer's. */
@@ -317,6 +319,20 @@ function videoPromptSection(
       : [
           "No cards are set in the rules layers: a character or prop that must hold across shots goes in piece.extra_cards, once.",
         ]),
+    "",
+    ...(v.negatives !== undefined && v.negatives.length > 0
+      ? [
+          "Standing negatives of the rules layers, written by a person: the prompt lists them first in its negatives, word for word. Never repeat them in piece.negatives, which holds only what this piece adds:",
+          "",
+          ...v.negatives.map((negative) => `- ${negative}`),
+          "",
+        ]
+      : []),
+    // What a video model is given is what it can see (D-71): the same three
+    // rules for the writer, the cinematographer and the reviewer.
+    "Write only what the camera can see and hear: a face's expression reads only on the side turned to the camera, feet only in a framing that includes them, light from where it falls in frame. No inner thoughts, no reasons, nothing a viewer cannot see. " +
+      "Seconds live only in the beats' timing: never write a second or a time into camera, performance or sound text. " +
+      "Keep each beat's camera to a short phrase: the move by name, and where it ends; when one move runs on over later beats, write it once, on the beat it starts, with camera_through (the index of the last beat it runs through, or \"end\" for the scene's end).",
     "",
   ];
   // Where this mode asks for something the general task above does not,

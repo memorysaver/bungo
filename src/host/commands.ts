@@ -464,6 +464,7 @@ import { hcVersionWarning } from "../hc/version.ts";
 import { CRAFT_REFERENCES } from "../skill/index.ts";
 import {
   buildVideoPrompt,
+  promptReviewOf,
   sectionKeys,
   VIDEO_PROMPT_FILE,
   VIDEO_PROMPT_JSON_FILE,
@@ -10999,6 +11000,9 @@ function planStep(
           ...(card.expressions !== undefined ? { expressions: card.expressions } : {}),
         })),
         cards_input: cardsInput,
+        ...(slots.negatives.length > 0
+          ? { negatives: slots.negatives.map((negative) => negative.text) }
+          : {}),
         references,
         cinematographer: asm.rewrite.cinematography !== null,
         shot_book: asm.rewrite.cinematography?.shot_book != null,
@@ -18185,8 +18189,27 @@ export async function cmdVideoPrompt(
       built.problems,
     );
   }
-  const { prompt, markdown, warnings } = built;
+  const { prompt, markdown, characters } = built;
+  const warnings = [...built.warnings];
   const json = `${JSON.stringify(prompt, null, 2)}\n`;
+  // What the rewrite's reviewer said of what the prompt rests on (D-71):
+  // a check that did not pass is told, with its breaks, and nothing is
+  // blocked; the prompt is the rewrite as it stands.
+  const review = promptReviewOf(rewrite.alignment);
+  for (const check of review.checks)
+    warnings.push(
+      `The rewrite's reviewer did not pass its ${check.check.replace("_", " ")} check (${check.fit})${check.breaks.length > 0 ? `: ${check.breaks.map((b) => `"${b}"`).join("; ")}` : check.notes !== "" ? `: ${check.notes}` : ""}.`,
+    );
+  if (review.checks.length > 0)
+    warnings.push(
+      `The prompt is assembled from rewrite ${rewrite.id} as it stands. For one that mends these, show your person the breaks above; when they say how it reads, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, then write it again from it: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite.`,
+    );
+  // A length the person set is a warning past it, never a limit (D-71).
+  const maxChars = pairing?.video_prompt?.max_chars;
+  if (maxChars !== undefined && characters > maxChars)
+    warnings.push(
+      `The prompt has ${characters} characters, over the ${maxChars} your person set (script_types.${JSON.stringify(rewrite.style)}.video_prompt.max_chars). It is assembled anyway; to shorten it, ask your person what to cut, and write it again with shorter beats and camera lines.`,
+    );
   const notInMode =
     !rewrite.video_prompt && !pairing?.video_prompt
       ? [
@@ -18198,12 +18221,22 @@ export async function cmdVideoPrompt(
     "",
     ...markdown.trimEnd().split("\n"),
     "",
+    `Prompt length: ${characters} characters${maxChars !== undefined ? ` (your person's limit: ${maxChars})` : ""}.`,
     ...[...notInMode, ...warnings].map((w) => `Warning: ${w}`),
   ];
   if (options.dryRun)
     return {
       exit: 0,
-      data: { story: storyId, dry_run: true, rewrite: rewrite.id, prompt, markdown, warnings },
+      data: {
+        story: storyId,
+        dry_run: true,
+        rewrite: rewrite.id,
+        prompt,
+        markdown,
+        characters,
+        review,
+        warnings,
+      },
       text: [...head, "Dry run: nothing was written or recorded."],
     };
   const id = `video-prompt-${deps.randomHex(8)}`;
@@ -18225,6 +18258,8 @@ export async function cmdVideoPrompt(
     script_sha256: prompt.locks.script_sha256,
     prompt_sha256: sha256(markdown),
     json_sha256: sha256(json),
+    characters,
+    review,
     evidence: rel,
     recorded_at: deps.now().toISOString(),
   };
@@ -18237,6 +18272,8 @@ export async function cmdVideoPrompt(
       video_prompt: record,
       prompt,
       markdown,
+      characters,
+      review,
       warnings,
       revision: next.revision,
     },

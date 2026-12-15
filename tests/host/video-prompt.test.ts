@@ -355,7 +355,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(prompt.code).toBe(0);
     // No label on the style: no "For:" line.
     expect(prompt.out).not.toContain("For:");
-    expect(prompt.out).toContain("- 0–4 s · scene-1: wide; locked off — the stillness is the joke");
+    expect(prompt.out).toContain("- 0–4 s: Wide shot, locked off — the stillness is the joke.");
   });
 
   test("a cinematographer that rewrites the piece section is rejected", async () => {
@@ -1063,6 +1063,9 @@ describe("the shared craft knowledge is discoverable (D-67)", () => {
     expect(skill.out).toContain("- `video-prompt`: ");
     const proc = await cli(["--skill", "video-prompt"]);
     expect(proc.out).toContain("bungo video-prompt --story <id>");
+    // The person's words that fix what is said mean a lock (D-71).
+    expect(proc.out).toContain("the writer fills\n`piece.dialogue_lock`");
+    expect(proc.out).toContain('"no narration" or "no voiceover" mean a lock');
   });
 
   test("each reference gives the term, what it means and when to use it", async () => {
@@ -1082,6 +1085,18 @@ describe("the shared craft knowledge is discoverable (D-67)", () => {
     ])
       expect(camera).toContain(`| ${term} `);
     expect(camera).toMatch(/\| Term +\| What it is +\| Use it when +\|/);
+    // What the camera can see (D-71).
+    expect(camera).toContain("## What the camera can see");
+    for (const term of [
+      "Screen direction",
+      "Camera side of a face",
+      "Readable expression",
+      "Light from the camera",
+      "Framing for the feet",
+      "The back of a head",
+      "The 180-degree line",
+    ])
+      expect(camera).toContain(`| ${term} `);
     const performance = (await cli(["--skill", "--ref", "performance"])).out;
     for (const term of [
       "Anticipation",
@@ -1118,5 +1133,126 @@ describe("the shared craft knowledge is discoverable (D-67)", () => {
       "Style drift between shots",
     ])
       expect(negatives).toContain(phrase);
+  });
+});
+
+// The blind end-to-end test's gaps (D-71). Every fixture is invented.
+describe("what bungo video-prompt tells the agent (D-71)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+  });
+
+  test("a check the reviewer did not pass is a warning with its breaks, in --json and on the record; the prompt is still filed", async () => {
+    configure();
+    gagAgent(
+      world,
+      () => {},
+      () => {},
+      (doc) => {
+        doc["video_prompt"] = {
+          fit: "partly",
+          notes: "One move is unnamed.",
+          breaks: ["Beat 2 of scene-2 says the camera gets closer without naming the move"],
+        };
+      },
+    );
+    const rewrite = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(rewrite.exit).toBe(0);
+    const rewriteId = String(
+      (readStoryOf(world, QUICK).records.at(-1) as Record<string, unknown>)["id"],
+    );
+    const text = await cli(["video-prompt", "--story", QUICK, "--dry-run"]);
+    expect(text.code).toBe(0);
+    expect(text.out).toContain(
+      'Warning: The rewrite\'s reviewer did not pass its video prompt check (partly): "Beat 2 of scene-2 says the camera gets closer without naming the move".',
+    );
+    expect(text.out).toContain(
+      `bungo feel --story ${QUICK} --rewrite ${rewriteId}, then write it again from it: bungo rewrite --story ${QUICK} --style short-gag --from-rewrite ${rewriteId}`,
+    );
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    expect(result.code).toBe(0);
+    const data = JSON.parse(result.out) as {
+      review: unknown;
+      video_prompt: { review: unknown };
+    };
+    const review = {
+      fit: "partly",
+      checks: [
+        {
+          check: "video_prompt",
+          fit: "partly",
+          notes: "One move is unnamed.",
+          breaks: ["Beat 2 of scene-2 says the camera gets closer without naming the move"],
+        },
+      ],
+    };
+    expect(data.review).toEqual(review);
+    expect(data.video_prompt.review).toEqual(review);
+    expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({
+      type: "video-prompt",
+      review,
+    });
+  });
+
+  test("the prompt's length is printed and recorded; a person's max_chars warns past it and blocks nothing", async () => {
+    configure();
+    editShared(world, (layer) => {
+      layer["script_types"] = {
+        "short-gag": { video_prompt: { label: "any video model", max_chars: 200 } },
+      };
+    });
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    expect(result.code).toBe(0);
+    const data = JSON.parse(result.out) as {
+      characters: number;
+      markdown: string;
+      warnings: string[];
+      video_prompt: { characters: number };
+    };
+    expect(data.characters).toBe(Array.from(data.markdown).length);
+    expect(data.video_prompt.characters).toBe(data.characters);
+    expect(data.warnings).toContain(
+      `The prompt has ${data.characters} characters, over the 200 your person set (script_types."short-gag".video_prompt.max_chars). It is assembled anyway; to shorten it, ask your person what to cut, and write it again with shorter beats and camera lines.`,
+    );
+    const text = await cli(["video-prompt", "--story", QUICK, "--dry-run"]);
+    expect(text.out).toContain(
+      `Prompt length: ${data.characters} characters (your person's limit: 200).`,
+    );
+  });
+
+  test("the writer, cinematographer and reviewer are told to write what is seen, seconds only in beats, and the standing negatives", async () => {
+    configure();
+    withCinematographer();
+    editLayer(world, "brand/demo-channel.json", (layer) => {
+      layer["video_prompt"] = {
+        art_direction: "Flat colour, thick ink outlines, a cream palette.",
+        negatives: ["a watermark or logo"],
+      };
+    });
+    const seen = gagAgent(world);
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    for (const step of ["rewrite", "cinematography", "align"]) {
+      const prompt = seen.prompts[step] ?? "";
+      expect(prompt, step).toContain("Write only what the camera can see and hear");
+      expect(prompt, step).toContain(
+        "Seconds live only in the beats' timing: never write a second or a time into camera, performance or sound text.",
+      );
+      expect(prompt, step).toContain("Keep each beat's camera to a short phrase");
+      expect(prompt, step).toContain("- a watermark or logo");
+    }
+    const built = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    const data = JSON.parse(built.out) as {
+      prompt: { sections: { key: string; parts: { from: string; text: string }[] }[] };
+    };
+    expect(data.prompt.sections.find((s) => s.key === "negatives")?.parts[0]).toEqual({
+      from: "brand/demo-channel: video_prompt.negatives[0]",
+      text: "a watermark or logo",
+    });
   });
 });
