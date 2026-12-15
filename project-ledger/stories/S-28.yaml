@@ -78,12 +78,13 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T21:24:58.630Z
+updated_at: 2026-12-15T21:25:31.401Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
   feature_commits_through: 10805b7
   fix10_commits_through: 3de2887
+  fix11_commits_through: 192309f
   fix1_commits_through: 7a5bdb1
   fix2_commits_through: e0de9f5
   fix3_commits_through: 3b89dac
@@ -143,6 +144,18 @@ data:
       docs_only: Fable 10.1 (design note title and contract line name D-77 and C-39) and Fable 10.4 (procedure states the held-pass exception)
       failing_first: Fable 10.2 and 10.3 (no move) fail against the core before the fix; Astra 10.1, 10.2 and 10.3 fail against the host and packet before the fix; the truck-moves test guards review 9 and passes on both; Astra 10.4 changes the test path only
       review: 'review 10: one approval with fixes (one low docs item, three optional), one approval (four optional); every item fixed (D-77, C-39 replaces C-38)'
+    fix11:
+      bdd_coverage_c40:
+      - 'spoken-order: tests/host/video-prompt.test.ts ''the rewrite, feel --rewrite and accept --rewrite put Pip''''s line before the narration'' (Astra 11.1); tests/core/videoprompt.test.ts ''spoken things in the order they are spoken'' (3 tests: by the lock''''s seconds, an ordinary script as before, equal seconds keep the narration first)'
+      - 'denied-take-and-seam-kind: tests/core/videoprompt.test.ts ''a push that ends in one continuous take names one; every earlier denial still denies (Fable 11.1)'''
+      - 'still-camera: tests/core/videoprompt.test.ts ''a truck that is a noun is no move; a camera that trucks still is (Fable 11.2)'' and ''a still camera that then rises after a comma is a move; steam that rises is not (Fable 11.3)'''
+      - 'lone-carriage-return: tests/core/videoprompt.test.ts ''a lone carriage return never starts a section: eight headings (Astra 11.2)'''
+      - 'cue-seconds-apart: tests/core/videoprompt.test.ts ''two cues a fraction of a second apart print apart (Astra 11.3)'''
+      changed_expectations: 'none: no existing test changed'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1266 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 4283cc5..192309f
+      failing_first: the five Fable 11.1-11.3 and Astra 11.2-11.3 core tests and the Astra 11.1 host test fail against the source before the fix; the three spokenIn unit tests are new with the helper
+      review: 'review 11: one approval (three optional), one approval with fixes (one medium, one low, one optional); every item fixed (D-78, C-40 replaces C-39)'
     fix2:
       bdd_coverage_c31_new:
       - 'non-mode-cinematography: tests/host/video-prompt.test.ts ''outside the mode a cinematographer may drop beats and dialogue, and an alignment''s video_prompt: null is ignored''; tests/core/videoprompt.test.ts ''outside the mode a cinematographer may leave out beats and dialogue, and video_prompt: null is ignored'''
