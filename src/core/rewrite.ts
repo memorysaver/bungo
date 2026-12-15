@@ -326,10 +326,29 @@ export interface ScriptScene {
   camera?: SceneCamera;
   /** The scene's sound; present under a shot book (D-52). */
   sound?: SceneSound;
-  /** What happens inside the scene, second by second (D-67). */
-  beats?: Beat[];
-  /** The lines spoken in the scene (D-67). */
-  dialogue?: DialogueLine[];
+  /**
+   * What happens inside the scene, second by second (D-67), and the lines
+   * spoken in it. Held as filed: read them only through `beatsIn` and
+   * `linesIn`, which give them only for a script that carries `piece`
+   * (D-71); outside that, they are another key the host passes through
+   * and never reads, as 0.22.1 did.
+   */
+  beats?: unknown;
+  dialogue?: unknown;
+}
+
+/** A scene's beats, when its script carries `piece` (D-71); else none. */
+export function beatsIn(script: Pick<Script, "piece">, scene: ScriptScene): Beat[] {
+  return script.piece === undefined ? [] : (beatsOf(scene.beats) ?? []);
+}
+
+/**
+ * A scene's spoken lines, when its script carries `piece` (D-71); else
+ * none. Outside it a line nobody checked never becomes copy: not in the
+ * script's text, the fact check or the accepted copy.
+ */
+export function linesIn(script: Pick<Script, "piece">, scene: ScriptScene): DialogueLine[] {
+  return script.piece === undefined ? [] : (dialogueOf(scene.dialogue) ?? []);
 }
 
 /** A rewritten script: scenes, picture, voiceover, timing, on-screen text. */
@@ -996,6 +1015,9 @@ export function cameraCheckOf(raw: unknown): {
 /** The scenes of a script, as the host holds them. */
 export function scenesOf(raw: unknown): ScriptScene[] {
   if (!isRecord(raw) || !Array.isArray(raw["scenes"])) return [];
+  // Only a script with a readable piece takes part in the video fields
+  // (D-71): outside it, beats and dialogue are held exactly as filed.
+  const takesPart = pieceOf(raw["piece"]) !== undefined;
   return raw["scenes"]
     .filter(
       (scene): scene is ScriptScene =>
@@ -1020,8 +1042,8 @@ export function scenesOf(raw: unknown): ScriptScene[] {
       // out, as a camera that does not read is (D-68): a script filed before
       // they were checked, or by a style outside the mode, reads as before.
       const sound = sceneSoundOf(rawSound);
-      const beats = beatsOf(rawBeats);
-      const dialogue = dialogueOf(rawDialogue);
+      const beats = takesPart ? beatsOf(rawBeats) : undefined;
+      const dialogue = takesPart ? dialogueOf(rawDialogue) : undefined;
       // A cue timed to words under at is read as on (the D-48 pattern:
       // normalise the common wrong shape, never discard the design).
       const heldSound = sound
@@ -1048,8 +1070,12 @@ export function scenesOf(raw: unknown): ScriptScene[] {
         // Nothing narrated (D-67) reads as an empty voiceover.
         voiceover: typeof rest.voiceover === "string" ? rest.voiceover : "",
         ...(heldSound ? { sound: heldSound as SceneSound } : {}),
-        ...(beats ? { beats } : {}),
-        ...(dialogue ? { dialogue } : {}),
+        ...(takesPart
+          ? { ...(beats ? { beats } : {}), ...(dialogue ? { dialogue } : {}) }
+          : {
+              ...(rawBeats !== undefined ? { beats: rawBeats } : {}),
+              ...(rawDialogue !== undefined ? { dialogue: rawDialogue } : {}),
+            }),
         timing_seconds: String(scene["timing_seconds"]),
         ...(readable ? { camera: heldCamera as SceneCamera } : {}),
       };
@@ -1101,8 +1127,10 @@ export function scriptText(script: Script): string {
     .map(
       (scene) =>
         `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}` +
-        // Spoken lines are copy too (D-67): looked up like the voiceover.
-        (scene.dialogue ?? []).map((entry) => `\n${entry.line}`).join(""),
+        // Spoken lines are copy too (D-67), in a script with piece (D-71).
+        linesIn(script, scene)
+          .map((entry) => `\n${entry.line}`)
+          .join(""),
     )
     .join("\n");
 }

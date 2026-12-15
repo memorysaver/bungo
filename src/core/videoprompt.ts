@@ -13,7 +13,7 @@
  */
 import type { ResolvedVideoPromptSlots } from "./compose.ts";
 import { digestJson, sha256 } from "./digest.ts";
-import { cameraLine, scriptOf, validateScript } from "./rewrite.ts";
+import { beatsIn, cameraLine, scriptOf, validateScript } from "./rewrite.ts";
 import {
   type DialogueLine,
   fmtSeconds,
@@ -173,7 +173,7 @@ export function buildVideoPrompt(input: {
     cursor += seconds;
     const beats: { at: [number, number]; index: number }[] = [];
     let at = start;
-    for (const [index, beat] of (scene.beats ?? []).entries()) {
+    for (const [index, beat] of beatsIn(script, scene).entries()) {
       const length = beat.seconds ? beat.seconds[1] - beat.seconds[0] : (beat.duration as number);
       beats.push({ at: [at, at + length], index });
       at += length;
@@ -225,7 +225,7 @@ export function buildVideoPrompt(input: {
     for (const { at, index } of beats)
       push("beats", {
         from: sceneFrom(scene.id, `beats[${index}].action`),
-        text: `${range(at[0], at[1])}: ${(scene.beats ?? [])[index]?.action ?? ""}`,
+        text: `${range(at[0], at[1])}: ${beatsIn(script, scene)[index]?.action ?? ""}`,
         level: 1,
       });
   }
@@ -238,7 +238,7 @@ export function buildVideoPrompt(input: {
       text: `${range(start, end)} · ${scene.id}${line !== null ? `: ${line}` : ""}`,
     });
     for (const { at, index } of beats) {
-      const camera = (scene.beats ?? [])[index]?.camera;
+      const camera = beatsIn(script, scene)[index]?.camera;
       if (nonEmpty(camera))
         push("camera", {
           from: sceneFrom(scene.id, `beats[${index}].camera`),
@@ -258,7 +258,7 @@ export function buildVideoPrompt(input: {
     push("performance", { from: "piece.performance", text: piece.performance });
   for (const { scene, beats } of placed)
     for (const { at, index } of beats) {
-      const performance = (scene.beats ?? [])[index]?.performance;
+      const performance = beatsIn(script, scene)[index]?.performance;
       if (nonEmpty(performance))
         push("performance", {
           from: sceneFrom(scene.id, `beats[${index}].performance`),
@@ -290,7 +290,7 @@ export function buildVideoPrompt(input: {
       });
     }
     for (const { at, index } of beats) {
-      const sound = (scene.beats ?? [])[index]?.sound;
+      const sound = beatsIn(script, scene)[index]?.sound;
       if (nonEmpty(sound))
         push("sound-dialogue", {
           from: sceneFrom(scene.id, `beats[${index}].sound`),
