@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.21.0)
+## 0.21.0 (2026-12-15)
 
 - Principle convergence (docs/design/principle-convergence.md, D-59, RM-79). **The offer:** after `bungo feel` (every form) and `bungo direction --decided-by person`, bungo names pending principle convergence — the person's words no principles update has answered yet (reactions, confirmed points, their directions, their decisions on audit findings) — and the one command that moves it on; `next` (`principles_convergence` in `--json`) and `setup status` name it too. `draft`, `rewrite` and `accept` print no offer (the owner's answer: only the steps that add the person's words). It is an offer: nothing converges by itself and nothing reaches `story-rules/` without the person's keep. The keep/drop list is offered between pieces (no round yet, or the piece accepted); inside a piece it is only announced, unless a pending direction carries the new mark `bungo direction --decided-by person --house-rule` (the person asks for the rule itself to change; an agent's direction is refused, `house_rule_person_only`; given again with the mark, the mark is added to the direction on record). `"compounding": {"offer_on_iterate": false}` switches the offer off; either `compounding` key may now stand alone.
 - **The person's directions are inputs of the principles task:** `setup assist principles` takes them (`person-directions.json`, ref `direction/<story>/<material name>`, digest-checked) beside reactions and points, and may start with no reaction on record; an agent's direction never is one. The packet also carries `principles-scope.json`, the layer or genre that composes each principle skill.
@@ -28,9 +28,6 @@
   - **Linked edits:** the linked edit is shown after the new edit's words, with the person's own words behind it (`linked.because`). Its change, passage and new text are part of the conflict's id, so a decided conflict is asked again when only the linked edit changes.
   - **JSON reference:** it names `proposed_at` on a principles update and `linked` on a conflict.
 - Help (`bungo --help`, `next`, `setup`, `feel`, `direction`), the main skill (`bungo --skill`, new section "When their words should change a principle"), the procedures `setup` and `feel`, and the references `settings` (`compounding`) and `json` say the above. Tests: tests/core/convergence.test.ts, tests/host/convergence.test.ts; the compounding, feedback and relayed-setup tests use the new proposal and review shapes.
-
-## Unreleased (0.20.1)
-
 - The main skill (`bungo --skill`) says in the loop, before a round, how to attach what a piece is written from (`bungo story add-material --story <id> <path> [--kind <word>]`) and to pick the kind by what the file is: `verbatim` for the person's own written text (their stance stays, a fact still needs a source), `direction` for a note of theirs (a short instruction stays `bungo direction --decided-by person`), `prior-draft` for an earlier version not to copy, `base-draft` for the version to rewrite, one per story; the procedure `material` has the rest. Until now `--kind verbatim` was named only under "What you never do". Docs only, no behaviour change; tests/skill.test.ts checks the main flow names the four kinds.
 
 ## 0.20.0 (2026-12-15)
