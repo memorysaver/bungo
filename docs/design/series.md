@@ -220,9 +220,9 @@ bungo rewrite --story <id> --style <word> --series <series-id> --episode <n> [--
 - A bible re-accepted with a new digest marks episodes written against
   the old digest as stale in `bungo series show`; nothing is rewritten
   for them.
-- `--series` with `--from-rewrite` together is refused before anything
-  is read. Since 0.19.0 (D-58) it is accepted when the rewrite
-  is already that episode and refused otherwise.
+- Until 0.18.0, `--series` with `--from-rewrite` was refused. Since
+  0.19.0 (D-58) it is accepted when the rewrite is already that episode
+  and refused otherwise.
 - The writer of an episode never reviews it: the align run is the
   reviewer's role, in its own run.
 

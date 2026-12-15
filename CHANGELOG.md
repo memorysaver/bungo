@@ -2,7 +2,7 @@
 
 ## Unreleased (0.21.1)
 
-- Docs: `docs/design/series.md` notes that since 0.19.0 (D-58) `--series` with `--from-rewrite` is taken when the rewrite is already that episode and refused otherwise; the install lines and status in `README.md` and `AGENTS.md` name 0.21.1; the Unreleased note on RM-52 to RM-61 and RM-67 to RM-74 says when they were accepted. No code change.
+- Docs: `docs/design/series.md` notes that since 0.19.0 (D-58) `--series` with `--from-rewrite` is taken when the rewrite is already that episode and refused otherwise; the install lines and status in `README.md` and `AGENTS.md` name 0.21.1; the note on RM-52 to RM-61 and RM-67 to RM-74 (the `Unreleased` block below 0.13.0) is reworded for clarity. No code change.
 
 ## 0.21.0 (2026-12-15)
 
