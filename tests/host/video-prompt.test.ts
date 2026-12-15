@@ -1932,16 +1932,20 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
       let lost = false;
       const gone = <T>(real: () => Promise<T>): Promise<T> =>
         lost ? Promise.reject(new HcTransportError("connection lost")) : real();
-      const { get, read, list, kill } = world.hc;
+      const hc = world.hc;
+      const get = hc.get.bind(hc);
+      const read = hc.read.bind(hc);
+      const list = hc.list.bind(hc);
+      const kill = hc.kill.bind(hc);
       let looks = 0;
       // The start is seen; the wait after it finds the connection gone, for good.
       world.hc.get = (address) => {
         if (++looks > 1) lost = true;
-        return gone(() => get.call(world.hc, address));
+        return gone(() => get(address));
       };
-      world.hc.read = () => gone(() => read.call(world.hc));
-      world.hc.list = (labels) => gone(() => list.call(world.hc, labels));
-      world.hc.kill = (address) => gone(() => kill.call(world.hc, address));
+      world.hc.read = () => gone(() => read());
+      world.hc.list = (labels) => gone(() => list(labels));
+      world.hc.kill = (address) => gone(() => kill(address));
       world.deps.connectHc = () => Promise.resolve(fresh);
     };
     const seen = gagAgent(
