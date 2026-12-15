@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f18216c94990bd-1e2c7a-0
+title: Records updated
+status: recorded
+description: Relink to C-32, which replaces C-31 after review 3 (D-70); description and paths name it
+refs:
+- S-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T18:52:40.675Z
+updated_at: 2026-12-15T18:52:40.675Z
+data:
+  recorded_at: 2026-12-15T18:52:40.675Z
+  revisions:
+    S-28: 5b40db67a6563829cba0496ddcab152273ea98d1210b5b613d634c61038dea8c
+  transitions:
+  - after_revision: 5b40db67a6563829cba0496ddcab152273ea98d1210b5b613d634c61038dea8c
+    before_revision: 4fd786a58204847b06f7e119028e0f486cf08a0fb3afb209533fada45d425d1e
+    from: pending
+    id: S-28
+    kind: story
+    to: pending
