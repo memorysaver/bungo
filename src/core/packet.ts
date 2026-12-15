@@ -362,6 +362,12 @@ export interface WorkPacket {
    * For setup work: the project's default goal.
    */
   goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null;
+  /**
+   * The story's material as a staged stage that writes from it is given it
+   * (the outline, D-60): each file's input and kind, and for a direction who
+   * decided it. A draft round lists its material in \`draft\` instead.
+   */
+  material?: { input: string; kind: string; decided_by?: string }[];
   /** What the piece is about, when the story says. A stage that needs a topic is not dispatched without one. */
   topic?: string | null;
   /** The genre the piece is written in; null when the project names none. */
@@ -409,7 +415,9 @@ export interface BuildPacketInput {
   route: RouteSpec;
   composition: Composition;
   skills: PacketSkill[];
-  goal: GoalRecord | null;
+  goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null;
+  /** The story's material, for a staged stage that writes from it (D-60). */
+  material?: { input: string; kind: string; decided_by?: string }[];
   inputs: PacketInput[];
   inputsSha256: string;
   reviewTargets: ReviewTarget[];
@@ -461,6 +469,9 @@ export function buildPacket(input: BuildPacketInput): {
       : null,
     ...(input.topic !== undefined ? { topic: input.topic } : {}),
     ...(input.genre !== undefined ? { genre: input.genre } : {}),
+    ...(input.material !== undefined && input.material.length > 0
+      ? { material: input.material }
+      : {}),
     inputs: input.inputs,
     inputs_sha256: input.inputsSha256,
     review_targets: input.reviewTargets,
@@ -1634,6 +1645,18 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
         "",
       );
     }
+  }
+  if (packet.material && !draft) {
+    lines.push("## Material", "");
+    for (const item of packet.material)
+      lines.push(
+        `- ${item.kind}: input \`${item.input}\`${item.decided_by !== undefined ? ` (${item.decided_by})` : ""}`,
+      );
+    lines.push(
+      "",
+      "This is what the story is written from, as the person attached it. Work from it and from the goal, as well as from any adopted research: when it already holds a script or an outline, start from that.",
+      "",
+    );
   }
   const priorDrafts = (draft?.material ?? []).filter((item) => item.kind === PRIOR_DRAFT_KIND);
   const baseDrafts = (draft?.material ?? []).filter((item) => item.kind === BASE_DRAFT_KIND);

@@ -1,0 +1,74 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
+import { cmdRun, cmdStory } from "../../src/host/commands.ts";
+import {
+  advance,
+  makeWorld,
+  promptOf,
+  recordSetupGoal,
+  SETUP_GOAL_ANSWERS,
+  STORY,
+  type World,
+} from "../helpers.ts";
+
+// What the person attaches here is invented for the test.
+const NOTE = "Open on the empty desk at six; the habit is one line written the night before.\n";
+
+let world: World;
+beforeEach(async () => {
+  world = makeWorld();
+  await recordSetupGoal(world);
+});
+afterEach(() => world.cleanup());
+
+function attach(name: string, text: string, kind: string): void {
+  const dir = path.join(world.root, "..", "attach");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, name), text);
+  cmdStory({ ...world.deps, cwd: dir }, world.root, "add-material", {
+    story: STORY,
+    material: [name],
+    kind,
+  });
+}
+
+interface Packet {
+  goal: { id: string; answers: Record<string, string> } | null;
+  material?: { input: string; kind: string }[];
+  inputs: { name: string }[];
+}
+
+describe("the staged outline is written from the story's goal and material (D-60, PR #34)", () => {
+  test("the outline writer and its reviewer are given the goal and every material file with its kind", async () => {
+    attach("my-notes.md", NOTE, "direction");
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "outline");
+    const dry = await cmdRun(world.deps, world.root, "outline", STORY, { with: [], dryRun: true });
+    const packet = dry.data["packet"] as Packet;
+    // The story has no copy goal of its own: the project's default goal is the one it is written for.
+    expect(packet.goal?.answers["audience"]).toBe(SETUP_GOAL_ANSWERS[2]);
+    expect(packet.material).toEqual([{ input: "material/my-notes.md", kind: "direction" }]);
+    expect(packet.inputs.map((i) => i.name)).toEqual(
+      expect.arrayContaining(["goal", "material/my-notes.md"]),
+    );
+
+    const started = await cmdRun(world.deps, world.root, "outline", STORY, {
+      with: [],
+      dryRun: false,
+    });
+    const prompt = promptOf(world, started.data["run_id"] as string);
+    expect(prompt).toContain("## Material");
+    expect(prompt).toContain("- direction: input `material/my-notes.md`");
+    expect(prompt).toContain("This is what the story is written from, as the person attached it.");
+    expect(prompt).toContain("## The goal, in the person's own words");
+    expect(prompt).toContain(
+      "Write the angle and a descriptive outline from the goal, the topic, the attached material and any adopted research.",
+    );
+  });
+
+  test("a stage that does not write from the story is not given its material", async () => {
+    attach("my-notes.md", NOTE, "notes");
+    const topic = await cmdRun(world.deps, world.root, "topic", STORY, { with: [], dryRun: true });
+    expect((topic.data["packet"] as Packet).material).toBeUndefined();
+  });
+});

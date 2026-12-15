@@ -1145,7 +1145,16 @@ export async function cmdRun(
   const runId = `${now.slice(0, 10).replaceAll("-", "")}-${stage}-${role}-${deps.randomHex(8)}`;
   const nonce = deps.randomHex(32);
   const candidateDir = candidateRel(step.round, step.attempt);
-  const goal = stageD.before.some((g) => g.kind === "goal") ? ctx.evaluator.goalOf(stage) : null;
+  // The staged outline writes from the story's goal and material, as a draft
+  // round does (D-60, from PR #34): the copy goal, else the project's default.
+  const writesFromStory = stage === "outline";
+  const goal: Pick<GoalRecord, "id" | "answers" | "recorded_at"> | null = stageD.before.some(
+    (g) => g.kind === "goal",
+  )
+    ? ctx.evaluator.goalOf(stage)
+    : writesFromStory
+      ? goalOrNone(ctx.story, project)
+      : null;
 
   // Plan the files that go into the packet. Nothing is written yet.
   const copies: { from: string; to: string }[] = [];
@@ -1212,6 +1221,19 @@ export async function cmdRun(
     inputs.push({ name, path: to, sha256: sha256(text) });
   };
   if (goalJson !== null) addText("goal", "packet/inputs/goal.json", goalJson);
+  const material: { input: string; kind: string; decided_by?: string }[] = [];
+  if (writesFromStory) {
+    for (const item of resolveMaterial(project, ctx.story, ctx.layers, !options.dryRun)) {
+      const to = `packet/inputs/${MATERIAL_INPUT}${item.name}`;
+      copies.push({ from: item.file, to });
+      inputs.push({ name: `${MATERIAL_INPUT}${item.name}`, path: to, sha256: item.sha256 });
+      material.push({
+        input: `${MATERIAL_INPUT}${item.name}`,
+        kind: item.kind,
+        ...(item.decided_by !== undefined ? { decided_by: item.decided_by } : {}),
+      });
+    }
+  }
   const view = standard ? standardView(standard) : null;
   const standardSha = standard ? standardDigest(standard) : undefined;
   if (view) addText("standard", "packet/inputs/standard.json", view);
@@ -1273,6 +1295,7 @@ export async function cmdRun(
     ...(revision ? { revision } : {}),
     topic: ctx.topic,
     genre: packetGenre(ctx.genre),
+    ...(material.length > 0 ? { material } : {}),
   });
   const identity = { run_id: runId, round: step.round, attempt: step.attempt };
   const prompt = renderPrompt(packet, scores ? SCORED_REVIEW_HINT : CONTRACT_HINTS[roleD.contract]);
@@ -7450,6 +7473,16 @@ function findSeeds(
 }
 
 /** The goal a round is written for: this piece's own when it has one, else the project's default. */
+/** The goal a piece is written for, as `draftGoal` finds it, or null when none is on record. */
+function goalOrNone(story: Story, project: Project): DraftGoal | null {
+  try {
+    return draftGoal(story, loadSetup(project));
+  } catch (error) {
+    if (error instanceof BungoError && error.code === "goal_missing") return null;
+    throw error;
+  }
+}
+
 function draftGoal(story: Story, setup: Setup): DraftGoal {
   const goals = story.records.filter(
     (r): r is GoalRecord => r.type === "goal" && r.stage === "copy" && fromPerson(r.source),
@@ -13558,6 +13591,15 @@ export interface FeelOptions extends RelayOptions {
  * already said somewhere else. That path is labelled as a replay everywhere,
  * confirms nothing, and is described in `feelReplay`.
  */
+/**
+ * Why there is nothing to feel yet, and where the person's words go before
+ * any round: an instruction or a view about the piece is a direction, which
+ * the first round is given (D-58; the need of PR #36, D-60).
+ */
+function noRoundToFeel(storyId: string): string {
+  return `Nothing has been drafted for story "${storyId}" yet, so there is no round to say how it reads. Write a round first: bungo draft --story ${storyId}. What the person said about the piece before any round (an instruction, a view of theirs) is a direction, and the first round is given it: bungo direction --story ${storyId} --decided-by person ${RELAY_HINT}`;
+}
+
 export async function cmdFeel(
   deps: Deps,
   projectDir: string | undefined,
@@ -13580,10 +13622,7 @@ export async function cmdFeel(
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
   const latest = draftState(story, cap).latest;
   if (!latest) {
-    throw notReady(
-      "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
-    );
+    throw notReady("no_draft", noRoundToFeel(storyId));
   }
   const extractor = extractorOrWhy(project, layers);
   const text: string[] = [];
@@ -13960,10 +13999,7 @@ async function feelRelayed(
   const cap = reviewLoopCap(layers)?.max_rounds ?? null;
   const latest = draftState(story, cap).latest;
   if (!latest) {
-    throw notReady(
-      "no_draft",
-      `Nothing has been drafted for story "${storyId}" yet. Write a round first: bungo draft --story ${storyId}`,
-    );
+    throw notReady("no_draft", noRoundToFeel(storyId));
   }
   const source = relayedSource(relay.from, relay.words);
   const extractor = extractorOrWhy(project, layers);

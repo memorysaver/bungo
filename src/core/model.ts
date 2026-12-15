@@ -311,7 +311,7 @@ export const STAGE_MODEL: readonly StageDef[] = [
     roles: [
       content(
         "writer",
-        "Write the angle and a descriptive outline from the adopted research.",
+        "Write the angle and a descriptive outline from the goal, the topic, the attached material and any adopted research.",
         "draft.json",
         {
           contract: "draft",
