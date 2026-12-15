@@ -14,6 +14,13 @@ import { type DraftStepDef, type DraftStepId, type ReactionRecord } from "./draf
 import { digestJson } from "./digest.ts";
 import { quotedInMaterial } from "./feedback.ts";
 import { fromPerson, type Story } from "./next.ts";
+import {
+  type Beat,
+  type DialogueLine,
+  type PieceSection,
+  type VideoModeOptions,
+  videoScriptProblems,
+} from "./videoscript.ts";
 
 /** The file the rewrite step hands in. */
 export const SCRIPT_FILE = "script.json";
@@ -33,9 +40,46 @@ export const REWRITE_SCRIPT_SHAPE =
   "    {\n" +
   '      "id": "scene-1",\n' +
   '      "picture": "<what the viewer sees>",\n' +
-  '      "voiceover": "<the words spoken over it>",\n' +
+  '      "voiceover": "<the words spoken over it, or null when nothing is narrated>",\n' +
   '      "timing_seconds": "<how long it lasts, in seconds, as a number>",\n' +
   '      "on_screen": "<text shown on screen, or null>"\n' +
+  "    }\n" +
+  "  ]\n" +
+  "}";
+
+/**
+ * The script shape of the single-shot video prompt mode (D-67): the v1
+ * script with its whole-piece section, beats inside every scene, spoken
+ * dialogue and the dialogue lock. bungo assembles the prompt from these
+ * fields; the writer never writes the prompt text itself.
+ */
+export const REWRITE_SCRIPT_SHAPE_VIDEO =
+  "{\n" +
+  '  "schema": "bungo-script/v1",\n' +
+  '  "goal_ref": "<the id of the goal the script is for>",\n' +
+  '  "piece": {\n' +
+  '    "total_seconds": "<the whole piece, in seconds, as a number: the scenes add up to it>",\n' +
+  '    "art_direction": "<what this piece adds to the art-direction anchor, once for the whole piece, never in a scene>",\n' +
+  '    "cards": ["<the id of a card of the rules layers that appears in the piece>"],\n' +
+  '    "extra_cards": [{ "id": "<short id>", "kind": "<a free word: character, prop, place>", "names": "<who or what>", "text": "<how it looks and moves, once>", "expressions": [{ "name": "<a free word>", "text": "<how the face reads>" }] }],\n' +
+  '    "performance": "<the acting register and timing of the whole piece>",\n' +
+  '    "sound": "<the sound of the whole piece: ambience, music, what is never heard>",\n' +
+  '    "negatives": ["<a concrete thing that appears nowhere in the piece>"],\n' +
+  '    "dialogue_lock": { "no_narration": true, "lines": [{ "speaker": "<who>", "line": "<the exact words>", "at_seconds": "<optional: the second of the piece it is spoken in>" }] },\n' +
+  '    "punchline": { "seconds": ["<from>", "<to>"], "setup": "<what the viewer is led to expect>", "escalation": "<how it builds, or null>", "silence": "<the pause before the beat, or null>", "beat": "<the turn that lands>", "reaction": "<the reaction held after it>", "callback": "<what earlier it pays off, or null>" }\n' +
+  "  },\n" +
+  '  "scenes": [\n' +
+  "    {\n" +
+  '      "id": "scene-1",\n' +
+  '      "picture": "<what the viewer sees in this shot>",\n' +
+  '      "voiceover": "<the words narrated over it, or null when nothing is narrated>",\n' +
+  '      "timing_seconds": "<how long it lasts, in seconds, as a number>",\n' +
+  '      "on_screen": "<text shown on screen, or null>",\n' +
+  '      "beats": [\n' +
+  '        { "seconds": [0, 2], "action": "<what happens>", "camera": "<the move, by its name, or null>", "performance": "<timing and expression, or null>", "sound": "<what is heard, or null>" },\n' +
+  '        { "duration": "<seconds, as a number>", "action": "<what happens next>", "camera": null, "performance": null, "sound": null }\n' +
+  "      ],\n" +
+  '      "dialogue": [{ "speaker": "<who>", "line": "<the exact words, as locked>", "at_seconds": "<seconds from the scene\'s start>" }]\n' +
   "    }\n" +
   "  ]\n" +
   "}";
@@ -177,11 +221,16 @@ export const ALIGNMENT_SOUND_SHAPE =
 export const ALIGNMENT_FRAMES_SHAPE =
   '  "frames": { "fit": "<yes|partly|no>", "notes": "<short>", "breaks": ["<a frame adding what the picture does not have, restating the look, or holding legible text>"] }';
 
+/** The section an alignment gains in the single-shot video prompt mode (D-67). */
+export const ALIGNMENT_VIDEO_PROMPT_SHAPE =
+  '  "video_prompt": { "fit": "<yes|partly|no>", "notes": "<short>", "breaks": ["<a beat off its seconds, a camera move named loosely or unmotivated, a performance with no timing, a line outside the lock, a vague negative, a punchline that does not land in the last seconds, a global setting written into a scene>"] }';
+
 /** The alignment shape for a cinematographed rewrite, with continuity when it is also an episode. */
 export function alignmentShape(has: {
   continuity: boolean;
   camera: boolean;
   shotBook?: boolean;
+  videoPrompt?: boolean;
 }): string {
   const parts = [ALIGNMENT_SHAPE.slice(0, -1)];
   if (has.continuity) parts.push(ALIGNMENT_CONTINUITY_SHAPE);
@@ -198,6 +247,7 @@ export function alignmentShape(has: {
     );
   }
   if (has.shotBook) parts.push(ALIGNMENT_SOUND_SHAPE, ALIGNMENT_FRAMES_SHAPE);
+  if (has.videoPrompt) parts.push(ALIGNMENT_VIDEO_PROMPT_SHAPE);
   return `${parts.join(",\n")}\n}`;
 }
 
@@ -269,6 +319,10 @@ export interface ScriptScene {
   camera?: SceneCamera;
   /** The scene's sound; present under a shot book (D-52). */
   sound?: SceneSound;
+  /** What happens inside the scene, second by second (D-67). */
+  beats?: Beat[];
+  /** The lines spoken in the scene (D-67). */
+  dialogue?: DialogueLine[];
 }
 
 /** A rewritten script: scenes, picture, voiceover, timing, on-screen text. */
@@ -280,6 +334,8 @@ export interface Script {
   sound?: ScriptSound;
   /** v2 only (D-53). */
   seams?: Seam[];
+  /** The whole-piece section (D-67): global settings, written once. */
+  piece?: PieceSection;
 }
 
 /** The anchor of a lock-cards file (D-50): the look, written once by a person. */
@@ -380,6 +436,8 @@ export interface Alignment {
   sound?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
   /** The frames check, under a shot book (D-54). */
   frames?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
+  /** The single-shot video prompt check, in the mode (D-67). */
+  video_prompt?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -578,7 +636,13 @@ function shotBookScriptProblems(raw: Record<string, unknown>, scenes: unknown[])
 export function validateScript(
   raw: unknown,
   goalId: string | null,
-  options: { camera?: boolean; shotBook?: boolean; readBack?: boolean } = {},
+  options: {
+    camera?: boolean;
+    shotBook?: boolean;
+    readBack?: boolean;
+    /** The single-shot video prompt mode (D-67): its fields are required. */
+    videoPrompt?: VideoModeOptions;
+  } = {},
 ): string[] {
   const problems: string[] = [];
   if (!isRecord(raw)) return ["script.json is not a JSON object"];
@@ -609,7 +673,11 @@ export function validateScript(
     }
     if (!nonEmpty(scene["id"])) problems.push(`scenes[${i}] needs an id`);
     if (!nonEmpty(scene["picture"])) problems.push(`scenes[${i}] needs a picture`);
-    if (!nonEmpty(scene["voiceover"])) problems.push(`scenes[${i}] needs a voiceover`);
+    // The voiceover is optional (D-67): absent, null or empty is a scene
+    // nothing is narrated over.
+    const voiceover = scene["voiceover"];
+    if (voiceover !== undefined && voiceover !== null && typeof voiceover !== "string")
+      problems.push(`scenes[${i}] voiceover must be text or null`);
     const timing = scene["timing_seconds"];
     if (typeof timing !== "string" && typeof timing !== "number")
       problems.push(`scenes[${i}] needs timing_seconds`);
@@ -627,6 +695,8 @@ export function validateScript(
       problems.push(...cameraProblems(scene["camera"], i, shotBook));
   }
   if (shotBook) problems.push(...shotBookScriptProblems(raw, scenes));
+  // The video fields (D-67): checked whenever present, required in the mode.
+  problems.push(...videoScriptProblems(raw, options.videoPrompt));
   return problems;
 }
 
@@ -642,6 +712,8 @@ export function validateAlignment(
     seams?: readonly { from: string | null; to: string | null }[];
     /** Scene ids in order: fluency transitions must cover opening, each pair, ending (D-57). */
     scenes?: readonly string[];
+    /** The rewrite ran in the single-shot video prompt mode (D-67): its section is required. */
+    videoPrompt?: boolean;
   } = {},
 ): string[] {
   const problems: string[] = [];
@@ -691,7 +763,18 @@ export function validateAlignment(
     problems.push(
       "alignment needs a fluency section: narration flow and transitions are checked every rewrite",
     );
-  for (const section of ["fluency", "continuity", "camera", "sound", "frames"] as const) {
+  if (options.videoPrompt === true && raw["video_prompt"] === undefined)
+    problems.push(
+      "alignment needs a video_prompt section: this rewrite is a single-shot video prompt",
+    );
+  for (const section of [
+    "fluency",
+    "continuity",
+    "camera",
+    "sound",
+    "frames",
+    "video_prompt",
+  ] as const) {
     const value = raw[section];
     if (value === undefined) continue;
     if (!isRecord(value)) problems.push(`${section} must be an object`);
@@ -825,6 +908,11 @@ export function framesCheckOf(raw: unknown) {
   return sectionOf(raw, "frames");
 }
 
+/** The single-shot video prompt check of an alignment, in the mode (D-67). */
+export function videoPromptCheckOf(raw: unknown) {
+  return sectionOf(raw, "video_prompt");
+}
+
 /** The camera check of an alignment, as the host holds it; null when not cinematographed. */
 export function cameraCheckOf(raw: unknown): {
   fit: "yes" | "partly" | "no";
@@ -861,7 +949,9 @@ export function scenesOf(raw: unknown): ScriptScene[] {
         isRecord(scene) &&
         typeof scene["id"] === "string" &&
         typeof scene["picture"] === "string" &&
-        typeof scene["voiceover"] === "string" &&
+        (scene["voiceover"] === undefined ||
+          scene["voiceover"] === null ||
+          typeof scene["voiceover"] === "string") &&
         (typeof scene["timing_seconds"] === "string" ||
           typeof scene["timing_seconds"] === "number"),
     )
@@ -881,6 +971,8 @@ export function scenesOf(raw: unknown): ScriptScene[] {
         : undefined;
       return {
         ...rest,
+        // Nothing narrated (D-67) reads as an empty voiceover.
+        voiceover: typeof rest.voiceover === "string" ? rest.voiceover : "",
         ...(heldSound ? { sound: heldSound } : {}),
         timing_seconds: String(scene["timing_seconds"]),
         ...(camera !== undefined &&
@@ -902,13 +994,19 @@ export function scriptOf(raw: unknown): Script {
     scenes,
     ...(v2 && isRecord(raw["sound"]) ? { sound: raw["sound"] as unknown as ScriptSound } : {}),
     ...(v2 && Array.isArray(raw["seams"]) ? { seams: raw["seams"] as Seam[] } : {}),
+    ...(isRecord(raw["piece"]) ? { piece: raw["piece"] as PieceSection } : {}),
   };
 }
 
 /** The voiceover of a script, one scene after another, for looking quotes up in. */
 export function scriptText(script: Script): string {
   return script.scenes
-    .map((scene) => `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}`)
+    .map(
+      (scene) =>
+        `${scene.picture}\n${scene.voiceover}\n${scene.on_screen ?? ""}` +
+        // Spoken lines are copy too (D-67): looked up like the voiceover.
+        (scene.dialogue ?? []).map((entry) => `\n${entry.line}`).join(""),
+    )
     .join("\n");
 }
 
@@ -1536,6 +1634,11 @@ export function checkCinematography(input: {
   techniques: readonly string[];
   /** Under a shot book (D-52, D-53): the script's seams and configured kinds. */
   shotBook?: { seams: readonly Seam[]; transitionKinds: readonly string[] };
+  /**
+   * The whole-piece sections of the writer's script and of the handed-back
+   * one (D-67): the cinematographer hands piece back unchanged.
+   */
+  piece?: { writer: unknown; scenes: unknown };
 }): string[] {
   const problems: string[] = [];
   if (input.scenes.length !== input.writer.length)
@@ -1554,6 +1657,12 @@ export function checkCinematography(input: {
         problems.push(
           `scenes[${i}].on_screen was changed by the cinematographer; the copy is the writer's`,
         );
+      // Beats and spoken lines are the writer's too (D-67).
+      for (const field of ["beats", "dialogue"] as const)
+        if (digestJson(scene[field] ?? null) !== digestJson(before[field] ?? null))
+          problems.push(
+            `scenes[${i}].${field} was changed by the cinematographer; the beats and lines are the writer's`,
+          );
     }
     problems.push(...cameraProblems(scene.camera, i, input.shotBook !== undefined));
     const technique = scene.camera?.vfx?.technique;
@@ -1566,6 +1675,13 @@ export function checkCinematography(input: {
         `scenes[${i}].camera.vfx.technique "${technique}" is not one of the configured techniques (${input.techniques.join(", ")})`,
       );
   }
+  if (
+    input.piece !== undefined &&
+    digestJson(input.piece.writer ?? null) !== digestJson(input.piece.scenes ?? null)
+  )
+    problems.push(
+      "piece was changed by the cinematographer; the whole-piece section is the writer's",
+    );
   if (input.shotBook) {
     for (const [i, seam] of input.shotBook.seams.entries())
       if (
@@ -1665,6 +1781,8 @@ export interface RewriteRecord {
     /** The sound and frames checks, under a shot book (D-52, D-54). */
     sound?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
     frames?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
+    /** The single-shot video prompt check, in the mode (D-67). */
+    video_prompt?: { fit: "yes" | "partly" | "no"; notes: string; breaks: string[] };
   } | null;
   /**
    * The script-type pairing this rewrite ran under, when its style
@@ -1695,6 +1813,12 @@ export interface RewriteRecord {
    * of the bible it was written against. Absent for a plain rewrite.
    */
   series?: { id: string; episode: number; bible_digest: string };
+  /**
+   * The single-shot video prompt mode this rewrite ran in (D-67), when its
+   * style configured one: the label, free text bungo never reads. Absent
+   * for a plain rewrite.
+   */
+  video_prompt?: { label: string | null };
   runs: string[];
   evidence: string;
 }
