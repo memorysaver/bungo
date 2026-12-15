@@ -1207,10 +1207,73 @@ function reviewParts(draft: PacketDraft): LimitPart[] {
 }
 
 /**
+ * The story's material as a staged stage that writes from it is shown it
+ * (the outline, D-60): its writer works from the material about the
+ * subject; an earlier draft and a base draft are told apart, as a draft
+ * round tells them apart, and the reviewer is told what the writer was.
+ */
+function stagedMaterialSection(
+  material: NonNullable<WorkPacket["material"]>,
+  role: RoleId,
+): string[] {
+  const lines: string[] = [];
+  const reviewer = role === "reviewer";
+  const subject = material.filter((item) => !isDraftKind(item.kind));
+  const prior = material.filter((item) => item.kind === PRIOR_DRAFT_KIND);
+  const base = material.filter((item) => item.kind === BASE_DRAFT_KIND);
+  if (subject.length > 0) {
+    lines.push("## Material", "");
+    for (const item of subject)
+      lines.push(
+        `- ${item.kind}: input \`${item.input}\`${item.decided_by !== undefined ? ` (${item.decided_by})` : ""}`,
+      );
+    lines.push(
+      "",
+      reviewer
+        ? "This is what the story is written from, as the person attached it. The writer was told to work from it and from the goal, as well as from any adopted research: say where the outline leaves out or contradicts what it holds, and where it starts again from the topic although the material already holds a script or an outline."
+        : "This is what the story is written from, as the person attached it. Work from it and from the goal, as well as from any adopted research: when it already holds a script or an outline, start from that.",
+      "",
+    );
+    if (subject.some((item) => item.kind === FETCHED_KIND))
+      lines.push(
+        `Material of the kind \`${FETCHED_KIND}\` was not attached by the person. An agent fetched its passages from the original sources for gaps a brief found, and the host found each passage in the copy of the source that agent saved. Each passage says where it is from.`,
+        "",
+      );
+  }
+  if (prior.length > 0)
+    lines.push(
+      ...priorDraftSection(
+        prior,
+        "outline",
+        reviewer
+          ? "Judge the outline against the goal and the material, not against this draft. Say in your notes where it copies the draft's wording, structure or order of points instead of following the goal; what it says is not a source."
+          : undefined,
+      ),
+    );
+  if (base.length > 0)
+    lines.push(
+      ...baseDraftSection(
+        base,
+        "outline",
+        undefined,
+        reviewer
+          ? "The writer was told to start from it and keep what the person did not ask to change. Say in your notes where the outline drops or reorders a part of it that nobody asked to change; it is not a source."
+          : undefined,
+      ),
+    );
+  return lines;
+}
+
+/**
  * An earlier version of the piece among the material: what each step is told
  * about it. It is never a source of truth and never a template.
  */
-function priorDraftSection(items: PacketDraft["material"], step: DraftStepId): string[] {
+function priorDraftSection(
+  items: PacketDraft["material"],
+  step: DraftStepId,
+  /** What a reader of the staged outline is told instead of the step's own line. */
+  note?: string,
+): string[] {
   const lines = [
     "## An earlier draft of this piece",
     "",
@@ -1218,7 +1281,8 @@ function priorDraftSection(items: PacketDraft["material"], step: DraftStepId): s
     "",
     "This is an earlier version of the piece, attached so you know what was tried before. It is not material about the subject and not a template.",
   ];
-  if (step === "brief" || step === "recheck")
+  if (note !== undefined) lines.push(note);
+  else if (step === "brief" || step === "recheck")
     lines.push(
       "Do not cite it as the passage that explains a claim: what an earlier draft says is what someone once wrote, not evidence. The host turns a claim whose passage is in it into a gap. Do not list its sentences as claims either; list what the subject material says.",
     );
@@ -1244,6 +1308,8 @@ function baseDraftSection(
   items: PacketDraft["material"],
   step: DraftStepId,
   changes: readonly CheckedBaseChange[] | undefined,
+  /** What a reader of the staged outline is told instead of the step's own lines. */
+  note?: string,
 ): string[] {
   const lines = [
     "## The base draft of this piece",
@@ -1252,7 +1318,8 @@ function baseDraftSection(
     "",
     "The person chose this version of the piece as the base: it is to be rewritten, not replaced. The passages the person did not ask to change are ones they keep. What to change comes from the goal, the person's words and the direction they chose. It is the piece's own starting text, not material about the subject and not evidence.",
   ];
-  if (step === "brief" || step === "recheck")
+  if (note !== undefined) lines.push(note);
+  else if (step === "brief" || step === "recheck")
     lines.push(
       "What it says about the subject is likely to stay in the piece: list those claims like any other the copy will state, and look for the passage that explains each one in the material, never in the base draft itself. Do not cite it as the passage that explains a claim: the host turns a claim whose passage is in it into a gap.",
     );
@@ -1669,18 +1736,7 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
       );
     }
   }
-  if (packet.material && !draft) {
-    lines.push("## Material", "");
-    for (const item of packet.material)
-      lines.push(
-        `- ${item.kind}: input \`${item.input}\`${item.decided_by !== undefined ? ` (${item.decided_by})` : ""}`,
-      );
-    lines.push(
-      "",
-      "This is what the story is written from, as the person attached it. Work from it and from the goal, as well as from any adopted research: when it already holds a script or an outline, start from that.",
-      "",
-    );
-  }
+  if (packet.material && !draft) lines.push(...stagedMaterialSection(packet.material, packet.role));
   const priorDrafts = (draft?.material ?? []).filter((item) => item.kind === PRIOR_DRAFT_KIND);
   const baseDrafts = (draft?.material ?? []).filter((item) => item.kind === BASE_DRAFT_KIND);
   if (draft && draft.material.length > priorDrafts.length + baseDrafts.length) {

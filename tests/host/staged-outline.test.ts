@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { cmdRun, cmdStory } from "../../src/host/commands.ts";
 import {
   advance,
+  dispatchAndCollect,
   makeWorld,
   promptOf,
   recordSetupGoal,
@@ -64,6 +65,37 @@ describe("the staged outline is written from the story's goal and material (D-60
     expect(prompt).toContain(
       "Write the angle and a descriptive outline from the goal, the topic, the attached material and any adopted research.",
     );
+  });
+
+  test("an earlier draft is told apart: never a thing to start from, and the reviewer gets its own words", async () => {
+    attach("my-notes.md", NOTE, "notes");
+    attach("old-version.md", "An older take that opened on advice.\n", "prior-draft");
+    await advance(world, (s) => s.kind === "dispatch" && s.stage === "outline");
+    const writerPrompt = promptOf(world, await dispatchAndCollect(world));
+    const listed = writerPrompt.slice(
+      writerPrompt.indexOf("## Material"),
+      writerPrompt.indexOf("This is what the story is written from"),
+    );
+    expect(listed).toContain("- notes: input `material/my-notes.md`");
+    expect(listed).not.toContain("prior-draft");
+    expect(writerPrompt).toContain("## An earlier draft of this piece");
+    expect(writerPrompt).toContain("- prior-draft: input `material/old-version.md`");
+    expect(writerPrompt).toContain("Do not copy its wording, its structure or its order of points");
+
+    await advance(
+      world,
+      (s) => s.kind === "dispatch" && s.stage === "outline" && s.role === "reviewer",
+    );
+    const reviewerPrompt = promptOf(world, await dispatchAndCollect(world));
+    expect(reviewerPrompt).toContain("The writer was told to work from it and from the goal");
+    expect(reviewerPrompt).not.toContain(
+      "when it already holds a script or an outline, start from that",
+    );
+    expect(reviewerPrompt).toContain("## An earlier draft of this piece");
+    expect(reviewerPrompt).toContain(
+      "Judge the outline against the goal and the material, not against this draft.",
+    );
+    expect(reviewerPrompt).not.toContain("Do not copy its wording");
   });
 
   test("a stage that does not write from the story is not given its material", async () => {
