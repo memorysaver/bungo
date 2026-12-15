@@ -471,3 +471,28 @@ describe("bungo workflow: the process a series went through, and next recommends
     expect(next.data["workflow"]).toMatchObject({ recorded: true, recommends: false, at: null });
   });
 });
+
+describe("the workflow record never makes next fail", () => {
+  test("a record that cannot be read is a warning; next recommends what the draft loop does", async () => {
+    pastPieces();
+    fs.mkdirSync(path.dirname(WORKFLOW()), { recursive: true });
+    fs.writeFileSync(WORKFLOW(), JSON.stringify({ schema: "something-else" }));
+    writeStory("ep-4", [copyAccepted("acceptance-ep-4")]);
+    const next = cmdNext(world.deps, world.root, "ep-4");
+    expect(next.exit).toBe(0);
+    expect(next.data["recommended"]).toBeNull();
+    expect(next.data["workflow"]).toMatchObject({
+      recorded: false,
+      error: { code: "invalid_workflow" },
+    });
+    expect((next.data["warnings"] as string[])[0]).toContain("could not be read");
+  });
+
+  test("the only piece of its scope is told there is nothing to recommend from yet", async () => {
+    writeStory("ep-1", [copyAccepted("acceptance-ep-1")]);
+    await cli(["workflow", "derive", "--series", SERIES]);
+    expect((await cli(["next", "--story", "ep-1"])).out).toContain(
+      "no other piece of series daily-short is on record",
+    );
+  });
+});

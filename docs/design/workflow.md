@@ -208,6 +208,7 @@ bungo workflow edit [--series <id>] --add <stage> --after <stage> | --before <st
   `--json`. No existing key was renamed or removed.
 - **No settings.** No module switch, no rules-layer key, no route, no
   model. The command is the opt-in, as `series` and `production` are.
+- **Never a failure of next.** A record that cannot be read (or a story of its scope that cannot) is a warning in `next`, with `workflow.error`, and `next` recommends what it would without a record.
 - **No gate.** No command reads the record to refuse anything. The
   production handoff's requirement of a rewrite on the ledger is
   unchanged.

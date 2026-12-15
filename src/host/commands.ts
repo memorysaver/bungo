@@ -19126,7 +19126,12 @@ function pieceLines(storyId: string, view: PieceView, record: WorkflowRecord): s
     lines.push(
       `Workflow: next in the process is ${n.stage}: ${why}.${n.command ? ` Run: ${n.command}${n.kind === "rewrite-accepted" ? " (your person's decision: ask them and relay their words)" : ""}` : ""}`,
     );
-  } else lines.push("Workflow: no stage of the process is left for this piece.");
+  } else
+    lines.push(
+      view.of === 0 && record.process.every((stage) => stage.added === undefined)
+        ? `Workflow: no other piece of ${scopeText(view.scope)} is on record, so there is nothing to recommend from yet.`
+        : "Workflow: no stage of the process is left for this piece.",
+    );
   for (const skip of view.skipped_by_person)
     lines.push(
       `Workflow: ${skip.stage} is skipped by the person${skip.for === "piece" ? " for this piece" : ""}: "${brief(skip.words, 120)}"`,
@@ -19152,6 +19157,33 @@ function passedWarning(
  * Without a record it only says how to derive one.
  */
 function workflowForNext(
+  project: Project,
+  story: Story,
+  recommended: string | null,
+): {
+  data: Record<string, unknown>;
+  lines: string[];
+  warnings: string[];
+  recommends: string | null;
+} {
+  // The record only recommends: one that cannot be read (or a story of its
+  // scope that cannot) is a warning, never a reason for next to fail.
+  try {
+    return workflowForNextOf(project, story, recommended);
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return {
+      data: { recorded: false, error: { code: error.code, message: error.message } },
+      lines: [],
+      warnings: [
+        `Workflow: the record could not be read, so nothing is recommended from it: ${error.message}`,
+      ],
+      recommends: null,
+    };
+  }
+}
+
+function workflowForNextOf(
   project: Project,
   story: Story,
   recommended: string | null,
