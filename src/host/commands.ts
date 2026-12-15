@@ -4018,12 +4018,19 @@ function proposalLines(proposals: readonly VoiceUpdateProposal[]): string[] {
   );
 }
 
-/** The latest setup run of a task whose candidate is held and not yet taken up by a person. */
+/**
+ * The latest setup run of a task whose candidate is held and not yet taken up
+ * by a person. For principles, a proposal the person answered closes the ones
+ * before it (D-59): an older proposal left held is not offered again.
+ */
 function latestHeld(project: Project, task: SetupTaskId): SetupRunFile | null {
   const held = listSetupRuns(project, task).filter(
-    (r) => r.state === "held" && r.tree_sha256 !== undefined,
+    (r) =>
+      (r.state === "held" || (task === "principles" && r.state === "adopted")) &&
+      r.tree_sha256 !== undefined,
   );
-  return held[held.length - 1] ?? null;
+  const last = held[held.length - 1];
+  return last && last.state === "held" ? last : null;
 }
 
 /** Read a held setup candidate from host-owned storage, refusing one that changed since it was frozen. */
@@ -4454,6 +4461,27 @@ function conflictDiscussionLines(
             "        with:",
             ...close(quoted(flag.edit.text ?? "", "          ")),
           ];
+  const linked = flag.linked;
+  const linkedChange =
+    flag.linked_edit === undefined || linked === undefined
+      ? []
+      : linked.change === "add"
+        ? [
+            `      the linked edit ${flag.linked_edit}, kept or dropped together with it: add to ${linked.skill}:`,
+            ...close(quoted(linked.text ?? "", "        ")),
+          ]
+        : linked.change === "remove"
+          ? [
+              `      the linked edit ${flag.linked_edit}, kept or dropped together with it: remove from ${linked.skill}:`,
+              ...close(quoted(linked.find ?? "", "        ")),
+            ]
+          : [
+              `      the linked edit ${flag.linked_edit}, kept or dropped together with it: replace in ${linked.skill}`,
+              "        this passage:",
+              ...close(quoted(linked.find ?? "", "          ")),
+              "        with:",
+              ...close(quoted(linked.text ?? "", "          ")),
+            ];
   return [
     `  ${flag.id.slice(0, 12)}  the new edit ${flag.kind} a principle on record (edit ${flag.edit_id}${flag.linked_edit !== undefined ? `, together with ${flag.linked_edit}` : ""})`,
     `      on record, ${flag.skill}:`,
@@ -4465,6 +4493,7 @@ function conflictDiscussionLines(
         ]
       : ["      no words of the person's are on record behind it"]),
     ...newRequirement,
+    ...linkedChange,
     "      the person's words behind it:",
     ...said(behindNew),
   ];
@@ -4704,6 +4733,10 @@ async function decidePrincipleFlag(
     if (!proposal || proposal.run_id !== hit.flag.run_id)
       next.push(
         "this conflict was declared by an earlier proposal, not the one waiting now: bungo setup status",
+      );
+    else if (proposalStale(project, proposal))
+      next.push(
+        "the proposal that declared it was made against principle skills, or words of the person's, that changed since, so it can no longer be kept; their decision is on record for a new one: bungo setup assist principles (a new proposal)",
       );
     else if (left.length > 0)
       next.push(
@@ -5010,6 +5043,14 @@ function goneInputs(project: Project, run: SetupRunFile): string[] {
   return gone;
 }
 
+/**
+ * A proposal that can no longer be reviewed or kept: its principle skills
+ * changed since, or some of the person's words it was given are gone.
+ */
+function proposalStale(project: Project, run: SetupRunFile): boolean {
+  return principleTexts(project, run) === null || goneInputs(project, run).length > 0;
+}
+
 /** Refuses a principles proposal some of whose person-words are gone or changed since it was made. */
 function refuseGoneInputs(project: Project, run: SetupRunFile): void {
   const gone = goneInputs(project, run);
@@ -5103,8 +5144,7 @@ function convergenceStage(project: Project): ProposalStage {
   }
   // A proposal made against principles that changed since is refused by the
   // review and by `setup principles`: offer a new one instead.
-  if (principleTexts(project, proposal) === null || goneInputs(project, proposal).length > 0)
-    return { kind: "stale" };
+  if (proposalStale(project, proposal)) return { kind: "stale" };
   if (!state) return { kind: "held" };
   if (state.edits.length === 0 ? state.review.verdict !== "pass" : state.passed.length === 0)
     return { kind: "review_failed" };
@@ -6356,7 +6396,7 @@ export async function cmdSetup(
       const review = principlesReviewState(project, edits);
       const open = review ? undecidedConflicts(project, edits, review) : [];
       waiting.push(
-        principleTexts(project, edits) === null || goneInputs(project, edits).length > 0
+        proposalStale(project, edits)
           ? "proposed principle edits were made against principle skills or words of the person's that changed since; they can no longer be reviewed or kept: bungo setup assist principles (a new proposal)"
           : review === null
             ? "proposed principle edits are held and not reviewed yet: bungo setup assist principles-review"
@@ -6375,7 +6415,8 @@ export async function cmdSetup(
     // person discusses, and the last principles audit.
     const offer = convergenceOffer(project, null);
     const openConflicts = (() => {
-      if (!edits) return [];
+      // A stale proposal is not offered: its conflicts are not raised either.
+      if (!edits || proposalStale(project, edits)) return [];
       try {
         return undecidedConflicts(project, edits);
       } catch (error) {
@@ -7492,6 +7533,7 @@ export async function cmdSetup(
       review_run_id: review.run_id,
       edits: answered,
       entries: answeredRefs,
+      proposed_at: proposal.created_at,
       ...(heldBack.length > 0
         ? {
             held_back: heldBack.map((e) => ({ id: e.id, findings: reasonsOf(e.id) })),

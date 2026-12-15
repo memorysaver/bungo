@@ -984,6 +984,20 @@ describe("review fixes: the conflict gate, the decision, stale and changed propo
       "proposed principle edits were made against principle skills or words of the person's that changed since",
     );
     expect(next().data["principles_convergence"]).toMatchObject({ stage: { kind: "stale" } });
+    // The dead proposal's conflict is not raised in status, and deciding it points to a new proposal.
+    const report = await status();
+    expect(all(report)).not.toContain("principle conflicts:");
+    expect(report.data["principles_convergence"]).toMatchObject({ conflicts_undecided: [] });
+    const flag = readSetup<{ flags: { id: string }[] }>("principle-conflicts.json").flags[0] as {
+      id: string;
+    };
+    const decided = await cmdSetup(world.deps, world.root, "decide", {
+      flag: flag.id.slice(0, 12),
+      relayedFrom: CHAT,
+      verbatim: "Cut it.",
+    });
+    expect(all(decided)).toContain("bungo setup assist principles (a new proposal)");
+    expect(all(decided)).not.toContain("the same proposal resumes");
   });
 
   test("a proposal whose direction was changed since is refused by its review and by setup principles", async () => {
@@ -1144,5 +1158,111 @@ describe("review fixes: older proposals, linked hold-backs, decisions at a termi
         }),
       ),
     ).toBe("linked_edits_split/2");
+  });
+});
+
+describe("review 2 fixes: answered proposals, a mark while a proposal waits, linked conflicts (D-59)", () => {
+  test("once a newer proposal is kept, an older one is neither offered again nor reported stale", async () => {
+    await direction("Say each fact once.");
+    // P1 fails its review.
+    await propose((run) => [add("e1", "Say a fact once or twice.", directionRefs(run))]);
+    await review(["e1"]);
+    // P2 passes and the person keeps it; the skill changes and is locked.
+    await propose((run) => [add("e2", "Say a fact once.", directionRefs(run))]);
+    await review();
+    await cmdSetup(world.deps, world.root, "principles", {
+      relayedFrom: CHAT,
+      keepText: [`add to ${FLOOR}: Say a fact once.`],
+      verbatim: "Yes.",
+    });
+    cmdLock(world.deps, world.root, { check: false });
+    const shown = next();
+    expect(all(shown)).not.toContain("Principle convergence");
+    expect(all(shown)).not.toContain("bungo setup assist principles");
+    expect(shown.data["principles_convergence"]).toMatchObject({
+      pending: { total: 0 },
+      stage: { kind: "none" },
+    });
+    expect(all(await status())).not.toContain("proposed principle edits");
+  });
+
+  test("a proposal answered with no edit kept closes an older reviewed one too", async () => {
+    await direction("Say each fact once.");
+    await propose((run) => [add("e1", "Say a fact once.", directionRefs(run))]);
+    await review();
+    await propose((run) => [add("e2", "A fact is said once.", directionRefs(run))]);
+    await review();
+    await cmdSetup(world.deps, world.root, "principles", {
+      relayedFrom: CHAT,
+      noEntries: true,
+      verbatim: "Neither, leave it.",
+    });
+    expect(await code(() => cmdSetup(world.deps, world.root, "principles", {}))).toBe(
+      "principles_missing/3",
+    );
+    expect(next().data["principles_convergence"]).toMatchObject({ stage: { kind: "none" } });
+  });
+
+  test("a stale proposal with nothing of the person's pending names no command", async () => {
+    await direction("Name the source inline.");
+    await propose((run) => [add("e1", "Every fact names its source inline.", directionRefs(run))]);
+    await review();
+    const material = (readStoryOf(world, QUICK).material ?? []).at(-1) as { path: string };
+    fs.writeFileSync(path.join(world.root, ...material.path.split("/")), "Other words.\n");
+    const shown = next();
+    expect(shown.data["principles_convergence"]).toMatchObject({
+      pending: { total: 0 },
+      stage: { kind: "stale" },
+    });
+    expect(all(shown)).not.toContain("Principle convergence");
+    expect(all(shown)).not.toContain("bungo setup assist principles");
+  });
+
+  test("a house-rule mark added while a proposal drafted before it waits is still pending after that proposal is kept", async () => {
+    await direction("Plain words, please.");
+    await propose((run) => [add("e1", "Use plain words.", directionRefs(run))]);
+    await review();
+    const marked = await direction("Plain words, please.", { houseRule: true });
+    expect(all(marked)).toContain("A new proposal takes it: bungo setup assist principles");
+    await cmdSetup(world.deps, world.root, "principles", {
+      relayedFrom: CHAT,
+      keepText: [`add to ${FLOOR}: Use plain words.`],
+      verbatim: "Yes, that one.",
+    });
+    const update = readSetup<{ updates: { proposed_at?: string; recorded_at: string }[] }>(
+      "principles-updates.json",
+    ).updates[0];
+    expect(update?.proposed_at).toEqual(expect.any(String));
+    expect((update?.proposed_at ?? "") < (update?.recorded_at ?? "")).toBe(true);
+    const after = next();
+    expect(after.data["principles_convergence"]).toMatchObject({
+      pending: {
+        directions: [expect.stringMatching(/^direction\//)],
+        house_rule: [expect.any(String)],
+      },
+    });
+    expect(all(after)).toContain("(1 direction)");
+  });
+
+  test("a conflict changed through a linked edit shows that edit's passage and new text in full", async () => {
+    await direction("Facts are cut, not narrowed.");
+    await propose((run) => [
+      add("e1", "Cut a fact you cannot source.", directionRefs(run), {
+        conflicts: [
+          { skill: FLOOR, quote: "narrow the sentence", kind: "contradicts", edit: "e2" },
+        ],
+      }),
+      {
+        ...add("e2", "Otherwise cut the sentence or", directionRefs(run)),
+        change: "replace",
+        find: "Otherwise narrow the sentence or",
+      },
+    ]);
+    await review();
+    const held = await failure(() => cmdSetup(world.deps, world.root, "principles", {}));
+    expect(`${held.code}/${held.exit}`).toBe("conflicts_undecided/3");
+    expect(held.message).toContain(
+      '      the linked edit e2, kept or dropped together with it: replace in house/fact-floor\n        this passage:\n          "Otherwise narrow the sentence or"\n        with:\n          "Otherwise cut the sentence or"',
+    );
   });
 });

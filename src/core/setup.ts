@@ -1466,6 +1466,12 @@ export interface PrinciplesUpdate {
    */
   held_back?: { id: string; findings: string[] }[];
   /**
+   * When the proposal this update answers was dispatched (D-59). A house-rule
+   * mark added after it was not given to that proposal, so the update does
+   * not answer the mark. Older updates go by `recorded_at`.
+   */
+  proposed_at?: string;
+  /**
    * The voice-log entries the proposal was made from. They are answered by
    * this update. A reaction recorded after the proposal was started was not
    * part of it and counts towards the next one.

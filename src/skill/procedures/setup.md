@@ -278,12 +278,13 @@ new proposal.
 every principle skill one verdict: coherent, scope too wide or too narrow,
 contradicts or duplicates another passage, rests on no words of the
 person's, or stale. It is given all the person's words on record, and a
-conflict, scope or stale verdict comes before "rests on no words". bungo checks that every section has one and that every
-quote is where it says. It changes nothing. Your person decides each
-finding in their words with `bungo setup decide`; that decision is an input
-of the next principles proposal. A principle that rests on no words of
-theirs stays. At the next offer, ask whether they agree with it; if they
-do, relay their words with `--agree`, and they become its basis:
+conflict, scope or stale verdict comes before "rests on no words". bungo
+checks that every section has one and that every quote is where it says.
+It changes nothing. Your person decides each finding in their words with
+`bungo setup decide`; that decision is an input of the next principles
+proposal. A principle that rests on no words of theirs stays. At the next
+offer, ask whether they agree with it; if they do, relay their words with
+`--agree`, and they become its basis:
 
 ```text
 bungo setup decide --flag <id prefix> --agree --relayed-from chat --verbatim "<their words>"

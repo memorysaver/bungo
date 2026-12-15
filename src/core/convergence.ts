@@ -90,12 +90,15 @@ export function pendingConvergence(input: {
   auditDecisions: readonly AuditDecisionInput[];
 }): PendingConvergence {
   const answered = answeredRefs(input.updates);
-  // When each ref was last answered: a house-rule mark added after that asks
-  // for the rule itself to change, which the earlier update did not answer.
+  // When the proposal that last answered each ref was made: a house-rule mark
+  // added after that asks for the rule itself to change, which that proposal
+  // was not given. Updates from before `proposed_at` go by when they were recorded.
   const answeredAt = new Map<string, string>();
-  for (const update of input.updates)
+  for (const update of input.updates) {
+    const at = update.proposed_at ?? update.recorded_at;
     for (const ref of update.entries ?? [])
-      if ((answeredAt.get(ref) ?? "") < update.recorded_at) answeredAt.set(ref, update.recorded_at);
+      if ((answeredAt.get(ref) ?? "") < at) answeredAt.set(ref, at);
+  }
   const reactions = reactionsSinceUpdate(input.voiceLog, input.updates).map((e) => e.id);
   const points = pointsSinceUpdate(input.voiceLog, input.updates).map((e) => e.id);
   const directions = input.directions.filter(
@@ -121,7 +124,8 @@ export function pendingConvergence(input: {
  * Where the latest proposal for convergence stands.
  *   none                 no proposal waits: one is made with `setup assist principles`
  *   in_flight            a principles or principles-review run is under way
- *   stale                a proposal was made against principle skills that changed since: a new one is needed
+ *   stale                a proposal was made against principle skills that changed since, or some of the
+ *                        person's words it was given were removed or revised since: a new one is needed
  *   held                 a proposal is collected and not reviewed yet
  *   review_failed        the review passed no edit; a new proposal is given the findings
  *   conflicts_undecided  edits that passed declare conflicts the person has not decided yet
@@ -179,9 +183,10 @@ export function pendingParts(pending: PendingConvergence): string {
 
 /** True when there is anything to offer: pending words, a proposal waiting, or a question from an audit. */
 export function offerShown(offer: ConvergenceOffer): boolean {
+  const deadEnd = offer.stage.kind === "stale" && offer.pending.total === 0;
   return (
     offer.pending.total > 0 ||
-    offer.stage.kind !== "none" ||
+    (offer.stage.kind !== "none" && !deadEnd) ||
     offer.basis_questions.length > 0 ||
     offer.audit_findings.length > 0
   );
@@ -191,8 +196,10 @@ export function offerShown(offer: ConvergenceOffer): boolean {
  * The lines that offer principle convergence. They name what is pending and
  * the one command that moves it on; they never run it. The request to keep
  * or drop edits is offered between pieces (D-21's boundary); inside a piece
- * it is only announced, unless a pending direction of the person's carries
- * the house-rule mark, which asks for the rule itself to change now.
+ * it is only announced, unless the drafted proposal was made, after the mark,
+ * from a direction of the person's on this story that carries the house-rule
+ * mark: they asked for the rule itself to change now. A stale proposal with
+ * nothing of the person's pending names no command: a new one would refuse.
  */
 export function offerLines(offer: ConvergenceOffer): string[] {
   if (!offerShown(offer)) return [];
@@ -218,6 +225,7 @@ export function offerLines(offer: ConvergenceOffer): string[] {
       lines.push(`  A ${stage.task} run is under way: bungo collect --run ${stage.run_id}`);
       break;
     case "stale":
+      if (pending.total === 0) break;
       lines.push(
         "  The drafted proposal was made against principle skills, or words of the person's, that changed since; it can no longer be reviewed or kept. Next for it: bungo setup assist principles (a new proposal)",
       );
@@ -347,6 +355,8 @@ export interface PrincipleConflictFlag {
     because: string[];
   };
   linked_edit?: string;
+  /** The linked edit as it changes the passage, so the person sees what it removes or puts in its place. */
+  linked?: { skill: string; change: PrincipleEdit["change"]; find?: string; text?: string };
   recorded_at: string;
 }
 
@@ -401,6 +411,19 @@ export function conflictFlags(
           because: edit.because.slice(),
         },
         ...(conflict.edit !== undefined ? { linked_edit: conflict.edit } : {}),
+        ...(() => {
+          const other = edits.find((e) => e.id === conflict.edit);
+          return other
+            ? {
+                linked: {
+                  skill: other.skill,
+                  change: other.change,
+                  ...(other.find !== undefined ? { find: other.find } : {}),
+                  ...(other.text !== undefined ? { text: other.text } : {}),
+                },
+              }
+            : {};
+        })(),
         recorded_at: at.recorded_at,
       });
     }
