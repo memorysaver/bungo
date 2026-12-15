@@ -66,7 +66,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T20:20:10.760Z
+updated_at: 2026-12-15T20:20:49.070Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
@@ -77,6 +77,7 @@ data:
   fix4_commits_through: db8cf06
   fix5_commits_through: c20b7de
   fix6_commits_through: df27f2a
+  fix7_commits_through: 946317b
   released_in: 0.23.0
   verification:
     adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
@@ -215,6 +216,20 @@ data:
       - 'camera-rounds / camera-rounds-off-and-capped / camera-round-fails: tests/host/video-prompt.test.ts ''what video models needed in the prompt, and camera rounds (D-73)'''
       checks: 'npm run check pass; npm test -- --maxWorkers=4: 69 files, 1202 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
       commits: 740c413..df27f2a
+    fix7:
+      bdd_coverage_c36:
+      - 'round-camera-is-read: tests/host/video-prompt.test.ts ''a round that mends the camera is the rewrite: video-prompt and accept read the camera the reviewer passed'' and ''a rewrite from a rewrite that ran a round starts from the camera the reviewer passed'' (both fail with the first-run lookup)'
+      - 'review-fails-after-good-pass: tests/host/video-prompt.test.ts ''a good camera pass whose review fails is not kept'''
+      - 'round-beat-edit-refused: tests/host/video-prompt.test.ts ''a round that changes a beat''s camera is refused by the host and keeps the first pass'''
+      - 'round-timeout-and-lost-hc: tests/host/video-prompt.test.ts ''a round that runs out of time ends its terminal…'' and ''a round that loses the connection to hc files the rewrite…'''
+      - 'feasibility-windows / running-move-crowds: tests/core/videoprompt.test.ts ''feasibility measures each line against its own window (D-74)'''
+      - 'no-zero-length-beat: tests/core/videoprompt.test.ts ''no printed beat has no length (D-74)'''
+      - 'legacy-sound-shapes: tests/core/videoprompt.test.ts ''an ordinary script''s sound reads back as 0.22.1 read it (D-74)'''
+      - 'header-takes-on-and-empty-exception: tests/core/videoprompt.test.ts ''the header and exceptions say only what the script says (D-74)'''
+      - 'procedure read-back rule: tests/host/video-prompt.test.ts ''the references'' examples keep seconds in the beats, and the procedure gives the command…'''
+      checks: 'npm run check pass; npm test -- --maxWorkers=4: 69 files, 1226 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
+      commits: 1df232d..946317b
+      scratch_rewrites_from_ef2c121: 'no migration: at ef2c121 record.runs was built from the held steps after the round loop, so it already names the kept cinematography run; rewriteRunOf reads that run'
     manual_run_2026-12-16:
       aep_check: PASS (725 records)
       aep_spec_check: PASS
