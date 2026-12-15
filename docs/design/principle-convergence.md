@@ -32,89 +32,202 @@ An iterate is any step that records the person's words about a piece
 or produces the next version from them: `feel`, `direction
 --decided-by person`, `draft`, `rewrite --from-rewrite`, `accept`.
 After such a step completes, bungo checks whether convergence is
-pending: person-words on record (feel, person direction, voice-log
-entries) not yet considered by a principles proposal. If any exist,
-`next` and the step's own output name it — one line, with the
-command — the way compounding already names a due update. The
-trigger is the offer, never the write: convergence still runs
-through `setup assist principles` (writer proposes edits resting on
-named entries), `principles-review` (independent check), and
-`setup principles` (the person keeps, rewords or drops each edit in
-their own words). Rule 10 stands: agents never write `story-rules/`;
-the host writes only confirmed edits. No threshold is added (rule
-13): pending means "words exist that no proposal has considered",
-not a count. A project may switch the offer off in its layers
-(`compounding.offer_on_iterate: false`); the count and the manual
-command remain.
+pending: person-words on record that no recorded principles update
+has answered yet. That is the same rule compounding counts by today:
+an entry stays counted until a principles update the person answered
+in `setup principles` names it, and an update is recorded when they
+answer, even when they keep no edit. A proposal that fails review,
+or is never answered, answers nothing, so its words stay pending.
 
-Timing follows the house-rules boundary already decided for
-viewpoints: a proposal may be drafted any time, but it is offered
-for confirmation between pieces, not in the same breath as reacting
-to a draft — except when the person themself raises the principle
-in their feedback, which is exactly the iterate case: then the
-offer names the conflict check below and waits for their word.
+The person-words that count are the ones the `principles` task can
+rest an edit on:
+
+- the voice log's `reaction` entries and the rationale and rhetoric
+  points a person confirmed from them, which `setup assist
+  principles` takes today;
+- the person's directions (`direction --decided-by person`, typed or
+  relayed). This is new work. Today a direction is stored as story
+  material of the kind `direction`, never enters the voice log, and
+  is not handed to the `principles` task, which with no new reaction
+  or point refuses with `no_reactions`. The case that prompted this
+  design landed exactly that way. Under this design the `principles`
+  task takes the person's directions as inputs, each with its own ref
+  (story and material digest) that an edit's `because` can name, and
+  a recorded update answers them as it answers reactions. An agent's
+  direction is never an input (D-58).
+
+The voice log's `choice` and `feedback` entries stay outside, as
+today. If any person-words are pending, the step's own output names
+them in one line with the command, the way `draft` and `feel`
+already name a due update and `setup status` reports the count.
+`next` names it too. That part is new: `next` prints no compounding
+line today. The trigger is the offer, never the write: convergence
+still runs through `setup assist principles` (the writer proposes
+edits that rest on named entries), `principles-review` (an
+independent check) and `setup principles`, where the person keeps or
+drops each edit in their own words. Rewording an edit there is new
+work: today `setup principles` refuses `--edit-text` with
+`invalid_edit`, the terminal prompt is yes or no, and the
+`--edit-text` that D-21 designs for this command is not built. Rule
+10 stands: agents never write `story-rules/`, and the host writes
+only confirmed edits. No threshold is added (rule 13): pending means
+"words exist that no recorded principles update has answered", not a
+count.
+
+A project may switch the offer off in its layers
+(`compounding.offer_on_iterate: false`); the count and the manual
+command remain. This needs a schema change. Today a `compounding`
+block must hold `reactions_before_update` and nothing else
+(`invalid_layer`). The layer check changes so that either key may
+stand alone or both together, and a project that sets no threshold
+can still switch the offer off.
+
+Timing builds on the house-rules boundary that accepted D-21 decided
+for viewpoints. There a proposal may be drafted at any time, but it
+is offered for confirmation only between pieces: right after
+`accept`, or on a story with no round yet. Inside a piece, `next`
+only says that a proposal is drafted. This design keeps two things
+apart:
+
+- the pending notice, which follows any iterate, inside a piece
+  too. It only says that convergence is pending and names the
+  command;
+- the request to confirm edits (the keep/drop list of `setup
+  principles`). It is offered between pieces, as in D-21.
+
+One departure from D-21 is stated openly here. It applies to feedback
+(reactions and the person's directions), not to viewpoints, whose
+D-21 rule is unchanged. When the person themself raises the principle
+in their feedback, which is exactly the iterate case, the request may
+come inside the piece: the offer first names the conflict check below
+and waits for their word. As today, the person can run `setup
+principles` at any time.
 
 ### 2. Conflict check before convergence, discussed first
 
-The `principles` assist packet gains the full current text of every
-principles-axis skill in scope (project, brand, genre, series
-layers), not only the passages an edit would replace. Each proposed
-edit must declare, in the proposal schema:
+The `principles` assist packet already carries every locked
+principles-axis skill in full, whatever layer composes it. What it
+gains is the layer or genre that composes each skill (project,
+brand, genre, series, story), which the `scope` check below needs.
+Each proposed edit declares, in the proposal schema:
 
-- `rests_on`: the named person-words entries (as today);
-- `conflicts`: every existing principle passage the edit contradicts,
-  narrows, widens or rescopes, quoted exactly, with the kind of
-  conflict (`contradicts`, `narrows`, `widens`, `rescopes`,
-  `duplicates`) — or an explicit empty list;
-- `scope`: where the principle claims to hold (project, brand,
+- `because`: the person-words entries it rests on (as today, with
+  the person's directions added as inputs, section 1);
+- `conflicts` (new): every existing principle passage the edit
+  contradicts, narrows, widens or rescopes, quoted exactly, with the
+  kind of conflict (`contradicts`, `narrows`, `widens`, `rescopes`,
+  `duplicates`), or an explicit empty list;
+- `scope` (new): where the principle claims to hold (project, brand,
   genre, series, story), so a series-specific rule cannot silently
-  claim project scope, the failure that caused the NASA-wording bug.
+  claim project scope. That is the failure behind the NASA-wording
+  bug.
 
-`principles-review` checks the declaration the way it checks
-recurrence today: an edit whose real conflict is undeclared, or
-whose quoted passage is not found verbatim in the skill, is
-rejected and not offered. When a declared conflict exists, the
-proposal is not presented as a keep/drop list; bungo presents the
-conflict first — old passage, new requirement, the person's words
-behind each — and convergence waits until the person decides which
-stands, in their own words (the existing `setup decide` machinery
-for contradictions, `--supersede` when the new words replace the
-old). Only then are the edits offered. An agent never resolves a
-conflict between two of the person's requirements by choosing.
+The checks are split as rule 16 requires. The host looks up every
+`conflicts[].quote` word for word in the skill it names, as it looks
+up `find` today, and a quote it cannot find rejects the proposal
+when it is collected, before any review. `principles-review` judges
+what a lookup cannot: whether an edit has a real conflict it did not
+declare, and whether a declared kind is right. That changes the
+review in two ways, both new work:
+
+- Today the review must fail a proposal if any edit "contradicts
+  another principle or the voice". Under this design a declared
+  conflict no longer fails review, because it is what the person is
+  asked about. An undeclared real conflict still fails.
+- Today the review gives one verdict for the whole proposal, and on
+  a fail `setup principles` shows nothing. Here the review gives a
+  verdict per edit. An edit that fails is not offered and its
+  findings are shown; the edits that pass are still offered. Per-edit
+  verdicts are chosen because they let one edit be "rejected and not
+  offered" on its own, as this design means.
+
+When a declared conflict exists, the proposal is not presented as a
+keep/drop list. bungo presents the conflict first: the old passage,
+the new requirement and the person's words behind each. Convergence
+waits until the person decides, in their own words, which one stands.
+
+`setup decide` cannot do that today. It decides only the flags of the
+voice check, each a pair of a voice sentence and a sentence of
+another skill, and its `--supersede` revises the person's earlier
+decision about such a flag (D-25), not an old principle passage.
+This design extends `setup decide` with a second kind of flag, a
+principle conflict:
+
+- Identity: the digest of the skill id, the quoted passage and the
+  edit's new text, so the identity changes when either wording does,
+  as a voice-check flag's does.
+- Where it comes from: the proposal that declared it, on record
+  under the setup dir.
+- Where the decision goes: the host writes it next to the
+  voice-check decisions (`voice-check-decisions.json` or a sibling
+  file), with the person's words and source, typed or relayed
+  (rule 4).
+
+`--supersede` keeps its D-25 meaning: it revises the person's earlier
+decision on that flag. Whether the new words replace the old passage
+is what the person's decision says. The edits that follow rest on
+that decision. Only then are the edits offered. An agent never
+resolves a conflict between two of the person's requirements by
+choosing.
 
 ### 3. Project principles audit, one by one
 
 `bungo setup assist principles-audit` (new assist task) hands a
-reviewer — never the writer of the last proposal — every
+reviewer, never the writer of the last proposal, every
 principles-axis skill in scope plus the goal and the layers that
-compose them, and asks for a per-principle verdict: coherent as
-scoped; scope too wide or too narrow; contradicts another named
-principle (quoted); duplicates another; rests on no person-words on
-record; or stale (the material it governs no longer exists). The
-host checks coverage mechanically, as with fluency transitions and
-camera seams: one verdict per principle section, every quote found
-verbatim, or the audit is rejected. The audit is a proposal like
-any other: findings become candidate edits only through the same
-assist → review → person-confirm path, and the audit itself writes
-nothing. `setup status` names when the last audit ran and whether
-principles changed since; it does not schedule audits (no new
-threshold, rule 13). The natural moments are after a convergence
-that declared a conflict, and when a new series or genre layer
-starts composing an old principles skill.
+compose them. It asks for a verdict on each principle:
+
+- coherent as scoped;
+- scope too wide or too narrow;
+- contradicts another named principle (quoted);
+- duplicates another;
+- rests on no person-words on record;
+- stale (the material it governs no longer exists).
+
+The host checks coverage mechanically, as with fluency transitions
+and camera seams: one verdict per principle section and every quote
+found verbatim, or the audit is rejected. The audit is a proposal
+like any other and itself writes nothing.
+
+A finding becomes a candidate edit only through the same assist →
+review → person-confirm path. A finding rests on no reaction, so
+this path needs new work. Today every edit's `because` must name at
+least one handed-out voice-log entry, and the `principles` task
+refuses to start without a new reaction or point.
+
+Under this design, the person's recorded decision on a finding
+becomes the entry an edit rests on. bungo shows the finding, and the
+person says in their own words what should happen to that principle.
+That decision is recorded by the extended `setup decide` (section
+2), as a third kind of flag whose identity is the audit run and the
+quoted section. It is then handed to the `principles` task as an
+input with its own ref, and the task may start when such a decision
+is pending even if no new reaction is. A finding the person has not
+decided on never reaches a proposal.
+
+`setup status` names when the last audit ran and whether principles
+changed since; it does not schedule audits (no new threshold, rule
+13). The natural moments are after a convergence that declared a
+conflict, and when a new series or genre layer starts composing an
+old principles skill.
 
 ## Worked example (the case that prompted this)
 
-GlitchonautTV, 2026-12-15. Iterate feedback: "觀眾記不記得
-Mueller Bermudez 這些人是誰" and the plain NASA wording. Under
-this design, the `feel` step would have named pending convergence;
-the assist packet would have carried the existing NASA-wording
-section; the plain-words edit would have declared `conflicts:
-[{kind: rescopes, quote: "Any mention of NASA, in any episode, is
-worded that way."}]`; the person would have been shown that
-conflict before any keep/drop list; and an audit would have flagged
-the colour-discipline section as scope-too-wide (solar series
-content in a project file) in the same pass. All four were in fact
-found by hand; the design makes the finding structural.
+GlitchonautTV, 2026-12-15. The iterate feedback, paraphrased here and
+not quoted: viewers will not remember who the people named in the
+episode are, and the NASA wording should be plain. Under this design,
+the step that recorded it (`feel`, or `direction --decided-by
+person`) would have named pending convergence. The assist packet
+would have carried the existing NASA-wording section and the layer
+that composes it. The plain-words edit would have declared
+`conflicts: [{kind: rescopes, quote: "[invented] NASA is always given
+its formal wording, in every episode."}]`; that quote is an invented
+stand-in for the section's real sentence. The host would have found
+the real quote in the skill, and the person would have been shown
+that conflict and decided it before any keep/drop list. An audit
+would have flagged the colour-discipline section as scope-too-wide
+(solar series content in a project file) in the same pass. All four
+were in fact found by hand; the design makes the finding structural.
 
 ## Non-goals
 
