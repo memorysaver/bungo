@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-17
 title: 'hc 0.1.23 is the minimum: warned about, not refused; a refused start is reconciled; unavailable is retried'
-status: pending
+status: accepted
 description: 'bungo supports hc 0.1.23 or later (MIN_HC_VERSION): on an older hc each draft step warns and the run keeps the version hello reported; a start the core refused is reconciled and an unavailable core retried (D-26). Released in 0.9.0 (PR #29, release PR #30, tag v0.9.0). Recorded after the fact: the work shipped without a change record.'
 refs:
 - D-26
@@ -19,9 +19,14 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-12T00:49:21.527Z
-updated_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-15T07:23:44.843Z
 data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
   backfilled: true
+  release_tag: v0.9.0
+  released_in: 0.9.0
   specs:
-  - capability: hc-0-1-23-is-the-minimum-warned-about-not-refuse
-    path: docs/design/bungo-design.md
+  - baseline: null
+    capability: hc-minimum-version
+    path: project-ledger/changes/C-17/specs/hc-minimum-version/spec.md

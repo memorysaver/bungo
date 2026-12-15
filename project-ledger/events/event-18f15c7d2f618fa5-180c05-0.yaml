@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c7d2f618fa5-180c05-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-15: "那也幫我 rebase 收乾淨，並且確認 0.21.0 的內容也應該符合標準". Shipped in 0.7.0 (PR #16, tag v0.7.0); the contract is the delta spec project-ledger/changes/C-8/specs/example-projects/spec.md, written after the fact from the decisions, the design and the CHANGELOG entry.'
+refs:
+- C-8
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:23:39.033Z
+updated_at: 2026-12-15T07:23:39.033Z
+data:
+  recorded_at: 2026-12-15T07:23:39.033Z
+  revisions:
+    C-8: df74943ed86c11f0d41210eeb19ef00990d54946924192aaf2ab604dbdf2e23e
+  transitions:
+  - after_revision: df74943ed86c11f0d41210eeb19ef00990d54946924192aaf2ab604dbdf2e23e
+    before_revision: 9f3179a40ffd76c780c42aec54b9aaa8b591debcddc7ab74e73cc75b090fa288
+    from: pending
+    id: C-8
+    kind: change
+    to: accepted

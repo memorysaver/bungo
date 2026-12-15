@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-9
 title: Carousel-card format as a series layer; folder-trust dialogs answered only in the host's run dir; goal keeps earlier answers
-status: pending
+status: accepted
 description: 'A second format in examples/indiehack-in, a carousel of teaching cards made of rules and no code (series layer social-carousel with writer and reviewer route skills; D-15 / D-carousel-format). The claude and agy adapters declare their folder-trust dialog and the host answers it only in the terminal of a run dir it made, moving the cursor until the trust option is selected; any other known start dialog ends the run at once with agent_trust_prompt. bungo goal given again with only some answers keeps this story''s earlier answers and names what it kept. Released in 0.7.0 (PR #18, release PR #22, tag v0.7.0). Recorded after the fact: the work shipped without a change record.'
 refs:
 - D-carousel-format
@@ -19,9 +19,14 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-12T00:49:21.527Z
-updated_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-15T07:23:42.156Z
 data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
   backfilled: true
+  release_tag: v0.7.0
+  released_in: 0.7.0
   specs:
-  - capability: carousel-card-format-as-a-series-layer-folder-tr
-    path: docs/design/bungo-design.md
+  - baseline: null
+    capability: format-trust-goal
+    path: project-ledger/changes/C-9/specs/format-trust-goal/spec.md

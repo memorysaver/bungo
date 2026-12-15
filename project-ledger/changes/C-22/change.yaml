@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-22
 title: 'Four gaps from real use: accept own text or a rewrite, episode rewrites keep the bible, direction apart from feel, next and series checks'
-status: pending
+status: accepted
 description: 'accept --text-file and --rewrite beside --variant; every --from-rewrite iteration of an episode keeps its bible, previous episode and binding; bungo direction records the person''s instructions and an agent''s delegated decisions apart from feel, with who decided; next offers only what is set up and adds recommended and staged to --json; story add --series needs its rules layer (D-58, RM-75). Released in 0.19.0 (PR #59, release PR #60, tag v0.19.0). Recorded after the fact: the work shipped without a change record.'
 refs:
 - D-58
@@ -20,8 +20,10 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-15T07:21:52.196Z
-updated_at: 2026-12-15T07:21:52.196Z
+updated_at: 2026-12-15T07:23:46.249Z
 data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
   backfilled: true
   release_tag: v0.19.0
   released_in: 0.19.0

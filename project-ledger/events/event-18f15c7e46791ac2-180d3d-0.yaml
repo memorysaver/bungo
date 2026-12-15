@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c7e46791ac2-180d3d-0
+title: Records updated
+status: recorded
+description: 'Declare the AEP delta spec project-ledger/changes/C-14/specs/feel-run-and-setup-route/spec.md and the release before acceptance: released in 0.8.0 (PR #24, tag v0.8.0)'
+refs:
+- C-14
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:23:43.715Z
+updated_at: 2026-12-15T07:23:43.715Z
+data:
+  recorded_at: 2026-12-15T07:23:43.715Z
+  revisions:
+    C-14: 539019d500b1d2e51b688012ef9e1541550c956f3cf2d6f8a216ab9e2363eeed
+  transitions:
+  - after_revision: 539019d500b1d2e51b688012ef9e1541550c956f3cf2d6f8a216ab9e2363eeed
+    before_revision: 26a31e54a3c9754f35b7d251924b238e27a0f3682fbc55dff3502dec0d39fd08
+    from: pending
+    id: C-14
+    kind: change
+    to: pending

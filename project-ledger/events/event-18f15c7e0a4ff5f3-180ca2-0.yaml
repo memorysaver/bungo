@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c7e0a4ff5f3-180ca2-0
+title: Records updated
+status: recorded
+description: 'Declare the AEP delta spec project-ledger/changes/C-11/specs/attempt-binding/spec.md and the release before acceptance: released in 0.7.0 (PR #20, tag v0.7.0)'
+refs:
+- C-11
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:23:42.706Z
+updated_at: 2026-12-15T07:23:42.706Z
+data:
+  recorded_at: 2026-12-15T07:23:42.706Z
+  revisions:
+    C-11: 6315a212bcec1fd545bef82ec50247cdea13f6ab117f72f6ba5a94ae345adc15
+  transitions:
+  - after_revision: 6315a212bcec1fd545bef82ec50247cdea13f6ab117f72f6ba5a94ae345adc15
+    before_revision: 8e32a7880d6ab0bc028039d3885882509b2b923bb19e9e6af7a1eb04297e74b8
+    from: pending
+    id: C-11
+    kind: change
+    to: pending

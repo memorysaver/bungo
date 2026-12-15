@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-13
 title: Effect-tagged technique principles, suggested for a goal's effect and picked by the person
-status: pending
+status: accepted
 description: 'Technique principles (D-20): a principles skill with a technique block (effects, fits, not_for, evidence); bungo goal --effect; bungo technique list, suggest and pick (relayed with the person''s words, titles matched as in D-14). Only the latest pick changes a round''s write and review steps. Suggestions are ordered from the person''s own picks, set-asides and acceptances in the same brand. PR #23 merged after the v0.7.0 tag (release PR #22), so this shipped in 0.8.0. Released in 0.8.0 (PR #23, release PR #27, tag v0.8.0). Recorded after the fact: the work shipped without a change record.'
 refs:
 - D-20
@@ -19,9 +19,14 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-12T00:49:21.527Z
-updated_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-15T07:23:43.489Z
 data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
   backfilled: true
+  release_tag: v0.8.0
+  released_in: 0.8.0
   specs:
-  - capability: effect-tagged-technique-principles-suggested-for
-    path: docs/design/bungo-design.md
+  - baseline: null
+    capability: technique-principles
+    path: project-ledger/changes/C-13/specs/technique-principles/spec.md

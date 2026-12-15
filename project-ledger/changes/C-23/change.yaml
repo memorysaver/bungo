@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-23
 title: 'Known gaps from running drafts: own stance kept, agent start retry and timeouts, story limits, staged outline packets'
-status: pending
+status: accepted
 description: 'The material check gains the status stance for the person''s own view in their own words (material of kind verbatim or a direction they gave); an agent that does not start is started once more, both starts recorded; start and wait timeouts are layered and per run; bungo story limits writes the story layer''s round cap and timeouts and records who decided; staged outline packets carry the goal and the material (D-60, RM-78). Released in 0.20.0 (PR #63, release PR #64, tag v0.20.0). Recorded after the fact: the work shipped without a change record.'
 refs:
 - D-60
@@ -20,8 +20,10 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-15T07:21:52.196Z
-updated_at: 2026-12-15T07:21:52.196Z
+updated_at: 2026-12-15T07:23:46.635Z
 data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
   backfilled: true
   release_tag: v0.20.0
   released_in: 0.20.0

@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-16
 title: setup decide --supersede revises a decision; a flag whose sentence is gone can still be decided
-status: pending
+status: accepted
 description: 'bungo setup decide --flag <id prefix> --supersede revises the person''s decision about a contradiction, typed or relayed, appending a new decision with supersedes; a flag whose sentence is gone can still be decided (D-25). Released in 0.8.0 (PR #26, release PR #27, tag v0.8.0). Recorded after the fact: the work shipped without a change record.'
 refs:
 - D-25
@@ -19,9 +19,14 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-12T00:49:21.527Z
-updated_at: 2026-12-12T00:49:21.527Z
+updated_at: 2026-12-15T07:23:44.505Z
 data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
   backfilled: true
+  release_tag: v0.8.0
+  released_in: 0.8.0
   specs:
-  - capability: setup-decide-supersede-revises-a-decision-a-flag
-    path: docs/design/bungo-design.md
+  - baseline: null
+    capability: setup-decide-supersede
+    path: project-ledger/changes/C-16/specs/setup-decide-supersede/spec.md

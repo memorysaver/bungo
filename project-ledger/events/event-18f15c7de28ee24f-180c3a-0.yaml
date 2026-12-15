@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c7de28ee24f-180c3a-0
+title: Records updated
+status: recorded
+description: 'Declare the AEP delta spec project-ledger/changes/C-9/specs/format-trust-goal/spec.md and the release before acceptance: released in 0.7.0 (PR #18, tag v0.7.0)'
+refs:
+- C-9
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:23:42.039Z
+updated_at: 2026-12-15T07:23:42.039Z
+data:
+  recorded_at: 2026-12-15T07:23:42.039Z
+  revisions:
+    C-9: b796f8d4941e26788614b0f7392dde930fdd4e0d2a640c4966107e73fca7769a
+  transitions:
+  - after_revision: b796f8d4941e26788614b0f7392dde930fdd4e0d2a640c4966107e73fca7769a
+    before_revision: 0d49c1051c095fd97d55979c08e024f85d424868bbf166f618af528604645ccd
+    from: pending
+    id: C-9
+    kind: change
+    to: pending
