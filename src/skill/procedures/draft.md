@@ -32,15 +32,27 @@ in the same round.
 Run the same command again. Finished steps are kept, a step still at work
 is picked up, and nothing is started twice.
 
-- exit 3, `still_working`: an agent is still at work. Run it again to keep waiting.
+- exit 3, `still_working`: an agent is still at work after the wait (30
+  minutes unless set). Run it again to keep waiting, or wait longer with
+  `--wait-timeout <seconds>`; a long fact check of several variants may
+  need an hour. For every run of the story: `bungo story limits --story
+  <id> --wait-timeout <seconds>`, with your person's words.
 - exit 1, `draft_step_rejected`: bungo rejected what an agent handed in; the
   reasons are listed, each with the limit and what was handed in. Run it
   again for another attempt of that step only: the next attempt is told
   these reasons, word for word. Every limit is already in each step's
   prompt; `bungo draft --story <id> --dry-run --json` shows the first
   step's prompt (`prompt`).
-- exit 1, `agent_not_started`: an agent never got to work. Its screen is
-  printed. Fix what it shows, then run it again.
+- exit 1, `agent_not_started`: an agent never got to work, twice. bungo
+  starts an agent that does not start once more by itself (a start timeout:
+  nothing happened within the start timeout; a boot error: it failed while
+  booting), and keeps both starts on the run. The message says what
+  happened each time, how long was waited, what was on the screen and how
+  to give it longer: `--start-timeout <seconds>` for this run, `bungo story
+  limits --story <id> --start-timeout <seconds>` for the story (your
+  person's decision), `"timeouts": {"start_seconds": <n>}` in a rules
+  layer. A boot error is the agent's own: fix what its screen shows, then
+  run it again.
 - exit 1, `agent_trust_prompt`: an agent sat at a folder-trust or permission
   dialog that bungo has no safe answer for, or that stayed open after bungo
   answered it, so bungo ended it at once. bungo answers only the folder-trust
@@ -50,7 +62,10 @@ is picked up, and nothing is started twice.
 - exit 3, `waiting_for_reaction`: the last round has no reaction yet. Ask
   your person how it reads. See the procedure `feel`.
 - exit 3, `round_cap_reached`: tell your person. They accept one, or they
-  raise the cap.
+  raise the cap for this story: the message names the command, `bungo
+  story limits --story <id> --max-rounds <n> --decided-by person
+  --relayed-from chat --verbatim "<their words>"`. It writes the story's
+  own rules layer and records who decided.
 - exit 2: a setting is missing. The message says which. See the reference `settings`.
 
 ## Read the round to your person
@@ -65,8 +80,8 @@ Show your person these parts, in this order, and say what each is:
    source, its address, where in it, and the passage. bungo found each
    passage in the copy of the source the fetching agent saved; it did not
    open the source itself. Give your person the addresses.
-3. **Material check.** What is explained, and the gaps that are left, each
-   with why. Gaps are left out of the piece, and the round ends with a
+3. **Material check.** What is explained, your person's own stance (kept
+   as theirs: never a gap), and the gaps that are left, each with why. Gaps are left out of the piece, and the round ends with a
    `LEFT OUT` block that says so: how many, which, and why nothing filled
    them. Say it to your person plainly: these are in no variant. They can
    attach material that explains one, switch the fill step on, or say the

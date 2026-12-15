@@ -147,10 +147,31 @@ the evidence. A shot_book with no cinematographer runs nothing, and
 ```
 
 - `max_rounds`: how many rounds are written. At the cap the person accepts
-  one, or raises it.
+  one, or raises it. For one story, `bungo story limits --story <id>
+  --max-rounds <n>` writes it into the story's own layer, with who decided.
 - `fill.max_attempts`: how many times one round may send an agent to fetch,
   counting attempts whose result was rejected. `fill.max_gaps`: how many
   gaps one fetch is given; the rest stay gaps.
+
+## Timeouts
+
+```json
+"timeouts": { "start_seconds": 300, "wait_seconds": 3600 }
+```
+
+- `start_seconds`: how long an agent has to show that it started.
+  `wait_seconds`: how long bungo waits for one step before it stops waiting
+  (the agent keeps working; run the command again to keep waiting). Either
+  or both, whole numbers of at least 1; for each, the latest layer that sets
+  it wins. Without them: `hc.start_timeout_seconds` and
+  `hc.wait_timeout_seconds` in `.bungo/config.json` (this machine), then 180
+  seconds and 30 minutes.
+- For one run, `--start-timeout` and `--wait-timeout` on `bungo draft` and
+  `bungo rewrite` come first. For one story, `bungo story limits --story
+  <id> --start-timeout <seconds> --wait-timeout <seconds>`. The assembly
+  says which numbers are in force and where each comes from.
+- An agent that does not start is started once more by itself; both starts
+  are on the run (`start_failures`).
 
 ## Modules
 

@@ -34,7 +34,7 @@ goal → draft → (read it to your person) → feel → draft → … → accep
 | no goal on record | `bungo goal`, with their words      | see the procedure `setup`                                  |
 | `draft`           | `bungo draft --story <id>`          | read the round to your person: procedure `draft`           |
 | `feel`            | ask your person how it reads        | relay their words with `bungo feel`: procedure `feel`      |
-| `cap`             | tell your person the cap is reached | they accept one, or they change the cap                    |
+| `cap`             | tell your person the cap is reached | they accept one, or they raise it: `bungo story limits`    |
 | `accepted`        | nothing                             | publishing is your person's to do; bungo publishes nothing |
 
 Follow `recommended` in `bungo next --json`. It is null for a piece your
@@ -136,7 +136,19 @@ in a file exactly as they settled it (`--text-file`), or a rewrite's script
 - A round was printed. Show it and ask how it reads. Do not answer for them
   and do not start another round: `bungo draft` refuses until they have
   reacted.
-- `next` says `cap`, or `draft` says the round cap is reached.
+- `next` says `cap`, or `draft` says the round cap is reached. If your
+  person wants another round, relay their words with the command the
+  message names: `bungo story limits --story <id> --max-rounds <n>
+  --decided-by person --relayed-from chat --verbatim "<their words>"`. Do
+  not raise it on your own; you set it only when they left it to you, and
+  then with `--decided-by <your name>` and the words in which they did.
+- An agent did not start twice (`agent_not_started`): bungo already started
+  it once more. The message says what happened each time and what was
+  waited. On a busy machine give it longer for this run with
+  `--start-timeout <seconds>`, or ask your person whether to set it for
+  the story with `bungo story limits --start-timeout`. A step that takes
+  longer than the wait (`still_working`) is still at work: run the same
+  command again, or wait longer with `--wait-timeout <seconds>`.
 - A command says a route is missing or still a placeholder, a cap is not
   set, or the lock drifted. Those are project settings and they are your
   person's: say what the message says, and change a setting only when they
@@ -162,6 +174,10 @@ in a file exactly as they settled it (`--text-file`), or a rewrite's script
 - Accept for your person, or choose the variant for them.
 - Record an instruction, or a decision you made for your person, with
   `bungo feel`. That is direction: `bungo direction --decided-by`.
+- Pass your person's own view off as a fact, or a fact off as their view.
+  Their stance, in a direction they gave or in text of theirs attached with
+  `--kind verbatim`, is theirs and stays in the piece; a fact still needs a
+  source.
 
 ## Reading results
 

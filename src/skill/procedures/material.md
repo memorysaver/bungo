@@ -21,6 +21,10 @@ bungo story remove-material --story <id> <name|sha256>...
 - `--kind` is a free word that tells the agents what the file is: `script`,
   `outline`, `notes`. One kind is not yours to use: `fetched` is what bungo's
   own fill step attaches.
+- `--kind verbatim` is your person's own text, word for word: a reflection,
+  an opinion, a closing line they wrote themselves. Attach it exactly as
+  they wrote it, never your summary. Their stance in it is theirs and stays
+  in the piece (see below).
 - A file that is already attached, byte for byte, is not attached twice.
 
 ## An earlier draft of the piece
@@ -104,9 +108,15 @@ procedure `feel`.
 
 ## What the brief says about the material
 
-Every round starts by checking the material: each stance, claim or term the
-piece leans on is either explained (with the passage) or a gap (named, not
-explained). With the fill step on, bungo sends an agent to the original
+Every round starts by checking the material: each claim or term the piece
+leans on is either explained (with the passage) or a gap (named, not
+explained). Your person's own stance is neither: a view, an opinion or a
+reflection they state in their own words, in a direction they gave or in
+text attached as `verbatim`, is listed as theirs, needs no source, is never
+a gap and stays in every variant. Only a view counts: how something works,
+a number, an event or what someone else said still needs a source, also
+when your person says it. A stance taken from any other material, or from
+a direction an agent decided, is a gap. With the fill step on, bungo sends an agent to the original
 sources for the gaps and attaches what it brings back as material of the
 kind `fetched`, each passage with its address. See the procedure `draft`.
 
