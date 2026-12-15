@@ -1038,44 +1038,46 @@ export function scenesOf(raw: unknown): ScriptScene[] {
         dialogue: rawDialogue,
         ...rest
       } = scene as ScriptScene & Record<string, unknown>;
-      // A sound section, beats or lines whose shape does not read are left
-      // out, as a camera that does not read is (D-68): a script filed before
-      // they were checked, or by a style outside the mode, reads as before.
-      // Outside a script with piece, a sound 0.22.1 held is held as filed
-      // (D-72): any object whose cues, when it has them, are objects, which
-      // is what reading it needs; the stricter shape is the mode's.
-      const legacySound =
-        !takesPart &&
-        isRecord(rawSound) &&
-        (rawSound["cues"] === undefined ||
-          (Array.isArray(rawSound["cues"]) && rawSound["cues"].every((cue) => isRecord(cue))))
-          ? ({ ...rawSound, cues: rawSound["cues"] ?? [] } as {
-              bed: string;
-              cues: { at?: number | string; on?: string; sound: string; serves: string }[];
-            })
-          : undefined;
-      const sound = sceneSoundOf(rawSound) ?? legacySound;
+      // With piece, beats or lines whose shape does not read are left out,
+      // as a camera that does not read is (D-68); without it they are held
+      // as filed and never read (D-71).
       const beats = takesPart ? beatsOf(rawBeats) : undefined;
       const dialogue = takesPart ? dialogueOf(rawDialogue) : undefined;
       // A cue timed to words under at is read as on (the D-48 pattern:
       // normalise the common wrong shape, never discard the design).
-      const heldSound = sound
-        ? {
-            ...sound,
-            cues: sound.cues.map((cue) =>
-              typeof cue.at === "string"
-                ? { on: cue.at, sound: cue.sound, serves: cue.serves }
-                : cue,
-            ),
-          }
-        : undefined;
+      const asOn = (cue: unknown): unknown =>
+        isRecord(cue) && typeof cue["at"] === "string"
+          ? { on: cue["at"], sound: cue["sound"], serves: cue["serves"] }
+          : cue;
+      // With piece, a sound whose shape does not read is left out (D-68).
+      // Without it, the sound is held as 0.22.1 held it (D-73): as filed,
+      // absent or null cues read as none and a cue's words under at as on;
+      // whoever renders it reads it through soundIn, never as filed.
+      const typedSound = sceneSoundOf(rawSound);
+      const heldSound: unknown = takesPart
+        ? typedSound
+          ? { ...typedSound, cues: typedSound.cues.map(asOn) }
+          : undefined
+        : rawSound === undefined || rawSound === null
+          ? undefined
+          : isRecord(rawSound)
+            ? {
+                ...rawSound,
+                cues: Array.isArray(rawSound["cues"])
+                  ? rawSound["cues"].map(asOn)
+                  : (rawSound["cues"] ?? []),
+              }
+            : rawSound;
       const readable =
         camera !== undefined &&
         camera !== null &&
         (cameraProblems(camera, 0).length === 0 || cameraProblems(camera, 0, true).length === 0);
-      // A colour whose shape does not read is left out of the camera it is
-      // in; a null colour is kept as filed, and read as none (D-72).
+      // With piece, a colour whose shape does not read is left out of the
+      // camera it is in; a null colour is kept and read as none (D-72).
+      // Without piece, the camera is held as filed (D-73), its colour
+      // included, and rendered through colourIn.
       const heldCamera =
+        takesPart &&
         readable &&
         camera.colour !== undefined &&
         camera.colour !== null &&
@@ -1119,6 +1121,22 @@ function seamsOk(raw: unknown): boolean {
         (seam["sound"] === undefined || nullableText(seam["sound"])),
     )
   );
+}
+
+/**
+ * A scene's sound as a renderer reads it (D-73): its typed shape, or none
+ * when the sound held as filed does not read. The filed sound itself
+ * stays in the script's JSON unchanged.
+ */
+export function soundIn(scene: ScriptScene): SceneSound | undefined {
+  return sceneSoundOf(scene.sound) as SceneSound | undefined;
+}
+
+/** A camera's colour as a renderer reads it (D-73): its typed shape, or none. */
+export function colourIn(camera: SceneCamera): SceneColour | undefined {
+  return camera.colour !== undefined && camera.colour !== null && colourOk(camera.colour)
+    ? camera.colour
+    : undefined;
 }
 
 /** A script as the host holds it, either version (D-55 compatibility). */
@@ -1842,7 +1860,7 @@ export function checkCinematography(input: {
     // looked up in the host's copy (D-52).
     for (const [i, scene] of input.scenes.entries()) {
       const timing = Number.parseFloat(scene.timing_seconds);
-      for (const [j, cue] of (scene.sound?.cues ?? []).entries()) {
+      for (const [j, cue] of (soundIn(scene)?.cues ?? []).entries()) {
         if (
           typeof cue.at === "number" &&
           Number.isFinite(timing) &&
@@ -1870,10 +1888,11 @@ export function cameraLine(scene: ScriptScene): string | null {
     camera.transition_in !== undefined
       ? `in: ${camera.transition_in}; out: ${camera.transition_out}; `
       : "";
-  const colour = camera.colour
-    ? `; colour dominant ${camera.colour.dominant}, accent ${camera.colour.accent}, rest ${camera.colour.rest}` +
-      (camera.colour.departures.length > 0
-        ? `, departures ${camera.colour.departures.map((d) => `${d.knob} to ${d.to} (${d.why})`).join("; ")}`
+  const held = colourIn(camera);
+  const colour = held
+    ? `; colour dominant ${held.dominant}, accent ${held.accent}, rest ${held.rest}` +
+      (held.departures.length > 0
+        ? `, departures ${held.departures.map((d) => `${d.knob} to ${d.to} (${d.why})`).join("; ")}`
         : "")
     : "";
   return (

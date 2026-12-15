@@ -13,7 +13,14 @@
  */
 import type { ResolvedVideoPromptSlots } from "./compose.ts";
 import { digestJson, sha256 } from "./digest.ts";
-import { beatsIn, type SceneCamera, scriptOf, validateScript } from "./rewrite.ts";
+import {
+  beatsIn,
+  colourIn,
+  type SceneCamera,
+  scriptOf,
+  soundIn,
+  validateScript,
+} from "./rewrite.ts";
 import {
   type DialogueLine,
   fmtSeconds,
@@ -181,7 +188,11 @@ function capitalised(text: string): string {
  */
 function sentence(text: string): string {
   const trimmed = capitalised(text);
-  return /[.!?…。！？]["'”’)\]」』]*$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+  if (/[.!?…。！？]["'”’)\]」』]*$/u.test(trimmed)) return trimmed;
+  // A text in a script written without spaces ends in its own stop (D-73).
+  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(trimmed)
+    ? `${trimmed}。`
+    : `${trimmed}.`;
 }
 
 /** Bare shot sizes that read as a framing only with "shot" after them. */
@@ -263,13 +274,26 @@ const focalLength = (head: string): boolean => /^\d+(\.\d+)?\s?mm$/.test(head);
 
 /** A handover with "starts with a ..." when it opens with a known term, else its own sentence. */
 function handover(text: string, lead: string): { joined: boolean; text: string } {
-  const trimmed = text.trim();
-  const lower = trimmed.toLowerCase();
+  // A leading article and a trailing stop are not part of the term (D-73).
+  const core = inner(text).replace(/^(a|an|the)\s+/i, "");
+  const lower = core.toLowerCase();
   const term = HANDOVERS.find(
     (t) => lower === t || (lower.startsWith(t) && /^[\s,;]/.test(lower.slice(t.length))),
   );
-  if (term === undefined) return { joined: false, text: sentence(trimmed) };
-  return { joined: true, text: `${lead} ${/^[aeiou]/i.test(trimmed) ? "an" : "a"} ${trimmed}` };
+  if (term === undefined) return { joined: false, text: sentence(text) };
+  const rest = core.slice(term.length);
+  return { joined: true, text: `${lead} ${/^[aeiou]/i.test(term) ? "an" : "a"} ${term}${rest}` };
+}
+
+/**
+ * A text that is joined to more text (D-73): trimmed, without one
+ * trailing full stop of any script, so the sentence it joins ends once.
+ */
+function inner(text: string): string {
+  return text
+    .trim()
+    .replace(/[.。．]$/u, "")
+    .trim();
 }
 
 /**
@@ -283,32 +307,34 @@ function handover(text: string, lead: string): { joined: boolean; text: string }
 export function cameraWords(camera: SceneCamera): string {
   const parts: string[] = [];
   const size = said(camera.shot_size)
-    ? named(camera.shot_size, (head) => BARE_SIZES.has(head), "shot")
+    ? named(inner(camera.shot_size), (head) => BARE_SIZES.has(head), "shot")
     : null;
-  const move = said(camera.camera_move) ? camera.camera_move.trim() : null;
+  const move = said(camera.camera_move) ? inner(camera.camera_move) : null;
   const opening = [size, move].filter((p): p is string => p !== null).join(", ");
   if (opening !== "")
     parts.push(
-      sentence(`${opening}${said(camera.motivation) ? ` — ${camera.motivation.trim()}` : ""}`),
+      sentence(`${opening}${said(camera.motivation) ? ` — ${inner(camera.motivation)}` : ""}`),
     );
   if (said(camera.lens))
     parts.push(
-      sentence(named(camera.lens, (head) => focalLength(head) || BARE_LENSES.has(head), "lens")),
+      sentence(
+        named(inner(camera.lens), (head) => focalLength(head) || BARE_LENSES.has(head), "lens"),
+      ),
     );
   if (said(camera.focus))
-    parts.push(sentence(named(camera.focus, (head) => BARE_FOCUS.has(head), "focus")));
+    parts.push(sentence(named(inner(camera.focus), (head) => BARE_FOCUS.has(head), "focus")));
   if (said(camera.light)) parts.push(sentence(camera.light));
   if (camera.vfx && said(camera.vfx.technique)) parts.push(sentence(camera.vfx.technique));
-  if (camera.colour) {
-    const colour = camera.colour;
+  const colour = colourIn(camera);
+  if (colour) {
     const palette = [
-      said(colour.dominant) ? `mostly ${colour.dominant.trim()}` : null,
-      said(colour.accent) ? `${colour.accent.trim()} accents` : null,
-      said(colour.rest) ? `${colour.rest.trim()} for the rest` : null,
+      said(colour.dominant) ? `mostly ${inner(colour.dominant)}` : null,
+      said(colour.accent) ? `${inner(colour.accent)} accents` : null,
+      said(colour.rest) ? `${inner(colour.rest)} for the rest` : null,
     ].filter((p): p is string => p !== null);
     const shifts = colour.departures
       .filter((d) => said(d.to))
-      .map((d) => `${d.knob.trim()} goes ${d.to.trim()}`);
+      .map((d) => `${inner(d.knob)} goes ${inner(d.to)}`);
     if (palette.length + shifts.length > 0)
       parts.push(sentence(`Colour ${[...palette, ...shifts].join(", ")}`));
   }
@@ -316,9 +342,11 @@ export function cameraWords(camera: SceneCamera): string {
     said(camera.transition_in) ? handover(camera.transition_in, "starts with") : null,
     said(camera.transition_out) ? handover(camera.transition_out, "ends with") : null,
   ].filter((p): p is { joined: boolean; text: string } => p !== null);
-  const joined = handovers.filter((h) => h.joined).map((h) => h.text);
-  if (joined.length > 0) parts.push(sentence(joined.join("; ")));
-  for (const h of handovers) if (!h.joined) parts.push(h.text);
+  // The entry always before the exit (D-73): two known handovers share one
+  // sentence; otherwise each is its own, in that order.
+  if (handovers.length === 2 && handovers.every((h) => h.joined))
+    parts.push(sentence(handovers.map((h) => h.text).join("; ")));
+  else for (const h of handovers) parts.push(h.joined ? sentence(h.text) : h.text);
   return parts.join(" ");
 }
 
@@ -388,10 +416,13 @@ export function buildVideoPrompt(input: {
     const start = cursor;
     cursor += seconds;
     const beats: { at: [number, number]; index: number }[] = [];
+    // A beat is shown inside its scene (D-73): seconds the check took as
+    // equal within its tolerance never print past the scene's edges.
+    const inside = (n: number): number => Math.min(Math.max(n, start), start + seconds);
     let at = start;
     for (const [index, beat] of beatsIn(script, scene).entries()) {
       const length = beat.seconds ? beat.seconds[1] - beat.seconds[0] : (beat.duration as number);
-      beats.push({ at: [at, at + length], index });
+      beats.push({ at: [inside(at), inside(at + length)], index });
       at += length;
     }
     return { scene, start, end: start + seconds, beats };
@@ -518,12 +549,12 @@ export function buildVideoPrompt(input: {
   // check above (D-72): a placeholder is no camera, so none is left here.
 
   // 5. Performance timing: the piece's register, then each beat's.
-  if (nonEmpty(piece.performance))
+  if (said(piece.performance))
     push("performance", { from: "piece.performance", text: piece.performance });
   for (const { scene, beats } of placed)
     for (const { at, index } of beats) {
       const performance = beatsIn(script, scene)[index]?.performance;
-      if (nonEmpty(performance))
+      if (said(performance))
         push("performance", {
           from: sceneFrom(scene.id, `beats[${index}].performance`),
           text: `${range(at[0], at[1])}: ${performance}`,
@@ -539,8 +570,9 @@ export function buildVideoPrompt(input: {
   if (script.sound?.music)
     push("sound-dialogue", { from: "sound.music", text: `Music: ${script.sound.music}` });
   for (const { scene, start, end, beats } of placed) {
-    if (scene.sound) {
-      const cues = scene.sound.cues
+    const sound = soundIn(scene);
+    if (sound) {
+      const cues = sound.cues
         .map((cue) =>
           typeof cue.at === "number"
             ? `${fmtSeconds(start + cue.at)} s ${cue.sound}`
@@ -549,12 +581,12 @@ export function buildVideoPrompt(input: {
         .join("; ");
       push("sound-dialogue", {
         from: sceneFrom(scene.id, "sound"),
-        text: `${range(start, end)} · ${scene.id}: bed ${scene.sound.bed}${cues ? `; ${cues}` : ""}${scene.sound.music ? `; music ${scene.sound.music}` : ""}`,
+        text: `${range(start, end)} · ${scene.id}: bed ${sound.bed}${cues ? `; ${cues}` : ""}${sound.music ? `; music ${sound.music}` : ""}`,
       });
     }
     for (const { at, index } of beats) {
       const sound = beatsIn(script, scene)[index]?.sound;
-      if (nonEmpty(sound))
+      if (said(sound))
         push("sound-dialogue", {
           from: sceneFrom(scene.id, `beats[${index}].sound`),
           text: `${range(at[0], at[1])}: ${sound}`,
@@ -565,7 +597,7 @@ export function buildVideoPrompt(input: {
   // at the second the next scene starts (0 for the opening, the end for
   // the ending).
   for (const [k, seam] of (script.seams ?? []).entries()) {
-    if (!nonEmpty(seam.sound)) continue;
+    if (!said(seam.sound)) continue;
     const second =
       seam.to !== null
         ? (sceneAt.get(seam.to)?.start ?? 0)
@@ -585,7 +617,12 @@ export function buildVideoPrompt(input: {
     .map((item) => {
       const placedScene = placed[item.scene];
       const window = placedScene ? range(placedScene.start, placedScene.end) : "";
-      const when = item.at !== null ? `${fmtSeconds(item.at)} s` : window;
+      // A line is shown inside the scene that speaks it (D-73).
+      const at =
+        item.at !== null && placedScene
+          ? Math.min(Math.max(item.at, placedScene.start), placedScene.end)
+          : item.at;
+      const when = at !== null ? `${fmtSeconds(at)} s` : window;
       const sceneId = placedScene?.scene.id ?? `${item.scene}`;
       return {
         at: item.at ?? placedScene?.start ?? 0,

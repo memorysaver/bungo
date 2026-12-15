@@ -9,11 +9,14 @@ import {
 import { BungoError } from "../../src/core/errors.ts";
 import {
   beatsIn,
+  cameraLine,
   checkCinematography,
+  colourIn,
   linesIn,
   scenesOf,
   scriptOf,
   scriptText,
+  soundIn,
   validateAlignment,
   validateScript,
 } from "../../src/core/rewrite.ts";
@@ -748,8 +751,16 @@ describe("scripts filed before the video fields, and styles outside the mode (D-
       expect(scene.dialogue).toEqual(shape["dialogue"]);
       expect(beatsIn(script, scene)).toEqual([]);
       expect(linesIn(script, scene)).toEqual([]);
-      expect(scene?.sound).toBeUndefined();
-      expect((scene?.camera as Record<string, unknown> | undefined)?.["colour"]).toBeUndefined();
+      // A sound or a colour is held as filed (D-73) and read through the
+      // typed readers, which find none in a shape that does not read.
+      expect(scene.sound).toEqual(shape["sound"]);
+      expect(soundIn(scene)).toBeUndefined();
+      const camera = shape["camera"] as Record<string, unknown> | undefined;
+      expect((scene.camera as Record<string, unknown> | undefined)?.["colour"]).toEqual(
+        camera?.["colour"],
+      );
+      if (scene.camera) expect(colourIn(scene.camera)).toBeUndefined();
+      expect(cameraLine(scene) ?? "").not.toContain("colour");
     }
     // A whole-piece section that does not read is left out too.
     const odd = { ...legacy({}), piece: { total_seconds: "soon", negatives: "none" } };
@@ -1742,5 +1753,100 @@ describe("review 5 of the single-shot video prompt (D-72)", () => {
       { from: "brand/a-brand: video_prompt.negatives[0]", text: "a watermark or logo" },
     ]);
     expect(build(empty).ok).toBe(false);
+  });
+});
+
+// Review 6 (D-73). Every fixture is invented.
+describe("review 6 of the single-shot video prompt (D-73)", () => {
+  const camera = (fields: Record<string, unknown>) =>
+    cameraWords({
+      shot_size: "none",
+      camera_move: "none",
+      motivation: "none",
+      lens: "none",
+      focus: "none",
+      vfx: null,
+      light: "none",
+      ...fields,
+    } as never);
+  const build = (script: unknown) =>
+    buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: slots(),
+      label: null,
+    });
+
+  test("joined text ends once, known handovers read with their article, the entry always first", () => {
+    expect(
+      camera({
+        shot_size: "Wide shot of the counter.",
+        camera_move: "Slow push in.",
+        motivation: "Pip reaches for the lever.",
+      }),
+    ).toBe("Wide shot of the counter, Slow push in — Pip reaches for the lever.");
+    expect(camera({ shot_size: "中景。", camera_move: "缓慢推近。" })).toBe("中景, 缓慢推近。");
+    expect(
+      camera({ transition_in: "Cut on the click.", transition_out: "Whip pan to the door." }),
+    ).toBe("Starts with a cut on the click; ends with a whip pan to the door.");
+    expect(
+      camera({
+        transition_in: "continues the push from the last shot",
+        transition_out: "hard cut",
+      }),
+    ).toBe("Continues the push from the last shot. Ends with a hard cut.");
+    expect(camera({ transition_in: "a hard cut", transition_out: "a whip pan" })).toBe(
+      "Starts with a hard cut; ends with a whip pan.",
+    );
+    // Mixed clause and known handover, in both orders.
+    expect(camera({ transition_in: "opens on the table", transition_out: "hard cut" })).toBe(
+      "Opens on the table. Ends with a hard cut.",
+    );
+    expect(camera({ transition_in: "hard cut", transition_out: "fades to black" })).toBe(
+      "Starts with a hard cut. Fades to black.",
+    );
+    expect(
+      camera({
+        shot_size: "wide",
+        colour: { dominant: "Cream.", accent: "Red.", rest: "grey", departures: [] },
+      }),
+    ).toBe("Wide shot. Colour mostly Cream, Red accents, grey for the rest.");
+  });
+
+  test("a placeholder performance or sound on a beat is left out, and is no performance", () => {
+    const built = build(
+      edit((doc) => {
+        doc.scenes[0].beats[0].performance = "none";
+        doc.scenes[0].beats[0].sound = "n/a";
+      }),
+    );
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown).not.toMatch(/: none$|: n\/a$/m);
+    const noPerformance = edit((doc) => {
+      for (const scene of doc.scenes)
+        for (const beat of scene.beats) beat.performance = beat.performance ? "none" : null;
+    });
+    expect(validateScript(noPerformance, "goal-1", { videoPrompt: MODE })).toContain(
+      'at least one beat needs performance: how a character times and shows it (not "none")',
+    );
+  });
+
+  test("a beat and a line the checks placed inside their scene are shown inside it", () => {
+    const tight = edit((doc) => {
+      doc.scenes[0].beats = [
+        { seconds: [0, 6.9996], action: "Pip blinks", camera: "Insert on the dent" },
+        { seconds: [6.9996, 7], action: "the lever twitches" },
+      ];
+      doc.scenes[0].dialogue = [{ speaker: "Pip", line: "Hm.", at_seconds: 6.9996 }];
+      doc.piece.dialogue_lock.lines.push({ speaker: "Pip", line: "Hm.", at_seconds: 6.9996 });
+    });
+    const problems = validateScript(tight, "goal-1", { videoPrompt: MODE });
+    expect(problems).toEqual([]);
+    const built = build(tight);
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    expect(built.markdown).toContain("6.9996–7 s");
+    expect(built.markdown).toContain('6.9996 s · Pip: "Hm."');
+    expect(built.markdown).not.toMatch(/\b7–7 s|\b7 s · Pip: "Hm\."/);
   });
 });

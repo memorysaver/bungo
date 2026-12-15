@@ -149,9 +149,13 @@ export function secondsOf(value: unknown): number | null {
   return n > 0 ? n : null;
 }
 
-/** Seconds as a person reads them: no float noise, no trailing zeros. */
+/**
+ * Seconds as a person reads them: no float noise, no trailing zeros, and
+ * as fine as the checks' tolerance (D-73), so two seconds the checks tell
+ * apart never print as one.
+ */
 export function fmtSeconds(n: number): string {
-  return String(Math.round(n * 1000) / 1000);
+  return String(Math.round(n * 1e6) / 1e6);
 }
 
 /** Two spoken lines are the same when their words are, whitespace normalised, and nothing else. */
@@ -758,7 +762,7 @@ export function videoScriptProblems(
         if (!nonEmpty(beat["action"])) problems.push(`${where} needs an action: what happens`);
         for (const field of ["camera", "performance", "sound"] as const)
           if (!optionalText(beat[field])) problems.push(`${where}.${field} must be text or null`);
-        if (nonEmpty(beat["performance"])) anyPerformance = true;
+        if (meaningful(beat["performance"])) anyPerformance = true;
         const through = beat["camera_through"];
         if (present(through)) {
           if (!meaningful(beat["camera"]))
@@ -854,7 +858,9 @@ export function videoScriptProblems(
       `the scenes add up to ${fmtSeconds(sum)} seconds; piece.total_seconds is ${fmtSeconds(total)}`,
     );
   if (inMode && scenes.length > 0 && !anyPerformance)
-    problems.push("at least one beat needs performance: how a character times and shows it");
+    problems.push(
+      'at least one beat needs performance: how a character times and shows it (not "none")',
+    );
   const length = total ?? (allNumeric && scenes.length > 0 ? sum : null);
 
   if (piece !== null) {
