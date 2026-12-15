@@ -123,11 +123,14 @@ check below and waits for their word.
 
 The trigger has to be observable, and no agent judges that feedback
 raises a principle. It is a mark recorded with the person's words,
-which is new work. `feel` and `direction --decided-by person` take a
-`--house-rule` mark. At a terminal the person sets it; relayed, the
-agent gives it only together with the person's own words that ask
-for the rule to change, in `--verbatim`. Without the mark, the
-between-pieces rule holds. As today, the person can run `setup
+which is new work. `direction --decided-by person` takes a
+`--house-rule` mark; `feel` does not, because a request to change a
+rule is an instruction, and instructions go in `direction` (D-58). At
+a terminal the person sets the mark. Relayed, the agent gives it only
+together with the person's own words that ask for the rule to change,
+in `--verbatim`. Giving an already recorded direction again with the
+mark adds the mark; today a repeated direction is answered "Nothing
+new". Without the mark, the between-pieces rule holds. As today, the person can run `setup
 principles` at any time.
 
 ### 2. Conflict check before convergence, discussed first
@@ -145,7 +148,14 @@ Each proposed edit declares, in the proposal schema:
   `skill` that holds the passage, the passage `quote`d exactly, and
   the `kind` of conflict (`contradicts`, `narrows`, `widens`,
   `rescopes`, `duplicates`). An edit with no conflict gives an
-  explicit empty list;
+  explicit empty list. For a `contradicts`, `narrows`, `widens` or
+  `rescopes` conflict, keeping the edit has to change the quoted
+  passage. Either the edit
+  is a `replace` or `remove` in the same `skill` whose `find` contains
+  the quote, or the conflict names another edit of the proposal that
+  does (`edit`), and the two are kept or dropped together. The host
+  checks this at collection. Without it, both contradicting passages
+  could stay in the files after the person chose the new one;
 - `scope` (new): where the principle claims to hold (project, brand,
   genre, series, story), so a series-specific rule cannot silently
   claim project scope. That is the failure behind the NASA-wording
@@ -165,7 +175,8 @@ review in two ways, both new work:
   conflict no longer fails review, because it is what the person is
   asked about. An undeclared real conflict still fails.
 - Today the review gives one verdict for the whole proposal, and on
-  a fail `setup principles` shows nothing. Here the review gives a
+  a fail `setup principles` shows none of the edits, only the review's
+  findings. Here the review gives a
   verdict per edit. An edit that fails is not offered and its
   findings are shown; the edits that pass are still offered. Per-edit
   verdicts are chosen so that a single edit can be held back on its
@@ -174,7 +185,9 @@ review in two ways, both new work:
 When a declared conflict exists, the proposal is not presented as a
 keep/drop list. bungo presents the conflict first: the old passage,
 the new requirement and the person's words behind each. Convergence
-waits until the person decides, in their own words, which one stands.
+waits until the person has discussed it and their words about it are
+recorded. Their keep/drop pick on the resumed list then decides which
+one stands.
 
 `setup decide` cannot do that today. It decides only the flags of the
 voice check, each a pair of a voice sentence and a sentence of
@@ -184,13 +197,16 @@ This design extends `setup decide` with a second kind of flag, a
 principle conflict:
 
 - Identity: the digest of the skill id, the quoted passage and the
-  edit's new text, so the identity changes when either wording does,
-  as a voice-check flag's does.
+  edit's new text (for a `remove`, which has no text: its change type
+  and `find`), so the identity changes when either wording does, as a
+  voice-check flag's does.
 - Where it comes from: a collected proposal is frozen in its run, in
   the run store under the project's state dir, not under the setup
-  dir. When the proposal is collected, the host copies its declared
-  conflicts into a new record under the setup dir, the way it copies
-  voice-check flags into `voice-check.json`. That record is what
+  dir. When the proposal's review is collected, the host copies the
+  conflicts declared by the edits that passed review into a new record
+  under the setup dir. Until then the edits are shown to nobody, as
+  today. (Voice-check flags are recorded at collection because the
+  voice check is itself a review.) That record is what
   `setup decide` looks a conflict flag up in.
 - Where the decision goes: a new decisions file beside
   `voice-check-decisions.json` and not inside it, with the person's
@@ -207,7 +223,8 @@ This path is chosen over a new proposal because the flag's identity
 stays valid and no new kind of input is needed:
 
 - `setup principles` holds back the proposal's keep/drop list until
-  every conflict it declared has a current decision.
+  every conflict declared by an edit that passed review has a current
+  decision.
 - Then the list is offered with each conflicted edit shown next to
   its conflict and the person's decision. The edits keep their
   original `because`.
@@ -218,6 +235,9 @@ stays valid and no new kind of input is needed:
   is (rule 4, D-14). bungo does not read it out of the decision's
   words.
 - A decided flag is not raised again (`flag_decided`, as in D-25).
+- In the resumed list a conflicted edit can only be kept or dropped,
+  not reworded (section 1), because a reworded text would be covered
+  by neither the review nor the decision.
 - If the person wants a third wording, their own feedback says so.
   It is an input like any other and leads to a new proposal. That
   proposal's conflict with the same passage is a new question,
@@ -258,9 +278,11 @@ That decision is recorded by the extended `setup decide` (section
 2), as a third kind of flag, with its own record and decisions file
 under the setup dir.
 
-The flag's identity depends only on wording: the digest of the skill
+The flag's identity depends on wording, not on the run: the digest of the skill
 id, the quoted section and the verdict kind, plus the other quoted
-passage for a contradiction or a duplicate. The audit run that raised
+passage for a contradiction or a duplicate. A scope verdict also
+includes the layers that compose the skill, so a new layer composing
+it raises the finding again. The audit run that raised
 it is kept as provenance, so the next audit does not raise a finding
 the person already decided (`flag_decided`, and `--supersede` to
 revise, as in D-25).
@@ -284,7 +306,8 @@ episode are, and the NASA wording should be plain. Under this design,
 the step that recorded it (`feel`, or `direction --decided-by
 person`) would have named pending convergence. The assist packet
 would have carried the existing NASA-wording section and the layer
-that composes it. The plain-words edit would have declared
+that composes it. The plain-words edit, a `replace` whose `find`
+holds that section's sentence, would have declared
 `conflicts: [{skill: <the project's principle skill>, kind: rescopes,
 quote: "[invented] NASA is always given its formal wording, in every
 episode."}]`; that quote is an invented stand-in for the section's
