@@ -18,14 +18,16 @@ paths:
 - project-roadmap/decisions/D-67.md
 - project-roadmap/plans/RM-83.md
 - src/cli.ts
-- src/help.ts
 - src/core/compose.ts
 - src/core/next.ts
 - src/core/packet.ts
 - src/core/rewrite.ts
 - src/core/videoprompt.ts
+- src/core/videoscript.ts
 - src/core/workflow.ts
+- src/help.ts
 - src/host/commands.ts
+- src/host/runs.ts
 - src/skill
 - tests
 depends_on: []
@@ -42,8 +44,32 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T17:35:47.677Z
+updated_at: 2026-12-15T17:55:21.373Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
+  feature_commits_through: 10805b7
   released_in: 0.23.0
+  verification:
+    adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
+    aep_bound_evidence: none. The worktree was assigned before the story existed; aep dispatch start only creates a new worktree and branch, so no attempt was dispatched and aep verify run (which needs an attempt) was not used. The checks were run in the worktree.
+    bdd_coverage_c29:
+    - 'mode-reaches-every-role: tests/host/video-prompt.test.ts ''the writer and reviewer get the craft references, and bungo video-prompt files one prompt in eight sections'' and ''with a cinematographer, its packet gets the references too, and it may not change the piece'''
+    - 'beats-sum / beats-miss / scenes-miss-total: tests/core/videoprompt.test.ts ''the scenarios of change C-29'' and ''beats add up to their scene, and the scenes to the piece''; tests/host/video-prompt.test.ts ''a writer whose beats miss their seconds is rejected; the host names the numbers'''
+    - 'voiceover-optional: tests/core/videoprompt.test.ts ''voiceover is optional in every script, in the mode or not'''
+    - 'dialogue-lock-holds / dialogue-lock-violated / no-narration: tests/core/videoprompt.test.ts ''a whole piece holds in the mode'', ''the dialogue lock holds, and a line outside it is named'', ''no narration means no voiceover anywhere''; tests/host/video-prompt.test.ts ''a spoken line outside the dialogue lock, or narration under no_narration, is rejected'''
+    - 'brand-anchor-and-series-cards: tests/core/videoprompt.test.ts ''brand-anchor-and-series-cards ...'' and ''the global section and the layers'' anchor and cards flow into the prompt''; tests/host/video-prompt.test.ts (brand and series layers of the sample project)'
+    - 'full-prompt-in-order: tests/core/videoprompt.test.ts ''eight sections, in exactly this order''; tests/host/video-prompt.test.ts (CLI) and ''--json carries the record and the prompt ...'''
+    - 'global-section: tests/core/videoprompt.test.ts ''global-section: scene 1 carries no art direction or negatives'''
+    - 'invalid-prompt-records-nothing: tests/core/videoprompt.test.ts ''invalid-prompt-records-nothing ...''; tests/host/video-prompt.test.ts ''a rewrite outside the mode whose script does not hold is refused, and nothing is recorded'''
+    - 'knowledge-discoverable: tests/host/video-prompt.test.ts ''the shared craft knowledge is discoverable (D-67)'' (2 tests); tests/skill.test.ts lists and prints every reference'
+    - 'workflow-stage: tests/core/workflow.test.ts ''the single-shot video prompt is a recordable stage (D-67)'' (next recommends bungo video-prompt with the current rewrite; next.missing names rewrite when it was skipped)'
+    manual_run_2026-12-16:
+      aep_check: PASS (725 records)
+      aep_spec_check: PASS
+      environment: local, linux, node 24
+      head: 10805b7a5d1f58ffb3fcc0e63eb922e93a72201c
+      npm_run_bundle: dist/cli.mjs rebuilt, identical to the committed one (sha256 157ece46f6965433d81ff35e6f0d292a524a149a99a8111e570fd11c8e1e5098)
+      npm_run_check: PASS (164 files formatted; no warnings, lint errors or type errors in 120 files)
+      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1121 tests)'
+      smoke: 'dist/cli.mjs in a scratch project: --skill names the procedure and the four references; --skill --ref camera-moves prints; video-prompt --help; a brand anchor, a series card and script_types.short-gag.video_prompt parse; rewrite --dry-run shows the video prompt line; video-prompt with no rewrite exits 3 (rewrite_missing)'
