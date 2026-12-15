@@ -789,6 +789,22 @@ export async function main(
       }
       case "video-prompt": {
         noExtraWords(parsed, 1, "video-prompt takes options only");
+        // A value given empty, blank or over several lines is refused before
+        // anything is read (D-69): an empty shell variable never picks
+        // another rewrite or drops the label in silence.
+        for (const name of ["story", "rewrite", "label"]) {
+          const value = one(parsed, name);
+          if (value !== undefined && value.trim() === "")
+            throw configError(
+              "missing_value",
+              `--${name} was given an empty value; give it one, or leave the option out. Nothing was read or recorded.`,
+            );
+          if (value !== undefined && /[\r\n]/.test(value))
+            throw configError(
+              "invalid_value",
+              `--${name} takes one line; this value has several. Nothing was read or recorded.`,
+            );
+        }
         const rewrite = one(parsed, "rewrite");
         const label = one(parsed, "label");
         result = await cmdVideoPrompt(deps, project, need(parsed, "story"), {

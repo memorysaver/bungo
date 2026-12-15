@@ -183,6 +183,7 @@ function gagAgent(
   world: World,
   change: (script: Script) => void = () => {},
   cinematography: (script: Script) => void = () => {},
+  alignment: (doc: Script) => void = () => {},
 ): Seen {
   const seen: Seen = { inputs: {}, prompts: {}, cards: {} };
   world.hc.onRun = (params, terminal) => {
@@ -227,32 +228,31 @@ function gagAgent(
         typeof raw === "string" ? raw : JSON.stringify(script, null, 2),
       );
     } else {
-      fs.writeFileSync(
-        path.join(dir, "alignment.json"),
-        JSON.stringify({
-          schema: "bungo-alignment/v1",
-          goal_ref: goalRef,
-          voice: { fit: "yes", notes: "Plain.", markers: [] },
-          goal: { fit: "yes", notes: "One gag." },
-          facts: { kept: [], missing: [], invented: [] },
-          visuals: { mismatches: [] },
-          left_out: [],
-          fluency: {
-            fit: "yes",
-            notes: "Reads in order.",
-            breaks: [],
-            transitions: [
-              { from: null, to: "scene-1", holds: "yes", note: "Carries." },
-              { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
-              { from: "scene-2", to: null, holds: "yes", note: "Carries." },
-            ],
-          },
-          ...(packet.inputs.some((i) => i.name === "rewrite/script.json")
-            ? { camera: { fit: "yes", notes: "Motivated moves.", breaks: [] } }
-            : {}),
-          video_prompt: { fit: "yes", notes: "The beat lands in the last seconds.", breaks: [] },
-        }),
-      );
+      const doc: Script = {
+        schema: "bungo-alignment/v1",
+        goal_ref: goalRef,
+        voice: { fit: "yes", notes: "Plain.", markers: [] },
+        goal: { fit: "yes", notes: "One gag." },
+        facts: { kept: [], missing: [], invented: [] },
+        visuals: { mismatches: [] },
+        left_out: [],
+        fluency: {
+          fit: "yes",
+          notes: "Reads in order.",
+          breaks: [],
+          transitions: [
+            { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+            { from: "scene-1", to: "scene-2", holds: "yes", note: "Carries." },
+            { from: "scene-2", to: null, holds: "yes", note: "Carries." },
+          ],
+        },
+        ...(packet.inputs.some((i) => i.name === "rewrite/script.json")
+          ? { camera: { fit: "yes", notes: "Motivated moves.", breaks: [] } }
+          : {}),
+        video_prompt: { fit: "yes", notes: "The beat lands in the last seconds.", breaks: [] },
+      };
+      alignment(doc);
+      fs.writeFileSync(path.join(dir, "alignment.json"), JSON.stringify(doc));
     }
     fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(BARE_RESULT));
     terminal.status = "done";
@@ -649,6 +649,92 @@ describe("review 1 of the single-shot video prompt (D-68)", () => {
     const dry = await cli(["video-prompt", "--story", QUICK, "--label=--any model", "--dry-run"]);
     expect(dry.code).toBe(0);
     expect(dry.out).toContain("For: --any model");
+  });
+});
+
+describe("review 2 of the single-shot video prompt (D-69)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+  });
+
+  test("outside the mode a cinematographer may drop beats and dialogue, and an alignment's video_prompt: null is ignored", async () => {
+    configure();
+    withCinematographer();
+    // The same pairing without the mode.
+    editShared(world, (layer) => {
+      const types = layer["script_types"] as Record<string, Record<string, unknown>>;
+      delete (types["short-gag"] as Record<string, unknown>)["video_prompt"];
+    });
+    gagAgent(
+      world,
+      (script) => {
+        delete script["piece"];
+        script["scenes"][0]["voiceover"] = "Pip waits.";
+        script["scenes"][1]["voiceover"] = "Not today, toaster.";
+      },
+      (script) => {
+        for (const scene of script["scenes"] as Script[]) {
+          delete scene["beats"];
+          delete scene["dialogue"];
+        }
+      },
+      (doc) => {
+        doc["video_prompt"] = null;
+      },
+    );
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(result.exit).toBe(0);
+    const record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(record["type"]).toBe("rewrite");
+    expect(record["alignment"]).not.toHaveProperty("video_prompt");
+  });
+
+  test("an empty, blank or several-line value is refused before anything runs, and nothing is written", async () => {
+    configure();
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const records = readStoryOf(world, QUICK).records.length;
+    const files = evidenceFiles();
+    for (const [argv, code] of [
+      [["--rewrite="], "missing_value"],
+      [["--rewrite", "   "], "missing_value"],
+      [["--label="], "missing_value"],
+      [["--label", "a model\n## 0. More"], "invalid_value"],
+    ] as const) {
+      const result = await cli(["video-prompt", "--story", QUICK, ...argv, "--json"]);
+      expect(result.code, argv.join(" ")).toBe(2);
+      const data = JSON.parse(result.out) as { error: { code: string } };
+      expect(data.error.code).toBe(code);
+    }
+    expect(readStoryOf(world, QUICK).records.length).toBe(records);
+    expect(evidenceFiles()).toEqual(files);
+  });
+
+  test("the recovery command quotes a style of several words, and runs as given", async () => {
+    configure();
+    editShared(world, (layer) => {
+      layer["script_types"] = { "short gag": { video_prompt: {} } };
+    });
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short gag", {});
+    editLayer(world, `series/${SERIES}.json`, (layer) => {
+      delete layer["video_prompt"];
+    });
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    const data = JSON.parse(result.out) as { error: { code: string; message: string } };
+    expect(data.error.code).toBe("video_prompt_invalid");
+    expect(data.error.message).toContain(`bungo rewrite --story ${QUICK} --style "short gag"`);
+    gagAgent(world, (script) => {
+      delete script["piece"]["cards"];
+    });
+    // The command as a shell reads it: the quoted style is one word.
+    const again = await cli(["rewrite", "--story", QUICK, "--style", "short gag"]);
+    expect(again.code).toBe(0);
+    expect((await cli(["video-prompt", "--story", QUICK])).code).toBe(0);
   });
 });
 

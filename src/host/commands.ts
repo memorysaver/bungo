@@ -10484,11 +10484,18 @@ function draftCollectSpec(
                       },
                     }
                   : {}),
-                // The whole-piece section is the writer's (D-67).
-                piece: {
-                  writer: (writerDoc as { piece?: unknown } | null)?.piece,
-                  scenes: (doc as { piece?: unknown }).piece,
-                },
+                // The whole-piece section, beats and lines are the writer's
+                // (D-67), in the mode or on a script that carries piece (D-68).
+                ...(run.video_prompt !== undefined ||
+                ((writerDoc as { piece?: unknown } | null)?.piece ?? null) !== null ||
+                ((doc as { piece?: unknown }).piece ?? null) !== null
+                  ? {
+                      piece: {
+                        writer: (writerDoc as { piece?: unknown } | null)?.piece,
+                        scenes: (doc as { piece?: unknown }).piece,
+                      },
+                    }
+                  : {}),
               }),
             );
           if (run.shot_book) {
@@ -18166,7 +18173,7 @@ export async function cmdVideoPrompt(
     // this rewrite instead needs a reaction to it first.
     const inMode = pairing?.video_prompt !== undefined;
     const again = inMode
-      ? `Write it again in style "${rewrite.style}", whose script type turns the mode on, so the writer fills these fields: bungo rewrite --story ${storyId} --style ${rewrite.style}`
+      ? `Write it again in style "${rewrite.style}", whose script type turns the mode on, so the writer fills these fields: bungo rewrite --story ${arg(storyId)} --style ${arg(rewrite.style)}`
       : `Style "${rewrite.style}" does not turn the mode on. Set script_types.<style>.video_prompt in a rules layer (bungo --skill video-prompt), then write it again in that style: bungo rewrite --story ${storyId} --style <style>`;
     throw checkFailed(
       "video_prompt_invalid",
@@ -19399,7 +19406,13 @@ export async function cmdWorkflow(
           // The kind as it is now, so a later release never reclassifies it (D-68).
           kind: parseStage(stageGiven).kind,
         }
-      : { op, stage: parseStage(stageGiven).id, ...(story ? { story: story.id } : {}) };
+      : {
+          op,
+          stage: parseStage(stageGiven).id,
+          ...(story ? { story: story.id } : {}),
+          // The kind as it is now, so a later release never reads it another way (D-69).
+          kind: parseStage(stageGiven).kind,
+        };
   checkChange(record, change, scopeStoriesOf(loadStories(project)));
   const changeText =
     change.op === "add"
