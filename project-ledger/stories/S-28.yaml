@@ -63,7 +63,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T20:00:53.266Z
+updated_at: 2026-12-15T20:01:31.410Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
@@ -73,6 +73,7 @@ data:
   fix3_commits_through: 3b89dac
   fix4_commits_through: db8cf06
   fix5_commits_through: c20b7de
+  fix6_commits_through: df27f2a
   released_in: 0.23.0
   verification:
     adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
@@ -201,6 +202,16 @@ data:
       - c20b7de build
       results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1185 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
       review: 'review 5: two approvals with fixes (one medium regression, four low, two optional; three medium, four low); every item fixed, the optional ones included (D-72, C-34 replaces C-33)'
+    fix6:
+      bdd_coverage_c35:
+      - 'camera-joins / placeholder-performance / inside-its-scene: tests/core/videoprompt.test.ts ''review 6 of the single-shot video prompt (D-73)'''
+      - 'ordinary-sound-colour-as-filed / legacy-read-back: tests/core/videoprompt.test.ts ''read back, what does not read is left out and the rest reads as before''; tests/host/video-prompt.test.ts ordinary rewrite with cues null and an empty why'
+      - 'legacy-names-collision-free: tests/host/workflow.test.ts ''a person''s own steps named video-prompt and video-prompt (outside bungo) stay two steps'''
+      - 'one-request-header / continuity-and-state-shape / continuity-state-and-scoped-negatives / camera-length (core): tests/core/videoprompt.test.ts ''what a video model needs in the prompt (D-73)'''
+      - 'feasibility / camera-length / continuity-state-and-scoped-negatives (host): tests/host/video-prompt.test.ts ''the prompt says one request of several shots, warns of a line that cannot fit and a crowded beat, and reports the longest camera text'''
+      - 'camera-rounds / camera-rounds-off-and-capped / camera-round-fails: tests/host/video-prompt.test.ts ''what video models needed in the prompt, and camera rounds (D-73)'''
+      checks: 'npm run check pass; npm test -- --maxWorkers=4: 69 files, 1202 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
+      commits: 740c413..df27f2a
     manual_run_2026-12-16:
       aep_check: PASS (725 records)
       aep_spec_check: PASS
