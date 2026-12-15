@@ -13,5 +13,10 @@ The AEP designs store for this project (the `designs` path in `.aep/config.toml`
 | `cinematography.md` | Shot language inside `bungo rewrite` by a separate role (D-43 to D-47; change C-6, story S-19; 0.15.0). |
 | `skill-principles-fixes.md` | Alignment list normalisation and the missing principles (D-48, D-49; change C-19, story S-20; 0.15.1). |
 | `cinematography-v2.md` | The shot book (D-50 to D-55; change C-7, story S-5; 0.16.0). |
+| `production-records.md` | Production records: handoff, build, reaction, release (D-56; change C-20, story S-21; 0.17.0). |
+| `fluency-transitions.md` | Fluency and transitions in every rewrite alignment (D-57; change C-21, story S-22; 0.18.0). |
+| `glitch-fixes.md` | Four gaps found in real use: accept own text or a rewrite, episode binding, direction apart from feel, next and series checks (D-58; change C-22, story S-23; 0.19.0). |
+| `known-gaps.md` | Known gaps from running drafts: own stance, agent start retry and timeouts, story limits, staged outline packets (D-60; change C-23, story S-24; 0.20.0). |
+| `principle-convergence.md` | Principle convergence after the person's words (D-59; change C-24, story S-25; 0.21.0). |
 
 New design drafts go in this folder. Native decision records live in `project-roadmap/decisions/`, open items in `project-roadmap/`, and lessons in `lesson-learned/`.

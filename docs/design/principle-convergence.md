@@ -1,4 +1,4 @@
-# Principle convergence after the person's words (D-59, accepted; implemented for 0.21.0)
+# Principle convergence after the person's words (D-59, accepted; released in 0.21.0)
 
 ## Problem
 
@@ -28,7 +28,7 @@ project-level principles for coherence and consistency.
 
 Status: accepted by the owner on 2026-12-15, together with the answers to
 the three open questions (see "The owner's answers" below), and
-implemented for 0.21.0 (unreleased). Where the answers changed the
+released in 0.21.0. Where the answers changed the
 proposal, the text below says so.
 
 ### 1. The steps that add the person's words offer convergence; nothing converges itself
@@ -390,7 +390,7 @@ answers, paraphrased:
    becomes that principle's person-words basis, so a later audit no
    longer reports it.
 
-## As built (0.21.0, unreleased)
+## As built (0.21.0)
 
 - `compounding.offer_on_iterate` (true or false) in any rules layer;
   either key of `compounding` may stand alone (`offerOnIterate`,

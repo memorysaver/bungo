@@ -1,8 +1,6 @@
 # Production records: the ledger after copy (D-56)
 
-Status: built on `feat/production-records`, not released. No version
-change comes with it; the changelog entry belongs to the release that
-ships it.
+Status: released in 0.17.0 (PR #55, release PR #56).
 
 ## Where things stand
 
