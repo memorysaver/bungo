@@ -59,8 +59,8 @@ project, nowhere else.
   record. Stages are ordered by the order bungo's own records depend on
   each other (copy, series bible, rewrite, cinematography, frame sheet,
   accepted rewrite, handoff, build, release); rewrites in different
-  styles by where they came, on average, in the pieces that had them,
-  then by style. `derived.pieces` lists, per piece, each stage with the
+  styles by how many pieces had them, then by where they came, on
+  average, in those pieces, then by style. `derived.pieces` lists, per piece, each stage with the
   record id it was first seen at; `derived.digest` is the digest of that
   list.
 - **Edited in the person's words, never read out of them.** The person
@@ -96,10 +96,15 @@ project, nowhere else.
   past pieces went through it. Of the stages after the one the piece is
   at, not reached and not skipped by the person, the next is the one most
   of the other pieces that reached the same stage went on to first
-  (`went_next`); ties go in process order, and a stage the person added
-  that no piece went through yet is taken in its place. Counts rank and
-  never filter: a stage one piece went through is still listed and still
-  warned about. A stage the piece went on past without — earlier in the
+  (`went_next`), counted over every stage left, ties in process order;
+  a stage the person added that comes before that one in the process is
+  taken first, whatever its count, also once pieces went through it.
+  Counts rank and never filter: a stage one piece went through is still
+  listed and still warned about. A cinematography or frame-sheet stage
+  is skipped with the rewrites it came in: when the person skipped the
+  rewrite of every style it was seen with (for the scope or the piece),
+  it is neither recommended nor warned about, and its command names only
+  a style whose rewrite is not skipped. A stage the piece went on past without — earlier in the
   process than the latest stage it reached, not skipped by the person —
   is a warning that names the stage and how many past pieces went
   through it, with the relayed skip command. `Run:` is printed only where
@@ -109,18 +114,24 @@ project, nowhere else.
   ledger, as it did (D-56, D-62).
 - **The piece in hand counts its live chain.** Past pieces count every
   stage their ledger ever showed. The piece `next` is about counts only
-  what it has now: nothing while its draft loop is not accepted; then
-  the copy accepted now, the rewrites of that copy (based on it, or on a
-  rewrite of it), and for the current rewrite — the latest, or the one
+  what it has now, starting from what the person accepted and did not
+  reopen: the copy in force (the draft loop's acceptance), and the
+  rewrite in force (the person's latest acceptance of a rewrite, unless
+  a draft round, a reaction to the copy or a copy acceptance came after
+  it). With neither, it counts nothing. Then the rewrites of that copy
+  (based on it, or on a rewrite of it; for the person's own text, only
+  one written while the same text, by digest, was accepted), the rewrite
+  in force and the rewrites it was written from, and for the current
+  rewrite — the latest, or the one
   the person accepted or that was handed off, until another is accepted
   or handed off or a rewrite is written from it — its acceptance, its
   latest handoff, that handoff's latest production build and that
   build's release. A rewrite of an earlier copy, a superseded rewrite's
   handoff or an old build is never recommended. An exploration build is
   not the production-build stage for any piece. When the person reacted
-  to the current rewrite and did not accept it after, the next stage is
-  that rewrite again from its script (`bungo rewrite … --from-rewrite
-  <id>`, `next.answers_reaction`).
+  to the current rewrite and neither accepted it nor handed it off after,
+  the next stage is that rewrite again from its script (`bungo rewrite …
+  --from-rewrite <id>`, `next.answers_reaction`).
 - **A piece never counts for itself.** The counts `next` shows are of
   the other pieces in the record, also when the record was derived with
   this piece in it, and a stage only this piece went through is not part
@@ -295,8 +306,16 @@ bungo workflow edit [--series <id>] --add <stage> --after <stage> | --before <st
   accepted series bible: next after accepted copy is still the storyboard
   rewrite the other three went on to.
 - An unreadable record: derive moves it aside and writes a fresh one; a
-  record with a null part is a warning in next; an unreadable story
-  elsewhere makes `stale` null.
+  record with a null part, or an optional part of the wrong shape, is a
+  warning in next that names the derive with its scope; an unreadable
+  story elsewhere makes `stale` null in next and in show.
+- Review 2: own text accepted again with other text drops the rewrite of
+  the earlier text; a rewrite the person accepted without an accepted
+  copy is where the piece stands, through handoff and build; a reaction
+  then a handoff of that rewrite: next is the build; a stage the person
+  added is taken before the stage most pieces went on to, also once one
+  piece went through it; a storyboard rewrite skipped for a piece is
+  never recommended through its cinematography or frame sheet.
 
 Tests: tests/core/workflow.test.ts, tests/host/workflow.test.ts.
 

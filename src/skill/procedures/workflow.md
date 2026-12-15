@@ -72,12 +72,22 @@ as 1 of 10, and your person decides what it means.
 - Where the draft loop has a command, that is `recommended`; the
   workflow line names its stage without a command of its own. Run what
   `recommended` says.
-- When your person reacted to the latest rewrite and did not accept it,
-  the next stage is that rewrite again from its script (`--from-rewrite`,
-  `workflow.next.answers_reaction`), before any handoff.
-- Only what the piece has now counts: a copy accepted again starts its
-  chain over, and an earlier rewrite's handoff or build is not this
-  piece's once another rewrite is accepted or handed off.
+- When your person reacted to the latest rewrite and neither accepted it
+  nor handed it off, the next stage is that rewrite again from its script
+  (`--from-rewrite`, `workflow.next.answers_reaction`).
+- Only what the piece has now counts: what your person accepted and did
+  not reopen, the copy or a rewrite. A copy accepted again (also other
+  text of their own) starts the chain over, and an earlier rewrite's
+  handoff or build is not this piece's once another rewrite is accepted
+  or handed off.
+- A stage your person added comes in its place, before the stage most
+  pieces went on to. When they skipped a rewrite, its cinematography and
+  frame sheet are skipped with it.
+- A warning that the record could not be read names the derive for its
+  scope: `bungo workflow derive [--series <id>]` moves the file aside,
+  beside it, and writes a fresh record. The edits in it are not carried
+  over: show your person the moved file and relay their edits again if
+  they still want them. Never edit `story-ledger/` by hand.
 - A step your person added that bungo has no record of (narration, a
   voice session) is named before the next stage. Do it outside bungo or
   ask them; bungo will not see it done.
