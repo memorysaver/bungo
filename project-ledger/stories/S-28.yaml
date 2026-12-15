@@ -54,13 +54,14 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T17:35:47.677Z
-updated_at: 2026-12-15T18:52:48.090Z
+updated_at: 2026-12-15T18:53:25.790Z
 data:
   base: 1d13c3e
   branch: feat/video-prompt
   feature_commits_through: 10805b7
   fix1_commits_through: 7a5bdb1
   fix2_commits_through: e0de9f5
+  fix3_commits_through: 3b89dac
   released_in: 0.23.0
   verification:
     adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
@@ -118,6 +119,24 @@ data:
       - e0de9f5 build
       results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1156 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
       review: 'review 2: two approvals with fixes; every finding fixed, optional ones included (D-69, C-31 replaces C-30)'
+    fix3:
+      bdd_coverage_c32_new:
+      - 'lock-order-independent: tests/core/videoprompt.test.ts ''dialogue is resolved before narration, whatever the order of the lock'''
+      - 'duplicate-scene-id: tests/core/videoprompt.test.ts ''in the mode, and so at assembly, a scene id is used once; an ordinary script is not checked for it'''
+      - 'numeric-seconds-with-piece: tests/core/videoprompt.test.ts ''outside the mode, a script with piece that places a line or a punchline in time needs numeric seconds'''
+      - 'recovery-shell-safe: tests/host/video-prompt.test.ts ''the recovery command survives a shell, for a style with a space, a dollar or a leading dash (D-69, D-70)''; tests/core/workflow.test.ts ''plain, spaced, dollar, quote, backslash, newline and a leading dash'''
+      - 'legacy-edit-before-derive: tests/host/workflow.test.ts ''show, skip, restore and add with an anchor name the person''s step before any derive'''
+      changed_expectations: 'only a test added on this branch: the recovery-command test now runs the printed command as a shell splits it, for three styles. No expectation of a test from main changed.'
+      commits:
+      - 3138e25 fix(workflow)
+      - d1484fd fix(core)
+      - 5fc7a8c fix(host)
+      - c7d7012 docs(skill)
+      - fcc8749 docs
+      - ea108b7 chore(aep)
+      - 3b89dac build
+      results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1161 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
+      review: 'review 3: one approval (two optional items) and one approval with fixes; every finding fixed, the optional items included (D-70, C-32 replaces C-31)'
     manual_run_2026-12-16:
       aep_check: PASS (725 records)
       aep_spec_check: PASS
