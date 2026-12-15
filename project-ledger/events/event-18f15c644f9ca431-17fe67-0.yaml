@@ -1,0 +1,128 @@
+schema_version: 1
+kind: event
+id: event-18f15c644f9ca431-17fe67-0
+title: Records updated
+status: recorded
+description: 'Backfill after the fact: D-56 (0.17.0) and D-57 (0.18.0) as records; changes C-20..C-24 and stories S-21..S-25 for 0.17.0..0.21.0; RM-80 for production records (D-56), which replaces RM-10. From Git history, merged PRs #55..#67 and CHANGELOG; checks rerun at each release merge'
+refs:
+- D-56
+- D-57
+- RM-80
+- C-20
+- C-21
+- C-22
+- C-23
+- C-24
+- S-21
+- S-22
+- S-23
+- S-24
+- S-25
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:21:52.199Z
+updated_at: 2026-12-15T07:21:52.199Z
+data:
+  recorded_at: 2026-12-15T07:21:52.199Z
+  revisions:
+    C-20: dc1acdb627a8969533a05d194f80f7a9aac0a9e9926320bb262c3af2b87b4466
+    C-21: 46f035cbc91c6a05c550ba908d452e784b8518c3f065b709e25bfe85516fa878
+    C-22: 1a0503f37f21ae775fce33aaf5e254a7320d0e24a91390cf78516212a1e65cde
+    C-23: a34017bd81aecf3ee6a574691061d0f48a3a4864843314e7819b75c38aaadff7
+    C-24: 1eb97b788c6fcdb55a01b7679b3f63452c67e09fc595c61d944b8b3ae3953bfd
+    D-56: 70bea0a65ddbe031adb9c622ec48acbd63dcdf591a6fc462708d78a4844360ac
+    D-57: 6755bc8f9c1199a1583ed4f99998821a96bc0d723f36ced47e3f75119d899c8f
+    RM-80: a0a17bca88b1893f0100877b433fe061b65eda51a38e1caa468a12cc7d102fa6
+    S-21: 07adeae9a262464eed94f309c97bfffa9b336fba056317285195dd1429b42a38
+    S-22: 98104701fdfcf9c813b1d966b44f4a8dfdb1120aad502b4fdc97d4b6e3a54755
+    S-23: edbdb131a4a745148e9e06362763d20830e0d10e0739288bf7b38ebd0beb014b
+    S-24: a16454c6c41862d9b3b3ae2d6dd8b1f8638f30af225e83b8159a02dbdd7edb43
+    S-25: 5a2540eeacbe6f4ff7566d39b760f83ad54f90047902a754c5c796f1735556e1
+  transitions:
+  - after_revision: 70bea0a65ddbe031adb9c622ec48acbd63dcdf591a6fc462708d78a4844360ac
+    before_revision: null
+    from: null
+    id: D-56
+    kind: decision
+    to: pending
+  - after_revision: 6755bc8f9c1199a1583ed4f99998821a96bc0d723f36ced47e3f75119d899c8f
+    before_revision: null
+    from: null
+    id: D-57
+    kind: decision
+    to: pending
+  - after_revision: a0a17bca88b1893f0100877b433fe061b65eda51a38e1caa468a12cc7d102fa6
+    before_revision: null
+    from: null
+    id: RM-80
+    kind: roadmap
+    to: pending
+  - after_revision: dc1acdb627a8969533a05d194f80f7a9aac0a9e9926320bb262c3af2b87b4466
+    before_revision: null
+    from: null
+    id: C-20
+    kind: change
+    to: pending
+  - after_revision: 46f035cbc91c6a05c550ba908d452e784b8518c3f065b709e25bfe85516fa878
+    before_revision: null
+    from: null
+    id: C-21
+    kind: change
+    to: pending
+  - after_revision: 1a0503f37f21ae775fce33aaf5e254a7320d0e24a91390cf78516212a1e65cde
+    before_revision: null
+    from: null
+    id: C-22
+    kind: change
+    to: pending
+  - after_revision: a34017bd81aecf3ee6a574691061d0f48a3a4864843314e7819b75c38aaadff7
+    before_revision: null
+    from: null
+    id: C-23
+    kind: change
+    to: pending
+  - after_revision: 1eb97b788c6fcdb55a01b7679b3f63452c67e09fc595c61d944b8b3ae3953bfd
+    before_revision: null
+    from: null
+    id: C-24
+    kind: change
+    to: pending
+  - after_revision: 07adeae9a262464eed94f309c97bfffa9b336fba056317285195dd1429b42a38
+    before_revision: null
+    from: null
+    id: S-21
+    kind: story
+    to: pending
+  - after_revision: 98104701fdfcf9c813b1d966b44f4a8dfdb1120aad502b4fdc97d4b6e3a54755
+    before_revision: null
+    from: null
+    id: S-22
+    kind: story
+    to: pending
+  - after_revision: edbdb131a4a745148e9e06362763d20830e0d10e0739288bf7b38ebd0beb014b
+    before_revision: null
+    from: null
+    id: S-23
+    kind: story
+    to: pending
+  - after_revision: a16454c6c41862d9b3b3ae2d6dd8b1f8638f30af225e83b8159a02dbdd7edb43
+    before_revision: null
+    from: null
+    id: S-24
+    kind: story
+    to: pending
+  - after_revision: 5a2540eeacbe6f4ff7566d39b760f83ad54f90047902a754c5c796f1735556e1
+    before_revision: null
+    from: null
+    id: S-25
+    kind: story
+    to: pending

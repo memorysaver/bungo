@@ -148,4 +148,4 @@ accept for the person.
 
 ## Version
 
-Proposed 0.19.0 (minor: new flags, a new command, a new record field).
+Released in 0.19.0 (minor: new flags, a new command, a new record field).

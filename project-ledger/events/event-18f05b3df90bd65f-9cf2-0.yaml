@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f05b3df90bd65f-9cf2-0
+title: Records updated
+status: recorded
+description: 'Link RM-61 to S-11, the story that records its shipped work after the fact; correct the release from 0.7.0 to 0.8.0 (PR #23 merged after the v0.7.0 tag)'
+refs:
+- RM-61
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:33.050Z
+updated_at: 2026-12-12T00:49:33.050Z
+data:
+  recorded_at: 2026-12-12T00:49:33.050Z
+  revisions:
+    RM-61: 3e2077e4e76df83befb61cce057ed14022de5721375877e09e852f5fc00742ba
+  transitions:
+  - after_revision: 3e2077e4e76df83befb61cce057ed14022de5721375877e09e852f5fc00742ba
+    before_revision: c244cc554addce62daeee3403937aec0edbf1021448b9cd239edfc12c78b1c7d
+    from: pending
+    id: RM-61
+    kind: roadmap
+    to: pending

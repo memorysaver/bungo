@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15d88c722d501-185612-0
+title: Records updated
+status: recorded
+description: End the title with its release, as the other backfilled stories do
+refs:
+- S-4
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:42:48.335Z
+updated_at: 2026-12-15T07:42:48.335Z
+data:
+  recorded_at: 2026-12-15T07:42:48.335Z
+  revisions:
+    S-4: c9435a4c02649bae0fdc430c4ffdec62794566a5913fcced6262125484bab7d2
+  transitions:
+  - after_revision: c9435a4c02649bae0fdc430c4ffdec62794566a5913fcced6262125484bab7d2
+    before_revision: df26ff75ae5a5408df9ebd96ae0228658bd347f17fdd86a99186956f1ad101c3
+    from: draft
+    id: S-4
+    kind: story
+    to: draft

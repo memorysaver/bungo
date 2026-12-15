@@ -1,7 +1,8 @@
 # D-56 — bungo records production; it never does it
 
-Status: built on `feat/production-records`, not released. Design:
-`docs/design/production-records.md`.
+Status: released in 0.17.0 (PR #55). Design:
+`docs/design/production-records.md`. Native record:
+`project-roadmap/decisions/D-56.md`.
 
 ## Decision
 

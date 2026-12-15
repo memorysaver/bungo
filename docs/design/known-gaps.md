@@ -163,5 +163,5 @@ number.
 
 ## Version
 
-Proposed 0.20.0 (minor: a new claim status, a material kind, a command,
+Released in 0.20.0 (minor: a new claim status, a material kind, a command,
 a layer key and flags).

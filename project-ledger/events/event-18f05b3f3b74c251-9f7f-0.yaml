@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f05b3f3b74c251-9f7f-0
+title: Records updated
+status: recorded
+description: Link RM-72 to S-14, the story that records its shipped work after the fact
+refs:
+- RM-72
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:38.459Z
+updated_at: 2026-12-12T00:49:38.459Z
+data:
+  recorded_at: 2026-12-12T00:49:38.459Z
+  revisions:
+    RM-72: e653446a67e7df54d7ba550a55dc57405db5267a68847fa455c0964a58fec0d8
+  transitions:
+  - after_revision: e653446a67e7df54d7ba550a55dc57405db5267a68847fa455c0964a58fec0d8
+    before_revision: 11dc7fd0ff2247d466259ddf8e6716695111bacb6a6372d2068d71939f3dc5fa
+    from: pending
+    id: RM-72
+    kind: roadmap
+    to: pending

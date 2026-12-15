@@ -402,7 +402,7 @@ Limits of D-8:
 - When the `research` module is on, something the research explains is still listed as a gap of the material.
 - None of it has run with real agents yet.
 
-**Amended after the first real rounds of a project (unreleased, RM-51, RM-52).** A real first round listed the person's goal ("understand the place's and the person's situation then, feel with them, remember one line or one action") as two claims of the material check, attributed to the goal, and marked them gaps because no material held such an episode. With the fill module off the writer was told to leave every gap out, and the round said so only in one line that pointed up the output. The person's reaction was that the direction was off and asked whether bungo had run at all. Its second round then failed three times in a row on `reader.basis is longer than 400 characters`, a number the prompt never showed, each attempt with the same prompt. What changed:
+**Amended after the first real rounds of a project (released in 0.7.0, RM-51, RM-52).** A real first round listed the person's goal ("understand the place's and the person's situation then, feel with them, remember one line or one action") as two claims of the material check, attributed to the goal, and marked them gaps because no material held such an episode. With the fill module off the writer was told to leave every gap out, and the round said so only in one line that pointed up the output. The person's reaction was that the direction was off and asked whether bungo had run at all. Its second round then failed three times in a row on `reader.basis is longer than 400 characters`, a number the prompt never showed, each attempt with the same prompt. What changed:
 
 - **Every limit is in the prompt, from the validator's own constant.** One table (`LIMITS` in `src/core/limits.ts`) lists every limit a validator holds a draft step or the extractor to, with its exported constant, its numbers and its line; each step's prompt renders its lines under "Limits the host checks". A test reads the constants the validators' modules export (`MAX_*`, `MIN_*`, objects of numbers) and fails when one is missing from the table, has other numbers, or is not in the prompt of a step it applies to. A rejection says the field, its measured length and the limit (`reader.basis is 543 characters long; the limit is 400`).
 - **A retry is told why.** Every step, not only the fill steps (D-9), is given what the host rejected in the earlier attempts at it in the same round for the same inputs: the validator's messages, most recent attempt first, each once, labelled by attempt, at most 12 and each cut to 500 characters. They are the host's words; what an agent handed in reaches them only as the validator quotes it. An attempt made for other inputs is not shown.
@@ -735,7 +735,7 @@ Proposed 2026-12-04 and accepted by the owner the same day (decision record D-19
 
 Limits of D-19: "attached since" compares each file's `added_at` with the round's `recorded_at`; a file removed since is not named here (`story show` lists removals). Whether the new material explains a gap is for the next brief to find, not for `next` to say.
 
-### D-20: effect-tagged technique principles, suggested for the effect a goal names, picked by the person (released in 0.7.0)
+### D-20: effect-tagged technique principles, suggested for the effect a goal names, picked by the person (released in 0.8.0)
 
 Proposed 2026-12-04 and accepted by the owner the same day (decision record D-20, RM-56 to RM-61). The owner wants principles that help when a piece should have a certain effect, because their own preference may not suit that effect: 「我可能有偏好 可是效果可能不適合 要吸引人需要技巧 這時候原則可以組合上來建議」. The order should come from what the person decided before, not from a table: 「自動的原則 應該也要從過去使用者給的 回饋中總結 而不是自己隨機選」. The seed is Tuan Le, "A Masterclass On The Cognitive Biases Behind Creating Cult-like Fans", X Article, 2026-12-02 (https://x.com/tuanle/status/2128215753988165962), read together with a fact-checked reading of it.
 
@@ -1679,7 +1679,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | Attempt ids                          | run id + round + attempt, in names and labels                                       | fixed   |
 | Lock file format and name            | JSON at `story-rules/skills-lock.json`, with an outer structure and schema          | fixed   |
 | Skill id grammar                     | Ids are opaque (`<root>/<name>`); the axis comes from the registry, not the id      | fixed   |
-| Stage keys                           | Only story stages; production steps (TTS, render) are not stages                    | partial |
+| Stage keys                           | Only story stages; production is recorded, never run (D-56, RM-80; open: RM-81)     | partial |
 | Where frozen skills go               | Copied into the run dir's `packet/skills/` before dispatch                          | fixed   |
 | "Condensed" hard rules in the prompt | Hard rules are quoted from the layers verbatim; skills are given by path and digest | fixed   |
 | Work done by the caller itself       | No way to record it                                                                 | not yet |
@@ -1693,7 +1693,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | Evidence grows with a copy of every skill per run | fixed: evidence holds the candidate and a manifest of digests; skills are not copied                                              |
 | RPC logs could capture secrets from `env`         | not applicable yet: no RPC log is written; the only `env` sent blanks variables                                                   |
 | `--expect` only protects one checkout             | not yet                                                                                                                           |
-| A second routing source for production work       | not yet (production is out of scope)                                                                                              |
+| A second routing source for production work       | none: production is recorded, never routed (D-56, RM-80); routing it if bungo ever drives it is open (RM-81)                      |
 | Terminals stay after adoption                     | partial: `bungo draft` ends a step's terminal once its result is collected (unless `hc.keep_terminals`); the staged path does not |
 | Three digests for one third-party skill           | not yet                                                                                                                           |
 | Reading files while they are still written        | handled locally: collect waits while the agent reports "working", and re-hashes the frozen copy                                   |
@@ -1721,7 +1721,7 @@ The table was first written for 0.6.0 and has been updated through 0.10.0. A lat
 | 15. Skills in the settings schema; naming a style            | partial | the other per-stage settings of the design draft                                                                    |
 | 16. Independent review as a switch                           | fixed   | modules have switches; the review of a draft has none                                                               |
 | 17. Gates that live in issue labels and the editor's words   | not yet | bungo reads only its ledger                                                                                         |
-| 18. Small contradictions                                     | partial | production steps are not stages; work done by the caller itself cannot be recorded                                  |
+| 18. Small contradictions                                     | partial | production is recorded, not a stage (D-56, RM-80; open: RM-81); work done by the caller cannot be recorded          |
 | 19. `--skills` vs "print the manual"                         | fixed   |                                                                                                                     |
 | D-1. The goal comes from the person; no fixed types          | fixed   | typed at a TTY, or relayed word for word by the person's agent (D-10); `draft` uses the project's default goal      |
 | D-2. The system recommends; the person confirms or tweaks    | fixed   | in the draft loop a tweak becomes the next round; on the staged path it is still recorded as words                  |
@@ -1765,7 +1765,7 @@ The table was first written for 0.6.0 and has been updated through 0.10.0. A lat
 | D-9. Fill caps are the project's; unattended, never a gate   | fixed   | one fetch per round; a gap left unfilled is not tried again in the same round                                       |
 | D-16. An earlier draft is material of the kind `prior-draft` | fixed   | released in 0.7.0; a draft named `about.md` is not warned; whether the writer copied is the reviewer's note         |
 | D-17. `bungo story remove-material`                          | fixed   | released in 0.7.0; the evidence copy is kept; a run in flight given the file is ended as stale                      |
-| D-20. Effect-tagged technique principles, picked by person   | fixed   | released in 0.7.0; a clash is found only when a declared phrase is in the person's words                            |
+| D-20. Effect-tagged technique principles, picked by person   | fixed   | released in 0.8.0; a clash is found only when a declared phrase is in the person's words                            |
 | D-18. The host binds results; agents copy no ids             | fixed   | content files copied from another attempt with a fresh result are not caught                                        |
 | D-19. An earlier left-out list is history, not an order      | fixed   | "attached since" is by time; whether new material explains a gap is the next brief's to find                        |
 | D-10. Relayed words count as the person's own                | partial | every command that records a person's words (D-12, D-13); bungo cannot tell a quote from a paraphrase               |

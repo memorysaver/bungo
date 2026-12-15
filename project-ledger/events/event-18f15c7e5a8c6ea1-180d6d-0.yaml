@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c7e5a8c6ea1-180d6d-0
+title: Records updated
+status: recorded
+description: 'Declare the AEP delta spec project-ledger/changes/C-15/specs/base-draft/spec.md and the release before acceptance: released in 0.8.0 (PR #25, tag v0.8.0)'
+refs:
+- C-15
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:23:44.052Z
+updated_at: 2026-12-15T07:23:44.052Z
+data:
+  recorded_at: 2026-12-15T07:23:44.052Z
+  revisions:
+    C-15: ac526e2fc5f961a4a4a0fb1f6e55623d54f6aa732dde9fdaab5ff18a0d3b7afc
+  transitions:
+  - after_revision: ac526e2fc5f961a4a4a0fb1f6e55623d54f6aa732dde9fdaab5ff18a0d3b7afc
+    before_revision: b2640567fec41fa8ad826d2fc79f260c89c9bf26417a381d37756feb221c3519
+    from: pending
+    id: C-15
+    kind: change
+    to: pending

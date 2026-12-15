@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c7df6af8f08-180c6a-0
+title: Records updated
+status: recorded
+description: 'Declare the AEP delta spec project-ledger/changes/C-10/specs/step-limits-and-material/spec.md and the release before acceptance: released in 0.7.0 (PR #19, tag v0.7.0)'
+refs:
+- C-10
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:23:42.376Z
+updated_at: 2026-12-15T07:23:42.376Z
+data:
+  recorded_at: 2026-12-15T07:23:42.376Z
+  revisions:
+    C-10: f89bda17a6d86a9ba616033cfdb545716ca4bb911de76bafd799adb94a115065
+  transitions:
+  - after_revision: f89bda17a6d86a9ba616033cfdb545716ca4bb911de76bafd799adb94a115065
+    before_revision: 28870836ab8936f8ce13e8986c9c5099e2f40071eb4854a690e86fc5636e4603
+    from: pending
+    id: C-10
+    kind: change
+    to: pending

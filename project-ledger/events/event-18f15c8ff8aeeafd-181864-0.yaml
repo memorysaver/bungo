@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c8ff8aeeafd-181864-0
+title: Records updated
+status: recorded
+description: Release record and status correction for decisions accepted before they shipped (accepted records are immutable)
+refs:
+- D-61
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:24:59.719Z
+updated_at: 2026-12-15T07:24:59.719Z
+data:
+  recorded_at: 2026-12-15T07:24:59.719Z
+  revisions:
+    D-61: 46fcc1148a67f144815c7e63e0468afc4178eedacd7cd10d43920ed41e7f4900
+  transitions:
+  - after_revision: 46fcc1148a67f144815c7e63e0468afc4178eedacd7cd10d43920ed41e7f4900
+    before_revision: null
+    from: null
+    id: D-61
+    kind: decision
+    to: pending

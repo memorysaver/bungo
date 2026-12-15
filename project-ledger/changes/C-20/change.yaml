@@ -1,0 +1,32 @@
+schema_version: 1
+kind: change
+id: C-20
+title: 'Production records: handoff, build, reaction, release'
+status: accepted
+description: 'Add bungo production handoff|build|reaction|release|list: four ledger record types chaining a rewrite to a design-token digest and producer, a build (artifact digest, source reference, producer, mode production|exploration), the person''s verbatim reaction to a build apart from copy feel, and a release (URL, visibility). Hashes and references only; every reference and digest is checked before anything is written; an exploration build is never released. bungo runs no build and publishes nothing (D-56). Released in 0.17.0 (PR #55, release PR #56, tag v0.17.0). Recorded after the fact: the work shipped without a change record.'
+refs:
+- D-56
+paths:
+- docs/design/production-records.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:21:52.196Z
+updated_at: 2026-12-15T07:23:45.568Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  backfilled: true
+  release_tag: v0.17.0
+  released_in: 0.17.0
+  specs:
+  - baseline: null
+    capability: production-records
+    path: project-ledger/changes/C-20/specs/production-records/spec.md

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c6ad0a13ebc-1800d4-0
+title: Records updated
+status: recorded
+description: 'Release fields before acceptance: released in 0.16.0 (PR #51, tag v0.16.0)'
+refs:
+- D-55
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:22:20.134Z
+updated_at: 2026-12-15T07:22:20.134Z
+data:
+  recorded_at: 2026-12-15T07:22:20.134Z
+  revisions:
+    D-55: 726f65af458b4dc148bcba28d32bcd47849ce1e8e3f24fc14d1de483898ad0f7
+  transitions:
+  - after_revision: 726f65af458b4dc148bcba28d32bcd47849ce1e8e3f24fc14d1de483898ad0f7
+    before_revision: 01a326d44b4823ee9592a7f9738530db1af2694392c3d16f3c5e3a89e2c66b90
+    from: pending
+    id: D-55
+    kind: decision
+    to: pending

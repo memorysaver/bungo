@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15c7ec997ce5c-180e77-0
+title: Records updated
+status: recorded
+description: 'Owner, 2026-12-15: "那也幫我 rebase 收乾淨，並且確認 0.21.0 的內容也應該符合標準". Shipped in 0.18.0 (PR #57, tag v0.18.0); the contract is the delta spec project-ledger/changes/C-21/specs/alignment-fluency/spec.md, written after the fact from the decisions, the design and the CHANGELOG entry.'
+refs:
+- C-21
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:23:45.915Z
+updated_at: 2026-12-15T07:23:45.915Z
+data:
+  recorded_at: 2026-12-15T07:23:45.915Z
+  revisions:
+    C-21: a874834e8e2a71b5c3d6f19f3b1a48c77e8e7f83586b36291b917df327db9893
+  transitions:
+  - after_revision: a874834e8e2a71b5c3d6f19f3b1a48c77e8e7f83586b36291b917df327db9893
+    before_revision: 46f035cbc91c6a05c550ba908d452e784b8518c3f065b709e25bfe85516fa878
+    from: pending
+    id: C-21
+    kind: change
+    to: accepted

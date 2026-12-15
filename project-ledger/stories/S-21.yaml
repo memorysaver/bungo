@@ -1,0 +1,80 @@
+schema_version: 1
+kind: story
+id: S-21
+title: 'Production records: handoff, build, reaction, release (0.17.0)'
+status: pending
+description: 'Implement C-20 and release it as 0.17.0. Shipped as PR #55 (merged as fbca370) and release PR #56 (merged as e48d74d, tag v0.17.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-15. Do not dispatch it: the work is on main, and aep 5.0.4 cannot record an integration made outside AEP, so the story stays pending.'
+refs:
+- C-20
+- D-56
+- RM-80
+paths:
+- decisions/D-56-production-records.md
+- dist/cli.mjs
+- docs/design/production-records.md
+- src/cli.ts
+- src/core/next.ts
+- src/core/production.ts
+- src/help.ts
+- src/host/commands.ts
+- src/skill/SKILL.md
+- src/skill/index.ts
+- src/skill/procedures/production.md
+- src/skill/references/json.md
+- tests/core/production.test.ts
+- tests/host/production.test.ts
+- tests/skill.test.ts
+- CHANGELOG.md
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-20
+changes:
+- C-20
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:21:52.196Z
+updated_at: 2026-12-15T07:21:52.196Z
+data:
+  backfilled: true
+  feature_commits:
+  - 71e505ceb95d5ea96a3915c11b2f2a8fde282381
+  feature_merge_commit: fbca370aec5a01a5d1f758ec7d9a34ffa068061d
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/55
+  release_commits:
+  - f34ad0fecdae6cf603720f6bfe0f31dfa96ee3a3
+  release_merge_commit: e48d74df96655ecb382512d339eaab49f6c03db1
+  release_pr_url: https://github.com/memorysaver/bungo/pull/56
+  release_tag: v0.17.0
+  released_in: 0.17.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and aep dispatch start needs a base that already holds this story, so no attempt can be dispatched at v0.17.0. The shipped work is recorded here after the fact; aep 5.0.4 has no operation that records an integration made outside AEP.
+    bdd_coverage:
+      covered:
+      - 'handoff names a rewrite on the ledger and records the rewrite, the lowercase digest and the producer; an unknown rewrite is refused and records nothing: tests/core/production.test.ts "a handoff binds a rewrite, the design-token digest and the producer", "a handoff for a rewrite that is not on the ledger is refused"; tests/host/production.test.ts "validation failures record nothing: bad digest, unknown rewrite, unknown handoff, unknown build"'
+      - 'build records artifact digest, source reference, producer and mode; unknown handoff or mode refused: tests/core/production.test.ts "a build binds its handoff, artifact digest, source reference, producer and mode", "a build for an unknown handoff, or with an unknown mode, is refused"'
+      - 'a digest that is not 64 hex characters is refused for tokens and artifact: tests/core/production.test.ts "a digest that is not 64 hex characters is refused, for tokens and artifact alike"'
+      - 'relayed reaction recorded with a relayed source; typed at a terminal with a human source: tests/host/production.test.ts "handoff, build, reaction and release land on the ledger in order, and list reads them back", "a reaction typed at a terminal is the person''s words, confirmed before recording"'
+      - 'production build releases with URL and visibility; exploration release refused: tests/core/production.test.ts "a production build releases with a URL and a visibility", "an exploration build can never be released"; tests/host/production.test.ts "an exploration build is recorded and its release is refused"'
+      - 'each action refuses another action''s flags: tests/host/production.test.ts "the CLI takes each action with its own flags, and refuses another action''s"'
+      partial:
+      - 'a reaction with neither terminal nor relay records nothing: tests/host/production.test.ts "a reaction with no terminal and no relay records nothing" asserts the refusal code and that nothing is recorded, not that the message names the relayed form'
+      - 'list prints the chain oldest first and records nothing: the host test checks four records, the release URL and an unchanged ledger; a story with no production records saying so and naming the handoff command is not asserted (only the core reader returns none for an old ledger)'
+      tests_added: '17: tests/core/production.test.ts 11, tests/host/production.test.ts 6 (git diff v0.16.0 v0.17.0 -- tests/)'
+    historical_claims_not_retained:
+    - 'PR #55 body: 886 passed (55 files); vp check clean; aep check PASS'
+    - 'PR #55 body: smoke run of the built CLI on a throwaway copy of the sample project (handoff, exploration build, release refused with exit 2, reaction, list); no output retained'
+    manual_run_2026-12-15:
+      environment: local, linux, node v24.22.3, the tag's tree extracted with git archive, with this branch's node_modules from npm ci (package-lock.json is unchanged from v0.17.0 to v0.21.0)
+      head: e48d74df96655ecb382512d339eaab49f6c03db1
+      note: Run by the agent backfilling these records on 2026-12-15, at the release merge commit; not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 7385f3835e90c1a7e3007d459523296d0cf9853f42164f29933862474a1ad3e1, byte-identical to the committed file; node dist/cli.mjs --version prints 0.17.0
+      npm_run_check: exit 0; 134 files formatted; no warnings, lint or type errors in 102 files
+      npm_test: exit 0; test files 55 passed (55); tests 886 passed (886)
+      tag: v0.17.0

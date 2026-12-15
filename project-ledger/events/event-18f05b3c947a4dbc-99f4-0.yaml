@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f05b3c947a4dbc-99f4-0
+title: Records updated
+status: recorded
+description: Link RM-54 to S-9, the story that records its shipped work after the fact
+refs:
+- RM-54
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:27.068Z
+updated_at: 2026-12-12T00:49:27.068Z
+data:
+  recorded_at: 2026-12-12T00:49:27.068Z
+  revisions:
+    RM-54: 798c94c631e89dfa3e4cd81b78d4f5017658f1b8a0a77029c7cde295827362a4
+  transitions:
+  - after_revision: 798c94c631e89dfa3e4cd81b78d4f5017658f1b8a0a77029c7cde295827362a4
+    before_revision: 559a7ff89fefed196b14811168553b4a363f174b877baef2215dd85c5e367b86
+    from: pending
+    id: RM-54
+    kind: roadmap
+    to: pending

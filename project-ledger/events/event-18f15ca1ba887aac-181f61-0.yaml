@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f15ca1ba887aac-181f61-0
+title: Records updated
+status: recorded
+description: 'Declare the AEP delta spec project-ledger/changes/C-6/specs/cinematography/spec.md and the release before acceptance: released in 0.15.0 (PR #47, tag v0.15.0)'
+refs:
+- C-6
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:26:15.986Z
+updated_at: 2026-12-15T07:26:15.986Z
+data:
+  recorded_at: 2026-12-15T07:26:15.986Z
+  revisions:
+    C-6: feaba6b4d8b0a956abf5f3f398c958c45d905ef3e58247896bc10bbad41da3dc
+  transitions:
+  - after_revision: feaba6b4d8b0a956abf5f3f398c958c45d905ef3e58247896bc10bbad41da3dc
+    before_revision: a45cb6a01d09c23602e34da4104283356f88109e84147d2fcff36f8202f64058
+    from: pending
+    id: C-6
+    kind: change
+    to: pending

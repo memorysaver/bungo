@@ -49,4 +49,4 @@ the person, never stands in for acceptance, and adds no threshold.
 
 ## Version
 
-Proposed 0.18.0 (minor: new required alignment section).
+Released in 0.18.0 (minor: new required alignment section).

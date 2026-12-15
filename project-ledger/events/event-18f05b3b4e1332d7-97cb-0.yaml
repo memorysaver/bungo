@@ -1,0 +1,264 @@
+schema_version: 1
+kind: event
+id: event-18f05b3b4e1332d7-97cb-0
+title: Records updated
+status: recorded
+description: 'Backfill AEP records for work shipped in 0.7.0-0.15.1 without them (PRs #16-#31, #43-#50), from Git, PRs and checks rerun at each release merge on 2026-12-12; no acceptance is recorded'
+refs:
+- D-48
+- D-49
+- C-8
+- S-6
+- C-9
+- S-7
+- C-10
+- S-8
+- C-11
+- S-9
+- C-12
+- S-10
+- C-13
+- S-11
+- C-14
+- S-12
+- C-15
+- S-13
+- C-16
+- S-14
+- C-17
+- S-15
+- C-18
+- S-16
+- S-17
+- C-5
+- S-18
+- S-19
+- C-19
+- S-20
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:21.591Z
+updated_at: 2026-12-12T00:49:21.591Z
+data:
+  recorded_at: 2026-12-12T00:49:21.591Z
+  revisions:
+    C-10: 28870836ab8936f8ce13e8986c9c5099e2f40071eb4854a690e86fc5636e4603
+    C-11: 8e32a7880d6ab0bc028039d3885882509b2b923bb19e9e6af7a1eb04297e74b8
+    C-12: dc836a5eff0ac03ccbab1829198983bbe7f9c0e24378d65f1a391d5f11c84906
+    C-13: c5f61b845803989d53eed61b7791eadc1e7e6acd6eab7ebb3a75eaed9403a6be
+    C-14: 26a31e54a3c9754f35b7d251924b238e27a0f3682fbc55dff3502dec0d39fd08
+    C-15: b2640567fec41fa8ad826d2fc79f260c89c9bf26417a381d37756feb221c3519
+    C-16: 2cba6df23ff078e171369a064de3c9573b5fadfd825806d8bc199edd9ac9d540
+    C-17: cb4736ed107aba9171f7b0bb0f6a5300bf108e570dd18f88f0bb2f196ff24249
+    C-18: bcf9bdd8cb1818e41d18ad24a65f64445b5583de3cc6dd88d49400db304d70a3
+    C-19: 5acc49329c1787077791f21fe84a932a6b0038b12f58098df9ec4b0870f5f87a
+    C-5: 888fe6190ae79a2b3317fb147aa8c9d07ae025a3b1d621117b9853e272cb8046
+    C-8: f2355b091147eb3837b8d4310da7c063094698e54a066b493f55f3fc4f2967a4
+    C-9: 0d49c1051c095fd97d55979c08e024f85d424868bbf166f618af528604645ccd
+    D-48: 405dcffbed33f357dca29cbe1b4db7715c127db654c2ac9bd05a29fbb6ede9b7
+    D-49: fef6cae53c076dd31eb2a3123b37173bea82670a503daddea03b7f3d3c46f8f3
+    S-10: c0bb02b0e9dc3b1373d9f477d58abbf646fe5435a3a8d40199fe52ff54d4dce3
+    S-11: ba08e65d0c6fd1ee47cdb288e3b9bf935322dd71ec246de0b905addf3435ff9d
+    S-12: 4a0c3944738ca3ed62fea6410036773c1ed7f4e578eaef9ed476e9c9295bf9ab
+    S-13: 3c53d2684675fb137adb79f5937f2bcbe260dc2541085e4e3171b1179d193a0f
+    S-14: 183ef1aaf4990195d939f58fd9361457a5a91a2f6829507b59274cffa2a3cf9a
+    S-15: 999e464b03e946236dc5a32a70a0217f76f3819a1a89eddf7f1b4196dac6c593
+    S-16: c01e4c3aff0eea389e65f7b71329e9332993bedf4f0874814fe6655fcd4e1a90
+    S-17: 15c5e2f43614d1c54c1b145511b7e064cd568c764d0dbf3da77eb1b87adedd56
+    S-18: c22271b95d4ffe92a056713717ef48cffa9a386f2f4c9571142b9b230739cb06
+    S-19: 81b99bc9f9ab09116b0ccbbbe32fab2057a5acb287cc2caefadc5c9619ec0b08
+    S-20: 0efd58645c2268167ecedaa4e170c5db8235482b068620a2f6b6b62607d561be
+    S-6: b26c1bf17fe27778a0ec73dcdc0c9bfba3e2021f93a557ddd7e96416b9233ecd
+    S-7: 73467bfbe7e906032c74eb308e3484078657e45243f031fdad3d3e9db274d748
+    S-8: 3789d464414b021ecb4a3e512a1745a85578ab296b8da508c0a434d03df373d2
+    S-9: 91a68fc12902836494af00c527af1d1e84b176fad2e43009c40402f617c7963c
+  transitions:
+  - after_revision: 405dcffbed33f357dca29cbe1b4db7715c127db654c2ac9bd05a29fbb6ede9b7
+    before_revision: null
+    from: null
+    id: D-48
+    kind: decision
+    to: pending
+  - after_revision: fef6cae53c076dd31eb2a3123b37173bea82670a503daddea03b7f3d3c46f8f3
+    before_revision: null
+    from: null
+    id: D-49
+    kind: decision
+    to: pending
+  - after_revision: f2355b091147eb3837b8d4310da7c063094698e54a066b493f55f3fc4f2967a4
+    before_revision: null
+    from: null
+    id: C-8
+    kind: change
+    to: pending
+  - after_revision: b26c1bf17fe27778a0ec73dcdc0c9bfba3e2021f93a557ddd7e96416b9233ecd
+    before_revision: null
+    from: null
+    id: S-6
+    kind: story
+    to: pending
+  - after_revision: 0d49c1051c095fd97d55979c08e024f85d424868bbf166f618af528604645ccd
+    before_revision: null
+    from: null
+    id: C-9
+    kind: change
+    to: pending
+  - after_revision: 73467bfbe7e906032c74eb308e3484078657e45243f031fdad3d3e9db274d748
+    before_revision: null
+    from: null
+    id: S-7
+    kind: story
+    to: pending
+  - after_revision: 28870836ab8936f8ce13e8986c9c5099e2f40071eb4854a690e86fc5636e4603
+    before_revision: null
+    from: null
+    id: C-10
+    kind: change
+    to: pending
+  - after_revision: 3789d464414b021ecb4a3e512a1745a85578ab296b8da508c0a434d03df373d2
+    before_revision: null
+    from: null
+    id: S-8
+    kind: story
+    to: pending
+  - after_revision: 8e32a7880d6ab0bc028039d3885882509b2b923bb19e9e6af7a1eb04297e74b8
+    before_revision: null
+    from: null
+    id: C-11
+    kind: change
+    to: pending
+  - after_revision: 91a68fc12902836494af00c527af1d1e84b176fad2e43009c40402f617c7963c
+    before_revision: null
+    from: null
+    id: S-9
+    kind: story
+    to: pending
+  - after_revision: dc836a5eff0ac03ccbab1829198983bbe7f9c0e24378d65f1a391d5f11c84906
+    before_revision: null
+    from: null
+    id: C-12
+    kind: change
+    to: pending
+  - after_revision: c0bb02b0e9dc3b1373d9f477d58abbf646fe5435a3a8d40199fe52ff54d4dce3
+    before_revision: null
+    from: null
+    id: S-10
+    kind: story
+    to: pending
+  - after_revision: c5f61b845803989d53eed61b7791eadc1e7e6acd6eab7ebb3a75eaed9403a6be
+    before_revision: null
+    from: null
+    id: C-13
+    kind: change
+    to: pending
+  - after_revision: ba08e65d0c6fd1ee47cdb288e3b9bf935322dd71ec246de0b905addf3435ff9d
+    before_revision: null
+    from: null
+    id: S-11
+    kind: story
+    to: pending
+  - after_revision: 26a31e54a3c9754f35b7d251924b238e27a0f3682fbc55dff3502dec0d39fd08
+    before_revision: null
+    from: null
+    id: C-14
+    kind: change
+    to: pending
+  - after_revision: 4a0c3944738ca3ed62fea6410036773c1ed7f4e578eaef9ed476e9c9295bf9ab
+    before_revision: null
+    from: null
+    id: S-12
+    kind: story
+    to: pending
+  - after_revision: b2640567fec41fa8ad826d2fc79f260c89c9bf26417a381d37756feb221c3519
+    before_revision: null
+    from: null
+    id: C-15
+    kind: change
+    to: pending
+  - after_revision: 3c53d2684675fb137adb79f5937f2bcbe260dc2541085e4e3171b1179d193a0f
+    before_revision: null
+    from: null
+    id: S-13
+    kind: story
+    to: pending
+  - after_revision: 2cba6df23ff078e171369a064de3c9573b5fadfd825806d8bc199edd9ac9d540
+    before_revision: null
+    from: null
+    id: C-16
+    kind: change
+    to: pending
+  - after_revision: 183ef1aaf4990195d939f58fd9361457a5a91a2f6829507b59274cffa2a3cf9a
+    before_revision: null
+    from: null
+    id: S-14
+    kind: story
+    to: pending
+  - after_revision: cb4736ed107aba9171f7b0bb0f6a5300bf108e570dd18f88f0bb2f196ff24249
+    before_revision: null
+    from: null
+    id: C-17
+    kind: change
+    to: pending
+  - after_revision: 999e464b03e946236dc5a32a70a0217f76f3819a1a89eddf7f1b4196dac6c593
+    before_revision: null
+    from: null
+    id: S-15
+    kind: story
+    to: pending
+  - after_revision: bcf9bdd8cb1818e41d18ad24a65f64445b5583de3cc6dd88d49400db304d70a3
+    before_revision: null
+    from: null
+    id: C-18
+    kind: change
+    to: pending
+  - after_revision: c01e4c3aff0eea389e65f7b71329e9332993bedf4f0874814fe6655fcd4e1a90
+    before_revision: null
+    from: null
+    id: S-16
+    kind: story
+    to: pending
+  - after_revision: 15c5e2f43614d1c54c1b145511b7e064cd568c764d0dbf3da77eb1b87adedd56
+    before_revision: null
+    from: null
+    id: S-17
+    kind: story
+    to: pending
+  - after_revision: 888fe6190ae79a2b3317fb147aa8c9d07ae025a3b1d621117b9853e272cb8046
+    before_revision: null
+    from: null
+    id: C-5
+    kind: change
+    to: pending
+  - after_revision: c22271b95d4ffe92a056713717ef48cffa9a386f2f4c9571142b9b230739cb06
+    before_revision: null
+    from: null
+    id: S-18
+    kind: story
+    to: pending
+  - after_revision: 81b99bc9f9ab09116b0ccbbbe32fab2057a5acb287cc2caefadc5c9619ec0b08
+    before_revision: null
+    from: null
+    id: S-19
+    kind: story
+    to: pending
+  - after_revision: 5acc49329c1787077791f21fe84a932a6b0038b12f58098df9ec4b0870f5f87a
+    before_revision: null
+    from: null
+    id: C-19
+    kind: change
+    to: pending
+  - after_revision: 0efd58645c2268167ecedaa4e170c5db8235482b068620a2f6b6b62607d561be
+    before_revision: null
+    from: null
+    id: S-20
+    kind: story
+    to: pending

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f05b3e307b3554-9d5e-0
+title: Records updated
+status: recorded
+description: Link RM-67 to S-12, the story that records its shipped work after the fact
+refs:
+- RM-67
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-12T00:49:33.980Z
+updated_at: 2026-12-12T00:49:33.980Z
+data:
+  recorded_at: 2026-12-12T00:49:33.980Z
+  revisions:
+    RM-67: e7f8537341059c79d3cf911628fd624ac2ee4770ec5242eb7fdc932cc7686731
+  transitions:
+  - after_revision: e7f8537341059c79d3cf911628fd624ac2ee4770ec5242eb7fdc932cc7686731
+    before_revision: 7ebce51d9b31ab168b20dec450ed54355be0f815b42beb96cf0bae6871d48c89
+    from: pending
+    id: RM-67
+    kind: roadmap
+    to: pending

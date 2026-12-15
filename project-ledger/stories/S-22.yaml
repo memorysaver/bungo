@@ -1,0 +1,67 @@
+schema_version: 1
+kind: story
+id: S-22
+title: Fluency and transitions in every rewrite alignment (0.18.0)
+status: pending
+description: 'Implement C-21 and release it as 0.18.0. Shipped as PR #57 (merged as 4da91d4) and release PR #58 (merged as 1a19c39, tag v0.18.0) before any AEP story existed; this story records that work after the fact. Its checks were rerun at the release merge on 2026-12-15. Do not dispatch it: the work is on main, and aep 5.0.4 cannot record an integration made outside AEP, so the story stays pending.'
+refs:
+- C-21
+- D-57
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/fluency-transitions.md
+- src/core/rewrite.ts
+- src/host/commands.ts
+- src/skill/procedures/rewrite.md
+- tests/core/rewrite.test.ts
+- tests/core/shotbook.test.ts
+- tests/host/cinematography.test.ts
+- tests/host/rewrite-iterate.test.ts
+- tests/host/rewrite.test.ts
+- tests/host/series.test.ts
+- package.json
+- src/cli.ts
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-21
+changes:
+- C-21
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:21:52.196Z
+updated_at: 2026-12-15T07:21:52.196Z
+data:
+  backfilled: true
+  feature_commits:
+  - 9aa8b980156f7683d7d2c9ea90ea3338ca5954ec
+  feature_merge_commit: 4da91d45bdce35b815527fb6bc8b9d91c8238bb7
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/57
+  release_commits:
+  - ef4f63d7e41ce19d9b1f4e2fd71ae8b202865147
+  release_merge_commit: 1a19c396e4875aa407c60d67c512c8775cf53977
+  release_pr_url: https://github.com/memorysaver/bungo/pull/58
+  release_tag: v0.18.0
+  released_in: 0.18.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and aep dispatch start needs a base that already holds this story, so no attempt can be dispatched at v0.18.0. The shipped work is recorded here after the fact; aep 5.0.4 has no operation that records an integration made outside AEP.
+    bdd_coverage:
+      delta_spec: the scenarios of the change's delta spec were written on 2026-12-15 from the decision and the CHANGELOG entry; they are not mapped to tests here
+      design_scenarios: 'none: docs/design/fluency-transitions.md has a Decision section and no BDD scenarios'
+      tests_added: '1: tests/core/rewrite.test.ts "fluency catches fragment narration and every transition needs a verdict (D-57)" (breaks quoted, a missing transition named, an alignment without fluency refused when the scenes are known, a record without fluency read as before); existing rewrite, series, shot-book and cinematography test fixtures gained a fluency section (git diff v0.17.0 v0.18.0 -- tests/)'
+    historical_claims_not_retained:
+    - 'PR #57 body: 887 tests pass, vp check clean'
+    manual_run_2026-12-15:
+      environment: local, linux, node v24.22.3, the tag's tree extracted with git archive, with this branch's node_modules from npm ci (package-lock.json is unchanged from v0.17.0 to v0.21.0)
+      head: 1a19c396e4875aa407c60d67c512c8775cf53977
+      note: Run by the agent backfilling these records on 2026-12-15, at the release merge commit; not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 b5341eca58660223addb7c37beebc84ba38d34c4322ccb26941c640e71eda7bd, byte-identical to the committed file; node dist/cli.mjs --version prints 0.18.0
+      npm_run_check: exit 0; 135 files formatted; no warnings, lint or type errors in 102 files
+      npm_test: exit 0; test files 55 passed (55); tests 887 passed (887)
+      tag: v0.18.0

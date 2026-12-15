@@ -1,0 +1,33 @@
+schema_version: 1
+kind: change
+id: C-24
+title: 'Principle convergence: offer after feel and direction, conflicts discussed first, per-edit review, principles audit'
+status: accepted
+description: 'After feel and the person''s direction bungo names pending principle convergence and the one command that moves it on; proposed edits declare conflicts and scope, looked up by the host; declared conflicts are decided by the person before the keep/drop list; principles-review gives a verdict per edit; setup principles --edit-text rewords an edit; setup assist principles-audit gives one host-checked verdict per principle section (D-59, RM-79). Released in 0.21.0 (PR #66, release PR #67, tag v0.21.0). Recorded after the fact: the work shipped without a change record.'
+refs:
+- D-59
+- RM-79
+paths:
+- docs/design/principle-convergence.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:21:52.196Z
+updated_at: 2026-12-15T07:23:46.997Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  backfilled: true
+  release_tag: v0.21.0
+  released_in: 0.21.0
+  specs:
+  - baseline: null
+    capability: principle-convergence
+    path: project-ledger/changes/C-24/specs/principle-convergence/spec.md

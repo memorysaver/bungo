@@ -1,0 +1,120 @@
+schema_version: 1
+kind: story
+id: S-24
+title: 'Known gaps from running drafts: own stance kept, agent start retry and timeouts, story limits, staged outline packets (0.20.0)'
+status: pending
+description: 'Implement C-23 and release it as 0.20.0. Shipped as PR #63 (merged as e834bf4) and release PR #64 (merged as 90d0539, tag v0.20.0) before any AEP story existed; this story records that work after the fact. The same release carries the design-only PR #62 (D-59 proposed, merged as e02d116), which changed no code. Its checks were rerun at the release merge on 2026-12-15. Do not dispatch it: the work is on main, and aep 5.0.4 cannot record an integration made outside AEP, so the story stays pending.'
+refs:
+- C-23
+- D-60
+- RM-78
+paths:
+- AGENTS.md
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/known-gaps.md
+- project-roadmap/decisions/D-60.md
+- project-roadmap/plans/RM-78.md
+- src/cli.ts
+- src/core/brief.ts
+- src/core/compose.ts
+- src/core/draft.ts
+- src/core/model.ts
+- src/core/next.ts
+- src/core/packet.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/host/watch.ts
+- src/skill/SKILL.md
+- src/skill/procedures/draft.md
+- src/skill/procedures/material.md
+- src/skill/references/json.md
+- src/skill/references/settings.md
+- src/skill/references/worker.md
+- tests/core/brief.test.ts
+- tests/host/agent-start.test.ts
+- tests/host/direction.test.ts
+- tests/host/draft.test.ts
+- tests/host/fill.test.ts
+- tests/host/own-stance.test.ts
+- tests/host/rewrite.test.ts
+- tests/host/series.test.ts
+- tests/host/staged-outline.test.ts
+- tests/host/story-limits.test.ts
+- tests/skill.test.ts
+- package.json
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-23
+changes:
+- C-23
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-15T07:21:52.196Z
+updated_at: 2026-12-15T07:21:52.196Z
+data:
+  also_in_release:
+  - https://github.com/memorysaver/bungo/pull/62
+  backfilled: true
+  feature_commits:
+  - 31c3ca348c7aa9d553c13e156cc89b2613eb226b
+  - e46e5d51ac2747a9ff6e5234d1754a3c514f134e
+  - ac61951f503eccfc0fe60949bed75374b8a4ff3e
+  - 1dee47328f7038640d8ebca536c4a883f5fd711e
+  - 70849543677d578d7c3f0c69351a621057755dce
+  - b79a598cd3f2a7ad2c3e3f46dca51e0d6d2c0b0a
+  - 3f2325e18161095e0e7849bf1b615a88622936e5
+  - 7de65ac047cc02d7ad4706ea7a666c35c0a77236
+  - bbae17019d4a4413425339c5c3be18d6ed10bc11
+  - 207d886cc88452076553158a771ac853b1df5189
+  - de31edb245c3e7c6294e5b5881f3144d5c07dfb5
+  - 2dc55319f21ed8cc0c559df2e13f4e4a1d2c78e6
+  - 82c1867c69b9a9251cd773cbf99059249de67097
+  - 1daa7285fde332580b4b6fb8665ae1160ceb24e7
+  - d0ad7b9e908420c856b7261c8350f1de52e135dc
+  - a00e191cc24e4b2e43f4103f4523619f5f797316
+  - 36beadf961535d95e6642b0d897a406034e1e1ac
+  - fd3a3a5ddad478dff79bdf25fa834fef6b4a7a19
+  - c37450eb85319b786ec6a6f06d153decfc0d7035
+  - e6eb70a4255c59b232719b621eba53d978ec5290
+  - 32f8314a615d3ce90d429e65063d5a0eb862f6dd
+  - 2fb7644a82d5f3e5239fcb3f617b042647755a7a
+  - a273f14bedebb09c347cbf587bc40fd4102bbef2
+  - c6f9e627c71a7b65dc07f273e60c9d8b4c8fa286
+  - 5d64264bcfc7ba3ccf5e2dffb93835b43adc7eab
+  - d799bfaf96ceb2fc2327811bc4b16e71408ba8ab
+  - 50640bbf5ed3f2345c9476ab4fbd2c21954a48c4
+  - c264ebd560786622d7a76b20fed9910c3b243ec7
+  - 6982192714d77a3feac187ae86ea71254e539e59
+  - 1dfed52d0fb1875f0fc9cba5bd8852d648eaed39
+  feature_merge_commit: e834bf48c9259a73522a6ea22a152cf8867ea87c
+  feature_pr_url: https://github.com/memorysaver/bungo/pull/63
+  release_commits:
+  - c318fd53fa6ca74654771c8c28ffc7497b8be5cc
+  release_merge_commit: 90d05399c5da629492b702d16a0807f19052c5e2
+  release_pr_url: https://github.com/memorysaver/bungo/pull/64
+  release_tag: v0.20.0
+  released_in: 0.20.0
+  verification:
+    aep_bound_evidence: none. aep verify run needs an attempt, and aep dispatch start needs a base that already holds this story, so no attempt can be dispatched at v0.20.0. The shipped work is recorded here after the fact; aep 5.0.4 has no operation that records an integration made outside AEP.
+    bdd_coverage:
+      delta_spec: the scenarios of the change's delta spec were written on 2026-12-15 from the decision and the CHANGELOG entry; they are not mapped to tests here
+      design_scenarios: 'none: docs/design/known-gaps.md has a Decision section and no BDD scenarios'
+      tests_added: '45 added, 1 removed (git diff v0.19.0 v0.20.0 -- tests/): new files tests/host/agent-start.test.ts, tests/host/own-stance.test.ts, tests/host/staged-outline.test.ts, tests/host/story-limits.test.ts'
+    historical_claims_not_retained:
+    - 'PR #63 body: 976 tests, npm run check, aep check and bundle clean; three read-only review passes (APPROVE); review text not retained in the repository'
+    manual_run_2026-12-15:
+      environment: local, linux, node v24.22.3, the tag's tree extracted with git archive, with this branch's node_modules from npm ci (package-lock.json is unchanged from v0.17.0 to v0.21.0)
+      head: 90d05399c5da629492b702d16a0807f19052c5e2
+      note: Run by the agent backfilling these records on 2026-12-15, at the release merge commit; not produced by aep verify run, so not revision-bound by AEP. Logs were not retained in the repository.
+      npm_run_bundle: exit 0; rebuilt dist/cli.mjs sha256 f9dbfd1816292b7261b5e538ddda9e8c1dec54114d50dd5ad94ff47294e3dbe6, byte-identical to the committed file; node dist/cli.mjs --version prints 0.20.0
+      npm_run_check: exit 0; 146 files formatted; no warnings, lint or type errors in 110 files
+      npm_test: exit 0; test files 63 passed (63); tests 976 passed (976)
+      tag: v0.20.0
