@@ -51,7 +51,7 @@
 
 ## 0.17.0 (2026-12-12)
 
-- Production records (docs/design/production-records.md, D-56, PR #55). Bungo records production decisions without running production: `bungo production handoff|build|reaction|release|list` chains an accepted rewrite and design-tokens sha256 to a producer, a build artifact sha256 and source ref (mode production or exploration), the person's verbatim reaction to the video — kept separate from copy feel — and a release URL with visibility. Only hashes and references are stored; exploration builds cannot be released. The ledger now answers which copy version a published video used and what the person said about the video itself.
+- Production records (docs/design/production-records.md, D-56, PR #55). Bungo records production decisions without running production: `bungo production handoff|build|reaction|release|list` chains a rewrite on the ledger (accepted or not) and design-tokens sha256 to a producer, a build artifact sha256 and source ref (mode production or exploration), the person's verbatim reaction to the video — kept separate from copy feel — and a release URL with visibility. Only hashes and references are stored; exploration builds cannot be released. The ledger now answers which copy version a published video used and what the person said about the video itself.
 
 ## 0.16.0 (2026-12-12)
 
@@ -77,7 +77,7 @@
 
 ## Unreleased
 
-- Docs: the design status table and decision headings mark shipped work as released in 0.7.0, 0.8.0, 0.9.0 or 0.10.0. Roadmap items RM-52 to RM-61 and RM-67 to RM-74 record that in `data.design_status` (their official status stays pending: aep 5.0.1 has no delivered or closed state for roadmap items). RM-62 to RM-66 stay open as an accepted design that is not built (D-21).
+- Docs: the design status table and decision headings mark shipped work as released in 0.7.0, 0.8.0, 0.9.0 or 0.10.0. Roadmap items RM-52 to RM-61 and RM-67 to RM-74 record that in `data.design_status` (their official status stays pending: aep 5.0.1 has no delivered or closed state for roadmap items; accepted 2026-12-14). RM-62 to RM-66 stay open as an accepted design that is not built (D-21).
 
 ## 0.12.0 (2026-12-10)
 

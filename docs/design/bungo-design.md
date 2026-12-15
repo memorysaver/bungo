@@ -1679,7 +1679,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | Attempt ids                          | run id + round + attempt, in names and labels                                       | fixed   |
 | Lock file format and name            | JSON at `story-rules/skills-lock.json`, with an outer structure and schema          | fixed   |
 | Skill id grammar                     | Ids are opaque (`<root>/<name>`); the axis comes from the registry, not the id      | fixed   |
-| Stage keys                           | Only story stages; production steps (TTS, render) are not stages                    | partial |
+| Stage keys                           | Only story stages; production is recorded, never run (D-56, RM-80; open: RM-81)     | partial |
 | Where frozen skills go               | Copied into the run dir's `packet/skills/` before dispatch                          | fixed   |
 | "Condensed" hard rules in the prompt | Hard rules are quoted from the layers verbatim; skills are given by path and digest | fixed   |
 | Work done by the caller itself       | No way to record it                                                                 | not yet |
@@ -1693,7 +1693,7 @@ Not yet: reusing the reference repo's existing third-party lock and pins files a
 | Evidence grows with a copy of every skill per run | fixed: evidence holds the candidate and a manifest of digests; skills are not copied                                              |
 | RPC logs could capture secrets from `env`         | not applicable yet: no RPC log is written; the only `env` sent blanks variables                                                   |
 | `--expect` only protects one checkout             | not yet                                                                                                                           |
-| A second routing source for production work       | not yet (production is out of scope)                                                                                              |
+| A second routing source for production work       | none: production is recorded, never routed (D-56, RM-80); routing it if bungo ever drives it is open (RM-81)                      |
 | Terminals stay after adoption                     | partial: `bungo draft` ends a step's terminal once its result is collected (unless `hc.keep_terminals`); the staged path does not |
 | Three digests for one third-party skill           | not yet                                                                                                                           |
 | Reading files while they are still written        | handled locally: collect waits while the agent reports "working", and re-hashes the frozen copy                                   |
@@ -1721,7 +1721,7 @@ The table was first written for 0.6.0 and has been updated through 0.10.0. A lat
 | 15. Skills in the settings schema; naming a style            | partial | the other per-stage settings of the design draft                                                                    |
 | 16. Independent review as a switch                           | fixed   | modules have switches; the review of a draft has none                                                               |
 | 17. Gates that live in issue labels and the editor's words   | not yet | bungo reads only its ledger                                                                                         |
-| 18. Small contradictions                                     | partial | production steps are not stages; work done by the caller itself cannot be recorded                                  |
+| 18. Small contradictions                                     | partial | production is recorded, not a stage (D-56, RM-80; open: RM-81); work done by the caller cannot be recorded          |
 | 19. `--skills` vs "print the manual"                         | fixed   |                                                                                                                     |
 | D-1. The goal comes from the person; no fixed types          | fixed   | typed at a TTY, or relayed word for word by the person's agent (D-10); `draft` uses the project's default goal      |
 | D-2. The system recommends; the person confirms or tweaks    | fixed   | in the draft loop a tweak becomes the next round; on the staged path it is still recorded as words                  |
