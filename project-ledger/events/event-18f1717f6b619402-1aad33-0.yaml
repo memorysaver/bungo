@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18f1717f6b619402-1aad33-0
+title: Records updated
+status: recorded
+description: 'Review 2 of feat/workflow: correcting decision D-65 and change C-27, which carries the corrected workflow contract and replaces C-26'
+refs:
+- D-65
+- C-27
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T13:48:38.373Z
+updated_at: 2026-12-15T13:48:38.373Z
+data:
+  recorded_at: 2026-12-15T13:48:38.373Z
+  revisions:
+    C-27: 6a6ece7944d42a74a37955b7c2cfd4d833d6e3be3373cc82dd74750d4e7c08e4
+    D-65: 00ae5d3be87017960b77b3fd0a1e4778f0b79476c1441506be2bdba18704d53c
+  transitions:
+  - after_revision: 00ae5d3be87017960b77b3fd0a1e4778f0b79476c1441506be2bdba18704d53c
+    before_revision: null
+    from: null
+    id: D-65
+    kind: decision
+    to: draft
+  - after_revision: 6a6ece7944d42a74a37955b7c2cfd4d833d6e3be3373cc82dd74750d4e7c08e4
+    before_revision: null
+    from: null
+    id: C-27
+    kind: change
+    to: draft

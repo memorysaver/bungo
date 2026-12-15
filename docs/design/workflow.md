@@ -1,10 +1,13 @@
-# The recorded process: a workflow derived from the ledger (D-63, D-64)
+# The recorded process: a workflow derived from the ledger (D-63, D-64, D-65)
 
 Status: implemented for 0.22.0 (unreleased), on branch feat/workflow.
 D-64 records review 1's corrections (the piece's live chain, the next
 stage ranked by count, an open reaction to the current rewrite first,
-derive mending an unreadable record); change C-26 carries the corrected
-contract and replaces C-25.
+derive mending an unreadable record); D-65 records review 2's (the
+chain starts at the copy or rewrite in force, the person's added stage
+comes first, a handoff answers a reaction, a skipped rewrite skips its
+frame sheet). Change C-27 carries the corrected contract and replaces
+C-26, which replaced C-25.
 
 ## Where things stand
 

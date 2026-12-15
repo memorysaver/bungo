@@ -3,11 +3,12 @@ kind: story
 id: S-26
 title: 'The recorded process: bungo workflow derive|show|edit, next recommends and warns from it (0.22.0)'
 status: pending
-description: 'Implement C-26 (the contract of C-25 as corrected by D-64 after review 1; C-25 is replaced) for release 0.22.0 on branch feat/workflow, based on 967d7c0 (v0.21.1). The worktree was created by the coordinating agent before this story existed, and the AEP shared store is another checkout this work does not touch, so no attempt was dispatched with aep dispatch start; the checks were run in the worktree and their results are kept in data.verification. Merge, release and tag are separate steps of the owner''s approved chain. Non-goals: bungo running a rewrite or production, any new hard gate, any change to channel repositories.'
+description: 'Implement C-27 (the contract of C-25 as corrected by D-64 after review 1 and D-65 after review 2; C-25 and C-26 are replaced) for release 0.22.0 on branch feat/workflow, based on 967d7c0 (v0.21.1). The worktree was created by the coordinating agent before this story existed, and the AEP shared store is another checkout this work does not touch, so no attempt was dispatched with aep dispatch start; the checks were run in the worktree and their results are kept in data.verification. Merge, release and tag are separate steps of the owner''s approved chain. Non-goals: bungo running a rewrite or production, any new hard gate, any change to channel repositories.'
 refs:
-- C-26
+- C-27
 - D-63
 - D-64
+- D-65
 - RM-82
 paths:
 - CHANGELOG.md
@@ -17,8 +18,10 @@ paths:
 - docs/design/workflow.md
 - project-ledger/changes/C-25/specs/workflow/spec.md
 - project-ledger/changes/C-26/specs/workflow/spec.md
+- project-ledger/changes/C-27/specs/workflow/spec.md
 - project-roadmap/decisions/D-63.md
 - project-roadmap/decisions/D-64.md
+- project-roadmap/decisions/D-65.md
 - project-roadmap/plans/RM-82.md
 - src/cli.ts
 - src/core/workflow.ts
@@ -37,9 +40,9 @@ depends_on: []
 layer: null
 wave: null
 release: null
-change: C-26
+change: C-27
 changes:
-- C-26
+- C-27
 owner: null
 required_checks:
 - test
@@ -47,7 +50,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-15T13:13:11.822Z
-updated_at: 2026-12-15T13:38:13.665Z
+updated_at: 2026-12-15T13:48:45.387Z
 data:
   base: 967d7c02ad069550e5af3081f12ed0f1a45f15f7
   branch: feat/workflow
@@ -57,6 +60,10 @@ data:
     change: 'C-26 replaces C-25 (accepted change contracts are immutable: aep change update C-25 refused)'
     decision: D-64
     verdict: approve with fixes; findings 1-10 fixed on the branch
+  review_2:
+    change: C-27 replaces C-26 (accepted change contracts are immutable; no lighter aep route changes an accepted spec)
+    decision: D-65
+    verdict: approve with fixes; findings 1-9 fixed on the branch
   verification:
     aep_bound_evidence: 'none. aep dispatch start --story S-26 --base HEAD --owner claude --worktree <this worktree> refused with ''Worktree destination already exists'': dispatch only creates a new worktree and branch, and this work was assigned an existing worktree on feat/workflow, so no attempt was dispatched and aep verify run (which needs an attempt) was not used.'
     bdd_coverage:
