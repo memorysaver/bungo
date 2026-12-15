@@ -408,6 +408,14 @@ export function sceneSoundOf(raw: unknown):
  */
 export const MIN_BEAT_SECONDS = 10 * EPS;
 
+/**
+ * Whether a beat is too short (D-75, D-76): shorter than the minimum by more than
+ * floating-point subtraction leaves, so [6.99999, 7] is a beat of the minimum.
+ */
+function shorterThanMin(seconds: number): boolean {
+  return seconds < MIN_BEAT_SECONDS - 1e-9;
+}
+
 function tooShort(where: string, seconds: number): string {
   return `${where} lasts ${seconds.toFixed(15).replace(/\.?0+$/, "")} s; a beat lasts at least 0.00001 s`;
 }
@@ -925,8 +933,10 @@ export function videoScriptProblems(
             );
             shapeOk = false;
           }
-          if (range[1] - range[0] < MIN_BEAT_SECONDS)
-            problems.push(tooShort(where, range[1] - range[0]));
+          // A beat runs from where the one before it ends to its own end,
+          // as the prompt places it (D-76): the length checked is that one.
+          const length = Math.min(range[1] - range[0], range[1] - cursor);
+          if (shorterThanMin(length)) problems.push(tooShort(where, length));
           cursor = range[1];
         } else {
           const duration = beat["duration"];
@@ -935,7 +945,7 @@ export function videoScriptProblems(
             shapeOk = false;
             continue;
           }
-          if (duration < MIN_BEAT_SECONDS) problems.push(tooShort(where, duration));
+          if (shorterThanMin(duration)) problems.push(tooShort(where, duration));
           cursor += duration;
         }
       }
@@ -1011,6 +1021,11 @@ export function videoScriptProblems(
       else if (length !== null && range[1] > length + EPS)
         problems.push(
           `piece.punchline.seconds end at ${fmtSeconds(range[1])} s; the piece lasts ${fmtSeconds(length)}`,
+        );
+      // A window that starts at the piece's end, within the tolerance, has no time in it (D-76).
+      else if (length !== null && range[0] >= length - EPS)
+        problems.push(
+          `piece.punchline.seconds start at ${fmtSeconds(range[0])} s; the piece ends at ${fmtSeconds(length)} s, so a punchline starts before it`,
         );
       for (const field of ["setup", "beat", "reaction"] as const)
         if (!nonEmpty(punchline[field])) problems.push(`piece.punchline needs ${field}`);

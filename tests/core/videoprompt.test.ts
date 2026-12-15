@@ -2585,3 +2585,172 @@ describe("review 8: starts, still cameras and denied takes (D-75)", () => {
     }
   });
 });
+
+describe("review 9: denied takes, moving cameras and edges kept in place (D-75)", () => {
+  const build = (change: (doc: Record<string, any>) => void) =>
+    buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit(change),
+      slots: slots(),
+      label: null,
+    });
+  const built = (change: (doc: Record<string, any>) => void) => {
+    const result = build(change);
+    if (!result.ok) throw new Error(result.problems.join("; "));
+    return result;
+  };
+  const beatsOf = (markdown: string) =>
+    markdown.slice(markdown.indexOf("## 3."), markdown.indexOf("## 4."));
+  const everyBeatHasLength = (markdown: string) => {
+    for (const [, from, to] of beatsOf(markdown).matchAll(/(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?) s/g))
+      expect(Number(to), `${from}–${to}`).toBeGreaterThan(Number(from));
+  };
+
+  test("a denying word counts only right before the take's name (Fable 9.1)", () => {
+    for (const [words, takesOn] of [
+      ["the push ends on her hand with no cut", true],
+      ["not a cut but one continuous take", true],
+      ["no continuous take", false],
+      // Still denied, as in review 8.
+      ["hard cut, not a continuous take", false],
+      ["a hard cut that ends the oner", false],
+      ["cut, never one take", false],
+    ] as const) {
+      const result = built((doc) => {
+        doc["scenes"][0]["camera"]["transition_out"] = words;
+      });
+      expect(result.prompt.takes_on, words).toBe(takesOn);
+      if (takesOn) {
+        expect(result.markdown, words).toContain("some handovers carrying the take on");
+        expect(result.markdown, words).not.toContain("not one continuous take");
+      } else expect(result.markdown, words).toContain("; not one continuous take.");
+    }
+  });
+
+  /** One ten-second scene: a still camera held to the end, then a half-second beat. */
+  const crowded = (camera: string) =>
+    built((doc) => {
+      delete doc["piece"]["dialogue_lock"];
+      doc["piece"]["total_seconds"] = 10;
+      doc["piece"]["punchline"]["seconds"] = [1, 10];
+      doc["scenes"] = [
+        {
+          id: "scene-1",
+          picture: "Pip at the counter",
+          voiceover: null,
+          timing_seconds: 10,
+          on_screen: null,
+          beats: [
+            {
+              seconds: [0, 9.5],
+              action: "Pip waits.",
+              camera,
+              camera_through: "end",
+              performance: "Deadpan.",
+            },
+            { seconds: [9.5, 10], action: "The lever clicks.", performance: "A blink." },
+          ],
+        },
+      ];
+    }).feasibility;
+
+  test("a still camera that then trucks, rises, sinks or leads is a move (Fable 9.3)", () => {
+    for (const camera of [
+      "Locked off, then truck left fast",
+      "Static, then the camera rises",
+      "Locked off, then it sinks to the floor",
+      "Static at first, then leading Pip out",
+    ])
+      expect(crowded(camera), camera).toEqual([
+        expect.stringContaining("a camera move that runs through it"),
+      ]);
+    expect(crowded("Locked off wide")).toEqual([]);
+  });
+
+  /** One four-second scene of the given beats; no locked lines. */
+  const fourSeconds = (beats: Record<string, unknown>[], punchline: [number, number] = [1, 4]) =>
+    build((doc) => {
+      delete doc["piece"]["dialogue_lock"];
+      doc["piece"]["total_seconds"] = 4;
+      doc["piece"]["punchline"]["seconds"] = punchline;
+      doc["scenes"] = [
+        {
+          id: "scene-1",
+          picture: "Pip at the counter",
+          voiceover: null,
+          timing_seconds: 4,
+          on_screen: null,
+          beats: beats.map((beat, i) => ({
+            action: `Beat ${i + 1}.`,
+            camera: "Locked off wide",
+            ...(i === 0 ? { performance: "Deadpan." } : {}),
+            ...beat,
+          })),
+        },
+      ];
+    });
+
+  test("small differences at range edges never add up to a beat with no length (Astra 9.2)", () => {
+    // Sixteen ranges that each start 0.0000009 s before the last one ended:
+    // inside the tolerance, but summed they once pushed the last beat to 4–4 s.
+    const step = 3.999989 / 16;
+    const ranges = Array.from({ length: 16 }, (_, k) => ({
+      seconds: [k === 0 ? 0 : k * step - 0.0000009, (k + 1) * step],
+    }));
+    const result = fourSeconds([...ranges, { duration: 0.000011 }]);
+    if (!result.ok) throw new Error(result.problems.join("; "));
+    expect(beatsOf(result.markdown)).not.toContain("4–4 s");
+    expect(beatsOf(result.markdown)).toContain("3.999989–4 s: Beat 17.");
+    everyBeatHasLength(result.markdown);
+  });
+
+  test("a beat whose length collapses once it starts where the last one ended is refused (Astra 9.2)", () => {
+    // Its own range lasts 0.00001 s; it starts where the beat before ends, 0.0000005 s later.
+    const result = fourSeconds([{ seconds: [0, 3.9999905] }, { seconds: [3.99999, 4] }]);
+    expect(result.ok).toBe(false);
+    if (!result.ok)
+      expect(result.problems).toEqual([
+        expect.stringMatching(
+          /^scenes\[0\]\.beats\[1\] lasts 0\.0000095\d* s; a beat lasts at least 0\.00001 s$/,
+        ),
+      ]);
+  });
+
+  test("a beat of exactly the minimum, as a range, is not refused (Fable 9.5)", () => {
+    // 7 - 6.99999 computes to just under 0.00001.
+    const result = build((doc) => {
+      doc["scenes"][0]["beats"] = [
+        {
+          seconds: [0, 6.99999],
+          action: "Pip stares.",
+          camera: "Locked off wide",
+          performance: "Deadpan.",
+        },
+        { seconds: [6.99999, 7], action: "The lever clicks." },
+      ];
+    });
+    if (!result.ok) throw new Error(result.problems.join("; "));
+    expect(beatsOf(result.markdown)).toContain("- 6.99999–7 s: The lever clicks.");
+  });
+
+  test("a punchline that starts at the piece's end is refused; a short one inside it prints (Astra 9.3)", () => {
+    const outside = fourSeconds([{ seconds: [0, 4] }], [4, 4.0000004]);
+    expect(outside.ok).toBe(false);
+    if (!outside.ok)
+      expect(outside.problems).toEqual([
+        "piece.punchline.seconds start at 4 s; the piece ends at 4 s, so a punchline starts before it",
+      ]);
+    // A short window whose start is 0.0000004 s after a beat's edge prints apart from it,
+    // and its end, past the piece within the tolerance, prints as the piece's end.
+    const short = fourSeconds(
+      [{ seconds: [0, 3.99998] }, { seconds: [3.99998, 4] }],
+      [3.9999804, 4.0000004],
+    );
+    if (!short.ok) throw new Error(short.problems.join("; "));
+    const section = short.markdown.slice(short.markdown.indexOf("Punchline"));
+    expect(section).toContain("- 3.9999804–4 s");
+    expect(beatsOf(short.markdown)).toContain("- 3.99998–4 s: Beat 2.");
+    expect(section).not.toContain("4.0000004");
+  });
+});

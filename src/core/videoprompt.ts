@@ -219,7 +219,7 @@ const STATIC_CAMERA =
   /\b(locked[- ]?off|static|still frame|fixed (frame|camera|shot)|no (camera )?move(ment)?)\b/i;
 /** Words of a move, which a camera that also says it is still still makes. */
 const CAMERA_MOVING =
-  /\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|handheld|arcs?|booms?|drifts?|creeps?|swings?)\b/i;
+  /\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|trucks?|trucking|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading|handheld|arcs?|booms?|drifts?|creeps?|swings?|rises|rising|sinks|sinking)\b/i;
 
 /**
  * Whether a beat's camera moves (D-75): it says something, and not only
@@ -479,22 +479,31 @@ export function buildVideoPrompt(input: {
     // A beat is shown inside its scene (D-73): seconds the check took as
     // equal within its tolerance never print past the scene's edges.
     const inside = (n: number): number => Math.min(Math.max(n, start), start + seconds);
+    // A beat runs from where the one before it ends to its own end, the
+    // same edges the check measured (D-76): a range's declared end, or a
+    // duration after the beat before; small differences never add up.
     let at = start;
     for (const [index, beat] of beatsIn(script, scene).entries()) {
-      const length = beat.seconds ? beat.seconds[1] - beat.seconds[0] : (beat.duration as number);
-      beats.push({ at: [inside(at), inside(at + length)], index });
-      at += length;
+      const end = beat.seconds ? start + beat.seconds[1] : at + (beat.duration as number);
+      beats.push({ at: [inside(at), inside(end)], index });
+      at = end;
     }
     return { scene, start, end: start + seconds, beats };
   });
   const sceneFrom = (id: string, field: string): string => `scenes.${id}.${field}`;
   const resolved = resolveSpoken(raw);
+  // The punchline's window, inside the piece: an end the check took as equal
+  // within its tolerance prints as the piece's end (D-76).
+  const landing = piece.punchline
+    ? ([piece.punchline.seconds[0], Math.min(piece.punchline.seconds[1], total)] as const)
+    : null;
   // Seconds are printed as finely as it takes to keep apart every edge the
   // checks keep apart (D-74): six decimals, more only where rounding would
   // make two different seconds one, so no beat prints with no length.
   const digits = secondsDigits([
     ...placed.flatMap((p) => [p.start, p.end, ...p.beats.flatMap((b) => b.at)]),
     ...resolved.items.flatMap((item) => (item.at !== null ? [item.at] : [])),
+    ...(landing ?? []),
   ]);
   const sec = (n: number): string => fmtSeconds(n, digits);
   const range = (from: number, to: number): string => `${sec(from)}–${sec(to)} s`;
@@ -764,7 +773,7 @@ export function buildVideoPrompt(input: {
   // 8. Punchline: how the last seconds land.
   const punchline = piece.punchline;
   if (punchline) {
-    const [from, to] = punchline.seconds;
+    const [from, to] = landing ?? punchline.seconds;
     push("punchline", { from: "piece.punchline.seconds", text: range(from, to) });
     const labelled: [keyof typeof punchline, string][] = [
       ["setup", "Setup"],
@@ -1008,11 +1017,14 @@ const TAKE_ON =
   /\b(continuous (take|shot|move)|one take|single take|oner|no cut|without a cut|unbroken (take|shot))\b/gi;
 
 /**
- * Words before a take's name, in its own clause, that deny or end it
- * (D-75): "a hard cut, not a continuous take", "the cut that ends the oner".
+ * A word right before a take's name, with only "a", "an", "the" or "one"
+ * between, that denies it (D-75, D-76): "not a continuous take", "no continuous
+ * take", "rather than one take". A word further back is about something
+ * else: "not a cut but one continuous take" names one.
  */
-const DENIED =
-  /\b(not|never|no longer|ends?|ending|breaks?|broken|instead of|rather than)\b[^,;.:!?]*$/i;
+const DENIED = /\b(not|never|no|no longer|instead of|rather than)\s+((a|an|the|one)\s+)*$/i;
+/** The same, for words that end a take: "ends the oner". Never for "no cut" (D-76). */
+const ENDED = /\b(ends?|ending|breaks?|broken)\s+((a|an|the|one)\s+)*$/i;
 
 /** A transition's kind as words: "continuous-take" reads "continuous take" (D-72, D-75). */
 function kindWords(kind: string): string {
@@ -1023,7 +1035,11 @@ function kindWords(kind: string): string {
 function namesTake(text: string | null | undefined): boolean {
   if (!said(text)) return false;
   const words = kindWords(text);
-  return [...words.matchAll(TAKE_ON)].some((match) => !DENIED.test(words.slice(0, match.index)));
+  return [...words.matchAll(TAKE_ON)].some((match) => {
+    const before = words.slice(0, match.index);
+    const noCut = /^(no cut|without a cut)$/i.test(match[0]);
+    return !DENIED.test(before) && (noCut || !ENDED.test(before));
+  });
 }
 
 /**
