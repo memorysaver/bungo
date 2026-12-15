@@ -1,4 +1,4 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73)
+# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74)
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -49,9 +49,18 @@ what three video-model readings of assembled prompts and one end-to-end
 test asked for: a title and header that say one generation request of N
 shots (or one continuous take), feasibility warnings, continuity and
 shot state, negatives with an exception, camera-text lengths and
-optional camera rounds. Change C-35 carries the corrected contract and
-replaces C-34, which replaced C-33, C-32, C-31, C-30 and C-29. Story
-S-28, roadmap item RM-83.
+optional camera rounds. D-74 records review 7's (a rewrite's script
+and digest read from the run its record names, so a camera round's
+mended camera is what later commands use; round instructions limited to
+what the host takes; a round that times out or loses hc ends its run
+and files the rewrite; feasibility measured per window and per scene,
+with running moves and line starts counted in a short beat; seconds
+printed finely enough that no beat has no length; an ordinary sound
+given as text or a list read back as 0.22.1 read it; an exception that
+says nothing is none; a header that never denies a continuous handover;
+the shot count always set). Change C-36 carries the corrected contract
+and replaces C-35, which replaced C-34, C-33, C-32, C-31, C-30 and
+C-29. Story S-28, roadmap item RM-83.
 
 "Single-shot" names the mode: one generation request for the whole
 piece. It never means one camera take; a piece may have several shots
@@ -446,7 +455,9 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   video in one generation request; under it one fixed sentence gives the
   number of shots and the length, says the shots are generated together
   and joined by the camera section's cuts and transitions, not one
-  continuous take (with one shot: one continuous take, with no cut), and
+  continuous take (with one shot: one continuous take, with no cut; when
+  a handover between two shots names a continuous take or a oner, that
+  some handovers carry the take on, D-74), and
   that every second counts from the start of the piece (D-71, D-73).
 - The camera section reads as a video model reads a shot (D-71): each
   scene's camera section over the scene's seconds as plain sentences —
@@ -508,15 +519,21 @@ Three readings of assembled prompts by video models, and one end-to-end
 test, found the same gaps. Each is a field, a warning or an
 instruction; none is a new refusal outside the mode's shape checks.
 
-- Feasibility. `bungo video-prompt` warns of a spoken line that needs
-  more time than it has before the scene's next line or its end, at a
-  quick pace (`SPEECH_PACE`: 5 characters a second for a language
-  written without spaces, 3 words a second otherwise; natural speech is
-  4 to 5 characters, or 2.5 to 3 words), and of a beat under a second
-  (`CROWDED_BEAT_SECONDS`) that carries an action, a camera move and a
-  performance at once. Both are estimates; they are warnings, in
+- Feasibility. `bungo video-prompt` warns, at a quick pace
+  (`SPEECH_PACE`: 5 characters a second for a language written without
+  spaces, 3 words a second otherwise; natural speech is 4 to 5
+  characters, or 2.5 to 3 words), of: a line placed at a second (its
+  own or its lock line's) that needs more than the time to the scene's
+  next later start or its end, lines that start at the same second
+  sharing that time (D-74); a line with no second that is longer than
+  its whole scene (D-74); the lines of a scene that together need more
+  than the scene, when no line alone was warned of (D-74); and a beat
+  under a second (`CROWDED_BEAT_SECONDS`) that carries three of an
+  action, a camera move (its own, or one an earlier beat's
+  `camera_through` runs on through it), a performance and the start of
+  a spoken line (D-74). These are estimates; they are warnings, in
   `feasibility` (text, `--json`, the record). The reviewer's checklist
-  has the same two.
+  has the same.
 - Continuity. `piece.continuity` (optional: `space`, the layout and
   screen direction; `light`, where it falls from on the set; `hands`,
   which hand holds what) is printed in the art direction as kept across
@@ -528,7 +545,14 @@ instruction; none is a new refusal outside the mode's shape checks.
 - Negatives with an exception. A `piece.negatives` entry is text or
   `{ text, except }`, printed as "<text>, except <when>". The writer is
   told a negative never forbids what a beat needs; the reviewer checks
-  it. Standing negatives in the layers stay plain text.
+  it. Standing negatives in the layers stay plain text. An exception
+  that says nothing ("none", "n/a", "except none") is none, and the
+  negative is printed plain (D-74).
+- Printed seconds (D-74). Seconds print with six decimals at most,
+  unless that would make two different edges of the piece one (a beat
+  a few ten-millionths of a second long): then with as many more as
+  keep every edge apart, the same for the whole prompt, so no beat or
+  line prints with no length or outside its scene.
 - Camera-text length. bungo reports the longest camera text — any line
   of the camera section: a scene's camera, a beat's camera or a seam's
   handover, without the seconds printed before it — with where it is
@@ -545,6 +569,28 @@ instruction; none is a new refusal outside the mode's shape checks.
   rewrite's own runs are the last round's. A round that does not finish
   leaves the rewrite as the reviewer checked it before, with the round's
   `failed` reason. With 0, the flow is as before.
+- What a round may change (D-74). The round's packet asks the
+  cinematographer for what the host takes from it — each scene's camera
+  section and state, and under a shot book the scene's sound, the seams
+  and the frames — and says the beats are the writer's, their camera
+  and `camera_through` included: a break about a beat's move is mended
+  in the scene's camera section. The ownership rule is unchanged.
+- Which script a rewrite holds (D-74). A rewrite with camera rounds has
+  several cinematography runs. Every reader — `bungo video-prompt`,
+  `accept --rewrite` and its digest, `feel --rewrite`, `--from-rewrite`,
+  a series' previous episode — takes the cinematography run named in the
+  record's `runs`, else its rewrite run; never the first or the last by
+  time, since the last may be a pass whose review failed. A record that
+  names none of its runs reads as before. Rewrites filed with rounds
+  before this fix already name the kept run in `runs`.
+- A round that does not finish (D-74): a rejected pass, a wait that runs
+  out (`still_working`), a start whose delivery is uncertain and a lost
+  connection to hc all end the round. bungo ends every cinematography or
+  align run of the rewrite the round left in flight (its terminal ended,
+  the run marked failed with the reason), records a plain reason in
+  `failed` (never the step's advice to run the command again, which
+  would start a new rewrite), keeps the last reviewed pair and files the
+  rewrite.
 - `max_chars`, `max_camera_chars` and `camera_rounds` are never part of
   the pairing's digest.
 
@@ -589,7 +635,11 @@ person's step by the same id, and is never checked against the stored
   another shape (a `dialogue` string, `beats` as plain text) reads back
   as before, with them held exactly as filed and never read as copy
   (D-71): they pass through `--json` unchanged. A scene sound with an
-  empty `music` and a camera's null colour are kept the same way (D-72).
+  empty `music` and a camera's null colour are kept the same way (D-72),
+  and so are null cues (as none), text cues and an empty `why` (D-73).
+  A sound given as text or as a list is spread into an object with no
+  cues, and an empty one is left out, exactly as 0.22.1 read them
+  (D-74); the renderers find no sound in any of these.
 - The writer's shape now says `voiceover` may be null; the shape of the
   mode is used only in the mode.
 
@@ -605,7 +655,7 @@ person's step by the same id, and is never checked against the stored
 
 ## BDD scenarios
 
-The contract is change C-35 (`project-ledger/changes/C-35/specs/video-prompt/spec.md`), which replaces C-34, which replaced C-33, C-32, C-31, C-30 and C-29.
+The contract is change C-36 (`project-ledger/changes/C-36/specs/video-prompt/spec.md`), which replaces C-35, which replaced C-34, C-33, C-32, C-31, C-30 and C-29.
 
 - full-prompt-in-order: a mode script with an anchor and cards gives
   eight sections in order, with the anchor and the cards word for word.
@@ -720,6 +770,30 @@ The contract is change C-35 (`project-ledger/changes/C-35/specs/video-prompt/spe
 - camera-rounds (D-73): off by default; with a number, the
   cinematographer runs again with the breaks until the camera passes or
   the rounds run out, each round on the record.
+- round-camera-is-read (D-74): a round that mends the camera is what
+  `bungo video-prompt`, `accept --rewrite` (its digest too) and
+  `--from-rewrite` read.
+- review-fails-after-good-pass (D-74): the round's pass is not kept, and
+  the prompt holds the camera the reviewer checked.
+- round-beat-edit-refused (D-74): a round that changes a beat's camera
+  is rejected by the host, recorded as `failed`, and the first pass kept.
+- round-timeout-and-lost-hc (D-74): the round's terminal is ended, the
+  reason is plain, and the rewrite is filed.
+- feasibility-windows (D-74): an untimed line after a short timed one
+  and a narration beside a timed line are no warning; four untimed
+  lines that together overrun their scene, two lines at the same second
+  and two untimed lines in a short scene are.
+- running-move-crowds (D-74): a half-second beat under a move that runs
+  through it, with an action and a performance, is crowded; a line that
+  starts there is named too.
+- no-zero-length-beat (D-74): a beat of 0.0000004 s prints with the
+  decimals that keep it apart.
+- legacy-sound-shapes (D-74): text cues, a sound as text or a list, and
+  an empty sound read back as 0.22.1 read them.
+- empty-exception (D-74): "none" as an exception prints the negative
+  plain.
+- header-takes-on (D-74): a continuous-take handover between two shots
+  is never contradicted by the header.
 
 ## Open questions
 
