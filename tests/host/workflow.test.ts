@@ -496,3 +496,109 @@ describe("the workflow record never makes next fail", () => {
     );
   });
 });
+
+describe("review 1: what next and derive say stay true", () => {
+  const acceptRewrite = (id: string, rewriteId: string): Record<string, unknown> => ({
+    ...copyAccepted(id),
+    stage: "script",
+    piece: { kind: "rewrite", rewrite: rewriteId, script_sha256: "", tree_sha256: "" },
+  });
+
+  test("Run: is printed only when the workflow supplies recommended", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    writeStory("ep-4", [copyAccepted("acceptance-ep-4")]);
+    const runs = await cli(["next", "--story", "ep-4"]);
+    expect(runs.out).toContain("Run: bungo rewrite --story ep-4 --style storyboard");
+    // An accepted rewrite: next recommends its handoff itself, and the workflow line runs nothing of its own.
+    writeStory("ep-5", [
+      copyAccepted("acceptance-ep-5"),
+      rewrite("rewrite-ep-5", "storyboard", true),
+      acceptRewrite("acceptance-r-ep-5", "rewrite-ep-5"),
+    ]);
+    const next = cmdNext(world.deps, world.root, "ep-5");
+    expect(next.data["recommended"]).not.toBeNull();
+    expect(next.data["workflow"]).toMatchObject({ recommends: false });
+    const line = (await cli(["next", "--story", "ep-5"])).out
+      .split("\n")
+      .find((l) => l.startsWith("Workflow: next in the process"));
+    expect(line).toBeDefined();
+    expect(line).not.toContain("Run:");
+    expect(line).toContain("It is what next recommends.");
+  });
+
+  test("derive moves an unreadable record aside, says so, and writes a fresh one", async () => {
+    pastPieces();
+    fs.mkdirSync(path.dirname(WORKFLOW()), { recursive: true });
+    fs.writeFileSync(WORKFLOW(), "{ not json");
+    const result = await cli(["workflow", "derive", "--series", SERIES]);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("Moved aside:");
+    const aside = fs
+      .readdirSync(path.dirname(WORKFLOW()))
+      .filter((f) => f.startsWith(`${SERIES}.json.unreadable-`));
+    expect(aside).toHaveLength(1);
+    expect(fs.readFileSync(path.join(path.dirname(WORKFLOW()), aside[0] as string), "utf8")).toBe(
+      "{ not json",
+    );
+    const record = JSON.parse(fs.readFileSync(WORKFLOW(), "utf8")) as Record<string, unknown>;
+    expect(record).toMatchObject({ schema: "bungo-workflow/v1", revision: 1 });
+    // A record of the wrong shape inside is moved aside the same way.
+    fs.writeFileSync(WORKFLOW(), JSON.stringify({ ...record, derived: null }));
+    const again = await json(["workflow", "derive", "--series", SERIES]);
+    expect(again).toMatchObject({ ok: true, moved_aside: { reason: "invalid_workflow" } });
+  });
+
+  test("a record with a null part, or an unreadable story elsewhere, never fails next", async () => {
+    pastPieces();
+    await cli(["workflow", "derive", "--series", SERIES]);
+    writeStory("ep-4", [copyAccepted("acceptance-ep-4")]);
+    // Another story of the project that cannot be read: the stale check is unknown, the recommendation stands.
+    fs.writeFileSync(path.join(world.root, "story-ledger", "stories", "broken.json"), "{");
+    const next = cmdNext(world.deps, world.root, "ep-4");
+    expect(next.data["recommended"]).toBe("bungo rewrite --story ep-4 --style storyboard");
+    expect(next.data["workflow"]).toMatchObject({ recorded: true, stale: null });
+    fs.rmSync(path.join(world.root, "story-ledger", "stories", "broken.json"));
+    // A record whose derived part is null is refused as a record, a warning in next.
+    const record = JSON.parse(fs.readFileSync(WORKFLOW(), "utf8")) as Record<string, unknown>;
+    fs.writeFileSync(WORKFLOW(), JSON.stringify({ ...record, derived: null }));
+    const after = cmdNext(world.deps, world.root, "ep-4");
+    expect(after.exit).toBe(0);
+    expect(after.data["workflow"]).toMatchObject({ error: { code: "invalid_workflow" } });
+  });
+
+  test("a stage with a space in it is quoted in the suggested skip command", async () => {
+    for (const id of ["ep-1", "ep-2"])
+      writeStory(id, [
+        copyAccepted(`acceptance-${id}`),
+        rewrite(`rewrite-${id}`, "two words", false),
+      ]);
+    writeStory("ep-3", [
+      copyAccepted("acceptance-ep-3"),
+      rewrite("rewrite-ep-3", "voiceover", false),
+      {
+        type: "production-handoff",
+        id: "production-handoff-ep-3",
+        rewrite: "rewrite-ep-3",
+        design_tokens_sha256: "d".repeat(64),
+        producer: "the render pipeline",
+        recorded_at: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    writeStory("ep-0", [
+      copyAccepted("acceptance-ep-0"),
+      rewrite("rewrite-ep-0", "two words", false),
+      {
+        type: "production-handoff",
+        id: "production-handoff-ep-0",
+        rewrite: "rewrite-ep-0",
+        design_tokens_sha256: "d".repeat(64),
+        producer: "the render pipeline",
+        recorded_at: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    await cli(["workflow", "derive", "--series", SERIES]);
+    const warnings = cmdNext(world.deps, world.root, "ep-3").data["warnings"] as string[];
+    expect(warnings.join("\n")).toContain('--skip "rewrite:two words" --story ep-3');
+  });
+});

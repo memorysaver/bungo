@@ -593,6 +593,7 @@ import {
 } from "../core/production.ts";
 import {
   buildRecord,
+  arg,
   checkChange,
   derive as deriveWorkflow,
   inScope,
@@ -18964,14 +18965,34 @@ export async function cmdWorkflow(
 
   if (action === "derive") {
     requireHost(deps.env, "Deriving a workflow");
-    const before = loadWorkflow(project, scope);
+    // A record that cannot be read is moved aside, beside it, and a fresh
+    // one written: derive is how a broken record is mended, and the
+    // ledger's files are never edited by hand.
+    let before: WorkflowRecord | null = null;
+    let movedAside: { file: string; reason: string } | null = null;
+    try {
+      before = loadWorkflow(project, scope);
+    } catch (error) {
+      if (!(error instanceof BungoError) || !UNREADABLE_WORKFLOW.includes(error.code)) throw error;
+      const aside = `${rel}.unreadable-${deps.now().toISOString().replace(/[:.]/g, "-")}`;
+      fs.renameSync(
+        path.join(project.root, ...rel.split("/")),
+        path.join(project.root, ...aside.split("/")),
+      );
+      movedAside = { file: aside, reason: error.code };
+    }
     const fresh = deriveWorkflow(stories, scope, deps.now().toISOString());
     const record = buildRecord(scope, fresh, before?.edits ?? [], (before?.revision ?? 0) + 1);
     writeWorkflow(project, record, before?.revision ?? 0);
     return {
       exit: 0,
-      data: { workflow: record, file: rel },
+      data: { workflow: record, file: rel, ...(movedAside ? { moved_aside: movedAside } : {}) },
       text: [
+        ...(movedAside
+          ? [
+              `Moved aside: ${rel} was not a readable workflow record (${movedAside.reason}); it is now ${movedAside.file}, and a fresh record was written. Edits in it were not carried over: look at that file, and relay your person's edits again if they still want them.`,
+            ]
+          : []),
         `Derived: the process of ${scopeText(scope)} from what its pieces' records show; nothing else was read or changed.`,
         ...workflowLines(record),
         ...(before && before.edits.length > 0
@@ -18994,8 +19015,7 @@ export async function cmdWorkflow(
           `No workflow on record for ${scopeText(scope)}. To derive it from the pieces' records: bungo workflow derive${scopeFlag(scope)}`,
         ],
       };
-    const fresh = deriveWorkflow(stories, scope, record.derived.derived_at);
-    const stale = staleFor(record, fresh, null);
+    const stale = staleOrUnknown(() => staleFor(record, deriveWorkflow(stories, scope, ""), null));
     const view = story ? viewPiece(record, story) : null;
     return {
       exit: 0,
@@ -19012,7 +19032,7 @@ export async function cmdWorkflow(
               `Stale: the pieces' records changed since it was derived. bungo workflow derive${scopeFlag(scope)} refreshes it and keeps every edit.`,
             ]
           : []),
-        ...(story && view ? pieceLines(story.id, view, record) : []),
+        ...(story && view ? pieceLines(story.id, view, record, "show") : []),
       ],
     };
   }
@@ -19057,9 +19077,9 @@ export async function cmdWorkflow(
       ? `add ${change.stage} ${change.after !== undefined ? `after ${change.after}` : `before ${change.before ?? ""}`}`
       : `${change.op} ${change.stage}${change.story !== undefined ? ` for story ${change.story}` : ` for every piece of ${scopeText(scope)}`}`;
   const flags =
-    op === "add"
-      ? `--add ${change.stage} ${change.op === "add" && change.after !== undefined ? `--after ${change.after}` : `--before ${change.op === "add" ? (change.before ?? "") : ""}`}`
-      : `--${op} ${change.stage}${story ? ` --story ${story.id}` : ""}`;
+    change.op === "add"
+      ? `--add ${arg(change.stage)} ${change.after !== undefined ? `--after ${arg(change.after)}` : `--before ${arg(change.before ?? "")}`}`
+      : `--${op} ${arg(change.stage)}${story ? ` --story ${story.id}` : ""}`;
   const template = `bungo workflow edit${scopeFlag(scope)} ${flags} ${RELAY_HINT}`;
   const relay = relayed(deps, options, "Editing a workflow", template);
   let words: string;
@@ -19108,8 +19128,20 @@ export async function cmdWorkflow(
   };
 }
 
-/** What a piece is against the process, in lines: where it is, what comes next, what it passed. */
-function pieceLines(storyId: string, view: PieceView, record: WorkflowRecord): string[] {
+/**
+ * What a piece is against the process, in lines: where it is, what comes
+ * next, what it passed. `mode` says whose the command is: "runs" when the
+ * workflow supplies next's recommended (Run:), else next's own
+ * recommendation, which the line names and never contradicts (the stage
+ * is named without a command of its own), and "show" for workflow show
+ * (the command, for reading).
+ */
+function pieceLines(
+  storyId: string,
+  view: PieceView,
+  record: WorkflowRecord,
+  mode: "runs" | "show" | { recommended: string },
+): string[] {
   const of = `${view.of} past piece${view.of === 1 ? "" : "s"} of ${scopeText(view.scope)}`;
   const lines = [
     `Workflow (${scopeText(view.scope)}, ${workflowRel(record.scope)}): story ${storyId} is ${view.at ? `at ${view.at}` : "at no stage of the process yet"}.`,
@@ -19120,12 +19152,20 @@ function pieceLines(storyId: string, view: PieceView, record: WorkflowRecord): s
     );
   if (view.next) {
     const n = view.next;
-    const why = n.added_by_person
-      ? "the person added it to the process"
-      : `${n.pieces} of ${of} went through it (${n.observed_in.join(", ")})`;
-    lines.push(
-      `Workflow: next in the process is ${n.stage}: ${why}.${n.command ? ` Run: ${n.command}${n.kind === "rewrite-accepted" ? " (your person's decision: ask them and relay their words)" : ""}` : ""}`,
-    );
+    const why = n.answers_reaction
+      ? `the person reacted to rewrite ${n.answers_reaction.rewrite} (${n.answers_reaction.reaction}) and nothing answered it yet, so it is written again from its script before anything after it`
+      : n.added_by_person
+        ? "the person added it to the process"
+        : `${n.pieces} of ${of} went through it (${n.observed_in.join(", ")})${n.went_next > 0 ? `, and ${n.went_next} went on to it first from where this piece is` : ""}`;
+    const command =
+      n.command === null
+        ? ""
+        : typeof mode === "object"
+          ? mode.recommended === n.command
+            ? " It is what next recommends."
+            : ` Not now: next recommends ${mode.recommended} first.`
+          : `${mode === "runs" ? " Run:" : " Its command:"} ${n.command}${n.kind === "rewrite-accepted" ? " (your person's decision: ask them and relay their words)" : ""}`;
+    lines.push(`Workflow: next in the process is ${n.stage}: ${why}.${command}`);
   } else
     lines.push(
       view.of === 0 && record.process.every((stage) => stage.added === undefined)
@@ -19148,7 +19188,7 @@ function passedWarning(
   const why = passed.added_by_person
     ? "the person added it to the process"
     : `${passed.pieces} of ${view.of} past piece${view.of === 1 ? "" : "s"} of ${scopeText(view.scope)} went through it (${passed.observed_in.join(", ")})`;
-  return `Workflow: story ${storyId} went on past ${passed.stage} without it; ${why}. Ask your person. If they want it skipped, relay their words: bungo workflow edit${scopeFlag(view.scope)} --skip ${passed.stage} --story ${storyId} ${RELAY_HINT} (without --story, for every piece). Nothing is blocked.`;
+  return `Workflow: story ${storyId} went on past ${passed.stage} without it; ${why}. Ask your person. If they want it skipped, relay their words: bungo workflow edit${scopeFlag(view.scope)} --skip ${arg(passed.stage)} --story ${storyId} ${RELAY_HINT} (without --story, for every piece). Nothing is blocked.`;
 }
 
 /**
@@ -19183,6 +19223,19 @@ function workflowForNext(
   }
 }
 
+/** The codes of a workflow record that is there but cannot be read: derive moves it aside. */
+const UNREADABLE_WORKFLOW = ["invalid_workflow", "invalid_json"];
+
+/** Whether the record is stale; null when a story it needs cannot be read. */
+function staleOrUnknown(check: () => boolean): boolean | null {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof BungoError) return null;
+    throw error;
+  }
+}
+
 function workflowForNextOf(
   project: Project,
   story: Story,
@@ -19207,8 +19260,11 @@ function workflowForNextOf(
       recommends: null,
     };
   const view = viewPiece(record, story);
-  const fresh = deriveWorkflow(loadStories(project), record.scope, record.derived.derived_at);
-  const stale = staleFor(record, fresh, story.id);
+  // Other stories are read only to say whether the record is stale: one
+  // that cannot be read makes that unknown (null), never the recommendation.
+  const stale = staleOrUnknown(() =>
+    staleFor(record, deriveWorkflow(loadStories(project), record.scope, ""), story.id),
+  );
   const recommends = recommended === null ? (view.next?.command ?? null) : null;
   return {
     data: {
@@ -19220,12 +19276,21 @@ function workflowForNextOf(
       ...view,
     },
     lines: [
-      ...pieceLines(story.id, view, record),
+      ...pieceLines(
+        story.id,
+        view,
+        record,
+        recommended === null ? (recommends !== null ? "runs" : "show") : { recommended },
+      ),
       ...(stale
         ? [
             `Workflow: other pieces' records changed since it was derived; bungo workflow derive${scopeFlag(record.scope)} refreshes it and keeps the person's edits.`,
           ]
-        : []),
+        : stale === null
+          ? [
+              "Workflow: whether other pieces' records changed since it was derived is unknown: a story of the project could not be read.",
+            ]
+          : []),
     ],
     warnings: view.passed_without.map((passed) => passedWarning(story.id, view, passed)),
     recommends,
