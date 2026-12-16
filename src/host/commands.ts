@@ -18884,6 +18884,7 @@ export async function cmdVideoPromptFinal(
     // The label was warned of when the draft was made.
     label: null,
     stage: "final",
+    dry_run: options.dryRun,
     ...(maxChars !== undefined ? { max_chars: ownLength(record.style, maxChars) } : {}),
     again: shorterRewrite(storyId, { id: record.rewrite, style: record.style }),
   });

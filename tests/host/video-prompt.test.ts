@@ -585,6 +585,34 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(short["ready_to_paste"]).toBe(true);
   });
 
+  test("a long copy that is only checked is told to be pasted once it is filed (D-92)", async () => {
+    configure();
+    gagAgent(world, (script) => {
+      script["scenes"][0]["picture"] = "貓".repeat(7001);
+    });
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const made = JSON.parse((await cli(["video-prompt", "--story", QUICK, "--json"])).out);
+    const file = path.join(world.root, "my-copy.md");
+    fs.writeFileSync(file, made["markdown"]);
+    const pass = [
+      "video-prompt",
+      "--story",
+      QUICK,
+      "--final",
+      made["video_prompt"]["id"],
+      "--text-file",
+      file,
+    ];
+    const dry = (await cli([...pass, "--dry-run"])).out;
+    expect(dry).toContain("once it is filed (it would be final-prompt.md)");
+    expect(dry).toContain("You can paste it as it is once it is filed.");
+    expect(dry).not.toContain("You can paste it as it is.");
+    expect((await cli(pass)).out).toContain("You can paste it as it is.");
+    expect(REFERENCES.map((doc) => doc.text).join("\n")).toContain(
+      "(false when the piece or the copy is outside what Kling 4.5 takes)",
+    );
+  });
+
   test("a prompt of an older rewrite does not hide the current one's final pass in next (D-86)", async () => {
     configure();
     gagAgent(world);

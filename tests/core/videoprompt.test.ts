@@ -4593,6 +4593,130 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       expect(isCutOf(from, to), from).toBe(true);
   });
 
+  test("a quote inside a quote never ends it, in any script (D-92)", () => {
+    const pictured = (picture: string) =>
+      build((doc) => {
+        doc.scenes[0].picture = picture;
+      });
+    for (const [text, less] of [
+      [
+        '海報上寫著"今晚放映："紅茶、Scene 2、吐司"特輯"。',
+        '海報上寫著"今晚放映："紅茶、吐司"特輯"。',
+      ],
+      [
+        "海報上寫著'今晚放映：'紅茶、Scene 2、吐司'特輯'。",
+        "海報上寫著'今晚放映：'紅茶、吐司'特輯'。",
+      ],
+      [
+        "海報上寫著“今晚放映：”紅茶、Scene 2、吐司”特輯”。",
+        "海報上寫著“今晚放映：”紅茶、吐司”特輯”。",
+      ],
+      [
+        "海報上寫著「今晚放映：」紅茶、Scene 2、吐司」特輯」。",
+        "海報上寫著「今晚放映：」紅茶、吐司」特輯」。",
+      ],
+      ["海報上寫著‘今晚’紅茶、‘Scene 2、吐司’特輯’。", "海報上寫著‘今晚’紅茶、‘Scene 2’特輯’。"],
+      [
+        '海報上寫著"今晚放映：" 紅茶、Scene 2、吐司 "特輯"。',
+        '海報上寫著"今晚放映：" 紅茶、吐司 "特輯"。',
+      ],
+      [
+        '看板に"今夜："紅茶、Scene 2、トースト"特集"とある。',
+        '看板に"今夜："紅茶、トースト"特集"とある。',
+      ],
+      [
+        '간판에 "오늘:"홍차, Scene 2, 토스트"특집"이 있다.',
+        '간판에 "오늘:"홍차, 토스트"특집"이 있다.',
+      ],
+      [
+        'A card reads "Menu:"🍵 tea, Scene 2, jam" today".',
+        'A card reads "Menu:"🍵 tea, jam" today".',
+      ],
+      ['牌子寫著"小五" 框、Scene 2、大八" 框"。', '牌子寫著"小五" 框、大八" 框"。'],
+    ] as const) {
+      const built = pictured(text);
+      expect(built.markdown).toContain(text);
+      expect(built.warnings.join("\n"), text).toContain("because it stands in quotes");
+      const { problems } = checkFinalPrompt({
+        draft: built.markdown,
+        model: built.prompt.model,
+        text: built.markdown.replace(text, less),
+      });
+      expect(problems, text).not.toEqual([]);
+    }
+    // Two quotes side by side are two, and what stands between them can go.
+    for (const [from, to] of [
+      ['- 牌子寫著"紅茶"，桌上有杯子，旁邊寫著"吐司"。', '- 牌子寫著"紅茶"，旁邊寫著"吐司"。'],
+      [
+        "- 牌子寫著「紅茶」，桌上有杯子，旁邊寫著「吐司」。",
+        "- 牌子寫著「紅茶」，旁邊寫著「吐司」。",
+      ],
+    ] as const)
+      expect(isCutOf(from, to), from).toBe(true);
+  });
+
+  test("a sign, a list mark or a space in quoted text never changes silently (D-92)", () => {
+    const check = (picture: string, from: string, to: string) => {
+      const built = build((doc) => {
+        doc.scenes[0].picture = picture;
+      });
+      const text = built.markdown.replace(from, to);
+      expect(text, from).not.toBe(built.markdown);
+      return checkFinalPrompt({ draft: built.markdown, model: built.prompt.model, text });
+    };
+    const freezer = "A freezer display reads “Temperatures\n- 1 °C\n- 2 °C\n- 3 °C”.";
+    for (const [from, to] of [
+      ["  - 2 °C\n", "  2 °C\n"],
+      ["  - 2 °C\n", "    2 °C\n"],
+      ["  - 2 °C\n", "  -  2 °C\n"],
+      ["  - 2 °C\n", "  - 2  °C\n"],
+      ["  - 2 °C\n", "\n  - 2 °C\n"],
+      ["  - 2 °C\n", "  -2 °C\n"],
+    ] as const)
+      expect(check(freezer, from, to).problems, to).not.toEqual([]);
+    for (const [picture, from, to] of [
+      // Outside a quote a list mark may be a sign too.
+      ["Readings:\n- 1 °C\n- 2 °C", "  - 2 °C\n", "  2 °C\n"],
+      ["A board reads “A  B”, a cup tips.", "“A  B”", "“A B”"],
+      ["A board reads “A B”, a cup tips.", "“A B”", "“A  B”"],
+      ["A board reads “Tea\n-2 °C\n  3 °C”.", "    3 °C", "  3 °C"],
+      ["A board reads “Tea\n\nJam”.", "“Tea\n\n  Jam”", "“Tea\n  Jam”"],
+    ] as const)
+      expect(check(picture, from, to).problems, picture).not.toEqual([]);
+    // What is written the same passes, and cuts beside such a quote do.
+    expect(check("A board reads “A  B”, a cup tips, Pip waits.", " a cup tips,", "")).toMatchObject(
+      {
+        problems: [],
+      },
+    );
+    expect(check(freezer + " A cup.", " A cup.", "").problems).not.toEqual([]);
+    expect(check("A  cup on “A  B”. Pip waits.", "A  cup", "A cup").problems).toEqual([]);
+  });
+
+  test("cutting the never-cut one of two equal lines is told as that (D-92)", () => {
+    const built = build((doc) => {
+      doc.scenes[0].picture = "On screen: TEA";
+      doc.scenes[0].on_screen = "TEA (screen-only)";
+    });
+    const line = "- On screen: TEA\n";
+    const first = built.markdown.indexOf(line);
+    const last = built.markdown.lastIndexOf(line);
+    expect(last).toBeGreaterThan(first + line.length);
+    const without = (at: number) =>
+      checkFinalPrompt({
+        draft: built.markdown,
+        model: built.prompt.model,
+        text: built.markdown.slice(0, at) + built.markdown.slice(at + line.length),
+      }).problems;
+    expect(without(first)).toEqual([]);
+    const told = without(last);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(
+      'A spoken line or text on screen is never cut, and "On screen: TEA" stands twice in the draft: keep the later one, after "Camera: ',
+    );
+    expect(told[0]).toContain("and cut the earlier one, which may go.");
+  });
+
   test("of two equal lines the one that is never cut is the one that stays (D-91)", () => {
     const built = build((doc) => {
       doc.scenes[0].picture = "On screen: TEA";
@@ -5609,6 +5733,15 @@ describe("the target: Kling 4.5 text to video (D-83)", () => {
     const of = (seconds: number, markdown: string) =>
       warned({ seconds, markdown, stage: "final" }).join("\n");
     expect(of(45, "a".repeat(7001))).toContain("You can paste it as it is.");
+    const dry = targetWarnings({
+      seconds: 45,
+      markdown: "a".repeat(7001),
+      label: null,
+      stage: "final",
+      dry_run: true,
+      again: "again",
+    });
+    expect(dry[0]?.person).toContain("You can paste it as it is once it is filed.");
     const long = of(45, "貓".repeat(22001));
     expect(long).toContain("It has to be shorter before it is pasted.");
     expect(long).not.toContain("You can paste it as it is.");

@@ -1,5 +1,5 @@
 /**
- * Where quoted text ends (D-86 to D-91), for the two places that must not
+ * Where quoted text ends (D-86 to D-92), for the two places that must not
  * touch it: the final-pass check, which never splits it, and the reader of
  * scene names, which never changes it. Wherever the marks can be read in
  * two ways the quoted text is taken as longer, which only refuses a cut or
@@ -42,19 +42,37 @@ const LETTER = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Ar
 /** What a word ends in where a mark after it may be an apostrophe: "the kids' club", "goin' home", "rock 'n' roll". */
 const SHORTENED = /(?:s|in|(?<!\p{L})(?:n|o|th|an|wi|ol|lil|po|mo|cap))$/iu;
 
-/** What a mark stands after when it may be an inch or a foot and close nothing: 5", 8 ″ as typed on a keyboard (D-91). */
-const MEASURED = /\p{N}\s*$/u;
+/** What a mark stands after when it may be an inch or a foot and close nothing: 5", 8 ″ as typed on a keyboard, 五" (D-91, D-92). */
+const MEASURED = /[\p{N}〇一二三四五六七八九十百千兩两半]\s*$/u;
 
-/** The curly and angled quotes, which a typist's inch mark is turned into as well. */
-const PAIRED = new Set(["“", "„", "«", "‹"]);
+/** What may follow a mark that closes: the end, a space, a mark that ends or joins text, or one that closes what is around it. */
+const ENDS = /^(?:$|[\s,;:!?。，．；：！？、·・)\]}）］｝」』》〉】〕〗〞〟”’›/／]|\.(?![.\d]))/u;
+
+/** What stands before a mark that may open a quote with a space after it: a space, a colon, a dash, an opening bracket or quote. */
+const LEADS_IN = /[\s:：，、;；—–\-([{（［｛「『《〈【〔〖〝“‘«‹]$/u;
+
+/**
+ * Whether the mark at `i` can do nothing but close the quote it stands in
+ * (D-92), in any script. It may be an inch after a number, and it may open a
+ * quote in the quote where text follows it at once ("今晚："紅茶"), or where a
+ * space does after a space, a colon or the like.
+ */
+function onlyCloses(text: string, i: number): boolean {
+  const before = text.slice(0, i);
+  const after = text.slice(i + 1, i + 3);
+  return (
+    !MEASURED.test(before) && ENDS.test(after) && !(/^\s/.test(after) && LEADS_IN.test(before))
+  );
+}
+
+/** The quotes with a mark for each end; the brackets that quote nothing are not of them. */
+const PAIRED = new Set(["“", "„", "«", "‹", "「", "『", "《", "〈", "【", "〔", "〖", "〝"]);
 
 /**
  * The end of text from `at` in quotes with one mark for both ends (D-91).
- * The first mark after it is taken only when it can do nothing but close: it
- * stands after no number (an inch) and, but for a quote with spaces inside
- * its marks, no space (a quote in the quote), and no letter or number
- * follows it. Otherwise the text's last mark is taken, so what stands
- * between is never touched. With one mark too many nobody can tell which
+ * The first mark after it is taken only when it can do nothing but close.
+ * Otherwise the text's last mark is taken, so what stands between is never
+ * touched. With one mark too many nobody can tell which
  * are the pairs, and the quote runs to the end.
  */
 function sameMarkEnd(text: string, at: number): number {
@@ -63,17 +81,13 @@ function sameMarkEnd(text: string, at: number): number {
   const first = text.indexOf(mark, at + 1);
   const inch = JOINED.test(text[at - 1] ?? "") || (spaced && MEASURED.test(text.slice(0, at)));
   if (first === -1 || inch || text.slice(at).split(mark).length % 2 === 0) return text.length;
-  const closes =
-    !MEASURED.test(text.slice(at + 1, first)) &&
-    !JOINED.test(text[first + 1] ?? "") &&
-    (spaced || !/\s/.test(text[first - 1] ?? ""));
-  return closes ? first : text.lastIndexOf(mark);
+  return onlyCloses(text, first) ? first : text.lastIndexOf(mark);
 }
 
 /**
- * Whether the mark at `i`, which would close a curly or angled quote, may
- * stand inside it (D-91): a later mark closes a quote that nothing opened,
- * and it is not the inch and this one the quote's end.
+ * Whether the mark at `i`, which would close a quote with a mark for each
+ * end, may stand inside it (D-91): a later mark closes a quote that nothing
+ * opened, and it is not the inch and this one the quote's end.
  */
 function maybeInside(text: string, i: number, open: string, close: string): boolean {
   let depth = 0;
@@ -81,8 +95,7 @@ function maybeInside(text: string, i: number, open: string, close: string): bool
     const here = text[j] ?? "";
     if (here === open) depth += 1;
     else if (close.includes(here)) {
-      if (depth === 0 && (MEASURED.test(text.slice(0, i)) || !MEASURED.test(text.slice(0, j))))
-        return true;
+      if (depth === 0 && (!onlyCloses(text, i) || !MEASURED.test(text.slice(0, j)))) return true;
       depth = Math.max(0, depth - 1);
     }
   }
@@ -124,10 +137,7 @@ function singleEnd(text: string, at: number): number {
     // nothing (D-90); one further on that can only close still counts.
     if (closed && /s/i.test(before) && /^\s\p{L}/u.test(text.slice(i + 1))) continue;
     end = i;
-    sure =
-      !JOINED.test(after) &&
-      !SHORTENED.test(text.slice(0, i)) &&
-      !MEASURED.test(text.slice(at + 1, i));
+    sure = onlyCloses(text, i) && !SHORTENED.test(text.slice(0, i));
     if (sure) depth -= 1;
     closed = sure && depth <= 0 && /[.,;:!?。，；：！？、]/u.test(after);
   }

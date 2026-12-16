@@ -42,6 +42,13 @@ const linesOf = (text: string): string[] =>
 /** A line with nothing on it but spaces. */
 const blank = (line: string): boolean => line.trim() === "";
 
+/** What opens a line; in "-2 °C" the sign is the text's own (D-86). */
+const BULLET = /^ *- /;
+
+/** A line's text as it is written, but for the spaces each of its lines ends in, which are the page's. */
+const written = (block: Block): string =>
+  block.raw.map((line) => line.replace(/[ \t]+$/, "")).join("\n");
+
 /** A prompt as a tree: a heading holds its section or shot, and a line the lines indented under it. */
 function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
   const root: Block = { depth: 0, raw: [], body: "", kids: [], parent: null, gap: 0 };
@@ -56,8 +63,7 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
       continue;
     }
     const heading = /^(#{2,3}) /.exec(line)?.[1];
-    // Only "- " opens a line: in "-2 °C" the sign is the text's own (D-86).
-    const bullet = /^ *- /.test(line);
+    const bullet = BULLET.test(line);
     const indent = /^ */.exec(line)?.[0].length ?? 0;
     if (heading === undefined && !bullet && last.depth > 2 && indent >= (last.depth - 3) * 2 + 2) {
       // A further line of the same text, and the blank lines inside it.
@@ -84,7 +90,7 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
   for (const block of all)
     block.body = block.raw
       .filter((line) => !blank(line))
-      .map((line, n) => (n === 0 ? line.replace(/^ *- /, "") : line).replace(/[ \t]+/g, " ").trim())
+      .map((line, n) => (n === 0 ? line.replace(BULLET, "") : line).replace(/[ \t]+/g, " ").trim())
       .join("\n");
   return { root, all, at };
 }
@@ -324,11 +330,9 @@ function fits(from: Block, to: Block): "same" | "cut" | null {
   // and the blank lines inside it (D-86, D-87). Only the spaces a line ends
   // in, and the blank lines around the whole text, are the page's.
   if (from.whole !== undefined)
-    return from.raw.length === to.raw.length &&
-      (!from.inner || from.gap === to.gap) &&
-      from.raw.every((line, n) => line.replace(/[ \t]+$/, "") === to.raw[n]?.replace(/[ \t]+$/, ""))
-      ? "same"
-      : null;
+    return written(from) === written(to) && (!from.inner || from.gap === to.gap) ? "same" : null;
+  // "- 2 °C" in a list may be a reading below zero: its mark stays with it (D-92).
+  if (BULLET.test(from.raw[0] ?? "") !== BULLET.test(to.raw[0] ?? "")) return null;
   if (from.body === to.body) return "same";
   if (from.depth < 3) return null;
   const lead = leadOf(from.body);
@@ -349,7 +353,7 @@ export function isCutOf(from: string, to: string): boolean {
 }
 
 /** The copy's lines on the draft's: in order, and each under the line it stands under in the draft. */
-function align(draft: Block, copy: Block): Map<Block, Block> {
+function align(draft: Block, copy: Block, wholeFirst = true): Map<Block, Block> {
   const known = new Map<Block, Map<Block, number>>();
   const table = (from: Block, to: Block): number[][] => {
     const best = Array.from({ length: to.kids.length + 1 }, () =>
@@ -373,7 +377,7 @@ function align(draft: Block, copy: Block): Map<Block, Block> {
     const fit = fits(from, to);
     // A line that is never cut comes before any other: where the copy keeps one
     // of two equal lines, it is that one (D-91).
-    const worth = from.whole !== undefined ? 1_000_000 : fit === "same" ? 3000 : 2000;
+    const worth = wholeFirst && from.whole !== undefined ? 1_000_000 : fit === "same" ? 3000 : 2000;
     const score = fit === null ? 0 : worth + (table(from, to)[0]?.[0] ?? 0);
     known.set(from, (known.get(from) ?? new Map<Block, number>()).set(to, score));
     return score;
@@ -515,7 +519,14 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
   const draft = blocksOf(input.draft);
   const copy = blocksOf(input.text);
   markWhole(draft.at, input.model);
-  const matched = align(draft.root, copy.root);
+  let matched = align(draft.root, copy.root);
+  // Where the copy kept the wrong one of two equal lines, the lines between
+  // them have no place beside the never-cut one. Read line by line, only
+  // that one is missing, and that is what is told (D-92).
+  if (matched.size <= copy.all.length) {
+    const plain = align(draft.root, copy.root, false);
+    if (plain.size > matched.size) matched = plain;
+  }
   const placed = new Set(matched.values());
   const shown = (block: Block): string => block.body.replace(/\n/g, " ");
   const problems: string[] = [];
@@ -552,9 +563,13 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
   // What one quote runs over stays as it is, or goes with all its lines (D-90).
   for (const lines of new Set(draft.all.flatMap((b) => (b.quoted ? [b.quoted] : [])))) {
     const left = lines.filter((b) => matched.has(b));
-    if (left.length === 0 || lines.every((b) => matched.get(b)?.body === b.body)) continue;
+    const asWritten = (b: Block, n: number): boolean => {
+      const to = matched.get(b);
+      return to !== undefined && written(to) === written(b) && (n === 0 || to.gap === b.gap);
+    };
+    if (left.length === 0 || lines.every(asWritten)) continue;
     problems.push(
-      `A quote or a bracket runs over the lines ${lines.map((b) => `"${shown(b)}"`).join(", ")}, and only a part of them is left: keep them all as they are, or cut them all.`,
+      `A quote or a bracket runs over the lines ${lines.map((b) => `"${shown(b)}"`).join(", ")}, and only a part of them is left, or a sign or a space in them is not as it was: keep them all as they are, or cut them all.`,
     );
   }
   // Each section stands in the model prompt: a pass cuts in it, never all of it (D-86).
@@ -565,6 +580,20 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
       );
   for (const block of draft.all)
     if (block.whole !== undefined && !matched.has(block)) {
+      const at = draft.all.indexOf(block);
+      const twin = draft.all.findIndex(
+        (d) =>
+          d.whole === undefined &&
+          d.depth === block.depth &&
+          d.body === block.body &&
+          matched.has(d),
+      );
+      if (twin !== -1) {
+        problems.push(
+          `${block.whole} is never cut, and "${shown(block)}" stands twice in the draft: keep the ${twin < at ? "later" : "earlier"} one, after "${shown(draft.all[at - 1] as Block)}", and cut the ${twin < at ? "earlier" : "later"} one, which may go.`,
+        );
+        continue;
+      }
       // A line that stands elsewhere in the copy is told above.
       if (still.has(`${block.depth} ${block.body}`) && problems.length > 0) continue;
       problems.push(`${block.whole} is never cut, and this is missing: "${shown(block)}"`);
@@ -574,6 +603,19 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
     const bare = to.depth < 3 || to.body === leadOf(to.body);
     if (bare && to.kids.length === 0 && (from.kids.length > 0 || from.body !== to.body))
       problems.push(`"${shown(to)}" has nothing left under it.`);
+    // A quote that stays is as it was written, its spaces too (D-92).
+    if (from.whole === undefined && from.quoted === undefined) {
+      const [was, is] = [from, to].map((block) => {
+        const text = written(block);
+        return heldIn(text).map(([a, b]) => text.slice(a, b + 1));
+      }) as [string[], string[]];
+      const tight = (text: string): string => text.replace(/\s+/g, " ");
+      for (const quote of is)
+        if (!was.includes(quote) && was.some((one) => tight(one) === tight(quote)))
+          problems.push(
+            `The spaces or the lines in ${tight(quote)} are not as the draft has them: quoted text stays as it is written.`,
+          );
+    }
     // A cut never turns the draft's text into structure.
     const texts = to.body.split("\n");
     const before = new Set(from.body.split("\n"));

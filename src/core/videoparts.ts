@@ -181,6 +181,8 @@ export function targetWarnings(input: {
   markdown: string;
   label: string | null;
   stage: "draft" | "final";
+  /** A copy that is only checked, not filed: it can be pasted once it is (D-92). */
+  dry_run?: boolean | undefined;
   /** The length the person set, and where. */
   max_chars?: { characters: number; from: string } | undefined;
   /** The commands that get a shorter rewrite, for the agent. */
@@ -225,7 +227,7 @@ export function targetWarnings(input: {
             agent: `${size} ${over(`your person set (${own?.from ?? ""})`)}. First make the final pass (bungo --skill video-prompt). If its copy is still over, cuts alone will not do it: ${input.again}. The writer is told the length to aim for.`,
           }
         : {
-            person: `${size} ${over("you set")}, after the final pass. Cuts alone will not do it: say how the piece reads and that it should be shorter, and it is written again with that length as the aim.${within.seconds && within.prompt ? " You can paste it as it is." : ""}`,
+            person: `${size} ${over("you set")}, after the final pass. Cuts alone will not do it: say how the piece reads and that it should be shorter, and it is written again with that length as the aim.${within.seconds && within.prompt ? (input.dry_run ? " You can paste it as it is once it is filed." : " You can paste it as it is.") : ""}`,
             agent: `${size} ${over(`your person set (${own?.from ?? ""})`)}, after the final pass. Cuts alone will not do it: ${input.again}. The writer is told the length to aim for.`,
           },
     );
