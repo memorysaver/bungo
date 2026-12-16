@@ -25,6 +25,7 @@ import {
   soundIn,
   stateIn,
 } from "./rewrite.ts";
+import { outsideQuotes } from "./quotes.ts";
 import { sceneReader, withoutMarks } from "./scenenames.ts";
 import {
   asOneSecond,
@@ -257,17 +258,20 @@ export interface Line {
   whole?: true;
 }
 
+/** A text with one space for each run of them; in its quotes they are what is seen: “NO  ENTRY”, “NO / ENTRY” on two lines. */
+const spaced = (text: string): string => outsideQuotes(text, (part) => part.replace(/\s+/g, " "));
+
 /**
  * How a text is compared (D-84). Two texts are the same only when every
  * word, number and symbol is, its capitals too: what is set aside is the
- * spacing and one full stop at the end. "-2 EV" and "+2 EV" are never the
+ * spacing outside its quotes (D-93) and one full stop at the end. "-2 EV" and "+2 EV" are never the
  * same, nor are "mA" and "MA". No capital is set aside, not even a first
  * word's (D-90): "Mochi on the plate" is the cat and "mochi on the plate"
  * the food, and no rule can tell every such pair. Texts that differ in one
  * both stay, and are listed for the final pass.
  */
 export function sameKey(text: string): string {
-  const tight = text.normalize("NFC").replace(/\s+/g, " ").trim();
+  const tight = spaced(text.normalize("NFC").replace(/\r\n?/g, "\n")).trim();
   return /(?:\.\.|…)$/.test(tight) ? tight : tight.replace(/[.。．]$/u, "").trimEnd();
 }
 
@@ -970,7 +974,7 @@ export function buildModelPrompt(input: {
   const alsoThere: NearRepeat[] = [];
   for (const given of input.negatives) {
     // On one line, as it is written below: a ban wrapped in its field is that ban (D-90).
-    const text = inner(named(given.text, given.from)).replace(/\s+/g, " ");
+    const text = spaced(inner(named(given.text, given.from))).replace(/\s*[\r\n]\s*/g, " ");
     const line: Line = { from: given.from, text };
     const ban = FORBIDS.test(line.text);
     const twin =

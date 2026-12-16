@@ -1,7 +1,8 @@
 /**
- * Where quoted text ends (D-86 to D-92), for the two places that must not
- * touch it: the final-pass check, which never splits it, and the reader of
- * scene names, which never changes it. Wherever the marks can be read in
+ * Where quoted text ends (D-86 to D-93), for the places that must not
+ * touch it: the final-pass check, which never splits it, the reader of
+ * scene names, which never changes it, and the comparing of two texts,
+ * which never sets its spaces aside. Wherever the marks can be read in
  * two ways the quoted text is taken as longer, which only refuses a cut or
  * leaves a name as it is.
  */
@@ -81,7 +82,25 @@ function sameMarkEnd(text: string, at: number): number {
   const first = text.indexOf(mark, at + 1);
   const inch = JOINED.test(text[at - 1] ?? "") || (spaced && MEASURED.test(text.slice(0, at)));
   if (first === -1 || inch || text.slice(at).split(mark).length % 2 === 0) return text.length;
-  return onlyCloses(text, first) ? first : text.lastIndexOf(mark);
+  return onlyCloses(text, first) && !within(text, at, first) ? first : text.lastIndexOf(mark);
+}
+
+/**
+ * Whether the place `i` stands in a quote or a bracket of another kind that
+ * opened after `at` and closes after `i` (D-93): a mark there is that one's
+ * text, as the bracket in “Type ], then Enter”.
+ */
+function within(text: string, at: number, i: number): boolean {
+  const own = text[at] ?? "";
+  for (let k = at + 1; k < i; k += 1) {
+    const here = text[k] ?? "";
+    if (here === own || (CLOSES[own] ?? (/[‘‚]/.test(own) ? "’‘" : own)).includes(here)) continue;
+    const end = quoteEnd(text, k);
+    if (end === -1 || end === text.length) continue;
+    if (end > i) return true;
+    k = end;
+  }
+  return false;
 }
 
 /**
@@ -137,7 +156,7 @@ function singleEnd(text: string, at: number): number {
     // nothing (D-90); one further on that can only close still counts.
     if (closed && /s/i.test(before) && /^\s\p{L}/u.test(text.slice(i + 1))) continue;
     end = i;
-    sure = onlyCloses(text, i) && !SHORTENED.test(text.slice(0, i));
+    sure = onlyCloses(text, i) && !SHORTENED.test(text.slice(0, i)) && !within(text, at, i);
     if (sure) depth -= 1;
     closed = sure && depth <= 0 && /[.,;:!?。，；：！？、]/u.test(after);
   }
@@ -145,26 +164,51 @@ function singleEnd(text: string, at: number): number {
   return sure ? end : Math.max(end, between);
 }
 
+/** The ends found in the text read last: one quote is asked for from many places. */
+const found: { text: string; ends: Map<number, number> } = { text: "", ends: new Map() };
+
 /**
  * Where text quoted or bracketed from `at` ends: the place of the mark that
  * closes it, the text's length when nothing does, or -1 when no quote and no
  * bracket opens there.
  */
 export function quoteEnd(text: string, at: number): number {
+  if (found.text !== text) {
+    found.text = text;
+    found.ends = new Map();
+  }
+  const { ends } = found;
+  const known = ends.get(at);
+  if (known !== undefined) return known;
+  const end = endFrom(text, at);
+  ends.set(at, end);
+  return end;
+}
+
+function endFrom(text: string, at: number): number {
   const open = text[at] ?? "";
   const before = text[at - 1] ?? "";
   if (/[‘‚]/.test(open) || (open === "'" && !JOINED.test(before))) return singleEnd(text, at);
   const close = CLOSES[open];
   if (close === undefined) return -1;
   if (close === open) return sameMarkEnd(text, at);
-  let depth = 0;
-  for (let i = at; i < text.length; i += 1) {
+  const quotes = PAIRED.has(open);
+  let depth = 1;
+  for (let i = at + 1; i < text.length; i += 1) {
     const here = text[i] ?? "";
-    if (i > at && close.includes(here)) {
-      if (depth === 1 && PAIRED.has(open) && maybeInside(text, i, open, close)) continue;
+    if (close.includes(here)) {
+      if (depth === 1 && quotes && maybeInside(text, i, open, close)) continue;
       depth -= 1;
       if (depth === 0) return i;
     } else if (here === open) depth += 1;
+    else {
+      // What another quote or bracket holds closes nothing out here (D-93).
+      const inner = quoteEnd(text, i);
+      if (inner === -1) continue;
+      if (inner < text.length) i = inner;
+      // Nobody can tell whether a bracket closes in a quote that never does.
+      else if (!quotes && !JOINED.test(text[i - 1] ?? "")) return text.length;
+    }
   }
   return text.length;
 }
@@ -180,4 +224,15 @@ export function quotedIn(text: string): [number, number][] {
     i = end;
   }
   return out;
+}
+
+/** A text with `change` made to what stands outside its quotes; what is quoted stays as it is written (D-93). */
+export function outsideQuotes(text: string, change: (part: string) => string): string {
+  let made = "";
+  let from = 0;
+  for (const [a, b] of quotedIn(text)) {
+    made += change(text.slice(from, a)) + text.slice(a, b);
+    from = b;
+  }
+  return made + change(text.slice(from));
 }

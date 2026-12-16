@@ -4717,6 +4717,183 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     expect(told[0]).toContain("and cut the earlier one, which may go.");
   });
 
+  test("a line keeps its indent and the space after its bullet, which say what it is under (D-93)", () => {
+    const built = build((doc) => {
+      doc.scenes[0].picture = "A board\n  over two lines\n\nand a last line.";
+      doc.scenes[0].sound = {
+        bed: "kitchen hum",
+        music: null,
+        cues: [{ at: 5, sound: "clack", serves: "the beat" }],
+      };
+      doc.piece.dialogue_lock.lines = [{ speaker: "Pip", line: "Now.", at_seconds: 5 }];
+      doc.scenes[0].dialogue = [{ speaker: "Pip", line: "Now.", at_seconds: 5 }];
+      doc.scenes[1].dialogue = [];
+    });
+    const second = "  - At 5 s:\n    - Sound: clack\n";
+    expect(built.markdown).toContain(second);
+    const problems = (from: string, to: string) => {
+      const text = built.markdown.replace(from, to);
+      expect(text, to).not.toBe(built.markdown);
+      return checkFinalPrompt({ draft: built.markdown, model: built.prompt.model, text }).problems;
+    };
+    for (const to of [
+      "   - At 5 s:\n",
+      "  -  At 5 s:\n",
+      "  -   At 5 s:\n",
+      "  -\tAt 5 s:\n",
+      " - At 5 s:\n",
+      "\t- At 5 s:\n",
+    ])
+      expect(problems("  - At 5 s:\n", to), JSON.stringify(to)).not.toEqual([]);
+    expect(problems("  - At 5 s:\n", "   - At 5 s:\n").join("\n")).toContain(
+      '"At 5 s:" differs from the draft in its spaces, its indent or its "- " only: write it as the draft has it.',
+    );
+    expect(problems("    - Sound: clack\n", "     - Sound: clack\n")).not.toEqual([]);
+    expect(problems("    over two lines", "        over two lines")).not.toEqual([]);
+    expect(problems("- A board", "-  A board")).not.toEqual([]);
+    // Spaces at a line's end and between its words are the page's, as before.
+    expect(problems("  - At 5 s:\n", "  - At 5 s:  \n")).toEqual([]);
+    expect(problems("over two lines", "over  two lines")).toEqual([]);
+  });
+
+  test("a bracket or a quote never closes inside what another one holds (D-93)", () => {
+    const pictured = (picture: string) =>
+      build((doc) => {
+        doc.scenes[0].picture = picture;
+      });
+    for (const [text, less] of [
+      [
+        "A menu (reading “1) Tea, 2) Cake, 3) Jam”) hangs above the stove.",
+        "A menu (reading “1) Tea, 3) Jam”) hangs above the stove.",
+      ],
+      [
+        'A menu (reading "1) Tea, 2) Cake, 3) Jam") hangs above the stove.',
+        'A menu (reading "1) Tea, 3) Jam") hangs above the stove.',
+      ],
+      [
+        "A menu (reading '1) Tea, 2) Cake, 3) Jam') hangs above the stove.",
+        "A menu (reading '1) Tea, 3) Jam') hangs above the stove.",
+      ],
+      ["菜單（寫著「1）茶，2）蛋糕，3）果醬」）掛著。", "菜單（寫著「1）茶，3）果醬」）掛著。"],
+      ["A key [a “]”, tea, jam] glows.", "A key [a “]”, jam] glows."],
+      ["A sign “press (”), tea, jam” glows.", "A sign “press (”), jam” glows."],
+      ['A sign "press “"”, tea, jam", red" glows.', 'A sign "press “"”, jam", red" glows.'],
+      // Nobody can tell where the bracket ends: its quote never does.
+      [
+        'A menu (reading "1) Tea, 2) Cake, 3) Jam) hangs.',
+        'A menu (reading "1) Tea, 3) Jam) hangs.',
+      ],
+    ] as const) {
+      const built = pictured(text);
+      expect(built.markdown).toContain(text);
+      const { problems } = checkFinalPrompt({
+        draft: built.markdown,
+        model: built.prompt.model,
+        text: built.markdown.replace(text, less),
+      });
+      expect(problems, text).not.toEqual([]);
+    }
+    for (const text of [
+      "A placard [reading “Type ], Scene 2, then Enter”]",
+      'A placard [reading "Type ], Scene 2, then Enter"]',
+      "A placard (reading “Type ), Scene 2, then Enter”)",
+      "A placard “press [”], Scene 2, then Enter”",
+      "A placard «press “»”, Scene 2, then Enter»",
+    ]) {
+      const built = pictured(text);
+      expect(built.markdown, text).toContain(text);
+      expect(built.warnings.join("\n"), text).toContain("because it stands in quotes");
+    }
+    // An aside and an inch in it are cut as before.
+    expect(isCutOf('- A menu (red, 5" wide) hangs. Pip waits.', "- A menu hangs. Pip waits.")).toBe(
+      true,
+    );
+    expect(
+      isCutOf("- A menu (a “red” one) hangs, a cup tips.", "- A menu (a “red” one) hangs."),
+    ).toBe(true);
+  });
+
+  test("each quote that stays is compared with the one in its place (D-93)", () => {
+    const both = "The display changes from “NO  ENTRY” to “NO ENTRY”.";
+    const built = build((doc) => {
+      doc.scenes[0].picture = `${both} Pip waits.`;
+    });
+    const check = (to: string) =>
+      checkFinalPrompt({
+        draft: built.markdown,
+        model: built.prompt.model,
+        text: built.markdown.replace(both, to),
+      }).problems;
+    expect(check(both)).toEqual([]);
+    for (const to of [
+      "The display changes from “NO ENTRY” to “NO ENTRY”.",
+      "The display changes from “NO  ENTRY” to “NO  ENTRY”.",
+      "The display changes from “NO ENTRY” to “NO  ENTRY”.",
+    ])
+      expect(check(to).join("\n"), to).toContain("differs from the draft in its spaces");
+    // Also where one of them was cut.
+    expect(isCutOf("- A “GO  SLOW” sign, a “GO SLOW” sign.", "- A “GO SLOW” sign.")).toBe(false);
+    expect(isCutOf("- A “GO  SLOW” sign, a “GO SLOW” sign.", "- A “GO  SLOW” sign.")).toBe(true);
+  });
+
+  test("two texts whose quotes differ in their spaces or lines both stay (D-93)", () => {
+    const states = (end: string, start: string) =>
+      build((doc) => {
+        doc.scenes[0].state = { start: "lever up", end };
+        doc.scenes[1].state = { start, end: "lever down" };
+      });
+    for (const [end, start] of [
+      ["“NO ENTRY”", "“NO\nENTRY”"],
+      ["“NO ENTRY”", "“NO  ENTRY”"],
+      ['The display reads "NO ENTRY"', 'The display reads "NO\nENTRY"'],
+    ] as const) {
+      const built = states(end, start);
+      expect(built.markdown).toContain("As the shot starts: ");
+      expect(built.markdown.match(/As the shot starts: .*NO/g), start).toHaveLength(1);
+      expect(built.prompt.model.left_out.map((l) => l.from)).not.toContain(
+        "scenes.scene-2.state.start",
+      );
+      // The pair is listed all the same.
+      expect(built.prompt.model.near_repeats.flatMap((n) => n.again.map((a) => a.from))).toContain(
+        "scenes.scene-2.state.start",
+      );
+    }
+    // Outside quotes a line break is only the page's.
+    expect(states("The lever is\ndown", "The lever is down").markdown).not.toContain(
+      "As the shot starts: The lever",
+    );
+    expect(sameKey("A  board “A  B”.")).toBe(sameKey("A board “A  B”"));
+    expect(sameKey("“A  B”")).not.toBe(sameKey("“A B”"));
+    expect(sameKey("“A\r\nB”")).toBe(sameKey("“A\nB”"));
+  });
+
+  test("an equal line in another shot is never named as the one to cut (D-93)", () => {
+    const built = build((doc) => {
+      doc.scenes[0].picture = "On screen: TEA";
+      doc.scenes[1].on_screen = "TEA (screen-only)";
+    });
+    const at = built.markdown.lastIndexOf("- On screen: TEA\n");
+    expect(at).toBeGreaterThan(built.markdown.indexOf("### Shot 2"));
+    const { problems } = checkFinalPrompt({
+      draft: built.markdown,
+      model: built.prompt.model,
+      text: built.markdown.slice(0, at) + built.markdown.slice(at + "- On screen: TEA\n".length),
+    });
+    expect(problems).toEqual([
+      'A spoken line or text on screen is never cut, and this is missing: "On screen: TEA"',
+    ]);
+  });
+
+  test("a line of very many equal parts is read in little time (D-93)", () => {
+    const ticks = (n: number) => `- ${"tick, ".repeat(n)}tock.`;
+    const began = performance.now();
+    expect(isCutOf(ticks(120), ticks(120).replace("tock", "tack"))).toBe(false);
+    expect(isCutOf(ticks(800), ticks(800).replace("tock", "tack"))).toBe(false);
+    expect(isCutOf(ticks(800), ticks(799))).toBe(true);
+    expect(isCutOf(ticks(800), ticks(3))).toBe(true);
+    expect(performance.now() - began).toBeLessThan(10_000);
+  });
+
   test("of two equal lines the one that is never cut is the one that stays (D-91)", () => {
     const built = build((doc) => {
       doc.scenes[0].picture = "On screen: TEA";

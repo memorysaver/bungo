@@ -241,15 +241,16 @@ export function nearRepeats(
     if (again.length > 0)
       found.push({ from: rule.from, where: rule.where, text: bare(rule.text), again });
   }
-  // Two whole texts that differ in a capital alone both stay (D-90), so each
-  // such pair is told, however short.
+  // Two whole texts that differ in a capital, or in the spaces of a quote,
+  // alone both stay (D-90, D-93), so each such pair is told, however short.
+  const loose = (text: string): string => text.toLowerCase().replace(/\s+/g, " ");
   const told = new Set(found.flatMap((n) => n.again.map((b) => `${n.from} ${b.from}`)));
   for (const [u, a] of units.entries()) {
     const again = units.slice(u + 1).filter((b) => {
       const [one, two] = [sameKey(a.text), sameKey(b.text)];
       return (
         one !== two &&
-        one.toLowerCase() === two.toLowerCase() &&
+        loose(one) === loose(two) &&
         bar(a.scope, b.scope) !== null &&
         !told.has(`${a.from} ${b.from}`)
       );

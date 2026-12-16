@@ -18954,7 +18954,9 @@ export async function cmdVideoPromptFinal(
     cuts,
     warnings,
     person_warnings: told.map((w) => w.person),
-    ready_to_paste: ready,
+    // Only a copy on file is one to paste (D-93).
+    ready_to_paste: ready && !options.dryRun,
+    within_target: ready,
   };
   if (options.dryRun)
     return {

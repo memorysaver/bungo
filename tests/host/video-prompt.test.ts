@@ -607,9 +607,18 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(dry).toContain("once it is filed (it would be final-prompt.md)");
     expect(dry).toContain("You can paste it as it is once it is filed.");
     expect(dry).not.toContain("You can paste it as it is.");
+    // In JSON too only a copy on file is ready (D-93).
+    const asJson = async (...more: string[]) => {
+      const { ready_to_paste, within_target } = JSON.parse(
+        (await cli([...pass, "--json", ...more])).out,
+      );
+      return { ready_to_paste, within_target };
+    };
+    expect(await asJson("--dry-run")).toEqual({ ready_to_paste: false, within_target: true });
     expect((await cli(pass)).out).toContain("You can paste it as it is.");
+    expect(await asJson()).toEqual({ ready_to_paste: true, within_target: true });
     expect(REFERENCES.map((doc) => doc.text).join("\n")).toContain(
-      "(false when the piece or the copy is outside what Kling 4.5 takes)",
+      "(false when the piece or the copy is outside what Kling 4.5 takes, and always with `--dry-run`, which files nothing)",
     );
   });
 

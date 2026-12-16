@@ -45,6 +45,9 @@ const blank = (line: string): boolean => line.trim() === "";
 /** What opens a line; in "-2 °C" the sign is the text's own (D-86). */
 const BULLET = /^ *- /;
 
+/** The spaces a line opens with, with its bullet and what follows that. */
+const opening = (line: string): string => /^[ \t]*(?:- +)?/.exec(line)?.[0] ?? "";
+
 /** A line's text as it is written, but for the spaces each of its lines ends in, which are the page's. */
 const written = (block: Block): string =>
   block.raw.map((line) => line.replace(/[ \t]+$/, "")).join("\n");
@@ -87,12 +90,55 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
     all.push(last);
     at.push(last);
   }
-  for (const block of all)
-    block.body = block.raw
-      .filter((line) => !blank(line))
-      .map((line, n) => (n === 0 ? line.replace(BULLET, "") : line).replace(/[ \t]+/g, " ").trim())
-      .join("\n");
+  for (const block of all) block.body = bodyOf(block);
   return { root, all, at };
+}
+
+/**
+ * A line's text without its bullet, with one space for each run of them and
+ * no blank line. What stands in quotes or brackets is as it was written
+ * (D-93), so each quote of a copy is compared with the one in its place.
+ */
+function bodyOf(block: Block): string {
+  const text = written(block).replace(BULLET, "");
+  const tidy = (part: string): string => part.replace(/[ \t]*\n\s*/g, "\n").replace(/[ \t]+/g, " ");
+  let made = "";
+  let from = 0;
+  for (const [a, b] of heldIn(text)) {
+    made += tidy(text.slice(from, a)) + text.slice(a, b + 1);
+    from = b + 1;
+  }
+  return (made + tidy(text.slice(from))).trim();
+}
+
+/**
+ * Whether the copy's line stands where the draft's does on the page (D-93).
+ * Its indent says what it is under: one space more or less, or a second one
+ * after the bullet, and Markdown puts the lines below it beside it.
+ */
+function placedAlike(from: Block, to: Block): boolean {
+  const [was, is] = [opening(from.raw[0] ?? ""), opening(to.raw[0] ?? "")];
+  // Where its first part was cut, what follows the bullet is one space.
+  if (is !== was && is !== was.replace(/- +$/, "- ")) return false;
+  // A text's own line after a list in that text: without its blank line it is the list's.
+  if (!BULLET.test(was) && (from.parent?.depth ?? 0) > 2 && from.gap > 0 !== to.gap > 0)
+    return false;
+  const [old, now] = [from, to].map((block) =>
+    block.raw
+      .slice(1)
+      .filter((line) => !blank(line))
+      .map(opening),
+  ) as [string[], string[]];
+  // A line set in four spaces or more is code after a blank line and text without one.
+  const set = (from.depth - 3) * 2 + 2 + 4;
+  if (
+    [...old, ...now].some((indent) => indent.search(/\S|$/) >= set) &&
+    from.raw.map(blank).join() !== to.raw.map(blank).join()
+  )
+    return false;
+  return old.length === now.length
+    ? old.every((indent, n) => indent === now[n])
+    : now.every((indent) => old.includes(indent));
 }
 
 /** What opens a line and says what it is or when: kept as long as the line is. */
@@ -275,47 +321,86 @@ function mayGo(all: readonly Clause[], i: number, j: number): boolean {
   return true;
 }
 
+/** How many steps the reading of one line takes at most. */
+const MOST_STEPS = 2_000_000;
+
 /** Whether text `to` is text `from` with whole sentences, or whole parts of one, taken out. */
 function cutsOnly(from: string, to: string, entries: boolean): boolean {
   const all = clausesOf(from, entries);
   const flat = (mark: string): string[] =>
     mark.trim() === "" ? [mark] : [mark, mark.replace(/\n/g, " ")];
-  const failed = new Set<string>();
-  const go = (i: number, at: number): boolean => {
-    const key = `${i} ${at}`;
-    if (failed.has(key)) return false;
-    // The copy may end here, with its last part's mark, the draft's last, or a stop.
-    const left = to.slice(at).trim();
-    if (i >= 0 && mayGo(all, i, all.length)) {
-      const ends = all.slice(i).filter((c) => c.apart === 3 || c === all.at(-1));
-      if (["", ".", "。", ...ends.map((c) => c.mark.trim())].includes(left)) return true;
-    }
+  let steps = 0;
+  /** Where the copy can go on after part `i`, kept, whose text ends at `at`: the next part it keeps, and its end. */
+  function* after(i: number, at: number): Generator<[number, number]> {
+    const before = all[i];
+    // What the parts gone so far say of the next that stays.
+    let tied = -1;
+    let opener = -1;
+    let apart = 0;
+    let joins = i < 0 ? [""] : [];
     for (let j = i + 1; j < all.length; j += 1) {
-      if (!mayGo(all, i, j)) continue;
+      steps += 1;
+      const part = all[j] as Clause;
+      const last = all[j - 1];
+      if (last && j - 1 > i) {
+        if (last.tied) {
+          // It goes only with its whole sentence, and that of part `i` stays.
+          if (last.sentence === before?.sentence) return;
+          tied = last.sentence;
+        }
+        // The part that opens a sentence carries the rest of it.
+        if (all[j - 2]?.half !== last.half) opener = last.half;
+      }
       // Two parts that now meet stay as far apart as what stood between them.
-      const between = i < 0 ? [] : all.slice(i, j);
-      const apart = Math.max(...between.map((c) => c.apart));
-      const joins =
-        i < 0
-          ? [""]
-          : [...new Set(between.filter((c) => c.apart === apart).flatMap((c) => flat(c.mark)))];
+      if (last && i >= 0) {
+        if (last.apart > apart) joins = [];
+        apart = Math.max(apart, last.apart);
+        if (last.apart === apart)
+          for (const mark of flat(last.mark)) if (!joins.includes(mark)) joins.push(mark);
+      }
+      if (part.sentence === tied || part.half === opener) continue;
       for (const join of joins) {
         if (!to.startsWith(join, at)) continue;
-        const forms = all[j]?.forms ?? [];
-        for (const form of forms) {
+        for (const form of part.forms) {
           // Only a part that did not open a sentence in the draft, and does now.
-          const opened = j === 0 || all[j - 1]?.apart === 3;
-          const asideGone = /^[(（]/.test(forms[0] ?? "") && !/^[(（]/.test(form);
+          const opened = j === 0 || last?.apart === 3;
+          const asideGone = /^[(（]/.test(part.forms[0] ?? "") && !/^[(（]/.test(form);
           const opensNow = (i < 0 || /[.!?。！？]/u.test(join)) && (!opened || asideGone);
           const next = at + join.length;
-          if (stands(to, form, next, opensNow) && go(j, next + form.length)) return true;
+          if (stands(to, form, next, opensNow)) yield [j, next + form.length];
         }
       }
     }
-    failed.add(key);
-    return false;
+  }
+  /** Whether the copy may end after part `i`: with its mark, the draft's last, or a stop. */
+  const ends = (i: number, at: number): boolean => {
+    const left = to.slice(at).trim();
+    if (i < 0 || left.length > 8 || !mayGo(all, i, all.length)) return false;
+    return ["", ".", "。"].includes(left)
+      ? true
+      : all
+          .slice(i)
+          .some((c, n, rest) => (c.apart === 3 || n === rest.length - 1) && c.mark.trim() === left);
   };
-  return go(-1, 0);
+  const seen = new Set<string>();
+  const open = [after(-1, 0)];
+  while (open.length > 0) {
+    // A line of very many parts that are alike can be read in more ways than
+    // can be tried: past that it is no cut that can be told (D-93).
+    if (steps > MOST_STEPS) return false;
+    const next = open.at(-1)?.next();
+    if (!next || next.done) {
+      open.pop();
+      continue;
+    }
+    const [j, at] = next.value;
+    const key = `${j} ${at}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (ends(j, at)) return true;
+    open.push(after(j, at));
+  }
+  return false;
 }
 
 /** A text that Markdown would read as more than text: a heading, a list, a quote, a rule, a code block. */
@@ -332,7 +417,7 @@ function fits(from: Block, to: Block): "same" | "cut" | null {
   if (from.whole !== undefined)
     return written(from) === written(to) && (!from.inner || from.gap === to.gap) ? "same" : null;
   // "- 2 °C" in a list may be a reading below zero: its mark stays with it (D-92).
-  if (BULLET.test(from.raw[0] ?? "") !== BULLET.test(to.raw[0] ?? "")) return null;
+  if (from.depth > 2 && !placedAlike(from, to)) return null;
   if (from.body === to.body) return "same";
   if (from.depth < 3) return null;
   const lead = leadOf(from.body);
@@ -528,7 +613,7 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
     if (plain.size > matched.size) matched = plain;
   }
   const placed = new Set(matched.values());
-  const shown = (block: Block): string => block.body.replace(/\n/g, " ");
+  const shown = (block: Block): string => block.body.replace(/\s+/g, " ");
   const problems: string[] = [];
   // A line that stays when the line it stands under is gone would be read
   // under another: another second, another shot, another section.
@@ -546,10 +631,15 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
       orphans.set(orphan.parent, [...(orphans.get(orphan.parent) ?? []), block]);
       continue;
     }
+    const spacesOnly = draft.all.some(
+      (d) => !matched.has(d) && shown(d) === shown(block) && fits(d, block) === null,
+    );
     problems.push(
-      alike.length > 0
-        ? `"${shown(block)}" is not in the place it has in the draft.`
-        : `"${shown(block)}" is not a line of the draft in its place, whole or with only whole sentences, or whole parts of one, cut.`,
+      spacesOnly
+        ? `"${shown(block)}" differs from the draft in its spaces, its indent or its "- " only: write it as the draft has it.`
+        : alike.length > 0
+          ? `"${shown(block)}" is not in the place it has in the draft.`
+          : `"${shown(block)}" is not a line of the draft in its place, whole or with only whole sentences, or whole parts of one, cut.`,
     );
   }
   for (const [parent, left] of orphans) {
@@ -584,6 +674,7 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
       const twin = draft.all.findIndex(
         (d) =>
           d.whole === undefined &&
+          d.parent === block.parent &&
           d.depth === block.depth &&
           d.body === block.body &&
           matched.has(d),
@@ -603,19 +694,6 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
     const bare = to.depth < 3 || to.body === leadOf(to.body);
     if (bare && to.kids.length === 0 && (from.kids.length > 0 || from.body !== to.body))
       problems.push(`"${shown(to)}" has nothing left under it.`);
-    // A quote that stays is as it was written, its spaces too (D-92).
-    if (from.whole === undefined && from.quoted === undefined) {
-      const [was, is] = [from, to].map((block) => {
-        const text = written(block);
-        return heldIn(text).map(([a, b]) => text.slice(a, b + 1));
-      }) as [string[], string[]];
-      const tight = (text: string): string => text.replace(/\s+/g, " ");
-      for (const quote of is)
-        if (!was.includes(quote) && was.some((one) => tight(one) === tight(quote)))
-          problems.push(
-            `The spaces or the lines in ${tight(quote)} are not as the draft has them: quoted text stays as it is written.`,
-          );
-    }
     // A cut never turns the draft's text into structure.
     const texts = to.body.split("\n");
     const before = new Set(from.body.split("\n"));
