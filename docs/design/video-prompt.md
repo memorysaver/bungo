@@ -1,4 +1,14 @@
-# The single-shot video prompt: one paste-ready prompt from a rewrite (D-67, D-68, D-69, D-70, D-71, D-72, D-73, D-74, D-75, D-76, D-77, D-78, D-79, D-80, D-81)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-83)
+
+Status of the split: accepted; implemented for 0.24.0, not released.
+D-82 gives the output two parts, the model prompt (`video-prompt.md`, the
+only text to paste) and the alignment sheet (`alignment.md`, for the
+person), and says each thing once. D-83 makes Kling 4.5, text to video,
+the one target, and supersedes the model-agnostic stance of D-67. Both
+are in "The two parts and the target (D-82, D-83)" below; where an older
+section describes the Markdown as eight sections, it describes the full
+record that `video-prompt.json` still keeps. Change C-44 carries the
+contract and replaces C-43 from 0.24.0; story S-29, roadmap item RM-84.
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -744,6 +754,130 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
+## The two parts and the target (D-82, D-83)
+
+### The request
+
+The owner found the prompt of 0.23.0 good and too repetitive, with text
+for people in what the model is given, and asked for two parts. Research
+into the official prompt guides of current video models (2026-12-16)
+found that every guide asks for what is seen and heard, that a piece of
+several shots is written as one list of shots in playing order with
+everything about a shot in its block, and that none asks for the same
+timetable once each for beats, camera, performance and sound. In a
+0.23.0 sample those four sections held 138 time ranges. The owner then
+named Kling 4.5 as the target.
+
+### What goes where
+
+| Content                                  | Model prompt         | Alignment sheet                                                                                   |
+| ---------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
+| Length and shots                         | One short sentence   | The title and the sentence of D-73 in full, each shot's seconds and scene id, the duration to set |
+| `For: <label>`                           | Never                | Yes                                                                                               |
+| Art direction, cards                     | Yes                  | No                                                                                                |
+| Beats, camera, performance, sound, lines | Yes, under each shot | No                                                                                                |
+| The piece's sound, the lock's sentence   | Yes, in Audio        | No                                                                                                |
+| Negatives                                | Yes, on one line     | No                                                                                                |
+| Punchline                                | Never                | Yes                                                                                               |
+| Reasons (`serves`, a colour's `why`)     | Never                | Yes                                                                                               |
+| Warnings                                 | Never                | Yes                                                                                               |
+
+The model prompt is: one sentence ("One video of 12 seconds, 2 shots.",
+or "... one continuous take, no cut." with one shot), then Art direction,
+Characters and props, Shots, Audio, Negatives. An empty section is left
+out: "None." told the person the section was not forgotten, and tells a
+model nothing. Scene ids never appear in it.
+
+A shot's heading gives its seconds (`### Shot 2 (7–12 s)`). Under it, in
+playing order: the picture, how it is entered, its camera, its text on
+screen, its sound bed, its state at the start, then each beat with its
+camera, performance, sounds and lines nested under it, then its state at
+the end and how it is left. Beats leave no gap (the host checks), so a
+beat after the first only says when it starts ("From 9 s:"), the first
+starts with the shot, and no second is written twice. A line or a sound
+cue gives its own second only when it is not its beat's start. A thing
+with no second stands with its shot, or with the only beat of a
+one-beat shot; a cue on a quoted line stands with the line.
+
+Sound for the whole piece has its own Audio section, as Kling's template
+has (asset roles, overall settings, sequence of events, audio). Whole-
+piece performance, and camera settings every shot shares, open Shots.
+
+### Say each thing once
+
+The host removes only what is certain: a whole text, or a sentence of at
+least three words (six characters in a script without spaces), that is
+the same, letter case, spacing and outer punctuation aside, as one that
+already holds at that place: the whole piece, the shot, or the same beat.
+
+- A move in both the scene's camera and a beat stays on the beat, which
+  also says when, with what the move follows; a move that runs the whole
+  shot stays on the shot.
+- A cut given by both its shots is said once, by the one that says more.
+- A state a shot takes over from the one before, and a picture or a state
+  a beat already shows, are left out.
+- Lens, focus, light, effect, colour, sound bed and music that every shot
+  gives in the same words are said once for all shots.
+- Never shortened: an action, a spoken line, a timed cue, text on screen,
+  a handover that stays, the person's anchor, a card. The same words in
+  two beats, two cues or two lines are two events.
+
+Everything left out is listed on the sheet, and in `model.left_out`, with
+where it is said. Repeats in other words are for the writer (its packet
+says where each thing belongs), the reviewer (its check names them) and
+the agent's final pass (procedure `video-prompt`), which only cuts, in
+the copy it hands over, never in the evidence. The host does not judge
+whether two different sentences mean the same.
+
+The punchline section is not sent, so the packets say that its silence,
+turn, reaction and callback must be in the beats, and the reviewer checks
+that they are. bungo cannot check that itself; the sheet reminds the
+person beside the punchline.
+
+### Files, and what stays compatible
+
+`video-prompt.md` becomes the model prompt. The alternative, keeping it
+as the full text beside a new `model-prompt.md`, would leave a file every
+0.23.0 text calls paste-ready holding what must not be pasted. The name
+keeps its meaning, the text to paste, and so do `markdown`, `characters`,
+`max_chars` and `prompt_sha256`. The person's part is the new
+`alignment.md`. `video-prompt.json` stays `bungo-video-prompt/v1` with
+its eight `sections` unchanged, every field as filed, and gains `target`,
+`model` (opening, sections, shots, `left_out`) and `reasons`. `--json`
+gains `alignment`; the record gains `alignment_sha256` and `target`. No
+key is dropped. The label is now `Kling 4.5` where it was null. A prompt
+filed by an earlier build has no `alignment.md`; running the command
+again for the same rewrite files a new one in two parts.
+
+Every check of 0.23.0 stands: the seconds, the dialogue lock, the
+punchline's window, the escaping of headings (now in both files), the
+reviewer's breaks and the feasibility warnings. The warnings moved to the
+sheet with the rest of what is for the person.
+
+### The target (D-83)
+
+`VIDEO_TARGET` in `src/core/videoparts.ts` holds Kling 4.5's name and
+limits, from its text-to-video API reference: 45 seconds in one request,
+and a prompt whose English characters over 52,000 plus other characters
+over 22,000 come to at most 1. bungo counts ASCII characters as English
+and all others as the rest, which can only overstate the length. Kling
+publishes no prompt guide for 4.5; the format follows the one for 4.0:
+overall settings, then events by time, then audio; what is seen rather
+than praise; few negatives, with "no subtitles" and "no background
+music" said outright because the model adds both by itself; resolution
+and duration as settings. 4.5 takes no reference image and no Element, so
+the cards and the art direction carry the look in words.
+
+Warnings, never refusals: a piece over 45 seconds; a prompt over the
+limit; a prompt outside 4,000 to 7,000 characters, a guide drawn from
+what current models take, for which the person's `max_chars` stands in;
+and a label that names something else. Negatives stand on one line: things
+as "None of these, seen or heard: ...", and a text that already says no
+as written, so "no subtitles" is never read as its opposite.
+
+This is the one model name in the code. It is no route (rule 9): bungo
+never calls it.
+
 ## Compatibility
 
 - Every field is new and optional outside the mode; existing scripts,
@@ -770,7 +904,10 @@ person's step by the same id, and is never checked against the stored
 ## What it must not do
 
 - Call a video-generation API, or any model outside the routed steps.
-- Branch on a model's name or ship a model-specific format.
+- Claim another video model than its target, Kling 4.5 (D-83; until
+  0.24.0 it was to ship no model-specific format at all).
+- Put a warning, a reason or the punchline's explanation in the text the
+  model is given (D-82).
 - Write prompt content itself, or fill a missing section with its own
   words.
 - Ship an anchor, a card, an example look, a channel's settings or a
@@ -992,8 +1129,17 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
+The scenarios D-82 and D-83 add are in change C-44
+(`project-ledger/changes/C-44/specs/video-prompt/spec.md`): two-parts,
+one-shot-list, seconds-once, said-once, shared-once, events-kept,
+left-out-listed, negatives-line, target-limits, length-guide,
+other-label, skill-rule.
+
 ## Open questions
 
+0. Whether a list of shots or Kling's bare time segments gives better
+   results, and whether an English or a Chinese description does, needs
+   paid generations to answer (D-82, D-83).
 1. Whether the reviewer's `video_prompt` section should carry one
    verdict per section of the prompt, as seams do.
 2. Whether a person should edit the cards through a setup command
