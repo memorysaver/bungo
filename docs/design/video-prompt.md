@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-97)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-98)
 
 Status: the split is accepted and released in 0.24.0; the format of the
 model prompt (D-95) is accepted and implemented for 0.24.1, not released.
@@ -7,8 +7,10 @@ prose, one line a shot, whole seconds, the negatives last, and a final pass
 that cuts whole sentences. D-96, after its first review, reads music, camera
 moves and expression names where a field says more than the bare term, and
 D-97, after the second, keeps a text and tells the agent wherever those rules
-do not fit. Change C-58 carries the contract from 0.24.1 on and replaces C-55
-(and C-56 and C-57, never released); story S-30, roadmap item RM-85. Where an older part
+do not fit. D-98, after a reading of a whole prompt made by this version,
+takes the moves that only tell the time out of the other fields, opens a shot
+with its own way in, and gives narration its sentence. Change C-59 carries the
+contract from 0.24.1 on and replaces C-55 (and C-56 to C-58, never released); story S-30, roadmap item RM-85. Where an older part
 below differs from "The format of the model prompt", that section holds.
 
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -29,7 +31,7 @@ after the tenth, does the same for brackets, and keeps each line's indent, and D
 after the eleventh, lets a copy change no space at all.
 D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-thirteen are in "The two parts and the target (D-82 to D-97)" below; where an older
+thirteen are in "The two parts and the target (D-82 to D-98)" below; where an older
 section describes the Markdown as eight sections, it describes the full
 record that `video-prompt.json` still keeps. Change C-55 carries the
 contract, replaces C-54 and C-44 to C-53 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
@@ -781,7 +783,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-97)
+## The two parts and the target (D-82 to D-98)
 
 ### The request
 
@@ -854,7 +856,11 @@ whole number in the mode, and the host refuses any other with the numbers to
 use. Inside a line everything has one order: the cut, the framing with the
 move, the lens and the focus, what the frame holds and how it starts, then
 each beat's action, performance, sounds and lines, then how it ends. A cut is
-said once, by the shot it opens, from what both its shots and the seam say.
+said once, by the shot it opens, as that shot and the seam say it, seen from
+the side it cuts to: "剪到下一鏡" at the head of a shot points the wrong way.
+What the shot before says of its way out is used only where this one gives
+none, or only the same kind of cut; otherwise it is in `model.not_sent`, with
+a note (D-98).
 A beat's second is not printed: the order tells it. A beat may still start on
 a decimal, which orders its lines and its sounds. The one exception is the
 beat a scene marks `keyframe: true`, at most one, on a whole second, printed
@@ -877,8 +883,23 @@ move of the same kind needs a shot or a word of its own. A camera held still
 has no moment and stays the shot's. The camera's motivation is not
 sent: it is a reason, and reasons are the person's.
 
+A move that only tells the time in another field ("右搖後巷子往深處收", "焦點隨
+上搖移到臉") is written without it (D-98). After the move it is 之後 or 這時; a
+camera field that says it ahead of the move goes right behind the move, with
+all its words. Only the last move told can be meant so, and 這時 needs it to be
+the only one; anything else stays as written. The finished shot is then
+counted, and a move still named twice is told to the agent.
+
 **[Audio].** The sound that holds for the whole piece, and one sentence on
-what is spoken. Music that enters at a beat is that beat's sound.
+what is spoken: 沒有旁白，只說上面引號裡的台詞。 without narration,
+只說上面引號裡的旁白和台詞，沒有其他說話聲。 with it. How the narrator sounds
+stands before it, also when the script says it in the look, the performance or
+a card; the person's anchor stays whole. A speaker with no voice is told to the
+agent (D-98). Music that enters at a beat is that beat's sound.
+
+**The tone.** The writer is told that comedy and satire state in
+`piece.performance` how straight the piece is played. A punchline without such
+a word there makes a note; a word in the look does not count (D-98).
 
 **The last line.** No heading and no lead: 不要字幕。 always, 不要背景音樂。
 when the piece says it has none, and at most three of its own, the layers'
@@ -1439,12 +1460,13 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios from 0.24.1 on are in change C-58
-(`project-ledger/changes/C-58/specs/video-prompt/spec.md`), which replaces
+The scenarios from 0.24.1 on are in change C-59
+(`project-ledger/changes/C-59/specs/video-prompt/spec.md`), which replaces
 C-55 and adds: no-music-said, music-and-ban, move-at-its-beat, card-names,
 names-where-faces-act, look-denied, move-from-the-start,
 move-denied, move-told-nowhere-else, no-music-field, music-unclear,
-writing-on-a-face, kling-template, whole-seconds, keyframe, performance-tone,
+writing-on-a-face, move-as-a-time, move-as-a-time-unclear, way-in-only,
+narrated-audio, voice-missing, tone-missing, kling-template, whole-seconds, keyframe, performance-tone,
 faces-not-names, move-once, cut-once, line-after-action, last-line,
 negatives-limit, agent-notes, sheet-unchanged, final-pass-sentences,
 final-pass-headers, final-pass-old-format.
