@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-89)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-90)
 
 Status of the split: accepted; implemented for 0.24.0, not released.
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -11,12 +11,14 @@ makes the check of that copy one of structure. D-86, after the third,
 closes what was left in it. D-87, after the fourth, gives scene names one
 rule, applied to the fields as they were written. D-88, after the fifth,
 makes that rule safe by default, and the dropping of bans too. D-89, after
-the sixth, closes gaps in both and lets the camera lines be cut. D-83 makes Kling 4.5, text to video,
+the sixth, closes gaps in both and lets the camera lines be cut. D-90,
+after the seventh, sets no capital aside and keeps quoted text whole over
+its lines. D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-eight are in "The two parts and the target (D-82 to D-89)" below; where an older
+nine are in "The two parts and the target (D-82 to D-90)" below; where an older
 section describes the Markdown as eight sections, it describes the full
-record that `video-prompt.json` still keeps. Change C-50 carries the
-contract, replaces C-49 and C-44 to C-48 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
+record that `video-prompt.json` still keeps. Change C-51 carries the
+contract, replaces C-50 and C-44 to C-49 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -765,7 +767,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-89)
+## The two parts and the target (D-82 to D-90)
 
 ### The request
 
@@ -923,15 +925,17 @@ sentences around it may lean on it, and only in these cases:
   bells" under the sound is about what is heard, and in the negatives about
   what is seen too (D-85).
 
-Two texts are the same when every word, number and symbol is; only
-spacing, one closing stop and the capital of an ordinary first word are set
-aside. Where the capital may mean another thing the texts are compared as
-written (D-89): a first word of few letters or with a capital inside ("mA"
-and "MA", "MΩ" and "mΩ"), a known pair ("Polish" and "polish", "A scale"
-and "a scale"), and a name of this piece, one it writes with a capital
-inside a sentence, on a card or as a speaker ("Mochi" the cat, mochi on a
-plate). The list of known pairs is not complete; a word wrongly taken for
-one only leaves both texts in.
+Two texts are the same when every word, number and symbol is, capitals
+too; only spacing and one closing stop are set aside. A first word's capital was set aside
+at first. D-89 kept it for a list of words and the piece's names, and the
+next review found a name that the rule missed ("Mochi" the cat, "mochi" on
+a plate). No rule can tell every such pair, so D-90 sets none aside. What
+this costs: a state, a move, a light, a sound bed or a negative written
+once with a capital and once without stays in both places. Where all of
+two texts differ in a capital alone, the sheet lists the pair, and the
+final pass cuts one. Two closed lists are the exception, because there all
+of the text is one known phrase: the bans above ("No music", "no music")
+and the kinds of cut ("Hard cut", "hard cut").
 
 **Pointed to**, and never touched, is what reads alike: texts that share
 most of their telling words (word stems, or pairs of characters in a
@@ -977,9 +981,14 @@ accepts is safe by how it is built:
   single quote between two letters of a script that has apostrophes, or
   after a shortened word ("the kids' club", "goin' home"), is one; anywhere
   else it is a quote (D-87, D-88). Where one could close in two places the
-  longest that is plausible is taken (D-89), and what never closes, or
-  has one mark too many (5" tile), is not split to its end
-  (`src/core/quotes.ts`).
+  longest that is plausible is taken (D-89); a plural's mark after a quote
+  that closed before a comma or a stop ("'hot', …, the dogs' bowl") closes
+  nothing (D-90). What never closes, or has one mark too many (5" tile), is
+  not split to its end (`src/core/quotes.ts`).
+- A quote or a bracket that runs over several lines of a field, a list in
+  it too, is one thing: all its lines stay as they are, or all go (D-90).
+  The words a sound stands on (`Sound on "Listen: red, tea": clack`) are
+  never cut, only what is heard.
 - A part stands letter by letter as in the draft. Only a part that a cut
   made open its sentence may take a capital; "mA" never becomes "MA" where
   nothing went (D-88).
@@ -1007,7 +1016,9 @@ sentence, so "— the duck walking past" and "50mm lens." can each go from
 bungo's own camera line (D-89); before another number it does after a word
 of four letters or more. After a short form ("No. 5", "approx. 3 steps") it
 does not; that list is short too, and a short form not on it can be parted
-from its number. Every cut is listed for this reason, and
+from its number. A stop after a number or a short form ends nothing
+before a focal length either ("take 3. 50mm lens."), which only refuses a
+cut. Every cut is listed for this reason, and
 whether one lost meaning stays the agent's and the person's to judge.
 
 The copy stands in the prompt's own evidence folder so that one folder
@@ -1341,8 +1352,8 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios D-82 to D-89 add are in change C-50
-(`project-ledger/changes/C-50/specs/video-prompt/spec.md`): two-parts,
+The scenarios D-82 to D-90 add are in change C-51
+(`project-ledger/changes/C-51/specs/video-prompt/spec.md`): two-parts,
 one-shot-list, seconds-once, heard-in-order, quoted-cue, shot-names,
 left-out, never-left-out, near-repeats, negatives-line, target-limits,
 length-guide, other-label, final-pass, final-pass-refused, final-pass-tree, final-pass-parts,
@@ -1351,7 +1362,8 @@ final-pass-quotes, final-pass-moves, final-pass-sections, not-ready,
 exact-scene, whole-scene-name, names-before-words, never-another-shot,
 listed-names, name-inside-a-name, names-as-text, ban-with-a-time,
 final-pass-case, too-short, capitals-that-count, ban-of-a-part,
-ids-of-any-characters, camera-line-cuts, skill-rule.
+ids-of-any-characters, camera-line-cuts, capitals-are-words, final-pass-cue,
+final-pass-quoted-lines, final-pass-number, skill-rule.
 
 ## Open questions
 
