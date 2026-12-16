@@ -1,5 +1,5 @@
 /**
- * Where quoted text ends (D-86 to D-89), for the two places that must not
+ * Where quoted text ends (D-86 to D-91), for the two places that must not
  * touch it: the final-pass check, which never splits it, and the reader of
  * scene names, which never changes it. Wherever the marks can be read in
  * two ways the quoted text is taken as longer, which only refuses a cut or
@@ -42,6 +42,53 @@ const LETTER = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Ar
 /** What a word ends in where a mark after it may be an apostrophe: "the kids' club", "goin' home", "rock 'n' roll". */
 const SHORTENED = /(?:s|in|(?<!\p{L})(?:n|o|th|an|wi|ol|lil|po|mo|cap))$/iu;
 
+/** What a mark stands after when it may be an inch or a foot and close nothing: 5", 8 ″ as typed on a keyboard (D-91). */
+const MEASURED = /\p{N}\s*$/u;
+
+/** The curly and angled quotes, which a typist's inch mark is turned into as well. */
+const PAIRED = new Set(["“", "„", "«", "‹"]);
+
+/**
+ * The end of text from `at` in quotes with one mark for both ends (D-91).
+ * The first mark after it is taken only when it can do nothing but close: it
+ * stands after no number (an inch) and, but for a quote with spaces inside
+ * its marks, no space (a quote in the quote), and no letter or number
+ * follows it. Otherwise the text's last mark is taken, so what stands
+ * between is never touched. With one mark too many nobody can tell which
+ * are the pairs, and the quote runs to the end.
+ */
+function sameMarkEnd(text: string, at: number): number {
+  const mark = text[at] ?? "";
+  const spaced = /\s/.test(text[at + 1] ?? "");
+  const first = text.indexOf(mark, at + 1);
+  const inch = JOINED.test(text[at - 1] ?? "") || (spaced && MEASURED.test(text.slice(0, at)));
+  if (first === -1 || inch || text.slice(at).split(mark).length % 2 === 0) return text.length;
+  const closes =
+    !MEASURED.test(text.slice(at + 1, first)) &&
+    !JOINED.test(text[first + 1] ?? "") &&
+    (spaced || !/\s/.test(text[first - 1] ?? ""));
+  return closes ? first : text.lastIndexOf(mark);
+}
+
+/**
+ * Whether the mark at `i`, which would close a curly or angled quote, may
+ * stand inside it (D-91): a later mark closes a quote that nothing opened,
+ * and it is not the inch and this one the quote's end.
+ */
+function maybeInside(text: string, i: number, open: string, close: string): boolean {
+  let depth = 0;
+  for (let j = i + 1; j < text.length; j += 1) {
+    const here = text[j] ?? "";
+    if (here === open) depth += 1;
+    else if (close.includes(here)) {
+      if (depth === 0 && (MEASURED.test(text.slice(0, i)) || !MEASURED.test(text.slice(0, j))))
+        return true;
+      depth = Math.max(0, depth - 1);
+    }
+  }
+  return false;
+}
+
 /**
  * The end of text in single quotes from `at`: the longest that is plausible
  * (D-89). An apostrophe stands between two letters of a script that has
@@ -77,7 +124,10 @@ function singleEnd(text: string, at: number): number {
     // nothing (D-90); one further on that can only close still counts.
     if (closed && /s/i.test(before) && /^\s\p{L}/u.test(text.slice(i + 1))) continue;
     end = i;
-    sure = !JOINED.test(after) && !SHORTENED.test(text.slice(0, i));
+    sure =
+      !JOINED.test(after) &&
+      !SHORTENED.test(text.slice(0, i)) &&
+      !MEASURED.test(text.slice(at + 1, i));
     if (sure) depth -= 1;
     closed = sure && depth <= 0 && /[.,;:!?。，；：！？、]/u.test(after);
   }
@@ -96,14 +146,12 @@ export function quoteEnd(text: string, at: number): number {
   if (/[‘‚]/.test(open) || (open === "'" && !JOINED.test(before))) return singleEnd(text, at);
   const close = CLOSES[open];
   if (close === undefined) return -1;
-  // One mark for both ends: after a letter or a number (5" tile), or with one
-  // too many of them, nobody can tell which are the pairs.
-  if (close === open && (JOINED.test(before) || text.slice(at).split(open).length % 2 === 0))
-    return text.length;
+  if (close === open) return sameMarkEnd(text, at);
   let depth = 0;
   for (let i = at; i < text.length; i += 1) {
     const here = text[i] ?? "";
     if (i > at && close.includes(here)) {
+      if (depth === 1 && PAIRED.has(open) && maybeInside(text, i, open, close)) continue;
       depth -= 1;
       if (depth === 0) return i;
     } else if (here === open) depth += 1;

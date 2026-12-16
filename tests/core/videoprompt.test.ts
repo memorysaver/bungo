@@ -3533,7 +3533,7 @@ ${NEGATIVES_LEAD}captions or subtitles of any kind; a second cat.
     }
     expect(built.markdown).not.toMatch(/punchline|scene-\d|Warning/i);
     expect(page).toContain(
-      "The text to paste is the final-pass copy, filed beside this sheet once the pass is made: final-prompt.md, or, when the pass was made again, the copy with the highest number (final-prompt-2.md comes after it).",
+      "The text to paste is the final-pass copy, filed beside this sheet once the pass is made: final-prompt.md, or, when the pass was made again, the copy bungo filed last (final-prompt-2.md comes after it).",
     );
     expect(page).toContain("video-prompt.md is the assembled draft it is cut from: do not paste");
   });
@@ -4481,14 +4481,12 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
   test("what a capital keeps from being left out stays in both places (D-90)", () => {
     const built = build((doc) => {
       doc.scenes[1].beats[1].camera = "Insert on the dent";
-      doc.scenes[1].camera = { ...camera, camera_move: "slow push in", light: "Soft window light" };
-      doc.scenes[0].camera.light = "soft window light";
+      doc.scenes[1].camera = { ...camera, camera_move: "slow push in" };
       doc.scenes[0].sound = { bed: "Kitchen hum", music: null, cues: [] };
       doc.scenes[1].sound = { bed: "kitchen hum", music: null, cues: [] };
       doc.piece.negatives = ["a second cat", "A second cat"];
     });
     expect(built.prompt.model.left_out.map((l) => l.text)).toEqual(["hard cut"]);
-    expect(built.markdown.match(/soft window light/gi)).toHaveLength(2);
     expect(built.markdown.match(/kitchen hum/gi)).toHaveLength(2);
     // Nothing of it goes unsaid: the pass is shown each pair, however short.
     const pairs = built.prompt.model.near_repeats.flatMap((n) =>
@@ -4508,6 +4506,110 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     expect(
       states.prompt.model.near_repeats.find((n) => n.text === "Mochi sits")?.again[0],
     ).toMatchObject({ from: "scenes.scene-2.state.start", text: "mochi sits", same_words: false });
+  });
+
+  test("a setting that prints the same in every shot is said once, whatever its first capital (D-91)", () => {
+    const built = build((doc) => {
+      doc.scenes[0].camera = {
+        ...doc.scenes[0].camera,
+        light: "Morning light through the blind.",
+        lens: "50mm lens",
+        focus: "Deep focus",
+        vfx: { technique: "Speed ramp", serves: "the snap" },
+      };
+      doc.scenes[1].camera = {
+        ...camera,
+        light: "morning light through the blind",
+        lens: "50mm",
+        focus: "deep",
+        vfx: { technique: "speed ramp", serves: "the pop" },
+      };
+    });
+    expect(built.markdown).toContain(
+      "- Camera in every shot: 50mm lens. Deep focus. Morning light through the blind. Speed ramp.",
+    );
+    for (const text of [/morning light/gi, /50mm/g, /deep focus/gi, /speed ramp/gi])
+      expect(built.markdown.match(text)).toHaveLength(1);
+    // A capital that still shows in the prompt is a difference.
+    const inside = build((doc) => {
+      doc.scenes[0].camera.light = "light on Mochi";
+      doc.scenes[1].camera = { ...camera, light: "light on mochi" };
+    });
+    expect(inside.markdown).toContain("Light on Mochi.");
+    expect(inside.markdown).toContain("Light on mochi.");
+  });
+
+  test("an inch mark inside a quote never ends it (D-91)", () => {
+    const pictured = (picture: string) =>
+      build((doc) => {
+        doc.scenes[0].picture = picture;
+      });
+    for (const text of [
+      'A placard reads "Small 5" frame, Scene 2, large 8" frame".',
+      'A placard reads "Small 5 " frame, Scene 2, large 8 " frame".',
+      "A placard reads “Small 5” frame, Scene 2, large 8” frame”.",
+      "A placard reads „Small 5“ frame, Scene 2, large 8“ frame“.",
+      "A placard reads 'Small 5' frame, Scene 2, 'large' 8' frame'.",
+      'A placard reads "Say "yes, Scene 2, no" now".',
+    ]) {
+      const built = pictured(text);
+      expect(built.markdown, text).toContain(text);
+      expect(built.warnings.join("\n"), text).toContain("because it stands in quotes");
+    }
+    for (const [o, c, i] of [
+      ['"', '"', '"'],
+      ["“", "”", "”"],
+      ["“", "”", '"'],
+      ["'", "'", "'"],
+    ]) {
+      const built = pictured(`A menu reads ${o}5${i} pie\n- toast\n- 7${i} pie${c}.`);
+      const text = built.markdown.replace("  - toast\n", "");
+      expect(text).not.toBe(built.markdown);
+      const { problems } = checkFinalPrompt({
+        draft: built.markdown,
+        model: built.prompt.model,
+        text,
+      });
+      expect(problems.join("\n"), o).toContain("A quote or a bracket runs over the lines");
+    }
+    for (const [from, to] of [
+      ['- A sign "5" pie, tea, 7" pie" hangs.', '- A sign "5" pie, 7" pie" hangs.'],
+      ["- A sign “5” pie, tea, 7” pie” hangs.", "- A sign “5” pie, 7” pie” hangs."],
+      ['- A sign "Tea 5", cake, toast 7", jam" hangs.', '- A sign "Tea 5", toast 7", jam" hangs.'],
+    ] as const)
+      expect(isCutOf(from, to), from).toBe(false);
+    // A quote that can only have closed ends there, and its neighbours can still go.
+    for (const [from, to] of [
+      [
+        '- A sign "Tea" hangs, a cup tips, a tag "Jam" turns.',
+        '- A sign "Tea" hangs, a tag "Jam" turns.',
+      ],
+      [
+        "- A sign “Tea” hangs, a cup tips, a 5” tile turns.",
+        "- A sign “Tea” hangs, a 5” tile turns.",
+      ],
+      ['- A sign "Route 5" hangs, a cup tips, Pip waits.', '- A sign "Route 5" hangs, Pip waits.'],
+    ] as const)
+      expect(isCutOf(from, to), from).toBe(true);
+  });
+
+  test("of two equal lines the one that is never cut is the one that stays (D-91)", () => {
+    const built = build((doc) => {
+      doc.scenes[0].picture = "On screen: TEA";
+      doc.scenes[0].on_screen = "TEA (screen-only)";
+      doc.scenes[0].camera = undefined;
+    });
+    const line = "- On screen: TEA\n";
+    expect(built.markdown).toContain(line + line);
+    const check = (text: string) =>
+      checkFinalPrompt({ draft: built.markdown, model: built.prompt.model, text });
+    expect(check(built.markdown).problems).toEqual([]);
+    const once = check(built.markdown.replace(line, ""));
+    expect(once.problems).toEqual([]);
+    expect(once.cuts).toEqual([{ from: "- On screen: TEA", to: null }]);
+    expect(check(built.markdown.replace(line + line, "")).problems.join("\n")).toContain(
+      'A spoken line or text on screen is never cut, and this is missing: "On screen: TEA"',
+    );
   });
 
   test("a ban wrapped over two lines is the ban it reads as (D-90)", () => {

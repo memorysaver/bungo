@@ -6,7 +6,7 @@ import { BungoError } from "../../src/core/errors.ts";
 import { HcRpcError, HcTransportError } from "../../src/hc/client.ts";
 import { candidateDigest } from "../../src/core/contracts.ts";
 import { scanDir } from "../../src/host/fsio.ts";
-import { openProject } from "../../src/host/project.ts";
+import { openProject, updateStory } from "../../src/host/project.ts";
 import { listDraftRuns } from "../../src/host/runs.ts";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -675,7 +675,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       "They paste the final-pass copy, and nothing else, by the path bungo gives",
     );
     expect(made.out).toContain(
-      "or, when the pass was made again, the copy with the highest number (final-prompt-2.md",
+      "or, when the pass was made again, the copy bungo filed last (final-prompt-2.md",
     );
     expect(made.out).not.toContain("paste only this");
     // next names the pass until its copy is filed (D-85).
@@ -775,6 +775,47 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     // A draft that is not as it was filed cannot be checked against.
     fs.writeFileSync(path.join(dir, "video-prompt.md"), copy);
     expect((await ask()).code).toBe(1);
+  });
+
+  test("a final copy that could not be recorded is not left in the folder (D-91)", async () => {
+    configure();
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const made = JSON.parse((await cli(["video-prompt", "--story", QUICK, "--json"])).out);
+    const record = made["video_prompt"];
+    const dir = path.join(world.root, ...String(record["evidence"]).split("/"));
+    const file = path.join(world.root, "my-copy.md");
+    fs.writeFileSync(file, made["markdown"]);
+    const ask = () =>
+      cli([
+        "video-prompt",
+        "--story",
+        QUICK,
+        "--final",
+        record["id"],
+        "--text-file",
+        file,
+        "--json",
+      ]);
+    expect((await ask()).code).toBe(0);
+    // Another command writes to the story while the copy is being filed.
+    const { randomHex } = world.deps;
+    world.deps.randomHex = (bytes) => {
+      const story = readStoryOf(world, QUICK);
+      updateStory(openProject(world.root), QUICK, story.revision, (one) => one);
+      return randomHex(bytes);
+    };
+    const failed = await ask();
+    world.deps.randomHex = randomHex;
+    expect(failed.code).toBe(4);
+    expect(JSON.parse(failed.out)["error"]["code"]).toBe("revision_conflict");
+    const copies = () => fs.readdirSync(dir).filter((name) => name.startsWith("final-prompt"));
+    expect(copies()).toEqual(["final-prompt.md"]);
+    // The next one takes the number, and is the only other copy.
+    expect(JSON.parse((await ask()).out)["video_prompt_final"]["evidence"]).toBe(
+      `${record["evidence"]}/final-prompt-2.md`,
+    );
+    expect(copies().sort()).toEqual(["final-prompt-2.md", "final-prompt.md"]);
   });
 
   test("--final needs its prompt and its file, takes no --rewrite or --label, and refuses a prompt of one part", async () => {

@@ -18784,7 +18784,7 @@ export async function cmdVideoPrompt(
         ],
         [
           `make the final pass, always (bungo --skill video-prompt, "The final pass"): copy ${VIDEO_PROMPT_FILE} to a file of your own, only cut there what is said twice or what the model cannot use${prompt.model.near_repeats.length > 0 ? ` (${prompt.model.near_repeats.length} likely ${prompt.model.near_repeats.length === 1 ? "place is" : "places are"} listed on the sheet)` : ""}, and file it: bungo video-prompt ${flag("story", storyId)} ${flag("final", id)} --text-file <your copy>. bungo checks that it only cuts, counts its characters and writes ${rel}/${VIDEO_FINAL_FILE}.`,
-          `show your person ${VIDEO_ALIGNMENT_FILE}. ${outside === null ? "" : `The piece runs ${fmtSeconds(prompt.total_seconds)} s, ${outside.is} in one request, so nothing is pasted until it is ${outside.mend}. After that, as always: `}They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the highest number when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
+          `show your person ${VIDEO_ALIGNMENT_FILE}. ${outside === null ? "" : `The piece runs ${fmtSeconds(prompt.total_seconds)} s, ${outside.is} in one request, so nothing is pasted until it is ${outside.mend}. After that, as always: `}They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the one filed last when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
         ],
       ),
     ],
@@ -18961,7 +18961,8 @@ export async function cmdVideoPromptFinal(
       data: { ...shown, dry_run: true },
       text: [...head, "Dry run: nothing was written or recorded."],
     };
-  fs.writeFileSync(path.join(dir, name), text, { flag: "wx" });
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, text, { flag: "wx" });
   const final: VideoPromptFinalRecord = {
     type: "video-prompt-final",
     id: `video-prompt-final-${deps.randomHex(8)}`,
@@ -18976,7 +18977,21 @@ export async function cmdVideoPromptFinal(
     evidence: `${record.evidence}/${name}`,
     recorded_at: deps.now().toISOString(),
   };
-  const next = appendRecords(project, storyId, story.revision, [final]);
+  let next: Story;
+  try {
+    next = appendRecords(project, storyId, story.revision, [final]);
+  } catch (error) {
+    // A copy that is on no record would look like the latest one (D-91). It
+    // goes only when the ledger can be read and does not name it.
+    let onRecord = true;
+    try {
+      onRecord = loadStory(project, storyId).records.some((r) => r.id === final.id);
+    } catch {
+      // Nobody can tell: it stays.
+    }
+    if (!onRecord) fs.rmSync(file, { force: true });
+    throw error;
+  }
   const kept = recordedNames.filter((file) => !gone.includes(file));
   const earlierSaid = [
     ...(ready && recordedNames.length > 0

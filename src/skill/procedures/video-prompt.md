@@ -325,8 +325,11 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   too, and the sheet lists both places: cut one only when the other holds
   for the whole piece. It always leaves out the whole field, never
   part of one, and the sheet lists it. Two fields that differ in so much as
-  a capital both stay ("Mochi" may be the cat and "mochi" the food); the
-  sheet lists the pair, so cut one when they mean the same. The same words in another role or
+  a capital both stay ("Mochi" may be the cat and "mochi" the food), but
+  for a lens, focus, light, effect or colour that prints the same in every
+  shot. The sheet lists the pair when a capital is all that the two whole
+  texts differ in, so cut one when they mean the same; a part of a longer
+  line it may not list. The same words in another role or
   at another time (a beat's performance a card also describes, a shot that
   ends as it started) are never touched. `video-prompt.json` keeps every
   field as filed.

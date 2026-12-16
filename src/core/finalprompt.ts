@@ -371,8 +371,10 @@ function align(draft: Block, copy: Block): Map<Block, Block> {
     const seen = known.get(from)?.get(to);
     if (seen !== undefined) return seen;
     const fit = fits(from, to);
-    const score =
-      fit === null ? 0 : (fit === "same" ? 3 : 2) * 1000 + (table(from, to)[0]?.[0] ?? 0);
+    // A line that is never cut comes before any other: where the copy keeps one
+    // of two equal lines, it is that one (D-91).
+    const worth = from.whole !== undefined ? 1_000_000 : fit === "same" ? 3000 : 2000;
+    const score = fit === null ? 0 : worth + (table(from, to)[0]?.[0] ?? 0);
     known.set(from, (known.get(from) ?? new Map<Block, number>()).set(to, score));
     return score;
   };

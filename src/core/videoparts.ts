@@ -1048,19 +1048,19 @@ function saysCut(a: string | null | undefined, b: string | null | undefined): bo
 
 const SHARED_FIELDS = ["lens", "focus", "light"] as const;
 
-/** The camera settings every shot gives in the same words, or null: said once, not per shot. */
+/**
+ * The camera settings every shot gives in the same words, or null: said
+ * once, not per shot. They are compared as the prompt prints them (D-91),
+ * which opens each with a capital: "Morning light" and "morning light" are
+ * one text there, so two copies would protect nothing.
+ */
 function sharedCamera(script: Script): SceneCamera | null {
   const cameras = script.scenes.map((scene) => scene.camera);
   const [first] = cameras;
   if (!first || cameras.length < 2 || cameras.some((c) => !c)) return null;
   const all = (key: (c: SceneCamera) => string): boolean =>
     key(first) !== "" && cameras.every((c) => key(c as SceneCamera) === key(first));
-  const text = (value: string | null | undefined): string => (said(value) ? sameKey(value) : "");
-  const colour = (c: SceneCamera): string => {
-    const given = colourIn(c);
-    return given ? JSON.stringify(given) : "";
-  };
-  const shared: SceneCamera = {
+  const none: SceneCamera = {
     shot_size: "",
     camera_move: "",
     motivation: "",
@@ -1069,10 +1069,13 @@ function sharedCamera(script: Script): SceneCamera | null {
     light: "",
     vfx: null,
   };
-  for (const field of SHARED_FIELDS) if (all((c) => text(c[field]))) shared[field] = first[field];
-  if (all((c) => text(c.vfx?.technique))) shared.vfx = first.vfx;
+  const printed = (one: Partial<SceneCamera>): string => sameKey(cameraWords({ ...none, ...one }));
+  const shared: SceneCamera = { ...none };
+  for (const field of SHARED_FIELDS)
+    if (all((c) => printed({ [field]: c[field] }))) shared[field] = first[field];
+  if (all((c) => printed({ vfx: c.vfx }))) shared.vfx = first.vfx;
   const palette = colourIn(first);
-  if (palette && all(colour)) shared.colour = palette;
+  if (palette && all((c) => printed({ colour: colourIn(c) ?? undefined }))) shared.colour = palette;
   return cameraWords(shared) === "" ? null : shared;
 }
 
@@ -1163,7 +1166,7 @@ export function alignmentMarkdown(input: AlignmentInput): string {
   const lines = [
     `# ${input.title}`,
     "",
-    `This sheet is for you, not for the video model. The text to paste is the final-pass copy, filed beside this sheet once the pass is made: ${input.final}, or, when the pass was made again, the copy with the highest number (${input.final.replace(/\.md$/, "-2.md")} comes after it). ${input.draft} is the assembled draft it is cut from: do not paste that one.`,
+    `This sheet is for you, not for the video model. The text to paste is the final-pass copy, filed beside this sheet once the pass is made: ${input.final}, or, when the pass was made again, the copy bungo filed last (${input.final.replace(/\.md$/, "-2.md")} comes after it). bungo gives the path of each copy it files; a file here that it never said it filed is not one to paste. ${input.draft} is the assembled draft it is cut from: do not paste that one.`,
     ...(input.hold ? ["", input.hold] : []),
     "",
     input.shape,
