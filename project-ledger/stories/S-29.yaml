@@ -44,8 +44,34 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-16T09:34:13.632Z
-updated_at: 2026-12-16T09:34:13.632Z
+updated_at: 2026-12-16T09:34:55.415Z
 data:
   base: 0e0518e
   branch: feat/video-prompt-split
+  feature_commits_through: a07dfed
   released_in: 0.24.0
+  verification:
+    aep_bound_evidence: 'none: the worktree was assigned before the story existed, so no attempt was dispatched and aep verify run was not used. The checks were run in the worktree.'
+    bdd_coverage_c44:
+    - 'two-parts: tests/core/videoprompt.test.ts ''what is for the person is on the sheet only''; tests/host/video-prompt.test.ts ''the writer and reviewer get the craft references, and bungo video-prompt files the model prompt, the sheet and the record'' and ''the prompt says one request of several shots...'''
+    - 'one-shot-list: tests/core/videoprompt.test.ts ''the model prompt is one list of shots...'' (the whole text)'
+    - 'seconds-once: tests/core/videoprompt.test.ts ''a second is written once...'''
+    - 'said-once: tests/core/videoprompt.test.ts ''a move in the shot and in a beat, a cut in two shots, and a state carried over...'', ''a move that runs the whole shot...'', ''a whole-piece sentence restated in a shot goes...'', ''repeats are found in a script written without spaces'', ''a short name or word is no repeat by itself'''
+    - 'shared-once: tests/core/videoprompt.test.ts ''camera settings and sound every shot shares are said once for all shots'''
+    - 'events-kept: tests/core/videoprompt.test.ts ''the same words in two beats, two cues or two lines are two events, never repeats'''
+    - 'left-out-listed: tests/core/videoprompt.test.ts ''a text left out points to where it is still said...'''
+    - 'negatives-line: tests/core/videoprompt.test.ts ''a negative that says no itself stands as written...'''
+    - 'target-limits, length-guide, other-label: tests/core/videoprompt.test.ts ''the target: Kling 4.5 text to video (D-83)''; tests/host/video-prompt.test.ts ''a piece over 45 s is told...'' and ''with a cinematographer, its packet gets the references too...'''
+    - 'skill-rule: tests/host/video-prompt.test.ts ''the skill says what goes to the model...'' and ''the writer and the reviewer are told what is sent...'''
+    - 'no-field-heading, html-heading-entity, lone-carriage-return: tests/core/videoprompt.test.ts ''no field''''s text ... adds a heading'' and ''a lone carriage return never starts a section'', on both files'
+    changed_expectations: Tests that read the eight sections out of the Markdown now read them from the record (prompt.sections), where they stand unchanged; heading, label, length and header tests read the model prompt and the sheet. A null label is now Kling 4.5. The length warning says "The model prompt has ...".
+    independent_review: none yet
+    manual_run_2026-12-16:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node 24
+      head: b52149ddfca9b6a973db75cdd774c35bb8bba79a
+      hygiene: grep over the diff and the commit messages clean
+      npm_run_bundle: dist/cli.mjs as committed (sha256 bf969f9a7ff67a33d41b6565ff81240bfbcaa01627226af02a2848a80c59cf67)
+      npm_run_check: PASS (no warnings, lint errors or type errors in 122 files)
+      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1296 tests)'
