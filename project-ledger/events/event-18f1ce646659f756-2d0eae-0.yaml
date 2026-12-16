@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1ce646659f756-2d0eae-0
+title: Records updated
+status: recorded
+description: Corrected by D-98 before release
+refs:
+- C-58
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T18:10:56.906Z
+updated_at: 2026-12-16T18:10:56.906Z
+data:
+  recorded_at: 2026-12-16T18:10:56.906Z
+  revisions:
+    C-58: c275570e5f744ceda3a4ec463a04c2ce1e23ae444702b0dbea353bc81b469112
+  transitions:
+  - after_revision: c275570e5f744ceda3a4ec463a04c2ce1e23ae444702b0dbea353bc81b469112
+    before_revision: 7a1df55f2ae96bdbe9055aa0656912b73166c7005d0fbc0a99f013e3a33f3986
+    from: accepted
+    id: C-58
+    kind: change
+    to: cancelled

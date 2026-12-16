@@ -3,22 +3,24 @@ kind: story
 id: S-30
 title: The video model prompt in Kling's own template (0.24.1)
 status: pending
-description: 'Implement C-58 (the contract as corrected by D-96 and D-97 after reviews 1 and 2; C-56 and C-57 are replaced) for release 0.24.1 on branch fix/kling-template-0241, based on edc8712 (0.24.0). The worktree was created before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: any change to the alignment sheet, translating fields, reference images, any call to a video model.'
+description: 'Implement C-59 (the contract as corrected by D-96 to D-98 after two reviews and a reading of a real prompt; C-56 to C-58 are replaced) for release 0.24.1 on branch fix/kling-template-0241, based on edc8712 (0.24.0). The worktree was created before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: any change to the alignment sheet, translating fields, reference images, any call to a video model.'
 refs:
-- C-58
+- C-59
 - D-95
 - D-96
 - D-97
+- D-98
 - RM-85
 paths:
 - CHANGELOG.md
 - dist/cli.mjs
 - docs/design/README.md
 - docs/design/video-prompt.md
-- project-ledger/changes/C-58/specs/video-prompt/spec.md
+- project-ledger/changes/C-59/specs/video-prompt/spec.md
 - project-roadmap/decisions/D-95.md
 - project-roadmap/decisions/D-96.md
 - project-roadmap/decisions/D-97.md
+- project-roadmap/decisions/D-98.md
 - project-roadmap/plans/RM-85.md
 - src/core/finalprompt.ts
 - src/core/packet.ts
@@ -35,9 +37,9 @@ depends_on: []
 layer: null
 wave: null
 release: null
-change: C-58
+change: C-59
 changes:
-- C-58
+- C-59
 owner: null
 required_checks:
 - test
@@ -45,7 +47,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-16T16:22:59.234Z
-updated_at: 2026-12-16T17:12:44.515Z
+updated_at: 2026-12-16T18:10:56.737Z
 data:
   released_in: 0.24.1
   verification:

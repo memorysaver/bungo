@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18f1ce6423f03095-2d0e4b-0
+title: Records updated
+status: recorded
+description: 'D-98: a reading of a real prompt'
+refs:
+- D-98
+- C-59
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T18:10:55.792Z
+updated_at: 2026-12-16T18:10:55.792Z
+data:
+  recorded_at: 2026-12-16T18:10:55.792Z
+  revisions:
+    C-59: 534e85adb9eb77a06b04b20f27526b8a5efa9bb226b7dc276f4dcfa82d41b07a
+    D-98: 2ec96286a0e522b88becba7f700fa38a7317a0d60f550660e0e6a98a5c91ea3d
+  transitions:
+  - after_revision: 2ec96286a0e522b88becba7f700fa38a7317a0d60f550660e0e6a98a5c91ea3d
+    before_revision: null
+    from: null
+    id: D-98
+    kind: decision
+    to: pending
+  - after_revision: 534e85adb9eb77a06b04b20f27526b8a5efa9bb226b7dc276f4dcfa82d41b07a
+    before_revision: null
+    from: null
+    id: C-59
+    kind: change
+    to: pending
