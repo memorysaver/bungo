@@ -47,7 +47,9 @@ import {
   open,
   prose,
   isRealistic,
+  musicField,
   musicSaid,
+  type MusicSaid,
   seamTexts,
   standingBan,
   stop,
@@ -935,12 +937,16 @@ export function buildModelPrompt(input: {
       notSent.push({ from, text, why: "move told twice" });
       const stays =
         words === undefined
-          ? `It is told in ${at}.${late ? " The moment this beat gave it is lost with it." : ""}`
-          : `It is told at the moment of ${at}, in the longer words of ${words}.`;
+          ? `It is told in ${at.join(" and ")}.${late ? " The moment this beat gave it is lost with it." : ""}`
+          : `It is told at the moment of ${at.join(" and ")}, in the longer words of ${words}.`;
       notes.push(
         `${title} tells one camera move more than once: "${text}" (${from}) is left out of the model prompt, which names a move once. ${stays} If it is the same move, say it once, on the beat that makes it; if it is a second one, split the shot or give it another kind of move, in a new rewrite.`,
       );
     }
+    for (const { from, text, moves } of once.again)
+      notes.push(
+        `${title} names ${moves.map((one) => `"${one}"`).join(" and ")} more than once, and "${text}" (${from}) stays, because it also names a move told nowhere else. Kling's format names a move once in a shot: say each one once, in a new rewrite.`,
+      );
     const [framed = "", moved = "", ...ofBeats] = once.texts;
     const clauses = [framed, moved].filter((text) => text !== "");
     const beatMoves = new Map<number, PromptPart[]>();
@@ -1185,9 +1191,17 @@ export function buildModelPrompt(input: {
         : told(line.from, line.text),
   );
   // Music is a field of its own, or words in the piece's sound, a shot's or a beat's.
-  const fields = [script.sound?.music, ...musics].filter(said).map(musicSaid);
-  const everyMusic = musics.filter(said).map(musicSaid);
-  const played = soundTexts(script, piece).filter(({ text }) => musicSaid(text).some);
+  const heard = soundTexts(script, piece).map(({ from, text }) => ({
+    from,
+    ...(from.endsWith(".music") ? musicField(text) : musicSaid(text)),
+  }));
+  // Every shot says for itself that it has none.
+  const silent = script.scenes.every((scene) =>
+    heard.some(
+      ({ from, none }) =>
+        none && from.startsWith(`scenes.${scene.id}.sound.`) && !/cues/u.test(from),
+    ),
+  );
   const last = lastLine({
     negatives: input.negatives.map((given) => ({
       ...given,
@@ -1195,10 +1209,8 @@ export function buildModelPrompt(input: {
       plain: onOneLine(named(given.plain, given.from)),
       kept: negatives.some((line) => line.given === given),
     })),
-    sounds: audio,
-    silent: everyMusic.length === musics.length && everyMusic.every(({ none }) => none),
-    music: fields.some(({ none, unsure, some }) => !none && (some || !unsure)),
-    played: played.map(({ from }) => from),
+    heard,
+    silent,
     look: look.map((line) => line.text).join("\n"),
     narrated: input.spoken.some((item) => item.kind === "narration"),
   });
@@ -1263,7 +1275,9 @@ const bedPart = (told: ToldAs, from: string, text: string): PromptPart =>
 
 /** The music as a sentence; one that already speaks of music, or says there is none, stands as it is. */
 const musicPart = (told: ToldAs, from: string, text: string): PromptPart => {
-  const { none, unsure } = musicSaid(text);
+  const { none, unsure, bare } = musicField(text);
+  // "無" is an answer to the field, and no sentence of a prompt (D-97).
+  if (bare) return told(from, /^scenes\.(?!\[)/u.test(from) ? "這一段沒有配樂" : "沒有配樂");
   return told(from, text, none || unsure || /[配音][樂乐]/u.test(text) ? "" : "音樂是");
 };
 
@@ -1342,14 +1356,10 @@ function spokenRule(spoken: readonly SpokenItem[]): PromptPart {
  */
 function lastLine(input: {
   negatives: readonly (GivenNegative & { kept: boolean })[];
-  /** The sound of the whole piece, as the audio has it. */
-  sounds: readonly Line[];
-  /** Every shot's own music says that there is none. */
+  /** What every sound field of the script says of music. */
+  heard: readonly ({ from: string } & MusicSaid)[];
+  /** Every shot says for itself that it has no music. */
   silent: boolean;
-  /** A music field gives the piece music. */
-  music: boolean;
-  /** The fields that describe music, in any words. */
-  played: readonly string[];
   look: string;
   narrated: boolean;
 }): { parts: PromptPart[]; notSent: NotSent[]; notes: string[] } {
@@ -1377,11 +1387,17 @@ function lastLine(input: {
     };
   };
   const given = standing.get("music");
-  const heard = input.sounds.map(({ from, text }) => ({ from, ...musicSaid(text) }));
-  const without =
-    heard.find(({ none }) => none)?.from ?? (input.silent ? "every scene's music" : null);
+  const fields = (which: (one: { from: string } & MusicSaid) => boolean): string[] =>
+    input.heard.filter(which).map(({ from }) => from);
+  const few = (from: readonly string[]): string =>
+    `${from.slice(0, 6).join(", ")}${from.length > 6 ? ` and ${from.length - 6} more` : ""}`;
+  // Only a field that holds for the whole piece speaks for it; a shot's speaks for the shot.
+  const [whole] = fields(({ from, none }) => none && !from.startsWith("scenes."));
+  const without = whole ?? (input.silent ? "every scene's sound" : null);
   const noMusic = given !== undefined || without !== null;
-  if (noMusic && input.music && given !== undefined && given.except === undefined) {
+  // A music field that gives music is the one thing that sets a ban aside.
+  const music = fields(({ from, some }) => some && from.endsWith(".music")).length > 0;
+  if (noMusic && music && given !== undefined && given.except === undefined) {
     notSent.push({ from: given.from, text: given.text, why: "the piece has music" });
     notes.push(
       `"${given.text}" (${given.from}) is left out of the model prompt, because the script also gives the piece music. Keep one of the two, in a new rewrite.`,
@@ -1389,14 +1405,18 @@ function lastLine(input: {
   }
   // A radio in the scene and no background music go together, and no word
   // tells one music from the other: the ban stays, and the agent is told.
-  else if (noMusic && given?.except === undefined && input.played.length > 0)
+  else if (noMusic && given?.except === undefined) {
+    const played = fields(({ some, unsure }) => some || unsure);
+    if (played.length > 0)
+      notes.push(
+        `${given ? `"${given.text}" (${given.from})` : without} says that the piece has no background music, and the script describes music, or may: ${few(played)}. Where someone in the scene plays it or a radio does, both are right. Otherwise the model is told two opposite things: keep one of the two, in a new rewrite.`,
+      );
+  }
+  // Whatever else may say that there is none is asked about, never guessed and never passed over (D-97).
+  const unsure = fields((one) => one.unsure || one.none);
+  if (!noMusic && unsure.length > 0 && fields(({ some }) => some).length === 0)
     notes.push(
-      `${given ? `"${given.text}" (${given.from})` : `${without}`} says that the piece has no background music, and the script describes music: ${input.played.slice(0, 6).join(", ")}${input.played.length > 6 ? ` and ${input.played.length - 6} more` : ""}. Where someone in the scene plays it or a radio does, both are right. Otherwise the model is told two opposite things: keep one of the two, in a new rewrite.`,
-    );
-  const unsure = heard.filter((one) => one.unsure).map(({ from }) => from);
-  if (!noMusic && !input.music && input.played.length === 0 && unsure.length > 0)
-    notes.push(
-      `${unsure.join(", ")} may say that the piece has no music, or that a part of it has none, so the model prompt does not say 不要背景音樂。 If the whole piece has none, write 沒有配樂。 as a sentence of its own, in a new rewrite.`,
+      `${few(unsure)} may say that the piece has no music, or that a part of it has none, so the model prompt does not say 不要背景音樂。 If the whole piece has none, write 沒有配樂。 as a sentence of its own in piece.sound, in a new rewrite.`,
     );
   // The exclusion an animated look needs is never the one that goes.
   const drawn = isDrawn(input.look);
@@ -1416,7 +1436,7 @@ function lastLine(input: {
     );
   const parts = [
     banned("subtitles", "不要字幕。"),
-    ...(noMusic && (!input.music || given?.except !== undefined)
+    ...(noMusic && (!music || given?.except !== undefined)
       ? [banned("music", "不要背景音樂。")]
       : []),
     ...own

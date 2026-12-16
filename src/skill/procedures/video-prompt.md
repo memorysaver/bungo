@@ -371,8 +371,10 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   agent": words that are not Chinese, a decimal second in a field, a
   camera move told twice (one telling is left out: a move the shot's camera
   and a later beat both name is told at that beat, in the longer words, and
-  the note says when a beat's moment was lost), music that the piece bans
-  and also describes, or a "no music" that may hold for a part only, more than three
+  the note says when a beat's moment was lost; a text that also names a
+  move told nowhere else stays, and the note says that too), music that the
+  piece bans and also describes, a "no" near music that may not hold for the
+  whole piece, more than three
   negatives of the piece's own (the rest are left out; with a drawn or
   animated look the one against a realistic texture always stays), a drawn
   look with no such negative, an expression bungo could not put in plain

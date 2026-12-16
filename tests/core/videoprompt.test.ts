@@ -5571,13 +5571,89 @@ describe("review 1 of the template: music, moves, names and looks said in other 
       doc.piece.negatives = ["背景音樂", "第二隻貓"];
       doc.scenes[1].beats[1].sound = "低音弦樂從這裡進來";
     });
-    expect(beat.notes.join("\n")).toContain("describes music: scenes.scene-2.beats[1].sound.");
+    expect(beat.notes.join("\n")).toContain(
+      "describes music, or may: scenes.scene-2.beats[1].sound.",
+    );
     // What is heard in the scene and is no music raises nothing.
     const bell = quiet((doc) => {
       doc.piece.negatives = ["背景音樂", "第二隻貓"];
       doc.scenes[1].beats[1].sound = "銅鈴的五個音";
     });
     expect(bell.notes.join("\n")).not.toContain("describes music");
+  });
+
+  test("every common wording of no music is read, in the sound and as a field (D-97)", () => {
+    for (const sound of [
+      "不需要配樂。",
+      "不使用背景音樂，只有環境音。",
+      "不配樂，只有雨聲。",
+      "零配樂，只有環境音。",
+      "全片沒有旁白，也沒有配樂。",
+      "整支影片都沒有音樂。",
+      "這支片沒有配樂。",
+      "配樂全無。",
+    ]) {
+      const built = quiet((doc) => (doc.piece.sound = sound));
+      expect(lastLineOf(built.markdown), sound).toBe(BAN);
+      expect(built.notes.join("\n"), sound).not.toContain("music");
+    }
+    for (const field of [
+      "無",
+      "沒有",
+      "沒有。",
+      "不需要",
+      "不使用",
+      "不配",
+      "零",
+      "不需要配樂",
+      "不使用背景音樂",
+    ])
+      for (const other of [field, "無"])
+        for (const negatives of [["第二隻貓"], ["背景音樂", "第二隻貓"]]) {
+          const built = quiet((doc) => {
+            doc.scenes[0].sound = { bed: "風聲", music: field };
+            doc.scenes[1].sound = { bed: "雨聲", music: other };
+            doc.piece.negatives = negatives;
+          });
+          expect(lastLineOf(built.markdown), field).toBe(BAN);
+          expect(built.markdown, field).not.toMatch(
+            /音樂是|[。，：](?:無|沒有|不需要|不使用|不配|零)。/u,
+          );
+          expect(built.prompt.model.not_sent, field).toEqual([]);
+          expect(built.notes.join("\n"), field).not.toContain("music");
+        }
+  });
+
+  test("whatever else may say no music is asked about, never passed over (D-97)", () => {
+    const asks = "may say that the piece has no music";
+    for (const sound of ["配樂的話就不需要了。", "拒絕配樂。", "只有第一個鏡頭沒有配樂。"]) {
+      const built = quiet((doc) => (doc.piece.sound = sound));
+      expect(lastLineOf(built.markdown), sound).toBe(OPEN);
+      expect(built.notes.join("\n"), sound).toContain(`piece.sound ${asks}`);
+      // Beside a ban the ban stays, and the agent is shown the two.
+      const banned = quiet((doc) => {
+        doc.piece.sound = sound;
+        doc.piece.negatives = ["背景音樂", "第二隻貓"];
+      });
+      expect(lastLineOf(banned.markdown), sound).toBe(BAN);
+      expect(banned.notes.join("\n"), sound).toContain("describes music, or may: piece.sound.");
+    }
+    // One shot that has none, in a piece that says no more of music.
+    const one = quiet((doc) => (doc.scenes[1].sound = { bed: "雨聲", music: "無" }));
+    expect(shotLine(one.markdown, 2)).toContain("這一段沒有配樂。");
+    expect(lastLineOf(one.markdown)).toBe(OPEN);
+    expect(one.notes.join("\n")).toContain(`scenes.scene-2.sound.music ${asks}`);
+    // A field with a "no" that is no plain answer never sets a person's ban aside.
+    const unclear = quiet((doc) => {
+      for (const scene of doc.scenes) scene.sound = { bed: "風聲", music: "暫時不用" };
+      doc.piece.negatives = ["背景音樂", "第二隻貓"];
+    });
+    expect(lastLineOf(unclear.markdown)).toBe(BAN);
+    expect(unclear.markdown).not.toContain("音樂是");
+    expect(unclear.notes.join("\n")).toContain("describes music, or may:");
+    // A negative in those words keeps its own "no".
+    const own = quiet((doc) => (doc.piece.negatives = ["不使用慢動作", "不需要字幕", "第二隻貓"]));
+    expect(lastLineOf(own.markdown)).toBe("不要字幕。不使用慢動作。不要第二隻貓。");
   });
 
   const moving = (move: string, beats: Record<number, string>) => {
@@ -5620,6 +5696,65 @@ describe("review 1 of the template: music, moves, names and looks said in other 
     expect(built.line.match(/推近/gu)).toHaveLength(1);
     expect(built.all).toContain("The moment this beat gave it is lost with it.");
     expect(built.all).toContain("split the shot or give it another kind of move");
+  });
+
+  test("a move the shot and its first beat both name starts with the shot (D-97)", () => {
+    const built = moving(LONG, { 0: "推近", 1: "推近" });
+    expect(built.line).toContain(`全景，${LONG}。`);
+    expect(built.line.match(/推近/gu)).toHaveLength(1);
+    expect(built.all).toContain("The moment this beat gave it is lost with it.");
+    // Also when a later beat says it in more words.
+    const later = moving("推近", { 0: "慢慢推近", 1: "推近一點點，到他的臉上" });
+    expect(later.line).toMatch(/全景。鏡頭慢慢推近。/u);
+    expect(later.line.match(/推近/gu)).toHaveLength(1);
+    expect(later.all).toContain('"鏡頭推近一點點，到他的臉上"');
+  });
+
+  test("a move that is denied is none (D-97)", () => {
+    const still = moving("鎖定機位，不推近也不拉遠", { 1: "推近到手" });
+    expect(still.line).toContain("全景，鎖定機位，不推近也不拉遠。");
+    expect(still.line).toContain("鏡頭推近到手。Silence");
+    expect(still.prompt.model.not_sent).toEqual([]);
+    expect(still.all).not.toContain("more than once");
+    const listed = moving("不要推近或拉遠", { 1: "不再推近，橫移到窗邊" });
+    expect(listed.line).toContain("全景，不要推近或拉遠。");
+    expect(listed.line).toContain("鏡頭不再推近，橫移到窗邊。");
+    // "不斷" denies nothing.
+    expect(moving("不斷推近到他的眼睛裡", { 1: "推近" }).line).toContain(
+      "鏡頭不斷推近到他的眼睛裡。Silence",
+    );
+  });
+
+  test("a clause that names a move told nowhere else stays, and the agent is told (D-97)", () => {
+    for (const [move, beat, twice] of [
+      [LONG, "推近再上搖到天空", "推近"],
+      ["跟拍兩個人一路走到巷口的攤車", "橫移跟拍兩人", "跟拍"],
+    ] as const) {
+      const built = moving(move, { 1: beat });
+      expect(built.line).toContain(`全景，${move}。`);
+      expect(built.line).toContain(`鏡頭${beat}。Silence`);
+      expect(built.prompt.model.not_sent).toEqual([]);
+      expect(built.all).toContain(
+        `names "${twice}" more than once, and "鏡頭${beat}" (scenes.scene-2.beats[1].camera) stays, because it also names a move told nowhere else`,
+      );
+    }
+    // A shot's clause of two moves stays where it is when a beat has only one of them.
+    const both = moving("一邊慢慢推近一邊往右橫移到窗邊", { 1: "推近" });
+    expect(both.line).toContain("全景，一邊慢慢推近一邊往右橫移到窗邊。");
+    expect(both.all).toContain("The moment this beat gave it is lost with it.");
+    // Two moves that are told in two places: the note names both.
+    const apart = moving("推近到阿傑那張滿是汗水的臉", {
+      1: "上搖到很高很高的天空裡去",
+      2: "推近，上搖",
+    });
+    expect(apart.line.match(/推近|上搖/gu)).toHaveLength(2);
+  });
+
+  test("a clause told at another place opens as a sentence of its own (D-97)", () => {
+    const built = moving("推近到臉上，然後慢慢橫移跟著他走", { 1: "推近", 2: "橫移" });
+    expect(built.line).toContain("鏡頭推近到臉上。");
+    expect(built.line).toContain("鏡頭慢慢橫移跟著他走。");
+    expect(built.line).not.toContain("然後");
   });
 
   const faced = (change: (doc: any) => void) => {
@@ -5686,6 +5821,18 @@ describe("review 1 of the template: music, moves, names and looks said in other 
     expect(face.markdown).toContain("海報寫著「決意」，阿傑的臉變成眉頭壓低，眼睛盯著前方不眨。");
     expect(face.markdown).toContain("嘴角慢慢抬起來。");
     expect(face.names).toEqual([]);
+    // Writing on a face may be either: the words stay, and the agent is told (D-97).
+    for (const [field, text] of [
+      ["performance", "臉上寫著「決意」"],
+      ["action", "阿傑的臉上寫著「決意」"],
+      ["performance", "他把臉貼著蒸籠「決意」地看"],
+      ["action", "阿傑的臉上寫著「笑」"],
+    ] as const) {
+      const both = faced((doc) => (doc.scenes[1].beats[1][field] = text));
+      expect(both.markdown).toContain(`${text}。`);
+      expect(both.names, text).toHaveLength(1);
+      expect(both.names[0]).toContain(`scenes.scene-2.beats[1].${field}`);
+    }
     // A quoted name that is neither is still told.
     const unsure = faced((doc) => (doc.scenes[1].beats[1].action = "阿傑「決意」地往前跑"));
     expect(unsure.markdown).toContain("阿傑「決意」地往前跑。");
