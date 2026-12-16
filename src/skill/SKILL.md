@@ -141,7 +141,8 @@ twice (the sheet lists the likely places) and what the model cannot show
 or sound, and reword nothing. File the copy with `bungo video-prompt
 --story <id> --final <video-prompt id> --text-file <your copy>`: bungo
 checks that it only cuts, counts its characters and writes
-`final-prompt.md`, the one text your person pastes (procedure
+`final-prompt.md` (a later copy is `final-prompt-2.md`: the latest is the
+one), the one text your person pastes (procedure
 `video-prompt`, "The final pass").
 
 It warns, never blocks, when the piece runs over Kling 4.5's 45 seconds

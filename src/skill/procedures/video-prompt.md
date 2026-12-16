@@ -26,7 +26,9 @@ Never mix them:
   pastes it.
 - `alignment.md`: the alignment sheet, for your person, never pasted.
 - `final-prompt.md`: your final-pass copy of the draft, with cuts only.
-  This is the one text your person pastes.
+  This is the one text your person pastes. When you make the pass again
+  for the same prompt, the new copy is `final-prompt-2.md`, and so on: the
+  latest one filed is the one to paste.
 
 | Content                                                                        | The model prompt (`video-prompt.md`, then `final-prompt.md`) | `alignment.md`: the alignment sheet, for your person                     |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
@@ -46,7 +48,9 @@ with nothing in it is left out. A shot's heading gives its seconds
 ("Shot 2 (7–12 s)"), a later beat in it starts with "From 9 s:", what is
 heard stands in the order it is heard, and things at one second stand
 together under it, so no second is written twice. A scene the script
-names by its id is given as its shot number.
+names as `scene <id>` (or by an id such as `scene-2`) is given as its shot
+number; an id that could be a plain word is left as written, with a
+warning.
 
 The routed writer fills the fields of a rewrite; bungo assembles them,
 checks them, and records the prompt on the ledger. bungo never calls a
@@ -378,13 +382,23 @@ file the draft unchanged.
    - what the model cannot use: an explanation, a reason, a label for
      people, praise or mood with nothing to see ("cinematic"), a setting
      such as the resolution.
-3. Only cut: a whole line, a whole clause, or idle words out of a clause.
-   Never reword, add, merge or reorder. Never cut a "no", a limit or a
-   number out of a clause that stays; a spoken line, text on screen, the
-   person's anchor, a card, a second or a shot's heading. What is at one
-   moment is no repeat of what holds all along: a face that returns to
-   deadpan after a fright is an event, so leave it. When you are not sure
-   a text adds nothing, keep it.
+3. Only cut, and only whole things:
+   - a line, with everything indented under it. A beat's line ("From 9 s:")
+     and a second's ("At 8 s:") hold the time of what stands under them: to
+     cut a beat's action alone, leave `- From 9 s:` and the lines under it;
+   - a sentence, or an entry of the negatives;
+   - a part of a sentence, between commas, semicolons or dashes, or in
+     brackets. The part that opens the sentence stays while the rest of it
+     does, and a part that says no, or sets a limit, a side or a condition,
+     goes only with its whole sentence.
+
+   Never take a word out of a part that stays, and never reword, add, merge
+   or reorder. A spoken line, text on screen, the person's anchor, a card,
+   the opening and a shot's heading stay whole. What is at one moment is no
+   repeat of what holds all along: a face that returns to deadpan after a
+   fright is an event, so leave it. When you are not sure a text adds
+   nothing, keep it.
+
 4. File the copy:
 
    ```text
@@ -398,9 +412,16 @@ file the draft unchanged.
    `final-prompt.md` beside the draft, in
    `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,
    with a `video-prompt-final` record. A later copy for the same prompt is
-   `final-prompt-2.md`, and the latest is the one to paste. `--dry-run`
-   checks and counts, and writes nothing. The check is of the words; whether
-   a cut lost meaning is yours to judge.
+   `final-prompt-2.md`, and so on; the output and the record (`evidence`)
+   name the file. `--dry-run` checks and counts, and writes nothing. Until
+   a copy is filed, `bungo next` says so.
+
+   The check is of the structure and the words, not of the meaning. It
+   cannot tell that a sentence you cut was the gag, that a part you cut
+   limited the one before it in a way no listed word shows, or that two
+   places you took for one were two. Its list of words that say no or set a
+   limit is of English and Chinese only, and not complete. That judgment is
+   yours: read the filed copy once as the model will.
 
 5. Tell your person the copy's length and what you cut.
 
@@ -410,7 +431,8 @@ their words with `bungo feel`, write it again with `--from-rewrite`, and
 come back here with the new prompt.
 
 Then show your person the alignment sheet, talk through its warnings and
-its punchline, and give them `final-prompt.md` as the one text to paste.
+its punchline, and give them the latest filed copy, by the path bungo printed,
+as the one text to paste.
 They paste it into Kling 4.5 themself and set the duration there: the
 setting decides the length, not the text. A piece over 45 seconds has no
 such setting: it has to be shortened or split first. What comes back can be

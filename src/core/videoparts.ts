@@ -24,7 +24,13 @@ import {
   soundIn,
   stateIn,
 } from "./rewrite.ts";
-import { fmtSeconds, type PieceSection, type SpokenItem, spokenOrder } from "./videoscript.ts";
+import {
+  asOneSecond,
+  fmtSeconds,
+  type PieceSection,
+  type SpokenItem,
+  spokenOrder,
+} from "./videoscript.ts";
 import {
   cameraWords,
   handover,
@@ -192,8 +198,8 @@ export function targetWarnings(input: {
           },
     );
   }
-  // A person who set a length under the guide asked for a shorter prompt.
-  if (characters < from && (own === undefined || own.characters >= from))
+  // Told whatever the person's own limit is (D-85): it is a guide, not theirs.
+  if (characters < from)
     found.push(
       toldBoth(
         `${what} has ${grouped(characters)} characters, under ${aim}. A short piece may need no more; check that every shot says what is seen and heard.`,
@@ -235,13 +241,15 @@ function same(a: string | null | undefined, b: string | null | undefined): boole
 }
 
 /**
- * A text that forbids something by itself, whatever stands around it (D-84):
- * only then is the same text in the negatives and in a whole-piece line one
- * rule said twice. Anything unclear ("no-name labels", "無臉的路人") is a
- * thing, not a rule, and stays in both places.
+ * A ban that means one thing wherever it is said, because what it names is
+ * only ever heard or only ever seen as text (D-85): no music, no narration,
+ * no subtitles, no watermark. Only such a ban in the negatives and in a
+ * whole-piece line is one rule said twice. "No bells" under the sound
+ * forbids a sound, and in the negatives the bells in the picture too, so it
+ * stays in both places, as a thing does ("no-name labels", "無臉的路人").
  */
 const FORBIDS =
-  /^(?:no|never|without|avoid|do not|don['’]t) \S|^(?:不要|請勿|请勿|不出現|不出现|不得出現|不得出现|禁止出現|禁止出现)|^(?:無|无|沒有|没有)(?:任何)?(?:字幕|旁白|配樂|配乐|音樂|音乐|背景音樂|背景音乐|對白|对白)$/iu;
+  /^(?:no|never any|without) (?:background music|music|narration|voice-?over|subtitles|captions|watermarks?|logos?)$|^(?:不要|請勿|请勿|禁止|不出現|不出现|無|无|沒有|没有)(?:任何)?(?:字幕|旁白|配樂|配乐|音樂|音乐|背景音樂|背景音乐|浮水印|水印)$/iu;
 
 /** The line's part, its lead words before the field's text. */
 function part(line: Line, level?: 1 | 2): PromptPart {
@@ -256,21 +264,28 @@ function part(line: Line, level?: 1 | 2): PromptPart {
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * The script's scene ids as the shot numbers the model is given (D-84): a
- * field may name a scene by its id ("strings enter at scene-2"), and no id
- * stands in the model prompt. An id with a number in it is read wherever it
- * stands alone; an id that is a plain word only after "scene", because
- * "kitchen hum" is not about the scene "kitchen".
+ * The script's scene ids as the shot numbers the model is given (D-84,
+ * D-85): a field may name a scene by its id ("strings enter at scene-2"),
+ * and no id stands in the model prompt. Only what can be nothing else is
+ * read as a scene: an id made of "scene" or "shot" and a number, as it is
+ * written ("scene-2", also "scene 2"), and any other id right after the
+ * word "scene" ("scene bridge", "scene A1"), but not after "the scene" or
+ * "this scene", where the next word may go on with the sentence. "Tile A1"
+ * and "kitchen hum" stay as written.
  */
-export function shotNames(ids: readonly string[]): (text: string) => string {
+export function shotNames(
+  ids: readonly string[],
+): (text: string, as?: (shot: number) => string) => string {
   const forms = ids
     .map((id, k) => {
-      const numbered = /^(scene|shot)[-_ ]?(\d+)$/i.exec(id);
-      const form = numbered
-        ? `${numbered[1]}[-_ ]?${numbered[2]}`
-        : /\d/.test(id) && /\p{L}/u.test(id)
-          ? `(?:scene\\s+)?${escaped(id)}`
-          : `scene[-_\\s]+${escaped(id)}`;
+      const numbered = /^(scene|shot)([-_ ]?)(\d+)$/i.exec(id);
+      const [, kind = "", , n = ""] = numbered ?? [];
+      const form = !numbered
+        ? `(?<!\\p{L}\\s)scene[-_\\s]+${escaped(id)}|(?<=\\b(?:at|in|from|to|until|till|over|into|of|and|then|with|through|after|before|by|on|for|across|during|since|between)\\s)scene[-_\\s]+${escaped(id)}`
+        : // "Shot 2" is the model's own second shot: only the id as it is written names another.
+          kind.toLowerCase() === "shot" && Number(n) !== k + 1
+          ? escaped(id)
+          : `${kind}[-_ ]?${n}`;
       return { form, id, n: k + 1 };
     })
     .sort((a, b) => b.id.length - a.id.length);
@@ -279,9 +294,10 @@ export function shotNames(ids: readonly string[]): (text: string) => string {
     `(?<![${edge}-])(?:${forms.map((f) => `(${f.form})`).join("|")})(?![${edge}]|-[${edge}]|\\.\\d)`,
     "giu",
   );
-  return (text) =>
+  return (text, as) =>
     text.replace(any, (match: string, ...groups: unknown[]) => {
       const k = groups.slice(0, forms.length).findIndex((g) => g !== undefined);
+      if (as) return as(forms[k]?.n ?? 0);
       return `${/^\p{Lu}/u.test(match) ? "Shot" : "shot"} ${forms[k]?.n ?? ""}`;
     });
 }
@@ -303,9 +319,18 @@ export function seamWords(seam: Seam): string {
   return sentence(tail === "" ? head : head === "" ? tail : `${head} — ${tail}`);
 }
 
+/** Whether a text has an id in it that stands alone. */
+function names(text: string, id: string): boolean {
+  return new RegExp(
+    `(?<![\\p{Script=Latin}\\d_-])${escaped(id)}(?![\\p{Script=Latin}\\d_-])`,
+    "iu",
+  ).test(text);
+}
+
 /** One thing heard in a shot: its second in the piece, and its line once it is known how the second is said. */
 interface Heard {
   second: number;
+  what: "sound" | "line";
   say: (when: string) => Line;
 }
 
@@ -334,7 +359,18 @@ export function buildModelPrompt(input: {
   onScreen: (scene: ScriptScene) => string;
 }): { model: ModelPrompt; warnings: string[] } {
   const { script, piece, placed, digits } = input;
-  const sec = (n: number): string => fmtSeconds(n, digits);
+  // Seconds that differ only by arithmetic are one second wherever they are
+  // compared, ordered or written (D-81).
+  const one = asOneSecond([
+    ...placed.flatMap((p) => [p.start, p.end, ...p.beats.flatMap((b) => b.at)]),
+    ...input.spoken.flatMap((item) => (item.at === null ? [] : [item.at])),
+    ...placed.flatMap((p) =>
+      (soundIn(p.scene)?.cues ?? []).flatMap((cue) =>
+        typeof cue.at === "number" ? [p.start + cue.at] : [],
+      ),
+    ),
+  ]);
+  const sec = (n: number): string => fmtSeconds(one(n), digits);
   const leftOut: LeftOut[] = [];
   const leave = (from: string, text: string, saidIn: string): void => {
     leftOut.push({ from, text: text.trim(), said_in: saidIn });
@@ -342,7 +378,37 @@ export function buildModelPrompt(input: {
   const ids = script.scenes.map((scene) => scene.id);
   const shotName = shotNames(ids);
   /** The writer's text with each scene it names as its shot; what is kept whole stays as written. */
-  const named = (line: Line): Line => (line.whole ? line : { ...line, text: shotName(line.text) });
+  const named = (line: Line): Line => {
+    if (line.whole) return line;
+    watch(line.from, line.text);
+    return { ...line, text: shotName(line.text) };
+  };
+  /**
+   * An id that could also be a word is not read as a scene, and is told
+   * (D-85): one with a number or a hyphen anywhere, a plain word where it
+   * can only be a place in the piece: after "scene", in the music, which
+   * the writer is asked to place by scene, and after "at" or "until" in
+   * the sound.
+   */
+  const unread = new Map<string, { id: string; from: string }>();
+  const watch = (from: string, text: string): void => {
+    const left = shotName(text, () => "\u0000");
+    for (const [k, id] of ids.entries()) {
+      const [, n] = /^shot[-_ ]?(\d+)$/i.exec(id) ?? [];
+      const placed = (before: string): boolean =>
+        new RegExp(
+          `(?<!\\p{L})(?:${before})[-_\\s]+${escaped(id)}(?![\\p{Script=Latin}\\d_-])`,
+          "iu",
+        ).test(left);
+      const told =
+        (/[-_\d]/.test(id) && /\p{L}/u.test(id) && names(left, id)) ||
+        (n !== undefined && Number(n) !== k + 1 && names(left, `shot ${n}`)) ||
+        placed("scenes?") ||
+        (from.endsWith("sound.music") && names(left, id)) ||
+        (/(?:^|\.)sound(?:\.|$)/.test(from) && placed("at|until|till"));
+      if (told) unread.set(`${id} ${from}`, { id, from });
+    }
+  };
   const units: RepeatUnit[] = [];
   const note = (
     where: string,
@@ -359,15 +425,19 @@ export function buildModelPrompt(input: {
     });
   };
 
-  // What holds for the whole piece: one field equal to another is said once.
+  // What holds for the whole piece: one field equal to another is said once
+  // only where both are the look itself. The space, the light and the hands
+  // each say what their own words are about ("Screen left"), so the same
+  // words under two of them are two rules (D-85).
   const look: Line[] = [];
   for (const line of input.look.map(named)) {
-    const twin = look.find((l) => same(l.text, line.text));
+    const twin = look.find((l) => l.lead === line.lead && same(l.text, line.text));
     if (twin) leave(line.from, line.text, twin.from);
     else look.push(line);
   }
   for (const line of look) note("Art direction", line, { kind: "piece" });
   const cards = input.cards.map((p): PromptPart => ({ ...p, whole: true }));
+  for (const line of [...input.look.filter((l) => l.whole), ...cards]) watch(line.from, line.text);
   for (const card of cards) note("Characters and props", card, { kind: "card" });
 
   const shared = sharedCamera(script);
@@ -430,22 +500,43 @@ export function buildModelPrompt(input: {
     const from = (field: string): string => `scenes.${scene.id}.${field}`;
     const sceneBeats = beatsIn(script, scene);
     const title = `Shot ${k + 1}`;
-    const inShot = (what: string, line: Line, move?: string): Line => {
+    // `when`: the second of an event, or null when it has none of its own.
+    const inShot = (what: string, line: Line, move?: string, when?: number | null): Line => {
       const made = named(line);
-      note(`${title}, ${what}`, made, { kind: "shot", shot: k, field: what }, move);
+      const event = when === undefined ? {} : { event: when === null ? null : one(when) };
+      note(`${title}, ${what}`, made, { kind: "shot", shot: k, field: what, ...event }, move);
       return made;
     };
-    const inBeat = (b: number, what: string, line: Line, move?: string): Line => {
+    const inBeat = (b: number, what: string, line: Line, move?: string, when?: number): Line => {
       const made = named(line);
       const at = beats[b]?.at[0] ?? start;
-      const where = `${title}${b === 0 ? "" : ` from ${sec(at)} s`}, ${what}${b === 0 && what === "camera" ? " of its first beat" : ""}`;
-      note(where, made, { kind: "beat", shot: k, beat: b }, move);
+      const event = when === undefined ? {} : { event: one(when) };
+      const where = `${title}${
+        when !== undefined && sec(when) !== sec(at)
+          ? ` at ${sec(when)} s`
+          : b === 0
+            ? ""
+            : ` from ${sec(at)} s`
+      }, ${what}${b === 0 && what === "camera" ? " of its first beat" : ""}`;
+      note(
+        where,
+        made,
+        {
+          kind: "beat",
+          shot: k,
+          beat: b,
+          field: what,
+          ...event,
+          span: [one(at), one(beats[b]?.at[1] ?? end)],
+        },
+        move,
+      );
       return made;
     };
     /** The beat a second falls in: the last one that has started, seconds within 1e-12 one second (D-81). */
     const beatAt = (second: number): number =>
       Math.max(
-        beats.findLastIndex((b) => b.at[0] - second <= 1e-12),
+        beats.findLastIndex((b) => one(b.at[0]) <= one(second)),
         0,
       );
 
@@ -488,7 +579,7 @@ export function buildModelPrompt(input: {
     // What is heard, each at its second; what has none of its own stands
     // with the shot, or in its only beat.
     const heard: Heard[][] = beats.map(() => []);
-    const loose: Line[] = [];
+    const loose: { line: Line; what: Heard["what"] }[] = [];
     const spoken = ordered.filter((item) => item.scene === k);
     const secondOf = (item: SpokenItem): number | null =>
       // A line is shown inside the scene that speaks it (D-73).
@@ -503,16 +594,16 @@ export function buildModelPrompt(input: {
     const lifted = new Set(
       onlyBeat ? [] : spoken.filter((item, n) => n < lastLoose && atStart(secondOf(item))),
     );
-    const put = (second: number | null, say: Heard["say"]): void => {
-      if (second !== null) heard[beatAt(second)]?.push({ second, say });
-      else if (onlyBeat) heard[0]?.push({ second: start, say });
-      else loose.push(say(""));
+    const put = (second: number | null, what: Heard["what"], say: Heard["say"]): void => {
+      if (second !== null) heard[beatAt(second)]?.push({ second, what, say });
+      else if (onlyBeat) heard[0]?.push({ second: start, what, say });
+      else loose.push({ line: say(""), what });
     };
     const sound = soundIn(scene);
     for (const [c, cue] of (sound?.cues ?? []).entries()) {
       const line = { from: from(`sound.cues[${c}]`), text: cue.sound };
       if (typeof cue.at === "number") {
-        put(start + cue.at, (when) => ({ ...line, lead: `Sound${when}: ` }));
+        put(start + cue.at, "sound", (when) => ({ ...line, lead: `Sound${when}: ` }));
         continue;
       }
       // A cue on quoted words stands with the line that says them, found as
@@ -527,7 +618,10 @@ export function buildModelPrompt(input: {
       );
       const seconds = [...new Set(quoted.map((i) => (lifted.has(i) ? null : secondOf(i))))];
       const apart = new Set(seconds.map((n) => (n === null ? "" : sec(n)))).size > 1;
-      put(apart ? null : (seconds[0] ?? null), () => ({ ...line, lead: `Sound on "${on}": ` }));
+      put(apart ? null : (seconds[0] ?? null), "sound", () => ({
+        ...line,
+        lead: `Sound on "${on}": `,
+      }));
     }
     for (const { index } of beats) {
       const text = sceneBeats[index]?.sound;
@@ -535,6 +629,7 @@ export function buildModelPrompt(input: {
       if (said(text))
         heard[index]?.push({
           second: at,
+          what: "sound",
           say: () => ({ from: from(`beats[${index}].sound`), lead: "Sound: ", text }),
         });
     }
@@ -545,8 +640,8 @@ export function buildModelPrompt(input: {
         text: `"${item.line}"`,
         whole: true,
       });
-      if (lifted.has(item)) loose.push(say(" as the shot starts"));
-      else put(secondOf(item), say);
+      if (lifted.has(item)) loose.push({ line: say(" as the shot starts"), what: "line" });
+      else put(secondOf(item), "line", say);
     }
 
     // How the shot is entered and left, from its camera or the seams.
@@ -601,15 +696,20 @@ export function buildModelPrompt(input: {
         );
       if (said(seam.sound))
         made.push(
-          inShot("sound", {
-            from: `seams[${n}].sound`,
-            lead: opens
-              ? "Sound as it opens: "
-              : seam.to === null
-                ? "Sound as it ends: "
-                : "Sound over the cut: ",
-            text: seam.sound,
-          }),
+          inShot(
+            "sound",
+            {
+              from: `seams[${n}].sound`,
+              lead: opens
+                ? "Sound as it opens: "
+                : seam.to === null
+                  ? "Sound as it ends: "
+                  : "Sound over the cut: ",
+              text: seam.sound,
+            },
+            undefined,
+            opens ? start : end,
+          ),
         );
       return made.map((line) => ({ line, opens }));
     });
@@ -649,7 +749,7 @@ export function buildModelPrompt(input: {
       ofShot.push(
         inShot("music", { from: from("sound.music"), lead: "Music: ", text: sound.music }),
       );
-    ofShot.push(...loose.map((line) => inShot("sound", line)));
+    ofShot.push(...loose.map(({ line, what }) => inShot(what, line, undefined, null)));
     // A shot that starts as the one before it ended says so once: the cut is one moment.
     const state = stateIn(script, scene);
     const endedAs = before ? stateIn(script, before)?.end : undefined;
@@ -657,11 +757,16 @@ export function buildModelPrompt(input: {
       leave(from("state.start"), state?.start ?? "", `scenes.${before?.id ?? ""}.state.end`);
     else if (said(state?.start))
       ofShot.push(
-        inShot("state as it starts", {
-          from: from("state.start"),
-          lead: "As the shot starts: ",
-          text: state.start,
-        }),
+        inShot(
+          "state as it starts",
+          {
+            from: from("state.start"),
+            lead: "As the shot starts: ",
+            text: state.start,
+          },
+          undefined,
+          start,
+        ),
       );
 
     const beatParts = beats.flatMap(({ at, index }, b): PromptPart[] => {
@@ -715,11 +820,9 @@ export function buildModelPrompt(input: {
       // In the order they are heard; what falls at one second is given
       // under that second once, and the beat's own start is not given again.
       const bySecond = new Map<string, Heard[]>();
-      const inOrder = [...(heard[b] ?? [])].sort((x, y) =>
-        sec(x.second) === sec(y.second) ? 0 : x.second - y.second,
-      );
-      for (const one of inOrder)
-        bySecond.set(sec(one.second), [...(bySecond.get(sec(one.second)) ?? []), one]);
+      const inOrder = [...(heard[b] ?? [])].sort((x, y) => one(x.second) - one(y.second));
+      for (const item of inOrder)
+        bySecond.set(sec(item.second), [...(bySecond.get(sec(item.second)) ?? []), item]);
       for (const [second, together] of bySecond) {
         const starts = second === sec(at[0]);
         const ends = second === sec(end);
@@ -731,8 +834,10 @@ export function buildModelPrompt(input: {
             level: 1,
           });
         const when = starts || apart ? "" : ends ? " as the shot ends" : ` at ${second} s`;
-        for (const one of together)
-          parts.push(part(inBeat(b, "sound", one.say(when)), apart ? 2 : 1));
+        for (const item of together)
+          parts.push(
+            part(inBeat(b, item.what, item.say(when), undefined, item.second), apart ? 2 : 1),
+          );
       }
       return parts;
     });
@@ -740,11 +845,16 @@ export function buildModelPrompt(input: {
     const after: Line[] = [];
     if (said(state?.end))
       after.push(
-        inShot("state as it ends", {
-          from: from("state.end"),
-          lead: "As the shot ends: ",
-          text: state.end,
-        }),
+        inShot(
+          "state as it ends",
+          {
+            from: from("state.end"),
+            lead: "As the shot ends: ",
+            text: state.end,
+          },
+          undefined,
+          end,
+        ),
       );
     if (leaveBy) after.push(leaveBy);
     after.push(...seams.filter((s) => !s.opens).map((s) => s.line));
@@ -800,22 +910,12 @@ export function buildModelPrompt(input: {
     left_out: leftOut,
     near_repeats: nearRepeats(units, sameKey),
   };
-  // An id that could also be a word is not read as a scene; nor is any id in
-  // a text that is kept whole. Both are told, so no name is left unexplained.
-  const unread = ids.filter((id) => {
-    if (!/[-_\d]/.test(id) || !/\p{L}/u.test(id)) return false;
-    const alone = new RegExp(
-      `(?<![\\p{Script=Latin}\\d_-])${escaped(id)}(?![\\p{Script=Latin}\\d_-])`,
-      "u",
-    );
-    return units.some((unit) => alone.test(unit.text));
-  });
   return {
     model,
-    warnings: unread.map(
-      (id) =>
-        `The model prompt says "${id}", which is also the id of shot ${ids.indexOf(id) + 1}. The model is given shot numbers only: if the text means that shot, it has to say "shot ${ids.indexOf(id) + 1}".`,
-    ),
+    warnings: [...unread.values()].map(({ id, from }) => {
+      const n = ids.indexOf(id) + 1;
+      return `The model prompt says "${id}", which is also the id of shot ${n} (${from}). The model is given shot numbers only: if the text means that shot, it has to say "shot ${n}", in a new rewrite.`;
+    }),
   };
 }
 
@@ -950,7 +1050,7 @@ export function alignmentMarkdown(input: AlignmentInput): string {
   const lines = [
     `# ${input.title}`,
     "",
-    `This sheet is for you, not for the video model. The text to paste is the final-pass copy, ${input.final}, filed beside this sheet once the pass is made. ${input.draft} is the assembled draft it is cut from: do not paste that one.`,
+    `This sheet is for you, not for the video model. The text to paste is the final-pass copy, filed beside this sheet once the pass is made: ${input.final}, or, when the pass was made again, the copy with the highest number (${input.final.replace(/\.md$/, "-2.md")} comes after it). ${input.draft} is the assembled draft it is cut from: do not paste that one.`,
     "",
     input.shape,
   ];

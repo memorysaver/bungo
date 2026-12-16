@@ -489,7 +489,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       "`video-prompt.md` is the assembled draft of the model prompt",
       "`alignment.md`, the alignment sheet",
       "always make the final pass",
-      "`final-prompt.md`, the one text your person pastes",
+      "one), the one text your person pastes",
       "Kling 4.5",
     ])
       expect(main).toContain(text);
@@ -498,7 +498,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       "## What goes to the model, and what goes to your person",
       "| The punchline explained",
       "## 4. The final pass (you): required, every time",
-      "Never reword, add, merge or reorder",
+      "Never take a word out of a part that stays, and never reword, add, merge\n   or reorder",
       "bungo video-prompt --story <id> --final <video-prompt id> --text-file <your copy>",
       "This is the one text your person pastes.",
       "divided by 52,000",
@@ -543,9 +543,19 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     const draft = fs.readFileSync(path.join(dir, "video-prompt.md"), "utf8");
     const command = `bungo video-prompt --story ${QUICK} --final ${record["id"]} --text-file <your copy>`;
     expect(made.out).toContain(command);
-    expect(made.out).toContain("They paste the final-pass copy, final-prompt.md, and nothing else");
-    expect(made.out).toContain("The text to paste is the final-pass copy, final-prompt.md");
+    expect(made.out).toContain(
+      "They paste the final-pass copy, and nothing else, by the path bungo gives",
+    );
+    expect(made.out).toContain(
+      "or, when the pass was made again, the copy with the highest number (final-prompt-2.md",
+    );
     expect(made.out).not.toContain("paste only this");
+    // next names the pass until its copy is filed (D-85).
+    const pending = JSON.parse((await cli(["next", "--story", QUICK, "--json"])).out);
+    expect(pending["video_prompt_final"]).toEqual({ pending: record["id"], command });
+    expect((await cli(["next", "--story", QUICK])).out).toContain(
+      `Video prompt ${record["id"]} has no final-pass copy yet`,
+    );
 
     const file = path.join(world.root, "my-copy.md");
     const ask = (...more: string[]) =>
@@ -573,6 +583,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     const dry = await ask("--dry-run");
     expect(dry.code).toBe(0);
     expect(dry.out).toContain("Dry run: nothing was written or recorded.");
+    expect(dry.out).toContain("once it is filed (it would be final-prompt.md)");
     expect(fs.existsSync(path.join(dir, "final-prompt.md"))).toBe(false);
 
     const filed = await ask();
@@ -603,6 +614,14 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     const later = await ask();
     expect(later.out).toContain("Nothing was cut.");
     expect(later.out).toContain("it replaces final-prompt.md as the text to paste");
+    // Every line that says what to paste names the later file (D-85).
+    expect(later.out).toContain("paste only this (final-prompt-2.md)");
+    expect(later.out).not.toContain("(final-prompt.md)");
+    expect(later.out).toContain(
+      `give them ${record["evidence"]}/final-prompt-2.md as the one text to paste`,
+    );
+    const after = await cli(["next", "--story", QUICK, "--json"]);
+    expect(JSON.parse(after.out)["video_prompt_final"]).toBe(null);
     expect(fs.readFileSync(path.join(dir, "final-prompt.md"), "utf8")).toBe(copy);
     expect(fs.readFileSync(path.join(dir, "final-prompt-2.md"), "utf8")).toBe(draft);
     // The stage and what is next read as before.

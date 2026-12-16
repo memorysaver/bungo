@@ -934,12 +934,26 @@ export function cmdNext(
         audit_findings: convergence.audit_findings,
       }
     : { offer_on_iterate: false };
+  // D-85: a filed draft is not the text to paste; the pass is named until its copy is filed.
+  const pending = finalPassPending(ctx.story.records);
+  data["video_prompt_final"] =
+    pending === null
+      ? null
+      : {
+          pending: pending.id,
+          command: `bungo video-prompt ${flag("story", ctx.story.id)} ${flag("final", pending.id)} --text-file <your copy>`,
+        };
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
     ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
     ...acceptedPieceLines(ctx.story),
     ...workflow.lines,
+    ...(pending === null
+      ? []
+      : [
+          `Video prompt ${pending.id} has no final-pass copy yet, and its draft is not to be pasted. Make the pass (bungo --skill video-prompt, "The final pass") and file it: bungo video-prompt ${flag("story", ctx.story.id)} ${flag("final", pending.id)} --text-file <your copy>`,
+        ]),
     ...(convergence ? offerLines(convergence) : []),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
@@ -18516,6 +18530,25 @@ export interface VideoPromptOptions {
   dryRun?: boolean;
 }
 
+/**
+ * The story's latest video prompt while its required final pass is not
+ * filed (D-85), or null: a prompt of one part has no such pass, and a newer
+ * rewrite, or a handoff of the prompt's own, leaves it behind.
+ */
+function finalPassPending(records: readonly LedgerRecord[]): VideoPromptRecord | null {
+  const prompt = videoPromptsOf(records).at(-1);
+  if (!prompt || prompt.alignment_sha256 === undefined) return null;
+  const rewrite = records.findLast((r) => r.type === "rewrite");
+  if (rewrite?.id !== prompt.rewrite) return null;
+  const done = records.some(
+    (r) =>
+      (r.type === "video-prompt-final" &&
+        (r as VideoPromptFinalRecord).video_prompt === prompt.id) ||
+      (r.type === "production-handoff" && (r as { rewrite?: string }).rewrite === prompt.rewrite),
+  );
+  return done ? null : prompt;
+}
+
 /** Where a story's video prompts are kept, by the prompt's id. */
 function videoPromptRel(storyId: string, id: string): string {
   return `story-roadmap/stories/${storyId}/evidence/video-prompts/${id}`;
@@ -18743,7 +18776,7 @@ export async function cmdVideoPrompt(
         ],
         [
           `make the final pass, always (bungo --skill video-prompt, "The final pass"): copy ${VIDEO_PROMPT_FILE} to a file of your own, only cut there what is said twice or what the model cannot use${prompt.model.near_repeats.length > 0 ? ` (${prompt.model.near_repeats.length} likely ${prompt.model.near_repeats.length === 1 ? "place is" : "places are"} listed on the sheet)` : ""}, and file it: bungo video-prompt ${flag("story", storyId)} ${flag("final", id)} --text-file <your copy>. bungo checks that it only cuts, counts its characters and writes ${rel}/${VIDEO_FINAL_FILE}.`,
-          `show your person ${VIDEO_ALIGNMENT_FILE}. They paste the final-pass copy, ${VIDEO_FINAL_FILE}, and nothing else, into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
+          `show your person ${VIDEO_ALIGNMENT_FILE}. They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the highest number when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
         ],
       ),
     ],
@@ -18824,7 +18857,7 @@ export async function cmdVideoPromptFinal(
   if (problems.length > 0)
     throw checkFailed(
       "final_pass_invalid",
-      `"${options.textFile}" is not ${VIDEO_PROMPT_FILE} of ${record.id} with cuts only; nothing was written or recorded:\n${problems.map((p) => `  - ${p}`).join("\n")}\nThe final pass only cuts: a whole line, a whole clause, or words out of a clause that leave its meaning. Start again from ${record.evidence}/${VIDEO_PROMPT_FILE}. What needs other words needs a new rewrite.`,
+      `"${options.textFile}" is not ${VIDEO_PROMPT_FILE} of ${record.id} with cuts only; nothing was written or recorded:\n${problems.map((p) => `  - ${p}`).join("\n")}\nThe final pass only cuts: a whole line with everything under it, a whole sentence, or a whole part of one. A part that says no, or sets a limit, a side or a condition, goes only with its whole sentence, and the part that opens a sentence stays while the rest of it does. No word is taken out of a part that stays. Start again from ${record.evidence}/${VIDEO_PROMPT_FILE}. What needs other words needs a new rewrite.`,
       problems,
     );
   const characters = promptCharacters(text);
@@ -18832,7 +18865,8 @@ export async function cmdVideoPromptFinal(
   const share = targetShare(text).share;
   const maxChars = resolveScriptType(loadLayers(project, story), record.style)?.video_prompt
     ?.max_chars;
-  const warnings = targetWarnings({
+  // The sheet is filed already, so the person hears these from the agent (D-85).
+  const told = targetWarnings({
     seconds: record.total_seconds,
     markdown: text,
     // The label was warned of when the draft was made.
@@ -18840,12 +18874,23 @@ export async function cmdVideoPromptFinal(
     stage: "final",
     ...(maxChars !== undefined ? { max_chars: ownLength(record.style, maxChars) } : {}),
     again: shorterRewrite(storyId, { id: record.rewrite, style: record.style }),
-  }).map((w) => w.agent);
+  });
+  const warnings = told.map((w) => w.agent);
+  // An earlier copy is evidence and stays: a later one gets its own number,
+  // and is the one every line here names (D-85).
+  let n = 1;
+  const nameOf = (k: number): string =>
+    k === 1 ? VIDEO_FINAL_FILE : VIDEO_FINAL_FILE.replace(/\.md$/, `-${k}.md`);
+  while (fs.existsSync(path.join(dir, nameOf(n)))) n += 1;
+  const name = nameOf(n);
   const counted = `The final-pass copy has ${characters} characters (the draft had ${draftCharacters}), ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`;
   const head = [
     `Final-pass copy of video prompt ${record.id}, story ${storyId}: the draft with cuts only.`,
     counted,
-    ...warnings.map((w) => `Warning: ${w}`),
+    ...told.flatMap((w) => [
+      `Warning: ${w.agent}`,
+      ...(w.person === w.agent ? [] : [`  In words for your person: ${w.person}`]),
+    ]),
     "",
     cuts.length === 0
       ? "Nothing was cut."
@@ -18857,7 +18902,9 @@ export async function cmdVideoPromptFinal(
         : [`- shortened: ${line(c.from)}`, `  to: ${line(c.to)}`];
     }),
     "",
-    `===== FOR THE VIDEO MODEL: paste only this (${VIDEO_FINAL_FILE}) =====`,
+    options.dryRun
+      ? `===== FOR THE VIDEO MODEL, once it is filed (it would be ${name}) =====`
+      : `===== FOR THE VIDEO MODEL: paste only this (${name}) =====`,
     "",
     ...text.trimEnd().split("\n"),
     "",
@@ -18871,6 +18918,7 @@ export async function cmdVideoPromptFinal(
     draft_characters: draftCharacters,
     cuts,
     warnings,
+    person_warnings: told.map((w) => w.person),
   };
   if (options.dryRun)
     return {
@@ -18878,16 +18926,10 @@ export async function cmdVideoPromptFinal(
       data: { ...shown, dry_run: true },
       text: [...head, "Dry run: nothing was written or recorded."],
     };
-  // An earlier copy is evidence and stays: a later one gets its own number.
   const earlier = story.records.filter(
     (r): r is VideoPromptFinalRecord =>
       r.type === "video-prompt-final" && r.video_prompt === record.id,
   );
-  let n = 1;
-  const nameOf = (k: number): string =>
-    k === 1 ? VIDEO_FINAL_FILE : VIDEO_FINAL_FILE.replace(/\.md$/, `-${k}.md`);
-  while (fs.existsSync(path.join(dir, nameOf(n)))) n += 1;
-  const name = nameOf(n);
   fs.writeFileSync(path.join(dir, name), text, { flag: "wx" });
   const final: VideoPromptFinalRecord = {
     type: "video-prompt-final",

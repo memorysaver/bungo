@@ -18,8 +18,16 @@ export interface RepeatUnit {
   move?: string;
   scope:
     | { kind: "piece" | "card" | "negative" }
-    | { kind: "shot"; shot: number; field: string }
-    | { kind: "beat"; shot: number; beat: number };
+    /** `event`: the one second it falls at; null when it falls at one nobody gave; left out when it holds for the whole shot or beat. */
+    | { kind: "shot"; shot: number; field: string; event?: number | null }
+    | {
+        kind: "beat";
+        shot: number;
+        beat: number;
+        field: string;
+        event?: number;
+        span: [number, number];
+      };
 }
 
 /** A text, and the other places that likely say it again. */
@@ -95,8 +103,10 @@ function clausesOf(text: string): string[] {
 
 /**
  * Whether two places can repeat each other, and how alike they must be.
- * Two beats, and two shots' own events, are different moments: the same
- * words there are two events.
+ * Two beats, two shots' own events, and two things of one shot that fall at
+ * different seconds are different moments: the same words there are two
+ * events, a click at 1 s and a click at 2 s (D-85). Two spoken lines always
+ * are.
  */
 function bar(
   a: RepeatUnit["scope"],
@@ -114,6 +124,16 @@ function bar(
   if ((a.kind === "shot" || a.kind === "beat") && (b.kind === "shot" || b.kind === "beat")) {
     if (a.shot !== b.shot) return null;
     if (a.kind === "beat" && b.kind === "beat" && a.beat !== b.beat) return null;
+    if (a.field === "line" && b.field === "line") return null;
+    // A thing at the shot's start or end is only compared with the beat it falls in.
+    for (const [x, y] of [
+      [a, b],
+      [b, a],
+    ] as const)
+      if (x.kind === "shot" && typeof x.event === "number" && y.kind === "beat")
+        if (x.event < y.span[0] || x.event > y.span[1]) return null;
+    if (a.event !== undefined && b.event !== undefined && (a.event === null || a.event !== b.event))
+      return null;
   }
   return { alike: ALIKE, fewest: FEWEST };
 }
