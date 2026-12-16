@@ -50,7 +50,8 @@ heard stands in the order it is heard, and things at one second stand
 together under it, so no second is written twice. A scene the script
 names as `scene <id>` (or by an id such as `scene-2`) is given as its shot
 number; an id that could be a plain word, or that could be more than one
-scene's, is left as written, with a warning.
+scene's, is left as written, with a warning. The name is read whole, the
+longest id first, in the field as the writer wrote it.
 
 The routed writer fills the fields of a rewrite; bungo assembles them,
 checks them, and records the prompt on the ledger. bungo never calls a

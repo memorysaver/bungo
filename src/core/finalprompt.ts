@@ -25,28 +25,41 @@ interface Block {
   body: string;
   kids: Block[];
   parent: Block | null;
+  /** The blank lines before it. */
+  gap: number;
   /** In the draft: what it is, when it is never cut. */
   whole?: string;
+  /** In the draft: it goes on with the never-cut text of the line before. */
+  inner?: true;
 }
 
 const linesOf = (text: string): string[] =>
   text.split(/\r\n|\r|\n/).filter((line) => line.trim() !== "");
 
+/** A line with nothing on it but spaces. */
+const blank = (line: string): boolean => line.trim() === "";
+
 /** A prompt as a tree: a heading holds its section or shot, and a line the lines indented under it. */
 function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
-  const root: Block = { depth: 0, raw: [], body: "", kids: [], parent: null };
+  const root: Block = { depth: 0, raw: [], body: "", kids: [], parent: null, gap: 0 };
   const all: Block[] = [];
   /** The block each line is in. */
   const at: Block[] = [];
   let last = root;
-  for (const line of linesOf(text)) {
+  let gap = 0;
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    if (blank(line)) {
+      gap += 1;
+      continue;
+    }
     const heading = /^(#{2,3}) /.exec(line)?.[1];
     // Only "- " opens a line: in "-2 °C" the sign is the text's own (D-86).
     const bullet = /^ *- /.test(line);
     const indent = /^ */.exec(line)?.[0].length ?? 0;
     if (heading === undefined && !bullet && last.depth > 2 && indent >= (last.depth - 3) * 2 + 2) {
-      // A further line of the same text.
-      last.raw.push(line);
+      // A further line of the same text, and the blank lines inside it.
+      last.raw.push(...Array.from<string>({ length: gap }).fill(""), line);
+      gap = 0;
       at.push(last);
       continue;
     }
@@ -59,13 +72,15 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
             3 + Math.floor(indent / 2);
     let parent = last;
     while (parent.depth >= depth && parent.parent) parent = parent.parent;
-    last = { depth, raw: [line], body: "", kids: [], parent };
+    last = { depth, raw: [line], body: "", kids: [], parent, gap };
+    gap = 0;
     parent.kids.push(last);
     all.push(last);
     at.push(last);
   }
   for (const block of all)
     block.body = block.raw
+      .filter((line) => !blank(line))
       .map((line, n) => (n === 0 ? line.replace(/^ *- /, "") : line).replace(/[ \t]+/g, " ").trim())
       .join("\n");
   return { root, all, at };
@@ -157,30 +172,34 @@ function closeOf(text: string, at: number): number {
   return -1;
 }
 
+/** A letter or a number of a script that writes apostrophes inside its words. */
+const JOINED = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{N}]/u;
+
 /**
  * Where text in single quotes from `at` ends, or -1 when the mark is an
- * apostrophe (D-86). A quote opens before its first letter and after none,
- * and closes after its last and before none, so the one in "don't" does
- * neither. "The cats' toys" inside a quote closes like one: of several that
- * could, the last before the next quote opens is taken, so a quote may be
- * read as too long, which only refuses more, and never as too short.
+ * apostrophe (D-86, D-87). An apostrophe stands between two letters of a
+ * script that has them, or after the last ("the cats' bowl"); next to
+ * Chinese, Japanese or Korean text a single quote is a quote. "‘" always
+ * opens one. Of several marks that could close it, the last before the next
+ * quote opens is taken, so a quote may be read as too long, which only
+ * refuses more, and never as too short.
  */
 function singleCloseOf(text: string, at: number): number {
   const opens = (i: number): boolean =>
-    /['‘‚]/.test(text[i] ?? "") &&
-    !/[\p{L}\p{N}]/u.test(text[i - 1] ?? "") &&
-    /\S/.test(text[i + 1] ?? "");
+    /\S/.test(text[i + 1] ?? "") &&
+    (/[‘‚]/.test(text[i] ?? "") || (text[i] === "'" && !JOINED.test(text[i - 1] ?? "")));
   if (!opens(at)) return -1;
   let found = -1;
+  let inWord = -1;
   for (let i = at + 2; i < text.length; i += 1) {
-    const closes =
-      /['’‘]/.test(text[i] ?? "") &&
-      /\S/.test(text[i - 1] ?? "") &&
-      !/[\p{L}\p{N}]/u.test(text[i + 1] ?? "");
-    if (closes) found = i;
-    else if (found !== -1 && opens(i)) break;
+    const mark = /['’]/.test(text[i] ?? "") || (text[at] === "‚" && text[i] === "‘");
+    if (mark && /\S/.test(text[i - 1] ?? "")) {
+      if (!JOINED.test(text[i + 1] ?? "")) found = i;
+      else inWord = i;
+    } else if (found !== -1 && opens(i)) break;
   }
-  return found;
+  // A curly quote that opened, and closes against a word, closed all the same.
+  return found === -1 && text[at] !== "'" ? inWord : found;
 }
 
 const MARK = /(?:[.,;:!?…]+(?=\s|$)|[。，；：！？、…]+|\s+–(?=\s)|\s*—+|(?=\n))\s*/uy;
@@ -328,10 +347,13 @@ function makesStructure(line: string): boolean {
 /** Whether `to` is `from`, whole ("same") or cut ("cut"), or neither. A heading and the opening are never cut. */
 function fits(from: Block, to: Block): "same" | "cut" | null {
   if (from.depth !== to.depth) return null;
-  // What is never cut is compared as it is written, its signs and its spaces too (D-86).
+  // What is never cut is compared as it is written: its signs, its spaces
+  // and the blank lines inside it (D-86, D-87). Only the spaces a line ends
+  // in, and the blank lines around the whole text, are the page's.
   if (from.whole !== undefined)
     return from.raw.length === to.raw.length &&
-      from.raw.every((line, n) => line.trimEnd() === to.raw[n]?.trimEnd())
+      (!from.inner || from.gap === to.gap) &&
+      from.raw.every((line, n) => line.replace(/[ \t]+$/, "") === to.raw[n]?.replace(/[ \t]+$/, ""))
       ? "same"
       : null;
   if (from.body === to.body) return "same";
@@ -409,7 +431,9 @@ function markWhole(at: readonly Block[], model: ModelPrompt): void {
   const take = (lines: number, what?: string): void => {
     for (let k = 0; k < lines; k += 1, n += 1) {
       const block = at[n];
-      if (block && what !== undefined) block.whole = what;
+      if (!block || what === undefined) continue;
+      if (k > 0 && block.whole === undefined) block.inner = true;
+      block.whole = what;
     }
   };
   take(1, "The opening sentence");

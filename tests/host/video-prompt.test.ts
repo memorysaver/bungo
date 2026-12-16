@@ -518,6 +518,21 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(filed.code).toBe(0);
     expect(filed.out).toContain("It has to be shorter before it is pasted.");
     expect(filed.out).toContain("not to be pasted yet: the prompt is over Kling 4.5's limit");
+    // Nor is a second one, or a dry run of one (D-87).
+    const dry = await cli([...pass, "--text-file", file, "--dry-run"]);
+    expect(dry.out).toContain(
+      "not to be pasted yet, filed or not: the prompt is over Kling 4.5's limit",
+    );
+    const second = await cli([...pass, "--text-file", file]);
+    expect(second.out).toContain("final-prompt-2.md; final-prompt.md stays on file");
+    for (const { out } of [dry, second])
+      for (const ready of [
+        "paste only this",
+        "the text to paste",
+        "the one text",
+        "once it is filed",
+      ])
+        expect(out).not.toContain(ready);
     for (const ready of [
       "paste only this",
       "as the one text to paste",
@@ -563,6 +578,9 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       "Kling 4.5",
     ])
       expect(main).toContain(text);
+    const settings = (await cli(["--skill", "--ref", "settings"])).out;
+    expect(settings).toMatch(/a prompt under or over it is told whatever\s+`max_chars` is/);
+    expect(settings).not.toContain("stops the one");
     const procedure = (await cli(["--skill", "video-prompt"])).out;
     for (const text of [
       "## What goes to the model, and what goes to your person",

@@ -18918,7 +18918,9 @@ export async function cmdVideoPromptFinal(
     }),
     "",
     options.dryRun
-      ? `===== FOR THE VIDEO MODEL, once it is filed (it would be ${name}) =====`
+      ? ready
+        ? `===== FOR THE VIDEO MODEL, once it is filed (it would be ${name}) =====`
+        : `===== FOR THE VIDEO MODEL, not to be pasted yet, filed or not: ${over} (it would be ${name}) =====`
       : ready
         ? `===== FOR THE VIDEO MODEL: paste only this (${name}) =====`
         : `===== FOR THE VIDEO MODEL, not to be pasted yet: ${over} (${name}) =====`,
@@ -18971,7 +18973,7 @@ export async function cmdVideoPromptFinal(
       ...head,
       ...recorded(
         [
-          `final-pass copy ${final.id} of video prompt ${record.id}, story ${storyId} (revision ${next.revision}): ${final.evidence}${earlier.length > 0 ? `; it replaces ${earlier.map((r) => r.evidence.split("/").at(-1)).join(", ")} as the text to paste` : ""}`,
+          `final-pass copy ${final.id} of video prompt ${record.id}, story ${storyId} (revision ${next.revision}): ${final.evidence}${earlier.length > 0 ? `; ${ready ? "it replaces " : ""}${earlier.map((r) => r.evidence.split("/").at(-1)).join(", ")}${ready ? " as the text to paste" : " stays on file"}` : ""}`,
         ],
         [
           ready
