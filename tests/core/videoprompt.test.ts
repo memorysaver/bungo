@@ -41,6 +41,7 @@ import {
   sameKey,
   targetShare,
   targetWarnings,
+  withinTarget,
   VIDEO_TARGET,
 } from "../../src/core/videoparts.ts";
 import { sceneReader, shotNames } from "../../src/core/scenenames.ts";
@@ -4016,8 +4017,10 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       "kitchen hum over shot 1, then shot 2",
     );
     expect(names("s1 of the scene kitchen noises")).toBe("s1 of the scene kitchen noises");
+    expect(names("scene-12 and scene-1")).toBe("shot 3 and shot 4");
+    // One name nobody can tell keeps the whole field as it was (D-88).
     expect(names("scene-12 and scene-1, not scene-123 or s10")).toBe(
-      "shot 3 and shot 4, not scene-123 or s10",
+      "scene-12 and scene-1, not scene-123 or s10",
     );
     // An id that may be a plain phrase is not guessed at: the person is told.
     const told = build((doc) => {
@@ -4059,7 +4062,8 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     expect(clear.warnings.join("\n")).not.toContain("also the id of");
     // "Shot 2" is the model's own second shot, whatever id looks like it.
     const shots = shotNames(["shot-2", "shot-1"]);
-    expect(shots("shot-2, then shot 2")).toBe("shot 1, then shot 2");
+    expect(shots("shot-2, then shot 2")).toBe("shot-2, then shot 2");
+    expect(shots("scene shot-2, then scene shot-1")).toBe("shot 1, then shot 2");
     // A plain word that is only content is no reason for a warning.
     const hum = build((doc) => {
       doc.scenes[0].id = "kitchen";
@@ -4085,7 +4089,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     ).toContain("Shot 1 at 7 s, sound");
   });
 
-  test("a scene reference is read whole, the exact id first, and never guessed (D-86)", () => {
+  test("a scene reference is read whole, and never guessed between two ids that read alike (D-86, D-88)", () => {
     const music = (a: string, b: string, text: string) =>
       build((doc) => {
         shotBook(doc, text);
@@ -4097,15 +4101,15 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
         doc.scenes[1].id = b;
       });
     const twins = music("scene-1", "scene_1", "Music swells at scene-1, stops at scene_1");
-    expect(twins.markdown).toContain("- Music: Music swells at shot 1, stops at shot 2");
-    expect(twins.warnings.join("\n")).not.toContain("could be the scene of");
+    expect(twins.markdown).toContain("- Music: Music swells at scene-1, stops at scene_1");
+    expect(twins.warnings.join("\n")).toContain("could be the scene of shot 1 or shot 2");
     const either = music("scene-1", "scene_1", "Music swells at scene 1");
     expect(either.markdown).toContain("- Music: Music swells at scene 1");
     expect(either.warnings.join("\n")).toContain(
       'says "scene 1" (sound.music), which could be the scene of shot 1 or shot 2',
     );
     const letters = music("A1", "a1", "Music swells at scene A1, stops at scene a1");
-    expect(letters.markdown).toContain("- Music: Music swells at shot 1, stops at shot 2");
+    expect(letters.markdown).toContain("- Music: Music swells at scene A1, stops at scene a1");
     const asked = music(
       "scene-1",
       "scene-2",
@@ -4113,7 +4117,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     );
     expect(asked.markdown).toContain("- Music: Music swells at shot 2. Shot 1 is quiet");
     const number = shotNames(["1", "scene-1"]);
-    expect(number("at scene 1, at scene-1")).toBe("at scene 1, at shot 2");
+    expect(number("at scene 1, at scene-1")).toBe("at scene 1, at scene-1");
     expect(shotNames(["scene-02", "x"])("at scene 2")).toBe("at shot 1");
     // A list of scenes is not read, and each id in it is told.
     const list = music("bridge", "chorus", "Strings through scenes bridge and chorus");
@@ -4151,18 +4155,22 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       "bridge two",
       "Music enters at scene bridge two, stops at scene bridge",
     );
-    expect(words.markdown).toContain("- Music: Music enters at shot 2, stops at shot 1\n");
-    expect(words.warnings.join("\n")).toContain(
-      '"scene bridge two" (sound.music) is read as shot 2',
+    expect(words.markdown).toContain(
+      "- Music: Music enters at scene bridge two, stops at scene bridge\n",
     );
-    expect(shotNames(["scene 1", "scene 1 red"])("at scene 1 red, at scene 1")).toBe(
-      "at shot 2, at shot 1",
+    expect(words.warnings.join("\n")).toContain(
+      'says "scene bridge two" (sound.music), which could be the scene of shot 1 or shot 2',
+    );
+    expect(shotNames(["scene 1", "scene 1 red"])("at scene 1 red")).toBe("at scene 1 red");
+    expect(shotNames(["bridge two", "hall"])("at scene bridge two, then at scene hall")).toBe(
+      "at shot 1, then at shot 2",
     );
     // A capital bungo adds never makes one id another.
     const pan = of("scene-1", "Scene-1", (doc) => {
       doc.scenes[1].beats[0].camera = "scene-1 slow pan";
     });
-    expect(pan.markdown).toContain("  - Camera: Shot 1 slow pan.");
+    expect(pan.markdown).toContain("  - Camera: scene-1 slow pan.");
+    expect(pan.warnings.join("\n")).toContain('says "scene-1" (scenes.Scene-1.beats[0].camera)');
     const bare = of("A1", "a1", (doc) => {
       doc.scenes[1].beats[0].camera = "a1 slow pan";
     });
@@ -4171,7 +4179,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     expect(bare.warnings.join("\n")).not.toContain('says "A1"');
     // Two fields that name two scenes are two fields, resolved or not.
     for (const [a, b, one, two] of [
-      ["scene-1", "Scene-1", "shot 1 theme", "Shot 2 theme"],
+      ["scene-1", "Scene-1", "scene-1 theme", "Scene-1 theme"],
       ["A1", "a1", "A1 theme", "a1 theme"],
     ] as const) {
       const themes = of(a, b, (doc) => {
@@ -4187,7 +4195,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     // The same scene in two spellings is one setting.
     const same = of("scene-1", "scene-2", (doc) => {
       doc.scenes[0].sound.music = "scene-1 theme";
-      doc.scenes[1].sound.music = "Scene 1 theme";
+      doc.scenes[1].sound.music = "Scene-1 theme";
     });
     expect(same.markdown).toContain("- Music in every shot: shot 1 theme");
     // A card and the person's anchor stay as written, and are told.
@@ -4245,9 +4253,29 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
           expect(clean(text), given).toBe(given);
           expect(told.length, given).toBeGreaterThan(0);
         }
-        // "scene 1" may also be one of the ids that say "scene".
-        if (id !== "1") expect(right, given).toBe(true);
       }
+    // With ids that no other is like, every one of those names is read.
+    const plain = [
+      "scene-1",
+      "scene-10",
+      "shot-3",
+      "A2",
+      "cold-open",
+      "kitchen",
+      "act 1.2",
+      "廚房",
+    ];
+    for (const [k, id] of plain.entries())
+      for (const [before, after] of [
+        ["at scene ", ""],
+        ["at scene ", ", then a pause"],
+        ["From scene ", " to the end"],
+        ["(scene ", ")"],
+      ] as const)
+        expect(
+          sceneReader(plain).read(`${before}${id}${after}`, "piece.sound"),
+          `${before}${id}${after}`,
+        ).toEqual({ text: `${before.replace("scene ", "")}shot ${k + 1}${after}`, told: [] });
     // A name that goes on past every id is nobody's.
     for (const id of ids)
       for (const more of ["x", "9", ".zz", "-zz", "_zz", "/zz", ":zz"]) {
@@ -4255,6 +4283,81 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
         if (ids.includes(`${id}${more}`)) continue;
         expect(clean(read(given, "piece.sound").text), given).toBe(given);
       }
+  });
+
+  test("a name beside a number, inside another name, in quotes or in a longer phrase stays, with a warning (D-88)", () => {
+    // Ids out of step with the shots, as when a scene was taken out.
+    const ids = ["scene-1", "scene-3", "scene-4", "alternate scene-4", "kitchen", "hall"];
+    const { read } = sceneReader(ids);
+    for (const text of [
+      "strings from scene 3 and 4",
+      "scene-3 and 4",
+      "scene 3 to 4",
+      "scenes 3 and 4",
+      "scenes 3-4",
+      "scene-3, 4",
+      "scene-3 – 4",
+      "scene-3–4",
+      "scene-3 & #4",
+      "scene-3/4",
+      "scene 3 and three",
+      "scene 3 and the 4th",
+      "scene 3's and 4's",
+      "scene-3 and, if the cup holds, 4",
+      "1, 3 and scene-1",
+      "scene-3和4",
+      // One name of the field in doubt keeps the others too.
+      "at scene-1, then scene 3 and 4",
+      "enter at scene kitchen and hall",
+      "When scene alternate scene-4 starts, play a chime.",
+      "alternate scene-4",
+      "crime scene-1 tape",
+      "a crime scene 1",
+      "at scene 1 cup falls",
+      "the scene kitchen noises",
+      "at scene kitchen light",
+      "a slate marked ‘Scene 1’",
+      "a slate marked ' Scene 1 '",
+      'a 5" tile marked "Scene 1"',
+      "a slate marked “Scene 1",
+      "牌子寫著「Scene 1」",
+      "牌子寫著'Scene 1'3次",
+      "[scene-1]",
+      "scene-1@2x",
+      "pre-scene-1",
+      "scene 9",
+    ]) {
+      const { text: made, told } = read(text, "piece.sound");
+      expect(made.replace(/^\uFDD0/, "")).toBe(text);
+      expect(told.length, text).toBeGreaterThan(0);
+    }
+    for (const [text, made] of [
+      ["strings from scene 3 and scene-1", "strings from shot 2 and shot 1"],
+      ["from scene-3 to scene scene-1", "from shot 2 to shot 1"],
+      ["scene-3 with 2 ducks at 5 s", "shot 2 with 2 ducks at 5 s"],
+      ["hits at 3 s, then scene-3", "hits at 3 s, then shot 2"],
+      ["Pip's cup, as in scene-3", "Pip's cup, as in shot 2"],
+      ["enter at scene kitchen, stop at scene hall", "enter at shot 5, stop at shot 6"],
+    ])
+      expect(read(text as string, "piece.sound")).toEqual({ text: made, told: [] });
+    // In the prompt: a slate that reads "Scene 1" is no reference, wherever it is told of.
+    const slate = build((doc) => {
+      doc.scenes[0].picture = "A slate marked ‘Scene 1’ on the counter";
+      doc.scenes[0].on_screen = "Scene 1";
+      doc.scenes[0].beats[0].action = "Pip points at Scene 1";
+      doc.scenes[1].beats[0].action = "The counter of scene-2, empty";
+    });
+    expect(slate.markdown).toContain("A slate marked ‘Scene 1’ on the counter");
+    expect(slate.markdown).toContain("- Action: Pip points at Scene 1\n");
+    expect(slate.markdown).toContain("On screen: Scene 1");
+    expect(slate.markdown).toContain("The counter of shot 2, empty");
+    expect(slate.warnings.join("\n")).toContain("because it stands in quotes");
+    expect(slate.warnings.join("\n")).toContain("because the piece also has these words as text");
+    const sound = build((doc) => {
+      doc.piece.sound = "strings from scene 2 and 3";
+    });
+    expect(sound.markdown).toContain("- Throughout: strings from scene 2 and 3");
+    expect(sound.warnings.join("\n")).toContain("a number or another id is listed with it");
   });
 
   test("the same words under the space and under the light are two rules (D-85)", () => {
@@ -4280,8 +4383,9 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       doc.piece.sound = "A hum. No bells. No music.";
       doc.piece.negatives = ["no bells", "no music"];
     });
-    expect(bells.markdown).toContain(`${NEGATIVES_LEAD}no bells.`);
-    expect(bells.prompt.model.left_out.map((l) => l.text)).toEqual(["no music"]);
+    expect(bells.markdown).toContain(`${NEGATIVES_LEAD}no bells; no music.`);
+    // "No music." beside other words may hold for less than the piece (D-88).
+    expect(bells.prompt.model.left_out).toEqual([]);
   });
 
   test("seconds that differ only by arithmetic are one second in the prompt, the narration first (D-81, D-85)", () => {
@@ -4315,15 +4419,37 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     expect(built.markdown).not.toContain("0.600001");
   });
 
-  test("a ban the whole piece already gives as a sentence of its own is not said again", () => {
+  test("a ban is left out of the negatives only where a whole field is that ban (D-88)", () => {
     const built = build((doc) => {
-      doc.piece.sound = "Room tone of a quiet kitchen. No background music. No subtitles.";
-      doc.piece.negatives = ["no background music", "a second cat", "no subtitles", "no narration"];
+      doc.piece.sound = "No background music.";
+      doc.piece.negatives = ["no background music", "a second cat", "no narration"];
     });
     expect(built.markdown.match(/no background music/gi)).toHaveLength(1);
-    expect(built.markdown.match(/no subtitles/gi)).toHaveLength(1);
     expect(built.markdown.match(/no narration/gi)).toHaveLength(1);
     expect(built.markdown).toContain(`${NEGATIVES_LEAD}a second cat.`);
+    // With any other words beside it, it may hold for a part of the piece only.
+    for (const sound of [
+      "From shot 4 to the end:\nNo music.",
+      "From shot 2 on, a low hum. No music.",
+      "After the beat: no music",
+      "Until the toast pops, no music.",
+      "Nach dem Knall gilt:\n\nNo music",
+    ]) {
+      const timed = build((doc) => {
+        doc.piece.sound = sound;
+        doc.piece.negatives = ["No music"];
+      });
+      expect(timed.markdown, sound).toContain(`## Negatives\n\n${NEGATIVES_LEAD}No music.`);
+      expect(timed.prompt.model.left_out, sound).toEqual([]);
+      // The agent and the person are shown both places.
+      expect(
+        timed.prompt.model.near_repeats.filter((n) =>
+          n.again.some((a) => a.where === "Negatives" && a.text === "No music"),
+        ),
+        sound,
+      ).toHaveLength(1);
+      expect(sheet(timed)).toContain('"No music"');
+    }
     // A thing is no ban: the same words in the look and in the negatives are opposites.
     const thing = build((doc) => {
       doc.piece.art_direction = "A warm kitchen. No-name labels. A second cat.";
@@ -4376,17 +4502,17 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     ]);
     expect(again("piece.extra_cards.teapot", "spout")).toEqual(["Negatives"]);
     expect(again("piece.performance", "unimpressed")).toHaveLength(16);
-    expect(again("piece.sound", "clock")).toHaveLength(8);
+    expect(again("piece.sound", "clock")).toHaveLength(9);
+    expect(again("piece.sound", "clock").at(-1)).toBe("Negatives");
+    // The ban in the sound and in the negatives stays in both, and is listed (D-88).
+    expect(built.markdown.match(/no background music/gi)).toHaveLength(2);
     // A shot's summary of its beats, and its camera against its beat's.
     expect(again("scenes.scene-4.picture", "duck bumps")).toEqual(["Shot 4, action"]);
     expect(again("scenes.scene-4.camera", "locked off")).toEqual([
       "Shot 4, camera of its first beat",
     ]);
-    // Only the cuts given by both their shots, and the ban said twice, were left out.
-    expect(left_out.map((l) => l.text)).toEqual([
-      ...Array.from({ length: 7 }, () => "hard cut"),
-      "no background music",
-    ]);
+    // Only the cuts given by both their shots were left out.
+    expect(left_out.map((l) => l.text)).toEqual(Array.from({ length: 7 }, () => "hard cut"));
     const page = sheet(built);
     expect(page).toContain("bungo cut none of them");
     expect(page).toContain('Again, as "a collar that comes off the grey cat": Negatives.');
@@ -4845,6 +4971,19 @@ describe("the final-pass copy (D-84)", () => {
       ["- 看板に‘茶、パン、卵’とある。", "- 看板に‘茶、卵’とある。"],
       ["- 간판에 ‘차, 빵, 알’이 있다.", "- 간판에 ‘차, 알’이 있다."],
       ["- A sign reads‘Tea, toast, cake’now.", "- A sign reads‘Tea, cake’now."],
+      // Spaces inside the marks, and a mark against a number or a letter (D-88).
+      ["- 牌子上寫著‘ 茶，吐司，蛋糕 ’掛在門口。", "- 牌子上寫著‘ 茶，蛋糕 ’掛在門口。"],
+      ["- 牌子上寫著' 茶，吐司，蛋糕 '掛在門口。", "- 牌子上寫著' 茶，蛋糕 '掛在門口。"],
+      ["- A sign reads ' Tea, toast, cake ' there.", "- A sign reads ' Tea, cake ' there."],
+      ["- A sign reads ‘ Tea, toast, cake ’ there.", "- A sign reads ‘ Tea, cake ’ there."],
+      ["- 牌子寫著'停，小偷，快跑'3次。", "- 牌子寫著'停，快跑'3次。"],
+      ["- 牌子寫著‘停，小偷，快跑’3次。", "- 牌子寫著‘停，快跑’3次。"],
+      ["- 牌子寫著'停，小偷，快跑'OK。", "- 牌子寫著'停，快跑'OK。"],
+      [
+        "- A sign 'the cats' bowl, a 'big' tea, toast' hangs.",
+        "- A sign 'the cats' bowl, a 'big' tea.",
+      ],
+      ['- A 5" tile, a sign "Tea, toast, cake".', '- A 5" tile, a sign "Tea, cake".'],
     ] as const)
       expect(isCutOf(from, to), to).toBe(false);
     // An apostrophe quotes nothing, and what stands between two quotes may still go.
@@ -4856,6 +4995,26 @@ describe("the final-pass copy (D-84)", () => {
       ["- The cats' bowl, the dogs' bowl, a cup", "- The cats' bowl, a cup"],
       ["- A sign 'Tea', a cup, a sign 'Cake'", "- A sign 'Tea', a sign 'Cake'"],
       ["- A sign 'Tea, toast' hangs. A cup.", "- A cup."],
+    ] as const)
+      expect(isCutOf(from, to), to).toBe(true);
+  });
+
+  test("a letter changes its case only where a cut makes it open a sentence (D-88)", () => {
+    for (const [from, to] of [
+      ["- The needle moves, mA scale glowing.", "- The needle moves, MA scale glowing."],
+      ["- The needle moves, mA scale glowing.", "- the needle moves, mA scale glowing."],
+      ["- The needle moves. mA scale glowing.", "- The needle moves. MA scale glowing."],
+      ["- The needle moves. A cup. Pip waits.", "- The needle moves. pip waits."],
+      ["- The needle, a cup, mA scale glowing.", "- The needle, MA scale glowing."],
+      ["- A cup tips, The End glows.", "- the End glows."],
+      ["- mA scale (old) glowing.", "- MA scale glowing."],
+    ] as const)
+      expect(isCutOf(from, to), to).toBe(false);
+    for (const [from, to] of [
+      ["- The needle moves, the scale glows.", "- The needle moves."],
+      ["- A cup tips. Slowly, the door opens.", "- A cup tips."],
+      ["- The needle moves. A cup. Pip waits.", "- The needle moves. Pip waits."],
+      ["- (Softly) the door opens.", "- The door opens."],
     ] as const)
       expect(isCutOf(from, to), to).toBe(true);
   });
@@ -4915,6 +5074,24 @@ describe("the target: Kling 4.5 text to video (D-83)", () => {
       again: "run the commands",
       ...input,
     }).map((w) => w.person);
+
+  test("a piece under 3 s is told, and is not within what the target takes (D-88)", () => {
+    const at = (seconds: number) =>
+      targetWarnings({
+        seconds,
+        markdown: "x".repeat(5000),
+        label: null,
+        stage: "draft",
+        again: "",
+      });
+    expect(at(3)).toEqual([]);
+    expect(at(2).map((w) => w.person)).toEqual([
+      "The piece runs 2 s, and Kling 4.5 makes at least 3 s in one request. Make it longer, or make it as part of another piece.",
+    ]);
+    expect(withinTarget(2, "x").seconds).toBe(false);
+    expect(withinTarget(3, "x").seconds).toBe(true);
+    expect(withinTarget(45, "x").seconds).toBe(true);
+  });
 
   test("a piece of 45 s is fine, a longer one is told", () => {
     expect(warned({})).toEqual([]);

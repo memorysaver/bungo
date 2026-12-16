@@ -16,6 +16,7 @@ import { quotedInMaterial } from "./feedback.ts";
 import { nearRepeats, type NearRepeat, type RepeatUnit } from "./nearrepeats.ts";
 import {
   beatsIn,
+  linesIn,
   colourIn,
   type SceneCamera,
   type Script,
@@ -111,6 +112,7 @@ export const MODEL_PROMPT_GUIDE = { from: 4000, to: 7000 } as const;
  */
 export const VIDEO_TARGET = {
   name: "Kling 4.5",
+  min_seconds: 3,
   max_seconds: 45,
   max_chars: { english: 52_000, other: 22_000 },
 } as const;
@@ -140,9 +142,19 @@ export function toldBoth(text: string): Told {
   return { person: text, agent: text };
 }
 
+/** Which way a piece is outside the seconds the target makes, in words (D-88); null when it is not. */
+export function outsideSeconds(seconds: number): { is: string; mend: string } | null {
+  const { name, min_seconds, max_seconds } = VIDEO_TARGET;
+  if (seconds > max_seconds + 1e-6)
+    return { is: `over ${name}'s ${max_seconds} s`, mend: "shortened or split" };
+  if (seconds < min_seconds - 1e-6)
+    return { is: `under ${name}'s ${min_seconds} s`, mend: "made longer" };
+  return null;
+}
+
 /**
  * Whether a piece and its prompt are within what the target takes (D-86):
- * its seconds, and its prompt limit. What is not is filed all the same, and
+ * its seconds, the fewest and the most, and its prompt limit. What is not is filed all the same, and
  * is never called ready to paste.
  */
 export function withinTarget(
@@ -150,14 +162,15 @@ export function withinTarget(
   markdown: string,
 ): { seconds: boolean; prompt: boolean } {
   return {
-    seconds: seconds <= VIDEO_TARGET.max_seconds + 1e-6,
+    seconds:
+      seconds >= VIDEO_TARGET.min_seconds - 1e-6 && seconds <= VIDEO_TARGET.max_seconds + 1e-6,
     prompt: targetShare(markdown).share <= 1,
   };
 }
 
 /**
  * What to know before the prompt is pasted (D-82 to D-84), never a refusal:
- * a piece longer than the target makes in one request, a prompt over the
+ * a piece longer or shorter than the target makes in one request, a prompt over the
  * target's limit, one outside the length aimed for or over the length the
  * person set (one warning for both), and a label that names something else
  * than the target. `stage` says whether the text is the assembled draft or
@@ -174,13 +187,15 @@ export function targetWarnings(input: {
   again: string;
 }): Told[] {
   const found: Told[] = [];
-  const { name, max_seconds, max_chars } = VIDEO_TARGET;
+  const { name, min_seconds, max_seconds, max_chars } = VIDEO_TARGET;
   const what = input.stage === "draft" ? "The assembled draft" : "The final-pass copy";
   const within = withinTarget(input.seconds, input.markdown);
   if (!within.seconds)
     found.push(
       toldBoth(
-        `The piece runs ${fmtSeconds(input.seconds)} s, and ${name} makes at most ${max_seconds} s in one request. Shorten it, or make it as more than one piece.`,
+        input.seconds > max_seconds
+          ? `The piece runs ${fmtSeconds(input.seconds)} s, and ${name} makes at most ${max_seconds} s in one request. Shorten it, or make it as more than one piece.`
+          : `The piece runs ${fmtSeconds(input.seconds)} s, and ${name} makes at least ${min_seconds} s in one request. Make it longer, or make it as part of another piece.`,
       ),
     );
   const { english, other, share } = targetShare(input.markdown);
@@ -298,6 +313,12 @@ export function seamWords(seam: Seam): string {
 /** Keys of a scene or a sound that hold no text for the model: seconds, quoted words, reasons. */
 const NOT_SENT: ReadonlySet<string> = new Set(["at", "on", "serves", "why", "seconds"]);
 
+/** Every text in a value. */
+function textsOf(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  return typeof value === "object" && value !== null ? Object.values(value).flatMap(textsOf) : [];
+}
+
 /** A value of the script with `change` made to every text of it that the model may be given. */
 function eachText<T>(value: T, where: string, change: (text: string, from: string) => string): T {
   if (typeof value === "string") return change(value, where) as T;
@@ -348,7 +369,19 @@ export function buildModelPrompt(input: {
   // written (D-87): a capital, a shortened field or a comparison that came
   // before it could make one id another. What is kept word for word, what
   // is quoted and what the model is not given stay as they are.
-  const scenes = sceneReader(input.script.scenes.map((scene) => scene.id));
+  // Nor is a name a reference where the piece shows or says the same words
+  // as text, a slate that reads "Scene 1" (D-88).
+  const scenes = sceneReader(
+    input.script.scenes.map((scene) => scene.id),
+    {
+      shown: [
+        ...input.script.scenes.flatMap((scene) => textsOf([scene.on_screen, scene.voiceover])),
+        ...input.script.scenes.flatMap((scene) => textsOf(linesIn(input.script, scene))),
+        ...textsOf(input.piece.dialogue_lock),
+      ],
+      fields: textsOf([input.script, input.piece, input.look, input.cards, input.negatives]),
+    },
+  );
   const unresolved = new Set<string>();
   const named = (text: string, from: string): string => {
     const { text: made, told } = scenes.read(text, from);
@@ -884,22 +917,33 @@ export function buildModelPrompt(input: {
     };
   });
 
-  // The negatives, the person's standing ones first: each text once, and a
-  // ban that a line of the whole piece already gives as its own sentence
-  // stands there.
+  // The negatives, the person's standing ones first: each text once. A ban
+  // is left out only where a field of the whole piece is that ban and nothing
+  // else: beside other words ("From shot 4 to the end: / No music.", "A hum.
+  // No music.") it may hold for less than the piece, so it stays, and the
+  // place is listed for the final pass (D-88).
   const everywhere = [...look, ...throughout, ...heardThroughout];
   const negatives: Line[] = [];
+  const alsoThere: NearRepeat[] = [];
   for (const given of input.negatives) {
     const line: Line = { from: given.from, text: inner(named(given.text, given.from)) };
+    const ban = FORBIDS.test(line.text);
     const twin =
       negatives.find((l) => same(l.text, line.text)) ??
-      (FORBIDS.test(line.text)
-        ? everywhere.find((l) =>
-            l.text
-              .split(/(?<=[.!?])\s+|(?<=[。！？])|\n/u)
-              .some((sentence) => same(sentence, line.text)),
-          )
-        : undefined);
+      (ban ? everywhere.find((l) => same(l.text, line.text)) : undefined);
+    if (ban && !twin)
+      for (const said of everywhere) {
+        const sentence = said.text
+          .split(/(?<=[.!?:;,])\s+|(?<=[。！？：；，])|\n/u)
+          .find((part) => same(part.replace(/[,;:，；：]$/u, ""), line.text));
+        if (sentence === undefined) continue;
+        alsoThere.push({
+          from: said.from,
+          where: units.find((unit) => unit.from === said.from)?.where ?? said.from,
+          text: sentence.trim(),
+          again: [{ from: line.from, where: "Negatives", text: line.text, same_words: false }],
+        });
+      }
     if (twin) leave(given.from, given.text, twin.from);
     else negatives.push(line);
   }
@@ -914,6 +958,7 @@ export function buildModelPrompt(input: {
     { key: "audio", title: "Audio", parts: heardThroughout.map((line) => part(line)) },
     { key: "negatives", title: "Negatives", parts: negatives.map((line) => part(line)) },
   ];
+  const alike = nearRepeats(units, sameKey);
   const length = `One video of ${sec(input.total)} seconds`;
   const model: ModelPrompt = {
     opening:
@@ -922,7 +967,17 @@ export function buildModelPrompt(input: {
         : `${length}, ${shots.length} shots.`,
     sections: sections.filter((s) => s.parts.length > 0 || (s.shots ?? []).length > 0),
     left_out: leftOut,
-    near_repeats: nearRepeats(units, sameKey),
+    near_repeats: [
+      ...alike,
+      ...alsoThere.filter(
+        (ban) =>
+          !alike.some(
+            (n) =>
+              [n.from, ...n.again.map((a) => a.from)].includes(ban.from) &&
+              n.again.some((a) => a.from === ban.again[0]?.from),
+          ),
+      ),
+    ],
   };
   return { model: withoutMarks(model), warnings: [...unresolved] };
 }

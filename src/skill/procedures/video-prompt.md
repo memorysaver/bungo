@@ -13,7 +13,7 @@ the piece may have several shots joined by cuts.
 Kling 4.5 is the one target bungo writes video prompts for. The format
 follows Kling's official prompt guide (the one for 4.0, since 4.5 has
 none of its own), and the limits are those of Kling 4.5 text to video: at
-most 45 seconds, and a prompt limit counted over English and other
+least 3 and at most 45 seconds, and a prompt limit counted over English and other
 characters together. Text only: no reference images, no Elements. Never
 tell your person that another model is supported.
 
@@ -49,9 +49,13 @@ with nothing in it is left out. A shot's heading gives its seconds
 heard stands in the order it is heard, and things at one second stand
 together under it, so no second is written twice. A scene the script
 names as `scene <id>` (or by an id such as `scene-2`) is given as its shot
-number; an id that could be a plain word, or that could be more than one
-scene's, is left as written, with a warning. The name is read whole, the
-longest id first, in the field as the writer wrote it.
+number only when the name can mean nothing else. A field stays as written,
+with a warning that says why, when a name in it is listed with a number
+("scene 3 and 4"), stands inside another name or a longer phrase, is in
+quotes, has the same words as text the piece shows or says (a slate that
+reads "Scene 1"), or fits more than one scene. Tell your person of those
+warnings: the model does not know the ids, so the next rewrite has to say
+`scene <id>` once for each scene, or the shot's number.
 
 The routed writer fills the fields of a rewrite; bungo assembles them,
 checks them, and records the prompt on the ledger. bungo never calls a
@@ -315,8 +319,10 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
 - It leaves out a field only when the same words already stand in the
   same role over the same time: a cut given by both its shots, a state a
   shot takes over from the one before, a camera setting or a sound bed
-  every shot gives (said once for all shots), a ban the whole piece
-  already gives as a sentence. It always leaves out the whole field, never
+  every shot gives (said once for all shots), a ban that is the whole of
+  another field of the piece. A ban beside other words ("From shot 4 on:
+  no music") stays in the negatives too, and the sheet lists both places:
+  cut one only when the other holds for the whole piece. It always leaves out the whole field, never
   part of one, and the sheet lists it. The same words in another role or
   at another time (a beat's performance a card also describes, a shot that
   ends as it started) are never touched. `video-prompt.json` keeps every
@@ -330,7 +336,7 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   focus, light), with no field names, no scene ids and nothing a field
   leaves empty; a beat's move that runs on says how far.
 - It warns, on the sheet and in `warnings`, when the piece runs over 45
-  seconds and when the model prompt is over Kling 4.5's limit: English
+  seconds or under 3 and when the model prompt is over Kling 4.5's limit: English
   (ASCII) characters divided by 52,000 plus all others divided by 22,000
   is at most 1. The sheet gives the share it takes, and `target` on the
   record does too.
@@ -440,10 +446,11 @@ Then show your person the alignment sheet, talk through its warnings and
 its punchline, and give them the latest filed copy, by the path bungo printed,
 as the one text to paste.
 When the output says the copy is not to be pasted yet (the piece or the
-prompt is over what Kling 4.5 takes), do not hand it over: say why.
+prompt is outside what Kling 4.5 takes), do not hand it over: say why.
 They paste it into Kling 4.5 themself and set the duration there: the
-setting decides the length, not the text. A piece over 45 seconds has no
-such setting: it has to be shortened or split first. What comes back can be
+setting decides the length, not the text. A piece over 45 seconds or
+under 3 has no such setting: it has to be shortened or split, or made
+longer, first. What comes back can be
 recorded as production: `bungo production handoff` and `build` (procedure
 `production`).
 

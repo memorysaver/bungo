@@ -456,6 +456,46 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(data["alignment"]).toContain("## Punchline");
   });
 
+  test("a piece under 3 s is made and recorded, and never called ready to paste (D-88)", async () => {
+    configure();
+    gagAgent(world, (script) => {
+      for (const scene of script["scenes"]) {
+        scene["timing_seconds"] = 1;
+        scene["dialogue"] = [];
+        scene["voiceover"] = null;
+        scene["beats"] = [
+          { seconds: [0, 1], action: "Pip blinks.", camera: "Locked off", performance: "Deadpan." },
+        ];
+        if (scene["sound"]) scene["sound"]["cues"] = [];
+      }
+      script["piece"]["total_seconds"] = 2;
+      script["piece"]["punchline"]["seconds"] = [1, 2];
+      delete script["piece"]["dialogue_lock"];
+    });
+    const rewritten = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(rewritten.exit, JSON.stringify(rewritten.data)).toBe(0);
+    const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
+    expect(result.code, result.out).toBe(0);
+    const data = JSON.parse(result.out) as Record<string, any>;
+    expect(data["alignment"]).toContain("Kling 4.5 makes at least 3 s in one request");
+    expect(data["alignment"]).toContain("The piece runs 2 seconds, shorter than Kling 4.5");
+    expect(data["alignment"]).toContain("It has to be made longer first.");
+    expect(data["alignment"]).not.toContain("Set the duration to");
+    const file = path.join(world.root, "my-copy.md");
+    fs.writeFileSync(file, data["markdown"]);
+    const pass = ["video-prompt", "--story", QUICK, "--final", data["video_prompt"]["id"]];
+    const filed = await cli([...pass, "--text-file", file]);
+    expect(filed.code).toBe(0);
+    expect(filed.out).toContain(
+      "not to be pasted yet: the piece is under Kling 4.5's 3 s (final-prompt.md)",
+    );
+    expect(filed.out).toContain("whether it should be longer");
+    for (const ready of ["paste only this", "as the one text to paste", "with the duration set to"])
+      expect(filed.out).not.toContain(ready);
+    const json = JSON.parse((await cli([...pass, "--text-file", file, "--json"])).out);
+    expect(json["ready_to_paste"]).toBe(false);
+  });
+
   test("a piece over 45 s is told on the sheet and in --json, and is made and recorded anyway (D-83)", async () => {
     configure();
     gagAgent(world, (script) => {

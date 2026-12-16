@@ -146,7 +146,7 @@ one), the one text your person pastes (procedure
 `video-prompt`, "The final pass").
 
 It warns, never blocks, when the piece runs over Kling 4.5's 45 seconds
-or the prompt over its length limit, when the prompt is outside the 4,000
+or under its 3, or the prompt over its length limit, when the prompt is outside the 4,000
 to 7,000 characters aimed for (a guide), when the
 rewrite's reviewer did not pass its camera or video prompt check (with
 the breaks), when the punchline ends before the piece does, and when the

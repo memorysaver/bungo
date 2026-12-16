@@ -8,6 +8,7 @@
  * the agent and the person, who are shown every cut.
  */
 import { bullets, type ModelPrompt, NEGATIVES_LEAD } from "./videoparts.ts";
+import { quoteEnd } from "./quotes.ts";
 import { noHeading } from "./videowords.ts";
 
 /** One line of the draft that the copy shortened, or left out (`to` null). */
@@ -130,78 +131,6 @@ interface Clause {
   tied: boolean;
 }
 
-/** What closes each mark that opens quoted or bracketed text. */
-const CLOSES: Record<string, string> = {
-  '"': '"',
-  "＂": "＂",
-  "`": "`",
-  "“": "”",
-  "”": "”",
-  "„": "“”",
-  "«": "»",
-  "»": "«",
-  "‹": "›",
-  "›": "‹",
-  "「": "」",
-  "『": "』",
-  "《": "》",
-  "〈": "〉",
-  "【": "】",
-  "〔": "〕",
-  "〖": "〗",
-  "〝": "〞〟",
-  "[": "]",
-  "［": "］",
-  "{": "}",
-  "(": ")",
-  "（": "）",
-};
-
-/** Where text quoted or bracketed from `at` ends, the same marks inside it counted; -1 when nothing closes it. */
-function closeOf(text: string, at: number): number {
-  const open = text[at] ?? "";
-  const close = CLOSES[open] ?? "";
-  let depth = 0;
-  for (let i = at; i < text.length; i += 1) {
-    const here = text[i] ?? "";
-    if (i > at && close.includes(here)) {
-      depth -= 1;
-      if (depth === 0) return i;
-    } else if (here === open) depth += 1;
-  }
-  return -1;
-}
-
-/** A letter or a number of a script that writes apostrophes inside its words. */
-const JOINED = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{N}]/u;
-
-/**
- * Where text in single quotes from `at` ends, or -1 when the mark is an
- * apostrophe (D-86, D-87). An apostrophe stands between two letters of a
- * script that has them, or after the last ("the cats' bowl"); next to
- * Chinese, Japanese or Korean text a single quote is a quote. "‘" always
- * opens one. Of several marks that could close it, the last before the next
- * quote opens is taken, so a quote may be read as too long, which only
- * refuses more, and never as too short.
- */
-function singleCloseOf(text: string, at: number): number {
-  const opens = (i: number): boolean =>
-    /\S/.test(text[i + 1] ?? "") &&
-    (/[‘‚]/.test(text[i] ?? "") || (text[i] === "'" && !JOINED.test(text[i - 1] ?? "")));
-  if (!opens(at)) return -1;
-  let found = -1;
-  let inWord = -1;
-  for (let i = at + 2; i < text.length; i += 1) {
-    const mark = /['’]/.test(text[i] ?? "") || (text[at] === "‚" && text[i] === "‘");
-    if (mark && /\S/.test(text[i - 1] ?? "")) {
-      if (!JOINED.test(text[i + 1] ?? "")) found = i;
-      else inWord = i;
-    } else if (found !== -1 && opens(i)) break;
-  }
-  // A curly quote that opened, and closes against a word, closed all the same.
-  return found === -1 && text[at] !== "'" ? inWord : found;
-}
-
 const MARK = /(?:[.,;:!?…]+(?=\s|$)|[。，；：！？、…]+|\s+–(?=\s)|\s*—+|(?=\n))\s*/uy;
 
 /**
@@ -247,15 +176,10 @@ function clausesOf(text: string, entries: boolean): Clause[] {
   };
   let i = 0;
   while (i < text.length) {
-    const single = singleCloseOf(text, i);
-    if (single !== -1) {
-      i = single + 1;
-      continue;
-    }
-    if (CLOSES[text[i] ?? ""] !== undefined) {
-      const end = closeOf(text, i);
+    const end = quoteEnd(text, i);
+    if (end !== -1) {
       // What opens and never closes is not split to its end.
-      if (end === -1) break;
+      if (end === text.length) break;
       if (/[(（]/.test(text[i] ?? "")) asides.push([i, end + 1]);
       i = end + 1;
       continue;
@@ -279,12 +203,12 @@ function clausesOf(text: string, entries: boolean): Clause[] {
   return out.filter((clause) => clause.forms.length > 0);
 }
 
-const opens = (text: string, form: string, at: number): boolean => {
-  const given = text.slice(at, at + form.length);
-  const [a = ""] = given;
-  const [b = ""] = form;
-  // A part that now opens its sentence may take a capital.
-  return a.toLowerCase() === b.toLowerCase() && given.slice(a.length) === form.slice(b.length);
+/** Whether `form` stands at `at`, exactly, or with a capital where a cut made it open its sentence (D-88). */
+const stands = (text: string, form: string, at: number, mayCapital: boolean): boolean => {
+  if (text.startsWith(form, at)) return true;
+  const [first = ""] = form;
+  const capital = first.toUpperCase();
+  return mayCapital && capital !== first && text.startsWith(capital + form.slice(first.length), at);
 };
 
 /** Whether the parts between the kept ones `i` and `j` may go: -1 and the length stand for the ends. */
@@ -328,9 +252,15 @@ function cutsOnly(from: string, to: string, entries: boolean): boolean {
           : [...new Set(between.filter((c) => c.apart === apart).flatMap((c) => flat(c.mark)))];
       for (const join of joins) {
         if (!to.startsWith(join, at)) continue;
-        for (const form of all[j]?.forms ?? [])
-          if (opens(to, form, at + join.length) && go(j, at + join.length + form.length))
-            return true;
+        const forms = all[j]?.forms ?? [];
+        for (const form of forms) {
+          // Only a part that did not open a sentence in the draft, and does now.
+          const opened = j === 0 || all[j - 1]?.apart === 3;
+          const asideGone = /^[(（]/.test(forms[0] ?? "") && !/^[(（]/.test(form);
+          const opensNow = (i < 0 || /[.!?。！？]/u.test(join)) && (!opened || asideGone);
+          const next = at + join.length;
+          if (stands(to, form, next, opensNow) && go(j, next + form.length)) return true;
+        }
       }
     }
     failed.add(key);

@@ -481,6 +481,7 @@ import { checkFinalPrompt } from "../core/finalprompt.ts";
 import {
   alignmentMarkdown,
   targetShare,
+  outsideSeconds,
   targetWarnings,
   withinTarget,
   type Told,
@@ -18673,16 +18674,17 @@ export async function cmdVideoPrompt(
   const share = targetShare(markdown).share;
   // The two parts (D-82): the warnings stand on the person's sheet, never
   // in the text the model is given.
-  const fits = withinTarget(prompt.total_seconds, markdown);
+  const outside = outsideSeconds(prompt.total_seconds);
   const alignment = alignmentMarkdown({
     ...built.alignment,
-    hold: fits.seconds
-      ? null
-      : `Nothing can be pasted yet: the piece is longer than ${VIDEO_TARGET.name} makes in one request, and no cut in the text changes that. It has to be shortened or split first.`,
+    hold:
+      outside === null
+        ? null
+        : `Nothing can be pasted yet: the piece is ${prompt.total_seconds > VIDEO_TARGET.max_seconds ? "longer" : "shorter"} than ${VIDEO_TARGET.name} makes in one request, and no cut in the text changes that. It has to be ${outside.mend} first.`,
     measures: [
       // No duration the target cannot be set to (D-84).
-      prompt.total_seconds > VIDEO_TARGET.max_seconds + 1e-6
-        ? `The piece runs ${fmtSeconds(prompt.total_seconds)} seconds, longer than ${VIDEO_TARGET.name} can be set to: see the warning below before you paste.`
+      outside !== null
+        ? `The piece runs ${fmtSeconds(prompt.total_seconds)} seconds, ${prompt.total_seconds > VIDEO_TARGET.max_seconds ? "longer" : "shorter"} than ${VIDEO_TARGET.name} can be set to: see the warning below before you paste.`
         : `Set the duration to ${fmtSeconds(prompt.total_seconds)} seconds in ${VIDEO_TARGET.name}: the setting decides the length, not the text.`,
       `Length of the assembled draft: ${characters} characters${maxChars !== undefined ? ` (the limit you set: ${maxChars})` : ""}, ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`,
       ...(cameraLongest !== null
@@ -18782,7 +18784,7 @@ export async function cmdVideoPrompt(
         ],
         [
           `make the final pass, always (bungo --skill video-prompt, "The final pass"): copy ${VIDEO_PROMPT_FILE} to a file of your own, only cut there what is said twice or what the model cannot use${prompt.model.near_repeats.length > 0 ? ` (${prompt.model.near_repeats.length} likely ${prompt.model.near_repeats.length === 1 ? "place is" : "places are"} listed on the sheet)` : ""}, and file it: bungo video-prompt ${flag("story", storyId)} ${flag("final", id)} --text-file <your copy>. bungo checks that it only cuts, counts its characters and writes ${rel}/${VIDEO_FINAL_FILE}.`,
-          `show your person ${VIDEO_ALIGNMENT_FILE}. ${fits.seconds ? "" : `The piece runs ${fmtSeconds(prompt.total_seconds)} s, over the ${VIDEO_TARGET.max_seconds} s ${VIDEO_TARGET.name} makes in one request, so nothing is pasted until it is shortened or split. After that, as always: `}They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the highest number when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
+          `show your person ${VIDEO_ALIGNMENT_FILE}. ${outside === null ? "" : `The piece runs ${fmtSeconds(prompt.total_seconds)} s, ${outside.is} in one request, so nothing is pasted until it is ${outside.mend}. After that, as always: `}They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the highest number when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
         ],
       ),
     ],
@@ -18798,8 +18800,12 @@ function ownLength(style: string, characters: number): { characters: number; fro
 }
 
 /** The steps to a shorter rewrite, for the agent (D-84). */
-function shorterRewrite(storyId: string, rewrite: { id: string; style: string }): string {
-  return `ask your person how it reads and whether it should be shorter, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, write it again with bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite`;
+function shorterRewrite(
+  storyId: string,
+  rewrite: { id: string; style: string },
+  wanted = "shorter",
+): string {
+  return `ask your person how it reads and whether it should be ${wanted}, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, write it again with bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite`;
 }
 
 /** The final-pass copy to file, and the video prompt it is cut from. */
@@ -18891,11 +18897,10 @@ export async function cmdVideoPromptFinal(
   const name = nameOf(n);
   // A copy past what the target takes is filed, and is never called ready (D-86).
   const fits = withinTarget(record.total_seconds, text);
+  const outside = outsideSeconds(record.total_seconds);
   const ready = fits.seconds && fits.prompt;
   const over = [
-    ...(fits.seconds
-      ? []
-      : [`the piece is over ${VIDEO_TARGET.name}'s ${VIDEO_TARGET.max_seconds} s`]),
+    ...(outside === null ? [] : [`the piece is ${outside.is}`]),
     ...(fits.prompt ? [] : [`the prompt is over ${VIDEO_TARGET.name}'s limit`]),
   ].join(" and ");
   const counted = `The final-pass copy has ${characters} characters (the draft had ${draftCharacters}), ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`;
@@ -18978,7 +18983,7 @@ export async function cmdVideoPromptFinal(
         [
           ready
             ? `tell your person what was cut and the copy's length (${characters} characters), and give them ${final.evidence} as the one text to paste into ${VIDEO_TARGET.name} text to video, with the duration set to ${fmtSeconds(record.total_seconds)} seconds. bungo calls no video model. What comes back can be recorded with bungo production handoff and build.`
-            : `tell your person what was cut and the copy's length (${characters} characters), and that it is not to be pasted yet: ${over}. ${fits.seconds ? "It needs to be shorter" : "The piece has to be shortened or split"}: ${shorterRewrite(storyId, { id: record.rewrite, style: record.style })}, with a final pass of its own.`,
+            : `tell your person what was cut and the copy's length (${characters} characters), and that it is not to be pasted yet: ${over}. ${outside === null ? "It needs to be shorter" : `The piece has to be ${outside.mend}`}: ${shorterRewrite(storyId, { id: record.rewrite, style: record.style }, outside?.mend === "made longer" ? "longer" : "shorter")}, with a final pass of its own.`,
         ],
       ),
     ],
