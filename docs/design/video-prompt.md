@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-93)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-94)
 
 Status of the split: accepted; implemented for 0.24.0, not released.
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -15,13 +15,14 @@ the sixth, closes gaps in both and lets the camera lines be cut. D-90,
 after the seventh, sets no capital aside and keeps quoted text whole over
 its lines. D-91, after the eighth, keeps an inch mark from ending a quote,
 and D-92, after the ninth, a quote in the quote, in any script. D-93,
-after the tenth, does the same for brackets, and keeps each line's indent.
+after the tenth, does the same for brackets, and keeps each line's indent, and D-94,
+after the eleventh, lets a copy change no space at all.
 D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-twelve are in "The two parts and the target (D-82 to D-93)" below; where an older
+thirteen are in "The two parts and the target (D-82 to D-94)" below; where an older
 section describes the Markdown as eight sections, it describes the full
-record that `video-prompt.json` still keeps. Change C-54 carries the
-contract, replaces C-53 and C-44 to C-52 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
+record that `video-prompt.json` still keeps. Change C-55 carries the
+contract, replaces C-54 and C-44 to C-53 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -770,7 +771,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-93)
+## The two parts and the target (D-82 to D-94)
 
 ### The request
 
@@ -786,17 +787,17 @@ named Kling 4.5 as the target.
 
 ### What goes where
 
-| Content                                  | Model prompt         | Alignment sheet                                                                                   |
-| ---------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
-| Length and shots                         | One short sentence   | The title and the sentence of D-73 in full, each shot's seconds and scene id, the duration to set |
-| `For: <label>`                           | Never                | Yes                                                                                               |
-| Art direction, cards                     | Yes                  | No                                                                                                |
-| Beats, camera, performance, sound, lines | Yes, under each shot | No                                                                                                |
-| The piece's sound, the lock's sentence   | Yes, in Audio        | No                                                                                                |
-| Negatives                                | Yes, on one line     | No                                                                                                |
-| Punchline                                | Never                | Yes                                                                                               |
-| Reasons (`serves`, a colour's `why`)     | Never                | Yes                                                                                               |
-| Warnings                                 | Never                | Yes                                                                                               |
+| Content                                  | Model prompt                             | Alignment sheet                                                                                   |
+| ---------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Length and shots                         | One short sentence                       | The title and the sentence of D-73 in full, each shot's seconds and scene id, the duration to set |
+| `For: <label>`                           | Never                                    | Yes                                                                                               |
+| Art direction, cards                     | Yes                                      | No                                                                                                |
+| Beats, camera, performance, sound, lines | Yes, under each shot                     | No                                                                                                |
+| The piece's sound, the lock's sentence   | Yes, in Audio                            | No                                                                                                |
+| Negatives                                | Yes, on one line (a quote keeps its own) | No                                                                                                |
+| Punchline                                | Never                                    | Yes                                                                                               |
+| Reasons (`serves`, a colour's `why`)     | Never                                    | Yes                                                                                               |
+| Warnings                                 | Never                                    | Yes                                                                                               |
 
 The model prompt is: one sentence ("One video of 12 seconds, 2 shots.",
 or "... one continuous take, no cut." with one shot), then Art direction,
@@ -931,7 +932,8 @@ sentences around it may lean on it, and only in these cases:
 Two texts are the same when every word, number and symbol is, capitals
 too; only one closing stop and the spacing outside quotes are set aside.
 Spaces and lines inside a quote are what is seen: “NO ENTRY” on one line
-and on two are two displays (D-93). A first word's capital was set aside
+and on two are two displays (D-93). The sheet says of such a pair that
+only the spaces or lines in the quotes differ (D-94). A first word's capital was set aside
 at first. D-89 kept it for a list of words and the piece's names, and the
 next review found a name that the rule missed ("Mochi" the cat, "mochi" on
 a plate). No rule can tell every such pair, so D-90 sets none aside. What
@@ -1010,9 +1012,20 @@ accepts is safe by how it is built:
 - A quote that stays is as the draft has it, its spaces and lines too, each
   compared with the one in its own place (D-93), and a line keeps its "- ":
   in a list of readings that is a minus (D-92).
-- A line keeps its indent and the one space after its bullet: with one
-  space more before "- At 3 s:", Markdown sets the sound and the line under
-  it beside it, with no second of their own (D-93).
+- A copy only cuts: it changes no space and no tab (D-94). A line's indent,
+  what stands between its bullet and its text, the indent of each further
+  line of the text and the spaces between words are part of what is
+  compared, so nothing has to list what may not change. With one space more
+  before "- At 3 s:", or a tab after its bullet, Markdown sets the sound and
+  the line under it beside it, with no second of their own (D-93). What
+  comes to open a line by a cut stands as far in as that line did. Only the
+  spaces a line ends in and the blank lines between texts are the page's.
+- A quote may open right after a letter or a number: r"Type ]", r'Type ]'.
+  A mark after a number is an inch beside a bracket only when no other mark
+  like it comes after something that could close that bracket. A mark
+  between a word and its own ending ("it's"), or one that nothing closes
+  ("O'Brien"), is an apostrophe. Everything else is read as a quote, which
+  at worst refuses a cut (D-94).
 - A line of very many parts that are alike can be read in more ways than
   can be tried. The check stops after a fixed number of steps and refuses
   the cut; no line of a real prompt comes near it (D-93).
@@ -1127,7 +1140,9 @@ the next step and `ready_to_paste` say so (it is false with `--dry-run` too,
 where `within_target` says whether the copy would fit, D-93), and the sheet of a piece over
 45 seconds, or under 3, says that no cut mends it (D-86, D-88).
 
-Negatives stand on one line, as written and in their order, behind one
+Negatives stand on one line, as written and in their order (a quote in
+one keeps its spaces and its lines, each further line set in as under a
+bullet, D-94), behind one
 lead that says how to read them: "Not allowed, seen or heard (an entry
 that itself says "no" is the same ban, never its opposite)". The first
 build sorted them by words that say no, and read "unnatural hands" and
@@ -1387,8 +1402,8 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios D-82 to D-93 add are in change C-54
-(`project-ledger/changes/C-54/specs/video-prompt/spec.md`): two-parts,
+The scenarios D-82 to D-94 add are in change C-55
+(`project-ledger/changes/C-55/specs/video-prompt/spec.md`): two-parts,
 one-shot-list, seconds-once, heard-in-order, quoted-cue, shot-names,
 left-out, never-left-out, near-repeats, negatives-line, target-limits,
 length-guide, other-label, final-pass, final-pass-refused, final-pass-tree, final-pass-parts,
@@ -1401,7 +1416,9 @@ ids-of-any-characters, camera-line-cuts, capitals-are-words, final-pass-cue,
 final-pass-quoted-lines, final-pass-number, printed-alike, inch-marks,
 final-pass-equal-lines, final-pass-unrecorded, quotes-in-quotes,
 final-pass-quoted-signs, final-pass-dry-run,
-final-pass-indent, quotes-in-brackets, quoted-spaces, skill-rule.
+final-pass-indent, quotes-in-brackets, quoted-spaces,
+final-pass-tab, prefixed-quotes, negatives-quoted, quoted-spaces-told,
+skill-rule.
 
 ## Open questions
 
