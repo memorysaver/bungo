@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-86)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-87)
 
 Status of the split: accepted; implemented for 0.24.0, not released.
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -8,12 +8,13 @@ certain, points to the likely repeats it leaves, and makes the final pass
 a required step with a filed copy: `video-prompt.md` is the assembled
 draft, `final-prompt.md` the text to paste. D-85, after the second review,
 makes the check of that copy one of structure. D-86, after the third,
-closes what was left in it and in how a scene is named. D-83 makes Kling 4.5, text to video,
+closes what was left in it. D-87, after the fourth, gives scene names one
+rule, applied to the fields as they were written. D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-five are in "The two parts and the target (D-82 to D-86)" below; where an older
+six are in "The two parts and the target (D-82 to D-87)" below; where an older
 section describes the Markdown as eight sections, it describes the full
-record that `video-prompt.json` still keeps. Change C-47 carries the
-contract, replaces C-46, C-45 and C-44 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
+record that `video-prompt.json` still keeps. Change C-48 carries the
+contract, replaces C-47 and C-44 to C-46 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -762,7 +763,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-86)
+## The two parts and the target (D-82 to D-87)
 
 ### The request
 
@@ -815,16 +816,36 @@ the shot.
 
 A field may name a scene by its id (the shot book's packet asks for music
 that way). The model sees shot numbers only, so an id is given as its
-shot, but only where it can be nothing else (D-85): an id made of "scene"
-and a number as it stands ("scene-2"), any other id after the word "scene"
-("strings enter at scene bridge"). The whole reference is read, so "scene
-scene-2" is one. The id as written comes first; another spelling of it is
-read only when one scene alone could be meant, and with "scene-1" beside
-"scene_1" the text "scene 1" stays, with a warning that names both shots
-(D-86). "Tile A1" and "kitchen hum" are content
-and stay. The writer is asked for `scene <id>`. An id that stands alone
-and may mean the shot ("cold-open" anywhere, "bridge" in the music) is
-left as written and told, with its field.
+shot. Three reviews in a row found a name read as the wrong shot, each
+mended with one more pattern, so D-87 replaces them with one rule
+(`src/core/scenenames.ts`), applied once, to each field as it was written
+and before anything else is done with it:
+
+1. Every id that could be named at a place is tried whole, as written and
+   in its other spellings (case; a hyphen, a low line, a space or nothing
+   before its number; a zero before that). An id that itself says "scene"
+   or "shot" names itself; any other is read only after the word "scene",
+   and not where that word may go on with the sentence ("the scene kitchen
+   noises"). A name that goes on past the id ("scene-1.red", "scene-1-b")
+   is another name, and no reading of it.
+2. The longest id that stands there exactly as written is meant, with the
+   word "scene" before it. When a shorter id stands there too ("bridge" in
+   "scene bridge two"), the reading is told.
+3. Without one, another spelling counts only when one scene alone could be
+   meant.
+4. Everything else stays as written and is told, with its field.
+
+Because names are resolved first, no capital bungo adds and no comparison
+that sets a first letter's case aside can make one id another: "scene-1
+theme" and "Scene-1 theme" are shot 1 and shot 2 before they are compared.
+A name that stays, beside an id that differs only in case, keeps its case.
+A test names every one of a list of awkward ids in several sentences and
+checks that each gives its own shot or stays and is told.
+
+What the rule cannot tell: in "at scene 1 cup falls" the number is read as
+the scene. A plain word that is an id ("bridge") is told only where it can
+be a place in the piece: after "scene", in the music, after "at" or
+"until" in the sound. "Tile A1" and "kitchen hum" stay as content.
 
 Seconds that differ only by arithmetic are one second where the prompt
 orders, groups and writes them (D-81), so 0.6000005 and 0.1 + 0.5000005
@@ -908,10 +929,13 @@ accepts is safe by how it is built:
 - Two sentences stay two, quotes and brackets are never split, and no cut
   leaves a text that Markdown reads as a heading, a list or a quote. The
   marks that quote are single and double quotes, straight and curly, and
-  the angled, corner and lenticular ones; a single quote inside a word is
-  an apostrophe. Where one could close in two places the longer is taken.
+  the angled, corner and lenticular ones; a single quote between two letters
+  of a script that has apostrophes, or after a word, is one, and next to
+  Chinese, Japanese or Korean it is a quote (D-87). Where one could close in two places the longer is taken.
 - What is never cut is compared character by character, so "- 2 °C" on a
-  screen never becomes "-2 °C" (D-86).
+  screen never becomes "-2 °C" (D-86), and the blank lines inside it are
+  counted (D-87). Only the spaces a line ends in and the blank lines around
+  the whole text are the page's.
 - A camera move that runs "on through the next 2 beats" counts beats, so
   while it stays none of them is cut whole (D-86).
 - No section is cut whole: the art direction and the negatives are part of
@@ -1261,14 +1285,15 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios D-82 to D-86 add are in change C-47
-(`project-ledger/changes/C-47/specs/video-prompt/spec.md`): two-parts,
+The scenarios D-82 to D-87 add are in change C-48
+(`project-ledger/changes/C-48/specs/video-prompt/spec.md`): two-parts,
 one-shot-list, seconds-once, heard-in-order, quoted-cue, shot-names,
 left-out, never-left-out, near-repeats, negatives-line, target-limits,
 length-guide, other-label, final-pass, final-pass-refused, final-pass-tree, final-pass-parts,
 final-pass-latest, final-pass-pending, final-pass-protected,
 final-pass-quotes, final-pass-moves, final-pass-sections, not-ready,
-exact-scene, skill-rule.
+exact-scene, whole-scene-name, names-before-words, never-another-shot,
+skill-rule.
 
 ## Open questions
 
