@@ -52,33 +52,38 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-16T09:34:13.632Z
-updated_at: 2026-12-16T10:20:31.555Z
+updated_at: 2026-12-16T10:20:58.262Z
 data:
   base: 0e0518e
   branch: feat/video-prompt-split
-  feature_commits_through: 8cdcd6c
+  feature_commits_through: ed85988
   released_in: 0.24.0
   verification:
     aep_bound_evidence: 'none: the worktree was assigned before the story existed, so no attempt was dispatched and aep verify run was not used. The checks were run in the worktree.'
-    bdd_coverage_c45:
+    bdd_coverage_c46:
     - 'two-parts, negatives-line, over-the-limit-duration, other-label: tests/core/videoprompt.test.ts ''what is for the person is on the sheet only'', ''no negative reads as its opposite...''; tests/host/video-prompt.test.ts ''the writer and reviewer get the craft references...'', ''a piece over 45 s is told...'''
     - 'one-shot-list, seconds-once: tests/core/videoprompt.test.ts ''the model prompt is one list of shots...'', ''a second is written once...'''
     - 'heard-in-order, quoted-cue, shot-names: tests/core/videoprompt.test.ts ''what is heard stands in the order it is heard...'', ''a line with no second never comes before...'', ''a cue on quoted words...'', ''a scene named by its id...'''
     - 'left-out: tests/core/videoprompt.test.ts ''a move in the shot and in its one beat...'', ''what is left out is always said where the sheet says it is'', ''camera settings and sound every shot shares...'', ''a ban the whole piece already gives...'''
     - 'never-left-out: tests/core/videoprompt.test.ts ''a performance and a sound of a beat stay...'', ''text on screen never stands in...'', ''a shot''''s states stay...'', ''a shot''''s move stays...'', ''two settings are the same only...'', ''a cut stands in for another...'''
     - 'near-repeats: tests/core/videoprompt.test.ts ''a long piece that restates its rules...'' and ''a piece that says each thing once has no pointer'''
-    - 'final-pass, final-pass-refused: tests/core/videoprompt.test.ts describe ''the final-pass copy (D-84)''; tests/host/video-prompt.test.ts ''the final-pass copy is checked, counted and filed...'' and ''--final needs its prompt and its file...'''
     - 'target-limits, length-guide: tests/core/videoprompt.test.ts describe ''the target: Kling 4.5 text to video (D-83)''; tests/host/video-prompt.test.ts ''the prompt''''s length is printed and recorded...'''
     - 'skill-rule: tests/host/video-prompt.test.ts ''the skill says what goes to the model...'' and ''the writer and the reviewer are told what is sent...'''
+    - 'ids-that-are-content: tests/core/videoprompt.test.ts ''an id that is also content stays as written...'''
+    - 'one-second: tests/core/videoprompt.test.ts ''seconds that differ only by arithmetic are one second in the prompt...'''
+    - 'never-left-out, near-repeats (D-85): tests/core/videoprompt.test.ts ''the same words under the space and under the light are two rules'', ''the same words in two beats, two cues or two lines are two events...'''
+    - 'final-pass, final-pass-refused, final-pass-latest, final-pass-pending: tests/core/videoprompt.test.ts describe ''the final-pass copy (D-84)''; tests/host/video-prompt.test.ts ''the final-pass copy is checked, counted and filed...'' and ''--final needs its prompt and its file...'''
+    - 'final-pass-tree: tests/core/videoprompt.test.ts ''a line that gives a second goes only with everything under it'', ''no word alone, and no line with others under it...'''
+    - 'final-pass-parts: tests/core/videoprompt.test.ts ''a cut takes a whole sentence or a whole part of one...'', ''no word alone...'', ''a cut never turns the draft''''s text into a heading...'''
     changed_expectations: Tests that read the eight sections out of the Markdown now read them from the record (prompt.sections), where they stand unchanged; heading, label, length and header tests read the model prompt and the sheet. A null label is now Kling 4.5. The length warning says "The model prompt has ...".
-    independent_review: 'review 1 at dc3362c: one approval with fixes, one block; every finding fixed at 8cdcd6c (D-84). No review of the fixes yet.'
+    independent_review: 'review 1 at dc3362c: one approval with fixes, one block; every finding fixed at 8cdcd6c (D-84). Review 2 at 51bb59f: one approval with fixes (2 required, 1 release measurement, 3 optional), one block (4 high, 4 medium, 1 low); every code finding fixed at ed85988 (D-85). The release measurement, the length of a real piece after its final pass, is not a code finding and is made outside this story. No review of the second fixes yet.'
     manual_run_2026-12-16:
       aep_check: PASS
       aep_spec_check: PASS
       environment: local, linux, node 24
-      head: 0015e2f125fff6c5b7f8ede2a0afebd361b04fd8
+      head: 7bd7f1afa050865725f70fbd11fcbd5c9d795d21
       hygiene: grep over the diff clean; over the commit messages clean but for the co-author trailer (trailer_note)
-      npm_run_bundle: dist/cli.mjs as committed (sha256 75878753378056580a5ff9d22e3cdbd19279a66b73ee942064b5cfbc93194abe)
+      npm_run_bundle: dist/cli.mjs as committed (sha256 8680c49f9ad70cdd61ca9b887938710387e595f6191dfb9e53cc0222d2cd7539)
       npm_run_check: PASS (no warnings, lint errors or type errors in 125 files)
-      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1319 tests)'
+      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1325 tests)'
     trailer_note: Commit messages end with a co-author trailer that holds a noreply address; the tool writes it, and earlier branches have it too. The hygiene check on messages excludes that line and nothing else.
