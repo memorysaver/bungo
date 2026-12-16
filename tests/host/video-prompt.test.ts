@@ -2886,7 +2886,9 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect(data.alignment).toMatch(/- Warning: The camera text from .* over the 20 you set\./);
     // But for what goes against Kling's format, which is for the agent alone (D-95).
     const format = data.warnings.filter((line) =>
-      /Kling's format|a name only a card explains/.test(line),
+      /Kling's format|a name only a card explains|does not say how|how straight it is played/.test(
+        line,
+      ),
     );
     expect(format.length).toBeGreaterThan(0);
     for (const line of format) expect(data.alignment).not.toContain(line);

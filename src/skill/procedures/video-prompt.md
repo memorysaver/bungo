@@ -56,7 +56,7 @@ The model prompt is Kling's own template, written as Chinese prose:
 5–10 s：<one paragraph>
 
 [Audio]
-<the sound of the whole piece>。沒有旁白，只說上面引號裡的台詞。
+<the sound of the whole piece>。<how the narrator sounds>。沒有旁白，只說上面引號裡的台詞。
 
 不要字幕。<不要背景音樂。>不要<at most three things of this piece's own>。
 ```
@@ -69,6 +69,16 @@ The model prompt is Kling's own template, written as Chinese prose:
   is the next beat.
 - No beat's second is given: the order tells it. The one exception is the
   beat a scene marks as its `keyframe`, told as 「第 N 秒」.
+- [Audio] ends with what is spoken. With no narration that is the sentence
+  above; with narration and lines it is
+  「只說上面引號裡的旁白和台詞，沒有其他說話聲。」, and with narration alone
+  「只說上面引號裡的旁白，沒有其他說話聲。」. How the narrator sounds
+  (`旁白是低沉的男聲，語速慢。`) belongs in `piece.sound`; bungo moves such a
+  sentence there from the look, the performance or a card. A character's
+  voice stands on their card. Who speaks and has none is a warning for you.
+- A shot opens with its own way in only, written as it cuts in (`硬切`,
+  `以動作接續剪進來`). What the shot before says of its way out is sent only
+  where this one gives none, or no more than the kind of cut.
 - `piece.performance` stands in [Overall Settings], once. A camera's
   `motivation` is not sent. A card's expression is never named: where a
   field names one, bungo writes what its text says the face does.
@@ -225,6 +235,14 @@ the whole piece once in `piece` and splits every scene into beats:
   `space` (the layout and which way the action moves on screen),
   `light` (where it comes from, relative to the set) and `hands` (which
   hand holds what). The model prompt has it once, after 全片一致：.
+- For comedy or satire, `piece.performance` states how it is played for the
+  whole piece: the characters act with total seriousness, nobody reacts with
+  surprise to the spectacle, and after the turn the actions become small
+  (全片用認真的態度來演，沒有人對奇觀表示驚訝；反轉以後，所有人的動作又少又小。).
+- A camera move is named once in a shot. What comes with it (what comes into
+  view, where the focus goes) is told on the beat that makes the move, not as
+  「右搖後…」 or 「拉遠時…」 in the lens, the focus or the framing. Where it is
+  safe bungo writes such words without the move (「之後」, 「這時」).
 - A negative is text, or `{ "text": "<what appears nowhere>", "except":
   "<when a beat needs it>" }`: a negative never forbids what a beat
   needs, so "no mouth movement" in a piece where a character laughs is
@@ -374,7 +392,9 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   the note says when a beat's moment was lost; a text that also names a
   move told nowhere else stays, and the note says that too), music that the
   piece bans and also describes, a "no" near music that may not hold for the
-  whole piece, more than three
+  whole piece, a camera move still named twice in a finished shot, a way out
+  of a shot that was left out, a speaker with no voice, a punchline with no
+  word in `piece.performance` on how straight it is played, more than three
   negatives of the piece's own (the rest are left out; with a drawn or
   animated look the one against a realistic texture always stays), a drawn
   look with no such negative, an expression bungo could not put in plain

@@ -4017,7 +4017,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     }).markdown;
     expect(narrated).toMatch(/旁白說："Not today\."說(?:這句|到"Not today")時，a sniff\./u);
     // A piece with narration says so in its one rule on what is spoken.
-    expect(narrated).toContain("只說上面引號裡的旁白和台詞。");
+    expect(narrated).toContain("只說上面引號裡的旁白和台詞，沒有其他說話聲。");
   });
 
   test("a scene named by its id is named by its shot number; nothing the model reads is left unexplained", () => {
@@ -5965,5 +5965,120 @@ describe("the target: Kling 4.5 text to video (D-83)", () => {
       expect(warned({ label })[0], label).toContain(
         "bungo writes video prompts for Kling 4.5 text to video only",
       );
+  });
+});
+
+describe("the garbled segment: anchors, cuts, narration and tone (D-98)", () => {
+  const made = (change: (doc: Record<string, any>) => void = () => {}) => {
+    const script = comedyPiece() as Record<string, any>;
+    change(script);
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: comedySlots(),
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built;
+  };
+  const shot = (markdown: string, n: number): string =>
+    markdown.split("\n").filter((line) => /^\d+–\d+ s：/u.test(line))[n - 1] ?? "";
+  const count = (text: string, words: RegExp): number => [...text.matchAll(words)].length;
+  const narrate = (doc: Record<string, any>) => {
+    delete doc.piece.dialogue_lock;
+    doc.scenes[0].voiceover = "那天早上，只剩一顆。";
+  };
+
+  test("a move that only tells the time is named once, and what came with it stays", () => {
+    const built = made((doc) => {
+      Object.assign(doc.scenes[0].camera, {
+        shot_size: "開場是石階的全景；右搖後婆婆出了畫面左緣",
+        camera_move: "鏡頭從鞋尖上搖到臉",
+        lens: "28mm，右搖後石階往右邊深處收",
+        focus: "焦點隨上搖從鞋尖移到臉，右搖時移到屋頂上",
+      });
+      doc.scenes[0].beats[1].camera = "鏡頭向右橫搖，停在屋頂上";
+      doc.scenes[0].beats[1].performance = "右搖後，他吞了一下口水。";
+    });
+    const first = shot(built.markdown, 1);
+    expect(count(first, /右搖|向右橫搖/gu)).toBe(1);
+    expect(count(first, /上搖/gu)).toBe(1);
+    const after = first.slice(first.indexOf("向右橫搖"));
+    for (const kept of [
+      "之後，婆婆出了畫面左緣",
+      "之後，石階往右邊深處收",
+      "這時，焦點移到屋頂上",
+      "之後，他吞了一下口水",
+    ])
+      expect(after, kept).toContain(kept);
+    expect(first).toContain("焦點跟著從鞋尖移到臉");
+    expect(built.notes.join("\n")).not.toContain("names a camera move more than once");
+  });
+
+  test("where the time could be another move's, the words stay and the count is told", () => {
+    const built = made((doc) => {
+      Object.assign(doc.scenes[1].camera, {
+        shot_size: "開場是全景；推近停在腰上的中景；橫移停在手的特寫",
+        camera_move: "機位和他的臉一樣高",
+        focus: "焦點先在臉上，推近後移到蒸籠，橫移時移到手上",
+      });
+    });
+    const second = shot(built.markdown, 2);
+    expect(second).toContain("推近後移到蒸籠，橫移時移到手上");
+    const told = built.notes.find((note) => note.includes("names a camera move more than once"));
+    expect(told).toContain('(5–10 s): "推近" 2 times, "橫移" 2 times');
+    expect(sheet(built)).not.toContain("names a camera move more than once");
+  });
+
+  test("a segment opens with its own way in, and the way out before it is told to the agent", () => {
+    const built = made((doc) => {
+      doc.scenes[0].camera.transition_out = "車廂消失在牆角後的那一刻硬切到下一鏡";
+      doc.scenes[1].camera.transition_in = "硬切，切在他往後一沉的那一下";
+      doc.scenes[1].camera.transition_out = "以動作接續剪到下一鏡";
+      doc.scenes[2].camera.transition_in = "以動作接續剪進來，接住他轉身的力道";
+      doc.scenes[2].camera.transition_out = "在他跳起來的那一下硬切到下一鏡";
+      doc.scenes[3].camera.transition_in = "none";
+    });
+    expect(shot(built.markdown, 2)).toMatch(/^5–10 s：硬切，切在他往後一沉的那一下。/u);
+    expect(shot(built.markdown, 3)).toMatch(/^10–15 s：以動作接續剪進來，接住他轉身的力道。/u);
+    // The only words on the cut are kept, seen from this side.
+    expect(shot(built.markdown, 4)).toMatch(/^15–21 s：在他跳起來的那一下硬切。/u);
+    expect(built.markdown).not.toContain("下一鏡");
+    expect(built.prompt.model.not_sent).toContainEqual({
+      from: "scenes.scene-1.camera.transition_out",
+      text: "車廂消失在牆角後的那一刻硬切到下一鏡",
+      why: "the next shot says how it is cut to",
+    });
+    expect(built.notes.join("\n")).toContain("scenes.scene-1.camera.transition_out");
+  });
+
+  test("[Audio] ends with who may speak, and has the narrator's voice", () => {
+    const built = made((doc) => {
+      narrate(doc);
+      doc.piece.performance += "旁白是低沉的男聲，語速慢。";
+    });
+    const [settings, audio] = [
+      built.markdown.split("[Sequence of Events]")[0],
+      built.markdown.split("[Audio]")[1],
+    ];
+    expect(settings).not.toContain("旁白");
+    expect(settings).toContain("拯救世界的認真");
+    expect(audio).toContain(
+      "旁白是低沉的男聲，語速慢。只說上面引號裡的旁白和台詞，沒有其他說話聲。",
+    );
+    expect(built.notes.join("\n")).not.toContain("does not say how");
+    expect(made().markdown).toContain("沒有旁白，只說上面引號裡的台詞。");
+  });
+
+  test("a speaker with no voice and a gag with no tone are told to the agent alone", () => {
+    const built = made((doc) => {
+      narrate(doc);
+      doc.piece.performance = "所有人的動作都很快。";
+    });
+    const notes = built.notes.join("\n");
+    expect(notes).toContain('does not say how "旁白" sounds');
+    expect(notes).toContain("does not say how straight it is played");
+    expect(sheet(built)).not.toMatch(/does not say how/u);
   });
 });

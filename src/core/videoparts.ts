@@ -39,6 +39,7 @@ import {
   expressionReader,
   formatNotes,
   framing,
+  cutInto,
   handoverProse,
   isDrawn,
   joined,
@@ -50,7 +51,12 @@ import {
   musicField,
   musicSaid,
   type MusicSaid,
+  namesNarrator,
+  saysStraightFace,
+  saysVoice,
   seamTexts,
+  sentencesOf,
+  withoutAnchors,
   standingBan,
   stop,
 } from "./videoprose.ts";
@@ -122,6 +128,7 @@ export interface NotSent {
   text: string;
   why:
     | "move told twice"
+    | "the next shot says how it is cut to"
     | "over the negatives' limit"
     | "said in the audio"
     | "the piece has music";
@@ -444,6 +451,9 @@ interface Cut {
 /** A shot whose line is made but for the cut it opens with. */
 interface Drafted {
   shot: Omit<ModelShot, "parts">;
+  /** How it is cut to and how it is left, in the script's words. */
+  entry: string | null | undefined;
+  exit: string | null | undefined;
   /** The ways into it and out of it that it says itself. */
   into: Cut[];
   out: Cut[];
@@ -947,8 +957,7 @@ export function buildModelPrompt(input: {
       notes.push(
         `${title} names ${moves.map((one) => `"${one}"`).join(" and ")} more than once, and "${text}" (${from}) stays, because it also names a move told nowhere else. Kling's format names a move once in a shot: say each one once, in a new rewrite.`,
       );
-    const [framed = "", moved = "", ...ofBeats] = once.texts;
-    const clauses = [framed, moved].filter((text) => text !== "");
+    const [sized = "", shotMove = "", ...ofBeats] = once.texts;
     const beatMoves = new Map<number, PromptPart[]>();
     for (const [n, { index, last }] of cameras.entries()) {
       const text = ofBeats[n] ?? "";
@@ -997,7 +1006,7 @@ export function buildModelPrompt(input: {
       opening.push(told(line.from, line.text));
     }
 
-    const beatParts = beats.flatMap(({ at, index }, b): PromptPart[] => {
+    const beatParts = beats.map(({ at, index }, b): PromptPart[] => {
       const beat = sceneBeats[index];
       const parts: PromptPart[] = [];
       const action = beat?.action ?? "";
@@ -1040,6 +1049,52 @@ export function buildModelPrompt(input: {
       inShot("state as it ends", line, undefined, end);
       after.push(told(line.from, line.text, /^最[後后]/u.test(line.text.trim()) ? "" : "最後，"));
     }
+    // Each move is named where it is told; a clause that only tells the time by one is put there (D-98).
+    const toldAt = new Map(
+      [...once.told].map(([verb, n]): [string, number] => [
+        verb,
+        n < 2 ? n - 2 : (cameras[n - 2]?.index ?? 0),
+      ]),
+    );
+    const told0 = beatMoves.get(0) ?? [];
+    const timed: { part: PromptPart; at: number; camera?: boolean }[] = [
+      ...told0.map((part) => ({ part, at: 0 })),
+      ...settings.map((part) => ({ part, at: 0.5, camera: true })),
+      ...opening.map((part) => ({ part, at: 0.6 })),
+      ...beatParts.flatMap((parts, b) => {
+        const moves = b === 0 ? 0 : (beatMoves.get(beats[b]?.index ?? 0) ?? []).length;
+        return parts.map((part, n) => ({ part, at: n < moves ? b : b + 0.7 }));
+      }),
+      ...after.map((part) => ({ part, at: beats.length + 0.7 })),
+    ];
+    const plainly = withoutAnchors(
+      [
+        { text: sized, at: -2, camera: true, stays: true },
+        { text: shotMove, at: -1, camera: true },
+        ...timed.map(({ part, at, camera: own }) => ({
+          text: part.whole ? "" : part.text,
+          at,
+          ...(own ? { camera: true } : {}),
+        })),
+      ],
+      toldAt,
+    );
+    const [framed = "", moved = "", ...plain] = plainly.texts;
+    const clauses = [framed, moved].filter((text) => text !== "");
+    const behind = (since: number, until: number): PromptPart[] =>
+      plainly.moved
+        .filter((one) => one.at >= since && one.at < until)
+        .map((one) => ({
+          from: timed[one.of - 2]?.part.from ?? from("camera"),
+          text: stop(one.text),
+        }));
+    const rest = timed.flatMap(({ part, at }, n): PromptPart[] => {
+      const text = part.whole ? part.text : (plain[n] ?? part.text);
+      const own = text === "" ? [] : [{ ...part, text }];
+      // Right behind the move, which opens its beat.
+      const last = Number.isInteger(at) && timed[n + 1]?.at !== at;
+      return last ? [...own, ...behind(at, at + 1)] : own;
+    });
     return {
       shot: {
         // The sheet's name for it; the model is given the seconds.
@@ -1048,6 +1103,8 @@ export function buildModelPrompt(input: {
         seconds: [start, end],
         lead: `${Math.round(start)}–${Math.round(end)} s：`,
       },
+      entry: scene.camera?.transition_in,
+      exit: scene.camera?.transition_out,
       into,
       out,
       intoSound,
@@ -1056,17 +1113,31 @@ export function buildModelPrompt(input: {
         clauses.length > 0
           ? { from: from("camera"), text: clauses.join(/[。.]$/u.test(framed) ? "" : "，") }
           : null,
-      rest: [...(beatMoves.get(0) ?? []), ...settings, ...opening, ...beatParts, ...after],
+      rest: [...behind(-2, 0), ...rest],
     };
   });
 
   // Each shot opens with its cut, from everything both its shots say of it.
   const joins: string[][] = [];
+  const unsaidCuts: string[] = [];
   const shots = drafted.map(
-    ({ shot, into, intoSound, outSound, out, frame, rest }, k): ModelShot => {
+    ({ shot, entry, into, intoSound, outSound, out, frame, rest }, k): ModelShot => {
       const last = drafted[k - 1];
       const cuts = [...(last?.out ?? []), ...into];
-      const cut = handoverProse(cuts.flatMap((one) => one.texts));
+      const ofSeams = cuts
+        .filter((one) => one.from.startsWith("seams["))
+        .flatMap((one) => one.texts);
+      const { unsaid, ...cut } = cutInto({
+        entry: said(entry) ? faces.read(entry) : null,
+        exit: said(last?.exit) ? faces.read(last.exit) : null,
+        exitSaysAll: saysCut(last?.exit, entry),
+        seams: ofSeams,
+      });
+      if (unsaid !== null && last) {
+        const field = `scenes.${last.shot.scene}.camera.transition_out`;
+        notSent.push({ from: field, text: unsaid, why: "the next shot says how it is cut to" });
+        unsaidCuts.push(field);
+      }
       // Two shots that say nothing of it are joined by a plain cut.
       const way = k > 0 && cut.text === "" ? { text: "硬切", kinds: ["硬切"] } : cut;
       if (k > 0) joins.push(way.kinds);
@@ -1099,6 +1170,11 @@ export function buildModelPrompt(input: {
       };
     },
   );
+
+  if (unsaidCuts.length > 0)
+    notes.push(
+      `A segment opens with its own way in only, so what the shot before says of its way out is left out of the model prompt where both are given: ${unsaidCuts.join(", ")} (\`model.not_sent\` has the words). If something has to be seen before the cut, tell it in the last beat's action, in a new rewrite.`,
+    );
 
   // The negatives, the person's standing ones first: each text once. A ban
   // is left out only where the piece's art direction or sound is that ban and
@@ -1153,36 +1229,89 @@ export function buildModelPrompt(input: {
       ? { from: line.from, text: stop(onePlainLine(line.text)), whole: true }
       : told(line.from, line.text);
   const keeps = look.filter((line) => line.from.startsWith("piece.continuity."));
+  // How the narrator sounds is sound, wherever the script says it (D-98); the person's anchor is never touched.
+  const narrated = input.spoken.some((item) => item.kind === "narration");
+  const voices: PromptPart[] = [];
+  const unvoiced = (part: PromptPart): PromptPart[] => {
+    if (!narrated || part.whole) return [part];
+    const all = sentencesOf(part.text);
+    const own = all.filter((one) => namesNarrator(one) && saysVoice(one));
+    if (own.length === 0) return [part];
+    voices.push({ ...part, text: joined(own) });
+    const text = joined(all.filter((one) => !own.includes(one)));
+    return text === "" ? [] : [{ ...part, text }];
+  };
+  const isNarrators = (card: VideoCard): boolean => narrated && namesNarrator(card.names);
+  const subjects = input.subjects.map(({ from, card }) => {
+    // A card may name its own expression ("平常都是「決意」的臉"), which nothing else explains (D-96).
+    const text = faces.read(card.text, { own: card });
+    for (const name of faces.left(text, true))
+      unread.set(name, (unread.get(name) ?? new Set()).add(from));
+    return { from, card: { ...card, text } };
+  });
   const settings: ModelLine[] = [
     {
       lead: "",
       parts: [
         { from: "piece.total_seconds", text: opening, whole: true },
-        ...look.filter((line) => !keeps.includes(line)).map(plain),
+        ...look
+          .filter((line) => !keeps.includes(line))
+          .map(plain)
+          .flatMap(unvoiced),
         ...(shared
           ? cameraSettings(shared).map((text) => ({
               from: "scenes[*].camera",
               text: faces.read(text),
             }))
           : []),
-        ...(said(piece.performance) ? [told("piece.performance", piece.performance)] : []),
+        ...(said(piece.performance) ? unvoiced(told("piece.performance", piece.performance)) : []),
       ],
     },
-    {
-      lead: "",
-      parts: subjectParts(
-        input.subjects.map(({ from, card }) => {
-          // A card may name its own expression ("平常都是「決意」的臉"), which nothing else explains (D-96).
-          const text = faces.read(card.text, { own: card });
-          for (const name of faces.left(text, true))
-            unread.set(name, (unread.get(name) ?? new Set()).add(from));
-          return { from, card: { ...card, text } };
-        }),
-      ),
-    },
+    { lead: "", parts: subjectParts(subjects.filter(({ card }) => !isNarrators(card))) },
     { lead: "全片一致：", parts: keeps.map(plain) },
   ];
-  // [Audio]: the sound of the whole piece, then the one rule on what is spoken.
+  voices.push(
+    ...subjects
+      .filter(({ card }) => isNarrators(card))
+      .map(({ from, card }) => ({
+        from,
+        text: stop(`${open(card.names)}，${prose(card.text)}`),
+        whole: true as const,
+      })),
+  );
+  // Who speaks and is nowhere given a voice: the model would choose one.
+  const speakers = [
+    ...(narrated ? ["旁白"] : []),
+    ...new Set(
+      input.spoken.flatMap((item) =>
+        item.kind !== "narration" && said(item.speaker) ? [item.speaker.trim()] : [],
+      ),
+    ),
+  ];
+  const voiced = (who: string): boolean =>
+    who === "旁白" && narrated
+      ? voices.some(({ text }) => saysVoice(text)) ||
+        [...look, ...audio].some(({ text }) =>
+          sentencesOf(text).some((one) => /旁白|narrat/iu.test(one) && saysVoice(one)),
+        )
+      : subjects.some(
+          ({ card }) =>
+            card.names.toLowerCase().includes(who.toLowerCase()) && saysVoice(card.text),
+        ) || audio.some(({ text }) => text.includes(who) && saysVoice(text));
+  const mute = speakers.filter((who) => !voiced(who));
+  if (mute.length > 0)
+    notes.push(
+      `The model prompt does not say how ${mute.map((who) => `"${who}"`).join(", ")} ${mute.length > 1 ? "sound" : "sounds"}. Give a character's voice on their card, and the narrator's in piece.sound (旁白是低沉的男聲，語速慢。), in a new rewrite.`,
+    );
+  // A gag is played straight, and only the piece's performance can say so for every shot.
+  const tone = said(piece.performance)
+    ? sentencesOf(piece.performance).filter((one) => !namesNarrator(one))
+    : [];
+  if (piece.punchline && !tone.some(saysStraightFace))
+    notes.push(
+      "The piece has a punchline, and piece.performance does not say how straight it is played. For comedy or satire write it there for the whole piece: the characters act with total seriousness, nobody is surprised by the spectacle, and after the turn every movement becomes small. Do so in a new rewrite.",
+    );
+  // [Audio]: the sound of the whole piece, how the narrator sounds, then the one rule on what is spoken.
   const heardAll = audio.map((line) =>
     line.from.endsWith("bed")
       ? bedPart(told, line.from, line.text)
@@ -1231,7 +1360,7 @@ export function buildModelPrompt(input: {
     {
       key: "audio",
       title: "[Audio]",
-      lines: [{ lead: "", parts: [...heardAll, spokenRule(input.spoken)] }],
+      lines: [{ lead: "", parts: [...heardAll, ...voices, spokenRule(input.spoken)] }],
     },
     { key: "negative", title: "", lines: [{ lead: "", parts: last.parts }] },
   ];
@@ -1342,8 +1471,8 @@ function spokenRule(spoken: readonly SpokenItem[]): PromptPart {
         ? "沒有旁白，只說上面引號裡的台詞。"
         : "沒有旁白，也沒有人說話。"
       : lines
-        ? "只說上面引號裡的旁白和台詞。"
-        : "只說上面引號裡的旁白。",
+        ? "只說上面引號裡的旁白和台詞，沒有其他說話聲。"
+        : "只說上面引號裡的旁白，沒有其他說話聲。",
     whole: true,
   };
 }

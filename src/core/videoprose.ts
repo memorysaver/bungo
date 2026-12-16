@@ -281,12 +281,13 @@ function inChinese(text: string, terms: Record<string, string>, word: RegExp): s
 const VERBS: readonly [name: string, form: RegExp][] = [
   ["鎖定", /鎖定|锁定|固定機位|固定机位|固定不動|機位固定|鏡頭固定|(?:機位|鏡頭)(?:完全)?不動/u],
   ["推近", /推近|推進|推进|推鏡|推向|推到|推上/u],
-  ["拉遠", /拉遠|拉远|後拉|后拉|拉開|拉开|拉出/u],
+  ["拉遠", /拉遠|拉远|後拉|后拉|拉開|拉开|拉出|拉寬|拉宽/u],
   ["拉近", /拉近/u],
   ["上搖", /上搖|上摇|仰搖/u],
   ["下搖", /下搖|下摇|俯搖/u],
-  ["左搖", /左搖|左摇/u],
-  ["右搖", /右搖|右摇/u],
+  ["左搖", /左搖|左摇|[向往]左(?:橫|横)?[搖摇]/u],
+  ["右搖", /右搖|右摇|[向往]右(?:橫|横)?[搖摇]/u],
+  ["橫搖", /(?<![向往][左右])(?:橫|横)[搖摇]/u],
   ["橫移", /橫移|横移|平移|側移/u],
   ["跟拍", /跟拍|跟攝|跟隨拍攝/u],
   ["環繞", /環繞|环绕|繞拍/u],
@@ -302,6 +303,62 @@ const NOT_MOVED = (() => {
     "gu",
   );
 })();
+
+/**
+ * The same moves by the words that are a camera's alone, whatever field they
+ * stand in: "推到" and "拉開" may be what a hand does.
+ */
+const STRICT: readonly [name: string, form: RegExp][] = [
+  ["鎖定", /鎖定|锁定/u],
+  ["推近", /推近/u],
+  ["拉遠", /拉遠|拉远|拉寬|拉宽/u],
+  ["拉近", /拉近/u],
+  ["上搖", /上搖|上摇/u],
+  ["下搖", /下搖|下摇/u],
+  ["左搖", /左搖|左摇|[向往]左(?:橫|横)?[搖摇]/u],
+  ["右搖", /右搖|右摇|[向往]右(?:橫|横)?[搖摇]/u],
+  ["橫搖", /(?<![向往][左右])(?:橫|横)[搖摇]/u],
+  ["橫移", /橫移|横移|平移/u],
+  ["跟拍", /跟拍/u],
+  ["環繞", /環繞|环绕/u],
+];
+/**
+ * A move that only says when something else is: "右搖後巷子往深處收", "焦點隨上搖
+ * 移到臉" (D-98). It opens its clause, or follows "隨". A camera held still is none.
+ */
+const ANCHOR = (() => {
+  const move = `(?:${STRICT.filter(([name]) => name !== "鎖定")
+    .map(([, form]) => form.source)
+    .join("|")})`;
+  const done = "(?:停住|停下|停穩|停稳|結束|结束|完成|完)?";
+  const when =
+    "(?<after>之後|之后|以後|以后|[後后](?![退方面景仰來来的]))|(?<during>的?時候|的?时候|的同時|的同时|時(?![間候的])|时(?![间候的]))";
+  return new RegExp(
+    `^(?<lead>\\s*)(?:[當当等在]|隨著?|随着?)?(?<camera>鏡頭|镜头|機位|机位)?(?<move>${move})${done}(?:${when})[，,]?|(?<with>隨著?|随着?)(?:鏡頭|镜头|機位|机位)?(?<along>${move})(?![時时後后之以的])`,
+    "u",
+  );
+})();
+
+/** The move a clause only tells the time by, or null. */
+function anchorIn(
+  clause: string,
+): { verb: string; after: boolean; without: (word: string) => string } | null {
+  const hit = quotedIn(clause).length > 0 ? null : ANCHOR.exec(clause);
+  const groups = hit?.groups;
+  if (!hit || !groups) return null;
+  const words = groups["move"] ?? groups["along"] ?? "";
+  const verb = STRICT.find(([, form]) => form.test(words))?.[0];
+  if (verb === undefined) return null;
+  const [from, to] = [hit.index, hit.index + hit[0].length];
+  return {
+    verb,
+    after: groups["after"] !== undefined,
+    without: (word) =>
+      groups["with"] === undefined
+        ? `${groups["lead"] ?? ""}${word}，${groups["camera"] ?? ""}${clause.slice(to)}`
+        : `${clause.slice(0, from)}跟著${clause.slice(to)}`,
+  };
+}
 
 /** A text without what it quotes and without the moves it rules out: a move that is denied is none (D-97). */
 const moving = (text: string): string => outside(text).replace(NOT_MOVED, "");
@@ -360,11 +417,15 @@ const THEN = /^(?:然後|然后|接著|接着|隨後|随后|之後|之后|最後
  * - A move the shot gives in more words than the beat that first names it is
  *   told in those words at that beat, which knows when (D-96). Only a whole
  *   telling of the very same moves goes there, and never a camera held still.
+ * - A clause that only tells the time by a move ("推近後停在臉上") tells the move
+ *   when nothing else in the segment does, and else none (D-98).
  */
 export function eachMoveOnce(texts: readonly CameraText[]): {
   texts: string[];
   dropped: DroppedMove[];
   again: { from: string; text: string; moves: string[] }[];
+  /** Each move, and which of the texts tells it. */
+  told: Map<string, number>;
 } {
   interface Piece {
     of: number;
@@ -376,12 +437,25 @@ export function eachMoveOnce(texts: readonly CameraText[]): {
   }
   const trimmed = (text: string): string => text.replace(/^[\s，；,;、]+|[\s，；,;、]+$/gu, "");
   const pieces: Piece[] = [];
+  const byTime = (clause: string): string[] => {
+    const anchor = anchorIn(clause);
+    return anchor ? verbsIn(anchor.without("之後")) : verbsIn(clause);
+  };
+  const really = new Set(texts.flatMap(({ text }) => clausesOf(text).flatMap(byTime)));
   for (const [of, given] of texts.entries()) {
     let last: Piece | null = null;
     for (const clause of clausesOf(given.text)) {
-      const verbs = verbsIn(clause);
+      const anchor = anchorIn(clause);
+      const anchored = anchor !== null && really.has(anchor.verb);
+      const verbs = anchored ? byTime(clause) : verbsIn(clause);
       // What says no move goes on with the one before it, up to a half stop.
-      if (last && last.verbs.length > 0 && verbs.length === 0 && !/[；。;.]\s*$/u.test(last.text))
+      if (
+        last &&
+        last.verbs.length > 0 &&
+        verbs.length === 0 &&
+        !anchored &&
+        !/[；。;.]\s*$/u.test(last.text)
+      )
         last.text += clause;
       else {
         last = { of, text: clause, verbs, keep: false };
@@ -466,7 +540,109 @@ export function eachMoveOnce(texts: readonly CameraText[]): {
     }),
     dropped,
     again,
+    told: new Map([...told].map(([verb, piece]) => [verb, piece.of])),
   };
+}
+
+/** A text of a segment, and when it is told: a shot's framing below 0, what goes with the n-th beat from n up to n + 1. */
+export interface TimedText {
+  text: string;
+  at: number;
+  /** It is the camera's, so a clause of it may go to the move it speaks of. */
+  camera?: boolean;
+  /** Something of it must stay where it is: the shot's size. */
+  stays?: boolean;
+}
+
+/**
+ * The texts of one segment without the moves that only say when (D-98):
+ * the move is named where it is told, so after it "右搖後" is "之後" and
+ * "右搖時" is "這時". What the camera's own fields say ahead of the move goes
+ * right behind it (`moved`, by when the move is told), words and all. A
+ * clause that neither fits, or that another move has come between, stays as written, and the count of the finished
+ * segment tells the agent.
+ */
+export function withoutAnchors(
+  texts: readonly TimedText[],
+  toldAt: ReadonlyMap<string, number>,
+): { texts: string[]; moved: { of: number; at: number; text: string }[] } {
+  const moved: { of: number; at: number; text: string }[] = [];
+  // The moves in the order they are told: "之後" and "這時" mean the last one only.
+  const told = texts.flatMap(({ text, at }) =>
+    clausesOf(text).flatMap((clause) => {
+      const anchor = anchorIn(clause);
+      if (anchor && toldAt.get(anchor.verb) !== at) return [];
+      return STRICT.filter(([name]) => name !== "鎖定")
+        .flatMap(([verb, form]) =>
+          [...moving(clause).matchAll(new RegExp(form.source, "gu"))].map((hit) => ({
+            verb,
+            at,
+            index: hit.index,
+          })),
+        )
+        .sort((a, b) => a.index - b.index);
+    }),
+  );
+  const lastBefore = (at: number): string | undefined =>
+    told
+      .filter((one) => one.at < at)
+      .sort((a, b) => a.at - b.at)
+      .at(-1)?.verb;
+  const lastAt = (at: number): string | undefined =>
+    told.filter((one) => one.at === at).at(-1)?.verb;
+  const out = texts.map(({ text, at, camera, stays }, of) => {
+    const groups: { text: string; to: number | null }[] = [];
+    let open = false;
+    for (const clause of clausesOf(text)) {
+      const anchor = anchorIn(clause);
+      const place = anchor ? toldAt.get(anchor.verb) : undefined;
+      const last = groups.at(-1);
+      if (!anchor || place === undefined) {
+        // What follows a clause that goes is about it, up to a half stop or the next move.
+        if (open && last && verbsIn(clause).length === 0) last.text += clause;
+        else groups.push({ text: clause, to: null });
+        open = open && verbsIn(clause).length === 0 && !/[；。;.]\s*$/u.test(clause);
+        continue;
+      }
+      // "這時" is only right beside the one move it can mean; "之後" holds from there on.
+      const near =
+        (at - place < 1 || (place < 0 && at < 1)) &&
+        told.filter((one) => (place < 0 ? one.at < at : one.at === place)).length === 1;
+      const word = anchor.after ? "之後" : "這時";
+      if (place < at && (anchor.after || near) && lastBefore(at) === anchor.verb) {
+        groups.push({ text: anchor.without(word), to: null });
+        open = false;
+      } else if (place > at && camera === true && lastAt(place) === anchor.verb) {
+        const rest = anchor.without(word);
+        // "焦點…，右搖時移到車上": the clause leaves its subject behind.
+        const focus = /^\s*焦/u.test(text) && !/焦/u.test(clause);
+        groups.push({
+          text: focus ? rest.replace(/，(?=[移換换轉转落停回到在跟])/u, "，焦點") : rest,
+          to: place,
+        });
+        open = !/[；。;.]\s*$/u.test(clause);
+      } else {
+        groups.push({ text: clause, to: null });
+        open = false;
+      }
+    }
+    if (stays === true && groups.every(({ to }) => to !== null)) return text;
+    for (const group of groups)
+      if (group.to !== null)
+        moved.push({
+          of,
+          at: group.to,
+          text: group.text.replace(/^[\s，；,;、]+|[\s，；,;、]+$/gu, ""),
+        });
+    if (moved.every((one) => one.of !== of)) return groups.map((group) => group.text).join("");
+    const left = groups
+      .filter(({ to }) => to === null)
+      .map((group) => group.text)
+      .join("")
+      .replace(/^[\s，；,;、]+|[\s，；,;、]+$/gu, "");
+    return /[。.]\s*$/u.test(text) && left !== "" ? stop(left) : left;
+  });
+  return { texts: out, moved };
 }
 
 /** A text in its clauses, each with the mark after it; quotes and brackets are never split. */
@@ -599,10 +775,65 @@ function handoverParts(text: string): { kind: string | null; rest: string } {
       };
 }
 
+/** A way out of a shot as the next one's way in: "硬切到下一鏡" is "硬切", "剪到下一鏡" is "剪進來". */
+function inward(text: string): string {
+  return open(text)
+    .replace(/這一鏡|这一镜|本鏡|本镜|這個鏡頭|这个镜头/gu, "上一鏡")
+    .replace(
+      new RegExp(
+        `(${JOINS_HERE.join("|")})?[到進入往]+下一(?:個|个)?(?:鏡頭|镜头|鏡|镜)(?!的)`,
+        "gu",
+      ),
+      (_all, kind?: string) => kind ?? "進來",
+    )
+    .replace(/下一(?:個|个)?(?:鏡頭|镜头|鏡|镜)/gu, "這一鏡");
+}
+
 /**
- * One cut from everything the script says of it: the way out of the shot
- * before, the way into this one, and the seam between them (D-95). The kind
- * is said once and what each adds after it, so a segment opens with its cut.
+ * The one way into a segment (D-98): what the shot itself says of its
+ * entry, and the seam. The exit of the shot before is told only where it
+ * says all that the entry does ("硬切，在門關上的時候" beside "硬切"), or there
+ * is no entry; it is then written as the way in. An exit that says more
+ * beside an entry that does too is `unsaid`.
+ */
+export function cutInto(given: {
+  entry: string | null | undefined;
+  exit: string | null | undefined;
+  /** The exit says all that the entry says. */
+  exitSaysAll: boolean;
+  seams: readonly string[];
+}): { text: string; kinds: string[]; unsaid: string | null } {
+  const entry = said(given.entry) ? given.entry : null;
+  const exit = said(given.exit) ? given.exit : null;
+  const way = entry === null ? null : handoverParts(entry);
+  const before = exit === null ? null : handoverParts(exit);
+  // "硬切" says nothing that "硬切，在門關上的時候" does not.
+  const bare = way !== null && way.kind !== null && way.rest === "" && before?.kind === way.kind;
+  if (entry === null || way === null || given.exitSaysAll || bare)
+    return {
+      ...handoverProse([
+        ...(exit === null ? (entry === null ? [] : [entry]) : [inward(exit)]),
+        ...given.seams,
+      ]),
+      unsaid: null,
+    };
+  // An entry that only says what it opens on takes the kind of cut from the exit.
+  const lent = way.kind === null && !/[剪切接轉转化劃]|\b(?:cut|dissolve|fade|wipe)/iu.test(entry);
+  return {
+    ...handoverProse([...(lent && before?.kind ? [before.kind] : []), entry, ...given.seams]),
+    unsaid:
+      exit !== null &&
+      before !== null &&
+      (before.rest !== "" || before.kind === null) &&
+      open(exit) !== open(entry)
+        ? exit
+        : null,
+  };
+}
+
+/**
+ * One cut from what is told of it (D-95): the kind is said once and what
+ * each text adds after it, so a segment opens with its cut.
  */
 export function handoverProse(texts: readonly string[]): { text: string; kinds: string[] } {
   const parts = texts.filter((text) => said(text)).map(handoverParts);
@@ -929,9 +1160,6 @@ export function aspectOf(texts: readonly string[]): string {
   return "16:9";
 }
 
-/** The moves Kling's guide wants once in a segment, as the final look over the prompt counts them. */
-const COUNTED = ["推近", "拉遠", "上搖", "橫移", "跟拍", "鎖定"];
-
 /**
  * What in a finished prompt still goes against the target's format because
  * a field says it so (D-95): bungo rewrites no field, so the agent is told
@@ -963,11 +1191,17 @@ export function formatNotes(
       out.push(
         `A segment names more than one second${at}. Mark one beat as its keyframe and write no second into a field.`,
       );
-    for (const verb of COUNTED)
-      if (moving(bare).split(verb).length > 2)
+    // The moves Kling's guide wants once in a segment, counted in the finished one.
+    if (lead.endsWith(" s：")) {
+      const twice = STRICT.flatMap(([name, form]) => {
+        const n = [...moving(bare).matchAll(new RegExp(form.source, "gu"))].length;
+        return n > 1 ? [`"${name}" ${n} times`] : [];
+      });
+      if (twice.length > 0)
         out.push(
-          `A segment says "${verb}" more than once${at}. Say the shot's move once, in the scene's camera section or on the beat that makes it.`,
+          `A segment names a camera move more than once${at}: ${twice.join(", ")}. Say the shot's move once, in the scene's camera section or on the beat that makes it, and tell what comes with it on that beat, not as "右搖後…" in another field.`,
         );
+    }
   }
   if (foreign.length > 0)
     out.unshift(
@@ -979,3 +1213,16 @@ export function formatNotes(
     );
   return out;
 }
+
+/** A sentence that says how the narrator sounds: the sound of the piece, not its look (D-98). */
+const NARRATOR = /^(?:旁白|畫外音|画外音|(?:the )?narrat(?:or|ion)\b)/iu;
+export const namesNarrator = (text: string): boolean => NARRATOR.test(text.trim());
+/** Words for how somebody sounds. */
+const VOICE =
+  /聲音|声音|[男女童人]聲|[男女童人]声|嗓|音色|口音|語速|语速|語氣|语气|口氣|口气|腔|\b(?:voice|accent|tone)\b/iu;
+export const saysVoice = (text: string): boolean => VOICE.test(text);
+/** Words for the straight face a gag is played with. */
+export const saysStraightFace = (text: string): boolean =>
+  /認真|认真|嚴肅|严肃|一本正經|一本正经|面無表情|面无表情|冷面|驚訝|惊讶|大驚小怪|大惊小怪|若無其事|若无其事|理所當然|理所当然|\b(?:deadpan|serious\w*|earnest\w*|straight[- ]faced?|surprised?)\b/iu.test(
+    text,
+  );
