@@ -128,17 +128,21 @@ the lines stay inside the lock. Then `bungo video-prompt --story <id>
 --rewrite <rewrite id>` checks it, records it, and writes two files. Keep
 them apart:
 
-- `video-prompt.md`, the model prompt, is the only text your person
-  pastes: one sentence on length and shots, art direction, characters and
+- `video-prompt.md` is the assembled draft of the model prompt, never
+  pasted as it is: one sentence on length and shots, art direction, characters and
   props, the shots in playing order (picture, action, camera,
   performance, sound and lines together under each), audio, negatives.
 - `alignment.md`, the alignment sheet, is for your person and never for
   the model: length, shot count, label, warnings, the punchline
   explained, reasons.
 
-Before you hand the model prompt over, make the final pass: cut what is
-said twice and what the model cannot show or sound, and reword nothing
-(procedure `video-prompt`, "The final pass").
+Then always make the final pass: in a copy of the draft, cut what is said
+twice (the sheet lists the likely places) and what the model cannot show
+or sound, and reword nothing. File the copy with `bungo video-prompt
+--story <id> --final <video-prompt id> --text-file <your copy>`: bungo
+checks that it only cuts, counts its characters and writes
+`final-prompt.md`, the one text your person pastes (procedure
+`video-prompt`, "The final pass").
 
 It warns, never blocks, when the piece runs over Kling 4.5's 45 seconds
 or the prompt over its length limit, when the prompt is outside the 4,000
@@ -360,7 +364,7 @@ Read one with `bungo --skill <name>`.
 - `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
 - `workflow`: the process a series' pieces went through, derived from the ledger; your person's edits to it in their words; what next recommends and warns from it.
 - `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.
-- `video-prompt`: a prompt for Kling 4.5 text to video, one generation request for the whole piece: the fields the writer fills, the checks, `bungo video-prompt`, what goes to the model and what to your person, the final pass that drops repeats.
+- `video-prompt`: a prompt for Kling 4.5 text to video, one generation request for the whole piece: the fields the writer fills, the checks, `bungo video-prompt`, what goes to the model and what to your person, the final pass and the copy your person pastes.
 
 ## References
 

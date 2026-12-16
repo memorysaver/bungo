@@ -69,7 +69,7 @@ const BARE_LENSES = new Set([
 /** Bare focus terms that read as focus only with "focus" after them. */
 const BARE_FOCUS = new Set(["deep", "shallow", "soft", "sharp", "selective", "split", "follow"]);
 /** Handover terms that take an article: "starts with a hard cut". */
-const HANDOVERS = [
+export const HANDOVERS: readonly string[] = [
   "hard cut",
   "smash cut",
   "match cut",
@@ -217,4 +217,32 @@ export function noHeading(line: string): string {
       ? `${quoted}\\${line.slice(quoted.length)}`
       : line;
   return noHtmlHeading(escaped);
+}
+
+/** A camera that says it stays still (D-75): the vocabulary's "locked off" and its kin. */
+const STATIC_CAMERA =
+  /\b(locked[- ]?off|static|still frame|fixed (frame|camera|shot)|no (camera )?move(ment)?)\b/i;
+/**
+ * Words of a move, which a camera that also says it is still still makes.
+ * Words that are also nouns or another subject's verb count only where a
+ * move is said (D-77, D-78): at the start of a clause, an "-ly" word
+ * allowed, or after "then", "camera", "it", "we" or "lens". So "truck
+ * left", "then trucking right", "slowly rising over the counter" and "the
+ * camera rises" are moves, and "the delivery truck in the rain", "two
+ * delivery trucks" and "steam rises" are not. "Leading" is never "leading
+ * lines".
+ */
+const CAMERA_MOVING = new RegExp(
+  String.raw`\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading(?!\s+lines?\b)|handheld|arcs?|booms?|drifts?|creeps?|swings?)\b` +
+    String.raw`|(?<=(?:^|[,;:.]\s*|\b(?:then|camera|it|we|lens)\s+)(?:\w+ly\s+)?)(truck\s+(left|right|in|out|alongside|back|forward|with)|trucks|trucking|rises|rising|sinks|sinking)\b`,
+  "i",
+);
+
+/**
+ * Whether a beat's camera moves (D-75): it says something, and not only
+ * that the camera stays still. "Locked off wide" is no move; "locked off,
+ * then a whip pan" is one. A crowded beat counts a move, never a still frame.
+ */
+export function moves(camera: string | null | undefined): camera is string {
+  return said(camera) && !(STATIC_CAMERA.test(camera) && !CAMERA_MOVING.test(camera));
 }

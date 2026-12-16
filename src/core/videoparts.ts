@@ -6,10 +6,14 @@
  * The model prompt is one list of shots in the order they play. A shot's
  * seconds stand in its heading, and its picture, action, camera,
  * performance, sound and lines stand under it, so no second is written
- * twice. bungo rewrites nothing: it places each field's text once, and
- * leaves out a text that is already said where it also holds. What it left
- * out is listed on the sheet, never dropped silently.
+ * twice. bungo rewrites nothing: it places each field's text, and leaves
+ * out a whole field only where the same words already stand in the same
+ * role over the same time (D-84). What it left out is listed on the sheet,
+ * never dropped silently; a likely repeat in other words, another role or
+ * at another time is only pointed to there, for the final pass.
  */
+import { quotedInMaterial } from "./feedback.ts";
+import { nearRepeats, type NearRepeat, type RepeatUnit } from "./nearrepeats.ts";
 import {
   beatsIn,
   colourIn,
@@ -24,6 +28,7 @@ import { fmtSeconds, type PieceSection, type SpokenItem, spokenOrder } from "./v
 import {
   cameraWords,
   handover,
+  HANDOVERS,
   inner,
   kindWords,
   noHeading,
@@ -36,8 +41,10 @@ import {
 export interface PromptPart {
   from: string;
   text: string;
-  /** 1 for a line that belongs to the line above it (a beat of a scene). */
-  level?: 1;
+  /** 1 for a line under the line above it (a beat of a scene), 2 for one under a level-1 line. */
+  level?: 1 | 2;
+  /** Never cut in the final pass: a spoken line, text on screen, the person's anchor, a card (D-84). */
+  whole?: true;
 }
 
 /** One shot of the model prompt: its heading, its scene, its seconds in the piece, its lines in playing order. */
@@ -56,7 +63,7 @@ export interface ModelSection {
   shots?: ModelShot[];
 }
 
-/** A text the model prompt leaves out, because another place says it (D-82). */
+/** A field the model prompt leaves out, because the same words stand in the same role over the same time (D-82, D-84). */
 export interface LeftOut {
   from: string;
   text: string;
@@ -70,6 +77,8 @@ export interface ModelPrompt {
   opening: string;
   sections: ModelSection[];
   left_out: LeftOut[];
+  /** Likely repeats it did not touch, for the final pass (D-84). */
+  near_repeats: NearRepeat[];
 }
 
 /** Where a scene sits in the piece, and each of its beats. */
@@ -82,8 +91,8 @@ export interface PlacedScene {
 
 /**
  * The length a model prompt aims for, in characters (D-82): a guide from
- * what current video models take, never a limit. A `max_chars` the person
- * set stands in for the upper end.
+ * what current video models take, never a limit, and told whatever
+ * `max_chars` a style sets (D-84).
  */
 export const MODEL_PROMPT_GUIDE = { from: 4000, to: 7000 } as const;
 
@@ -111,116 +120,170 @@ export function targetShare(markdown: string): { english: number; other: number;
 const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
 /**
- * What the person should know before they paste (D-82, D-83), never a
- * refusal: a piece longer than the target makes in one request, a prompt
- * over the target's limit, one outside the length aimed for, and a label
- * that names something else than the target.
+ * A warning in two wordings (D-84): for the person, on their sheet, and for
+ * the agent that runs the command, with the commands to run.
+ */
+export interface Told {
+  person: string;
+  agent: string;
+}
+
+/** A warning that reads the same for both. */
+export function toldBoth(text: string): Told {
+  return { person: text, agent: text };
+}
+
+/**
+ * What to know before the prompt is pasted (D-82 to D-84), never a refusal:
+ * a piece longer than the target makes in one request, a prompt over the
+ * target's limit, one outside the length aimed for or over the length the
+ * person set (one warning for both), and a label that names something else
+ * than the target. `stage` says whether the text is the assembled draft or
+ * the final-pass copy; a draft over the length has the pass still to come.
  */
 export function targetWarnings(input: {
   seconds: number;
   markdown: string;
   label: string | null;
-  /** The length the person set; it stands in for the guide. */
-  max_chars?: number | undefined;
-}): string[] {
-  const found: string[] = [];
+  stage: "draft" | "final";
+  /** The length the person set, and where. */
+  max_chars?: { characters: number; from: string } | undefined;
+  /** The commands that get a shorter rewrite, for the agent. */
+  again: string;
+}): Told[] {
+  const found: Told[] = [];
   const { name, max_seconds, max_chars } = VIDEO_TARGET;
+  const what = input.stage === "draft" ? "The assembled draft" : "The final-pass copy";
   if (input.seconds > max_seconds + 1e-6)
     found.push(
-      `The piece runs ${fmtSeconds(input.seconds)} s, and ${name} makes at most ${max_seconds} s in one request. Shorten it, or make it as more than one piece.`,
+      toldBoth(
+        `The piece runs ${fmtSeconds(input.seconds)} s, and ${name} makes at most ${max_seconds} s in one request. Shorten it, or make it as more than one piece.`,
+      ),
     );
   const { english, other, share } = targetShare(input.markdown);
   const characters = english + other;
   if (share > 1)
     found.push(
-      `The model prompt is over ${name}'s prompt limit: ${grouped(english)} English characters of ${grouped(max_chars.english)} and ${grouped(other)} others of ${grouped(max_chars.other)} come to ${(Math.ceil(share * 100) / 100).toFixed(2)}, and together they may come to 1 at most. Cut it before it is pasted.`,
+      toldBoth(
+        `${what} is over ${name}'s prompt limit: ${grouped(english)} English characters of ${grouped(max_chars.english)} and ${grouped(other)} others of ${grouped(max_chars.other)} come to ${(Math.ceil(share * 100) / 100).toFixed(2)}, and together they may come to 1 at most. It has to be shorter before it is pasted.`,
+      ),
     );
   const { from, to } = MODEL_PROMPT_GUIDE;
   const aim = `the ${grouped(from)} to ${grouped(to)} aimed for (a guide, not a limit)`;
-  if (input.max_chars === undefined && characters > to)
+  const own = input.max_chars;
+  const overGuide = characters > to;
+  const overOwn = own !== undefined && characters > own.characters;
+  if (overGuide || overOwn) {
+    const over = (set: string): string =>
+      [
+        ...(overGuide ? [aim] : []),
+        ...(overOwn && own ? [`the ${grouped(own.characters)} ${set}`] : []),
+      ].join(" and ");
+    const size = `${what} has ${grouped(characters)} characters, over`;
     found.push(
-      `The model prompt has ${grouped(characters)} characters, over ${aim}. Longer is not better: cut what the picture does not need.`,
+      input.stage === "draft"
+        ? {
+            person: `${size} ${over("you set")}. First the final pass cuts what is said twice. If its copy is still over, cuts alone will not do it: say how the piece reads and that it should be shorter, and it is written again with that length as the aim.`,
+            agent: `${size} ${over(`your person set (${own?.from ?? ""})`)}. First make the final pass (bungo --skill video-prompt). If its copy is still over, cuts alone will not do it: ${input.again}. The writer is told the length to aim for.`,
+          }
+        : {
+            person: `${size} ${over("you set")}, after the final pass. Cuts alone will not do it: say how the piece reads and that it should be shorter, and it is written again with that length as the aim. You can paste it as it is.`,
+            agent: `${size} ${over(`your person set (${own?.from ?? ""})`)}, after the final pass. Cuts alone will not do it: ${input.again}. The writer is told the length to aim for.`,
+          },
     );
-  if (characters < from && (input.max_chars === undefined || input.max_chars >= from))
+  }
+  // A person who set a length under the guide asked for a shorter prompt.
+  if (characters < from && (own === undefined || own.characters >= from))
     found.push(
-      `The model prompt has ${grouped(characters)} characters, under ${aim}. A short piece may need no more; check that every shot says what is seen and heard.`,
+      toldBoth(
+        `${what} has ${grouped(characters)} characters, under ${aim}. A short piece may need no more; check that every shot says what is seen and heard.`,
+      ),
     );
   if (input.label !== null && !/\bkling\s*(video\s*)?v?4\.5\b/i.test(input.label))
     found.push(
-      `The label says "${input.label.replace(/\s+/g, " ").trim()}", and bungo writes video prompts for ${name} text to video only: its format and limits are the ones used and checked here.`,
+      toldBoth(
+        `The label says "${input.label.replace(/\s+/g, " ").trim()}", and bungo writes video prompts for ${name} text to video only: its format and limits are the ones used and checked here.`,
+      ),
     );
   return found;
 }
-
-/** What a text is about: a short text repeats another only when both are about the same thing. */
-export type About = "look" | "picture" | "camera" | "performance" | "sound" | "negative";
 
 /** A line before it is placed: bungo's own lead words, then the field's text. */
 export interface Line {
   from: string;
   lead?: string;
   text: string;
-  about: About;
-  /** Printed whole whatever repeats it: spoken lines, actions, timed cues, text on screen, the person's anchor and cards. */
-  fixed?: boolean;
-}
-
-interface Fact {
-  key: string;
-  about: About;
-  from: string;
-}
-
-/** A text as it is compared: letters and digits as written, case, spacing and outer punctuation aside. */
-function keyOf(text: string): string {
-  return text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-}
-
-const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
-
-/** Long enough to say something by itself: three words, or six characters of a script without spaces. */
-function tells(key: string): boolean {
-  const dense = [...key.matchAll(DENSE)].length;
-  const words = key.replace(DENSE, " ").split(" ").filter(Boolean).length;
-  return dense >= 6 || words >= 3 || (dense > 0 && words > 0 && dense / 2 + words >= 3);
+  /** Never cut, by bungo or in the final pass. */
+  whole?: true;
 }
 
 /**
- * A text in its sentences, each with its own stop. A piece too short to
- * tell anything alone ("Mr.", "Hold;") stays with its neighbour, so no
- * half of a name or a list is ever taken for a repeat.
+ * A text as it is compared (D-84). Two texts are the same only when every
+ * word, number and symbol is: what is set aside is the spacing, one full
+ * stop at the end, and whether the first letter is a capital. "-2 EV" and
+ * "+2 EV" are never the same.
  */
-function sentencesOf(text: string): string[] {
-  const pieces = text.split(/(?<=[.!?…;]["'”’)\]]*)(?=\s)|(?<=[。！？；]["'”’)\]」』]*)|(?=\n)/u);
-  const out: string[] = [];
-  let held = "";
-  for (const piece of pieces) {
-    held += piece;
-    if (!tells(keyOf(held))) continue;
-    out.push(held);
-    held = "";
-  }
-  if (held !== "") out.push(`${out.pop() ?? ""}${held}`);
-  return out;
+export function sameKey(text: string): string {
+  const tight = text.normalize("NFC").replace(/\s+/g, " ").trim();
+  const bare = /(?:\.\.|…)$/.test(tight) ? tight : tight.replace(/[.。．]$/u, "").trimEnd();
+  const [first = ""] = bare;
+  return first.toLowerCase() + bare.slice(first.length);
 }
 
-function factsOf(line: Line): Fact[] {
-  return [...new Set([line.text, ...sentencesOf(line.text)].map(keyOf))]
-    .filter((key) => key !== "")
-    .map((key) => ({ key, about: line.about, from: line.from }));
+function same(a: string | null | undefined, b: string | null | undefined): boolean {
+  return said(a) && said(b) && sameKey(a) === sameKey(b);
 }
+
+/**
+ * A text that forbids something by itself, whatever stands around it (D-84):
+ * only then is the same text in the negatives and in a whole-piece line one
+ * rule said twice. Anything unclear ("no-name labels", "無臉的路人") is a
+ * thing, not a rule, and stays in both places.
+ */
+const FORBIDS =
+  /^(?:no|never|without|avoid|do not|don['’]t) \S|^(?:不要|請勿|请勿|不出現|不出现|不得出現|不得出现|禁止出現|禁止出现)|^(?:無|无|沒有|没有)(?:任何)?(?:字幕|旁白|配樂|配乐|音樂|音乐|背景音樂|背景音乐|對白|对白)$/iu;
 
 /** The line's part, its lead words before the field's text. */
-function part(line: Line, level?: 1): PromptPart {
+function part(line: Line, level?: 1 | 2): PromptPart {
   return {
     from: line.from,
     text: `${line.lead ?? ""}${line.text}`,
     ...(level ? { level } : {}),
+    ...(line.whole ? { whole: true as const } : {}),
   };
+}
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The script's scene ids as the shot numbers the model is given (D-84): a
+ * field may name a scene by its id ("strings enter at scene-2"), and no id
+ * stands in the model prompt. An id with a number in it is read wherever it
+ * stands alone; an id that is a plain word only after "scene", because
+ * "kitchen hum" is not about the scene "kitchen".
+ */
+export function shotNames(ids: readonly string[]): (text: string) => string {
+  const forms = ids
+    .map((id, k) => {
+      const numbered = /^(scene|shot)[-_ ]?(\d+)$/i.exec(id);
+      const form = numbered
+        ? `${numbered[1]}[-_ ]?${numbered[2]}`
+        : /\d/.test(id) && /\p{L}/u.test(id)
+          ? `(?:scene\\s+)?${escaped(id)}`
+          : `scene[-_\\s]+${escaped(id)}`;
+      return { form, id, n: k + 1 };
+    })
+    .sort((a, b) => b.id.length - a.id.length);
+  const edge = String.raw`\p{Script=Latin}\d_`;
+  const any = new RegExp(
+    `(?<![${edge}-])(?:${forms.map((f) => `(${f.form})`).join("|")})(?![${edge}]|-[${edge}]|\\.\\d)`,
+    "giu",
+  );
+  return (text) =>
+    text.replace(any, (match: string, ...groups: unknown[]) => {
+      const k = groups.slice(0, forms.length).findIndex((g) => g !== undefined);
+      return `${/^\p{Lu}/u.test(match) ? "Shot" : "shot"} ${forms[k]?.n ?? ""}`;
+    });
 }
 
 /** A seam's handover in words, without its sound; each clause only when its field says something (D-72). */
@@ -240,10 +303,22 @@ export function seamWords(seam: Seam): string {
   return sentence(tail === "" ? head : head === "" ? tail : `${head} — ${tail}`);
 }
 
+/** One thing heard in a shot: its second in the piece, and its line once it is known how the second is said. */
+interface Heard {
+  second: number;
+  say: (when: string) => Line;
+}
+
 /**
- * Put the script's fields in the model prompt's order, each said once
- * (D-82). `look`, `cards` and `negatives` are the lines the full record
- * holds for those sections.
+ * Put the script's fields in the model prompt's order (D-82). `look`,
+ * `cards` and `negatives` are the lines the full record holds for those
+ * sections.
+ *
+ * A field is left out only when the same words already stand in the same
+ * role over the same time (D-84), and always the whole field, never a
+ * sentence of it: the sentences around it may lean on it. The cases are
+ * written out one by one below, each with `leave`; everything else that
+ * reads alike is a pointer on the sheet (`near_repeats`).
  */
 export function buildModelPrompt(input: {
   script: Script;
@@ -252,238 +327,226 @@ export function buildModelPrompt(input: {
   digits: number;
   placed: readonly PlacedScene[];
   spoken: readonly SpokenItem[];
-  look: readonly Omit<Line, "about">[];
+  look: readonly Line[];
   cards: readonly PromptPart[];
   negatives: readonly PromptPart[];
   /** A scene's text on screen, without the reviewer's marker. */
   onScreen: (scene: ScriptScene) => string;
-}): ModelPrompt {
+}): { model: ModelPrompt; warnings: string[] } {
   const { script, piece, placed, digits } = input;
   const sec = (n: number): string => fmtSeconds(n, digits);
   const leftOut: LeftOut[] = [];
   const leave = (from: string, text: string, saidIn: string): void => {
-    // Where it is still said: never a place that was itself left out.
-    const via = leftOut.find((l) => l.from === saidIn && keyOf(l.text) === keyOf(text));
-    leftOut.push({ from, text: text.trim(), said_in: via?.said_in ?? saidIn });
+    leftOut.push({ from, text: text.trim(), said_in: saidIn });
   };
-
-  /** The line without what `facts` already say, or null when nothing is left of it. */
-  const once = (line: Line, facts: readonly Fact[]): Line | null => {
-    if (line.fixed) return line;
-    const find = (text: string): Fact | undefined => {
-      const key = keyOf(text);
-      if (key === "") return undefined;
-      return facts.find((f) => f.key === key && (f.about === line.about || tells(key)));
-    };
-    const whole = find(line.text);
-    if (whole) {
-      leave(line.from, line.text, whole.from);
-      return null;
-    }
-    const kept: string[] = [];
-    for (const piece of sentencesOf(line.text)) {
-      const repeat = tells(keyOf(piece)) ? find(piece) : undefined;
-      if (repeat) leave(line.from, piece, repeat.from);
-      else kept.push(piece);
-    }
-    const text = kept
-      .join("")
-      .trim()
-      .replace(/[;；]$/u, "");
-    return text === "" ? null : { ...line, text };
-  };
-  /** Place lines in order, each without what the facts, or a line before it, already say. */
-  const place = (lines: readonly Line[], facts: Fact[]): Line[] =>
-    lines.flatMap((line) => {
-      const kept = once(line, facts);
-      facts.push(...factsOf(line));
-      return kept ? [kept] : [];
+  const ids = script.scenes.map((scene) => scene.id);
+  const shotName = shotNames(ids);
+  /** The writer's text with each scene it names as its shot; what is kept whole stays as written. */
+  const named = (line: Line): Line => (line.whole ? line : { ...line, text: shotName(line.text) });
+  const units: RepeatUnit[] = [];
+  const note = (
+    where: string,
+    line: Line,
+    scope: RepeatUnit["scope"],
+    move?: string | null,
+  ): void => {
+    units.push({
+      from: line.from,
+      where,
+      text: line.text,
+      scope,
+      ...(said(move) ? { move } : {}),
     });
-
-  // What holds for the whole piece is said once, before the shots.
-  const whole: Fact[] = [];
-  const look = place(
-    input.look.map((line): Line => ({ ...line, about: "look" })),
-    whole,
-  );
-  const cards = input.cards.map((p) => {
-    whole.push(...factsOf({ ...p, about: "look" }));
-    return p;
-  });
-  const shared = sharedCamera(script);
-  const sounds = script.scenes.map(soundIn);
-  const same = (pick: (s: (typeof sounds)[number]) => string | null | undefined): string | null => {
-    const first = pick(sounds[0]);
-    return sounds.length > 1 &&
-      said(first) &&
-      sounds.every((s) => keyOf(pick(s) ?? "") === keyOf(first))
-      ? first
-      : null;
   };
-  const sharedBed = same((s) => s?.bed);
-  const sharedMusic = same((s) => s?.music);
-  const spokenHere = input.spoken.length > 0;
-  const lines: Line[] = [];
+
+  // What holds for the whole piece: one field equal to another is said once.
+  const look: Line[] = [];
+  for (const line of input.look.map(named)) {
+    const twin = look.find((l) => same(l.text, line.text));
+    if (twin) leave(line.from, line.text, twin.from);
+    else look.push(line);
+  }
+  for (const line of look) note("Art direction", line, { kind: "piece" });
+  const cards = input.cards.map((p): PromptPart => ({ ...p, whole: true }));
+  for (const card of cards) note("Characters and props", card, { kind: "card" });
+
+  const shared = sharedCamera(script);
+  const beds = script.scenes.map((scene) => soundIn(scene)?.bed);
+  const musics = script.scenes.map((scene) => soundIn(scene)?.music);
+  const inEvery = (texts: readonly (string | null | undefined)[]): string | null =>
+    texts.length > 1 && texts.every((text) => same(text, texts[0])) ? (texts[0] ?? null) : null;
+  const sharedBed = inEvery(beds);
+  const sharedMusic = inEvery(musics);
+  const forShots: Line[] = [];
   if (shared)
-    lines.push({
+    forShots.push({
       from: "scenes[*].camera",
       lead: "Camera in every shot: ",
       text: cameraWords(shared),
-      about: "camera",
     });
   if (said(piece.performance))
-    lines.push({
+    forShots.push({
       from: "piece.performance",
       lead: "Performance throughout: ",
       text: piece.performance,
-      about: "performance",
     });
+  // The sound of the whole piece. A bed is the same thing said twice when
+  // the piece's sound, or its bed, is in the same words; music never is one.
+  const audio: Line[] = [];
   if (said(piece.sound))
-    lines.push({
-      from: "piece.sound",
-      lead: "Throughout: ",
-      text: piece.sound,
-      about: "sound",
-    });
-  for (const [from, lead, text] of [
-    ["sound.bed", "Sound bed: ", script.sound?.bed],
-    ["scenes[*].sound.bed", "Sound bed: ", sharedBed],
-    ["sound.music", "Music: ", script.sound?.music],
-    ["scenes[*].sound.music", "Music: ", sharedMusic],
-  ] as const)
-    if (said(text)) lines.push({ from, lead, text, about: "sound" });
+    audio.push({ from: "piece.sound", lead: "Throughout: ", text: piece.sound });
+  for (const [from, lead, text, twins] of [
+    ["sound.bed", "Sound bed: ", script.sound?.bed, ["piece.sound"]],
+    ["scenes[*].sound.bed", "Sound bed in every shot: ", sharedBed, ["piece.sound", "sound.bed"]],
+    ["sound.music", "Music: ", script.sound?.music, []],
+    ["scenes[*].sound.music", "Music in every shot: ", sharedMusic, ["sound.music"]],
+  ] as const) {
+    if (!said(text)) continue;
+    const twin = audio.find(
+      (l) => (twins as readonly string[]).includes(l.from) && same(l.text, text),
+    );
+    if (twin) leave(from, text, twin.from);
+    else audio.push({ from, lead, text });
+  }
   const lock = piece.dialogue_lock;
   if (lock?.no_narration)
-    lines.push({
-      from: "piece.dialogue_lock.no_narration",
-      text: "No narration.",
-      about: "sound",
-      fixed: true,
-    });
-  if (!spokenHere)
-    lines.push({ from: "scenes", text: "No spoken words.", about: "sound", fixed: true });
+    audio.push({ from: "piece.dialogue_lock.no_narration", text: "No narration.", whole: true });
+  if (input.spoken.length === 0)
+    audio.push({ from: "scenes", text: "No spoken words.", whole: true });
   else if (lock)
-    lines.push({
+    audio.push({
       from: "piece.dialogue_lock",
       text: "Only the lines given in the shots are spoken, word for word; nothing else is said.",
-      about: "sound",
-      fixed: true,
+      whole: true,
     });
-  const throughout = place(lines, whole);
+  const throughout = forShots.map(named);
+  const heardThroughout = audio.map(named);
+  for (const line of throughout) note("Shots, for every shot", line, { kind: "piece" });
+  for (const line of heardThroughout) note("Audio", line, { kind: "piece" });
 
   const ordered = spokenOrder(input.spoken);
-  let endedAs: Fact[] = [];
   const shots = placed.map((here, k): ModelShot => {
     const { scene, start, end, beats } = here;
     const from = (field: string): string => `scenes.${scene.id}.${field}`;
     const sceneBeats = beatsIn(script, scene);
+    const title = `Shot ${k + 1}`;
+    const inShot = (what: string, line: Line, move?: string): Line => {
+      const made = named(line);
+      note(`${title}, ${what}`, made, { kind: "shot", shot: k, field: what }, move);
+      return made;
+    };
+    const inBeat = (b: number, what: string, line: Line, move?: string): Line => {
+      const made = named(line);
+      const at = beats[b]?.at[0] ?? start;
+      const where = `${title}${b === 0 ? "" : ` from ${sec(at)} s`}, ${what}${b === 0 && what === "camera" ? " of its first beat" : ""}`;
+      note(where, made, { kind: "beat", shot: k, beat: b }, move);
+      return made;
+    };
     /** The beat a second falls in: the last one that has started, seconds within 1e-12 one second (D-81). */
     const beatAt = (second: number): number =>
       Math.max(
         beats.findLastIndex((b) => b.at[0] - second <= 1e-12),
         0,
       );
-    /** The second inside its beat, only when it is not simply the beat's start. */
-    const when = (second: number): string => {
-      const beat = beats[beatAt(second)];
-      if (beat && sec(second) === sec(beat.at[0])) return "";
-      return sec(second) === sec(end) ? " as the shot ends" : ` at ${sec(second)} s`;
-    };
-    const timed: Line[][] = beats.map(() => []);
-    const untimed: Line[] = [];
-    /** A thing with no second of its own belongs to the shot, or to its only beat. */
-    const put = (index: number | null, line: Line): void => {
-      (index !== null ? timed[index] : beats.length === 1 ? timed[0] : untimed)?.push(line);
-    };
 
+    // The camera of the shot, and of each beat.
     const camera: SceneCamera | null = scene.camera ? { ...scene.camera } : null;
     if (camera && shared) blank(camera, shared);
-    for (const { index } of beats) {
-      const beat = sceneBeats[index];
-      if (!said(beat?.camera)) continue;
-      const through = beat.camera_through;
-      const last = through === "end" ? beats.length - 1 : (through ?? index);
-      let move = beat.camera;
-      if (camera && said(camera.camera_move) && keyOf(camera.camera_move) === keyOf(beat.camera)) {
-        // The same move in both places: the shot says it when it runs the
-        // whole shot, else the beat, which also says when.
-        if (index === 0 && last === beats.length - 1) {
-          leave(from(`beats[${index}].camera`), beat.camera, from("camera"));
-          continue;
-        }
-        leave(from("camera.camera_move"), camera.camera_move, from(`beats[${index}].camera`));
+    const moves = beats.flatMap(({ index }) => {
+      const text = sceneBeats[index]?.camera;
+      if (!said(text)) return [];
+      const through = sceneBeats[index]?.camera_through;
+      return [{ index, last: through === "end" ? beats.length - 1 : (through ?? index), text }];
+    });
+    const copies = moves.filter((m) => same(camera?.camera_move, m.text));
+    const [copy] = copies;
+    let cameras = moves;
+    // One move given for the shot and on one beat is the same thing at the
+    // same time in two cases only: the beat's runs the whole shot, or every
+    // other second of the shot has a camera of its own. In any other case
+    // both stay: the shot's move holds where the beat's does not, and the
+    // beat says when.
+    if (camera && copy && copies.length === 1) {
+      const others = moves.filter((m) => m !== copy);
+      const runs = (m: (typeof moves)[number], b: number): boolean => b >= m.index && b <= m.last;
+      const outside = beats.map((_, b) => b).filter((b) => !runs(copy, b));
+      if (outside.length === 0 && others.length === 0) {
+        leave(from(`beats[${copy.index}].camera`), copy.text, from("camera"));
+        cameras = [];
+      } else if (outside.length > 0 && outside.every((b) => others.some((m) => runs(m, b)))) {
+        leave(from("camera.camera_move"), camera.camera_move, from(`beats[${copy.index}].camera`));
         // What the move follows goes with it.
-        if (said(camera.motivation)) move = `${inner(move)} — ${inner(camera.motivation)}`;
+        const text = said(camera.motivation)
+          ? `${inner(copy.text)} — ${inner(camera.motivation)}`
+          : copy.text;
+        cameras = moves.map((m) => (m === copy ? { ...copy, text } : m));
         camera.camera_move = "";
         camera.motivation = "";
       }
-      const on = last - index;
-      const runs =
-        on <= 0
-          ? ""
-          : last === beats.length - 1
-            ? ", on to the end of the shot"
-            : on === 1
-              ? ", on through the next beat"
-              : `, on through the next ${on} beats`;
-      put(index, {
-        from: from(`beats[${index}].camera`),
-        lead: `Camera${runs}: `,
-        text: sentence(move),
-        about: "camera",
-      });
     }
-    for (const { index } of beats) {
-      const performance = sceneBeats[index]?.performance;
-      if (said(performance))
-        put(index, {
-          from: from(`beats[${index}].performance`),
-          lead: "Performance: ",
-          text: performance,
-          about: "performance",
-        });
-    }
+
+    // What is heard, each at its second; what has none of its own stands
+    // with the shot, or in its only beat.
+    const heard: Heard[][] = beats.map(() => []);
+    const loose: Line[] = [];
     const spoken = ordered.filter((item) => item.scene === k);
     const secondOf = (item: SpokenItem): number | null =>
       // A line is shown inside the scene that speaks it (D-73).
       item.at === null ? null : Math.min(Math.max(item.at, start), end);
+    const onlyBeat = beats.length === 1;
+    const atStart = (second: number | null): boolean =>
+      second !== null && sec(second) === sec(start);
+    // Lines keep the one spoken order (D-81). A line with no second of its
+    // own is given before the beats, so a line spoken as the shot starts
+    // that comes before it is given there too, with its second in words.
+    const lastLoose = spoken.findLastIndex((item) => secondOf(item) === null);
+    const lifted = new Set(
+      onlyBeat ? [] : spoken.filter((item, n) => n < lastLoose && atStart(secondOf(item))),
+    );
+    const put = (second: number | null, say: Heard["say"]): void => {
+      if (second !== null) heard[beatAt(second)]?.push({ second, say });
+      else if (onlyBeat) heard[0]?.push({ second: start, say });
+      else loose.push(say(""));
+    };
     const sound = soundIn(scene);
     for (const [c, cue] of (sound?.cues ?? []).entries()) {
-      const second =
-        typeof cue.at === "number"
-          ? start + cue.at
-          : (spoken
-              .map((i) => (i.line.includes(cue.on ?? "") ? secondOf(i) : null))
-              .find((s) => s !== null) ?? null);
-      put(second === null ? null : beatAt(second), {
-        from: from(`sound.cues[${c}]`),
-        lead:
-          typeof cue.at === "number"
-            ? `Sound${when(start + cue.at)}: `
-            : `Sound on "${cue.on ?? ""}": `,
-        text: cue.sound,
-        about: "sound",
-        fixed: true,
-      });
+      const line = { from: from(`sound.cues[${c}]`), text: cue.sound };
+      if (typeof cue.at === "number") {
+        put(start + cue.at, (when) => ({ ...line, lead: `Sound${when}: ` }));
+        continue;
+      }
+      // A cue on quoted words stands with the line that says them, found as
+      // the check finds it; under a shot book only narration is quoted
+      // (D-52). Words said at more than one second name no one second: the
+      // cue then stands with the shot, and says its words (D-84).
+      const on = cue.on ?? "";
+      const quoted = spoken.filter(
+        (item) =>
+          (script.schema !== "bungo-script/v2" || item.kind === "narration") &&
+          quotedInMaterial(item.line, on),
+      );
+      const seconds = [...new Set(quoted.map((i) => (lifted.has(i) ? null : secondOf(i))))];
+      const apart = new Set(seconds.map((n) => (n === null ? "" : sec(n)))).size > 1;
+      put(apart ? null : (seconds[0] ?? null), () => ({ ...line, lead: `Sound on "${on}": ` }));
     }
     for (const { index } of beats) {
-      const heard = sceneBeats[index]?.sound;
-      if (said(heard))
-        put(index, {
-          from: from(`beats[${index}].sound`),
-          lead: "Sound: ",
-          text: heard,
-          about: "sound",
+      const text = sceneBeats[index]?.sound;
+      const at = beats[index]?.at[0] ?? start;
+      if (said(text))
+        heard[index]?.push({
+          second: at,
+          say: () => ({ from: from(`beats[${index}].sound`), lead: "Sound: ", text }),
         });
     }
     for (const item of spoken) {
-      const second = secondOf(item);
-      put(second === null ? null : beatAt(second), {
+      const say = (when: string): Line => ({
         from: item.kind === "narration" ? from("voiceover") : from(`dialogue[${item.entry ?? 0}]`),
-        text: `${item.kind === "narration" ? "Narration" : (item.speaker ?? "")}${second === null ? "" : when(second)}: "${item.line}"`,
-        about: "sound",
-        fixed: true,
+        lead: `${item.kind === "narration" ? "Narration" : (item.speaker ?? "")}${when}: `,
+        text: `"${item.line}"`,
+        whole: true,
       });
+      if (lifted.has(item)) loose.push(say(" as the shot starts"));
+      else put(secondOf(item), say);
     }
 
     // How the shot is entered and left, from its camera or the seams.
@@ -495,13 +558,11 @@ export function buildModelPrompt(input: {
       const text = scene.camera?.[field];
       if (!said(text)) return null;
       const words = handover(text, lead);
-      return {
+      return inShot(field === "transition_in" ? "entry" : "exit", {
         from: from(`camera.${field}`),
         ...(words.joined ? {} : { lead: own }),
         text: sentence(words.text),
-        about: "camera",
-        fixed: true,
-      };
+      });
     };
     const before = placed[k - 1]?.scene;
     const entry = scene.camera?.transition_in;
@@ -511,7 +572,7 @@ export function buildModelPrompt(input: {
     const entryNext = next?.camera?.transition_in;
     // One cut is said once: by the shot that says more of it, else by the one it ends.
     const enter =
-      before && covers(exitBefore, entry)
+      before && saysCut(exitBefore, entry)
         ? (leave(
             from("camera.transition_in"),
             entry ?? "",
@@ -520,7 +581,7 @@ export function buildModelPrompt(input: {
           null)
         : way("transition_in", "starts with", "Into this shot: ");
     const leaveBy =
-      next && !covers(exit, entryNext) && covers(entryNext, exit)
+      next && !saysCut(exit, entryNext) && saysCut(entryNext, exit)
         ? (leave(
             from("camera.transition_out"),
             exit ?? "",
@@ -535,146 +596,243 @@ export function buildModelPrompt(input: {
       const at = opens ? "Opening" : seam.to === null ? "Ending" : "Into the next shot";
       const made: Line[] = [];
       if (words !== "")
-        made.push({
-          from: `seams[${n}]`,
-          lead: `${at}: `,
-          text: words,
-          about: "camera",
-          fixed: true,
-        });
+        made.push(
+          inShot(opens ? "entry" : "exit", { from: `seams[${n}]`, lead: `${at}: `, text: words }),
+        );
       if (said(seam.sound))
-        made.push({
-          from: `seams[${n}].sound`,
-          lead: opens
-            ? "Sound as it opens: "
-            : seam.to === null
-              ? "Sound as it ends: "
-              : "Sound over the cut: ",
-          text: seam.sound,
-          about: "sound",
-          fixed: true,
-        });
+        made.push(
+          inShot("sound", {
+            from: `seams[${n}].sound`,
+            lead: opens
+              ? "Sound as it opens: "
+              : seam.to === null
+                ? "Sound as it ends: "
+                : "Sound over the cut: ",
+            text: seam.sound,
+          }),
+        );
       return made.map((line) => ({ line, opens }));
     });
 
-    // What holds for the whole shot first, then each beat, then the
-    // picture and the states, which leave out what a beat already shows.
-    const facts = [...whole];
-    const words = camera ? cameraWords({ ...camera, transition_in: "", transition_out: "" }) : "";
     const ofShot: Line[] = [];
+    // With one beat, the picture and its action are the same seconds.
+    const only = onlyBeat ? sceneBeats[0]?.action : undefined;
+    if (only !== undefined && same(scene.picture, only))
+      leave(from("picture"), scene.picture, from("beats[0].action"));
+    else ofShot.push(inShot("picture", { from: from("picture"), text: scene.picture }));
+    if (enter) ofShot.push(enter);
+    ofShot.push(...seams.filter((s) => s.opens).map((s) => s.line));
+    const words = camera ? cameraWords({ ...camera, transition_in: "", transition_out: "" }) : "";
     if (words !== "")
-      ofShot.push({ from: from("camera"), lead: "Camera: ", text: words, about: "camera" });
+      ofShot.push(
+        inShot(
+          "camera",
+          { from: from("camera"), lead: "Camera: ", text: words },
+          camera?.camera_move,
+        ),
+      );
     const onScreen = input.onScreen(scene);
     if (onScreen.trim() !== "")
-      ofShot.push({
-        from: from("on_screen"),
-        lead: "On screen: ",
-        text: onScreen,
-        about: "picture",
-        fixed: true,
-      });
-    for (const [field, lead] of [
-      ["bed", "Sound bed: "],
-      ["music", "Music: "],
-    ] as const) {
-      const text = sound?.[field];
-      if (said(text) && !(field === "bed" ? sharedBed : sharedMusic))
-        ofShot.push({ from: from(`sound.${field}`), lead, text, about: "sound" });
-    }
-    const held = place([...ofShot, ...untimed], facts);
-    const beatParts: PromptPart[] = [];
-    const shown: Fact[] = [];
-    for (const [b, { at, index }] of beats.entries()) {
-      const action: Line = {
-        from: from(`beats[${index}].action`),
-        lead: b === 0 ? "Action: " : `From ${sec(at[0])} s: `,
-        text: sceneBeats[index]?.action ?? "",
-        about: "picture",
-        fixed: true,
-      };
-      const inBeat = [...facts];
-      const [first, ...rest] = place([action, ...(timed[b] ?? [])], inBeat);
-      if (first) beatParts.push(part(first), ...rest.map((line) => part(line, 1)));
-      shown.push(...inBeat.slice(facts.length));
-    }
-    facts.push(...shown);
-    const picture = place(
-      [{ from: from("picture"), text: scene.picture, about: "picture" }],
-      facts,
-    );
+      ofShot.push(
+        inShot("text on screen", {
+          from: from("on_screen"),
+          lead: "On screen: ",
+          text: onScreen,
+          whole: true,
+        }),
+      );
+    if (said(sound?.bed) && sharedBed === null)
+      ofShot.push(
+        inShot("sound bed", { from: from("sound.bed"), lead: "Sound bed: ", text: sound.bed }),
+      );
+    if (said(sound?.music) && sharedMusic === null)
+      ofShot.push(
+        inShot("music", { from: from("sound.music"), lead: "Music: ", text: sound.music }),
+      );
+    ofShot.push(...loose.map((line) => inShot("sound", line)));
+    // A shot that starts as the one before it ended says so once: the cut is one moment.
     const state = stateIn(script, scene);
-    const started = said(state?.start)
-      ? place(
-          [
-            {
-              from: from("state.start"),
-              lead: "As the shot starts: ",
-              text: state.start,
-              about: "picture",
-            },
-          ],
-          // A shot that starts as the one before it ended says so once.
-          [...facts, ...endedAs],
-        )
-      : [];
-    const endLine: Line | null = said(state?.end)
-      ? { from: from("state.end"), lead: "As the shot ends: ", text: state.end, about: "picture" }
-      : null;
-    // A prop that ends the shot as it started it is said at the start.
-    const startFacts: Fact[] = said(state?.start)
-      ? factsOf({ from: from("state.start"), text: state.start, about: "picture" })
-      : [];
-    const ended = endLine ? place([endLine], [...facts, ...startFacts]) : [];
-    endedAs = endLine ? factsOf(endLine) : [];
-    const seamLines = (opens: boolean): Line[] =>
-      seams.filter((s) => s.opens === opens).map((s) => s.line);
+    const endedAs = before ? stateIn(script, before)?.end : undefined;
+    if (same(state?.start, endedAs))
+      leave(from("state.start"), state?.start ?? "", `scenes.${before?.id ?? ""}.state.end`);
+    else if (said(state?.start))
+      ofShot.push(
+        inShot("state as it starts", {
+          from: from("state.start"),
+          lead: "As the shot starts: ",
+          text: state.start,
+        }),
+      );
+
+    const beatParts = beats.flatMap(({ at, index }, b): PromptPart[] => {
+      const beat = sceneBeats[index];
+      const parts = [
+        part(
+          inBeat(b, "action", {
+            from: from(`beats[${index}].action`),
+            lead: b === 0 ? "Action: " : `From ${sec(at[0])} s: `,
+            text: beat?.action ?? "",
+          }),
+        ),
+      ];
+      for (const move of cameras.filter((m) => m.index === index)) {
+        const on = move.last - index;
+        const runs =
+          on <= 0
+            ? ""
+            : move.last === beats.length - 1
+              ? ", on to the end of the shot"
+              : on === 1
+                ? ", on through the next beat"
+                : `, on through the next ${on} beats`;
+        parts.push(
+          part(
+            inBeat(
+              b,
+              "camera",
+              {
+                from: from(`beats[${index}].camera`),
+                lead: `Camera${runs}: `,
+                text: sentence(move.text),
+              },
+              move.text,
+            ),
+            1,
+          ),
+        );
+      }
+      if (said(beat?.performance))
+        parts.push(
+          part(
+            inBeat(b, "performance", {
+              from: from(`beats[${index}].performance`),
+              lead: "Performance: ",
+              text: beat.performance,
+            }),
+            1,
+          ),
+        );
+      // In the order they are heard; what falls at one second is given
+      // under that second once, and the beat's own start is not given again.
+      const bySecond = new Map<string, Heard[]>();
+      const inOrder = [...(heard[b] ?? [])].sort((x, y) =>
+        sec(x.second) === sec(y.second) ? 0 : x.second - y.second,
+      );
+      for (const one of inOrder)
+        bySecond.set(sec(one.second), [...(bySecond.get(sec(one.second)) ?? []), one]);
+      for (const [second, together] of bySecond) {
+        const starts = second === sec(at[0]);
+        const ends = second === sec(end);
+        const apart = !starts && together.length > 1;
+        if (apart)
+          parts.push({
+            from: from(`beats[${index}]`),
+            text: ends ? "As the shot ends:" : `At ${second} s:`,
+            level: 1,
+          });
+        const when = starts || apart ? "" : ends ? " as the shot ends" : ` at ${second} s`;
+        for (const one of together)
+          parts.push(part(inBeat(b, "sound", one.say(when)), apart ? 2 : 1));
+      }
+      return parts;
+    });
+
+    const after: Line[] = [];
+    if (said(state?.end))
+      after.push(
+        inShot("state as it ends", {
+          from: from("state.end"),
+          lead: "As the shot ends: ",
+          text: state.end,
+        }),
+      );
+    if (leaveBy) after.push(leaveBy);
+    after.push(...seams.filter((s) => !s.opens).map((s) => s.line));
     return {
-      title: `Shot ${k + 1} (${sec(start)}–${sec(end)} s)`,
+      title: `${title} (${sec(start)}–${sec(end)} s)`,
       scene: scene.id,
       seconds: [start, end],
       parts: [
-        ...[...picture, ...(enter ? [enter] : []), ...seamLines(true), ...held, ...started].map(
-          (line) => part(line),
-        ),
+        ...ofShot.map((line) => part(line)),
         ...beatParts,
-        ...[...ended, ...(leaveBy ? [leaveBy] : []), ...seamLines(false)].map((line) => part(line)),
+        ...after.map((line) => part(line)),
       ],
     };
   });
 
-  // The negatives stay short: each thing once, the person's standing ones first.
-  const forbidden: Fact[] = [];
-  const negatives = place(
-    input.negatives.map((p): Line => ({ from: p.from, text: inner(p.text), about: "negative" })),
-    forbidden,
-  );
-  const ofKind = (heard: boolean): PromptPart[] =>
-    throughout.filter((line) => (line.about === "sound") === heard).map((line) => part(line));
+  // The negatives, the person's standing ones first: each text once, and a
+  // ban that a line of the whole piece already gives as its own sentence
+  // stands there.
+  const everywhere = [...look, ...throughout, ...heardThroughout];
+  const negatives: Line[] = [];
+  for (const given of input.negatives) {
+    const line = named({ from: given.from, text: inner(given.text) });
+    const twin =
+      negatives.find((l) => same(l.text, line.text)) ??
+      (FORBIDS.test(line.text)
+        ? everywhere.find((l) =>
+            l.text
+              .split(/(?<=[.!?])\s+|(?<=[。！？])|\n/u)
+              .some((sentence) => same(sentence, line.text)),
+          )
+        : undefined);
+    if (twin) leave(given.from, given.text, twin.from);
+    else negatives.push(line);
+  }
+  for (const line of negatives) note("Negatives", line, { kind: "negative" });
+
   const sections: ModelSection[] = [
     { key: "art-direction", title: "Art direction", parts: look.map((line) => part(line)) },
     { key: "cards", title: "Characters and props", parts: cards },
-    { key: "shots", title: "Shots", parts: ofKind(false), shots },
+    { key: "shots", title: "Shots", parts: throughout.map((line) => part(line)), shots },
     // Sound that holds for the whole piece has its own section, as the
     // target's own template has (D-83); a sound of a moment is in its shot.
-    { key: "audio", title: "Audio", parts: ofKind(true) },
+    { key: "audio", title: "Audio", parts: heardThroughout.map((line) => part(line)) },
     { key: "negatives", title: "Negatives", parts: negatives.map((line) => part(line)) },
   ];
   const length = `One video of ${sec(input.total)} seconds`;
-  return {
+  const model: ModelPrompt = {
     opening:
       shots.length === 1
         ? `${length}: one continuous take, no cut.`
         : `${length}, ${shots.length} shots.`,
     sections: sections.filter((s) => s.parts.length > 0 || (s.shots ?? []).length > 0),
     left_out: leftOut,
+    near_repeats: nearRepeats(units, sameKey),
+  };
+  // An id that could also be a word is not read as a scene; nor is any id in
+  // a text that is kept whole. Both are told, so no name is left unexplained.
+  const unread = ids.filter((id) => {
+    if (!/[-_\d]/.test(id) || !/\p{L}/u.test(id)) return false;
+    const alone = new RegExp(
+      `(?<![\\p{Script=Latin}\\d_-])${escaped(id)}(?![\\p{Script=Latin}\\d_-])`,
+      "u",
+    );
+    return units.some((unit) => alone.test(unit.text));
+  });
+  return {
+    model,
+    warnings: unread.map(
+      (id) =>
+        `The model prompt says "${id}", which is also the id of shot ${ids.indexOf(id) + 1}. The model is given shot numbers only: if the text means that shot, it has to say "shot ${ids.indexOf(id) + 1}".`,
+    ),
   };
 }
 
-/** Whether a handover `a` says all that `b` does: the same words, or the same with more after them. */
-function covers(a: string | null | undefined, b: string | null | undefined): boolean {
+/**
+ * Whether the handover `a` says all that `b` does, for the one cut both are
+ * about (D-84): the same words; or `b` is only a known kind of cut and `a`
+ * is that kind, alone or "on" a moment ("hard cut on the click" says "hard
+ * cut"). "Fade to black and white" is not a "fade to black".
+ */
+function saysCut(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!said(a) || !said(b)) return false;
-  const bare = (text: string): string => keyOf(kindWords(text)).replace(/^(a|an|the) /, "");
-  return bare(a) === bare(b) || bare(a).startsWith(`${bare(b)} `);
+  if (same(a, b)) return true;
+  const bare = (text: string): string =>
+    kindWords(sameKey(text).toLowerCase()).replace(/^(a|an|the) /, "");
+  return (
+    HANDOVERS.includes(bare(b)) && (bare(a) === bare(b) || bare(a).startsWith(`${bare(b)} on `))
+  );
 }
 
 const SHARED_FIELDS = ["lens", "focus", "light"] as const;
@@ -686,7 +844,7 @@ function sharedCamera(script: Script): SceneCamera | null {
   if (!first || cameras.length < 2 || cameras.some((c) => !c)) return null;
   const all = (key: (c: SceneCamera) => string): boolean =>
     key(first) !== "" && cameras.every((c) => key(c as SceneCamera) === key(first));
-  const text = (value: string | null | undefined): string => (said(value) ? keyOf(value) : "");
+  const text = (value: string | null | undefined): string => (said(value) ? sameKey(value) : "");
   const colour = (c: SceneCamera): string => {
     const given = colourIn(c);
     return given ? JSON.stringify(given) : "";
@@ -719,9 +877,9 @@ function blank(camera: SceneCamera, shared: SceneCamera): void {
  * bullet (D-68), whatever its newlines (D-78), and no line of a field's
  * text makes a heading (D-79).
  */
-function bullets(parts: readonly PromptPart[]): string[] {
+export function bullets(parts: readonly PromptPart[]): string[] {
   return parts.flatMap((p) => {
-    const indent = p.level === 1 ? "  " : "";
+    const indent = "  ".repeat(p.level ?? 0);
     const [first, ...rest] = p.text.split(/\r\n|\r|\n/).map(noHeading);
     return [
       `${indent}- ${first ?? ""}`,
@@ -735,22 +893,18 @@ function oneLine(text: string): string {
   return noHtmlHeading(text.replace(/\s+/g, " ").trim());
 }
 
-/** A negative that already says no, in the words a model is given. */
-const SAYS_NO =
-  /^(no|not|never|none|nothing|nobody|without|avoid|do not|don['’]t)\b|^[不無无沒没禁別别勿]|^避免/i;
-
 /**
- * The negatives on one short line (D-82, D-83). Things are listed as what
- * is not there; a text that says no itself ("no subtitles") stands as
- * written, so neither reads as its opposite.
+ * What opens the negatives (D-84). It says how to read both a thing ("a
+ * second cat") and a text that says no itself, in any language, so bungo
+ * never has to tell them apart and none reads as its opposite.
  */
+export const NEGATIVES_LEAD =
+  'Not allowed, seen or heard (an entry that itself says "no" is the same ban, never its opposite): ';
+
+/** The negatives on one line, as written and in their order (D-82, D-84). */
 function negativeLine(texts: readonly string[]): string {
-  const things = texts.filter((text) => !SAYS_NO.test(text));
-  const said = texts.filter((text) => SAYS_NO.test(text));
-  return [
-    ...(things.length > 0 ? [sentence(`None of these, seen or heard: ${things.join("; ")}`)] : []),
-    ...(said.length > 0 ? [sentence(said.join("; "))] : []),
-  ].join(" ");
+  const list = texts.join("; ");
+  return `${NEGATIVES_LEAD}${/[.!?…。！？]["'”’)\]」』]*$/u.test(list) ? list : `${list}.`}`;
 }
 
 /** The model prompt as it is pasted: the opening sentence, then its sections (D-82). */
@@ -779,9 +933,13 @@ export interface AlignmentInput {
   /** Facts on the model prompt, one line each: its length, its longest camera text. */
   measures: readonly string[];
   warnings: readonly string[];
-  /** The file that holds the model prompt. */
-  paste: string;
+  /** The file the assembled draft is in, and the one the final-pass copy is filed as (D-84). */
+  draft: string;
+  final: string;
 }
+
+/** How many near-repeats the sheet lists; the rest are counted there and kept in video-prompt.json. */
+const SHEET_REPEATS = 40;
 
 /** The alignment sheet as Markdown: for the person, never for the model (D-82). */
 export function alignmentMarkdown(input: AlignmentInput): string {
@@ -792,7 +950,7 @@ export function alignmentMarkdown(input: AlignmentInput): string {
   const lines = [
     `# ${input.title}`,
     "",
-    `This sheet is for you, not for the video model. The text to paste is ${input.paste}.`,
+    `This sheet is for you, not for the video model. The text to paste is the final-pass copy, ${input.final}, filed beside this sheet once the pass is made. ${input.draft} is the assembled draft it is cut from: do not paste that one.`,
     "",
     input.shape,
   ];
@@ -813,10 +971,37 @@ export function alignmentMarkdown(input: AlignmentInput): string {
   if (model.left_out.length > 0)
     lines.push(
       "",
-      "## Left out of the model prompt, because it already says it",
+      "## Left out of the model prompt: the same words, for the same thing at the same time",
       "",
       ...plain(model.left_out.map((l) => `"${l.text}" (${l.from}): said in ${l.said_in}`)),
     );
+  if (model.near_repeats.length > 0) {
+    const brief = (text: string): string => {
+      const all = Array.from(text.replace(/\s+/g, " ").trim());
+      return all.length > 100 ? `${all.slice(0, 99).join("")}…` : all.join("");
+    };
+    const shown = model.near_repeats.slice(0, SHEET_REPEATS);
+    const more = model.near_repeats.length - shown.length;
+    lines.push(
+      "",
+      "## Said more than once? Pointers for the final pass",
+      "",
+      "These read alike, and bungo cut none of them: only a reader can tell whether they mean the same. Where they do, the final pass keeps the most exact one.",
+      "",
+      ...plain(
+        shown.map((r) => {
+          // The places that say it in one wording are listed together.
+          const wordings = new Map<string, string[]>();
+          for (const a of r.again) {
+            const key = a.same_words ? "in the same words" : `as "${brief(a.text)}"`;
+            wordings.set(key, [...(wordings.get(key) ?? []), a.where]);
+          }
+          return `${r.where}: "${brief(r.text)}". Again, ${[...wordings].map(([how, where]) => `${how}: ${where.join("; ")}`).join(". Again, ")}.`;
+        }),
+      ),
+      ...(more > 0 ? [`- And ${more} more, in video-prompt.json (model.near_repeats).`] : []),
+    );
+  }
   if (input.reasons.length > 0)
     lines.push("", "## Why, as the script gives it", "", ...bullets(input.reasons));
   return `${lines.join("\n")}\n`;

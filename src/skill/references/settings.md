@@ -153,9 +153,10 @@ inputs. `bungo video-prompt` assembles the prompt (procedure
 `video-prompt`). The entry needs no routes: without them the story's own
 routes write and review. An optional `max_chars` (a whole number of at
 least 1) is a length your person wants the prompt kept under: a longer
-prompt is a warning when it is assembled, never a refusal; it stands in
-for the 4,000 to 7,000 characters bungo aims for, and it is not
-part of the pairing's digest. So are two more (D-73): `max_camera_chars`
+prompt is a warning when it is assembled, never a refusal, and the
+writer is told the number. It never silences the warning past the 4,000
+to 7,000 characters bungo aims for; set under 4,000, it stops the one for
+a short prompt. It is not part of the pairing's digest. So are two more (D-73): `max_camera_chars`
 (a whole number of at least 1), a length for each camera text, a warning
 past it (without it the cinematographer is told about 120 characters);
 and `camera_rounds` (0 to 3, 0 when left out), how many more passes the

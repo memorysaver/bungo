@@ -257,8 +257,8 @@ beats with their seconds; `voiceover` is null when nothing is narrated
 and spoken lines go in each scene's `dialogue`. The host checks the
 seconds and the lock, the cinematographer keeps `piece`, beats and
 dialogue as written, and the reviewer adds a `video_prompt` section.
-Then `bungo video-prompt` writes the model prompt to paste and the
-alignment sheet for your person. See the procedure
+Then `bungo video-prompt` writes the draft of the model prompt and the
+alignment sheet for your person, and you make the final pass on the draft. See the procedure
 `video-prompt`.
 
 `voiceover` is optional in every script, in the mode or not: a scene

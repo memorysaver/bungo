@@ -6,8 +6,8 @@ description: Generic negatives for a video prompt — the failures video models 
 # Negatives
 
 `piece.negatives` lists concrete things that must not appear anywhere in
-the piece. bungo puts them in the prompt exactly as written, on one line,
-and adds none of its own: pick the few this piece could really get wrong
+the piece. bungo puts them in the prompt exactly as written, on one line
+that opens by saying how to read them, and adds none of its own: pick the few this piece could really get wrong
 from the list below, word them for it, and add what is particular to it.
 The project's principle skills and the brand's art direction may add
 standing ones.
@@ -18,9 +18,12 @@ negatives as truly needed, each when the piece has none: "no subtitles"
 and "no background music". The model may add both by itself.
 
 Write a negative as a concrete, visible thing, one per entry:
-"captions or subtitles of any kind" holds; "bad quality" does not. Say
-the positive version in the beats as well; a negative alone is a weak
-instruction.
+"captions or subtitles of any kind" holds; "bad quality" does not. A
+negative alone is a weak instruction: what should be seen goes in the
+beat, the card or the art direction, and then needs no negative that says
+the opposite ("one chipped spout" on the card, "a spout without a chip"
+here). A ban such as "no background music" is written once, here or in
+`piece.sound`.
 
 ## A negative never forbids what a beat needs
 

@@ -1,6 +1,6 @@
 ---
 name: bungo-videoprompt
-description: Make a prompt from a piece for Kling 4.5, text to video, which makes the whole piece from one generation request. The routed writer fills a rewrite's fields; bungo video-prompt writes the model prompt to paste and the alignment sheet for your person, checks them and records them. bungo calls no video model.
+description: Make a prompt from a piece for Kling 4.5, text to video, which makes the whole piece from one generation request. The routed writer fills a rewrite's fields; bungo video-prompt writes the draft of the model prompt and the alignment sheet for your person; you make the final pass, and the copy bungo files is the text to paste. bungo calls no video model.
 ---
 
 # A single-shot video prompt
@@ -19,25 +19,34 @@ tell your person that another model is supported.
 
 ## What goes to the model, and what goes to your person
 
-bungo writes two texts. Never mix them, and never paste the second:
+bungo writes two texts, and files a third that you make from the first.
+Never mix them:
 
-| Content                                                                        | `video-prompt.md`: the model prompt, the only text to paste | `alignment.md`: the alignment sheet, for your person                     |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Length and shots                                                               | One short sentence                                          | The opening lines in full, each shot with its scene, the duration to set |
-| `For: <label>`                                                                 | Never                                                       | Yes                                                                      |
-| Art direction, character and prop cards                                        | Yes                                                         | No                                                                       |
-| What happens, camera, performance, sound, lines                                | Yes, together under each shot                               | No                                                                       |
-| Sound of the whole piece, the lock's rule                                      | Yes, under Audio                                            | No                                                                       |
-| Negatives                                                                      | Yes, on one short line                                      | No                                                                       |
-| The punchline explained (setup, escalation, silence, beat, reaction, callback) | Never: the shots show it                                    | Yes                                                                      |
-| Why something is there, why this order                                         | Never                                                       | Yes                                                                      |
-| Warnings: the reviewer's breaks, feasibility, length                           | Never                                                       | Yes                                                                      |
+- `video-prompt.md`: the model prompt as assembled, the draft. Nobody
+  pastes it.
+- `alignment.md`: the alignment sheet, for your person, never pasted.
+- `final-prompt.md`: your final-pass copy of the draft, with cuts only.
+  This is the one text your person pastes.
+
+| Content                                                                        | The model prompt (`video-prompt.md`, then `final-prompt.md`) | `alignment.md`: the alignment sheet, for your person                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Length and shots                                                               | One short sentence                                           | The opening lines in full, each shot with its scene, the duration to set |
+| `For: <label>`                                                                 | Never                                                        | Yes                                                                      |
+| Art direction, character and prop cards                                        | Yes                                                          | No                                                                       |
+| What happens, camera, performance, sound, lines                                | Yes, together under each shot                                | No                                                                       |
+| Sound of the whole piece, the lock's rule                                      | Yes, under Audio                                             | No                                                                       |
+| Negatives                                                                      | Yes, on one short line                                       | No                                                                       |
+| The punchline explained (setup, escalation, silence, beat, reaction, callback) | Never: the shots show it                                     | Yes                                                                      |
+| Why something is there, why this order                                         | Never                                                        | Yes                                                                      |
+| Warnings: the reviewer's breaks, feasibility, length                           | Never                                                        | Yes                                                                      |
 
 The model prompt's sections, in order: one sentence on length and shots;
 Art direction; Characters and props; Shots; Audio; Negatives. A section
 with nothing in it is left out. A shot's heading gives its seconds
-("Shot 2 (7–12 s)"), a later beat in it starts with "From 9 s:", and no
-second is written twice.
+("Shot 2 (7–12 s)"), a later beat in it starts with "From 9 s:", what is
+heard stands in the order it is heard, and things at one second stand
+together under it, so no second is written twice. A scene the script
+names by its id is given as its shot number.
 
 The routed writer fills the fields of a rewrite; bungo assembles them,
 checks them, and records the prompt on the ledger. bungo never calls a
@@ -202,7 +211,11 @@ the whole piece once in `piece` and splits every scene into beats:
 - Null is the same as leaving a field out, in cards too (`kind`,
   `expressions`).
 - What the writer, the cinematographer and the reviewer are told: say
-  each thing once, in the field it belongs to; the punchline section is
+  each thing once, in the field it belongs to; a scene never restates, in
+  any words, a rule of the whole piece (the look, a card, the continuity,
+  the performance, the sound); the picture never sums up its beats; a
+  negative never says the opposite of a card or a rule; the length to aim
+  for; the punchline section is
   not sent, so the beats show all of it; name light, material, action and
   framing, never "cinematic"; few negatives, with "no subtitles" and "no
   background music" where the piece has none; write
@@ -284,7 +297,7 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   rewrite. The prompt is still assembled and recorded; nothing is
   blocked.
 - Otherwise it prints both texts, each under a line that says who it is
-  for, and writes `video-prompt.md` (the model prompt), `alignment.md`
+  for, and writes `video-prompt.md` (the draft), `alignment.md`
   (the sheet) and `video-prompt.json` (every field with where it came
   from, and the model prompt's structure) under
   `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,
@@ -294,14 +307,20 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   the lock check resolved for them; a sound on a seam is placed at its
   cut. A lock line nobody speaks is a warning, and so is a punchline that
   ends before the piece does.
-- It says each thing once. A text that repeats, in the same words, what
-  the piece, its shot or its beat already says is left out: a move given
-  for the shot and again on a beat, a cut given by both its shots, a
-  state a shot takes over from the one before. A camera setting or a
-  sound bed every shot shares is said once for all shots. The sheet lists
-  everything left out and where it is said; `video-prompt.json` keeps
-  every field as filed. An action, a spoken line, a timed sound, text on
-  screen, the anchor and the cards are never shortened.
+- It leaves out a field only when the same words already stand in the
+  same role over the same time: a cut given by both its shots, a state a
+  shot takes over from the one before, a camera setting or a sound bed
+  every shot gives (said once for all shots), a ban the whole piece
+  already gives as a sentence. It always leaves out the whole field, never
+  part of one, and the sheet lists it. The same words in another role or
+  at another time (a beat's performance a card also describes, a shot that
+  ends as it started) are never touched. `video-prompt.json` keeps every
+  field as filed.
+- It points to likely repeats and cuts none of them: the sheet's "Said
+  more than once?" lists texts that share most of their telling words, with
+  every place they stand (`model.near_repeats`). It finds shared words, not
+  shared meaning: some of what it lists is no repeat, and a repeat in
+  quite other words is not listed.
 - The camera reads as plain shot descriptions (framing, move, lens,
   focus, light), with no field names, no scene ids and nothing a field
   leaves empty; a beat's move that runs on says how far.
@@ -310,12 +329,16 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   (ASCII) characters divided by 52,000 plus all others divided by 22,000
   is at most 1. The sheet gives the share it takes, and `target` on the
   record does too.
-- It gives the model prompt's length in characters, not bytes
-  (`characters` in `--json` and on the record), and warns when it is
-  outside the 4,000 to 7,000 aimed for. That is a guide, never a limit:
-  a short piece may need less. With `max_chars` set, that number stands
-  in for the guide, and a longer prompt is a warning: ask your person
-  what to cut.
+- It gives the draft's length in characters, not bytes (`characters` in
+  `--json` and on the record), and warns when it is outside the 4,000 to
+  7,000 aimed for, whatever `max_chars` is. That is a guide, never a
+  limit: a short piece may need less. The warning past it, or past a
+  `max_chars` your person set, names the steps: the final pass first; and
+  when its copy is still over, your person's words with `bungo feel`, then
+  `bungo rewrite ... --from-rewrite <rewrite id>`, whose writer is told the
+  length to aim for.
+- A warning on the sheet speaks to your person. The same warning with the
+  commands is printed for you above it, and stands in `warnings`.
 - It gives the longest camera text (`camera_longest`: where it is and
   its length, as the script gives it). With `max_camera_chars` set, each
   longer camera text is a warning.
@@ -335,32 +358,64 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   These are estimates: a warning, never a refusal.
 - `--dry-run` checks and prints, and writes nothing.
 
-## 4. The final pass (you)
+## 4. The final pass (you): required, every time
 
-bungo finds only what is repeated in the same words. Before you hand the
-model prompt over, read it once from top to bottom and cut two things:
+The draft repeats itself wherever the script does. The final pass is the
+step that mends it, and its filed copy is the only text your person may
+paste. Make it for every prompt, also when you find nothing to cut: then
+file the draft unchanged.
 
-1. What is said twice in other words: a look a card already gives, a move
-   in both the shot's camera and a beat, a whole-piece note restated in a
-   shot, a picture that only sums up its beats, a negative that says what
-   the shots already show. Keep it where it is most exact.
-2. What the model cannot use: an explanation, a reason, a label for
-   people, praise or mood with nothing to see ("cinematic"), a setting
-   such as the resolution.
+1. Copy `video-prompt.md` to a file of your own. Never edit the evidence.
+2. Read the sheet's "Said more than once?" and go through every line of it:
+   do the places mean the same? Then read the copy once from top to bottom
+   for the repeats bungo cannot find. Cut:
+   - what is said twice in other words. Keep it where it is most exact: a
+     look in the art direction or the card, not in each shot; a rule of the
+     light, the space or the hands in its one line, not in each camera; a
+     move on the beat that makes it; an action in the beat, not in the
+     picture that sums the beats up; a prop's rule on its card, not in a
+     negative;
+   - what the model cannot use: an explanation, a reason, a label for
+     people, praise or mood with nothing to see ("cinematic"), a setting
+     such as the resolution.
+3. Only cut: a whole line, a whole clause, or idle words out of a clause.
+   Never reword, add, merge or reorder. Never cut a "no", a limit or a
+   number out of a clause that stays; a spoken line, text on screen, the
+   person's anchor, a card, a second or a shot's heading. What is at one
+   moment is no repeat of what holds all along: a face that returns to
+   deadpan after a fright is an event, so leave it. When you are not sure
+   a text adds nothing, keep it.
+4. File the copy:
 
-Only cut. Never reword, add, merge or reorder; never touch a spoken line,
-text on screen, the person's anchor or a card; and when you are not sure
-a text adds nothing, keep it. Make the cuts in the copy you hand over,
-never in the evidence files, and tell your person what you cut. When more
-than a few cuts are needed, or something is missing (a punchline part no
-shot shows), the script needs mending: record your person's reaction and
-write it again with `--from-rewrite`.
+   ```text
+   bungo video-prompt --story <id> --final <video-prompt id> --text-file <your copy>
+   ```
+
+   bungo checks that it is the draft with cuts only and that what is never
+   cut is there, and refuses it otherwise (exit 1, `final_pass_invalid`,
+   every problem named, nothing written). It prints the copy's length in
+   characters beside the draft's, and every cut. Then it writes
+   `final-prompt.md` beside the draft, in
+   `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,
+   with a `video-prompt-final` record. A later copy for the same prompt is
+   `final-prompt-2.md`, and the latest is the one to paste. `--dry-run`
+   checks and counts, and writes nothing. The check is of the words; whether
+   a cut lost meaning is yours to judge.
+
+5. Tell your person the copy's length and what you cut.
+
+When the copy is still over the length, or something is missing (a
+punchline part no shot shows), cuts cannot mend it: show your person, record
+their words with `bungo feel`, write it again with `--from-rewrite`, and
+come back here with the new prompt.
 
 Then show your person the alignment sheet, talk through its warnings and
-its punchline, and give them the model prompt as the one text to paste.
+its punchline, and give them `final-prompt.md` as the one text to paste.
 They paste it into Kling 4.5 themself and set the duration there: the
-setting decides the length, not the text. What comes back can be recorded as production:
-`bungo production handoff` and `build` (procedure `production`).
+setting decides the length, not the text. A piece over 45 seconds has no
+such setting: it has to be shortened or split first. What comes back can be
+recorded as production: `bungo production handoff` and `build` (procedure
+`production`).
 
 ## The craft references
 

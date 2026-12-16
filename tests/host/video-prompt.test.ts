@@ -328,13 +328,14 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     const result = await cli(["video-prompt", "--story", QUICK, "--rewrite", record["id"]]);
     expect(result.code).toBe(0);
     // Both parts are printed, each under a line that says who it is for (D-82).
-    const [, forPerson = "", forModel = ""] = result.out.split(/^===== .* =====$/m);
+    const [head = "", forPerson = "", forModel = ""] = result.out.split(/^===== .* =====$/m);
     expect(result.out).toContain(
       "===== FOR YOUR PERSON, not for the video model (alignment.md) =====",
     );
     expect(result.out).toContain(
-      "===== FOR THE VIDEO MODEL: paste only this (video-prompt.md) =====",
+      "===== ASSEMBLED DRAFT FOR THE VIDEO MODEL: make the final pass on it, do not paste it (video-prompt.md) =====",
     );
+    expect(head).not.toContain("For you, the agent:");
     expect(forPerson.split("\n").filter((l) => l.startsWith("## "))).toContain("## Punchline");
     expect(forPerson).toContain("in Kling 4.5: the setting decides the length");
     expect(forModel.split("\n").filter((l) => l.startsWith("## "))).toEqual([
@@ -473,6 +474,11 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       "The piece runs 50 s, and Kling 4.5 makes at most 45 s in one request. Shorten it, or make it as more than one piece.";
     expect(data["warnings"]).toContain(told);
     expect(data["alignment"]).toContain(`- Warning: ${told}`);
+    // No duration the target cannot be set to (D-84).
+    expect(data["alignment"]).not.toContain("Set the duration to");
+    expect(data["alignment"]).toContain(
+      "The piece runs 50 seconds, longer than Kling 4.5 can be set to",
+    );
     expect(data["markdown"]).not.toContain("45 s");
     expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({ type: "video-prompt" });
   });
@@ -480,9 +486,10 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
   test("the skill says what goes to the model, what to the person, and the final pass (D-82, D-83)", async () => {
     const main = (await cli(["--skill"])).out;
     for (const text of [
-      "`video-prompt.md`, the model prompt",
+      "`video-prompt.md` is the assembled draft of the model prompt",
       "`alignment.md`, the alignment sheet",
-      "make the final pass",
+      "always make the final pass",
+      "`final-prompt.md`, the one text your person pastes",
       "Kling 4.5",
     ])
       expect(main).toContain(text);
@@ -490,8 +497,10 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     for (const text of [
       "## What goes to the model, and what goes to your person",
       "| The punchline explained",
-      "## 4. The final pass (you)",
-      "Only cut. Never reword",
+      "## 4. The final pass (you): required, every time",
+      "Never reword, add, merge or reorder",
+      "bungo video-prompt --story <id> --final <video-prompt id> --text-file <your copy>",
+      "This is the one text your person pastes.",
       "divided by 52,000",
       "Never\ntell your person that another model is supported",
     ])
@@ -499,6 +508,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     const help = (await cli(["video-prompt", "--help"])).out;
     expect(help).toContain("alignment.md is for the person, never for the model");
     expect(help).toContain("Kling 4.5, text to video; no other model is supported");
+    expect(help).toContain("The final pass is required, and its copy is the only text to paste");
   });
 
   test("the writer and the reviewer are told what is sent and to say each thing once (D-82, D-83)", async () => {
@@ -514,7 +524,112 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
         "The punchline section explains the ending to the person and is not sent",
       );
     }
+    expect(seen.prompts["rewrite"]).toContain(
+      "a shot never restates a rule of the whole piece. Not again in a scene, in any words",
+    );
     expect(seen.prompts["align"]).toContain("nothing is said twice, in the same words or others");
+    expect(seen.prompts["align"]).toContain("no scene restates the look, a card, the continuity");
+  });
+
+  test("the final-pass copy is checked, counted and filed beside the draft, and is the text every place says to paste (D-84)", async () => {
+    configure();
+    gagAgent(world, (script) => {
+      script["scenes"][0]["picture"] = "Pip on the cream counter. Pip stares at the toaster.";
+    });
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const made = await cli(["video-prompt", "--story", QUICK]);
+    const record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    const dir = path.join(world.root, ...String(record["evidence"]).split("/"));
+    const draft = fs.readFileSync(path.join(dir, "video-prompt.md"), "utf8");
+    const command = `bungo video-prompt --story ${QUICK} --final ${record["id"]} --text-file <your copy>`;
+    expect(made.out).toContain(command);
+    expect(made.out).toContain("They paste the final-pass copy, final-prompt.md, and nothing else");
+    expect(made.out).toContain("The text to paste is the final-pass copy, final-prompt.md");
+    expect(made.out).not.toContain("paste only this");
+
+    const file = path.join(world.root, "my-copy.md");
+    const ask = (...more: string[]) =>
+      cli([
+        "video-prompt",
+        "--story",
+        QUICK,
+        "--final",
+        record["id"],
+        "--text-file",
+        file,
+        ...more,
+      ]);
+    // A copy that adds a word is refused, and nothing is written.
+    fs.writeFileSync(file, draft.replace("cream counter", "bright cream counter"));
+    const refused = await ask("--json");
+    expect(refused.code).toBe(1);
+    expect(JSON.parse(refused.out)["error"]["code"]).toBe("final_pass_invalid");
+    expect(fs.existsSync(path.join(dir, "final-prompt.md"))).toBe(false);
+    expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({ type: "video-prompt" });
+
+    const copy = draft.replace(" Pip stares at the toaster.\n", "\n");
+    expect(copy).not.toBe(draft);
+    fs.writeFileSync(file, copy.replace(/\n/g, "\r\n"));
+    const dry = await ask("--dry-run");
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain("Dry run: nothing was written or recorded.");
+    expect(fs.existsSync(path.join(dir, "final-prompt.md"))).toBe(false);
+
+    const filed = await ask();
+    expect(filed.code).toBe(0);
+    const size = Array.from(copy).length;
+    expect(filed.out).toContain(
+      `The final-pass copy has ${size} characters (the draft had ${Array.from(draft).length})`,
+    );
+    expect(filed.out).toContain(
+      "- shortened: Pip on the cream counter. Pip stares at the toaster.\n  to: Pip on the cream counter.",
+    );
+    expect(filed.out).toContain("paste only this (final-prompt.md)");
+    expect(filed.out).toContain("with the duration set to 10 seconds");
+    expect(fs.readFileSync(path.join(dir, "final-prompt.md"), "utf8")).toBe(copy);
+    expect(fs.readFileSync(path.join(dir, "video-prompt.md"), "utf8")).toBe(draft);
+    expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({
+      type: "video-prompt-final",
+      video_prompt: record["id"],
+      rewrite: record["rewrite"],
+      draft_sha256: record["prompt_sha256"],
+      final_sha256: createHash("sha256").update(copy).digest("hex"),
+      characters: size,
+      cuts: 1,
+      evidence: `${record["evidence"]}/final-prompt.md`,
+    });
+    // A later copy never overwrites the first.
+    fs.writeFileSync(file, draft);
+    const later = await ask();
+    expect(later.out).toContain("Nothing was cut.");
+    expect(later.out).toContain("it replaces final-prompt.md as the text to paste");
+    expect(fs.readFileSync(path.join(dir, "final-prompt.md"), "utf8")).toBe(copy);
+    expect(fs.readFileSync(path.join(dir, "final-prompt-2.md"), "utf8")).toBe(draft);
+    // The stage and what is next read as before.
+    expect((await cli(["next", "--story", QUICK])).code).toBe(0);
+
+    // A draft that is not as it was filed cannot be checked against.
+    fs.writeFileSync(path.join(dir, "video-prompt.md"), copy);
+    expect((await ask()).code).toBe(1);
+  });
+
+  test("--final needs its prompt and its file, takes no --rewrite or --label, and refuses a prompt of one part", async () => {
+    configure();
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const file = path.join(world.root, "my-copy.md");
+    fs.writeFileSync(file, "anything\n");
+    const of = async (...more: string[]) => {
+      const run = await cli(["video-prompt", "--story", QUICK, ...more, "--json"]);
+      return [run.code, JSON.parse(run.out)["error"]?.["code"]];
+    };
+    expect(await of("--final", "x")).toEqual([2, "missing_value"]);
+    expect(await of("--text-file", file)).toEqual([2, "missing_value"]);
+    expect(await of("--final", "x", "--text-file", file, "--label", "y")).toEqual([
+      2,
+      "invalid_value",
+    ]);
+    expect((await of("--final", "x", "--text-file", file))[1]).toBe("video_prompt_missing");
   });
 
   test("a writer whose beats miss their seconds is rejected; the host names the numbers", async () => {
@@ -1210,7 +1325,9 @@ describe("the single-shot video prompt with a shot book (D-68)", () => {
     expect(sound?.parts.map((p) => p.text)).toContain(
       "4–10 s · scene-2: bed kitchen hum; 5 s a dry sniff under Pip's line",
     );
-    expect(data.markdown).toContain("  - Sound at 5 s: a dry sniff under Pip's line");
+    expect(data.markdown).toContain(
+      '  - At 5 s:\n    - Sound: a dry sniff under Pip\'s line\n    - Pip: "Not today, toaster."',
+    );
     expect(data.markdown).toContain("- Sound over the cut: the lever's click rings across the cut");
     expect(data.markdown).toContain("- Sound bed: room tone under the whole piece");
   });
@@ -1389,7 +1506,7 @@ describe("what bungo video-prompt tells the agent (D-71)", () => {
         "short-gag": { video_prompt: { label: "any video model", max_chars: 200 } },
       };
     });
-    gagAgent(world);
+    const seen = gagAgent(world);
     await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
     const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
     expect(result.code).toBe(0);
@@ -1401,12 +1518,18 @@ describe("what bungo video-prompt tells the agent (D-71)", () => {
     };
     expect(data.characters).toBe(Array.from(data.markdown).length);
     expect(data.video_prompt.characters).toBe(data.characters);
-    expect(data.warnings).toContain(
-      `The model prompt has ${data.characters} characters, over the 200 your person set (script_types."short-gag".video_prompt.max_chars). It is assembled anyway; to shorten it, ask your person what to cut, and write it again with shorter beats and camera lines.`,
+    expect(data.warnings).toContainEqual(
+      expect.stringContaining(
+        `The assembled draft has ${data.characters.toLocaleString("en-US")} characters, over the 200 your person set (script_types."short-gag".video_prompt.max_chars). First make the final pass`,
+      ),
     );
+    // The writer is told the length to aim for (D-84).
+    const rewrite = seen.prompts["rewrite"] ?? "";
+    expect(rewrite).toContain("Aim for a model prompt of about 4000 to 7000 characters in all");
+    expect(rewrite).toContain("The person set 200 characters as the most for this style");
     const text = await cli(["video-prompt", "--story", QUICK, "--dry-run"]);
     expect(text.out).toContain(
-      `Model prompt length: ${data.characters} characters (the limit you set: 200), `,
+      `Length of the assembled draft: ${data.characters} characters (the limit you set: 200), `,
     );
   });
 
@@ -2376,10 +2499,12 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     );
     // Every warning is on the person's sheet, and none in what the model is given (D-82).
     for (const line of data.feasibility) expect(data.warnings).toContain(line);
-    for (const line of data.warnings) {
-      expect(data.alignment).toContain(`- Warning: ${line}`);
-      expect(data.markdown).not.toContain(line);
-    }
+    // The sheet speaks to the person, the JSON to the agent (D-84).
+    for (const line of data.feasibility) expect(data.alignment).toContain(`- Warning: ${line}`);
+    expect(data.alignment).toMatch(/- Warning: The camera text from .* over the 20 you set\./);
+    expect(data.alignment.match(/- Warning: /g)).toHaveLength(data.warnings.length);
+    expect(data.alignment).not.toMatch(/your person|bungo feel|script_types/);
+    for (const line of data.warnings) expect(data.markdown).not.toContain(line);
     expect(data.camera_longest.characters).toBeGreaterThan(20);
     expect(data.warnings.some((w) => w.includes("max_camera_chars"))).toBe(true);
     expect(data.video_prompt).toMatchObject({

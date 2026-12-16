@@ -470,13 +470,20 @@ import {
   VIDEO_ALIGNMENT_FILE,
   VIDEO_PROMPT_FILE,
   VIDEO_PROMPT_JSON_FILE,
+  VIDEO_FINAL_FILE,
+  type VideoPrompt,
+  type VideoPromptFinalRecord,
   type VideoPromptRecord,
+  promptCharacters,
   videoPromptsOf,
 } from "../core/videoprompt.ts";
+import { checkFinalPrompt } from "../core/finalprompt.ts";
 import {
   alignmentMarkdown,
   targetShare,
   targetWarnings,
+  type Told,
+  toldBoth,
   VIDEO_TARGET,
 } from "../core/videoparts.ts";
 import { fmtSeconds } from "../core/videoscript.ts";
@@ -9080,6 +9087,8 @@ interface Assembly {
     video_prompt: {
       label: string | null;
       slots: ResolvedVideoPromptSlots;
+      /** The person's length for the whole model prompt (D-84), when set. */
+      max_chars?: number;
       /** The person's camera-text length (D-73), when set. */
       max_camera_chars?: number;
       /** How many more passes the cinematographer gets (D-73); 0 when not set. */
@@ -10020,6 +10029,9 @@ function assembleRewrite(
         ? {
             label: pairing.video_prompt.label,
             slots: resolveVideoPromptSlots(layers),
+            ...(pairing.video_prompt.max_chars !== undefined
+              ? { max_chars: pairing.video_prompt.max_chars }
+              : {}),
             ...(pairing.video_prompt.max_camera_chars !== undefined
               ? { max_camera_chars: pairing.video_prompt.max_camera_chars }
               : {}),
@@ -11060,6 +11072,9 @@ function planStep(
         cards_input: cardsInput,
         ...(slots.negatives.length > 0
           ? { negatives: slots.negatives.map((negative) => negative.text) }
+          : {}),
+        ...(asm.rewrite.video_prompt.max_chars !== undefined
+          ? { max_chars: asm.rewrite.video_prompt.max_chars }
           : {}),
         ...(asm.rewrite.video_prompt.max_camera_chars !== undefined
           ? { max_camera_chars: asm.rewrite.video_prompt.max_camera_chars }
@@ -18492,7 +18507,11 @@ export async function cmdProduction(
 export interface VideoPromptOptions {
   /** The rewrite to assemble from; the story's latest rewrite when absent. */
   rewrite?: string;
-  /** Free text shown at the top of the prompt; bungo never reads it (D-67). */
+  /**
+   * Free text shown to the person, on the sheet only. One that names
+   * something else than the target is warned of; it never changes the
+   * target, the format or the limits (D-83).
+   */
   label?: string;
   dryRun?: boolean;
 }
@@ -18505,8 +18524,9 @@ function videoPromptRel(storyId: string, id: string): string {
 /**
  * `bungo video-prompt` (D-67): assemble a single-shot video prompt from a
  * rewrite's script and the story's layers, check it, write its two parts
- * (D-82) — the model prompt to paste into Kling 4.5 (D-83) and the
- * alignment sheet for the person — and the full record as JSON, and record
+ * (D-82) — the assembled draft of the model prompt for Kling 4.5 (D-83),
+ * whose final-pass copy is pasted (D-84), and the alignment sheet for the
+ * person — and the full record as JSON, and record
  * it on the ledger. The routed writer wrote every field; bungo adds only
  * titles, labels and the seconds, and says each thing once. It calls no
  * model and no video API. A script that does not hold in the mode is
@@ -18566,14 +18586,17 @@ export async function cmdVideoPrompt(
   }
   const { prompt, markdown, characters, feasibility } = built;
   const maxChars = pairing?.video_prompt?.max_chars;
-  // What the target takes, and the length aimed for (D-82, D-83).
-  const warnings = [
-    ...built.warnings,
+  // What the target takes, and the length aimed for (D-82, D-83). Each
+  // warning is worded for the person, on their sheet, and for the agent (D-84).
+  const told: Told[] = [
+    ...built.warnings.map(toldBoth),
     ...targetWarnings({
       seconds: prompt.total_seconds,
       markdown,
       label,
-      max_chars: maxChars,
+      stage: "draft",
+      ...(maxChars !== undefined ? { max_chars: ownLength(rewrite.style, maxChars) } : {}),
+      again: shorterRewrite(storyId, rewrite),
     }),
   ];
   // The camera texts' lengths (D-73): the longest is reported, and each
@@ -18585,27 +18608,27 @@ export async function cmdVideoPrompt(
   const maxCamera = pairing?.video_prompt?.max_camera_chars;
   if (maxCamera !== undefined)
     for (const text of built.camera_texts.filter((t) => t.characters > maxCamera))
-      warnings.push(
-        `The camera text from ${text.from} has ${text.characters} characters, over the ${maxCamera} your person set (script_types.${JSON.stringify(rewrite.style)}.video_prompt.max_camera_chars). It is assembled anyway; a shorter camera line reads better to a video model.`,
-      );
+      told.push({
+        person: `The camera text from ${text.from} has ${text.characters} characters, over the ${maxCamera} you set. It is in the prompt anyway; a shorter camera line reads better to a video model.`,
+        agent: `The camera text from ${text.from} has ${text.characters} characters, over the ${maxCamera} your person set (script_types.${JSON.stringify(rewrite.style)}.video_prompt.max_camera_chars). It is assembled anyway; a shorter camera line reads better to a video model.`,
+      });
   const json = `${JSON.stringify(prompt, null, 2)}\n`;
   // What the rewrite's reviewer said of what the prompt rests on (D-71):
   // a check that did not pass is told, with its breaks, and nothing is
   // blocked; the prompt is the rewrite as it stands.
   const review = promptReviewOf(rewrite.alignment);
   for (const check of review.checks)
-    warnings.push(
-      `The rewrite's reviewer did not pass its ${check.check.replace("_", " ")} check (${check.fit})${check.breaks.length > 0 ? `: ${check.breaks.map((b) => `"${b}"`).join("; ")}` : check.notes.trim() !== "" ? `: ${check.notes.trim().replace(/[.!?。！？]+$/u, "")}` : ""}.`,
+    told.push(
+      toldBoth(
+        `The rewrite's reviewer did not pass its ${check.check.replace("_", " ")} check (${check.fit})${check.breaks.length > 0 ? `: ${check.breaks.map((b) => `"${b}"`).join("; ")}` : check.notes.trim() !== "" ? `: ${check.notes.trim().replace(/[.!?。！？]+$/u, "")}` : ""}.`,
+      ),
     );
   if (review.checks.length > 0)
-    warnings.push(
-      `The prompt is assembled from rewrite ${rewrite.id} as it stands. For one that mends these, show your person the breaks above; when they say how it reads, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, then write it again from it: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite.`,
-    );
-  // A length the person set is a warning past it, never a limit (D-71).
-  if (maxChars !== undefined && characters > maxChars)
-    warnings.push(
-      `The model prompt has ${characters} characters, over the ${maxChars} your person set (script_types.${JSON.stringify(rewrite.style)}.video_prompt.max_chars). It is assembled anyway; to shorten it, ask your person what to cut, and write it again with shorter beats and camera lines.`,
-    );
+    told.push({
+      person: `The prompt is made from the script as it stands. If what the reviewer found above matters to you, say how the piece reads, and it is written again to mend it.`,
+      agent: `The prompt is assembled from rewrite ${rewrite.id} as it stands. For one that mends these, show your person the breaks above; when they say how it reads, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, then write it again from it: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite.`,
+    });
+  const warnings = told.map((w) => w.agent);
   const notInMode =
     !rewrite.video_prompt && !pairing?.video_prompt
       ? [
@@ -18618,28 +18641,35 @@ export async function cmdVideoPrompt(
   const alignment = alignmentMarkdown({
     ...built.alignment,
     measures: [
-      `Set the duration to ${fmtSeconds(prompt.total_seconds)} seconds in ${VIDEO_TARGET.name}: the setting decides the length, not the text.`,
-      `Model prompt length: ${characters} characters${maxChars !== undefined ? ` (the limit you set: ${maxChars})` : ""}, ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`,
+      // No duration the target cannot be set to (D-84).
+      prompt.total_seconds > VIDEO_TARGET.max_seconds + 1e-6
+        ? `The piece runs ${fmtSeconds(prompt.total_seconds)} seconds, longer than ${VIDEO_TARGET.name} can be set to: see the warning below before you paste.`
+        : `Set the duration to ${fmtSeconds(prompt.total_seconds)} seconds in ${VIDEO_TARGET.name}: the setting decides the length, not the text.`,
+      `Length of the assembled draft: ${characters} characters${maxChars !== undefined ? ` (the limit you set: ${maxChars})` : ""}, ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`,
       ...(cameraLongest !== null
         ? [
             `Longest camera text: ${cameraLongest.characters} characters, from ${cameraLongest.from}${maxCamera !== undefined ? ` (the limit you set: ${maxCamera})` : ""}.`,
           ]
         : []),
     ],
-    warnings: [...notInMode, ...warnings],
+    warnings: [...notInMode, ...told.map((w) => w.person)],
   });
   const head = [
     `Video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}): one generation request of ${prompt.shots} shot${prompt.shots === 1 ? "" : "s"}, ${prompt.total_seconds} seconds, for ${label}.`,
+    // The sheet words these for the person; the commands are the agent's (D-84).
+    ...told
+      .filter((w) => w.agent !== w.person)
+      .flatMap((w, n) => [...(n === 0 ? ["", "For you, the agent:"] : []), `- ${w.agent}`]),
     "",
     `===== FOR YOUR PERSON, not for the video model (${VIDEO_ALIGNMENT_FILE}) =====`,
     "",
     ...alignment.trimEnd().split("\n"),
     "",
-    `===== FOR THE VIDEO MODEL: paste only this (${VIDEO_PROMPT_FILE}) =====`,
+    `===== ASSEMBLED DRAFT FOR THE VIDEO MODEL: make the final pass on it, do not paste it (${VIDEO_PROMPT_FILE}) =====`,
     "",
     ...markdown.trimEnd().split("\n"),
     "",
-    "===== END OF THE MODEL PROMPT =====",
+    "===== END OF THE DRAFT =====",
   ];
   if (options.dryRun)
     return {
@@ -18709,11 +18739,182 @@ export async function cmdVideoPrompt(
       ...head,
       ...recorded(
         [
-          `video prompt ${id} of story ${storyId}, from rewrite ${rewrite.id} (revision ${next.revision}): ${rel}/${VIDEO_PROMPT_FILE} (for the model), ${VIDEO_ALIGNMENT_FILE} (for your person) and ${VIDEO_PROMPT_JSON_FILE}${earlier.length > 0 ? `; rewrite ${rewrite.id} already had ${earlier.map((r) => r.id).join(", ")}` : ""}`,
+          `video prompt ${id} of story ${storyId}, from rewrite ${rewrite.id} (revision ${next.revision}): ${rel}/${VIDEO_PROMPT_FILE} (the assembled draft for the model), ${VIDEO_ALIGNMENT_FILE} (for your person) and ${VIDEO_PROMPT_JSON_FILE}${earlier.length > 0 ? `; rewrite ${rewrite.id} already had ${earlier.map((r) => r.id).join(", ")}` : ""}`,
         ],
         [
-          `read the model prompt once more and make the final pass (bungo --skill video-prompt: only cut what is said twice or what the model cannot use), and show your person ${VIDEO_ALIGNMENT_FILE}.`,
-          `your person pastes ${VIDEO_PROMPT_FILE}, and nothing else, into ${VIDEO_TARGET.name} text to video; bungo calls no video model. What comes back can be recorded with bungo production handoff and build.`,
+          `make the final pass, always (bungo --skill video-prompt, "The final pass"): copy ${VIDEO_PROMPT_FILE} to a file of your own, only cut there what is said twice or what the model cannot use${prompt.model.near_repeats.length > 0 ? ` (${prompt.model.near_repeats.length} likely ${prompt.model.near_repeats.length === 1 ? "place is" : "places are"} listed on the sheet)` : ""}, and file it: bungo video-prompt ${flag("story", storyId)} ${flag("final", id)} --text-file <your copy>. bungo checks that it only cuts, counts its characters and writes ${rel}/${VIDEO_FINAL_FILE}.`,
+          `show your person ${VIDEO_ALIGNMENT_FILE}. They paste the final-pass copy, ${VIDEO_FINAL_FILE}, and nothing else, into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
+        ],
+      ),
+    ],
+  };
+}
+
+/** The length a person set for a style's model prompt, and the setting that holds it. */
+function ownLength(style: string, characters: number): { characters: number; from: string } {
+  return {
+    characters,
+    from: `script_types.${JSON.stringify(style)}.video_prompt.max_chars`,
+  };
+}
+
+/** The steps to a shorter rewrite, for the agent (D-84). */
+function shorterRewrite(storyId: string, rewrite: { id: string; style: string }): string {
+  return `ask your person how it reads and whether it should be shorter, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, write it again with bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite`;
+}
+
+/** The final-pass copy to file, and the video prompt it is cut from. */
+export interface VideoPromptFinalOptions {
+  /** The video prompt's id. */
+  final: string;
+  /** The agent's copy. */
+  textFile: string;
+  dryRun?: boolean;
+}
+
+/**
+ * `bungo video-prompt --final <id> --text-file <path>` (D-84): file the
+ * agent's final-pass copy of an assembled draft, the one text the person
+ * pastes. The host checks that the copy only cuts, counts its characters
+ * and writes it beside the draft, which stays as it was filed. A copy that
+ * adds, rewords or moves anything, or cuts what is never cut, is refused
+ * with every problem, and nothing is written or recorded.
+ */
+export async function cmdVideoPromptFinal(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: VideoPromptFinalOptions,
+): Promise<CommandResult> {
+  const project = openProject(projectDir ?? deps.cwd);
+  const story = loadStory(project, storyId);
+  const prompts = videoPromptsOf(story.records);
+  const record = prompts.find((r) => r.id === options.final.trim());
+  if (!record)
+    throw notReady(
+      "video_prompt_missing",
+      `Story "${storyId}" has no video prompt "${options.final}".${prompts.length > 0 ? ` Its video prompts: ${prompts.map((r) => r.id).join(", ")}.` : ` Make one first: bungo video-prompt ${flag("story", storyId)}.`} Nothing was recorded.`,
+    );
+  if (record.alignment_sha256 === undefined)
+    throw notReady(
+      "video_prompt_old",
+      `Video prompt ${record.id} was filed before the prompt had two parts, so its file holds text for people too. Make it again: bungo video-prompt ${flag("story", storyId)} ${flag("rewrite", record.rewrite)}. Nothing was recorded.`,
+    );
+  if (!options.dryRun) requireHost(deps.env, "Recording a video prompt's final-pass copy");
+  const dir = path.join(project.root, ...record.evidence.split("/"));
+  const filed = (name: string, digest: string): string => {
+    const file = path.join(dir, name);
+    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    if (text === null || sha256(text) !== digest)
+      throw checkFailed(
+        "evidence_missing",
+        `${record.evidence}/${name} is ${text === null ? "missing" : "not as it was filed"}, so a copy cannot be checked against it. Make the prompt again: bungo video-prompt ${flag("story", storyId)} ${flag("rewrite", record.rewrite)}. Nothing was recorded.`,
+        [],
+      );
+    return text;
+  };
+  const draft = filed(VIDEO_PROMPT_FILE, record.prompt_sha256);
+  const { model } = JSON.parse(filed(VIDEO_PROMPT_JSON_FILE, record.json_sha256)) as VideoPrompt;
+  const given = readOwnText(deps, options.textFile, "final-pass").text;
+  const text = `${given
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .trim()}\n`;
+  const { problems, cuts } = checkFinalPrompt({ draft, model, text });
+  if (problems.length > 0)
+    throw checkFailed(
+      "final_pass_invalid",
+      `"${options.textFile}" is not ${VIDEO_PROMPT_FILE} of ${record.id} with cuts only; nothing was written or recorded:\n${problems.map((p) => `  - ${p}`).join("\n")}\nThe final pass only cuts: a whole line, a whole clause, or words out of a clause that leave its meaning. Start again from ${record.evidence}/${VIDEO_PROMPT_FILE}. What needs other words needs a new rewrite.`,
+      problems,
+    );
+  const characters = promptCharacters(text);
+  const draftCharacters = promptCharacters(draft);
+  const share = targetShare(text).share;
+  const maxChars = resolveScriptType(loadLayers(project, story), record.style)?.video_prompt
+    ?.max_chars;
+  const warnings = targetWarnings({
+    seconds: record.total_seconds,
+    markdown: text,
+    // The label was warned of when the draft was made.
+    label: null,
+    stage: "final",
+    ...(maxChars !== undefined ? { max_chars: ownLength(record.style, maxChars) } : {}),
+    again: shorterRewrite(storyId, { id: record.rewrite, style: record.style }),
+  }).map((w) => w.agent);
+  const counted = `The final-pass copy has ${characters} characters (the draft had ${draftCharacters}), ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`;
+  const head = [
+    `Final-pass copy of video prompt ${record.id}, story ${storyId}: the draft with cuts only.`,
+    counted,
+    ...warnings.map((w) => `Warning: ${w}`),
+    "",
+    cuts.length === 0
+      ? "Nothing was cut."
+      : `Cut (${cuts.length} line${cuts.length === 1 ? "" : "s"}):`,
+    ...cuts.flatMap((c) => {
+      const line = (text: string): string => text.trim().replace(/^- /, "");
+      return c.to === null
+        ? [`- left out: ${line(c.from)}`]
+        : [`- shortened: ${line(c.from)}`, `  to: ${line(c.to)}`];
+    }),
+    "",
+    `===== FOR THE VIDEO MODEL: paste only this (${VIDEO_FINAL_FILE}) =====`,
+    "",
+    ...text.trimEnd().split("\n"),
+    "",
+    "===== END OF THE MODEL PROMPT =====",
+  ];
+  const shown = {
+    story: storyId,
+    video_prompt: record.id,
+    markdown: text,
+    characters,
+    draft_characters: draftCharacters,
+    cuts,
+    warnings,
+  };
+  if (options.dryRun)
+    return {
+      exit: 0,
+      data: { ...shown, dry_run: true },
+      text: [...head, "Dry run: nothing was written or recorded."],
+    };
+  // An earlier copy is evidence and stays: a later one gets its own number.
+  const earlier = story.records.filter(
+    (r): r is VideoPromptFinalRecord =>
+      r.type === "video-prompt-final" && r.video_prompt === record.id,
+  );
+  let n = 1;
+  const nameOf = (k: number): string =>
+    k === 1 ? VIDEO_FINAL_FILE : VIDEO_FINAL_FILE.replace(/\.md$/, `-${k}.md`);
+  while (fs.existsSync(path.join(dir, nameOf(n)))) n += 1;
+  const name = nameOf(n);
+  fs.writeFileSync(path.join(dir, name), text, { flag: "wx" });
+  const final: VideoPromptFinalRecord = {
+    type: "video-prompt-final",
+    id: `video-prompt-final-${deps.randomHex(8)}`,
+    video_prompt: record.id,
+    rewrite: record.rewrite,
+    draft_sha256: record.prompt_sha256,
+    final_sha256: sha256(text),
+    draft_characters: draftCharacters,
+    characters,
+    cuts: cuts.length,
+    target: { model: VIDEO_TARGET.name, share: Number(share.toFixed(4)) },
+    evidence: `${record.evidence}/${name}`,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = appendRecords(project, storyId, story.revision, [final]);
+  return {
+    exit: 0,
+    data: { ...shown, video_prompt_final: final, revision: next.revision },
+    text: [
+      ...head,
+      ...recorded(
+        [
+          `final-pass copy ${final.id} of video prompt ${record.id}, story ${storyId} (revision ${next.revision}): ${final.evidence}${earlier.length > 0 ? `; it replaces ${earlier.map((r) => r.evidence.split("/").at(-1)).join(", ")} as the text to paste` : ""}`,
+        ],
+        [
+          `tell your person what was cut and the copy's length (${characters} characters), and give them ${final.evidence} as the one text to paste into ${VIDEO_TARGET.name} text to video${record.total_seconds > VIDEO_TARGET.max_seconds + 1e-6 ? "" : `, with the duration set to ${fmtSeconds(record.total_seconds)} seconds`}. bungo calls no video model. What comes back can be recorded with bungo production handoff and build.`,
         ],
       ),
     ],
@@ -18728,8 +18929,12 @@ export interface AcceptOptions extends RelayOptions {
   rewrite?: string;
 }
 
-/** What a file named by --text-file holds (D-58): the person's own text for accept, the direction for direction. */
-type TextFileUse = "own-text" | "direction";
+/**
+ * What a file named by --text-file holds (D-58): the person's own text for
+ * accept, the direction for direction, the final-pass copy for video-prompt
+ * (D-84).
+ */
+type TextFileUse = "own-text" | "direction" | "final-pass";
 
 /**
  * Read a file named by --text-file: a regular file, UTF-8, not empty, at
@@ -18743,7 +18948,9 @@ function readOwnText(
   const holds =
     use === "own-text"
       ? "the person's own text, exactly as they settled it"
-      : "the direction, as it was decided";
+      : use === "direction"
+        ? "the direction, as it was decided"
+        : "your final-pass copy of the model prompt";
   const file = path.resolve(deps.cwd, given);
   let stat: fs.Stats;
   try {
@@ -18779,7 +18986,9 @@ function readOwnText(
       "text_empty",
       use === "own-text"
         ? `"${given}" holds no text. The person's own text is accepted from a file that holds it. Nothing was recorded.`
-        : `"${given}" holds no text. A direction is recorded from a file that holds it. Nothing was recorded.`,
+        : use === "direction"
+          ? `"${given}" holds no text. A direction is recorded from a file that holds it. Nothing was recorded.`
+          : `"${given}" holds no text. The final-pass copy is filed from a file that holds it. Nothing was recorded.`,
     );
   return { text, sha256: sha256(bytes), bytes: bytes.length };
 }

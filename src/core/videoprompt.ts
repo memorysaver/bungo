@@ -47,7 +47,7 @@ import {
   type SpokenItem,
   type VideoCard,
 } from "./videoscript.ts";
-import { cameraWords, inner, kindWords, said, sentence } from "./videowords.ts";
+import { cameraWords, inner, kindWords, moves, said, sentence } from "./videowords.ts";
 
 export { cameraWords } from "./videowords.ts";
 export type { PromptPart } from "./videoparts.ts";
@@ -60,10 +60,12 @@ export type { PromptPart } from "./videoparts.ts";
  */
 const SCREEN_ONLY = /[ \t]*\(screen-only\)/gi;
 
-/** The model prompt, as Markdown: the only text to paste into the video model (D-82). */
+/** The model prompt as bungo assembles it, as Markdown: the draft the final pass is made on (D-82, D-84). */
 export const VIDEO_PROMPT_FILE = "video-prompt.md";
 /** The alignment sheet, as Markdown: for the person, never for the model (D-82). */
 export const VIDEO_ALIGNMENT_FILE = "alignment.md";
+/** The final-pass copy, as Markdown: the one text to paste (D-84). */
+export const VIDEO_FINAL_FILE = "final-prompt.md";
 /** Every field's text with where it came from, and both parts' structure. */
 export const VIDEO_PROMPT_JSON_FILE = "video-prompt.json";
 
@@ -152,6 +154,30 @@ export interface VideoPromptRecord {
   recorded_at: string;
 }
 
+/**
+ * The final-pass copy of a video prompt on the story's ledger (D-84): the
+ * text the person pastes, checked to be the draft with cuts only.
+ */
+export interface VideoPromptFinalRecord {
+  type: "video-prompt-final";
+  id: string;
+  /** The video prompt it is cut from, and the rewrite behind that. */
+  video_prompt: string;
+  rewrite: string;
+  /** sha256 of the draft (video-prompt.md) and of the copy as written. */
+  draft_sha256: string;
+  final_sha256: string;
+  /** Lengths in characters. */
+  draft_characters: number;
+  characters: number;
+  /** How many lines of the draft were shortened or left out. */
+  cuts: number;
+  target: { model: string; share: number };
+  /** The copy's file, relative to the project root. */
+  evidence: string;
+  recorded_at: string;
+}
+
 /** A reviewer's verdict on one check of the rewrite a prompt is assembled from. */
 export interface ReviewedCheck {
   check: "camera" | "video_prompt" | "frames" | "sound";
@@ -235,34 +261,6 @@ function onScreenOf(scene: ScriptScene): string {
 
 function provenance(from: { layer: string; layer_id: string; scope: string }): string {
   return `${from.layer}/${from.layer_id}: ${from.scope}`;
-}
-
-/** A camera that says it stays still (D-75): the vocabulary's "locked off" and its kin. */
-const STATIC_CAMERA =
-  /\b(locked[- ]?off|static|still frame|fixed (frame|camera|shot)|no (camera )?move(ment)?)\b/i;
-/**
- * Words of a move, which a camera that also says it is still still makes.
- * Words that are also nouns or another subject's verb count only where a
- * move is said (D-77, D-78): at the start of a clause, an "-ly" word
- * allowed, or after "then", "camera", "it", "we" or "lens". So "truck
- * left", "then trucking right", "slowly rising over the counter" and "the
- * camera rises" are moves, and "the delivery truck in the rain", "two
- * delivery trucks" and "steam rises" are not. "Leading" is never "leading
- * lines".
- */
-const CAMERA_MOVING = new RegExp(
-  String.raw`\b(pans?|panning|tilts?|tilting|push(es|ing)?|pull(s|ing)?|tracks?|tracking|dolly|dollies|zooms?|zooming|cranes?|whip|orbits?|follows?|following|leading(?!\s+lines?\b)|handheld|arcs?|booms?|drifts?|creeps?|swings?)\b` +
-    String.raw`|(?<=(?:^|[,;:.]\s*|\b(?:then|camera|it|we|lens)\s+)(?:\w+ly\s+)?)(truck\s+(left|right|in|out|alongside|back|forward|with)|trucks|trucking|rises|rising|sinks|sinking)\b`,
-  "i",
-);
-
-/**
- * Whether a beat's camera moves (D-75): it says something, and not only
- * that the camera stays still. "Locked off wide" is no move; "locked off,
- * then a whip pan" is one. A crowded beat counts a move, never a still frame.
- */
-function moves(camera: string | null | undefined): camera is string {
-  return said(camera) && !(STATIC_CAMERA.test(camera) && !CAMERA_MOVING.test(camera));
 }
 
 function cardDigest(card: VideoCard): string {
@@ -397,15 +395,15 @@ export function buildVideoPrompt(input: {
     ["light", "Light, from where it falls on the set, kept across every cut"],
     ["hands", "Hands and what they hold, kept across every cut"],
   ];
-  const kept = continuityLabels.flatMap(([key, label]): Omit<Line, "about">[] => {
+  const kept = continuityLabels.flatMap(([key, label]): Line[] => {
     const text = piece.continuity?.[key];
     return said(text) ? [{ from: `piece.continuity.${key}`, lead: `${label}: `, text }] : [];
   });
   for (const { from, lead, text } of kept)
     push("art-direction", { from, text: `${lead ?? ""}${text}` });
-  const look: Omit<Line, "about">[] = [
+  const look: Line[] = [
     // The person's own anchor stays word for word.
-    ...(anchor ? [{ from: provenance(anchor.from), text: anchor.text, fixed: true }] : []),
+    ...(anchor ? [{ from: provenance(anchor.from), text: anchor.text, whole: true as const }] : []),
     ...(nonEmpty(piece.art_direction)
       ? [{ from: "piece.art_direction", text: piece.art_direction }]
       : []),
@@ -663,7 +661,7 @@ export function buildVideoPrompt(input: {
 
   // The model prompt puts the same fields together shot by shot (D-82).
   const own = (key: VideoPromptSectionKey): PromptPart[] => [...(sections.get(key) ?? [])];
-  const model = buildModelPrompt({
+  const { model, warnings: unread } = buildModelPrompt({
     script,
     piece,
     total,
@@ -712,6 +710,7 @@ export function buildVideoPrompt(input: {
         `The dialogue lock's line "${line.speaker}: ${line.line}" is spoken in no scene.`,
     ),
     ...cameraWarnings,
+    ...unread,
   ];
   // A punchline lands at the end of the piece; one that ends earlier is
   // told, never refused (D-71).
@@ -733,7 +732,8 @@ export function buildVideoPrompt(input: {
       model,
       punchline: sections.get("punchline") ?? [],
       reasons: prompt.reasons,
-      paste: VIDEO_PROMPT_FILE,
+      draft: VIDEO_PROMPT_FILE,
+      final: VIDEO_FINAL_FILE,
     },
     warnings,
     characters: promptCharacters(markdown),
