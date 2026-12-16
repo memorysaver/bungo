@@ -1,0 +1,51 @@
+schema_version: 1
+kind: change
+id: C-57
+title: 'The single-shot video prompt from 0.24.1, as corrected by review 1 of the template: music, moves and names read in whole sentences'
+status: accepted
+description: 'The contract of C-56 with the corrections of D-96. Spec: project-ledger/changes/C-57/specs/video-prompt/spec.md.'
+refs:
+- D-67
+- D-82
+- D-83
+- D-84
+- D-85
+- D-86
+- D-87
+- D-88
+- D-89
+- D-90
+- D-91
+- D-92
+- D-93
+- D-94
+- D-95
+- D-96
+- RM-84
+- RM-85
+- C-55
+- C-56
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T16:56:34.680Z
+updated_at: 2026-12-16T16:56:35.189Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  released_in: 0.24.1
+  replaces: C-56
+  replaces_note: 'C-56 was never released. C-55 stays accepted: it is the contract of 0.24.0, and S-29, the story of that version, links it. C-57 is the contract from 0.24.1 on (D-95, D-96, S-30).'
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-57/specs/video-prompt/spec.md
