@@ -1,0 +1,64 @@
+schema_version: 1
+kind: event
+id: event-18f1b231e36fbcb4-24f9ef-0
+title: Records updated
+status: recorded
+description: ''
+refs:
+- D-82
+- D-83
+- RM-84
+- C-44
+- S-29
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T09:34:13.636Z
+updated_at: 2026-12-16T09:34:13.636Z
+data:
+  recorded_at: 2026-12-16T09:34:13.636Z
+  revisions:
+    C-44: b8f1d51e7057e3f326c9ecbf9cd5800f7fc5d3f3b5279703bfc897ea1d2a49a9
+    D-82: 3a132c4719ce3ffe56b2a48cc9e625f6bb533cace3bcf7df65f02bf602c09bc8
+    D-83: 3ff7d94c4d07838f3034d45228847767de5f9ead35c65e13c25597f34fc0db0e
+    RM-84: e9274f6dec8fc86b437b7e9967e20b44d35ca2fca5f983828f6131f4a72c01e1
+    S-29: c27c2bcc65a0ab85e7ad129a15042c646322e79faa581cb6894a02ea9e2cfea3
+  transitions:
+  - after_revision: 3a132c4719ce3ffe56b2a48cc9e625f6bb533cace3bcf7df65f02bf602c09bc8
+    before_revision: null
+    from: null
+    id: D-82
+    kind: decision
+    to: draft
+  - after_revision: 3ff7d94c4d07838f3034d45228847767de5f9ead35c65e13c25597f34fc0db0e
+    before_revision: null
+    from: null
+    id: D-83
+    kind: decision
+    to: draft
+  - after_revision: e9274f6dec8fc86b437b7e9967e20b44d35ca2fca5f983828f6131f4a72c01e1
+    before_revision: null
+    from: null
+    id: RM-84
+    kind: roadmap
+    to: draft
+  - after_revision: b8f1d51e7057e3f326c9ecbf9cd5800f7fc5d3f3b5279703bfc897ea1d2a49a9
+    before_revision: null
+    from: null
+    id: C-44
+    kind: change
+    to: draft
+  - after_revision: c27c2bcc65a0ab85e7ad129a15042c646322e79faa581cb6894a02ea9e2cfea3
+    before_revision: null
+    from: null
+    id: S-29
+    kind: story
+    to: pending

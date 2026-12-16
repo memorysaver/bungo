@@ -3,6 +3,7 @@
  * dispatch. The prompt is rendered from the packet, so the agent is told exact
  * skill paths and digests instead of discovering skills on its own.
  */
+import { MODEL_PROMPT_GUIDE, VIDEO_TARGET } from "./videoparts.ts";
 import { type CheckedClaim, gapReason, type ReaderCard, TERM_PROBLEMS } from "./brief.ts";
 import { attemptId, type AttemptIdentity, type ReviewTarget } from "./contracts.ts";
 import type { Composition, HardRule, RouteSpec } from "./compose.ts";
@@ -253,6 +254,8 @@ export interface PacketDraft {
       cards_input: string | null;
       /** The layers' standing negatives (D-71), when any are set. */
       negatives?: string[];
+      /** The longest the whole model prompt should be, when the person set one (D-84). */
+      max_chars?: number;
       /** The longest a camera text should be, when the person set one (D-73). */
       max_camera_chars?: number;
       /**
@@ -304,16 +307,32 @@ function videoPromptSection(
   const lines = [
     "## Single-shot video prompt",
     "",
-    `This style makes one whole piece for a video model that takes it as one generation request (several shots joined by cuts, or one continuous take)${v.label !== null ? ` (the person's label for it: ${v.label})` : ""}. ` +
-      "After this rewrite, bungo assembles one paste-ready prompt from the script's fields, in eight sections in this order: " +
-      "art direction, character and prop cards, beats second by second, camera, performance timing, sound and dialogue, negatives, punchline. " +
+    `This style makes one whole piece for ${VIDEO_TARGET.name}, text to video, as one generation request (several shots joined by cuts, or one continuous take)${v.label !== null ? ` (the person's label for it: ${v.label})` : ""}. ` +
+      "After this rewrite, bungo assembles two texts from the script's fields. " +
+      "The model prompt is all the video model is given: art direction, characters and props, then one list of shots in playing order, each with its picture, action, camera, performance, sound and lines together, then the sound of the whole piece and the negatives. " +
+      "The alignment sheet is for the person: the punchline section, the reasons (what an effect or a sound serves) and every warning; the model never sees it. " +
       "bungo adds no content of its own: what the prompt says is what these fields say.",
+    "",
+    // The rule on what belongs where, and on saying it once (D-82).
+    "Say each thing once, in the one field it belongs to: a move in a beat's camera or in the scene's camera section, not both; what holds for the whole piece in `piece`, never again in a scene; what happens in the beat's action, not again in the picture, the performance or the state. bungo leaves out almost nothing: what you write twice, the model reads twice. " +
+      "So a shot never restates a rule of the whole piece. Not again in a scene, in any words: the look, the palette or the line work of the art direction; how a card says a character or a prop looks or behaves; the space, the light or the hands of piece.continuity; the register of piece.performance; the sound of piece.sound. A scene writes only what changes there. " +
+      "The picture says in a few words how the frame is set, never a summary of its beats. The scene's camera section holds what is true for the whole shot, and a beat's camera only a move that starts there. A state names only what the next shot must match. Name another scene in a field only as `scene <its id>`, once for each scene and with a comma, a stop or the end of the field after it (strings enter at scene bridge, and stop at scene chorus): never the id alone, never a list of numbers (scene 3 and 4), never in quotes. The model is given shot numbers, and bungo puts the number there only when the name can mean nothing else; a name it is not sure of stays as you wrote it. A negative is a thing no other field rules out: never the opposite of a card, of the art direction or of a beat. " +
+      "The punchline section explains the ending to the person and is not sent: the silence, the turn, the reaction and the callback reach the model only through the beats' own action, performance, camera and sound, so write them there. Never explain in a field why something is funny or why the order is what it is.",
+    "",
+    // What the target takes and how its maker says to write for it (D-83).
+    `${VIDEO_TARGET.name} makes ${VIDEO_TARGET.min_seconds} to ${VIDEO_TARGET.max_seconds} seconds in one request, and here it is given text only, no reference image: the cards and the art direction carry the whole look. ` +
+      'Write what it can show: light, material, position, action and the size of the frame, never a word of praise or mood alone ("cinematic", "premium"). Say what is there rather than what is not. Resolution and aspect ratio are settings, never prompt text. ' +
+      "Write a spoken line in the language it is spoken in, and how the voice sounds in the performance when it matters. " +
+      `Aim for a model prompt of about ${MODEL_PROMPT_GUIDE.from} to ${MODEL_PROMPT_GUIDE.to} characters in all, the anchor and the cards counted in; a short piece may need less, and longer is not better.` +
+      (v.max_chars !== undefined
+        ? ` The person set ${v.max_chars} characters as the most for this style: stay under it.`
+        : ""),
     "",
     `The craft references are the inputs ${v.references.map((name) => `\`${name}\``).join(", ")}: a vocabulary of camera moves and angles, of animation performance and expression, of how a gag lands, and of generic negatives. ` +
       "Use their words by name where they fit. They are vocabulary, not taste: the composed principle skills, the goal and the person's words decide where they differ.",
     "",
     v.anchor !== null
-      ? "The art-direction anchor of the rules layers, written by a person, word for word. It is placed at the top of the prompt as it is: never restate it, and write in piece.art_direction only what this piece adds."
+      ? "The art-direction anchor of the rules layers, written by a person, word for word. It is placed first in the prompt as it is: never restate it, and write in piece.art_direction only what this piece adds."
       : "No art-direction anchor is set in the rules layers: piece.art_direction holds the whole piece's look.",
     ...(v.anchor !== null ? ["", ...quoted(v.anchor)] : []),
     "",
@@ -367,7 +386,7 @@ function videoPromptSection(
         "Give each beat its action, and where it matters its camera move by name, its performance timing and expression, and its sound. " +
         'At least one beat must give its performance: how a character times and shows it, never "none"; the host refuses a piece without one. ' +
         'Spoken lines go in each scene\'s dialogue, each with the second of its scene it starts at (at_seconds, before the scene\'s end). When the piece has fixed lines, lock them in piece.dialogue_lock; when the person\'s words or a direction in the material say "only these lines", "nothing else is said", "no narration" or "no voiceover", the piece has fixed lines and needs the lock (with no_narration true for the last two). In the lock, every spoken line is one of them, word for word, by the same speaker, spoken once, in its locked second when the lock gives one; with no_narration true, voiceover is null in every scene. When two locked lines have the same words, give each its second. The host checks the lock. ' +
-        "Negatives are concrete things that must not appear. The punchline gives its seconds, its setup, the beat and the reaction held after it.",
+        'Negatives are concrete things that must not appear: only the few this piece could really get wrong, each short. The model may add subtitles and background music by itself, so where the piece has none, say so ("no subtitles", "no background music"), once: here, or in piece.sound, never in both. The punchline gives its seconds, its setup, the beat and the reaction held after it.',
       "In this mode the general task above reads this way: a scene's voiceover is null when nothing is narrated there, and a piece may have no narration at all. " +
         "On-screen text counts as spoken when it is spoken in that scene's voiceover or dialogue; only text spoken in neither is flagged screen-only (the marker is for the reviewer: bungo leaves it out of the prompt). " +
         "The rule for narration that flows applies to every spoken line, voiceover and dialogue, in time order; in a piece with no spoken words, the picture and sound carry each scene into the next.",
@@ -392,13 +411,13 @@ function videoPromptSection(
         "You may make a scene's state more exact (what is in which hand as the shot starts and ends); keep it true to the beats, and keep the camera on the side that shows what piece.continuity fixes. " +
         "A scene with no voiceover has no span to quote: time its sound cues with at, in seconds from the scene's start. " +
         (v.shot_book
-          ? "A cue's on quotes the scene's voiceover only, never a dialogue line: time a cue on a spoken line with at. A sound that crosses a handover goes on that seam's sound; the prompt places it in its sound section at the handover's second."
+          ? "A cue's on quotes the scene's voiceover only, never a dialogue line: time a cue on a spoken line with at. A sound that crosses a handover goes on that seam's sound; the prompt places it at the cut."
           : ""),
       "",
     );
   else if (step !== "rewrite")
     lines.push(
-      "Check the video prompt into the alignment's video_prompt section, after the visuals: every beat says what happens and fits its seconds; camera moves are named from the vocabulary and motivated; performance has timing and a readable expression; every spoken line stays inside the dialogue lock, with no narration where it says so; negatives are concrete; the punchline sets up, lands in the last seconds and holds the reaction; no global setting is written into a scene; every spoken line can be said in the seconds it has, a scene's lines together fit the scene, and no beat under about a second carries three of an action, a move (its own or one running through it), a performance and the start of a line; across every cut the space, the screen direction, the light and the hands stay as piece.continuity and the scenes' states say, a prop never comes back reset and a hand never changes what it holds without a beat; no negative forbids what a beat needs unless its except allows it. Quote each break exactly, as a plain string in video_prompt.breaks.",
+      "Check the video prompt into the alignment's video_prompt section, after the visuals: every beat says what happens and fits its seconds; camera moves are named from the vocabulary and motivated; performance has timing and a readable expression; every spoken line stays inside the dialogue lock, with no narration where it says so; negatives are concrete; the punchline sets up, lands in the last seconds and holds the reaction; no global setting is written into a scene; every spoken line can be said in the seconds it has, a scene's lines together fit the scene, and no beat under about a second carries three of an action, a move (its own or one running through it), a performance and the start of a line; across every cut the space, the screen direction, the light and the hands stay as piece.continuity and the scenes' states say, a prop never comes back reset and a hand never changes what it holds without a beat; no negative forbids what a beat needs unless its except allows it; nothing is said twice, in the same words or others, across the piece section, a scene's picture, camera and state, and its beats: no scene restates the look, a card, the continuity, the performance or the sound of the piece, no picture sums up its beats, no scene camera repeats a beat's, and no negative says the opposite of a card or a rule; and what the punchline section tells the person is shown or heard in the beats, because the model is not given that section. Quote each break exactly, as a plain string in video_prompt.breaks.",
       "In this mode fluency reads what is spoken, in time order: the voiceover where there is narration, and the dialogue lines with it or in its place. " +
         "In a piece with no spoken words, give each transition its verdict on picture and sound: does the viewer carry subject, place, time and logic across without inventing a bridge. " +
         "On-screen text spoken in its scene's dialogue counts as spoken, not as a mismatch.",

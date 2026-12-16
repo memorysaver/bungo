@@ -99,7 +99,7 @@ bungo feel --story <id> --relayed-from chat --verbatim "<your exact words>"
 bungo reframe --story <id> [--from feel|goal|direction]
                                                   # (you) Keep, reword or drop named terms for how it should feel
 bungo accept --story <id> [--variant <id>]        # (you) Take one variant as the piece
-bungo video-prompt --story <id> [--rewrite <id>]  # One paste-ready prompt: one generation request for the whole piece
+bungo video-prompt --story <id> [--rewrite <id>]  # The prompt for Kling 4.5, and a sheet for you
 bungo workflow derive [--series <id>]             # Record the process the series' pieces went through
 bungo workflow edit --series <id> --skip <stage> --relayed-from chat --verbatim "<your exact words>"
                                                   # (you) Change that process in your own words

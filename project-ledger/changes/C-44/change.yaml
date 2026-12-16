@@ -1,0 +1,38 @@
+schema_version: 1
+kind: change
+id: C-44
+title: 'The single-shot video prompt from 0.24.0: the contract of C-43 with two parts, each thing said once, and Kling 4.5 text to video as the target'
+status: cancelled
+description: 'The contract of C-43 with the changes of D-82 and D-83: a model prompt and an alignment sheet, one list of shots, each thing said once with what was left out listed, Kling 4.5 text to video as the one target with its limits as warnings, and the rule of what belongs where with the final pass in the skill. Spec: project-ledger/changes/C-44/specs/video-prompt/spec.md.'
+refs:
+- D-67
+- D-82
+- D-83
+- RM-84
+- C-43
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T09:34:13.632Z
+updated_at: 2026-12-16T10:00:25.447Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  cancelled_by: memorysaver
+  released_in: 0.24.0
+  replaced_by: C-45
+  replaces: C-43
+  replaces_note: 'C-43 stays accepted: it is the contract of 0.23.0, and S-28, the story of that version, links it. C-44 is the contract from 0.24.0 on (D-82, D-83, S-29).'
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-44/specs/video-prompt/spec.md

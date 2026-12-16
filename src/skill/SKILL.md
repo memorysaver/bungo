@@ -114,23 +114,43 @@ designs how each scene is shot — shot size, camera move, lens, focus,
 transitions, effects, light — by a separate model that reads the
 reference images and changes no copy. See the procedure `rewrite`.
 
-When your person makes the piece with a video model that takes one whole
-prompt for the whole piece (any such model; "single-shot" means one
-generation request, not one camera take: the piece may have several
-shots joined by cuts), use a style whose script type sets `video_prompt`
-(the reference `settings`).
+When your person makes the piece with Kling 4.5, text to video, from one
+whole prompt ("single-shot" means one generation request, not one camera
+take: the piece may have several shots joined by cuts), use a style whose
+script type sets `video_prompt` (the reference `settings`). Kling 4.5 is
+the one target bungo writes video prompts for; never say another is
+supported.
 The rewrite's writer then fills a whole-piece section (art direction,
 cards, performance, sound, negatives, an optional dialogue lock with only
 the lines spoken and no narration, the punchline) and splits every scene
 into beats with their seconds; bungo checks that the seconds add up and
 the lines stay inside the lock. Then `bungo video-prompt --story <id>
---rewrite <rewrite id>` assembles one paste-ready prompt in eight
-sections — art direction, character and prop cards, beats second by
-second, camera, performance timing, sound and dialogue, negatives,
-punchline — checks it, and records it. It warns, never blocks, when the
+--rewrite <rewrite id>` checks it, records it, and writes two files. Keep
+them apart:
+
+- `video-prompt.md` is the assembled draft of the model prompt, never
+  pasted as it is: one sentence on length and shots, art direction, characters and
+  props, the shots in playing order (picture, action, camera,
+  performance, sound and lines together under each), audio, negatives.
+- `alignment.md`, the alignment sheet, is for your person and never for
+  the model: length, shot count, label, warnings, the punchline
+  explained, reasons.
+
+Then always make the final pass: in a copy of the draft, cut what is said
+twice (the sheet lists the likely places) and what the model cannot show
+or sound, and reword nothing. File the copy with `bungo video-prompt
+--story <id> --final <video-prompt id> --text-file <your copy>`: bungo
+checks that it only cuts, counts its characters and writes
+`final-prompt.md` (a later copy is `final-prompt-2.md`: the latest is the
+one), the one text your person pastes (procedure
+`video-prompt`, "The final pass").
+
+It warns, never blocks, when the piece runs over Kling 4.5's 45 seconds
+or under its 3, or the prompt over its length limit, when the prompt is outside the 4,000
+to 7,000 characters aimed for (a guide), when the
 rewrite's reviewer did not pass its camera or video prompt check (with
 the breaks), when the punchline ends before the piece does, and when the
-prompt is longer than a `max_chars` your person set; it prints the
+prompt is longer than a `max_chars` your person set; the sheet gives the
 prompt's length and the longest camera text (a warning past a
 `max_camera_chars` your person set). It also warns of a spoken line
 that cannot be said in its seconds, of a scene whose lines together do
@@ -345,7 +365,7 @@ Read one with `bungo --skill <name>`.
 - `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
 - `workflow`: the process a series' pieces went through, derived from the ledger; your person's edits to it in their words; what next recommends and warns from it.
 - `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.
-- `video-prompt`: one paste-ready prompt, one generation request for the whole piece: the fields the writer fills, the checks, `bungo video-prompt`.
+- `video-prompt`: a prompt for Kling 4.5 text to video, one generation request for the whole piece: the fields the writer fills, the checks, `bungo video-prompt`, what goes to the model and what to your person, the final pass and the copy your person pastes.
 
 ## References
 

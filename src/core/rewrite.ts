@@ -2058,7 +2058,7 @@ export interface RewriteRecord {
   series?: { id: string; episode: number; bible_digest: string };
   /**
    * The single-shot video prompt mode this rewrite ran in (D-67), when its
-   * style configured one: the label, free text bungo never reads. Absent
+   * style configured one: the label, free text for the person. Absent
    * for a plain rewrite.
    */
   video_prompt?: { label: string | null };

@@ -34,6 +34,7 @@ import {
   cmdStoryLimits,
   cmdTechnique,
   cmdVideoPrompt,
+  cmdVideoPromptFinal,
   cmdWorkflow,
   type CommandResult,
   type Deps,
@@ -112,6 +113,7 @@ export const VALUE_FLAGS = new Set([
   "url",
   "visibility",
   "text-file",
+  "final",
   "decided-by",
   "text",
   "start-timeout",
@@ -229,7 +231,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "production reaction": ["story", "build", ...RELAY],
   "production release": ["story", "build", "url", "visibility"],
   "production list": ["story"],
-  "video-prompt": ["story", "rewrite", "label", "dry-run"],
+  "video-prompt": ["story", "rewrite", "label", "final", "text-file", "dry-run"],
   "workflow derive": ["series"],
   "workflow show": ["series", "story"],
   "workflow edit": ["series", "story", "skip", "restore", "add", "after", "before", ...RELAY],
@@ -792,7 +794,7 @@ export async function main(
         // A value given empty, blank or over several lines is refused before
         // anything is read (D-69): an empty shell variable never picks
         // another rewrite or drops the label in silence.
-        for (const name of ["story", "rewrite", "label"]) {
+        for (const name of ["story", "rewrite", "label", "final", "text-file"]) {
           const value = one(parsed, name);
           if (value !== undefined && value.trim() === "")
             throw configError(
@@ -807,6 +809,27 @@ export async function main(
         }
         const rewrite = one(parsed, "rewrite");
         const label = one(parsed, "label");
+        // Filing the final-pass copy of a prompt already made (D-84).
+        const final = one(parsed, "final");
+        const textFile = one(parsed, "text-file");
+        if (final !== undefined || textFile !== undefined) {
+          if (final === undefined || textFile === undefined)
+            throw configError(
+              "missing_value",
+              "--final <video-prompt id> and --text-file <path> go together: the prompt the final pass was made on, and the file that holds your copy. Nothing was read or recorded.",
+            );
+          if (rewrite !== undefined || label !== undefined)
+            throw configError(
+              "invalid_value",
+              "--final files a copy of a prompt already made, so it takes no --rewrite and no --label. Nothing was read or recorded.",
+            );
+          result = await cmdVideoPromptFinal(deps, project, need(parsed, "story"), {
+            final,
+            textFile,
+            dryRun: parsed.flags.has("dry-run"),
+          });
+          break;
+        }
         result = await cmdVideoPrompt(deps, project, need(parsed, "story"), {
           ...(rewrite !== undefined ? { rewrite } : {}),
           ...(label !== undefined ? { label } : {}),
