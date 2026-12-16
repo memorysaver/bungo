@@ -974,7 +974,8 @@ export function buildModelPrompt(input: {
   const alsoThere: NearRepeat[] = [];
   for (const given of input.negatives) {
     // On one line, as it is written below: a ban wrapped in its field is that ban (D-90).
-    const text = spaced(inner(named(given.text, given.from))).replace(/\s*[\r\n]\s*/g, " ");
+    // What a quote in it holds stays as it is, its lines too (D-94).
+    const text = onOneLine(inner(named(given.text, given.from)));
     const line: Line = { from: given.from, text };
     const ban = FORBIDS.test(line.text);
     const twin =
@@ -987,7 +988,7 @@ export function buildModelPrompt(input: {
         alsoThere.push({
           from: said.from,
           where: units.find((unit) => unit.from === said.from)?.where ?? said.from,
-          text: sentence.replace(/\s+/g, " ").trim(),
+          text: onOneLine(sentence),
           again: [{ from: line.from, where: "Negatives", text: line.text, same_words: false }],
         });
       }
@@ -1121,10 +1122,25 @@ function oneLine(text: string): string {
 export const NEGATIVES_LEAD =
   'Not allowed, seen or heard (an entry that itself says "no" is the same ban, never its opposite): ';
 
-/** The negatives on one line, as written and in their order (D-82, D-84). */
-function negativeLine(texts: readonly string[]): string {
-  const list = texts.join("; ");
-  return `${NEGATIVES_LEAD}${/[.!?…。！？]["'”’)\]」』]*$/u.test(list) ? list : `${list}.`}`;
+/** A text with its lines joined and one space for each run of them, but for what it quotes (D-94). */
+function onOneLine(text: string): string {
+  return outsideQuotes(text.replace(/\r\n?/g, "\n"), (part) => part.replace(/\s+/g, " ")).trim();
+}
+
+/**
+ * The negatives behind their lead, as written and in their order (D-82,
+ * D-84): on one line, but that a quote of several lines keeps them, each
+ * further one set in as under a bullet, which the final pass reads as the
+ * same text (D-94).
+ */
+export function negativeText(parts: readonly PromptPart[]): string {
+  const list = parts.map((p) => onOneLine(p.text)).join("; ");
+  const [first = "", ...rest] =
+    `${NEGATIVES_LEAD}${/[.!?…。！？]["'”’)\]」』]*$/u.test(list) ? list : `${list}.`}`.split("\n");
+  return [
+    noHtmlHeading(first),
+    ...rest.map((line) => (line.trim() === "" ? "" : `  ${noHeading(line)}`)),
+  ].join("\n");
 }
 
 /** The model prompt as it is pasted: the opening sentence, then its sections (D-82). */
@@ -1132,8 +1148,7 @@ export function modelPromptMarkdown(model: ModelPrompt): string {
   const lines = [model.opening];
   for (const section of model.sections) {
     lines.push("", `## ${section.title}`);
-    if (section.key === "negatives")
-      lines.push("", negativeLine(section.parts.map((p) => oneLine(p.text))));
+    if (section.key === "negatives") lines.push("", negativeText(section.parts));
     else if (section.parts.length > 0) lines.push("", ...bullets(section.parts));
     for (const shot of section.shots ?? [])
       lines.push("", `### ${shot.title}`, "", ...bullets(shot.parts));
@@ -1215,8 +1230,13 @@ export function alignmentMarkdown(input: AlignmentInput): string {
         shown.map((r) => {
           // The places that say it in one wording are listed together.
           const wordings = new Map<string, string[]>();
+          const flat = (text: string): string => sameKey(text.replace(/\s+/g, " "));
           for (const a of r.again) {
-            const key = a.same_words ? "in the same words" : `as "${brief(a.text)}"`;
+            const key = a.same_words
+              ? "in the same words"
+              : flat(a.text) === flat(r.text) && sameKey(a.text) !== sameKey(r.text)
+                ? "in the same words, but with other spaces or lines inside its quotes, so it may be another thing to see"
+                : `as "${brief(a.text)}"`;
             wordings.set(key, [...(wordings.get(key) ?? []), a.where]);
           }
           return `${r.where}: "${brief(r.text)}". Again, ${[...wordings].map(([how, where]) => `${how}: ${where.join("; ")}`).join(". Again, ")}.`;

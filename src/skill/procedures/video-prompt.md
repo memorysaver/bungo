@@ -406,8 +406,9 @@ file the draft unchanged.
      goes only with its whole sentence. In a camera line what the move
      follows ("— the duck walking past") and the lens ("50mm lens.") can
      each go on their own. Quoted text, and the words a sound stands on
-     (`Sound on "…":`), are never cut in part, also over several lines. Leave each
-     line's indent and its "- " as they are: they say what it stands under.
+     (`Sound on "…":`), are never cut in part, also over several lines. Cut
+     words, never change a space: each line keeps its indent, its "- " and
+     its spacing, which say what it stands under.
 
    Every section keeps something: a pass never cuts the art direction, the
    audio or the negatives whole. A camera move that runs "on through the

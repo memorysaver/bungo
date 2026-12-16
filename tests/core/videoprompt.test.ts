@@ -4690,7 +4690,8 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       },
     );
     expect(check(freezer + " A cup.", " A cup.", "").problems).not.toEqual([]);
-    expect(check("A  cup on “A  B”. Pip waits.", "A  cup", "A cup").problems).toEqual([]);
+    // A copy only cuts: spaces between words stay too (D-94).
+    expect(check("A  cup on “A  B”. Pip waits.", "A  cup", "A cup").problems).not.toEqual([]);
   });
 
   test("cutting the never-cut one of two equal lines is told as that (D-92)", () => {
@@ -4751,9 +4752,9 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     expect(problems("    - Sound: clack\n", "     - Sound: clack\n")).not.toEqual([]);
     expect(problems("    over two lines", "        over two lines")).not.toEqual([]);
     expect(problems("- A board", "-  A board")).not.toEqual([]);
-    // Spaces at a line's end and between its words are the page's, as before.
+    // Spaces at a line's end are the page's, as before; those between its words are not (D-94).
     expect(problems("  - At 5 s:\n", "  - At 5 s:  \n")).toEqual([]);
-    expect(problems("over two lines", "over  two lines")).toEqual([]);
+    expect(problems("over two lines", "over  two lines")).not.toEqual([]);
   });
 
   test("a bracket or a quote never closes inside what another one holds (D-93)", () => {
@@ -4892,6 +4893,175 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     expect(isCutOf(ticks(800), ticks(799))).toBe(true);
     expect(isCutOf(ticks(800), ticks(3))).toBe(true);
     expect(performance.now() - began).toBeLessThan(10_000);
+  });
+
+  test("no space or tab of a line is ever changed, only words are cut (D-94)", () => {
+    const built = build((doc) => {
+      doc.scenes[0].picture = "A board over the stove, a red cup.\n  Two spoons, a fork.";
+      doc.scenes[0].beats = [
+        { seconds: [0, 4], action: "Pip waits" },
+        { seconds: [4, 7], action: "Pip turns, slowly", performance: "brows up" },
+      ];
+      doc.scenes[0].sound = {
+        bed: "kitchen hum",
+        music: null,
+        cues: [{ at: 5, sound: "clack", serves: "the beat" }],
+      };
+      doc.piece.dialogue_lock.lines = [{ speaker: "Pip", line: "Now.", at_seconds: 5 }];
+      doc.scenes[0].dialogue = [{ speaker: "Pip", line: "Now.", at_seconds: 5 }];
+      doc.scenes[1].dialogue = [];
+    });
+    const draft = built.markdown;
+    const problems = (text: string) =>
+      checkFinalPrompt({ draft, model: built.prompt.model, text }).problems;
+    const beat = draft.split("\n").find((line) => /^ *- From 4 s: /.test(line)) ?? "";
+    expect(beat).not.toBe("");
+    const after = draft.slice(draft.indexOf(beat) + beat.length + 1).split("\n");
+    const under = /^ */.exec(beat)?.[0].length ?? 0;
+    for (const n of [0, 1, 2])
+      expect(/^ */.exec(after[n] ?? "")?.[0].length, after[n]).toBeGreaterThan(under);
+    for (const gap of [" \t", "\t", "  ", "\t ", " \u00a0", "\u00a0", "\u3000", ""]) {
+      const text = draft.replace(beat, beat.replace("- ", `-${gap}`));
+      expect(text).not.toBe(draft);
+      expect(problems(text), JSON.stringify(gap)).not.toEqual([]);
+    }
+    expect(problems(draft.replace(beat, beat.replace("- ", "- \t"))).join("\n")).toContain(
+      "differs from the draft in its spaces",
+    );
+    // The same in a line that is cut as well, after its lead, and where its first part goes.
+    for (const [from, to] of [
+      ["- From 4 s: Pip turns, slowly", "- \tFrom 4 s: Pip turns"],
+      ["- From 4 s: Pip turns, slowly", "- From 4 s: \tPip turns"],
+      ["- A board over the stove, a red cup.", "- \tA board over the stove."],
+      ["- A board over the stove, a red cup.", "-  A red cup."],
+      ["    Two spoons, a fork.", "  \tTwo spoons."],
+    ] as const) {
+      expect(draft).toContain(from);
+      expect(problems(draft.replace(from, to)), JSON.stringify(to)).not.toEqual([]);
+    }
+    expect(problems(draft.replace("Pip turns, slowly", "Pip turns"))).toEqual([]);
+    // By construction: a space or a tab more, at any place of any line but its end, is refused.
+    const lines = draft.trimEnd().split("\n");
+    for (const [n, line] of lines.entries())
+      for (let i = 0; i < line.length; i += 1)
+        if (i === 0 || /\s/.test(line[i - 1] ?? ""))
+          for (const more of [" ", "\t"]) {
+            const text = lines.with(n, line.slice(0, i) + more + line.slice(i)).join("\n");
+            expect(problems(text), JSON.stringify(text.split("\n")[n])).not.toEqual([]);
+          }
+  });
+
+  test("a line of a text stays as far in as the draft has it when what is before it goes (D-94)", () => {
+    const from = "- A pan,\n  a lid,\n    a red cup, a fork.";
+    expect(isCutOf(from, "- A pan,\n    a red cup, a fork.")).toBe(true);
+    expect(isCutOf(from, "- A pan,\n    a fork.")).toBe(true);
+    expect(isCutOf(from, "- A pan,\n  a red cup, a fork.")).toBe(false);
+    expect(isCutOf(from, "- A pan, a red cup, a fork.")).toBe(false);
+  });
+
+  test("a quote that opens after a letter or a number is a quote (D-94)", () => {
+    const pictured = (picture: string) =>
+      build((doc) => {
+        doc.scenes[0].picture = picture;
+      });
+    for (const [open, close] of [
+      ['r"', '"'],
+      ["r'", "'"],
+      ["r`", "`"],
+      ["rb“", "”"],
+      ['版本8"', '"'],
+      ['5 "', '"'],
+    ]) {
+      const named = `The screen [shows ${open}Type ], Scene 2, then Enter${close}]`;
+      const built = pictured(named);
+      expect(built.markdown).toContain(named);
+      expect(built.warnings.join("\n"), named).toContain("because it stands in quotes");
+      const menu = `The screen (shows ${open}1) Tea, 2) Cake, 3) Jam${close})`;
+      const listed = pictured(menu);
+      expect(listed.markdown).toContain(menu);
+      const { problems } = checkFinalPrompt({
+        draft: listed.markdown,
+        model: listed.prompt.model,
+        text: listed.markdown.replace(" 2) Cake,", ""),
+      });
+      expect(problems, menu).not.toEqual([]);
+    }
+    // An inch, a foot and an apostrophe hold nothing.
+    for (const [from, to] of [
+      ['- A menu (red, 5" wide) hangs. Pip waits.', "- A menu hangs. Pip waits."],
+      ['- A tray (5" by 7") tips, a cup falls.', '- A tray (5" by 7") tips.'],
+      ["- O'Brien waves, a cup tips.", "- O'Brien waves."],
+      ["- Pip's cup (the cat's) tips, a spoon falls.", "- Pip's cup (the cat's) tips."],
+      ["- The dogs' bowl (the kids') tips, a cup falls.", "- The dogs' bowl (the kids') tips."],
+      ["- L'eau monte, la tasse tombe.", "- L'eau monte."],
+    ] as const)
+      expect(isCutOf(from, to), from).toBe(true);
+  });
+
+  test("a negative keeps the spaces and the lines of what it quotes (D-94)", () => {
+    const banned = (...negatives: unknown[]) =>
+      build((doc) => {
+        doc.piece.negatives = negatives;
+      });
+    const spaces = banned(
+      { text: "no  sign\nat all", except: "the one reading “NO  ENTRY”" },
+      "a sign “NO  ENTRY”",
+      "a sign “NO ENTRY”",
+    );
+    expect(spaces.markdown).toContain(
+      "no sign at all, except the one reading “NO  ENTRY”; a sign “NO  ENTRY”; a sign “NO ENTRY”.",
+    );
+    const lines = banned("a sign “NO\nENTRY”", "a sign “NO ENTRY”", "a\nsign  “NO ENTRY”", "a hat");
+    expect(lines.markdown).toContain("a sign “NO\n  ENTRY”; a sign “NO ENTRY”; a hat.");
+    expect(lines.prompt.model.left_out.map((l) => l.from)).toEqual(["piece.negatives[2]"]);
+    const check = (built: typeof lines, from: string, to: string) => {
+      expect(built.markdown).toContain(from);
+      return checkFinalPrompt({
+        draft: built.markdown,
+        model: built.prompt.model,
+        text: built.markdown.replace(from, to),
+      }).problems;
+    };
+    expect(check(lines, "", "")).toEqual([]);
+    expect(check(lines, "; a hat", "")).toEqual([]);
+    expect(check(lines, " a sign “NO ENTRY”;", "")).toEqual([]);
+    expect(check(lines, " a sign “NO\n  ENTRY”;", "")).toEqual([]);
+    expect(check(lines, "“NO\n  ENTRY”", "“NO ENTRY”")).not.toEqual([]);
+    expect(check(spaces, "“NO  ENTRY”; a", "“NO ENTRY”; a")).not.toEqual([]);
+    // A list, a blank line or a heading in the quote is the quote's.
+    const list = banned("a hat", "a menu “Tea\n- 1 °C\n\n# Cake”", "a cup");
+    expect(list.markdown).toContain("a menu “Tea\n  - 1 °C\n\n  \\# Cake”; a cup.");
+    expect(check(list, "", "")).toEqual([]);
+    expect(check(list, "  - 1 °C\n", "")).not.toEqual([]);
+  });
+
+  test("a pointer says when only the spaces in quotes differ (D-94)", () => {
+    const told = "in the same words, but with other spaces or lines inside its quotes";
+    for (const [end, start] of [
+      ["The display reads “NO ENTRY”", "The display reads “NO\nENTRY”"],
+      ["The display reads “NO ENTRY”", "The display reads “NO  ENTRY”"],
+      ["The big red display now reads “NO ENTRY”", "The big red display now reads “NO\nENTRY”"],
+      ["“NO ENTRY”", "“NO\nENTRY”"],
+    ] as const) {
+      const built = build((doc) => {
+        doc.scenes[0].state = { start: "lever up", end };
+        doc.scenes[1].state = { start, end: "lever down" };
+      });
+      const again = built.prompt.model.near_repeats
+        .flatMap((n) => n.again)
+        .filter((a) => a.from === "scenes.scene-2.state.start");
+      expect(again, start).toHaveLength(1);
+      expect(again[0], start).toMatchObject({ same_words: false, text: start });
+      expect(sheet(built), start).toContain(told);
+    }
+    const plain = build((doc) => {
+      doc.scenes[0].state = {
+        start: "lever up",
+        end: "The big red lever  is\ndown, the lamp glows",
+      };
+      doc.scenes[1].state = { start: "The big red lever is down; smoke", end: "lever down" };
+    });
+    expect(sheet(plain)).not.toContain(told);
   });
 
   test("of two equal lines the one that is never cut is the one that stays (D-91)", () => {

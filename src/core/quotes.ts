@@ -1,5 +1,5 @@
 /**
- * Where quoted text ends (D-86 to D-93), for the places that must not
+ * Where quoted text ends (D-86 to D-94), for the places that must not
  * touch it: the final-pass check, which never splits it, the reader of
  * scene names, which never changes it, and the comparing of two texts,
  * which never sets its spaces aside. Wherever the marks can be read in
@@ -86,6 +86,33 @@ function sameMarkEnd(text: string, at: number): number {
 }
 
 /**
+ * Whether the mark at `at`, which no mark closes for certain, is an inch
+ * beside something that `close` closes (D-94): it stands after a number, and
+ * the next mark like it, if any, comes before anything that could close what
+ * is around it. Any other, as the one in r"Type ]", opens a quote.
+ */
+function isInch(text: string, at: number, close: string): boolean {
+  if (!MEASURED.test(text.slice(0, at))) return false;
+  const next = text.indexOf(text[at] ?? "", at + 1);
+  return next === -1 || !Array.from(text.slice(at + 1, next)).some((mark) => close.includes(mark));
+}
+
+/**
+ * Where a quote that opens right after a letter or a number ends (D-94), as
+ * in r'Type ]'; -1 when the mark is an apostrophe: a word's own ending
+ * follows it, or nothing after it can close a quote.
+ */
+function prefixedEnd(text: string, at: number): number {
+  const after = text.slice(at + 1);
+  if (/^(?:\s|$|(?:s|t|d|m|ll|re|ve|n|em|clock)(?!\p{L}))/iu.test(after)) return -1;
+  const end = singleEnd(text, at);
+  return end === text.length ||
+    (LETTER.test(text[end - 1] ?? "") && LETTER.test(text[end + 1] ?? ""))
+    ? -1
+    : end;
+}
+
+/**
  * Whether the place `i` stands in a quote or a bracket of another kind that
  * opened after `at` and closes after `i` (D-93): a mark there is that one's
  * text, as the bracket in “Type ], then Enter”.
@@ -96,7 +123,12 @@ function within(text: string, at: number, i: number): boolean {
     const here = text[k] ?? "";
     if (here === own || (CLOSES[own] ?? (/[‘‚]/.test(own) ? "’‘" : own)).includes(here)) continue;
     const end = quoteEnd(text, k);
-    if (end === -1 || end === text.length) continue;
+    if (end === -1) continue;
+    if (end === text.length) {
+      // Where it ends nobody can tell, so this mark may be its own (D-94).
+      if (!/['‘‚]/.test(here) && !isInch(text, k, text[i] ?? "")) return true;
+      continue;
+    }
     if (end > i) return true;
     k = end;
   }
@@ -188,7 +220,8 @@ export function quoteEnd(text: string, at: number): number {
 function endFrom(text: string, at: number): number {
   const open = text[at] ?? "";
   const before = text[at - 1] ?? "";
-  if (/[‘‚]/.test(open) || (open === "'" && !JOINED.test(before))) return singleEnd(text, at);
+  if (open === "'" && JOINED.test(before)) return prefixedEnd(text, at);
+  if (/['‘‚]/.test(open)) return singleEnd(text, at);
   const close = CLOSES[open];
   if (close === undefined) return -1;
   if (close === open) return sameMarkEnd(text, at);
@@ -207,7 +240,7 @@ function endFrom(text: string, at: number): number {
       if (inner === -1) continue;
       if (inner < text.length) i = inner;
       // Nobody can tell whether a bracket closes in a quote that never does.
-      else if (!quotes && !JOINED.test(text[i - 1] ?? "")) return text.length;
+      else if (!quotes && !isInch(text, i, close)) return text.length;
     }
   }
   return text.length;

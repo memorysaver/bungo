@@ -6,6 +6,7 @@
  * A repeat that shares no words is not found, and the reader is told so.
  */
 
+import { outsideQuotes } from "./quotes.ts";
 import { moves } from "./videowords.ts";
 
 /** A text of the model prompt, and where it holds. */
@@ -87,9 +88,23 @@ export function tellingWords(text: string): Set<string> {
   return out;
 }
 
-/** A text in clauses long enough to compare: a shorter one joins the next, and a short last one is left aside. */
+/** Stands for a line's end outside quotes, until a text is in its clauses. */
+const BREAK = "\uE000";
+
+/** The spaces of a clause that are not one plain space: only a quote keeps such (D-94). */
+const quotedSpaces = (text: string): string => (text.match(/\s{2,}|[^\S ]/g) ?? []).join("|");
+
+/**
+ * A text in clauses long enough to compare: a shorter one joins the next,
+ * and a short last one is left aside. Spaces are evened out but for those in
+ * quotes, and no clause ends where a quote has a line's end or a second
+ * space, so two that differ in those alone are seen to (D-94).
+ */
 function clausesOf(text: string): string[] {
-  const pieces = text.split(/(?<=[.!?;,…—])\s+|(?<=[。！？；，、])|\n+/u);
+  const even = outsideQuotes(text.replace(/\r\n?/g, "\n"), (part) =>
+    part.replace(/\s*\n\s*/g, BREAK).replace(/\s+/g, " "),
+  );
+  const pieces = even.split(/(?<=[.!?;,…—]) (?!\s)|(?<=[。！？；，、])(?!\s{2}|[^\S ])|\uE000+/u);
   const out: string[] = [];
   let held = "";
   for (const piece of pieces) {
@@ -210,7 +225,8 @@ export function nearRepeats(
         from: b.unit.from,
         where: b.unit.where,
         text: b.text,
-        same_words: sameKey(a.text) === sameKey(b.text),
+        same_words:
+          sameKey(a.text) === sameKey(b.text) && quotedSpaces(a.text) === quotedSpaces(b.text),
       });
     }
     if (again.length > 0)

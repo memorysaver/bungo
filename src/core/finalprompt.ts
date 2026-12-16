@@ -7,7 +7,7 @@
  * never a word out of a part that stays. Whether a cut lost meaning is for
  * the agent and the person, who are shown every cut.
  */
-import { bullets, type ModelPrompt, NEGATIVES_LEAD } from "./videoparts.ts";
+import { bullets, type ModelPrompt, NEGATIVES_LEAD, negativeText } from "./videoparts.ts";
 import { quoteEnd } from "./quotes.ts";
 import { noHeading } from "./videowords.ts";
 
@@ -45,8 +45,8 @@ const blank = (line: string): boolean => line.trim() === "";
 /** What opens a line; in "-2 °C" the sign is the text's own (D-86). */
 const BULLET = /^ *- /;
 
-/** The spaces a line opens with, with its bullet and what follows that. */
-const opening = (line: string): string => /^[ \t]*(?:- +)?/.exec(line)?.[0] ?? "";
+/** The indent of a line, with its bullet if it has one. */
+const OPENS = /^ *(?:- )?/;
 
 /** A line's text as it is written, but for the spaces each of its lines ends in, which are the page's. */
 const written = (block: Block): string =>
@@ -95,50 +95,39 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
 }
 
 /**
- * A line's text without its bullet, with one space for each run of them and
- * no blank line. What stands in quotes or brackets is as it was written
- * (D-93), so each quote of a copy is compared with the one in its place.
+ * A line's text without its indent and its bullet, and as it is written in
+ * all else (D-94): the spaces after the bullet, the indent of each further
+ * line and the spaces between words are part of it, so a copy that changes
+ * one has another text. Only the blank lines outside quotes are set aside.
  */
 function bodyOf(block: Block): string {
-  const text = written(block).replace(BULLET, "");
-  const tidy = (part: string): string => part.replace(/[ \t]*\n\s*/g, "\n").replace(/[ \t]+/g, " ");
+  const text = written(block).replace(block.depth > 2 ? OPENS : "", "");
   let made = "";
   let from = 0;
   for (const [a, b] of heldIn(text)) {
-    made += tidy(text.slice(from, a)) + text.slice(a, b + 1);
+    made += text.slice(from, a).replace(/\n+/g, "\n") + text.slice(a, b + 1);
     from = b + 1;
   }
-  return (made + tidy(text.slice(from))).trim();
+  return made + text.slice(from).replace(/\n+/g, "\n");
 }
 
 /**
- * Whether the copy's line stands where the draft's does on the page (D-93).
- * Its indent says what it is under: one space more or less, or a second one
- * after the bullet, and Markdown puts the lines below it beside it.
+ * Whether the copy's line stands where the draft's does on the page (D-93):
+ * its indent and its "- " are the draft's, and so are the blank lines that
+ * change what a line is. All other spaces are in its text.
  */
 function placedAlike(from: Block, to: Block): boolean {
-  const [was, is] = [opening(from.raw[0] ?? ""), opening(to.raw[0] ?? "")];
-  // Where its first part was cut, what follows the bullet is one space.
-  if (is !== was && is !== was.replace(/- +$/, "- ")) return false;
+  const [was, is] = [from, to].map((block) => OPENS.exec(block.raw[0] ?? "")?.[0]);
+  if (is !== was) return false;
   // A text's own line after a list in that text: without its blank line it is the list's.
-  if (!BULLET.test(was) && (from.parent?.depth ?? 0) > 2 && from.gap > 0 !== to.gap > 0)
+  if (!was?.endsWith("- ") && (from.parent?.depth ?? 0) > 2 && from.gap > 0 !== to.gap > 0)
     return false;
-  const [old, now] = [from, to].map((block) =>
-    block.raw
-      .slice(1)
-      .filter((line) => !blank(line))
-      .map(opening),
-  ) as [string[], string[]];
   // A line set in four spaces or more is code after a blank line and text without one.
   const set = (from.depth - 3) * 2 + 2 + 4;
-  if (
-    [...old, ...now].some((indent) => indent.search(/\S|$/) >= set) &&
-    from.raw.map(blank).join() !== to.raw.map(blank).join()
-  )
-    return false;
-  return old.length === now.length
-    ? old.every((indent, n) => indent === now[n])
-    : now.every((indent) => old.includes(indent));
+  const deep = [from, to].some((block) =>
+    block.raw.slice(1).some((line) => !blank(line) && line.search(/\S/) >= set),
+  );
+  return !deep || from.raw.map(blank).join() === to.raw.map(blank).join();
 }
 
 /** What opens a line and says what it is or when: kept as long as the line is. */
@@ -327,8 +316,6 @@ const MOST_STEPS = 2_000_000;
 /** Whether text `to` is text `from` with whole sentences, or whole parts of one, taken out. */
 function cutsOnly(from: string, to: string, entries: boolean): boolean {
   const all = clausesOf(from, entries);
-  const flat = (mark: string): string[] =>
-    mark.trim() === "" ? [mark] : [mark, mark.replace(/\n/g, " ")];
   let steps = 0;
   /** Where the copy can go on after part `i`, kept, whose text ends at `at`: the next part it keeps, and its end. */
   function* after(i: number, at: number): Generator<[number, number]> {
@@ -338,6 +325,8 @@ function cutsOnly(from: string, to: string, entries: boolean): boolean {
     let opener = -1;
     let apart = 0;
     let joins = i < 0 ? [""] : [];
+    // The line the next part stands on, where it is not the one part `i` ends on: its break and its indent.
+    let line = "";
     for (let j = i + 1; j < all.length; j += 1) {
       steps += 1;
       const part = all[j] as Clause;
@@ -355,11 +344,14 @@ function cutsOnly(from: string, to: string, entries: boolean): boolean {
       if (last && i >= 0) {
         if (last.apart > apart) joins = [];
         apart = Math.max(apart, last.apart);
-        if (last.apart === apart)
-          for (const mark of flat(last.mark)) if (!joins.includes(mark)) joins.push(mark);
+        if (last.apart === apart && !joins.includes(last.mark)) joins.push(last.mark);
+        const spaces = last.mark.slice(last.mark.trimEnd().length);
+        if (spaces.includes("\n")) line = spaces;
       }
       if (part.sentence === tied || part.half === opener) continue;
-      for (const join of joins) {
+      for (const mark of joins) {
+        // What opens a line of the draft opens one in the copy, as far in (D-94).
+        const join = line === "" ? mark : mark.trimEnd() + line;
         if (!to.startsWith(join, at)) continue;
         for (const form of part.forms) {
           // Only a part that did not open a sentence in the draft, and does now.
@@ -425,6 +417,9 @@ function fits(from: Block, to: Block): "same" | "cut" | null {
   const rest = (body: string): string => body.slice(lead.length).trim();
   // Only what a line opens with may be left of it: "From 3 s:", for what stands under it.
   if (rest(to.body) === "") return lead === "" ? null : "cut";
+  // Whatever part comes first in the copy, it stands as far from the bullet or the lead (D-94).
+  const spaces = (body: string): string => /^\s*/.exec(body.slice(lead.length))?.[0] ?? "";
+  if (spaces(from.body) !== spaces(to.body)) return null;
   return cutsOnly(rest(from.body), rest(to.body), lead === NEGATIVES_LEAD.trim()) ? "cut" : null;
 }
 
@@ -533,8 +528,11 @@ function markWhole(at: readonly Block[], model: ModelPrompt): void {
   take(1, "The opening sentence");
   for (const section of model.sections) {
     take(1);
-    if (section.key === "negatives") take(1);
-    else
+    if (section.key === "negatives") {
+      const text = negativeText(section.parts);
+      markQuoted(at.slice(n), text);
+      take(linesOf(text).length);
+    } else
       for (const p of section.parts) {
         markQuoted(at.slice(n), p.text.replace(/\r\n?/g, "\n"));
         take(
@@ -613,7 +611,7 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
     if (plain.size > matched.size) matched = plain;
   }
   const placed = new Set(matched.values());
-  const shown = (block: Block): string => block.body.replace(/\s+/g, " ");
+  const shown = (block: Block): string => block.body.replace(/\s+/g, " ").trim();
   const problems: string[] = [];
   // A line that stays when the line it stands under is gone would be read
   // under another: another second, another shot, another section.
@@ -695,8 +693,9 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
     if (bare && to.kids.length === 0 && (from.kids.length > 0 || from.body !== to.body))
       problems.push(`"${shown(to)}" has nothing left under it.`);
     // A cut never turns the draft's text into structure.
-    const texts = to.body.split("\n");
-    const before = new Set(from.body.split("\n"));
+    const linesIn = (body: string): string[] => body.split("\n").map((line) => line.trim());
+    const texts = linesIn(to.body);
+    const before = new Set(linesIn(from.body));
     for (const line of texts)
       if (to.depth > 2 && !before.has(line) && makesStructure(line))
         problems.push(
