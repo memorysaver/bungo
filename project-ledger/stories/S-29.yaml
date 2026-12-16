@@ -62,15 +62,15 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-16T09:34:13.632Z
-updated_at: 2026-12-16T11:24:08.724Z
+updated_at: 2026-12-16T11:24:46.419Z
 data:
   base: 0e0518e
   branch: feat/video-prompt-split
-  feature_commits_through: e2a3cb6
+  feature_commits_through: 73c737d
   released_in: 0.24.0
   verification:
     aep_bound_evidence: 'none: the worktree was assigned before the story existed, so no attempt was dispatched and aep verify run was not used. The checks were run in the worktree.'
-    bdd_coverage_c49:
+    bdd_coverage_c50:
     - 'two-parts, negatives-line, over-the-limit-duration, other-label: tests/core/videoprompt.test.ts ''what is for the person is on the sheet only'', ''no negative reads as its opposite...''; tests/host/video-prompt.test.ts ''the writer and reviewer get the craft references...'', ''a piece over 45 s is told...'''
     - 'one-shot-list, seconds-once: tests/core/videoprompt.test.ts ''the model prompt is one list of shots...'', ''a second is written once...'''
     - 'heard-in-order, quoted-cue, shot-names: tests/core/videoprompt.test.ts ''what is heard stands in the order it is heard...'', ''a line with no second never comes before...'', ''a cue on quoted words...'', ''a scene named by its id...'''
@@ -100,15 +100,21 @@ data:
     - 'final-pass-case: tests/core/videoprompt.test.ts ''a letter changes its case only where a cut makes it open a sentence'''
     - 'final-pass-quotes (D-88): tests/core/videoprompt.test.ts ''quoted text is never split...'''
     - 'too-short: tests/core/videoprompt.test.ts ''a piece under 3 s is told...''; tests/host/video-prompt.test.ts ''a piece under 3 s is made and recorded, and never called ready to paste'''
-    changed_expectations: Tests that read the eight sections out of the Markdown now read them from the record (prompt.sections), where they stand unchanged; heading, label, length and header tests read the model prompt and the sheet. A null label is now Kling 4.5. The length warning says "The model prompt has ...".
-    independent_review: 'review 1 at dc3362c: one approval with fixes, one block; every finding fixed at 8cdcd6c (D-84). Review 2 at 51bb59f: one approval with fixes (2 required, 1 release measurement, 3 optional), one block (4 high, 4 medium, 1 low); every code finding fixed at ed85988 (D-85). The release measurement, the length of a real piece after its final pass, is not a code finding and is made outside this story. Review 3 at 16f9392: one approval with fixes (1 required, 1 release condition, 5 optional), one block (2 high, 3 medium, 1 low, 1 optional); every code and wording finding fixed at 3d5338f (D-86). Review 4 at 0eff892: one approval with fixes (2 required, 1 release condition, 2 optional), one block (2 high, 3 medium); every code and wording finding fixed at 52495d3, with the docs at 29b3f61 (D-87). The six tests that carry those cases fail on the code of 0eff892. Review 5 at c114a64: one approval with fixes (1 required, 1 release condition, 2 optional), one block (3 high, 3 medium); every code and wording finding fixed at fbe7d23, with the docs at e60d80f (D-88). The twelve tests that carry those cases or the rules they changed fail on the code of c114a64. No review of the fifth fixes yet.'
+    - 'ids-of-any-characters: tests/core/videoprompt.test.ts ''an id of any characters is read once and never hangs the assembly'''
+    - 'capitals-that-count: tests/core/videoprompt.test.ts ''two texts that differ in a capital that counts both stay'', ''two settings are the same only when every sign and word is'''
+    - 'ban-of-a-part: tests/core/videoprompt.test.ts ''a ban under the hands, the space or a part of the sound is no ban of the whole piece'', ''a ban inside a longer sentence of the whole piece is listed beside the negative'''
+    - 'camera-line-cuts: tests/core/videoprompt.test.ts ''a stop before a focal length or a counted thing ends its sentence...'''
+    - 'final-pass-quotes, names-as-text (D-89, the longest plausible quote): tests/core/videoprompt.test.ts ''quoted text is never split...'', ''a name beside a number, inside another name, in quotes...'''
+    - 'the stated limit of scene names: tests/core/videoprompt.test.ts ''a number far from a name is no list: the known limit of the rule'''
+    changed_expectations: Tests that read the eight sections out of the Markdown now read them from the record (prompt.sections), where they stand unchanged; heading, label, length and header tests read the model prompt and the sheet. A null label is now Kling 4.5. The length warning says "The assembled draft has ..." on the draft and "The final-pass copy has ..." on the copy.
+    independent_review: 'review 1 at dc3362c: one approval with fixes, one block; every finding fixed at 8cdcd6c (D-84). Review 2 at 51bb59f: one approval with fixes (2 required, 1 release measurement, 3 optional), one block (4 high, 4 medium, 1 low); every code finding fixed at ed85988 (D-85). The release measurement, the length of a real piece after its final pass, is not a code finding and is made outside this story. Review 3 at 16f9392: one approval with fixes (1 required, 1 release condition, 5 optional), one block (2 high, 3 medium, 1 low, 1 optional); every code and wording finding fixed at 3d5338f (D-86). Review 4 at 0eff892: one approval with fixes (2 required, 1 release condition, 2 optional), one block (2 high, 3 medium); every code and wording finding fixed at 52495d3, with the docs at 29b3f61 (D-87). The six tests that carry those cases fail on the code of 0eff892. Review 5 at c114a64: one approval with fixes (1 required, 1 release condition, 2 optional), one block (3 high, 3 medium); every code and wording finding fixed at fbe7d23, with the docs at e60d80f (D-88). The twelve tests that carry those cases or the rules they changed fail on the code of c114a64. Review 6 at 82bfaa4: one approval with fixes (3 required, 1 release condition, 2 optional), one block (2 high, 2 medium); every code and wording finding fixed at b06ba58, with the docs at c6211d7 (D-89). One of them, a number away from a scene name, is fixed in the contract''s wording as the review allowed, and a test holds the stated limit. Seven tests that carry the others fail on the code of 82bfaa4, and the id that hung the assembly still does there. No review of the sixth fixes yet.'
     manual_run_2026-12-16:
       aep_check: PASS
       aep_spec_check: PASS
       environment: local, linux, node 24
-      head: 74c8b441c910cdb4095eca8e70556bf25a9a7a9d
+      head: 673648c2d13a5628215f192d4f80965d5d41bb6b
       hygiene: grep over the diff clean; over the commit messages clean but for the co-author trailer (trailer_note)
-      npm_run_bundle: dist/cli.mjs as committed (sha256 4f41bdbe130742e1364860a2977a7be77a4f1b51cb77b6ec7829b4b7ffcf6f86)
+      npm_run_bundle: dist/cli.mjs as committed (sha256 547cf3f0943c560cc294328c7eb03ed525fc7af5a1cb6d27f5c2aac9f7facf00)
       npm_run_check: PASS (no warnings, lint errors or type errors in 127 files)
-      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1340 tests)'
+      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1346 tests)'
     trailer_note: Commit messages end with a co-author trailer that holds a noreply address; the tool writes it, and earlier branches have it too. The hygiene check on messages excludes that line and nothing else.
