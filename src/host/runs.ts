@@ -223,6 +223,12 @@ export interface DraftRunFile extends RunCore {
     transition_kinds: string[];
     reference_image_inputs: string[];
   };
+  /**
+   * For the rewrite, cinematography and align steps of a single-shot video
+   * prompt (D-67): the ids of the cards in force, and whether the script
+   * must state a camera on every scene. Its presence marks the mode.
+   */
+  video_prompt?: { card_ids: string[]; require_camera: boolean; standing_negatives?: boolean };
 }
 
 /** The run of the extractor that reads a person's reaction to a round (`bungo feel`). */

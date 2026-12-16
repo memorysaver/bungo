@@ -1,0 +1,152 @@
+schema_version: 1
+kind: story
+id: S-29
+title: 'The video prompt in two parts for Kling 4.5: model prompt, alignment sheet, no repeats, the skill rule (0.24.0)'
+status: pending
+description: 'Implement C-55 (the contract as corrected by D-84 to D-94 after reviews 1 to 11; C-44 to C-54 are replaced) for release 0.24.0 on branch feat/video-prompt-split, based on 0e0518e (the unreleased 0.23.0). The worktree was created before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: reference images, a rewrite that derives either part, any call to a video-generation API, any gate outside the mode''s own checks.'
+refs:
+- C-55
+- D-82
+- D-83
+- D-84
+- D-85
+- D-86
+- D-87
+- D-88
+- D-89
+- D-90
+- D-91
+- D-92
+- D-93
+- D-94
+- RM-84
+paths:
+- AGENTS.md
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- docs/design/README.md
+- docs/design/video-prompt.md
+- project-ledger/changes/C-55/specs/video-prompt/spec.md
+- project-roadmap/decisions/D-82.md
+- project-roadmap/decisions/D-83.md
+- project-roadmap/decisions/D-84.md
+- project-roadmap/decisions/D-85.md
+- project-roadmap/decisions/D-86.md
+- project-roadmap/decisions/D-87.md
+- project-roadmap/decisions/D-88.md
+- project-roadmap/decisions/D-89.md
+- project-roadmap/decisions/D-90.md
+- project-roadmap/decisions/D-91.md
+- project-roadmap/decisions/D-92.md
+- project-roadmap/decisions/D-93.md
+- project-roadmap/decisions/D-94.md
+- project-roadmap/plans/RM-84.md
+- src/cli.ts
+- src/core/compose.ts
+- src/core/finalprompt.ts
+- src/core/nearrepeats.ts
+- src/core/next.ts
+- src/core/packet.ts
+- src/core/quotes.ts
+- src/core/rewrite.ts
+- src/core/scenenames.ts
+- src/core/videoparts.ts
+- src/core/videoprompt.ts
+- src/core/videowords.ts
+- src/help.ts
+- src/host/commands.ts
+- src/skill
+- tests
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-55
+changes:
+- C-55
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-16T09:34:13.632Z
+updated_at: 2026-12-16T12:42:29.160Z
+data:
+  base: 0e0518e
+  branch: feat/video-prompt-split
+  feature_commits_through: 382388a
+  released_in: 0.24.0
+  verification:
+    aep_bound_evidence: 'none: the worktree was assigned before the story existed, so no attempt was dispatched and aep verify run was not used. The checks were run in the worktree.'
+    bdd_coverage_c55:
+    - 'two-parts, negatives-line, over-the-limit-duration, other-label: tests/core/videoprompt.test.ts ''what is for the person is on the sheet only'', ''no negative reads as its opposite...''; tests/host/video-prompt.test.ts ''the writer and reviewer get the craft references...'', ''a piece over 45 s is told...'''
+    - 'one-shot-list, seconds-once: tests/core/videoprompt.test.ts ''the model prompt is one list of shots...'', ''a second is written once...'''
+    - 'heard-in-order, quoted-cue, shot-names: tests/core/videoprompt.test.ts ''what is heard stands in the order it is heard...'', ''a line with no second never comes before...'', ''a cue on quoted words...'', ''a scene named by its id...'''
+    - 'left-out: tests/core/videoprompt.test.ts ''a move in the shot and in its one beat...'', ''what is left out is always said where the sheet says it is'', ''camera settings and sound every shot shares...'', ''a ban is left out of the negatives only where a whole field is that ban'''
+    - 'never-left-out: tests/core/videoprompt.test.ts ''a performance and a sound of a beat stay...'', ''text on screen never stands in...'', ''a shot''''s states stay...'', ''a shot''''s move stays...'', ''two settings are the same only...'', ''a cut stands in for another...'''
+    - 'near-repeats: tests/core/videoprompt.test.ts ''a long piece that restates its rules...'' and ''a piece that says each thing once has no pointer'''
+    - 'target-limits, length-guide: tests/core/videoprompt.test.ts describe ''the target: Kling 4.5 text to video (D-83)''; tests/host/video-prompt.test.ts ''the prompt''''s length is printed and recorded...'''
+    - 'skill-rule: tests/host/video-prompt.test.ts ''the skill says what goes to the model...'' and ''the writer and the reviewer are told what is sent...'''
+    - 'ids-that-are-content: tests/core/videoprompt.test.ts ''an id that is also content stays as written...'''
+    - 'one-second: tests/core/videoprompt.test.ts ''seconds that differ only by arithmetic are one second in the prompt...'''
+    - 'never-left-out, near-repeats (D-85): tests/core/videoprompt.test.ts ''the same words under the space and under the light are two rules'', ''the same words in two beats, two cues or two lines are two events...'''
+    - 'final-pass, final-pass-refused, final-pass-latest, final-pass-pending: tests/core/videoprompt.test.ts describe ''the final-pass copy (D-84)''; tests/host/video-prompt.test.ts ''the final-pass copy is checked, counted and filed...'' and ''--final needs its prompt and its file...'''
+    - 'final-pass-tree: tests/core/videoprompt.test.ts ''a line that gives a second goes only with everything under it'', ''no word alone, and no line with others under it...'''
+    - 'final-pass-parts: tests/core/videoprompt.test.ts ''a cut takes a whole sentence or a whole part of one...'', ''no word alone...'', ''a cut never turns the draft''''s text into a heading...'''
+    - 'exact-scene: tests/core/videoprompt.test.ts ''a scene reference is read whole, and never guessed between two ids that read alike'''
+    - 'near-repeats (D-86): tests/core/videoprompt.test.ts ''the same sound at two cuts is two events, and its place is given with its second'''
+    - 'final-pass-protected, final-pass-quotes, final-pass-moves, final-pass-sections: tests/core/videoprompt.test.ts ''what is never cut is compared as it is written...'', ''quoted text is never split...'', ''a running camera move keeps every beat it counts'', ''a section is never cut whole...'', ''a common Chinese word...'''
+    - 'not-ready: tests/core/videoprompt.test.ts ''nothing past what the target takes is called ready to paste''; tests/host/video-prompt.test.ts ''a copy over Kling''''s prompt limit is filed...'', ''a piece over 45 s is told...'''
+    - 'final-pass-pending (D-86): tests/host/video-prompt.test.ts ''a prompt of an older rewrite does not hide the current one''''s final pass in next'''
+    - 'whole-scene-name, names-before-words: tests/core/videoprompt.test.ts ''the whole of a scene''s name is read, in the text as it was written'''
+    - 'never-another-shot: tests/core/videoprompt.test.ts ''whatever the ids are, a name is given its own shot, or left and told...'''
+    - 'final-pass-blank-lines: tests/core/videoprompt.test.ts ''what is never cut is compared as it is written...'''
+    - 'final-pass-quotes (D-87): tests/core/videoprompt.test.ts ''quoted text is never split...'''
+    - 'not-ready (D-87, a second copy and a dry run): tests/host/video-prompt.test.ts ''a copy over Kling''s prompt limit is filed...'''
+    - 'listed-names, name-inside-a-name, names-as-text: tests/core/videoprompt.test.ts ''a name beside a number, inside another name, in quotes or in a longer phrase stays, with a warning'''
+    - 'ban-with-a-time: tests/core/videoprompt.test.ts ''a ban is left out of the negatives only where a whole field is that ban'''
+    - 'final-pass-case: tests/core/videoprompt.test.ts ''a letter changes its case only where a cut makes it open a sentence'''
+    - 'final-pass-quotes (D-88): tests/core/videoprompt.test.ts ''quoted text is never split...'''
+    - 'too-short: tests/core/videoprompt.test.ts ''a piece under 3 s is told...''; tests/host/video-prompt.test.ts ''a piece under 3 s is made and recorded, and never called ready to paste'''
+    - 'ids-of-any-characters: tests/core/videoprompt.test.ts ''an id of any characters is read once and never hangs the assembly'''
+    - 'capitals-that-count: tests/core/videoprompt.test.ts ''two texts that differ in a capital that counts both stay'', ''two settings are the same only when every sign and word is'''
+    - 'ban-of-a-part: tests/core/videoprompt.test.ts ''a ban under the hands, the space or a part of the sound is no ban of the whole piece'', ''a ban inside a longer sentence of the whole piece is listed beside the negative'''
+    - 'camera-line-cuts: tests/core/videoprompt.test.ts ''a stop before a focal length or a counted thing ends its sentence...'''
+    - 'final-pass-quotes, names-as-text (D-89, the longest plausible quote): tests/core/videoprompt.test.ts ''quoted text is never split...'', ''a name beside a number, inside another name, in quotes...'''
+    - 'the stated limit of scene names: tests/core/videoprompt.test.ts ''a number far from a name is no list: the known limit of the rule'''
+    - 'capitals-are-words: tests/core/videoprompt.test.ts ''two texts that differ in a capital that counts both stay'', ''what a capital keeps from being left out stays in both places'', ''a ban wrapped over two lines is the ban it reads as'''
+    - 'final-pass-cue: tests/core/videoprompt.test.ts ''the words a sound stands on are never cut'''
+    - 'final-pass-quoted-lines: tests/core/videoprompt.test.ts ''a quote that runs over several lines stays whole, or goes with all of them'''
+    - 'final-pass-number: tests/host/video-prompt.test.ts ''the final-pass copy is checked, counted and filed beside the draft...'''
+    - 'printed-alike: tests/core/videoprompt.test.ts ''a setting that prints the same in every shot is said once, whatever its first capital'''
+    - 'inch-marks: tests/core/videoprompt.test.ts ''an inch mark inside a quote never ends it'''
+    - 'final-pass-equal-lines: tests/core/videoprompt.test.ts ''of two equal lines the one that is never cut is the one that stays'''
+    - 'final-pass-unrecorded: tests/host/video-prompt.test.ts ''a final copy that could not be recorded is not left in the folder'''
+    - 'quotes-in-quotes: tests/core/videoprompt.test.ts ''a quote inside a quote never ends it, in any script'''
+    - 'final-pass-quoted-signs: tests/core/videoprompt.test.ts ''a sign, a list mark or a space in quoted text never changes silently'''
+    - 'final-pass-equal-lines (which to keep): tests/core/videoprompt.test.ts ''cutting the never-cut one of two equal lines is told as that'''
+    - 'final-pass-dry-run: tests/host/video-prompt.test.ts ''a long copy that is only checked is told to be pasted once it is filed'''
+    - 'final-pass-indent: tests/core/videoprompt.test.ts ''a line keeps its indent and the space after its bullet, which say what it is under'''
+    - 'quotes-in-brackets: tests/core/videoprompt.test.ts ''a bracket or a quote never closes inside what another one holds'''
+    - 'quoted-spaces: tests/core/videoprompt.test.ts ''each quote that stays is compared with the one in its place'', ''two texts whose quotes differ in their spaces or lines both stay'''
+    - 'final-pass-equal-lines (in another shot): tests/core/videoprompt.test.ts ''an equal line in another shot is never named as the one to cut'''
+    - 'final-pass-dry-run (JSON): tests/host/video-prompt.test.ts ''a long copy that is only checked is told to be pasted once it is filed'''
+    - 'the step limit: tests/core/videoprompt.test.ts ''a line of very many equal parts is read in little time'''
+    - 'final-pass-tab: tests/core/videoprompt.test.ts ''no space or tab of a line is ever changed, only words are cut'', ''a line of a text stays as far in as the draft has it when what is before it goes'''
+    - 'prefixed-quotes: tests/core/videoprompt.test.ts ''a quote that opens after a letter or a number is a quote'''
+    - 'negatives-quoted: tests/core/videoprompt.test.ts ''a negative keeps the spaces and the lines of what it quotes'''
+    - 'quoted-spaces-told: tests/core/videoprompt.test.ts ''a pointer says when only the spaces in quotes differ'''
+    changed_expectations: Tests that read the eight sections out of the Markdown now read them from the record (prompt.sections), where they stand unchanged; heading, label, length and header tests read the model prompt and the sheet. A null label is now Kling 4.5. The length warning says "The assembled draft has ..." on the draft and "The final-pass copy has ..." on the copy. With D-90 no capital is set aside, so six tests that counted on it now give both fields in the same letters, two expect texts that differ in one to stay apart, and a new one tests that such pairs stay and are listed.
+    independent_review: 'review 1 at dc3362c: one approval with fixes, one block; every finding fixed at 8cdcd6c (D-84). Review 2 at 51bb59f: one approval with fixes (2 required, 1 release measurement, 3 optional), one block (4 high, 4 medium, 1 low); every code finding fixed at ed85988 (D-85). The release measurement, the length of a real piece after its final pass, is not a code finding and is made outside this story. Review 3 at 16f9392: one approval with fixes (1 required, 1 release condition, 5 optional), one block (2 high, 3 medium, 1 low, 1 optional); every code and wording finding fixed at 3d5338f (D-86). Review 4 at 0eff892: one approval with fixes (2 required, 1 release condition, 2 optional), one block (2 high, 3 medium); every code and wording finding fixed at 52495d3, with the docs at 29b3f61 (D-87). The six tests that carry those cases fail on the code of 0eff892. Review 5 at c114a64: one approval with fixes (1 required, 1 release condition, 2 optional), one block (3 high, 3 medium); every code and wording finding fixed at fbe7d23, with the docs at e60d80f (D-88). The twelve tests that carry those cases or the rules they changed fail on the code of c114a64. Review 6 at 82bfaa4: one approval with fixes (3 required, 1 release condition, 2 optional), one block (2 high, 2 medium); every code and wording finding fixed at b06ba58, with the docs at c6211d7 (D-89). One of them, a number away from a scene name, is fixed in the contract''s wording as the review allowed, and a test holds the stated limit. Seven tests that carry the others fail on the code of 82bfaa4, and the id that hung the assembly still does there. Review 7 at 42329bb: one approval (the release condition on real lengths, 4 optional notes), one block (1 high, 3 medium, 1 low); every finding and note fixed at 56868c6, with the docs at 01ccde8 (D-90), and the contract''s wording in C-51. Nine tests that carry the fixes fail on the code of 42329bb. Review 8 at e80193c: one approval (1 low recommended, the release condition on real lengths, 1 note), one approval with fixes (2 medium, 1 low); every finding and note fixed at d6bec80, with the docs at 93391cb (D-91). Six tests that carry the fixes fail on the code of e80193c. Review 9 at 4fb0cb1: one approval (the release condition on real lengths, 3 optional notes), one approval with fixes (2 medium, 1 low); every finding and note fixed at 708f63b, with the docs at 57f0b4a (D-92). Five tests that carry the fixes fail on the code of 4fb0cb1. Review 10 at 51b7488: one approval (the release condition on real lengths, 3 optional notes), one approval with fixes (3 medium, 1 low); every finding and note fixed at 9822be5, with the docs at 81d86eb (D-93). Six tests that carry the fixes fail on the code of 51b7488, and the line of 800 equal parts does not finish there within 20 s. Review 11 at c2e539d: one approval (the release condition on real lengths, 4 optional notes), one approval with fixes (3 medium); every finding and note fixed at a3abf57, with the docs at 576970c (D-94). Seven tests that carry the fixes fail on the code of c2e539d. No review of the eleventh fixes yet.'
+    manual_run_2026-12-16:
+      aep_check: PASS
+      aep_spec_check: PASS
+      environment: local, linux, node 24
+      head: 2dd9dee0724738a59d2b6c1c605f19e0ea74f5ba
+      hygiene: grep over the diff clean; over the commit messages clean but for the co-author trailer (trailer_note)
+      npm_run_bundle: dist/cli.mjs as committed (sha256 a8fc7a4a2e2d28b8fb3d70982de4cb260f549b3b7f2356bc32eef7a11f150d7f)
+      npm_run_check: PASS (no warnings, lint errors or type errors in 127 files)
+      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1369 tests)'
+    trailer_note: Commit messages end with a co-author trailer that holds a noreply address; the tool writes it, and earlier branches have it too. The hygiene check on messages excludes that line and nothing else.

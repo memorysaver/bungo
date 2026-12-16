@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1835dce2d92a0-1eb5af-0
+title: Records updated
+status: recorded
+description: 'Replaced by C-33: review 4 and the blind test (D-71) change what the contract states; C-32 was never released'
+refs:
+- C-32
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T19:16:05.211Z
+updated_at: 2026-12-15T19:16:05.211Z
+data:
+  recorded_at: 2026-12-15T19:16:05.211Z
+  revisions:
+    C-32: 21cf411774e5350cac494c3b7a713c6ecf62775ed35634b8d946393ceb37a4f9
+  transitions:
+  - after_revision: 21cf411774e5350cac494c3b7a713c6ecf62775ed35634b8d946393ceb37a4f9
+    before_revision: 76fb8f360340feb7253069b71c2397406813cf6ac6ad0cf88eed88b54b641a80
+    from: accepted
+    id: C-32
+    kind: change
+    to: cancelled

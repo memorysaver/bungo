@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f17ef602fbcb32-1d2b20-0
+title: Records updated
+status: recorded
+description: 'S-28: verification of the implementation at 10805b7; paths gain src/core/videoscript.ts and src/host/runs.ts'
+refs:
+- S-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T17:55:21.374Z
+updated_at: 2026-12-15T17:55:21.374Z
+data:
+  recorded_at: 2026-12-15T17:55:21.374Z
+  revisions:
+    S-28: 5a2beb016881edd2efe413c8889a5c2d6a63937e38b371979054cd2f454da372
+  transitions:
+  - after_revision: 5a2beb016881edd2efe413c8889a5c2d6a63937e38b371979054cd2f454da372
+    before_revision: be2658f5d1c6a2796f56748328bc703617fcc15c0e71dc05df55d3caf04f43db
+    from: pending
+    id: S-28
+    kind: story
+    to: pending

@@ -7,8 +7,9 @@
  * A piece is a story. What a piece went through is read from its records
  * only, never from a label: an accepted copy, an accepted series bible, a
  * finished rewrite in a style, a rewrite that ran a cinematographer, a
- * rewrite that filed a frame sheet, an accepted rewrite, and the
- * production handoff, build and release. The stage kinds are bungo's own
+ * rewrite that filed a frame sheet, a video prompt assembled from a
+ * rewrite (D-67), an accepted rewrite, and the production handoff, build
+ * and release. The stage kinds are bungo's own
  * record types; a rewrite stage is keyed by its style, which is the
  * person's free word and is only compared, never branched on.
  *
@@ -54,6 +55,7 @@ export const STAGE_KINDS = [
   "rewrite",
   "cinematography",
   "frame-sheet",
+  "video-prompt",
   "rewrite-accepted",
   "production-handoff",
   "production-build",
@@ -76,11 +78,12 @@ const KIND_RANK: Record<StageKind, number> = {
   rewrite: 2,
   cinematography: 3,
   "frame-sheet": 4,
-  "rewrite-accepted": 5,
-  "production-handoff": 6,
-  "production-build": 7,
-  "production-release": 8,
-  "outside-bungo": 9,
+  "video-prompt": 5,
+  "rewrite-accepted": 6,
+  "production-handoff": 7,
+  "production-build": 8,
+  "production-release": 9,
+  "outside-bungo": 10,
 };
 
 const MAX_STAGE_ID = 80;
@@ -194,6 +197,7 @@ function observeRecord(
       return;
     case "production-handoff":
     case "production-release":
+    case "video-prompt":
       add(record.type, record.id);
       return;
     default:
@@ -381,6 +385,9 @@ export function liveChain(story: Pick<Story, "id" | "records">): LiveChain {
   const at = records.indexOf(now);
   const after = records.slice(at + 1);
   const acceptance = after.find((r) => personAccepts(r, now.id));
+  // A video prompt counts only when it was assembled from the current rewrite (D-67).
+  const prompt = after.findLast((r) => r.type === "video-prompt" && ref(r, "rewrite") === now.id);
+  if (prompt) add("video-prompt", prompt.id);
   if (acceptance) add("rewrite-accepted", acceptance.id);
   const handoff = after.findLast(
     (r) => r.type === "production-handoff" && ref(r, "rewrite") === now.id,
@@ -505,9 +512,95 @@ function sortedCounts(counts: Record<string, number>): Record<string, number> {
 
 /** A change the person asked for, in structured form. Their words are kept beside it. */
 export type WorkflowChange =
-  | { op: "skip"; stage: string; story?: string }
-  | { op: "restore"; stage: string; story?: string }
-  | { op: "add"; stage: string; after?: string; before?: string };
+  | { op: "skip"; stage: string; story?: string; kind?: StageKind }
+  | { op: "restore"; stage: string; story?: string; kind?: StageKind }
+  | {
+      op: "add";
+      stage: string;
+      after?: string;
+      before?: string;
+      /**
+       * The stage's kind when the edit was recorded (D-68, D-69). Every edit
+       * recorded from 0.23.0 has it; an edit without it was recorded before:
+       * see recordedChange.
+       */
+      kind?: StageKind;
+    };
+
+/**
+ * Kinds bungo has observed only from a release on (D-68). An edit recorded
+ * before then, with no kind, that names one of them named a step of the
+ * person's own by that word.
+ */
+const LATER_KINDS: ReadonlySet<StageKind> = new Set<StageKind>(["video-prompt"]);
+
+/** What the id of such a step of the person's own reads as, beside bungo's stage of that name. */
+export const OUTSIDE_SUFFIX = " (outside bungo)";
+
+/**
+ * The id a stage an edit names had when the person recorded it (D-69). An
+ * edit with no kind was recorded before 0.23.0: a word that is a kind of
+ * bungo's only since then named the person's own step, and reads as
+ * `<word> (outside bungo)`, on every derive, whether or not the pieces also
+ * have bungo's stage of that name. The two stay apart: the person's step
+ * is never turned into bungo's, and bungo's command is never theirs.
+ */
+export function recordedId(
+  id: string,
+  kind: StageKind | undefined,
+  taken: ReadonlySet<string> = new Set(),
+): string {
+  if (kind !== undefined) return id;
+  if (!((STAGE_KINDS as readonly string[]).includes(id) && LATER_KINDS.has(id as StageKind)))
+    return id;
+  // The first name no step of the person's already has (D-73): a person
+  // who also named a step "video-prompt (outside bungo)" keeps it, and
+  // their "video-prompt" becomes "video-prompt (outside bungo 2)".
+  for (let n = 1; ; n += 1) {
+    const name = n === 1 ? `${id}${OUTSIDE_SUFFIX}` : `${id} (outside bungo ${n})`;
+    if (!taken.has(name)) return name;
+  }
+}
+
+/**
+ * The ids the person's edits from before 0.23.0 name as written (D-73):
+ * the names a renamed step must not take. They never change, as those
+ * edits are never rewritten, so the name a step gets is the same on every
+ * read, for its stage, its anchors and its skips.
+ */
+export function legacyNames(edits: readonly WorkflowEdit[]): Set<string> {
+  const names = new Set<string>();
+  for (const { change } of edits) {
+    if (change.kind !== undefined) continue;
+    const ids = change.op === "add" ? [change.stage, change.after, change.before] : [change.stage];
+    for (const id of ids)
+      if (
+        id !== undefined &&
+        !(LATER_KINDS.has(id as StageKind) && (STAGE_KINDS as readonly string[]).includes(id))
+      )
+        names.add(id);
+  }
+  return names;
+}
+
+/**
+ * A change with its stage ids as they were when the person recorded it
+ * (D-69), given the names the record's older edits already use (D-73).
+ */
+export function recordedChange(
+  change: WorkflowChange,
+  taken: ReadonlySet<string> = new Set(),
+): WorkflowChange {
+  if (change.kind !== undefined) return change;
+  const id = (value: string): string => recordedId(value, undefined, taken);
+  if (change.op !== "add") return { ...change, stage: id(change.stage) };
+  return {
+    ...change,
+    stage: id(change.stage),
+    ...(change.after !== undefined ? { after: id(change.after) } : {}),
+    ...(change.before !== undefined ? { before: id(change.before) } : {}),
+  };
+}
 
 /**
  * One edit of the process: the change, and the person's words that asked
@@ -577,8 +670,9 @@ export function applyEdits(
   const steps: ProcessStage[] = stages.map((stage) => ({ ...stage }));
   const dormant: string[] = [];
   const at = (id: string): number => steps.findIndex((stage) => stage.id === id);
+  const taken = legacyNames(edits);
   for (const edit of edits) {
-    const change = edit.change;
+    const change = recordedChange(edit.change, taken);
     if (change.op === "add") {
       const ref = parseStage(change.stage);
       const index = at(ref.id);
@@ -639,6 +733,22 @@ export function buildRecord(
   };
 }
 
+/**
+ * A record read from disk as this release reads it (D-70): a record that
+ * holds an edit recorded before 0.23.0 naming a stage that is a kind of
+ * bungo's only since then has its process rebuilt from its own derivation
+ * and edits, so the person's step carries the id every reader and every
+ * new edit uses (`video-prompt (outside bungo)`) before anything is shown
+ * or checked. Any other record is returned as it is.
+ */
+export function currentRecord(record: WorkflowRecord): WorkflowRecord {
+  const taken = legacyNames(record.edits);
+  const legacy = record.edits.some(
+    (edit) => digestJson(recordedChange(edit.change, taken)) !== digestJson(edit.change),
+  );
+  return legacy ? buildRecord(record.scope, record.derived, record.edits, record.revision) : record;
+}
+
 /** What is wrong with a file that is not a workflow record, without what mends it. */
 export function notWorkflowRecord(where: string): string {
   return `${where} is not a bungo workflow record (schema "${WORKFLOW_SCHEMA}")`;
@@ -687,12 +797,34 @@ function workflowShape(value: unknown): value is WorkflowRecord {
         isText(e["id"]) &&
         isText(e["words"]) &&
         isObject(e["source"]) &&
-        isObject(e["change"]) &&
-        ["skip", "restore", "add"].includes(e["change"]["op"] as string) &&
-        isText(e["change"]["stage"]),
+        changeShape(e["change"]),
     ) &&
     listOf(value["process"], stageShape) &&
     listOf(value["dormant_edits"], isText)
+  );
+}
+
+/**
+ * A recorded change, with each optional part it has of the type a reader
+ * uses (D-71): an anchor or story that is there is text, and a kind is one
+ * of bungo's kinds. Reading an old record rebuilds its process from its
+ * edits, so a part of another type would otherwise fail there.
+ */
+function changeShape(change: unknown): boolean {
+  if (
+    !isObject(change) ||
+    !["skip", "restore", "add"].includes(change["op"] as string) ||
+    !isText(change["stage"])
+  )
+    return false;
+  const optionalText = (key: string): boolean => change[key] === undefined || isText(change[key]);
+  return (
+    optionalText("after") &&
+    optionalText("before") &&
+    optionalText("story") &&
+    (change["kind"] === undefined ||
+      change["kind"] === "outside-bungo" ||
+      (STAGE_KINDS as readonly unknown[]).includes(change["kind"]))
   );
 }
 
@@ -998,7 +1130,7 @@ export function viewPiece(record: WorkflowRecord, story: Pick<Story, "id" | "rec
       went_next: 0,
       added_by_person: stage?.added !== undefined,
       answers_reaction: { rewrite: rewrite.id, reaction },
-      command: `bungo rewrite --story ${story.id} --style ${arg(rewrite.style)} --from-rewrite ${rewrite.id}`,
+      command: `bungo rewrite --story ${story.id} ${flag("style", rewrite.style)} --from-rewrite ${rewrite.id}`,
     };
   } else if (chosen) {
     const lacks = chainLacks(chosen.kind, chain);
@@ -1077,7 +1209,7 @@ export function chainLacks(
   chain: Pick<LiveChain, "rewrite" | "handoff" | "build">,
 ): MissingRecord | null {
   const needs: MissingRecord[] =
-    kind === "rewrite-accepted" || kind === "production-handoff"
+    kind === "rewrite-accepted" || kind === "production-handoff" || kind === "video-prompt"
       ? ["rewrite"]
       : kind === "production-build"
         ? ["rewrite", "production-handoff"]
@@ -1114,9 +1246,26 @@ function wentNext(
   return votes;
 }
 
-/** A word on a command line, quoted when it needs to be. */
+/**
+ * A word on a command line, quoted when it needs to be, so a shell reads
+ * it back as the same one word (D-70): in double quotes when nothing in it
+ * means anything inside them, else in single quotes.
+ */
 export function arg(word: string): string {
-  return /^[A-Za-z0-9._:/-]+$/.test(word) ? word : JSON.stringify(word);
+  if (/^[A-Za-z0-9._:/-]+$/.test(word)) return word;
+  // A control character, or one a shell reads inside double quotes, sends it to single quotes.
+  const special = /["$`\\!]/.test(word) || Array.from(word).some((c) => c < " " || c === "\x7f");
+  if (!special) return `"${word}"`;
+  return `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * An option and its value on a command line (D-70): `--name <value>`, or
+ * `--name=<value>` when the value starts with a dash, which bungo would
+ * otherwise read as an option of its own.
+ */
+export function flag(name: string, value: string): string {
+  return value.startsWith("-") ? `--${name}=${arg(value)}` : `--${name} ${arg(value)}`;
 }
 
 /** The most common style in a count, ties by name; null when there is none. */
@@ -1146,12 +1295,14 @@ export function stageCommand(
     case "series-bible":
       return `bungo series draft --story ${id}`;
     case "rewrite":
-      return `bungo rewrite --story ${id} --style ${stage.style ? arg(stage.style) : "<style>"}`;
+      return `bungo rewrite --story ${id} ${stage.style ? flag("style", stage.style) : "--style <style>"}`;
     case "cinematography":
     case "frame-sheet": {
       const style = usualStyle(stage.styles);
-      return `bungo rewrite --story ${id} --style ${style !== null ? arg(style) : "<style>"}`;
+      return `bungo rewrite --story ${id} ${style !== null ? flag("style", style) : "--style <style>"}`;
     }
+    case "video-prompt":
+      return `bungo video-prompt --story ${id} --rewrite ${rewrite}`;
     case "rewrite-accepted":
       return `bungo accept --story ${id} --rewrite ${rewrite}`;
     case "production-handoff":

@@ -1,0 +1,40 @@
+schema_version: 1
+kind: change
+id: C-32
+title: 'The single-shot video prompt, as corrected by reviews 1, 2 and 3: the mode, its fields and checks, the layer slots, the bundled craft references, bungo video-prompt and its workflow stage'
+status: cancelled
+description: 'The contract of C-31 with the corrections of D-70: a workflow record is read as this release reads it before show, next or edit use it, so an edit of a pre-0.23.0 record names the person''s step video-prompt (outside bungo) before any derive; of the spoken things with no second, dialogue is resolved before narration, whatever the order of the lock; in the mode a scene id is used once; a script with piece that places a lock line or a punchline in time needs numeric scene seconds; the recovery command quotes each word so a shell reads it back as it is, a value starting with a dash as --<name>=<value>; under a shot book a cue''s on quotes the voiceover only (D-67, D-68, D-69, D-70, RM-83). Replaces C-31, whose accepted spec is immutable. Verification: tests/core/videoprompt.test.ts, tests/host/video-prompt.test.ts, tests/core/workflow.test.ts, tests/host/workflow.test.ts, tests/skill.test.ts, npm test, npm run check.'
+refs:
+- D-67
+- D-68
+- D-69
+- D-70
+- RM-83
+- C-29
+- C-30
+- C-31
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T18:52:30.054Z
+updated_at: 2026-12-15T19:16:05.211Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  cancelled_by: memorysaver
+  released_in: 0.23.0
+  replaced_by: C-33
+  replaces: C-31
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-32/specs/video-prompt/spec.md

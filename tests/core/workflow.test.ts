@@ -1,11 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { describe, expect, test } from "vite-plus/test";
 import { BungoError } from "../../src/core/errors.ts";
 import type { LedgerRecord, Story } from "../../src/core/next.ts";
 import {
   applyEdits,
+  arg,
   buildRecord,
   checkChange,
   derive,
+  flag,
   observePiece,
   parseStage,
   staleFor,
@@ -935,5 +938,225 @@ describe("one piece against the process: what comes next and what it went on pas
     expect(staleFor(withIt, derive([...PAST, moved], SERIES, AT), null)).toBe(true);
     const another = piece("ep-5", [copyAccepted("a-5")]);
     expect(staleFor(withIt, derive([...PAST, fourth, another], SERIES, AT), "ep-4")).toBe(true);
+  });
+});
+
+describe("the single-shot video prompt is a recordable stage (D-67)", () => {
+  function videoPrompt(id: string, rewriteId: string): LedgerRecord {
+    return {
+      type: "video-prompt",
+      id,
+      rewrite: rewriteId,
+      style: "short-gag",
+      label: null,
+      total_seconds: 12,
+      sections: [],
+      cards: [],
+      art_direction: null,
+      script_sha256: "s".repeat(64),
+      prompt_sha256: "p".repeat(64),
+      json_sha256: "j".repeat(64),
+      evidence: `story-roadmap/stories/x/evidence/video-prompts/${id}`,
+      recorded_at: "2026-01-01T00:00:00.000Z",
+    } as LedgerRecord;
+  }
+  function gagPiece(id: string): Story {
+    return piece(id, [
+      copyAccepted(`acceptance-${id}`),
+      rewrite(`rewrite-${id}`, "short-gag", "plain"),
+      videoPrompt(`video-prompt-${id}`, `rewrite-${id}`),
+      production("production-handoff", `handoff-${id}`, { rewrite: `rewrite-${id}` }),
+    ]);
+  }
+
+  test("a prompt assembled from the current rewrite is the video-prompt stage, after the rewrite", () => {
+    expect(observePiece(gagPiece("ep-1")).stages).toEqual([
+      { stage: "copy", record: "acceptance-ep-1" },
+      { stage: "rewrite:short-gag", record: "rewrite-ep-1" },
+      { stage: "video-prompt", record: "video-prompt-ep-1" },
+      { stage: "production-handoff", record: "handoff-ep-1" },
+    ]);
+    expect(parseStage("video-prompt")).toEqual({ id: "video-prompt", kind: "video-prompt" });
+  });
+
+  test("next recommends assembling the prompt from the piece's own rewrite", () => {
+    const past = [gagPiece("ep-1"), gagPiece("ep-2"), gagPiece("ep-3")];
+    const record = buildRecord(SERIES, derive(past, SERIES, AT), [], 1);
+    expect(record.process.map((s) => s.id)).toEqual([
+      "copy",
+      "rewrite:short-gag",
+      "video-prompt",
+      "production-handoff",
+    ]);
+    const fourth = piece("ep-4", [copyAccepted("a-4"), rewrite("r-4", "short-gag", "plain")]);
+    expect(viewPiece(record, fourth).next).toMatchObject({
+      stage: "video-prompt",
+      pieces: 3,
+      command: "bungo video-prompt --story ep-4 --rewrite r-4",
+    });
+    // A prompt of an earlier rewrite is not this piece's now: next assembles from the new one.
+    const again = piece("ep-6", [
+      copyAccepted("a-6"),
+      rewrite("r-6-old", "short-gag", "plain"),
+      videoPrompt("vp-6-old", "r-6-old"),
+      rewrite("r-6-new", "short-gag", "plain"),
+    ]);
+    expect(viewPiece(record, again).next).toMatchObject({
+      stage: "video-prompt",
+      command: "bungo video-prompt --story ep-6 --rewrite r-6-new",
+    });
+    // The person skipped the only rewrite for this piece: no rewrite id to name.
+    const skipped = buildRecord(
+      SERIES,
+      record.derived,
+      [
+        edit(
+          "e1",
+          { op: "skip", stage: "rewrite:short-gag", story: "ep-7" },
+          "No gag rewrite for this one.",
+        ),
+      ],
+      2,
+    );
+    expect(viewPiece(skipped, piece("ep-7", [copyAccepted("a-7")])).next).toMatchObject({
+      stage: "video-prompt",
+      command: null,
+      missing: { record: "rewrite", skipped: ["rewrite:short-gag"] },
+    });
+    // With no rewrite, there is nothing to assemble from: no command.
+    const bare = piece("ep-5", [copyAccepted("a-5")]);
+    expect(stageCommand({ id: "video-prompt", kind: "video-prompt" }, bare)).toBeNull();
+  });
+
+  test("a step the person named video-prompt before 0.23.0 stays theirs on every derive (D-68, D-69)", () => {
+    // Pieces with no prompt of bungo's: the stage exists only by the edit.
+    const past = ["ep-1", "ep-2"].map((id) =>
+      piece(id, [
+        copyAccepted(`a-${id}`),
+        rewrite(`r-${id}`, "short-gag", "plain"),
+        production("production-handoff", `h-${id}`, { rewrite: `r-${id}` }),
+      ]),
+    );
+    const derived = derive(past, SERIES, AT);
+    // Recorded before 0.23.0: edits with no kind, when video-prompt was no kind of bungo's.
+    const legacy = [
+      edit(
+        "e1",
+        { op: "add", stage: "video-prompt", after: "rewrite:short-gag" },
+        "We paste the prompt into the video tool by hand.",
+      ),
+      edit(
+        "e2",
+        { op: "add", stage: "upload", after: "video-prompt" },
+        "Then we upload what comes back.",
+      ),
+      edit("e3", { op: "skip", stage: "video-prompt", story: "ep-9" }, "Not for the pilot."),
+    ];
+    const ours = "video-prompt (outside bungo)";
+    const record = buildRecord(SERIES, derived, legacy, 1);
+    expect(record.process.map((s) => s.id)).toEqual([
+      "copy",
+      "rewrite:short-gag",
+      ours,
+      "upload",
+      "production-handoff",
+    ]);
+    expect(record.process.find((s) => s.id === ours)).toMatchObject({
+      kind: "outside-bungo",
+      added: { edit: "e1", after: "rewrite:short-gag" },
+      skipped_for: [{ edit: "e3", story: "ep-9" }],
+    });
+    expect(record.dormant_edits).toEqual([]);
+    // Derived again, it keeps its classification: next names the person's step, never a bungo command.
+    const again = buildRecord(SERIES, derive(past, SERIES, AT), record.edits, 2);
+    expect(again.process.find((s) => s.id === ours)?.kind).toBe("outside-bungo");
+    const fourth = piece("ep-4", [copyAccepted("a-4"), rewrite("r-4", "short-gag", "plain")]);
+    const view = viewPiece(again, fourth);
+    expect(view.next?.stage).toBe("production-handoff");
+    expect(view.outside_before_next).toEqual([
+      { stage: ours, words: "We paste the prompt into the video tool by hand." },
+      { stage: "upload", words: "Then we upload what comes back." },
+    ]);
+    // An add recorded from 0.23.0 on carries its kind, and the built-in stage is bungo's.
+    const current = buildRecord(
+      SERIES,
+      derived,
+      [
+        edit(
+          "e4",
+          { op: "add", stage: "video-prompt", after: "rewrite:short-gag", kind: "video-prompt" },
+          "Assemble the prompt after the rewrite.",
+        ),
+      ],
+      1,
+    );
+    expect(current.process.find((s) => s.id === "video-prompt")?.kind).toBe("video-prompt");
+    expect(viewPiece(current, fourth).next).toMatchObject({
+      stage: "video-prompt",
+      command: "bungo video-prompt --story ep-4 --rewrite r-4",
+    });
+  });
+
+  test("with bungo's own prompts on record too, the person's step and bungo's stage stay apart (D-69)", () => {
+    // Later pieces have bungo's video-prompt records: the derive has the built-in stage.
+    const past = ["ep-1", "ep-2"].map((id) =>
+      piece(id, [
+        copyAccepted(`a-${id}`),
+        rewrite(`r-${id}`, "short-gag", "plain"),
+        videoPrompt(`vp-${id}`, `r-${id}`),
+        production("production-handoff", `h-${id}`, { rewrite: `r-${id}` }),
+      ]),
+    );
+    const legacy = edit(
+      "e1",
+      { op: "add", stage: "video-prompt", before: "production-handoff" },
+      "We paste the prompt into the video tool by hand.",
+    );
+    for (const revision of [1, 2]) {
+      const record = buildRecord(SERIES, derive(past, SERIES, AT), [legacy], revision);
+      const builtIn = record.process.find((s) => s.id === "video-prompt");
+      const theirs = record.process.find((s) => s.id === "video-prompt (outside bungo)");
+      // bungo's stage is derived, not the person's edit; theirs is the edit's, outside bungo.
+      expect(builtIn).toMatchObject({ kind: "video-prompt", pieces: 2 });
+      expect(builtIn?.added).toBeUndefined();
+      expect(theirs).toMatchObject({
+        kind: "outside-bungo",
+        added: { edit: "e1", words: "We paste the prompt into the video tool by hand." },
+      });
+      const fourth = piece("ep-4", [copyAccepted("a-4"), rewrite("r-4", "short-gag", "plain")]);
+      const view = viewPiece(record, fourth);
+      // The command is bungo's stage's, and no command is the person's step's.
+      expect(view.next).toMatchObject({
+        stage: "video-prompt",
+        command: "bungo video-prompt --story ep-4 --rewrite r-4",
+      });
+      expect(view.outside_before_next).toEqual([]);
+    }
+  });
+});
+
+describe("a word on a printed command reads back as itself in a shell (D-70)", () => {
+  test("plain, spaced, dollar, quote, backslash, newline and a leading dash", () => {
+    const words = [
+      "storyboard",
+      "short gag",
+      "under $5",
+      "it's",
+      'say "hi"',
+      "a\\b",
+      "two\nlines",
+      "--label",
+    ];
+    const line = words.map((word) => flag("style", word)).join(" ");
+    const out = execFileSync("sh", ["-c", `printf '%s\\0' ${line}`], { encoding: "utf8" });
+    const argv = out.split("\0").slice(0, -1);
+    const read: string[] = [];
+    for (let i = 0; i < argv.length; i++)
+      read.push(
+        argv[i] === "--style" ? (argv[++i] ?? "") : (argv[i] ?? "").slice("--style=".length),
+      );
+    expect(read).toEqual(words);
+    expect(arg("under $5")).toBe("'under $5'");
+    expect(flag("style", "--label")).toBe("--style=--label");
   });
 });

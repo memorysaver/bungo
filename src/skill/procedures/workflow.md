@@ -51,6 +51,8 @@ A stage is named by what bungo records, never by a label you give it:
   person's word, compared as written).
 - `cinematography`: a rewrite whose style ran a cinematographer;
   `frame-sheet`: one that filed a frame sheet (a shot book).
+- `video-prompt`: a single-shot video prompt for Kling 4.5 assembled from the current
+  rewrite (`bungo video-prompt`).
 - `rewrite-accepted`: a rewrite your person accepted as the piece.
 - `production-handoff`, `production-build`, `production-release`: the
   production records.
@@ -131,6 +133,11 @@ made: an added stage goes where it was put (to the end, marked, when the
 stage it was put beside is gone), and a skip of a stage that is not in the
 process waits, dormant, until that stage is back. A later edit wins over
 an earlier one.
+
+A step your person added as `video-prompt` before 0.23.0, when that was
+no stage of bungo's, stays theirs: it shows as `video-prompt (outside
+bungo)`, beside bungo's own `video-prompt` stage when the pieces have
+one, and edits name it by that id, before and after the next derive.
 
 With `--json`, `derive` and `edit` carry `workflow` (the record) and
 `file`; `show` carries `workflow`, `file` and `stale`; see the reference

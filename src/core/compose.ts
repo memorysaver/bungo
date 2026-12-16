@@ -36,6 +36,7 @@ import {
   type StageId,
 } from "./model.ts";
 import { SETUP_SCOPE, setupRoles } from "./setup.ts";
+import { cardOf, type VideoCard, videoCardsProblems } from "./videoscript.ts";
 
 export type SkillRef = string | { id: string; digest?: string };
 export type SkillSet = Partial<Record<Axis, SkillRef[]>>;
@@ -135,6 +136,12 @@ export interface LayerRules extends ScopeRules {
   /** Script type pairings by style word (D-45): roles to models, achievable effects, reference images. */
   script_types?: Record<string, ScriptTypeDef>;
   /**
+   * The single-shot video prompt slots (D-67): the art-direction anchor
+   * (the brand layer's place) and character, prop and expression cards
+   * (the series layer's place). A person's settings; bungo ships none.
+   */
+  video_prompt?: VideoPromptSlots;
+  /**
    * How many failed review rounds send work back before it goes to a person.
    * Like routing, this is the project's to set: bungo has no number of its
    * own, and a review is not dispatched while no layer sets one.
@@ -178,6 +185,56 @@ export interface ScriptTypeDef {
   reference_images?: string[];
   /** The shot book (D-50): lock cards and handover kinds; opt-in. */
   shot_book?: { lock_cards: string; transition_kinds?: string[] };
+  /**
+   * The single-shot video prompt mode (D-67); opt-in. The label is free
+   * text shown on the alignment sheet; without one it is the target bungo
+   * writes for, Kling 4.5 (D-83).
+   */
+  video_prompt?: VideoPromptMode;
+}
+
+/**
+ * A style's video prompt settings (D-67, D-71, D-73): a label, and three
+ * numbers a person may set. max_chars and max_camera_chars are lengths
+ * the prompt and its camera texts are warned about past, never held to;
+ * camera_rounds is how many more passes the cinematographer gets when
+ * the reviewer does not pass the camera (0, the default, none).
+ */
+export interface VideoPromptMode {
+  label?: string;
+  max_chars?: number;
+  max_camera_chars?: number;
+  camera_rounds?: number;
+}
+
+/** The most camera rounds a person may set (D-73): each round is a routed step. */
+export const MAX_CAMERA_ROUNDS = 3;
+
+/** Absent, or a whole number from min to max (D-73). */
+function wholeIn(value: unknown, min: number, max: number): boolean {
+  return (
+    value === undefined ||
+    (typeof value === "number" && Number.isInteger(value) && value >= min && value <= max)
+  );
+}
+
+/** The video prompt slots of one rules layer (D-67). */
+export interface VideoPromptSlots {
+  art_direction?: string;
+  cards?: VideoCard[];
+  /**
+   * Standing negatives (D-71): things no piece of this layer's work shows,
+   * placed first in the prompt's negatives, before the piece's own.
+   */
+  negatives?: string[];
+}
+
+/** The video prompt slots resolved over a story's layers, with where each came from. */
+export interface ResolvedVideoPromptSlots {
+  art_direction: { text: string; from: Provenance } | null;
+  cards: (VideoCard & { from: Provenance })[];
+  /** Standing negatives in layer order, each once (D-71). */
+  negatives: { text: string; from: Provenance }[];
 }
 
 /** The roles a script type can route. */
@@ -194,6 +251,12 @@ export interface ResolvedScriptType {
   reference_images: string[];
   /** The resolved shot book (D-50), when a layer configured one. */
   shot_book?: { lock_cards: string; transition_kinds: string[] };
+  /**
+   * The single-shot video prompt mode (D-67), when a layer turned it on;
+   * max_chars, when a person set one, is a length the prompt is warned
+   * about past, never held to (D-71).
+   */
+  video_prompt?: { label: string | null } & Omit<VideoPromptMode, "label">;
   /** One digest over the resolved pairing: changing a model changes it. */
   digest: string;
 }
@@ -270,6 +333,7 @@ const LAYER_KEYS = new Set([
   "required_gates",
   "routing",
   "script_types",
+  "video_prompt",
   "review_loop",
   "fill",
   "timeouts",
@@ -469,7 +533,13 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
         throw configError("invalid_layer", `${at}: expected an object for a style word.`);
       for (const key of Object.keys(def)) {
         if (
-          ![...SCRIPT_TYPE_ROLES, "vfx_techniques", "reference_images", "shot_book"].includes(key)
+          ![
+            ...SCRIPT_TYPE_ROLES,
+            "vfx_techniques",
+            "reference_images",
+            "shot_book",
+            "video_prompt",
+          ].includes(key)
         )
           throw configError("invalid_layer", `${at}: unknown key "${key}".`);
       }
@@ -509,6 +579,52 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
             `${at}.shot_book.transition_kinds: expected a list of words, each once.`,
           );
       }
+      const mode = def["video_prompt"];
+      if (
+        mode !== undefined &&
+        (!isRecord(mode) ||
+          Object.keys(mode).some(
+            (key) => !["label", "max_chars", "max_camera_chars", "camera_rounds"].includes(key),
+          ) ||
+          (mode["label"] !== undefined &&
+            (typeof mode["label"] !== "string" ||
+              mode["label"].trim() === "" ||
+              /[\r\n]/.test(mode["label"]))) ||
+          !wholeIn(mode["max_chars"], 1, Number.MAX_SAFE_INTEGER) ||
+          !wholeIn(mode["max_camera_chars"], 1, Number.MAX_SAFE_INTEGER) ||
+          !wholeIn(mode["camera_rounds"], 0, MAX_CAMERA_ROUNDS))
+      )
+        throw configError(
+          "invalid_layer",
+          `${at}.video_prompt: expected an object with an optional label (free text, one line), an optional max_chars and max_camera_chars (each a whole number of at least 1) and an optional camera_rounds (a whole number from 0 to ${MAX_CAMERA_ROUNDS}).`,
+        );
+    }
+  }
+  const videoPrompt = layer["video_prompt"];
+  if (videoPrompt !== undefined) {
+    const at = `${where}.video_prompt`;
+    if (
+      !isRecord(videoPrompt) ||
+      Object.keys(videoPrompt).some(
+        (key) => key !== "art_direction" && key !== "cards" && key !== "negatives",
+      )
+    )
+      throw configError(
+        "invalid_layer",
+        `${at}: expected an object with art_direction (text), cards (a list) and negatives (a list of text), each optional.`,
+      );
+    const negatives = videoPrompt["negatives"];
+    if (
+      negatives !== undefined &&
+      (!Array.isArray(negatives) || negatives.some((n) => typeof n !== "string" || n.trim() === ""))
+    )
+      throw configError("invalid_layer", `${at}.negatives: expected a list of text.`);
+    const art = videoPrompt["art_direction"];
+    if (art !== undefined && (typeof art !== "string" || art.trim() === ""))
+      throw configError("invalid_layer", `${at}.art_direction: expected text.`);
+    if (videoPrompt["cards"] !== undefined) {
+      const problems = videoCardsProblems(videoPrompt["cards"], `${at}.cards`);
+      if (problems.length > 0) throw configError("invalid_layer", `${problems.join("; ")}.`);
     }
   }
   const techniques = layer["techniques"];
@@ -1010,6 +1126,7 @@ export function resolveScriptType(
   const techniques: string[] = [];
   const images: string[] = [];
   let shotBook: { lock_cards: string; transition_kinds: string[] } | undefined;
+  let videoPrompt: ResolvedScriptType["video_prompt"];
   for (const layer of layers) {
     const def = layer.script_types?.[style];
     if (def === undefined) continue;
@@ -1036,6 +1153,18 @@ export function resolveScriptType(
         if (!kinds.includes(kind)) kinds.push(kind);
       shotBook = { lock_cards: def.shot_book.lock_cards, transition_kinds: kinds };
     }
+    if (def.video_prompt !== undefined)
+      // A later layer's label replaces an earlier one; one without a label keeps it (D-67).
+      // Each number likewise (D-71, D-73).
+      videoPrompt = {
+        label: def.video_prompt.label ?? videoPrompt?.label ?? null,
+        ...Object.fromEntries(
+          (["max_chars", "max_camera_chars", "camera_rounds"] as const).flatMap((key) => {
+            const value = def.video_prompt?.[key] ?? videoPrompt?.[key];
+            return value !== undefined ? [[key, value]] : [];
+          }),
+        ),
+      };
   }
   if (!found) return null;
   const plain = (route: (RouteSpec & { from: Provenance }) | undefined) =>
@@ -1053,6 +1182,7 @@ export function resolveScriptType(
     vfx_techniques: techniques,
     reference_images: images,
     ...(shotBook ? { shot_book: shotBook } : {}),
+    ...(videoPrompt ? { video_prompt: videoPrompt } : {}),
     digest: digestJson({
       style,
       writer: plain(routes.writer),
@@ -1063,8 +1193,49 @@ export function resolveScriptType(
       // Only when configured, so a pairing without a shot book digests
       // exactly as it did before D-50 (D-55).
       ...(shotBook ? { shot_book: shotBook } : {}),
+      // Likewise only when configured (D-67); max_chars and
+      // max_camera_chars are warning thresholds for the assembled prompt,
+      // and camera_rounds a number of extra passes, never part of what a
+      // role is routed to write (D-71, D-73).
+      ...(videoPrompt ? { video_prompt: { label: videoPrompt.label } } : {}),
     }),
   };
+}
+
+/**
+ * The video prompt slots over a story's layers (D-67): the latest layer's
+ * art direction wins; cards are a union by id in layer order, a later
+ * layer's card with the same id replacing the earlier one in its place.
+ */
+export function resolveVideoPromptSlots(layers: readonly LayerRules[]): ResolvedVideoPromptSlots {
+  let art: ResolvedVideoPromptSlots["art_direction"] = null;
+  const cards: ResolvedVideoPromptSlots["cards"] = [];
+  const negatives: ResolvedVideoPromptSlots["negatives"] = [];
+  for (const layer of layers) {
+    const slots = layer.video_prompt;
+    if (slots === undefined) continue;
+    if (slots.art_direction !== undefined)
+      art = {
+        text: slots.art_direction,
+        from: { layer: layer.layer, layer_id: layer.id, scope: "video_prompt.art_direction" },
+      };
+    for (const card of slots.cards ?? []) {
+      const held = {
+        ...cardOf(card),
+        from: { layer: layer.layer, layer_id: layer.id, scope: `video_prompt.cards.${card.id}` },
+      };
+      const at = cards.findIndex((c) => c.id === card.id);
+      if (at === -1) cards.push(held);
+      else cards[at] = held;
+    }
+    for (const [k, text] of (slots.negatives ?? []).entries())
+      if (!negatives.some((n) => n.text.trim() === text.trim()))
+        negatives.push({
+          text,
+          from: { layer: layer.layer, layer_id: layer.id, scope: `video_prompt.negatives[${k}]` },
+        });
+  }
+  return { art_direction: art, cards, negatives };
 }
 
 export function composeRules(

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f189db00b929fb-2115ff-0
+title: Records updated
+status: recorded
+description: verification of review 10's fixes at 3de2887
+refs:
+- S-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T21:15:00.000Z
+updated_at: 2026-12-15T21:15:00.000Z
+data:
+  recorded_at: 2026-12-15T21:15:00.000Z
+  revisions:
+    S-28: 534692ef9748df8eb7fa62ef7c1d70de81d1100ec30641240a20d843334a7179
+  transitions:
+  - after_revision: 534692ef9748df8eb7fa62ef7c1d70de81d1100ec30641240a20d843334a7179
+    before_revision: bc93216e7a24b83940cdf2025b0e69edcabe8c360b84a9b95944e3a29d181ee6
+    from: pending
+    id: S-28
+    kind: story
+    to: pending

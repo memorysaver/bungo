@@ -324,3 +324,61 @@ describe("rewrite iteration: a reaction to a rewrite, and the next rewrite from 
     expect(alignRun.review_targets[0]?.run_id).toBe(record.runs[1]);
   });
 });
+
+describe("a rewrite from a rewrite whose filed evidence changed (Astra 10.1)", () => {
+  beforeEach(async () => {
+    await recordSetupGoal(world);
+    draftAgent(world);
+    await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+    world.human.answers.push("2", "This one sounds like me.", "y");
+    await cmdAccept(world.deps, world.root, QUICK, {});
+    iteratingAgent(world);
+  });
+
+  test("the previous script and the previous rewrite's files both come from the verified copy", async () => {
+    await cmdRewrite(world.deps, world.root, QUICK, "screenplay", {});
+    const first = (readStoryOf(world, QUICK).records.at(-1) as { id: string }).id;
+    const run = listDraftRuns(openProject(world.root), QUICK).find(
+      (r: DraftRunFile) => r.step === "rewrite" && r.rewrite_id === first,
+    ) as DraftRunFile;
+    const filed = path.join(
+      world.root,
+      ...`story-roadmap/stories/${QUICK}/evidence/runs/${run.run_id}/candidate/script.json`.split(
+        "/",
+      ),
+    );
+    const verified = fs.readFileSync(filed, "utf8");
+    // The filed copy is altered after the fact; the host's frozen copy still matches its digest.
+    fs.writeFileSync(filed, verified.replace(/"voiceover": "[^"]*"/, '"voiceover": "ALTERED"'));
+    expect(fs.readFileSync(filed, "utf8")).toContain("ALTERED");
+    await cmdFeel(world.deps, world.root, QUICK, {
+      rewrite: first,
+      relayedFrom: "chat",
+      verbatim: "merge the first two scenes",
+    });
+    const handed: Record<string, string> = {};
+    const agent = world.hc.onRun;
+    world.hc.onRun = (params, terminal) => {
+      const packet = JSON.parse(
+        fs.readFileSync(path.join(params.cwd, "packet", "work-packet.json"), "utf8"),
+      ) as { draft?: { step: string }; inputs: { name: string; path: string }[] };
+      if (packet.draft?.step === "rewrite")
+        for (const input of packet.inputs)
+          if (input.name === "previous-script" || input.name.startsWith("previous/rewrite/"))
+            handed[input.name] = fs.readFileSync(
+              path.join(params.cwd, ...input.path.split("/")),
+              "utf8",
+            );
+      agent?.(params, terminal);
+    };
+    const result = await cmdRewrite(world.deps, world.root, QUICK, "screenplay", {
+      fromRewrite: first,
+    });
+    expect(result.exit).toBe(0);
+    expect(Object.keys(handed)).toContain("previous/rewrite/script.json");
+    for (const [name, text] of Object.entries(handed)) expect(text, name).not.toContain("ALTERED");
+    expect(JSON.parse(handed["previous/rewrite/script.json"] ?? "{}")).toEqual(
+      JSON.parse(verified),
+    );
+  });
+});

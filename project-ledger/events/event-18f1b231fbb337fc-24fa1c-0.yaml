@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1b231fbb337fc-24fa1c-0
+title: Records updated
+status: recorded
+description: ''
+refs:
+- RM-84
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T09:34:14.043Z
+updated_at: 2026-12-16T09:34:14.043Z
+data:
+  recorded_at: 2026-12-16T09:34:14.043Z
+  revisions:
+    RM-84: fdb15285ca18607eba9ae59630c1758e8799cf875e722ab25b9ea23e6242236b
+  transitions:
+  - after_revision: fdb15285ca18607eba9ae59630c1758e8799cf875e722ab25b9ea23e6242236b
+    before_revision: e9274f6dec8fc86b437b7e9967e20b44d35ca2fca5f983828f6131f4a72c01e1
+    from: draft
+    id: RM-84
+    kind: roadmap
+    to: accepted

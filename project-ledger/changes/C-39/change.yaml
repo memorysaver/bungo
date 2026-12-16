@@ -1,0 +1,54 @@
+schema_version: 1
+kind: change
+id: C-39
+title: 'The single-shot video prompt, as corrected by reviews 1 to 10, a blind test and video-model readings: the mode, its fields and checks, the layer slots, the bundled craft references, camera rounds, bungo video-prompt and its workflow stage'
+status: cancelled
+description: 'The contract of C-38 with the corrections of D-77: "in" and a word that sizes the take may stand between a denial and a continuous take''s name; truck, leading, rise and sink count only as moves; a rewrite''s script and the files handed on from it come from the copy that matched its digest; the writer is told at least one beat must give its performance; a cue timed by its quote prints the quote. Spec: project-ledger/changes/C-39/specs/video-prompt/spec.md.'
+refs:
+- D-67
+- D-68
+- D-69
+- D-70
+- D-71
+- D-72
+- D-73
+- D-74
+- D-75
+- D-76
+- D-77
+- RM-83
+- C-29
+- C-30
+- C-31
+- C-32
+- C-33
+- C-34
+- C-35
+- C-36
+- C-37
+- C-38
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T21:14:15.284Z
+updated_at: 2026-12-15T21:24:58.762Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  cancelled_by: memorysaver
+  released_in: 0.23.0
+  replaced_by: C-40
+  replaces: C-38
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-39/specs/video-prompt/spec.md

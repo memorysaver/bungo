@@ -1,0 +1,44 @@
+schema_version: 1
+kind: change
+id: C-49
+title: 'The single-shot video prompt from 0.24.0, as corrected by review 5 of the split: names, bans and quotes safe by default'
+status: cancelled
+description: 'The contract of C-48 with the corrections of D-88. Spec: project-ledger/changes/C-49/specs/video-prompt/spec.md.'
+refs:
+- D-67
+- D-82
+- D-83
+- D-84
+- D-85
+- D-86
+- D-87
+- D-88
+- RM-84
+- C-43
+- C-48
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T11:12:28.104Z
+updated_at: 2026-12-16T11:24:08.925Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  cancelled_by: memorysaver
+  released_in: 0.24.0
+  replaced_by: C-50
+  replaces: C-48
+  replaces_note: 'C-48, and C-44 to C-47 before it, were never released. C-43 stays accepted: it is the contract of 0.23.0, and S-28, the story of that version, links it. C-49 is the contract from 0.24.0 on (D-82 to D-88, S-29).'
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-49/specs/video-prompt/spec.md

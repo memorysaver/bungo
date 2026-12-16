@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f17de4dd26d9ab-1cca01-0
+title: Records updated
+status: recorded
+description: accepted under the owner's approval of the single-shot video prompt scope for 0.23.0
+refs:
+- C-29
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T17:35:48.213Z
+updated_at: 2026-12-15T17:35:48.213Z
+data:
+  recorded_at: 2026-12-15T17:35:48.213Z
+  revisions:
+    C-29: 54a0518afe6393d9a82399df0fa96845a243ccec793b3b37d87ddf148697f049
+  transitions:
+  - after_revision: 54a0518afe6393d9a82399df0fa96845a243ccec793b3b37d87ddf148697f049
+    before_revision: 8108bbb1644a5d8f7a6a86bd165fbb2996f23f780948ec95c68ce0a619531ea9
+    from: pending
+    id: C-29
+    kind: change
+    to: accepted

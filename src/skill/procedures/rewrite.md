@@ -246,6 +246,25 @@ a card; frames cite cards by id and the host resolves their words.
   drift is reported (`bungo series show` marks episodes shot against
   other lock cards), never re-shot and never blocking.
 
+## A single-shot video prompt
+
+When the entry sets `video_prompt`, the rewrite is written for Kling 4.5,
+text to video, which takes one whole prompt for the whole piece. The writer puts
+every global setting once in `piece` (total seconds, the art direction
+this piece adds, the cards it uses, performance, sound, negatives, an
+optional dialogue lock, the punchline) and splits every scene into
+beats with their seconds; `voiceover` is null when nothing is narrated
+and spoken lines go in each scene's `dialogue`. The host checks the
+seconds and the lock, the cinematographer keeps `piece`, beats and
+dialogue as written, and the reviewer adds a `video_prompt` section.
+Then `bungo video-prompt` writes the draft of the model prompt and the
+alignment sheet for your person, and you make the final pass on the draft. See the procedure
+`video-prompt`.
+
+`voiceover` is optional in every script, in the mode or not: a scene
+with nothing narrated gives null (or leaves it out), and the printed
+script shows no voiceover line for it.
+
 ## Routes
 
 The rewrite and align steps compose for the script stage

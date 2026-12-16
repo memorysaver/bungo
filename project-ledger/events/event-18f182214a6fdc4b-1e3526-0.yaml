@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f182214a6fdc4b-1e3526-0
+title: Records updated
+status: recorded
+description: Verification of review 3's fixes at 3b89dac
+refs:
+- S-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T18:53:25.791Z
+updated_at: 2026-12-15T18:53:25.791Z
+data:
+  recorded_at: 2026-12-15T18:53:25.791Z
+  revisions:
+    S-28: 430ea4cc1520d498bf9d90ac22e5a5745ca08987655a5ebb34eeaeb54db4b12b
+  transitions:
+  - after_revision: 430ea4cc1520d498bf9d90ac22e5a5745ca08987655a5ebb34eeaeb54db4b12b
+    before_revision: 3f5fba483e020034b8149bb462fa7e9ccf4b3c36f185e2a30ba42c5f85f31842
+    from: pending
+    id: S-28
+    kind: story
+    to: pending

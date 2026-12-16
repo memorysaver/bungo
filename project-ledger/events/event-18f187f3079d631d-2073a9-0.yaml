@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f187f3079d631d-2073a9-0
+title: Records updated
+status: recorded
+description: 'Replaced by C-37: the contract as corrected by D-75 after review 8; C-36 was never released'
+refs:
+- C-36
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T20:40:04.172Z
+updated_at: 2026-12-15T20:40:04.172Z
+data:
+  recorded_at: 2026-12-15T20:40:04.172Z
+  revisions:
+    C-36: 882bc9c602cb341b84ac52a5e4f8c73e599388aba5f81ee2821397d77042407f
+  transitions:
+  - after_revision: 882bc9c602cb341b84ac52a5e4f8c73e599388aba5f81ee2821397d77042407f
+    before_revision: 16c33416d6e3038f664d1d051ed3a6e52809e0014caf517efa6d43b340c4f0d8
+    from: accepted
+    id: C-36
+    kind: change
+    to: cancelled

@@ -114,6 +114,61 @@ designs how each scene is shot — shot size, camera move, lens, focus,
 transitions, effects, light — by a separate model that reads the
 reference images and changes no copy. See the procedure `rewrite`.
 
+When your person makes the piece with Kling 4.5, text to video, from one
+whole prompt ("single-shot" means one generation request, not one camera
+take: the piece may have several shots joined by cuts), use a style whose
+script type sets `video_prompt` (the reference `settings`). Kling 4.5 is
+the one target bungo writes video prompts for; never say another is
+supported.
+The rewrite's writer then fills a whole-piece section (art direction,
+cards, performance, sound, negatives, an optional dialogue lock with only
+the lines spoken and no narration, the punchline) and splits every scene
+into beats with their seconds; bungo checks that the seconds add up and
+the lines stay inside the lock. Then `bungo video-prompt --story <id>
+--rewrite <rewrite id>` checks it, records it, and writes two files. Keep
+them apart:
+
+- `video-prompt.md` is the assembled draft of the model prompt, never
+  pasted as it is: one sentence on length and shots, art direction, characters and
+  props, the shots in playing order (picture, action, camera,
+  performance, sound and lines together under each), audio, negatives.
+- `alignment.md`, the alignment sheet, is for your person and never for
+  the model: length, shot count, label, warnings, the punchline
+  explained, reasons.
+
+Then always make the final pass: in a copy of the draft, cut what is said
+twice (the sheet lists the likely places) and what the model cannot show
+or sound, and reword nothing. File the copy with `bungo video-prompt
+--story <id> --final <video-prompt id> --text-file <your copy>`: bungo
+checks that it only cuts, counts its characters and writes
+`final-prompt.md` (a later copy is `final-prompt-2.md`: the latest is the
+one), the one text your person pastes (procedure
+`video-prompt`, "The final pass").
+
+It warns, never blocks, when the piece runs over Kling 4.5's 45 seconds
+or under its 3, or the prompt over its length limit, when the prompt is outside the 4,000
+to 7,000 characters aimed for (a guide), when the
+rewrite's reviewer did not pass its camera or video prompt check (with
+the breaks), when the punchline ends before the piece does, and when the
+prompt is longer than a `max_chars` your person set; the sheet gives the
+prompt's length and the longest camera text (a warning past a
+`max_camera_chars` your person set). It also warns of a spoken line
+that cannot be said in its seconds, of a scene whose lines together do
+not fit it, and of a beat under a second that carries three of an
+action, a move, a performance and a line's start (`feasibility`).
+The writer may fill `piece.continuity` (space and screen direction,
+light, hands) and each scene's `state` (what is where as the shot starts
+and ends), and give a negative its exception (`{ "text", "except" }`) so
+it never forbids what a beat needs. With `camera_rounds` set by your
+person, a camera the reviewer did not pass goes back to the
+cinematographer with the breaks, up to that many times. When your person
+says "only these lines" or "no narration", the writer fills the
+dialogue lock. bungo calls no video model:
+pasting the prompt is your person's step. The writer, cinematographer and
+reviewer are handed four craft references, which you can read too:
+`camera-moves`, `performance`, `punchline` and `negatives`. See the
+procedure `video-prompt`.
+
 When production happens outside bungo — a producer builds the piece from a
 rewrite — record it, do not do it: `bungo production handoff` when the
 rewrite goes to the producer, `bungo production build` for each artifact
@@ -127,8 +182,8 @@ procedure `production`.
 When your person writes piece after piece of the same kind (a series'
 episodes, a channel's posts), bungo's records show what each finished
 piece went through: accepted copy, a rewrite in a style, the
-cinematographer and the frame sheet, the production handoff, build and
-release. Record that once a few pieces are done, and again after more:
+cinematographer and the frame sheet, the video prompt, the production
+handoff, build and release. Record that once a few pieces are done, and again after more:
 
 ```text
 bungo workflow derive --series <id>     # or without --series: the whole project
@@ -310,6 +365,7 @@ Read one with `bungo --skill <name>`.
 - `production`: record a handoff, a build, a reaction to it and its release; production itself stays outside bungo.
 - `workflow`: the process a series' pieces went through, derived from the ledger; your person's edits to it in their words; what next recommends and warns from it.
 - `accept`: record that your person takes the piece: a variant, their own text, or a rewrite.
+- `video-prompt`: a prompt for Kling 4.5 text to video, one generation request for the whole piece: the fields the writer fills, the checks, `bungo video-prompt`, what goes to the model and what to your person, the final pass and the copy your person pastes.
 
 ## References
 
@@ -318,3 +374,7 @@ Read one with `bungo --skill --ref <name>`.
 - `settings`: the rules layers: routes, modules, the fill step, the caps.
 - `json`: what `--json` carries for each command.
 - `worker`: for an agent inside a run that bungo started, not for you.
+- `camera-moves`: camera moves and angles, each with what it means and when to use it.
+- `performance`: animation timing and character expression: anticipation, holds, takes, an expression sheet.
+- `punchline`: how a gag is set up and lands in the last seconds of a short piece.
+- `negatives`: generic negatives for a video prompt, to pick from, and how to give one its exception.

@@ -33,6 +33,8 @@ import {
   cmdStory,
   cmdStoryLimits,
   cmdTechnique,
+  cmdVideoPrompt,
+  cmdVideoPromptFinal,
   cmdWorkflow,
   type CommandResult,
   type Deps,
@@ -111,6 +113,7 @@ export const VALUE_FLAGS = new Set([
   "url",
   "visibility",
   "text-file",
+  "final",
   "decided-by",
   "text",
   "start-timeout",
@@ -119,6 +122,7 @@ export const VALUE_FLAGS = new Set([
   "restore",
   "after",
   "before",
+  "label",
 ]);
 export const BOOLEAN_FLAGS = new Set([
   "json",
@@ -227,6 +231,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "production reaction": ["story", "build", ...RELAY],
   "production release": ["story", "build", "url", "visibility"],
   "production list": ["story"],
+  "video-prompt": ["story", "rewrite", "label", "final", "text-file", "dry-run"],
   "workflow derive": ["series"],
   "workflow show": ["series", "story"],
   "workflow edit": ["series", "story", "skip", "restore", "add", "after", "before", ...RELAY],
@@ -322,12 +327,34 @@ function parseArgs(argv: readonly string[]): Parsed {
       } else if (VALUE_FLAGS.has(name) || name === "skill") {
         const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
         if (value === undefined) throw configError("missing_value", `--${name} needs a value.`);
+        // A flag where the value should be is the value left out (D-68):
+        // \`--label --dry-run\` never takes "--dry-run" as the label and runs.
+        if (eq === -1 && isOption(value))
+          throw configError(
+            "missing_value",
+            `--${name} needs a value; "${value}" is an option. To give a value that starts with --, write --${name}=<value>. Nothing was read or recorded.`,
+          );
         push(name === "skill" ? "skill-id" : name, value);
       } else if (RETIRED_FLAGS[name] !== undefined) throw retiredFlag(name, positional[0] ?? "");
       else throw configError("unknown_option", `Unknown option --${name}. See bungo --help.`);
     } else positional.push(arg);
   }
   return { positional, flags };
+}
+
+/** Whether a token is one of bungo's options, as parseArgs reads them. */
+function isOption(token: string): boolean {
+  if (token === "-h" || token === "-V") return true;
+  if (!token.startsWith("--")) return false;
+  const eq = token.indexOf("=");
+  const name = eq === -1 ? token.slice(2) : token.slice(2, eq);
+  return (
+    BOOLEAN_FLAGS.has(name) ||
+    VALUE_FLAGS.has(name) ||
+    name === "skill" ||
+    name === "skills" ||
+    RETIRED_FLAGS[name] !== undefined
+  );
 }
 
 function one(parsed: Parsed, name: string): string | undefined {
@@ -760,6 +787,54 @@ export async function main(
             ...relayFlags(parsed),
           },
         );
+        break;
+      }
+      case "video-prompt": {
+        noExtraWords(parsed, 1, "video-prompt takes options only");
+        // A value given empty, blank or over several lines is refused before
+        // anything is read (D-69): an empty shell variable never picks
+        // another rewrite or drops the label in silence.
+        for (const name of ["story", "rewrite", "label", "final", "text-file"]) {
+          const value = one(parsed, name);
+          if (value !== undefined && value.trim() === "")
+            throw configError(
+              "missing_value",
+              `--${name} was given an empty value; give it one, or leave the option out. Nothing was read or recorded.`,
+            );
+          if (value !== undefined && /[\r\n]/.test(value))
+            throw configError(
+              "invalid_value",
+              `--${name} takes one line; this value has several. Nothing was read or recorded.`,
+            );
+        }
+        const rewrite = one(parsed, "rewrite");
+        const label = one(parsed, "label");
+        // Filing the final-pass copy of a prompt already made (D-84).
+        const final = one(parsed, "final");
+        const textFile = one(parsed, "text-file");
+        if (final !== undefined || textFile !== undefined) {
+          if (final === undefined || textFile === undefined)
+            throw configError(
+              "missing_value",
+              "--final <video-prompt id> and --text-file <path> go together: the prompt the final pass was made on, and the file that holds your copy. Nothing was read or recorded.",
+            );
+          if (rewrite !== undefined || label !== undefined)
+            throw configError(
+              "invalid_value",
+              "--final files a copy of a prompt already made, so it takes no --rewrite and no --label. Nothing was read or recorded.",
+            );
+          result = await cmdVideoPromptFinal(deps, project, need(parsed, "story"), {
+            final,
+            textFile,
+            dryRun: parsed.flags.has("dry-run"),
+          });
+          break;
+        }
+        result = await cmdVideoPrompt(deps, project, need(parsed, "story"), {
+          ...(rewrite !== undefined ? { rewrite } : {}),
+          ...(label !== undefined ? { label } : {}),
+          dryRun: parsed.flags.has("dry-run"),
+        });
         break;
       }
       case "workflow": {

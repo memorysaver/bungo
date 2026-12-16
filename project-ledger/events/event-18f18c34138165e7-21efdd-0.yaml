@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f18c34138165e7-21efdd-0
+title: Records updated
+status: recorded
+description: relink to C-43 (D-81, review 14); C-42 is replaced
+refs:
+- S-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T21:58:01.590Z
+updated_at: 2026-12-15T21:58:01.590Z
+data:
+  recorded_at: 2026-12-15T21:58:01.590Z
+  revisions:
+    S-28: 0730c8c16d7df7a4fe1e897d9bc6af3eb38048a8ca32f356ded1fa34efdd24fa
+  transitions:
+  - after_revision: 0730c8c16d7df7a4fe1e897d9bc6af3eb38048a8ca32f356ded1fa34efdd24fa
+    before_revision: 6403ec807ce2c0d10886ab02f70dc53706776ddb9ea694e917065d83040a5477
+    from: pending
+    id: S-28
+    kind: story
+    to: pending

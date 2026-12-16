@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1847a9aead197-1f2c28-0
+title: Records updated
+status: recorded
+description: Verification of review 5's fixes at c20b7de
+refs:
+- S-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T19:36:28.417Z
+updated_at: 2026-12-15T19:36:28.417Z
+data:
+  recorded_at: 2026-12-15T19:36:28.417Z
+  revisions:
+    S-28: b66b7479e6837dbc754533078b90f2f18d334d1c436a372efaf2e8e7294596f3
+  transitions:
+  - after_revision: b66b7479e6837dbc754533078b90f2f18d334d1c436a372efaf2e8e7294596f3
+    before_revision: 6a257770e38a1e88250743104edeac793ad55e98a824eb32f5099ca5dd301253
+    from: pending
+    id: S-28
+    kind: story
+    to: pending

@@ -35,6 +35,8 @@ import {
   resolveModules,
   resolveScriptType,
   type ResolvedScriptType,
+  resolveVideoPromptSlots,
+  type ResolvedVideoPromptSlots,
   agentTimeouts,
   parseLayer,
   reviewLoopCap,
@@ -253,10 +255,14 @@ import {
   type LockCards,
   markersOf,
   newRewriteRecord,
+  REWRITE_SCRIPT_SHAPE_VIDEO,
   REWRITE_STEPS,
   rewriteStep,
   type RewriteRecord,
   scenesOf,
+  soundIn,
+  beatsIn,
+  spokenIn,
   SCRIPT_FILE,
   type Script,
   scriptOf,
@@ -267,6 +273,7 @@ import {
   validateFrames,
   validateLockCards,
   validateScript,
+  videoPromptCheckOf,
 } from "../core/rewrite.ts";
 import {
   bibleDigest,
@@ -455,6 +462,33 @@ import {
   REQUIRED_METHODS,
 } from "../hc/client.ts";
 import { hcVersionWarning } from "../hc/version.ts";
+import { CRAFT_REFERENCES } from "../skill/index.ts";
+import {
+  buildVideoPrompt,
+  promptReviewOf,
+  sectionKeys,
+  VIDEO_ALIGNMENT_FILE,
+  VIDEO_PROMPT_FILE,
+  VIDEO_PROMPT_JSON_FILE,
+  VIDEO_FINAL_FILE,
+  type VideoPrompt,
+  type VideoPromptFinalRecord,
+  type VideoPromptRecord,
+  promptCharacters,
+  videoPromptsOf,
+} from "../core/videoprompt.ts";
+import { checkFinalPrompt } from "../core/finalprompt.ts";
+import {
+  alignmentMarkdown,
+  targetShare,
+  outsideSeconds,
+  targetWarnings,
+  withinTarget,
+  type Told,
+  toldBoth,
+  VIDEO_TARGET,
+} from "../core/videoparts.ts";
+import { fmtSeconds } from "../core/videoscript.ts";
 import { clock, elapsed, stamp } from "./clock.ts";
 import { type Discoverable, scanDiscoverable } from "./discover.ts";
 import {
@@ -594,6 +628,9 @@ import {
 import {
   buildRecord,
   arg,
+  flag,
+  legacyNames,
+  recordedChange,
   checkChange,
   derive as deriveWorkflow,
   inScope,
@@ -899,12 +936,26 @@ export function cmdNext(
         audit_findings: convergence.audit_findings,
       }
     : { offer_on_iterate: false };
+  // D-85: a filed draft is not the text to paste; the pass is named until its copy is filed.
+  const pending = finalPassPending(ctx.story.records);
+  data["video_prompt_final"] =
+    pending === null
+      ? null
+      : {
+          pending: pending.id,
+          command: `bungo video-prompt ${flag("story", ctx.story.id)} ${flag("final", pending.id)} --text-file <your copy>`,
+        };
   const text = [
     `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
     ...goalLines,
     ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
     ...acceptedPieceLines(ctx.story),
     ...workflow.lines,
+    ...(pending === null
+      ? []
+      : [
+          `Video prompt ${pending.id} has no final-pass copy yet, and its draft is not to be pasted. Make the pass (bungo --skill video-prompt, "The final pass") and file it: bungo video-prompt ${flag("story", ctx.story.id)} ${flag("final", pending.id)} --text-file <your copy>`,
+        ]),
     ...(convergence ? offerLines(convergence) : []),
     `Modules: ${moduleLine(ctx.modules)}`,
     "Staged path (optional; `bungo draft` does not need it):",
@@ -2071,7 +2122,7 @@ async function launchRun<T extends AnyRun>(
         const notEnded = await endTerminal(deps, project, hc, address);
         run = saveRun(
           project,
-          run,
+          { ...run, ...(notEnded !== null ? { left_running: address } : {}) },
           "failed",
           `${note}, after terminal ${address} had started; ${endedText(address, notEnded)}`,
           at,
@@ -9044,6 +9095,32 @@ interface Assembly {
         transition_kinds: string[];
       } | null;
     } | null;
+    /**
+     * The single-shot video prompt mode (D-67), when the style turns it
+     * on: the label and the art-direction anchor and cards in force for
+     * the story. Null for a rewrite outside the mode.
+     */
+    video_prompt: {
+      label: string | null;
+      slots: ResolvedVideoPromptSlots;
+      /** The person's length for the whole model prompt (D-84), when set. */
+      max_chars?: number;
+      /** The person's camera-text length (D-73), when set. */
+      max_camera_chars?: number;
+      /** How many more passes the cinematographer gets (D-73); 0 when not set. */
+      camera_rounds: number;
+      /**
+       * Set only while a camera round runs (D-73): which round, the
+       * reviewer's camera check that asked for it, and where the
+       * cinematographer's previous script is held.
+       */
+      camera_round?: {
+        round: number;
+        of: number;
+        review: { fit: string; notes: string; breaks: string[] };
+        previous: string;
+      };
+    } | null;
   } | null;
   /**
    * When this assembly is a series draft, not a draft round or a rewrite:
@@ -9418,24 +9495,48 @@ function rewriteBase(
 }
 
 /**
- * The script of a rewrite record, as the host holds it: read from the
- * rewrite step's candidate dir, checked against its recorded digest, with
- * the host's frozen copy as fallback — the same rule as readRound. Never
- * from a file the person or an agent hands in now.
+ * The run whose script a rewrite holds (D-73, D-75): the cinematography run
+ * its record names, else its rewrite run. With camera rounds a rewrite has
+ * several cinematography runs, and only the one in record.runs is the
+ * script the reviewer passed; never the first or the last by time. When
+ * the record names runs, only those are read, and a named run that is no
+ * longer on record makes the script unreadable (evidence_missing), since
+ * it may be the one that held it. Only a record that names no run at all
+ * reads as before.
  */
-function readRewriteScript(
-  project: Project,
-  storyId: string,
-  record: RewriteRecord,
-): { script: Script; evidence: string } {
+function rewriteRunOf(project: Project, storyId: string, record: RewriteRecord): DraftRunFile {
   const runs = listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id);
+  if (record.runs.length > 0) {
+    const missing = record.runs.filter((id) => !runs.some((r) => r.run_id === id));
+    if (missing.length > 0)
+      throw conflict(
+        "evidence_missing",
+        `Rewrite ${record.id} names run${missing.length === 1 ? "" : "s"} ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} no longer on record, so the script its reviewer passed cannot be told apart. It will not be used.`,
+      );
+  }
+  const from = record.runs.length > 0 ? runs.filter((r) => record.runs.includes(r.run_id)) : runs;
   const run =
-    runs.find((r) => r.step === "cinematography") ?? runs.find((r) => r.step === "rewrite");
+    from.find((r) => r.step === "cinematography") ?? from.find((r) => r.step === "rewrite");
   if (!run)
     throw conflict(
       "evidence_missing",
       `The rewrite step of ${record.id} has no run on record, so its script cannot be read. Nothing was written.`,
     );
+  return run;
+}
+
+/**
+ * A rewrite's script, read from the host's own evidence of the run its
+ * record names (D-73), checked against that run's digest, with the host's
+ * frozen copy as fallback. Never from a file the person or an agent hands
+ * in now.
+ */
+function readRewriteScript(
+  project: Project,
+  storyId: string,
+  record: RewriteRecord,
+): { script: Script; evidence: string; doc: unknown } {
+  const run = rewriteRunOf(project, storyId, record);
   const evidence = evidenceRel(storyId, run.run_id);
   const dir = [
     path.join(project.root, ...evidence.split("/"), "candidate"),
@@ -9457,10 +9558,9 @@ function readRewriteScript(
       "evidence_changed",
       `The script of ${record.id} does not read as a script (${problems.join("; ") || "no scenes"}). It will not be used.`,
     );
-  return {
-    script: scriptOf(doc),
-    evidence: path.join(project.root, ...evidence.split("/"), "candidate"),
-  };
+  // The copy that matched its digest, for every file read from it (D-77):
+  // never the filed one when only the frozen copy holds.
+  return { script: scriptOf(doc), evidence: dir, doc };
 }
 
 /**
@@ -9845,6 +9945,10 @@ function assembleRewrite(
   });
   warnings.push(...standardWarnings(standard));
   const hints: string[] = [];
+  if (pairing?.video_prompt)
+    hints.push(
+      `Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and once this rewrite is written, bungo video-prompt --story ${storyId} assembles the model prompt (for ${VIDEO_TARGET.name}) and the alignment sheet (for your person) from it.`,
+    );
   if (pairing?.shot_book && !cinematography)
     hints.push(
       `Style "${style}" configures a shot_book but no cinematographer, so the shot book runs nothing and the rewrite is the old three steps.`,
@@ -9864,7 +9968,7 @@ function assembleRewrite(
     );
     if (outdated)
       warnings.push(
-        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} --style ${style} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}${alignTo !== null ? ` --align-to ${alignTo}` : ""}`,
+        `A newer series bible is accepted: ${newer.id} (digest ${(newer.digest ?? "").slice(0, 12)}). This iteration stays on ${binding.id}, so series show will list it as stale. To write it against the newer bible: bungo rewrite --story ${storyId} ${flag("style", style)} --series ${newer.id} --episode ${binding.episode} --from-rewrite ${binding.kept_from}${alignTo !== null ? ` --align-to ${alignTo}` : ""}`,
       );
   } else if (binding === null && rewrites.some((r) => r.series !== undefined))
     hints.push(
@@ -9937,6 +10041,19 @@ function assembleRewrite(
       reaction,
       series,
       cinematography,
+      video_prompt: pairing?.video_prompt
+        ? {
+            label: pairing.video_prompt.label,
+            slots: resolveVideoPromptSlots(layers),
+            ...(pairing.video_prompt.max_chars !== undefined
+              ? { max_chars: pairing.video_prompt.max_chars }
+              : {}),
+            ...(pairing.video_prompt.max_camera_chars !== undefined
+              ? { max_camera_chars: pairing.video_prompt.max_camera_chars }
+              : {}),
+            camera_rounds: pairing.video_prompt.camera_rounds ?? 0,
+          }
+        : null,
     },
     series: null,
   };
@@ -10416,12 +10533,16 @@ function draftCollectSpec(
           });
         }
         case "rewrite":
-          return validateScript(doc, run.goal_id);
+          return validateScript(doc, run.goal_id, videoMode(run));
         case "cinematography": {
           const problems = validateScript(doc, run.goal_id, {
             camera: true,
             shotBook: run.shot_book !== undefined,
+            ...videoMode(run),
           });
+          // A file that is not a JSON object has nothing more to check
+          // against (D-68): its problems are named, never a crash.
+          if (typeof doc !== "object" || doc === null || Array.isArray(doc)) return problems;
           // The copy is the writer's (D-43): checked against the host's own
           // copy of the writer's script, and every effect against the
           // configured techniques (D-46).
@@ -10433,9 +10554,10 @@ function draftCollectSpec(
                 (r.state === "held" || r.state === "adopted"),
             )
             .at(-1);
-          const writerScenes = writerRun
-            ? scenesOf(readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE))
+          const writerDoc = writerRun
+            ? readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE)
             : null;
+          const writerScenes = writerDoc === null ? null : scenesOf(writerDoc);
           if (!writerRun || writerScenes === null)
             problems.push("the writer's script is not on record to check against");
           else
@@ -10449,6 +10571,18 @@ function draftCollectSpec(
                       shotBook: {
                         seams: scriptOf(doc).seams ?? [],
                         transitionKinds: run.shot_book.transition_kinds,
+                      },
+                    }
+                  : {}),
+                // The whole-piece section, beats and lines are the writer's
+                // (D-67), in the mode or on a script that carries piece (D-68).
+                ...(run.video_prompt !== undefined ||
+                ((writerDoc as { piece?: unknown } | null)?.piece ?? null) !== null ||
+                ((doc as { piece?: unknown }).piece ?? null) !== null
+                  ? {
+                      piece: {
+                        writer: (writerDoc as { piece?: unknown } | null)?.piece,
+                        scenes: (doc as { piece?: unknown }).piece,
                       },
                     }
                   : {}),
@@ -10508,7 +10642,11 @@ function draftCollectSpec(
                   .seams ?? [])
               : [];
           }
-          const problems = validateAlignment(doc, run.goal_id, { seams, scenes });
+          const problems = validateAlignment(doc, run.goal_id, {
+            seams,
+            scenes,
+            ...(run.video_prompt ? { videoPrompt: true } : {}),
+          });
           if (run.vfx_techniques !== undefined && cameraCheckOf(doc) === null)
             problems.push("alignment needs a camera section: this rewrite was cinematographed");
           return problems;
@@ -10521,6 +10659,21 @@ function draftCollectSpec(
     },
     environment: () => [],
   };
+}
+
+/** The script check of a step of the single-shot video prompt mode (D-67); nothing outside it. */
+function videoMode(run: DraftRunFile): {
+  videoPrompt?: { requireCamera: boolean; cardIds: string[]; standingNegatives: boolean };
+} {
+  return run.video_prompt
+    ? {
+        videoPrompt: {
+          requireCamera: run.video_prompt.require_camera,
+          cardIds: run.video_prompt.card_ids,
+          standingNegatives: run.video_prompt.standing_negatives === true,
+        },
+      }
+    : {};
 }
 
 /** How a material file is named among a packet's inputs. */
@@ -10689,6 +10842,8 @@ interface StepPlan {
         transition_kinds: string[];
       };
     };
+    /** The single-shot video prompt mode (D-67), when the style turns it on. */
+    video_prompt?: NonNullable<NonNullable<PacketDraft["rewrite"]>["video_prompt"]>;
   };
   /** The series and series-review steps: the base copy the bible is drafted from. */
   series?: {
@@ -10889,6 +11044,73 @@ function planStep(
       },
     };
   }
+  // The single-shot video prompt mode (D-67): the craft references, as
+  // bungo ships them, copied into the writer's, the cinematographer's and
+  // the reviewer's packets as inputs; the anchor and the cards in force.
+  if (
+    asm.rewrite?.video_prompt &&
+    rewrite &&
+    (step.def.id === "rewrite" || step.def.id === "cinematography" || step.def.id === "align")
+  ) {
+    const references: string[] = [];
+    for (const doc of CRAFT_REFERENCES) {
+      const name = `craft/${doc.name}.md`;
+      const to = `packet/inputs/${name}`;
+      texts.push({ to, text: doc.text });
+      inputs.push({ name, path: to, sha256: sha256(doc.text) });
+      references.push(name);
+    }
+    const slots = asm.rewrite.video_prompt.slots;
+    // The cards in force, whole, as a hashed input (D-68): the writer, the
+    // cinematographer and the reviewer read the same text the prompt will
+    // place, with where each card came from.
+    let cardsInput: string | null = null;
+    if (slots.cards.length > 0) {
+      const name = "video-prompt/cards.json";
+      const to = `packet/inputs/${name}`;
+      const text = `${JSON.stringify({ cards: slots.cards }, null, 2)}\n`;
+      texts.push({ to, text });
+      inputs.push({ name, path: to, sha256: sha256(text) });
+      cardsInput = name;
+    }
+    rewrite = {
+      ...rewrite,
+      video_prompt: {
+        label: asm.rewrite.video_prompt.label,
+        anchor: slots.art_direction?.text ?? null,
+        cards: slots.cards.map((card) => ({
+          id: card.id,
+          ...(card.kind !== undefined ? { kind: card.kind } : {}),
+          names: card.names,
+          text: card.text,
+          ...(card.expressions !== undefined ? { expressions: card.expressions } : {}),
+        })),
+        cards_input: cardsInput,
+        ...(slots.negatives.length > 0
+          ? { negatives: slots.negatives.map((negative) => negative.text) }
+          : {}),
+        ...(asm.rewrite.video_prompt.max_chars !== undefined
+          ? { max_chars: asm.rewrite.video_prompt.max_chars }
+          : {}),
+        ...(asm.rewrite.video_prompt.max_camera_chars !== undefined
+          ? { max_camera_chars: asm.rewrite.video_prompt.max_camera_chars }
+          : {}),
+        ...(asm.rewrite.video_prompt.camera_round && step.def.id === "cinematography"
+          ? {
+              camera_round: {
+                round: asm.rewrite.video_prompt.camera_round.round,
+                of: asm.rewrite.video_prompt.camera_round.of,
+                review: "camera-review",
+                previous: "previous/cinematography",
+              },
+            }
+          : {}),
+        references,
+        cinematographer: asm.rewrite.cinematography !== null,
+        shot_book: asm.rewrite.cinematography?.shot_book != null,
+      },
+    };
+  }
   // The base copy a bible is drafted from, as the host holds it: the
   // series and series-review steps read it from this input, never from a
   // file handed in now. Every step's packet names the series, so the brief
@@ -11007,6 +11229,18 @@ function planStep(
   for (const earlier of STEP_READS[step.def.id]) {
     const done = held.get(earlier);
     if (done) addDir(earlier, done.frozen);
+  }
+  // A camera round (D-73): the cinematographer is given the reviewer's
+  // camera check and its own previous script, to mend what was named.
+  const round = asm.rewrite?.video_prompt?.camera_round;
+  if (round && step.def.id === "cinematography") {
+    addText("camera-review", "packet/inputs/camera-review.json", {
+      schema: "bungo-camera-review/v1",
+      round: round.round,
+      of: round.of,
+      ...round.review,
+    });
+    addDir("previous/cinematography", round.previous);
   }
   const standard = asm.standard ? standardView(asm.standard) : null;
   if (standard && (step.def.id === "write" || step.def.id === "review"))
@@ -11308,8 +11542,13 @@ function buildStep(
               continuity: asm.rewrite.series !== null,
               camera: asm.rewrite.cinematography !== null,
               shotBook: asm.rewrite.cinematography?.shot_book != null,
+              videoPrompt: asm.rewrite.video_prompt !== null,
             })
-          : step.def.shape;
+          : step.def.id === "rewrite" && asm.rewrite?.video_prompt
+            ? REWRITE_SCRIPT_SHAPE_VIDEO
+            : step.def.id === "cinematography" && asm.rewrite?.video_prompt
+              ? `${step.def.shape}\n\nKeep the writer's piece section and every scene's beats and dialogue exactly as written; they are part of ${SCRIPT_FILE} too, and the host checks.`
+              : step.def.shape;
   const prompt = renderPrompt(packet, shape);
   const argv = adapterFor(step.route.kind).buildArgv({
     model: step.route.model,
@@ -11503,7 +11742,7 @@ async function awaitHeld<T extends AnyRun>(
     const notEnded = await endTerminal(deps, project, hc, address);
     run = saveRun(
       project,
-      { ...run, start_screen: screen },
+      { ...run, start_screen: screen, ...(notEnded !== null ? { left_running: address } : {}) },
       "failed",
       `the agent stopped (${waited.terminal?.status ?? "no status"}) without a result file for this attempt; ${endedText(address, notEnded)}`,
       deps.now().toISOString(),
@@ -11578,7 +11817,20 @@ async function awaitHeld<T extends AnyRun>(
     ]);
   }
   const checked = verifyAndFreeze(deps, project, run, spec);
-  if (hcConfig(project).keep_terminals !== true) await endTerminal(deps, project, hc, address);
+  if (hcConfig(project).keep_terminals !== true) {
+    const notEnded = await endTerminal(deps, project, hc, address);
+    // A rejected run whose terminal could not be ended keeps it on its
+    // record (D-76), so a camera round that then fails names it in
+    // still_running. A held run is left as it was.
+    if (notEnded !== null && checked.problems.length > 0)
+      checked.run = saveRun(
+        project,
+        { ...checked.run, left_running: address },
+        checked.run.state,
+        endedText(address, notEnded),
+        deps.now().toISOString(),
+      );
+  }
   if (checked.problems.length > 0) {
     throw stepFailed(
       talk.rejected,
@@ -11630,6 +11882,125 @@ function limitsOf(asm: Assembly): WatchOptions {
   return asm.limits ?? watchOptions(asm.project, asm.layers);
 }
 
+/** The reviewer's camera check that asks for a camera round (D-73). */
+type CameraRoundReview = { fit: string; notes: string; breaks: string[] };
+
+/**
+ * Why a camera round did not finish (D-73), in plain words for the record:
+ * never the step's own advice to run the command again, which would start
+ * a new rewrite rather than finish this one. A start that failed is told
+ * by its run's own note (D-75), which says why and what became of its
+ * terminal.
+ */
+function cameraRoundFailure(
+  working: "cinematography" | "align",
+  error: unknown,
+  note?: string,
+): string {
+  const who = working === "cinematography" ? "the cinematographer" : "the reviewer";
+  if (error instanceof HcTransportError || error instanceof HcRpcError)
+    return `the connection to hc was lost while ${who} worked (${error.message})`;
+  const failure = error as BungoError;
+  const details = failure.details as { wait_seconds?: unknown } | string[] | undefined;
+  if (failure.code === "still_working")
+    return `${who} did not finish within ${!Array.isArray(details) && typeof details?.wait_seconds === "number" ? `${details.wait_seconds} s, ` : ""}the wait cap`;
+  if (failure.code === "delivery_uncertain")
+    return `the connection to hc dropped while ${who} was starting`;
+  if (Array.isArray(details) && details.every((d) => typeof d === "string") && details.length > 0)
+    return `${who}'s pass was rejected: ${details.join("; ")}`;
+  if (note !== undefined) return `${who}'s pass did not finish: ${note}`;
+  return `${who}'s pass did not finish (${failure.code})`;
+}
+
+/**
+ * End what a camera round that did not finish left running (D-73, D-75).
+ * Every run the round started that is still in flight is ended and marked
+ * failed with the round's reason: by its terminal when it has one, else
+ * found by its start labels, as a run is reconciled. When the connection
+ * was lost, a new one is opened for this, since a closed client answers
+ * nothing. A run whose terminal could not be ended or found, or that was
+ * left running at its start, is returned as a line that says so and how
+ * to end it, for the record and the person.
+ */
+async function endRoundRuns(
+  deps: Deps,
+  project: Project,
+  hc: HcClient,
+  runs: readonly DraftRunFile[],
+  reason: string,
+  lost: boolean,
+): Promise<string[]> {
+  const left: string[] = runs.flatMap((run) =>
+    run.left_running !== undefined
+      ? [
+          `Terminal ${run.left_running} could not be ended and may still be running: end it with \`hc kill ${run.left_running}\`.`,
+        ]
+      : [],
+  );
+  const flying = runs.filter((r) => IN_FLIGHT.includes(r.state));
+  if (flying.length === 0) return left;
+  let client: HcClient | null = hc;
+  let fresh: HcClient | null = null;
+  if (lost) {
+    try {
+      fresh = await deps.connectHc(hcConfig(project));
+      client = fresh;
+    } catch {
+      client = null;
+    }
+  }
+  try {
+    for (const run of flying) {
+      const labels = Object.entries(startLabels(run))
+        .map(([k, v]) => `${k}=${v}`)
+        .join(", ");
+      let address = run.terminal.address;
+      let note: string;
+      if (client === null) {
+        note = `hc could not be reached to end it; it may still be running (${address !== undefined ? `terminal ${address}` : `the terminal labelled ${labels}`})`;
+        left.push(
+          address !== undefined
+            ? `Terminal ${address} may still be running: end it with \`hc kill ${address}\`.`
+            : `The terminal labelled ${labels} may still be running: find it in hc and end it.`,
+        );
+      } else {
+        let lookup: string | null = null;
+        if (address === undefined) {
+          const reach = client;
+          try {
+            address = (
+              await retryUnavailable(
+                () => reach.list(startLabels(run)),
+                deps,
+                watchOptions(project).pollMs,
+              )
+            )[0]?.address;
+          } catch (error) {
+            lookup = error instanceof Error ? error.message : String(error);
+          }
+        }
+        if (address !== undefined) {
+          const notEnded = await endTerminal(deps, project, client, address);
+          note = endedText(address, notEnded);
+          if (notEnded !== null)
+            left.push(
+              `Terminal ${address} may still be running: end it with \`hc kill ${address}\`.`,
+            );
+        } else if (lookup !== null) {
+          note = `its terminal could not be looked up (${lookup}); it may still be running (the terminal labelled ${labels})`;
+          left.push(
+            `The terminal labelled ${labels} may still be running: find it in hc and end it.`,
+          );
+        } else note = "hc has no terminal for this attempt; it never started";
+      }
+      saveRun(project, run, "failed", `${reason}; ${note}`, deps.now().toISOString());
+    }
+  } finally {
+    await fresh?.close().catch(() => undefined);
+  }
+  return left;
+}
+
 /**
  * Run one step of a round to a held, verified candidate: reuse a result that
  * was already collected for the same inputs, pick up a run that is still in
@@ -11650,7 +12021,7 @@ async function runStep(
     again: asm.series
       ? `bungo series draft --story ${asm.story.id}`
       : asm.rewrite
-        ? `bungo rewrite --story ${asm.story.id} --style ${asm.rewrite.style}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}`
+        ? `bungo rewrite --story ${asm.story.id} ${flag("style", asm.rewrite.style)}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}`
         : `bungo draft --story ${asm.story.id}`,
     kept: "steps that are already done are kept",
     rejected: "draft_step_rejected",
@@ -11778,6 +12149,19 @@ async function runStep(
               reference_image_inputs: asm.rewrite.cinematography.reference_images.map(
                 (image, i) => `reference-images/${i + 1}-${path.basename(image.path)}`,
               ),
+            },
+          }
+        : {}),
+      ...((name === "rewrite" || name === "cinematography" || name === "align") &&
+      asm.rewrite?.video_prompt
+        ? {
+            video_prompt: {
+              card_ids: asm.rewrite.video_prompt.slots.cards.map((card) => card.id),
+              ...(asm.rewrite.video_prompt.slots.negatives.length > 0
+                ? { standing_negatives: true }
+                : {}),
+              // The writer states a camera only when no cinematographer follows it.
+              require_camera: name !== "rewrite" || asm.rewrite.cinematography === null,
             },
           }
         : {}),
@@ -13875,6 +14259,11 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
             : []),
         ]
       : []),
+    ...(rewrite.video_prompt
+      ? [
+          `  video prompt: on (single-shot, D-67)${rewrite.video_prompt.label !== null ? `, label "${rewrite.video_prompt.label}"` : ""}; art direction ${rewrite.video_prompt.slots.art_direction ? `from ${rewrite.video_prompt.slots.art_direction.from.layer}:${rewrite.video_prompt.slots.art_direction.from.layer_id}` : "none set"}; cards ${rewrite.video_prompt.slots.cards.map((c) => c.id).join(", ") || "none set"}; craft references ${CRAFT_REFERENCES.map((doc) => doc.name).join(", ")}`,
+        ]
+      : []),
     `  reviewer:    ${routeText(reviewer.route)} as ${reviewer.def.role}`,
     `  modules:     ${moduleLine(asm.modules)}`,
     `  standard:    ${
@@ -14046,6 +14435,21 @@ export async function cmdRewrite(
           },
         }
       : {}),
+    ...(rewrite.video_prompt
+      ? {
+          video_prompt: {
+            label: rewrite.video_prompt.label,
+            art_direction: rewrite.video_prompt.slots.art_direction
+              ? {
+                  from: rewrite.video_prompt.slots.art_direction.from,
+                  sha256: sha256(rewrite.video_prompt.slots.art_direction.text),
+                }
+              : null,
+            cards: rewrite.video_prompt.slots.cards.map((card) => card.id),
+            references: CRAFT_REFERENCES.map((doc) => doc.name),
+          },
+        }
+      : {}),
     genre: packetGenre(asm.genre),
     topic: asm.topic,
     material: asm.material.map(({ file: _file, ...rest }) => rest),
@@ -14121,6 +14525,16 @@ export async function cmdRewrite(
     );
   }
   const held = new Map<DraftStepId, HeldStep>();
+  // The cinematography and align runs a camera round replaced (D-73).
+  const replaced: {
+    round: number;
+    review: CameraRoundReview;
+    runs: HeldStep[];
+    /** Why the round's runs were not kept, when they failed (D-73). */
+    failed?: string;
+    /** What the round may have left running, each with how to end it (D-75). */
+    still_running?: string[];
+  }[] = [];
   try {
     for (const step of asm.steps) {
       held.set(step.def.id, await runStep(deps, hc, asm, step, held));
@@ -14132,18 +14546,100 @@ export async function cmdRewrite(
         ))
           deps.progress(line);
     }
+    // Camera rounds (D-73), only when the person set some: while the
+    // reviewer does not pass the camera, the cinematographer gets one more
+    // pass with the reviewer's breaks, then the reviewer checks again.
+    const mode = asm.rewrite?.video_prompt;
+    const cine = asm.steps.find((s) => s.def.id === "cinematography");
+    const align = asm.steps.find((s) => s.def.id === "align");
+    for (let round = 1; mode && cine && align && round <= mode.camera_rounds; round += 1) {
+      const lastAlign = held.get("align") as HeldStep;
+      const lastCine = held.get("cinematography") as HeldStep;
+      const check = cameraCheckOf(readCandidateJson(lastAlign.frozen, ALIGNMENT_FILE));
+      if (check === null || check.fit === "yes") break;
+      const review = { fit: check.fit, notes: check.notes, breaks: check.breaks };
+      deps.progress(
+        `Camera round ${round} of ${mode.camera_rounds}: the reviewer's camera check is "${check.fit}"; the cinematographer mends it, then the reviewer checks again.`,
+      );
+      const roundAsm: Assembly = {
+        ...asm,
+        rewrite: {
+          ...(asm.rewrite as NonNullable<Assembly["rewrite"]>),
+          video_prompt: {
+            ...mode,
+            camera_round: { round, of: mode.camera_rounds, review, previous: lastCine.frozen },
+          },
+        },
+      };
+      // A round that fails leaves the rewrite as the last pass made it: a
+      // round is a chance to mend the camera, never a new way to fail. A
+      // rejected pass, a wait that ran out and a lost connection to hc all
+      // end the round the same way, with what it left running ended (D-73).
+      let working: "cinematography" | "align" = "cinematography";
+      // The runs there were before the round: whatever it starts is new (D-75).
+      const before = new Set(listDraftRuns(project, storyId).map((r) => r.run_id));
+      try {
+        const nextCine = await runStep(deps, hc, roundAsm, cine, held);
+        working = "align";
+        const trial = new Map(held).set("cinematography", nextCine);
+        const nextAlign = await runStep(deps, hc, asm, align, trial);
+        held.set("cinematography", nextCine).set("align", nextAlign);
+        replaced.push({ round, review, runs: [lastCine, lastAlign] });
+      } catch (error) {
+        const lost = error instanceof HcTransportError || error instanceof HcRpcError;
+        if (!(error instanceof BungoError) && !lost) throw error;
+        const mine = () =>
+          listDraftRuns(project, storyId).filter(
+            (r) =>
+              r.rewrite_id === asm.rewrite?.id &&
+              (r.step === "cinematography" || r.step === "align") &&
+              !before.has(r.run_id),
+          );
+        // A start that failed says why in its run's own history (D-75).
+        const started = mine().at(-1);
+        const note = started?.state === "failed" ? started.history.at(-1)?.note : undefined;
+        const why = cameraRoundFailure(working, error, note);
+        const left = await endRoundRuns(
+          deps,
+          project,
+          hc,
+          mine(),
+          `camera round ${round} ended: ${why}`,
+          // An uncertain start is a connection that dropped too (D-75).
+          lost || (error as BungoError).code === "delivery_uncertain",
+        );
+        deps.progress(
+          `Camera round ${round} did not finish: ${why}. The rewrite keeps the camera the reviewer checked before it.${left.length > 0 ? ` ${left.join(" ")}` : ""}`,
+        );
+        replaced.push({
+          round,
+          review,
+          runs: [],
+          failed: why,
+          ...(left.length > 0 ? { still_running: left } : {}),
+        });
+        break;
+      }
+    }
   } catch (error) {
     // A rewrite whose alignment did not finish is not on record. The person
     // still sees the script, marked as not yet aligned.
     const written = held.get("cinematography") ?? held.get("rewrite");
     if (error instanceof BungoError && written && !held.has("align")) {
-      const scenes = scenesOf(readCandidateJson(written.frozen, SCRIPT_FILE));
-      for (const scene of scenes) {
+      const shown = scriptOf(readCandidateJson(written.frozen, SCRIPT_FILE));
+      for (const [index, scene] of shown.scenes.entries()) {
         deps.progress(`── Scene ${scene.id} (${scene.timing_seconds}s, not yet aligned) ──`);
         deps.progress(`Picture: ${scene.picture}`);
         const camera = cameraLine(scene);
         if (camera !== null) deps.progress(`Camera: ${camera}`);
-        deps.progress(`Voiceover: ${scene.voiceover}`);
+        // Narration and lines in the order they are spoken (D-79), as the
+        // other displays show them; a script without piece, its voiceover.
+        for (const said of spokenIn(shown, index))
+          deps.progress(
+            said.kind === "narration"
+              ? `Voiceover: ${said.line}`
+              : `Line: ${said.entry.speaker}: "${said.entry.line}"`,
+          );
         if (scene.on_screen !== null) deps.progress(`On screen: ${scene.on_screen}`);
         deps.progress("");
       }
@@ -14154,7 +14650,7 @@ export async function cmdRewrite(
     if (error instanceof HcTransportError || error instanceof HcRpcError) {
       throw notReady(
         "hc_lost",
-        `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`bungo rewrite --story ${storyId} --style ${style}\` again and it picks up where it stopped.`,
+        `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again and it picks up where it stopped.`,
       );
     }
     throw error;
@@ -14167,7 +14663,7 @@ export async function cmdRewrite(
   if (current.revision !== asm.story.revision) {
     throw conflict(
       "story_moved",
-      `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`bungo rewrite --story ${storyId} --style ${style}\` again.`,
+      `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again.`,
     );
   }
   const finalStep = (held.get("cinematography") ?? held.get("rewrite")) as HeldStep;
@@ -14177,7 +14673,7 @@ export async function cmdRewrite(
       if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) {
         throw conflict(
           "review_of_other_bytes",
-          `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`bungo rewrite --story ${storyId} --style ${style}\` again.`,
+          `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again.`,
         );
       }
     }
@@ -14200,7 +14696,10 @@ export async function cmdRewrite(
     (held.get("align") as HeldStep).frozen,
     ALIGNMENT_FILE,
   ) as Alignment;
-  const scenes = scenesOf(scriptDoc);
+  // The script is read once, as the host holds it (D-72): its checks and
+  // its printing use the same parsed script.
+  const heldScript = scriptOf(scriptDoc);
+  const scenes = heldScript.scenes;
   // The frame sheet (D-54): built and filed by the host, never the agent.
   const shotBook = rewrite.cinematography?.shot_book ?? null;
   const frameSheet = shotBook
@@ -14236,7 +14735,9 @@ export async function cmdRewrite(
     fs.mkdirSync(evidenceDir, { recursive: true });
     fs.writeFileSync(path.join(evidenceDir, FRAME_SHEET_FILE), frameSheetText);
   }
-  const text = scriptText({ schema: "bungo-script/v1", goal_ref: asm.goal.id, scenes });
+  // The script as the host holds it, piece included (D-72): a mode
+  // script's spoken lines are copy, checked like the voiceover.
+  const text = scriptText(heldScript);
   const materialText = materialTexts(asm)
     .map((m) => m.text)
     .join("\n");
@@ -14313,7 +14814,12 @@ export async function cmdRewrite(
               breaks: [],
             },
           }
-        : {}),
+        : // In the mode a reviewer's camera verdict is kept even without a
+          // cinematographer (D-72): the camera is the writer's then, and
+          // bungo video-prompt reports what the reviewer said of it.
+          rewrite.video_prompt && cameraCheckOf(alignmentDoc)
+          ? { camera: cameraCheckOf(alignmentDoc) as NonNullable<ReturnType<typeof cameraCheckOf>> }
+          : {}),
       ...(shotBook
         ? {
             sound: soundCheckOf(alignmentDoc) ?? {
@@ -14324,6 +14830,32 @@ export async function cmdRewrite(
             frames: framesCheckOf(alignmentDoc) ?? {
               fit: "no" as const,
               notes: "the align step handed in no frames section",
+              breaks: [],
+            },
+          }
+        : rewrite.video_prompt
+          ? {
+              ...(soundCheckOf(alignmentDoc)
+                ? {
+                    sound: soundCheckOf(alignmentDoc) as NonNullable<
+                      ReturnType<typeof soundCheckOf>
+                    >,
+                  }
+                : {}),
+              ...(framesCheckOf(alignmentDoc)
+                ? {
+                    frames: framesCheckOf(alignmentDoc) as NonNullable<
+                      ReturnType<typeof framesCheckOf>
+                    >,
+                  }
+                : {}),
+            }
+          : {}),
+      ...(rewrite.video_prompt
+        ? {
+            video_prompt: videoPromptCheckOf(alignmentDoc) ?? {
+              fit: "no" as const,
+              notes: "the align step handed in no video_prompt section",
               breaks: [],
             },
           }
@@ -14368,6 +14900,22 @@ export async function cmdRewrite(
           },
         }
       : {}),
+    ...(rewrite.video_prompt ? { video_prompt: { label: rewrite.video_prompt.label } } : {}),
+    ...(replaced.length > 0
+      ? {
+          camera_rounds: replaced.map(({ round, review, runs: done, failed, still_running }) => ({
+            round,
+            review,
+            ...(failed !== undefined ? { failed } : {}),
+            ...(still_running !== undefined ? { still_running } : {}),
+            replaced: done.map((step) => ({
+              step: step.run.step,
+              run_id: step.run.run_id,
+              evidence: fileEvidence(project, step.run, step.frozen),
+            })),
+          })),
+        }
+      : {}),
     runs: runs.map((r) => r.run_id),
     evidence: `story-roadmap/runs/${rewrite.id}`,
   };
@@ -14381,23 +14929,50 @@ export async function cmdRewrite(
       at,
     );
   }
-  const sceneLines = scenes.flatMap((scene) => {
+  // A run a camera round replaced is filed with the rewrite, as its round (D-73).
+  for (const { round, runs: done } of replaced)
+    for (const step of done)
+      saveRun(
+        project,
+        { ...step.run, draft_record: record.id },
+        "adopted",
+        `filed as camera round ${round}'s replaced ${step.run.step} run of ${record.id} at revision ${story.revision}`,
+        at,
+      );
+  const sceneLines = scenes.flatMap((scene, index) => {
     const camera = cameraLine(scene);
+    // Narration and lines in the order they are spoken (D-78); a script
+    // without piece prints its voiceover in its place, as before.
+    const spoken = heldScript.piece !== undefined ? spokenIn(heldScript, index) : [];
+    // The sound as a renderer reads it (D-73): a sound held as filed that
+    // does not read is in --json, never printed half.
+    const sound = soundIn(scene);
     return [
       `── Scene ${scene.id} (${scene.timing_seconds}s) ──`,
       `Picture: ${scene.picture}`,
       ...(camera !== null ? [`Camera: ${camera}`] : []),
-      ...(scene.sound
+      ...(sound
         ? [
-            `Sound: bed ${scene.sound.bed}; cues ${scene.sound.cues.map((cue) => `${cue.at !== undefined ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${scene.sound.music ?? "none"}`,
+            `Sound: bed ${sound.bed}; cues ${sound.cues.map((cue) => `${typeof cue.at === "number" ? `${cue.at}s` : `on "${cue.on}"`} ${cue.sound} (serves ${cue.serves})`).join("; ") || "none"}; music ${sound.music ?? "none"}`,
           ]
         : []),
-      `Voiceover: ${scene.voiceover}`,
+      ...(scene.voiceover !== "" && heldScript.piece === undefined
+        ? [`Voiceover: ${scene.voiceover}`]
+        : []),
       ...(scene.on_screen !== null ? [`On screen: ${scene.on_screen}`] : []),
+      // The beats and the spoken lines of a single-shot video prompt (D-67).
+      ...beatsIn(heldScript, scene).map(
+        (beat) =>
+          `Beat ${beat.seconds ? `${beat.seconds[0]}-${beat.seconds[1]} s` : `${beat.duration} s`}: ${beat.action}${beat.camera ? ` Camera: ${beat.camera}.` : ""}${beat.performance ? ` Performance: ${beat.performance}.` : ""}${beat.sound ? ` Sound: ${beat.sound}.` : ""}`,
+      ),
+      ...spoken.map((said) =>
+        said.kind === "narration"
+          ? `Voiceover: ${said.line}`
+          : `Line${typeof said.entry.at_seconds === "number" ? ` at ${said.entry.at_seconds} s` : ""}: ${said.entry.speaker}: "${said.entry.line}"`,
+      ),
       "",
     ];
   });
-  const heldScript = scriptOf(scriptDoc);
   const seamLines = (heldScript.seams ?? []).map((seam) => {
     const pair = record.alignment?.camera?.pairs?.find(
       (entry) => entry.from === seam.from && entry.to === seam.to,
@@ -14418,6 +14993,7 @@ export async function cmdRewrite(
         timing_seconds: totalSeconds,
         ...(heldScript.sound ? { sound: heldScript.sound } : {}),
         ...(heldScript.seams ? { seams: heldScript.seams } : {}),
+        ...(heldScript.piece ? { piece: heldScript.piece } : {}),
       },
       ...(frameSheet ? { frame_sheet: frameSheet } : {}),
       alignment: alignmentDoc,
@@ -14489,6 +15065,14 @@ export async function cmdRewrite(
           ]
         : []),
       ...frameLines,
+      ...(record.alignment?.video_prompt
+        ? [
+            `Video prompt: ${record.alignment.video_prompt.fit} — ${record.alignment.video_prompt.notes}`,
+            ...(record.alignment.video_prompt.breaks.length > 0
+              ? [`Video prompt breaks: ${record.alignment.video_prompt.breaks.join("; ")}`]
+              : []),
+          ]
+        : []),
       `Facts kept: ${facts.kept.length > 0 ? facts.kept.join(", ") : "none"}`,
       ...(facts.missing.length > 0
         ? [`Facts dropped by the script: ${facts.missing.join(", ")}`]
@@ -14517,7 +15101,12 @@ export async function cmdRewrite(
       "",
       ...asm.hints.map((h) => `Hint: ${h}`),
       `Next: read the script above. To say how it reads: bungo feel --story ${storyId} --rewrite ${record.id}`,
-      `  To rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
+      `  To rewrite it again from this script: bungo rewrite --story ${storyId} ${flag("style", rewrite.style)} --from-rewrite ${record.id}${rewrite.align_to ? ` --align-to ${rewrite.align_to}` : ""}`,
+      ...(rewrite.video_prompt
+        ? [
+            `  To assemble the single-shot video prompt from it: bungo video-prompt --story ${storyId} --rewrite ${record.id}`,
+          ]
+        : []),
     ],
   };
 }
@@ -15191,10 +15780,16 @@ async function feelRewrite(
       "Your words are recorded exactly as typed, and the next rewrite is written from them.",
       "",
     ]);
-    for (const scene of script.scenes) {
+    for (const [index, scene] of script.scenes.entries()) {
       deps.human.say(`── Scene ${scene.id} (${scene.timing_seconds}s) ──`);
       deps.human.say(`Picture: ${scene.picture}`);
-      deps.human.say(`Voiceover: ${scene.voiceover}`);
+      // In the order they are spoken (D-78).
+      for (const said of spokenIn(script, index))
+        deps.human.say(
+          said.kind === "narration"
+            ? `Voiceover: ${said.line}`
+            : `Line: ${said.entry.speaker}: "${said.entry.line}"`,
+        );
       if (scene.on_screen !== null) deps.human.say(`On screen: ${scene.on_screen}`);
       deps.human.say("");
     }
@@ -15275,7 +15870,7 @@ async function feelRewrite(
       compoundingLine(project, loadLayers(project, next)),
       ...convergenceLines(project, loadLayers(project, next), next),
       ...recurrenceLines(project),
-      `Next: rewrite it again from this script: bungo rewrite --story ${storyId} --style <word> --from-rewrite ${record.id}`,
+      `Next: rewrite it again from this script: bungo rewrite --story ${storyId} ${flag("style", record.style)} --from-rewrite ${record.id}`,
     ],
   };
 }
@@ -17925,6 +18520,508 @@ export async function cmdProduction(
   };
 }
 
+export interface VideoPromptOptions {
+  /** The rewrite to assemble from; the story's latest rewrite when absent. */
+  rewrite?: string;
+  /**
+   * Free text shown to the person, on the sheet only. One that names
+   * something else than the target is warned of; it never changes the
+   * target, the format or the limits (D-83).
+   */
+  label?: string;
+  dryRun?: boolean;
+}
+
+/**
+ * The story's latest video prompt while its required final pass is not
+ * filed (D-85), or null: a prompt of one part has no such pass, and a newer
+ * rewrite, or a handoff of the prompt's own, leaves it behind.
+ */
+function finalPassPending(records: readonly LedgerRecord[]): VideoPromptRecord | null {
+  // The latest rewrite first, then its latest prompt: a prompt made of an
+  // older rewrite since leaves the current one's pass as it was (D-86).
+  const rewrite = records.findLast((r) => r.type === "rewrite");
+  const prompt = videoPromptsOf(records).findLast((r) => r.rewrite === rewrite?.id);
+  if (!prompt || prompt.alignment_sha256 === undefined) return null;
+  const done = records.some(
+    (r) =>
+      (r.type === "video-prompt-final" &&
+        (r as VideoPromptFinalRecord).video_prompt === prompt.id) ||
+      (r.type === "production-handoff" && (r as { rewrite?: string }).rewrite === prompt.rewrite),
+  );
+  return done ? null : prompt;
+}
+
+/** Where a story's video prompts are kept, by the prompt's id. */
+function videoPromptRel(storyId: string, id: string): string {
+  return `story-roadmap/stories/${storyId}/evidence/video-prompts/${id}`;
+}
+
+/**
+ * `bungo video-prompt` (D-67): assemble a single-shot video prompt from a
+ * rewrite's script and the story's layers, check it, write its two parts
+ * (D-82) — the assembled draft of the model prompt for Kling 4.5 (D-83),
+ * whose final-pass copy is pasted (D-84), and the alignment sheet for the
+ * person — and the full record as JSON, and record
+ * it on the ledger. The routed writer wrote every field; bungo adds only
+ * titles, labels and the seconds, and says each thing once. It calls no
+ * model and no video API. A script that does not hold in the mode is
+ * refused with every problem, and nothing is written or recorded.
+ */
+export async function cmdVideoPrompt(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: VideoPromptOptions,
+): Promise<CommandResult> {
+  const project = openProject(projectDir ?? deps.cwd);
+  const story = loadStory(project, storyId);
+  const rewrites = story.records.filter((r): r is RewriteRecord => r.type === "rewrite");
+  const wanted = options.rewrite?.trim();
+  const rewrite =
+    wanted !== undefined && wanted !== ""
+      ? rewrites.find((r) => r.id === wanted)
+      : rewrites[rewrites.length - 1];
+  if (!rewrite)
+    throw notReady(
+      "rewrite_missing",
+      wanted
+        ? `Story "${storyId}" has no rewrite "${wanted}".${rewrites.length > 0 ? ` Its rewrites: ${rewrites.map((r) => r.id).join(", ")}.` : ""} Nothing was recorded.`
+        : `Story "${storyId}" has no rewrite yet. A single-shot video prompt is assembled from one: bungo rewrite --story ${storyId} --style <a style whose script type sets video_prompt>. Nothing was recorded.`,
+    );
+  if (!options.dryRun) requireHost(deps.env, "Recording a video prompt");
+  const layers = loadLayers(project, story);
+  const slots = resolveVideoPromptSlots(layers);
+  const pairing = resolveScriptType(layers, rewrite.style);
+  const flagLabel = options.label?.trim();
+  const label =
+    flagLabel !== undefined && flagLabel !== ""
+      ? flagLabel
+      : (pairing?.video_prompt?.label ?? rewrite.video_prompt?.label ?? VIDEO_TARGET.name);
+  const { doc } = readRewriteScript(project, storyId, rewrite);
+  const built = buildVideoPrompt({
+    story: storyId,
+    rewrite: { id: rewrite.id, style: rewrite.style },
+    script: doc,
+    slots,
+    label,
+  });
+  if (!built.ok) {
+    // A command that runs from here (D-68): a new rewrite from the copy in
+    // force, in a style whose script type turns the mode on. Starting from
+    // this rewrite instead needs a reaction to it first.
+    const inMode = pairing?.video_prompt !== undefined;
+    const again = inMode
+      ? `Write it again in style "${rewrite.style}", whose script type turns the mode on, so the writer fills these fields: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)}`
+      : `Style "${rewrite.style}" does not turn the mode on. Give its script type a video_prompt object in a rules layer (script_types.${JSON.stringify(rewrite.style)}.video_prompt; bungo --skill video-prompt), then write it again, so the writer fills these fields: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)}`;
+    throw checkFailed(
+      "video_prompt_invalid",
+      `The script of rewrite ${rewrite.id} does not hold as a single-shot video prompt; nothing was written or recorded:\n${built.problems.map((p) => `  - ${p}`).join("\n")}\n${again}\nTo start from this rewrite instead, say how it reads first (bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}), then add ${flag("from-rewrite", rewrite.id)}.`,
+      built.problems,
+    );
+  }
+  const { prompt, markdown, characters, feasibility } = built;
+  const maxChars = pairing?.video_prompt?.max_chars;
+  // What the target takes, and the length aimed for (D-82, D-83). Each
+  // warning is worded for the person, on their sheet, and for the agent (D-84).
+  const told: Told[] = [
+    ...built.warnings.map(toldBoth),
+    ...targetWarnings({
+      seconds: prompt.total_seconds,
+      markdown,
+      label,
+      stage: "draft",
+      ...(maxChars !== undefined ? { max_chars: ownLength(rewrite.style, maxChars) } : {}),
+      again: shorterRewrite(storyId, rewrite),
+    }),
+  ];
+  // The camera texts' lengths (D-73): the longest is reported, and each
+  // past the length the person set is a warning, never a limit.
+  const cameraLongest =
+    built.camera_texts.length === 0
+      ? null
+      : built.camera_texts.reduce((a, b) => (b.characters > a.characters ? b : a));
+  const maxCamera = pairing?.video_prompt?.max_camera_chars;
+  if (maxCamera !== undefined)
+    for (const text of built.camera_texts.filter((t) => t.characters > maxCamera))
+      told.push({
+        person: `The camera text from ${text.from} has ${text.characters} characters, over the ${maxCamera} you set. It is in the prompt anyway; a shorter camera line reads better to a video model.`,
+        agent: `The camera text from ${text.from} has ${text.characters} characters, over the ${maxCamera} your person set (script_types.${JSON.stringify(rewrite.style)}.video_prompt.max_camera_chars). It is assembled anyway; a shorter camera line reads better to a video model.`,
+      });
+  const json = `${JSON.stringify(prompt, null, 2)}\n`;
+  // What the rewrite's reviewer said of what the prompt rests on (D-71):
+  // a check that did not pass is told, with its breaks, and nothing is
+  // blocked; the prompt is the rewrite as it stands.
+  const review = promptReviewOf(rewrite.alignment);
+  for (const check of review.checks)
+    told.push(
+      toldBoth(
+        `The rewrite's reviewer did not pass its ${check.check.replace("_", " ")} check (${check.fit})${check.breaks.length > 0 ? `: ${check.breaks.map((b) => `"${b}"`).join("; ")}` : check.notes.trim() !== "" ? `: ${check.notes.trim().replace(/[.!?。！？]+$/u, "")}` : ""}.`,
+      ),
+    );
+  if (review.checks.length > 0)
+    told.push({
+      person: `The prompt is made from the script as it stands. If what the reviewer found above matters to you, say how the piece reads, and it is written again to mend it.`,
+      agent: `The prompt is assembled from rewrite ${rewrite.id} as it stands. For one that mends these, show your person the breaks above; when they say how it reads, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, then write it again from it: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite.`,
+    });
+  const warnings = told.map((w) => w.agent);
+  const notInMode =
+    !rewrite.video_prompt && !pairing?.video_prompt
+      ? [
+          `Style "${rewrite.style}" does not turn the mode on (script_types.${rewrite.style}.video_prompt), so its writer was not handed the craft references; the script holds anyway.`,
+        ]
+      : [];
+  const share = targetShare(markdown).share;
+  // The two parts (D-82): the warnings stand on the person's sheet, never
+  // in the text the model is given.
+  const outside = outsideSeconds(prompt.total_seconds);
+  const alignment = alignmentMarkdown({
+    ...built.alignment,
+    hold:
+      outside === null
+        ? null
+        : `Nothing can be pasted yet: the piece is ${prompt.total_seconds > VIDEO_TARGET.max_seconds ? "longer" : "shorter"} than ${VIDEO_TARGET.name} makes in one request, and no cut in the text changes that. It has to be ${outside.mend} first.`,
+    measures: [
+      // No duration the target cannot be set to (D-84).
+      outside !== null
+        ? `The piece runs ${fmtSeconds(prompt.total_seconds)} seconds, ${prompt.total_seconds > VIDEO_TARGET.max_seconds ? "longer" : "shorter"} than ${VIDEO_TARGET.name} can be set to: see the warning below before you paste.`
+        : `Set the duration to ${fmtSeconds(prompt.total_seconds)} seconds in ${VIDEO_TARGET.name}: the setting decides the length, not the text.`,
+      `Length of the assembled draft: ${characters} characters${maxChars !== undefined ? ` (the limit you set: ${maxChars})` : ""}, ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`,
+      ...(cameraLongest !== null
+        ? [
+            `Longest camera text: ${cameraLongest.characters} characters, from ${cameraLongest.from}${maxCamera !== undefined ? ` (the limit you set: ${maxCamera})` : ""}.`,
+          ]
+        : []),
+    ],
+    warnings: [...notInMode, ...told.map((w) => w.person)],
+  });
+  const head = [
+    `Video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}): one generation request of ${prompt.shots} shot${prompt.shots === 1 ? "" : "s"}, ${prompt.total_seconds} seconds, for ${label}.`,
+    // The sheet words these for the person; the commands are the agent's (D-84).
+    ...told
+      .filter((w) => w.agent !== w.person)
+      .flatMap((w, n) => [...(n === 0 ? ["", "For you, the agent:"] : []), `- ${w.agent}`]),
+    "",
+    `===== FOR YOUR PERSON, not for the video model (${VIDEO_ALIGNMENT_FILE}) =====`,
+    "",
+    ...alignment.trimEnd().split("\n"),
+    "",
+    `===== ASSEMBLED DRAFT FOR THE VIDEO MODEL: make the final pass on it, do not paste it (${VIDEO_PROMPT_FILE}) =====`,
+    "",
+    ...markdown.trimEnd().split("\n"),
+    "",
+    "===== END OF THE DRAFT =====",
+  ];
+  if (options.dryRun)
+    return {
+      exit: 0,
+      data: {
+        story: storyId,
+        dry_run: true,
+        rewrite: rewrite.id,
+        prompt,
+        markdown,
+        alignment,
+        characters,
+        camera_longest: cameraLongest,
+        review,
+        feasibility,
+        warnings,
+      },
+      text: [...head, "Dry run: nothing was written or recorded."],
+    };
+  const id = `video-prompt-${deps.randomHex(8)}`;
+  const rel = videoPromptRel(storyId, id);
+  const dir = path.join(project.root, ...rel.split("/"));
+  ensureDir(dir);
+  fs.writeFileSync(path.join(dir, VIDEO_PROMPT_FILE), markdown);
+  fs.writeFileSync(path.join(dir, VIDEO_ALIGNMENT_FILE), alignment);
+  fs.writeFileSync(path.join(dir, VIDEO_PROMPT_JSON_FILE), json);
+  const record: VideoPromptRecord = {
+    type: "video-prompt",
+    id,
+    rewrite: rewrite.id,
+    style: rewrite.style,
+    label,
+    total_seconds: prompt.total_seconds,
+    sections: sectionKeys(prompt),
+    cards: prompt.locks.cards.map((card) => card.id),
+    art_direction: prompt.locks.art_direction,
+    script_sha256: prompt.locks.script_sha256,
+    prompt_sha256: sha256(markdown),
+    json_sha256: sha256(json),
+    alignment_sha256: sha256(alignment),
+    target: { model: VIDEO_TARGET.name, share: Number(share.toFixed(4)) },
+    characters,
+    review,
+    feasibility,
+    camera_longest: cameraLongest,
+    evidence: rel,
+    recorded_at: deps.now().toISOString(),
+  };
+  const next = appendRecords(project, storyId, story.revision, [record]);
+  const earlier = videoPromptsOf(story.records).filter((r) => r.rewrite === rewrite.id);
+  return {
+    exit: 0,
+    data: {
+      story: storyId,
+      video_prompt: record,
+      prompt,
+      markdown,
+      alignment,
+      characters,
+      camera_longest: cameraLongest,
+      review,
+      feasibility,
+      warnings,
+      revision: next.revision,
+    },
+    text: [
+      ...head,
+      ...recorded(
+        [
+          `video prompt ${id} of story ${storyId}, from rewrite ${rewrite.id} (revision ${next.revision}): ${rel}/${VIDEO_PROMPT_FILE} (the assembled draft for the model), ${VIDEO_ALIGNMENT_FILE} (for your person) and ${VIDEO_PROMPT_JSON_FILE}${earlier.length > 0 ? `; rewrite ${rewrite.id} already had ${earlier.map((r) => r.id).join(", ")}` : ""}`,
+        ],
+        [
+          `make the final pass, always (bungo --skill video-prompt, "The final pass"): copy ${VIDEO_PROMPT_FILE} to a file of your own, only cut there what is said twice or what the model cannot use${prompt.model.near_repeats.length > 0 ? ` (${prompt.model.near_repeats.length} likely ${prompt.model.near_repeats.length === 1 ? "place is" : "places are"} listed on the sheet)` : ""}, and file it: bungo video-prompt ${flag("story", storyId)} ${flag("final", id)} --text-file <your copy>. bungo checks that it only cuts, counts its characters and writes ${rel}/${VIDEO_FINAL_FILE}.`,
+          `show your person ${VIDEO_ALIGNMENT_FILE}. ${outside === null ? "" : `The piece runs ${fmtSeconds(prompt.total_seconds)} s, ${outside.is} in one request, so nothing is pasted until it is ${outside.mend}. After that, as always: `}They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the one filed last when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
+        ],
+      ),
+    ],
+  };
+}
+
+/** The length a person set for a style's model prompt, and the setting that holds it. */
+function ownLength(style: string, characters: number): { characters: number; from: string } {
+  return {
+    characters,
+    from: `script_types.${JSON.stringify(style)}.video_prompt.max_chars`,
+  };
+}
+
+/** The steps to a shorter rewrite, for the agent (D-84). */
+function shorterRewrite(
+  storyId: string,
+  rewrite: { id: string; style: string },
+  wanted = "shorter",
+): string {
+  return `ask your person how it reads and whether it should be ${wanted}, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, write it again with bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite`;
+}
+
+/** The final-pass copy to file, and the video prompt it is cut from. */
+export interface VideoPromptFinalOptions {
+  /** The video prompt's id. */
+  final: string;
+  /** The agent's copy. */
+  textFile: string;
+  dryRun?: boolean;
+}
+
+/**
+ * `bungo video-prompt --final <id> --text-file <path>` (D-84): file the
+ * agent's final-pass copy of an assembled draft, the one text the person
+ * pastes. The host checks that the copy only cuts, counts its characters
+ * and writes it beside the draft, which stays as it was filed. A copy that
+ * adds, rewords or moves anything, or cuts what is never cut, is refused
+ * with every problem, and nothing is written or recorded.
+ */
+export async function cmdVideoPromptFinal(
+  deps: Deps,
+  projectDir: string | undefined,
+  storyId: string,
+  options: VideoPromptFinalOptions,
+): Promise<CommandResult> {
+  const project = openProject(projectDir ?? deps.cwd);
+  const story = loadStory(project, storyId);
+  const prompts = videoPromptsOf(story.records);
+  const record = prompts.find((r) => r.id === options.final.trim());
+  if (!record)
+    throw notReady(
+      "video_prompt_missing",
+      `Story "${storyId}" has no video prompt "${options.final}".${prompts.length > 0 ? ` Its video prompts: ${prompts.map((r) => r.id).join(", ")}.` : ` Make one first: bungo video-prompt ${flag("story", storyId)}.`} Nothing was recorded.`,
+    );
+  if (record.alignment_sha256 === undefined)
+    throw notReady(
+      "video_prompt_old",
+      `Video prompt ${record.id} was filed before the prompt had two parts, so its file holds text for people too. Make it again: bungo video-prompt ${flag("story", storyId)} ${flag("rewrite", record.rewrite)}. Nothing was recorded.`,
+    );
+  if (!options.dryRun) requireHost(deps.env, "Recording a video prompt's final-pass copy");
+  const dir = path.join(project.root, ...record.evidence.split("/"));
+  const filed = (name: string, digest: string): string => {
+    const file = path.join(dir, name);
+    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    if (text === null || sha256(text) !== digest)
+      throw checkFailed(
+        "evidence_missing",
+        `${record.evidence}/${name} is ${text === null ? "missing" : "not as it was filed"}, so a copy cannot be checked against it. Make the prompt again: bungo video-prompt ${flag("story", storyId)} ${flag("rewrite", record.rewrite)}. Nothing was recorded.`,
+        [],
+      );
+    return text;
+  };
+  const draft = filed(VIDEO_PROMPT_FILE, record.prompt_sha256);
+  const { model } = JSON.parse(filed(VIDEO_PROMPT_JSON_FILE, record.json_sha256)) as VideoPrompt;
+  const given = readOwnText(deps, options.textFile, "final-pass").text;
+  const text = `${given
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .trim()}\n`;
+  const { problems, cuts } = checkFinalPrompt({ draft, model, text });
+  if (problems.length > 0)
+    throw checkFailed(
+      "final_pass_invalid",
+      `"${options.textFile}" is not ${VIDEO_PROMPT_FILE} of ${record.id} with cuts only; nothing was written or recorded:\n${problems.map((p) => `  - ${p}`).join("\n")}\nThe final pass only cuts: a whole line with everything under it, a whole sentence, or a whole part of one. A part that says no, or sets a limit, a side or a condition, goes only with its whole sentence, and the part that opens a sentence stays while the rest of it does. No word is taken out of a part that stays. Start again from ${record.evidence}/${VIDEO_PROMPT_FILE}. What needs other words needs a new rewrite.`,
+      problems,
+    );
+  const characters = promptCharacters(text);
+  const draftCharacters = promptCharacters(draft);
+  const share = targetShare(text).share;
+  const maxChars = resolveScriptType(loadLayers(project, story), record.style)?.video_prompt
+    ?.max_chars;
+  // The sheet is filed already, so the person hears these from the agent (D-85).
+  const told = targetWarnings({
+    seconds: record.total_seconds,
+    markdown: text,
+    // The label was warned of when the draft was made.
+    label: null,
+    stage: "final",
+    dry_run: options.dryRun,
+    ...(maxChars !== undefined ? { max_chars: ownLength(record.style, maxChars) } : {}),
+    again: shorterRewrite(storyId, { id: record.rewrite, style: record.style }),
+  });
+  const warnings = told.map((w) => w.agent);
+  const earlier = story.records.filter(
+    (r): r is VideoPromptFinalRecord =>
+      r.type === "video-prompt-final" && r.video_prompt === record.id,
+  );
+  // An earlier copy is evidence and stays: a later one gets its own number,
+  // and is the one every line here names (D-85). The number is above every
+  // one on file and on record, so a copy whose file is gone never gives its
+  // name to another, and the highest is the latest (D-90).
+  const nameOf = (k: number): string =>
+    k === 1 ? VIDEO_FINAL_FILE : VIDEO_FINAL_FILE.replace(/\.md$/, `-${k}.md`);
+  const numberOf = (file: string): number => {
+    const k = Number(/-(\d+)\.md$/.exec(file)?.[1] ?? 1);
+    return nameOf(k) === file ? k : 0;
+  };
+  const recordedNames = earlier.map((r) => path.posix.basename(r.evidence));
+  const name = nameOf(Math.max(0, ...[...fs.readdirSync(dir), ...recordedNames].map(numberOf)) + 1);
+  const gone = recordedNames.filter((file) => !fs.existsSync(path.join(dir, file)));
+  // A copy past what the target takes is filed, and is never called ready (D-86).
+  const fits = withinTarget(record.total_seconds, text);
+  const outside = outsideSeconds(record.total_seconds);
+  const ready = fits.seconds && fits.prompt;
+  const over = [
+    ...(outside === null ? [] : [`the piece is ${outside.is}`]),
+    ...(fits.prompt ? [] : [`the prompt is over ${VIDEO_TARGET.name}'s limit`]),
+  ].join(" and ");
+  const counted = `The final-pass copy has ${characters} characters (the draft had ${draftCharacters}), ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`;
+  const head = [
+    `Final-pass copy of video prompt ${record.id}, story ${storyId}: the draft with cuts only.`,
+    counted,
+    ...told.flatMap((w) => [
+      `Warning: ${w.agent}`,
+      ...(w.person === w.agent ? [] : [`  In words for your person: ${w.person}`]),
+    ]),
+    "",
+    cuts.length === 0
+      ? "Nothing was cut."
+      : `Cut (${cuts.length} line${cuts.length === 1 ? "" : "s"}):`,
+    ...cuts.flatMap((c) => {
+      const line = (text: string): string => text.trim().replace(/^- /, "");
+      return c.to === null
+        ? [`- left out: ${line(c.from)}`]
+        : [`- shortened: ${line(c.from)}`, `  to: ${line(c.to)}`];
+    }),
+    "",
+    options.dryRun
+      ? ready
+        ? `===== FOR THE VIDEO MODEL, once it is filed (it would be ${name}) =====`
+        : `===== FOR THE VIDEO MODEL, not to be pasted yet, filed or not: ${over} (it would be ${name}) =====`
+      : ready
+        ? `===== FOR THE VIDEO MODEL: paste only this (${name}) =====`
+        : `===== FOR THE VIDEO MODEL, not to be pasted yet: ${over} (${name}) =====`,
+    "",
+    ...text.trimEnd().split("\n"),
+    "",
+    "===== END OF THE MODEL PROMPT =====",
+  ];
+  const shown = {
+    story: storyId,
+    video_prompt: record.id,
+    markdown: text,
+    characters,
+    draft_characters: draftCharacters,
+    cuts,
+    warnings,
+    person_warnings: told.map((w) => w.person),
+    // Only a copy on file is one to paste (D-93).
+    ready_to_paste: ready && !options.dryRun,
+    within_target: ready,
+  };
+  if (options.dryRun)
+    return {
+      exit: 0,
+      data: { ...shown, dry_run: true },
+      text: [...head, "Dry run: nothing was written or recorded."],
+    };
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, text, { flag: "wx" });
+  const final: VideoPromptFinalRecord = {
+    type: "video-prompt-final",
+    id: `video-prompt-final-${deps.randomHex(8)}`,
+    video_prompt: record.id,
+    rewrite: record.rewrite,
+    draft_sha256: record.prompt_sha256,
+    final_sha256: sha256(text),
+    draft_characters: draftCharacters,
+    characters,
+    cuts: cuts.length,
+    target: { model: VIDEO_TARGET.name, share: Number(share.toFixed(4)) },
+    evidence: `${record.evidence}/${name}`,
+    recorded_at: deps.now().toISOString(),
+  };
+  let next: Story;
+  try {
+    next = appendRecords(project, storyId, story.revision, [final]);
+  } catch (error) {
+    // A copy that is on no record would look like the latest one (D-91). It
+    // goes only when the ledger can be read and does not name it.
+    let onRecord = true;
+    try {
+      onRecord = loadStory(project, storyId).records.some((r) => r.id === final.id);
+    } catch {
+      // Nobody can tell: it stays.
+    }
+    if (!onRecord) fs.rmSync(file, { force: true });
+    throw error;
+  }
+  const kept = recordedNames.filter((file) => !gone.includes(file));
+  const earlierSaid = [
+    ...(ready && recordedNames.length > 0
+      ? [`; it replaces ${recordedNames.join(", ")} as the text to paste`]
+      : []),
+    ...(!ready && kept.length > 0 ? [`; ${kept.join(", ")} stays on file`] : []),
+    ...(gone.length > 0 ? [`; ${gone.join(", ")} is on record and missing from the folder`] : []),
+  ].join("");
+  return {
+    exit: 0,
+    data: { ...shown, video_prompt_final: final, revision: next.revision },
+    text: [
+      ...head,
+      ...recorded(
+        [
+          `final-pass copy ${final.id} of video prompt ${record.id}, story ${storyId} (revision ${next.revision}): ${final.evidence}${earlierSaid}`,
+        ],
+        [
+          ready
+            ? `tell your person what was cut and the copy's length (${characters} characters), and give them ${final.evidence} as the one text to paste into ${VIDEO_TARGET.name} text to video, with the duration set to ${fmtSeconds(record.total_seconds)} seconds. bungo calls no video model. What comes back can be recorded with bungo production handoff and build.`
+            : `tell your person what was cut and the copy's length (${characters} characters), and that it is not to be pasted yet: ${over}. ${outside === null ? "It needs to be shorter" : `The piece has to be ${outside.mend}`}: ${shorterRewrite(storyId, { id: record.rewrite, style: record.style }, outside?.mend === "made longer" ? "longer" : "shorter")}, with a final pass of its own.`,
+        ],
+      ),
+    ],
+  };
+}
+
 export interface AcceptOptions extends RelayOptions {
   variant?: string;
   /** A file that holds the person's own text: what they wrote or settled themself (D-58). */
@@ -17933,8 +19030,12 @@ export interface AcceptOptions extends RelayOptions {
   rewrite?: string;
 }
 
-/** What a file named by --text-file holds (D-58): the person's own text for accept, the direction for direction. */
-type TextFileUse = "own-text" | "direction";
+/**
+ * What a file named by --text-file holds (D-58): the person's own text for
+ * accept, the direction for direction, the final-pass copy for video-prompt
+ * (D-84).
+ */
+type TextFileUse = "own-text" | "direction" | "final-pass";
 
 /**
  * Read a file named by --text-file: a regular file, UTF-8, not empty, at
@@ -17948,7 +19049,9 @@ function readOwnText(
   const holds =
     use === "own-text"
       ? "the person's own text, exactly as they settled it"
-      : "the direction, as it was decided";
+      : use === "direction"
+        ? "the direction, as it was decided"
+        : "your final-pass copy of the model prompt";
   const file = path.resolve(deps.cwd, given);
   let stat: fs.Stats;
   try {
@@ -17984,7 +19087,9 @@ function readOwnText(
       "text_empty",
       use === "own-text"
         ? `"${given}" holds no text. The person's own text is accepted from a file that holds it. Nothing was recorded.`
-        : `"${given}" holds no text. A direction is recorded from a file that holds it. Nothing was recorded.`,
+        : use === "direction"
+          ? `"${given}" holds no text. A direction is recorded from a file that holds it. Nothing was recorded.`
+          : `"${given}" holds no text. The final-pass copy is filed from a file that holds it. Nothing was recorded.`,
     );
   return { text, sha256: sha256(bytes), bytes: bytes.length };
 }
@@ -18003,13 +19108,18 @@ function dropAcceptedScript(project: Project, storyId: string): void {
 /** A script as text for a person to read and for accepted/copy.md: scene by scene. */
 function scriptMarkdown(script: Script): string {
   return script.scenes
-    .map((scene) =>
+    .map((scene, index) =>
       [
         `## ${scene.id}`,
         "",
         `Picture: ${scene.picture}`,
-        "",
-        `Voiceover: ${scene.voiceover}`,
+        // Nothing narrated (D-67): no voiceover line; spoken lines instead,
+        // in the order they are spoken (D-78).
+        ...spokenIn(script, index).map((said) =>
+          said.kind === "narration"
+            ? `\nVoiceover: ${said.line}`
+            : `\nLine: ${said.entry.speaker}: "${said.entry.line}"`,
+        ),
         ...(scene.on_screen ? ["", `On screen: ${scene.on_screen}`] : []),
         "",
         `Timing: ${scene.timing_seconds} s`,
@@ -18020,10 +19130,7 @@ function scriptMarkdown(script: Script): string {
 
 /** The tree digest of the evidence a rewrite's script is read from, as readRewriteScript picks it. */
 function rewriteTreeDigest(project: Project, storyId: string, record: RewriteRecord): string {
-  const runs = listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id);
-  const run =
-    runs.find((r) => r.step === "cinematography") ?? runs.find((r) => r.step === "rewrite");
-  return run?.tree_sha256 ?? "";
+  return rewriteRunOf(project, storyId, record).tree_sha256 ?? "";
 }
 
 const ACCEPT_TEMPLATE = (storyId: string): string =>
@@ -18920,8 +20027,10 @@ function workflowLines(record: WorkflowRecord): string[] {
   ];
   if (record.edits.length > 0) {
     lines.push("The person's edits, oldest first (kept by every derive):");
+    const taken = legacyNames(record.edits);
     for (const edit of record.edits) {
-      const c = edit.change;
+      // As the edit reads now (D-71, D-73): a pre-0.23.0 edit names the person's step by its id.
+      const c = recordedChange(edit.change, taken);
       const what =
         c.op === "add"
           ? `add ${c.stage} ${c.after !== undefined ? `after ${c.after}` : `before ${c.before ?? ""}`}`
@@ -19077,8 +20186,16 @@ export async function cmdWorkflow(
           stage: parseStage(stageGiven).id,
           ...(options.after !== undefined ? { after: parseStage(options.after).id } : {}),
           ...(options.before !== undefined ? { before: parseStage(options.before).id } : {}),
+          // The kind as it is now, so a later release never reclassifies it (D-68).
+          kind: parseStage(stageGiven).kind,
         }
-      : { op, stage: parseStage(stageGiven).id, ...(story ? { story: story.id } : {}) };
+      : {
+          op,
+          stage: parseStage(stageGiven).id,
+          ...(story ? { story: story.id } : {}),
+          // The kind as it is now, so a later release never reads it another way (D-69).
+          kind: parseStage(stageGiven).kind,
+        };
   checkChange(record, change, scopeStoriesOf(loadStories(project)));
   const changeText =
     change.op === "add"

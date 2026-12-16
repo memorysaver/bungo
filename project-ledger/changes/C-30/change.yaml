@@ -1,0 +1,36 @@
+schema_version: 1
+kind: change
+id: C-30
+title: 'The single-shot video prompt, as corrected by review 1: the mode, its fields and checks, the layer slots, the bundled craft references, bungo video-prompt and its workflow stage'
+status: cancelled
+description: 'The contract of C-29 with the corrections of D-68: the field checks run in the mode and, outside it, only on a script that carries piece, with null as absent and a lenient read-back; one resolution of the dialogue lock for checking and placing (narration window, once per line, ambiguity refused); the end second of a scene is outside it; scene sound and colour shapes checked in the mode, and a non-JSON cinematographer file rejected; the cards whole as a hashed packet input for the writer, cinematographer and reviewer, and the mode''s instructions for silent, dialogue-only and shot-book pieces; seam sounds, the screen-only marker, the lock lines and multi-line text in the prompt; unknown card keys refused; a working recovery command and a refused missing option value; a person''s pre-0.23.0 video-prompt step kept outside bungo (D-67, D-68, RM-83). Replaces C-29, whose accepted spec is immutable. Verification: tests/core/videoprompt.test.ts, tests/host/video-prompt.test.ts, tests/core/workflow.test.ts, tests/skill.test.ts, npm test, npm run check.'
+refs:
+- D-67
+- D-68
+- RM-83
+- C-29
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T18:20:11.323Z
+updated_at: 2026-12-15T18:39:04.144Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  cancelled_by: memorysaver
+  released_in: 0.23.0
+  replaced_by: C-31
+  replaces: C-29
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-30/specs/video-prompt/spec.md

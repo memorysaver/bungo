@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f18b22b2e587ca-218cdb-0
+title: Records updated
+status: recorded
+description: verification of review 12's fixes at 7f859a4
+refs:
+- S-28
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T21:38:27.444Z
+updated_at: 2026-12-15T21:38:27.444Z
+data:
+  recorded_at: 2026-12-15T21:38:27.444Z
+  revisions:
+    S-28: cf8fd44df459f8aa18e582890f5cbaca14bc10f362a78c3124e35bac6ca71056
+  transitions:
+  - after_revision: cf8fd44df459f8aa18e582890f5cbaca14bc10f362a78c3124e35bac6ca71056
+    before_revision: b93645822f8fca846d89069664065d0e6ebfccbc77c8546d54bab0cb6fc7e136
+    from: pending
+    id: S-28
+    kind: story
+    to: pending

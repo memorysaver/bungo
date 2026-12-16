@@ -1,0 +1,60 @@
+schema_version: 1
+kind: change
+id: C-43
+title: 'The single-shot video prompt, as corrected by reviews 1 to 14, a blind test and video-model readings: the mode, its fields and checks, the layer slots, the bundled craft references, camera rounds, bungo video-prompt and its workflow stage'
+status: accepted
+description: 'The contract of C-42 with the corrections of D-81: one order of spoken things for the prompt, every display and the quoted text, by scene, then by the second within the scene, seconds within 1e-12 one second, the narration first at one second. Spec: project-ledger/changes/C-43/specs/video-prompt/spec.md.'
+refs:
+- D-67
+- D-68
+- D-69
+- D-70
+- D-71
+- D-72
+- D-73
+- D-74
+- D-75
+- D-76
+- D-77
+- D-78
+- D-79
+- D-80
+- D-81
+- RM-83
+- C-29
+- C-30
+- C-31
+- C-32
+- C-33
+- C-34
+- C-35
+- C-36
+- C-37
+- C-38
+- C-39
+- C-40
+- C-41
+- C-42
+paths:
+- docs/design/video-prompt.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T21:58:00.988Z
+updated_at: 2026-12-15T21:58:01.290Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  released_in: 0.23.0
+  replaces: C-42
+  specs:
+  - baseline: null
+    capability: video-prompt
+    path: project-ledger/changes/C-43/specs/video-prompt/spec.md

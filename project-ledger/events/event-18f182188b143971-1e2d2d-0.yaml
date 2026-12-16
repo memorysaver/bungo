@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f182188b143971-1e2d2d-0
+title: Records updated
+status: recorded
+description: 'Replaced by C-32: review 3 (D-70) changes what the contract states; C-31 was never released'
+refs:
+- C-31
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-15T18:52:48.221Z
+updated_at: 2026-12-15T18:52:48.221Z
+data:
+  recorded_at: 2026-12-15T18:52:48.221Z
+  revisions:
+    C-31: 96fd921a677f5b7c2f06917f233c466c21c4010853bbcea2567899511bcf5bd8
+  transitions:
+  - after_revision: 96fd921a677f5b7c2f06917f233c466c21c4010853bbcea2567899511bcf5bd8
+    before_revision: 1d99b8ef02b15c2f8601a5e6dc33436cf700ffbe4abe7fe5cfc7185e801fb64b
+    from: accepted
+    id: C-31
+    kind: change
+    to: cancelled

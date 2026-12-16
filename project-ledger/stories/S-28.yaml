@@ -1,0 +1,348 @@
+schema_version: 1
+kind: story
+id: S-28
+title: 'The single-shot video prompt: bungo video-prompt, the mode''s fields and checks, slots, craft references and workflow stage (0.23.0)'
+status: pending
+description: 'Implement C-43 (the contract of C-29 as corrected by D-68 after review 1, D-69 after review 2, D-70 after review 3, D-71 after review 4 and a blind end-to-end test, D-72 after review 5, D-73 after review 6 and video-model readings of assembled prompts, D-74 after review 7, D-75 after review 8, D-76 after review 9, D-77 after review 10, D-78 after review 11, D-79 after review 12, D-80 after review 13, and D-81 after review 14; C-29 to C-42 are replaced) for release 0.23.0 on branch feat/video-prompt, based on 1d13c3e (v0.22.1). The worktree was created by the coordinating agent before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: any call to a video-generation API, model-specific branching, channel settings or example looks, any gate outside the mode''s own checks.'
+refs:
+- C-43
+- D-67
+- D-68
+- D-69
+- D-70
+- D-71
+- D-72
+- D-73
+- D-74
+- D-75
+- D-76
+- D-77
+- D-78
+- D-79
+- D-80
+- D-81
+- RM-83
+paths:
+- CHANGELOG.md
+- README.md
+- dist/cli.mjs
+- docs/design/README.md
+- docs/design/video-prompt.md
+- project-ledger/changes/C-29/specs/video-prompt/spec.md
+- project-ledger/changes/C-30/specs/video-prompt/spec.md
+- project-ledger/changes/C-31/specs/video-prompt/spec.md
+- project-ledger/changes/C-32/specs/video-prompt/spec.md
+- project-ledger/changes/C-33/specs/video-prompt/spec.md
+- project-ledger/changes/C-34/specs/video-prompt/spec.md
+- project-ledger/changes/C-35/specs/video-prompt/spec.md
+- project-ledger/changes/C-36/specs/video-prompt/spec.md
+- project-ledger/changes/C-37/specs/video-prompt/spec.md
+- project-ledger/changes/C-38/specs/video-prompt/spec.md
+- project-ledger/changes/C-39/specs/video-prompt/spec.md
+- project-ledger/changes/C-40/specs/video-prompt/spec.md
+- project-ledger/changes/C-41/specs/video-prompt/spec.md
+- project-ledger/changes/C-42/specs/video-prompt/spec.md
+- project-ledger/changes/C-43/specs/video-prompt/spec.md
+- project-roadmap/decisions/D-67.md
+- project-roadmap/decisions/D-68.md
+- project-roadmap/decisions/D-69.md
+- project-roadmap/decisions/D-70.md
+- project-roadmap/decisions/D-71.md
+- project-roadmap/decisions/D-72.md
+- project-roadmap/decisions/D-73.md
+- project-roadmap/decisions/D-74.md
+- project-roadmap/decisions/D-75.md
+- project-roadmap/decisions/D-76.md
+- project-roadmap/decisions/D-77.md
+- project-roadmap/decisions/D-78.md
+- project-roadmap/decisions/D-79.md
+- project-roadmap/decisions/D-80.md
+- project-roadmap/decisions/D-81.md
+- project-roadmap/plans/RM-83.md
+- src/cli.ts
+- src/core/compose.ts
+- src/core/next.ts
+- src/core/packet.ts
+- src/core/rewrite.ts
+- src/core/videoprompt.ts
+- src/core/videoscript.ts
+- src/core/workflow.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/project.ts
+- src/host/runs.ts
+- src/skill
+- tests
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-43
+changes:
+- C-43
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-15T17:35:47.677Z
+updated_at: 2026-12-15T21:58:24.759Z
+data:
+  base: 1d13c3e
+  branch: feat/video-prompt
+  feature_commits_through: 10805b7
+  fix10_commits_through: 3de2887
+  fix11_commits_through: 192309f
+  fix12_commits_through: 7f859a4
+  fix13_commits_through: 2f689d9
+  fix14_commits_through: 0000a8a
+  fix1_commits_through: 7a5bdb1
+  fix2_commits_through: e0de9f5
+  fix3_commits_through: 3b89dac
+  fix4_commits_through: db8cf06
+  fix5_commits_through: c20b7de
+  fix6_commits_through: df27f2a
+  fix7_commits_through: 946317b
+  fix8_commits_through: 333b801
+  fix9_commits_through: 7cf774f
+  released_in: 0.23.0
+  verification:
+    adjusted_assertion: 'tests/skill.test.ts: the help map''s line bound goes from < 61 to < 62 for the one line the video-prompt command adds (precedent afa6d15 for workflow). No other existing expectation changed; the voiceover relaxation needed none, as no existing test expected the refusal.'
+    aep_bound_evidence: none. The worktree was assigned before the story existed; aep dispatch start only creates a new worktree and branch, so no attempt was dispatched and aep verify run (which needs an attempt) was not used. The checks were run in the worktree.
+    bdd_coverage_c29:
+    - 'mode-reaches-every-role: tests/host/video-prompt.test.ts ''the writer and reviewer get the craft references, and bungo video-prompt files one prompt in eight sections'' and ''with a cinematographer, its packet gets the references too, and it may not change the piece'''
+    - 'beats-sum / beats-miss / scenes-miss-total: tests/core/videoprompt.test.ts ''the scenarios of change C-29'' and ''beats add up to their scene, and the scenes to the piece''; tests/host/video-prompt.test.ts ''a writer whose beats miss their seconds is rejected; the host names the numbers'''
+    - 'voiceover-optional: tests/core/videoprompt.test.ts ''voiceover is optional in every script, in the mode or not'''
+    - 'dialogue-lock-holds / dialogue-lock-violated / no-narration: tests/core/videoprompt.test.ts ''a whole piece holds in the mode'', ''the dialogue lock holds, and a line outside it is named'', ''no narration means no voiceover anywhere''; tests/host/video-prompt.test.ts ''a spoken line outside the dialogue lock, or narration under no_narration, is rejected'''
+    - 'brand-anchor-and-series-cards: tests/core/videoprompt.test.ts ''brand-anchor-and-series-cards ...'' and ''the global section and the layers'' anchor and cards flow into the prompt''; tests/host/video-prompt.test.ts (brand and series layers of the sample project)'
+    - 'full-prompt-in-order: tests/core/videoprompt.test.ts ''eight sections, in exactly this order''; tests/host/video-prompt.test.ts (CLI) and ''--json carries the record and the prompt ...'''
+    - 'global-section: tests/core/videoprompt.test.ts ''global-section: scene 1 carries no art direction or negatives'''
+    - 'invalid-prompt-records-nothing: tests/core/videoprompt.test.ts ''invalid-prompt-records-nothing ...''; tests/host/video-prompt.test.ts ''a rewrite outside the mode whose script does not hold is refused, and nothing is recorded'''
+    - 'knowledge-discoverable: tests/host/video-prompt.test.ts ''the shared craft knowledge is discoverable (D-67)'' (2 tests); tests/skill.test.ts lists and prints every reference'
+    - 'workflow-stage: tests/core/workflow.test.ts ''the single-shot video prompt is a recordable stage (D-67)'' (next recommends bungo video-prompt with the current rewrite; next.missing names rewrite when it was skipped)'
+    fix1:
+      bdd_coverage_c30_new:
+      - 'mode-reaches-every-role (whole cards): tests/host/video-prompt.test.ts ''the writer, the cinematographer and the reviewer get the whole cards, as a hashed input and in the packet'''
+      - 'silent-and-dialogue-only-instructions: tests/host/video-prompt.test.ts ''the mode''s instructions say how a silent or dialogue-only piece is written, shot and read'''
+      - 'cinematographer-not-json: tests/host/video-prompt.test.ts ''a cinematographer that hands in a file that is not JSON is rejected with the problem named, never a crash'''
+      - 'lock-narration-window / lock-ambiguous: tests/core/videoprompt.test.ts ''the dialogue lock is resolved once, for checking and for placing (D-68)'''
+      - 'legacy-read-back: tests/core/videoprompt.test.ts ''scripts filed before the video fields, and styles outside the mode (D-68)''; tests/host/video-prompt.test.ts ''a style outside the mode files a script with old-shaped fields, and it reads back everywhere'''
+      - 'unknown-card-key: tests/core/videoprompt.test.ts ''a slot with an unknown key or a card without text refuses the layer'''
+      - 'seam-sound: tests/host/video-prompt.test.ts ''the writer keeps the piece section, the cinematographer the seams, and a seam''s sound reaches the prompt'''
+      - 'missing-option-value: tests/host/video-prompt.test.ts ''an option left without its value is refused before anything runs, and nothing is written'''
+      - 'legacy-external-stage: tests/core/workflow.test.ts ''a step the person named video-prompt before 0.23.0 stays theirs on every derive (D-68)'''
+      changed_expectations: 'only tests added on this branch: the lock-timing message now quotes the speaker, and the writer''s packet lists the card whole instead of its id and names. No expectation of a test from main changed in this fix.'
+      commits:
+      - 6694e3f fix(core)
+      - 575da8b fix(workflow)
+      - bffc446 fix(host)
+      - 39693ad docs(skill)
+      - 498a098 docs
+      - 29948bd chore(aep)
+      - 7a5bdb1 build
+      results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1145 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
+      review: 'review 1: one approve with fixes, one block; every finding fixed (D-68, C-30 replaces C-29)'
+    fix10:
+      bdd_coverage_c39:
+      - 'denied-take-and-seam-kind: tests/core/videoprompt.test.ts ''a denial with an article, ''''in'''', ''''one'''' or a sizing word between still denies the take (Fable 10.2)'' and review 9''s ''a denying word counts only right before the take''''s name (Fable 9.1)'''
+      - 'still-camera: tests/core/videoprompt.test.ts ''a still camera that names a truck, leading lines or rising steam is no move (Fable 10.3)'' and ''a truck with a direction, trucks and trucking are still moves (Fable 10.3)'''
+      - 'verified-copy-handed-on: tests/host/rewrite-iterate.test.ts ''the previous script and the previous rewrite''''s files both come from the verified copy'' (Astra 10.1)'
+      - 'writer-performance-minimum: tests/host/video-prompt.test.ts ''the writer, cinematographer and reviewer are told to write what is seen, seconds only in beats, and the standing negatives'' (Astra 10.2)'
+      - 'cue-by-quote-printed: tests/host/video-prompt.test.ts ''a cue timed by its quote, with at null, prints the quote and never ''''nulls'''' (Astra 10.3)'''
+      changed_expectations: 'none: one existing host test gained an assertion (the writers performance sentence); no expectation changed'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1257 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 4a9d16d..3de2887
+      docs_only: Fable 10.1 (design note title and contract line name D-77 and C-39) and Fable 10.4 (procedure states the held-pass exception)
+      failing_first: Fable 10.2 and 10.3 (no move) fail against the core before the fix; Astra 10.1, 10.2 and 10.3 fail against the host and packet before the fix; the truck-moves test guards review 9 and passes on both; Astra 10.4 changes the test path only
+      review: 'review 10: one approval with fixes (one low docs item, three optional), one approval (four optional); every item fixed (D-77, C-39 replaces C-38)'
+    fix11:
+      bdd_coverage_c40:
+      - 'spoken-order: tests/host/video-prompt.test.ts ''the rewrite, feel --rewrite and accept --rewrite put Pip''''s line before the narration'' (Astra 11.1); tests/core/videoprompt.test.ts ''spoken things in the order they are spoken'' (3 tests: by the lock''''s seconds, an ordinary script as before, equal seconds keep the narration first)'
+      - 'denied-take-and-seam-kind: tests/core/videoprompt.test.ts ''a push that ends in one continuous take names one; every earlier denial still denies (Fable 11.1)'''
+      - 'still-camera: tests/core/videoprompt.test.ts ''a truck that is a noun is no move; a camera that trucks still is (Fable 11.2)'' and ''a still camera that then rises after a comma is a move; steam that rises is not (Fable 11.3)'''
+      - 'lone-carriage-return: tests/core/videoprompt.test.ts ''a lone carriage return never starts a section: eight headings (Astra 11.2)'''
+      - 'cue-seconds-apart: tests/core/videoprompt.test.ts ''two cues a fraction of a second apart print apart (Astra 11.3)'''
+      changed_expectations: 'none: no existing test changed'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1266 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 4283cc5..192309f
+      failing_first: the five Fable 11.1-11.3 and Astra 11.2-11.3 core tests and the Astra 11.1 host test fail against the source before the fix; the three spokenIn unit tests are new with the helper
+      review: 'review 11: one approval (three optional), one approval with fixes (one medium, one low, one optional); every item fixed (D-78, C-40 replaces C-39)'
+    fix12:
+      bdd_coverage_c41:
+      - 'no-field-heading: tests/core/videoprompt.test.ts ''no field''''s text, however it is indented or nested, adds a heading (Astra 12.2)'': parsed with the formatter''''s bundled Markdown parser, 14 texts, title plus eight section headings only'
+      - 'header-precision: tests/core/videoprompt.test.ts ''the title and the header give the length as finely as the sections (Astra 12.3)'''
+      - 'blank-voiceover-order: tests/core/videoprompt.test.ts ''a voiceover of only spaces under no_narration narrates nothing: the lines keep the lock''''s order (Astra 12.1)'''
+      - 'not-yet-aligned-lines: tests/host/video-prompt.test.ts ''a dialogue-only script with a failed alignment prints its lines in the order they are spoken'' (Fable 12.1)'
+      changed_expectations: 'two: tests/core/videoprompt.test.ts ''text of several lines stays inside its bullet'' (D-68) and ''a lone carriage return never starts a section'' (Astra 11.2) now expect the escaped heading marker, since an indented ''## '' inside a list item is still a Markdown heading'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1270 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 208888f..7f859a4
+      failing_first: all four new tests fail against the source before the fix
+      review: 'review 12: one approval (one optional), one approval with fixes (two low, one optional); every item fixed (D-79, C-41 replaces C-40)'
+    fix13:
+      bdd_coverage_c42:
+      - 'html-heading-entity: tests/core/videoprompt.test.ts ''no field''''s text, however it is indented or nested, adds a heading (Astra 12.2)'', extended with six texts (a bare <h2 split across lines, raw HTML blocks, an upper-case tag) and four labels, parsed with the formatter''''s bundled Markdown parser: title plus eight section headings, no HTML heading'
+      - 'quote-in-spoken-order: tests/core/videoprompt.test.ts ''quotes follow the order things are spoken (Astra 13.2, D-80)'': both quotation orders, and an ordinary script''''s text as before'
+      changed_expectations: 'none: the heading test gained cases and its HTML-heading detection now also sees a tag at a lines end'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1272 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 1d9a864..2f689d9
+      failing_first: eight of the ten new heading texts and labels and the spoken-order quote test fail against the source before the fix; the upper-case tag and the "# Not a title" label are guards that already passed
+      review: 'review 13: one approval (one optional nit), one approval with fixes (two low); every item fixed (D-80, C-42 replaces C-41)'
+    fix14:
+      bdd_coverage_c43:
+      - 'one-spoken-order: tests/core/videoprompt.test.ts ''one spoken order for every reader (Astra 14, D-81)'': an earlier scene''''s descriptive timing with both quotation orders (Astra 14.1); the 0.3 / 0.6 / 0.9 case in the prompt, the spoken display and both quotation orders (Astra 14.2); seconds a printed digit apart still ordered by value; asOneSecond''''s grouping'
+      changed_expectations: 'none: no existing test changed'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1276 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 5d7154a..0000a8a
+      failing_first: the Astra 14.1 and 14.2 tests and the asOneSecond test fail against the source before the fix; the digit-apart test is a guard that already passed
+      review: 'review 14: one approval (no findings), one approval with fixes (two low); both fixed (D-81, C-43 replaces C-42)'
+      single_helper: spokenOrder (videoscript.ts) orders spoken things for the prompt, spokenIn (every display and scriptText) and the crowded-start warning; asOneSecond compares their seconds and the lock lines seconds in resolveSpoken; the checks 1e-6 tolerance still decides fit and shared starts
+    fix2:
+      bdd_coverage_c31_new:
+      - 'non-mode-cinematography: tests/host/video-prompt.test.ts ''outside the mode a cinematographer may drop beats and dialogue, and an alignment''s video_prompt: null is ignored''; tests/core/videoprompt.test.ts ''outside the mode a cinematographer may leave out beats and dialogue, and video_prompt: null is ignored'''
+      - 'lock-exact-seconds: tests/core/videoprompt.test.ts ''a repeated locked line at exact seconds matches each, an untimed and a timed lock line resolve by the second'''
+      - 'lock-scene-window: tests/core/videoprompt.test.ts ''a locked second outside the scene is refused, even in the same whole second'''
+      - 'mode-cues: tests/core/videoprompt.test.ts ''in the mode a scene''s cues sit inside the scene and quote words the scene speaks'''
+      - 'blank-option-value: tests/host/video-prompt.test.ts ''an empty, blank or several-line value is refused before anything runs, and nothing is written'''
+      - 'legacy-external-stage-beside-bungo: tests/core/workflow.test.ts ''with bungo''s own prompts on record too, the person''s step and bungo''s stage stay apart (D-69)'''
+      - 'also: ''every screen-only marker in a field is left out'', ''null is absent inside cards, in a script and in a layer'', ''a label is one line ...'' (core); ''the recovery command quotes a style of several words, and runs as given'' (host)'
+      changed_expectations: 'only tests added on this branch: the legacy workflow test now expects the person''s step under the id ''video-prompt (outside bungo)''. No expectation of a test from main changed.'
+      commits:
+      - 657d2e0 fix(core)
+      - 58752fe fix(workflow)
+      - f6d82ea fix(host)
+      - 2ca053c docs(skill)
+      - 8c17818 docs
+      - 54883d3 chore(aep)
+      - e0de9f5 build
+      results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1156 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
+      review: 'review 2: two approvals with fixes; every finding fixed, optional ones included (D-69, C-31 replaces C-30)'
+    fix3:
+      bdd_coverage_c32_new:
+      - 'lock-order-independent: tests/core/videoprompt.test.ts ''dialogue is resolved before narration, whatever the order of the lock'''
+      - 'duplicate-scene-id: tests/core/videoprompt.test.ts ''in the mode, and so at assembly, a scene id is used once; an ordinary script is not checked for it'''
+      - 'numeric-seconds-with-piece: tests/core/videoprompt.test.ts ''outside the mode, a script with piece that places a line or a punchline in time needs numeric seconds'''
+      - 'recovery-shell-safe: tests/host/video-prompt.test.ts ''the recovery command survives a shell, for a style with a space, a dollar or a leading dash (D-69, D-70)''; tests/core/workflow.test.ts ''plain, spaced, dollar, quote, backslash, newline and a leading dash'''
+      - 'legacy-edit-before-derive: tests/host/workflow.test.ts ''show, skip, restore and add with an anchor name the person''s step before any derive'''
+      changed_expectations: 'only a test added on this branch: the recovery-command test now runs the printed command as a shell splits it, for three styles. No expectation of a test from main changed.'
+      commits:
+      - 3138e25 fix(workflow)
+      - d1484fd fix(core)
+      - 5fc7a8c fix(host)
+      - c7d7012 docs(skill)
+      - fcc8749 docs
+      - ea108b7 chore(aep)
+      - 3b89dac build
+      results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1161 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
+      review: 'review 3: one approval (two optional items) and one approval with fixes; every finding fixed, the optional items included (D-70, C-32 replaces C-31)'
+    fix4:
+      bdd_coverage_c33_new:
+      - 'lock-tie-order-independent: tests/core/videoprompt.test.ts ''equally close lock seconds are told apart by the second, never by the lock''s order'''
+      - 'ordinary-script-opaque: tests/host/video-prompt.test.ts ''outside the mode a line the cinematographer adds is never copy, and legacy fields pass through as filed (D-71)''; tests/core/videoprompt.test.ts ''a line in a script without piece is not the script''s text; with piece it is'''
+      - 'timed-line-needs-numeric-seconds: tests/core/videoprompt.test.ts ''a scene with a line given its own second needs numeric seconds when the script carries piece'''
+      - 'malformed-workflow-edit: tests/host/workflow.test.ts ''an old edit with a part of the wrong type is refused as a record: a warning in next, a fresh derive, never a crash (D-71)'''
+      - 'review-breaks-reported: tests/host/video-prompt.test.ts ''a check the reviewer did not pass is a warning with its breaks, in --json and on the record; the prompt is still filed'''
+      - 'readable-camera-section: tests/core/videoprompt.test.ts ''the camera section has no field names, no ids and no empty values'''
+      - 'camera-through: tests/core/videoprompt.test.ts ''a beat''s move that runs on is shown over every second it runs'''
+      - 'standing-negatives: tests/core/videoprompt.test.ts ''standing negatives of the layers come first, with where each came from''; host ''the writer, cinematographer and reviewer are told to write what is seen, seconds only in beats, and the standing negatives'''
+      - 'prompt-length: tests/host/video-prompt.test.ts ''the prompt''s length is printed and recorded; a person''s max_chars warns past it and blocks nothing''; core ''max_chars is a whole number in the script type, and never part of the pairing''s digest'''
+      - 'punchline-ends-early: tests/core/videoprompt.test.ts ''a punchline that ends before the piece does is told, never refused'''
+      - 'camera-can-see: tests/host/video-prompt.test.ts ''each reference gives the term, what it means and when to use it'''
+      - 'also: recovery for an ordinary rewrite (host ''the recovery command survives a shell ... in the mode or not yet''), the shot-book voiceover-only cue instruction and a dialogue-only cue via at (host shot-book test), workflow show''s edits list (host legacy workflow test), the header line (core)'
+      changed_expectations: 'only tests added on this branch: the read-back test now expects unreadable beats and dialogue held as filed (Astra 4 #2), the camera lines and the header in the assembly tests (new format), and the shot-book test''s scene-2 cue. No expectation of a test from main changed.'
+      commits:
+      - ff8b454 fix(core)
+      - 267b71b fix(core)
+      - fc50182 fix(workflow)
+      - c5cb4de fix(host)
+      - 58db405 docs(skill)
+      - f81f263 feat(core)
+      - 8fb2496 feat(core)
+      - 281e839 feat(host)
+      - d73a98c docs(skill)
+      - 3392021 docs
+      - 12fcb49 chore(aep)
+      - db8cf06 build
+      results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1175 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
+      review: 'review 4: one approval with three nits, one approval with fixes (2 medium, 3 low, 1 test gap); plus the gaps of an independent blind end-to-end test; every item fixed (D-71, C-33 replaces C-32)'
+    fix5:
+      also_tested: 'style quoted in the next-step lines: tests/host/video-prompt.test.ts ''the next-step lines after a rewrite and after a reaction to it quote the style for a shell'''
+      bdd_coverage_c34_new:
+      - 'ordinary-sound-colour-kept: tests/host/video-prompt.test.ts ''outside the mode a line the cinematographer adds is never copy, and legacy fields pass through as filed (D-71)'''
+      - 'dialogue-is-copy: tests/host/video-prompt.test.ts ''a number spoken only in dialogue is kept or invented, and a marker quoted from dialogue is found'''
+      - 'nearest-then-content: tests/core/videoprompt.test.ts ''the nearest lock second is found first, then ties by content, whatever the lock''s order'''
+      - 'placeholder-camera: tests/core/videoprompt.test.ts ''placeholders on beats and seams are left out, and never count as the scene''s camera'''
+      - 'empty-negatives-with-standing: tests/core/videoprompt.test.ts ''with the layers'' standing negatives, a piece may add none of its own''; tests/host/video-prompt.test.ts ''with the layers'' standing negatives, a piece that adds none of its own is assembled'''
+      - 'known-terms-only: tests/core/videoprompt.test.ts ''a known bare term gets its naming word; any other text is printed as written, in any language'''
+      - 'overlapping-moves: tests/core/videoprompt.test.ts ''two moves over the same seconds are told, never refused'''
+      - 'review-kept-without-role: tests/host/video-prompt.test.ts ''without a cinematographer, a reviewer''s camera ''no'' beside a video prompt ''yes'' is kept and warned about'''
+      - 'lock-from-direction: tests/host/video-prompt.test.ts ''the writer is told the person''s ''no narration'' or ''only these lines'' needs a lock, and that camera_through counts from 0'''
+      changed_expectations: 'only tests added on this branch: the camera-presence message (now names a shot or a move, not none) and the fixtures'' camera motivation, now a visible thing. No expectation of a test from main changed.'
+      commits:
+      - c686639 fix(core)
+      - dbf5d5a fix(host)
+      - 2146eb7 docs(skill)
+      - c2052ee refactor(host)
+      - ef65d3f docs
+      - 58142d7 chore(aep)
+      - c20b7de build
+      results: npm run check PASS; npm test -- --maxWorkers=4 69 files / 1185 tests PASS; aep check PASS; aep spec check PASS; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff from 1d13c3e clean
+      review: 'review 5: two approvals with fixes (one medium regression, four low, two optional; three medium, four low); every item fixed, the optional ones included (D-72, C-34 replaces C-33)'
+    fix6:
+      bdd_coverage_c35:
+      - 'camera-joins / placeholder-performance / inside-its-scene: tests/core/videoprompt.test.ts ''review 6 of the single-shot video prompt (D-73)'''
+      - 'ordinary-sound-colour-as-filed / legacy-read-back: tests/core/videoprompt.test.ts ''read back, what does not read is left out and the rest reads as before''; tests/host/video-prompt.test.ts ordinary rewrite with cues null and an empty why'
+      - 'legacy-names-collision-free: tests/host/workflow.test.ts ''a person''s own steps named video-prompt and video-prompt (outside bungo) stay two steps'''
+      - 'one-request-header / continuity-and-state-shape / continuity-state-and-scoped-negatives / camera-length (core): tests/core/videoprompt.test.ts ''what a video model needs in the prompt (D-73)'''
+      - 'feasibility / camera-length / continuity-state-and-scoped-negatives (host): tests/host/video-prompt.test.ts ''the prompt says one request of several shots, warns of a line that cannot fit and a crowded beat, and reports the longest camera text'''
+      - 'camera-rounds / camera-rounds-off-and-capped / camera-round-fails: tests/host/video-prompt.test.ts ''what video models needed in the prompt, and camera rounds (D-73)'''
+      checks: 'npm run check pass; npm test -- --maxWorkers=4: 69 files, 1202 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
+      commits: 740c413..df27f2a
+    fix7:
+      bdd_coverage_c36:
+      - 'round-camera-is-read: tests/host/video-prompt.test.ts ''a round that mends the camera is the rewrite: video-prompt and accept read the camera the reviewer passed'' and ''a rewrite from a rewrite that ran a round starts from the camera the reviewer passed'' (both fail with the first-run lookup)'
+      - 'review-fails-after-good-pass: tests/host/video-prompt.test.ts ''a good camera pass whose review fails is not kept'''
+      - 'round-beat-edit-refused: tests/host/video-prompt.test.ts ''a round that changes a beat''s camera is refused by the host and keeps the first pass'''
+      - 'round-timeout-and-lost-hc: tests/host/video-prompt.test.ts ''a round that runs out of time ends its terminal…'' and ''a round that loses the connection to hc files the rewrite…'''
+      - 'feasibility-windows / running-move-crowds: tests/core/videoprompt.test.ts ''feasibility measures each line against its own window (D-74)'''
+      - 'no-zero-length-beat: tests/core/videoprompt.test.ts ''no printed beat has no length (D-74)'''
+      - 'legacy-sound-shapes: tests/core/videoprompt.test.ts ''an ordinary script''s sound reads back as 0.22.1 read it (D-74)'''
+      - 'header-takes-on-and-empty-exception: tests/core/videoprompt.test.ts ''the header and exceptions say only what the script says (D-74)'''
+      - 'procedure read-back rule: tests/host/video-prompt.test.ts ''the references'' examples keep seconds in the beats, and the procedure gives the command…'''
+      checks: 'npm run check pass; npm test -- --maxWorkers=4: 69 files, 1226 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
+      commits: 1df232d..946317b
+      scratch_rewrites_from_ef2c121: 'no migration: at ef2c121 record.runs was built from the held steps after the round loop, so it already names the kept cinematography run; rewriteRunOf reads that run'
+    fix8:
+      bdd_coverage_c37:
+      - 'named-runs-only: tests/host/video-prompt.test.ts ''a rewrite whose named run is gone, or that names a replaced camera only, is not read (Astra 8.1)'''
+      - 'round-ends-what-it-started: tests/host/video-prompt.test.ts ''a round whose uncertain start…'', ''a round whose uncertain terminal cannot be looked up…'', ''a round whose agent did not start and whose terminal could not be ended…'', ''a connection lost while the round''s agent works…'', ''a connection lost with no new one to be had…'', ''a round whose connection drops while its agent starts…'''
+      - 'malformed-cue-in-round: tests/host/video-prompt.test.ts ''a round whose camera pass carries a cue that quotes nothing…'' and tests/core/shotbook.test.ts ''a cue whose quote is not text is never looked up'''
+      - 'no-zero-length-beat / fine-line-second: tests/core/videoprompt.test.ts ''a beat too short to have a printable length is refused…'' and ''the shortest beat allowed prints with a length…'''
+      - 'one-start: tests/core/videoprompt.test.ts ''two lines at one second, one of them reached by arithmetic…'' and ''lines that start together and do not fit are still one warning…'''
+      - 'still-camera: tests/core/videoprompt.test.ts ''a locked-off camera held to the end is no move…'' and ''a camera that moves, or says it is still and then moves…'''
+      - 'denied-take-and-seam-kind: tests/core/videoprompt.test.ts ''a handover that denies or ends a continuous take…'' and ''a seam whose kind names a continuous take, hyphenated or underscored…'''
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1241 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff clean'
+      commits: 5be18c8..333b801
+    fix9:
+      bdd_coverage_c38:
+      - 'round-ends-what-it-started (rejected, stopped and erroring passes with a refused kill): tests/host/video-prompt.test.ts ''a rejected camera pass whose terminal could not be ended is named in still_running (Astra 9.1)'', ''a camera pass that stops without a result, whose terminal could not be ended, is named in still_running (Fable 9.2)'' and ''a camera pass hc answers with an error after its terminal started, whose terminal could not be ended, is named in still_running (Fable 9.2)'''
+      - 'named-runs-only (all named runs gone): tests/host/video-prompt.test.ts ''a rewrite whose named runs are all gone, with only a replaced camera left, is not read (Astra 9.4)'''
+      - 'denied-take-and-seam-kind: tests/core/videoprompt.test.ts ''a denying word counts only right before the take''''s name (Fable 9.1)'''
+      - 'still-camera: tests/core/videoprompt.test.ts ''a still camera that then trucks, rises, sinks or leads is a move (Fable 9.3)'''
+      - 'no-zero-length-beat: tests/core/videoprompt.test.ts ''small differences at range edges never add up to a beat with no length (Astra 9.2)'', ''a beat whose length collapses once it starts where the last one ended is refused (Astra 9.2)'' and ''a beat of exactly the minimum, as a range, is not refused (Fable 9.5)'''
+      - 'punchline-inside-piece: tests/core/videoprompt.test.ts ''a punchline that starts at the piece''''s end is refused; a short one inside it prints (Astra 9.3)'''
+      - 'doc comments (Fable 9.4, Astra 9.5): tests/host/video-prompt.test.ts ''each named declaration has one doc comment, and it is its own'''
+      changed_expectations: 'none: no existing test changed; the test stand-in gained a __stop knob'
+      checks: 'npm run check pass (no warnings); npm test -- --maxWorkers=4: 69 files, 1252 tests pass; aep check and aep spec check pass; npm run bundle leaves dist/cli.mjs as committed; hygiene grep over the diff and commit messages clean'
+      commits: 76a956e..7cf774f
+      failing_first: each new test except Astra 9.4 fails against the source before the fix (core 6 of 6, host 4 of 4); Astra 9.4 guards review 8s fix and passes on both
+      review: 'review 9: one approval with five optional items, one approval with fixes (five items); every item fixed, the optional ones included (D-76, C-38 replaces C-37)'
+    manual_run_2026-12-16:
+      aep_check: PASS (725 records)
+      aep_spec_check: PASS
+      environment: local, linux, node 24
+      head: 10805b7a5d1f58ffb3fcc0e63eb922e93a72201c
+      npm_run_bundle: dist/cli.mjs rebuilt, identical to the committed one (sha256 157ece46f6965433d81ff35e6f0d292a524a149a99a8111e570fd11c8e1e5098)
+      npm_run_check: PASS (164 files formatted; no warnings, lint errors or type errors in 120 files)
+      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1121 tests)'
+      smoke: 'dist/cli.mjs in a scratch project: --skill names the procedure and the four references; --skill --ref camera-moves prints; video-prompt --help; a brand anchor, a series card and script_types.short-gag.video_prompt parse; rewrite --dry-run shows the video prompt line; video-prompt with no rewrite exits 3 (rewrite_missing)'
