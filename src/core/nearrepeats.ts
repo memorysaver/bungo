@@ -113,6 +113,13 @@ function bar(
   b: RepeatUnit["scope"],
 ): { alike: number; fewest: number } | null {
   if (a.kind === "card" && b.kind === "card") return null;
+  // Two spoken lines, and two things at different seconds, are two events,
+  // in one shot or in two (D-86).
+  if ((a.kind === "shot" || a.kind === "beat") && (b.kind === "shot" || b.kind === "beat")) {
+    if (a.field === "line" && b.field === "line") return null;
+    if (a.event !== undefined && b.event !== undefined && (a.event === null || a.event !== b.event))
+      return null;
+  }
   if (a.kind === "shot" && b.kind === "shot" && a.shot !== b.shot)
     return b.shot === a.shot + 1 &&
       ((a.field === "state as it ends" && b.field === "state as it starts") ||
@@ -124,7 +131,6 @@ function bar(
   if ((a.kind === "shot" || a.kind === "beat") && (b.kind === "shot" || b.kind === "beat")) {
     if (a.shot !== b.shot) return null;
     if (a.kind === "beat" && b.kind === "beat" && a.beat !== b.beat) return null;
-    if (a.field === "line" && b.field === "line") return null;
     // A thing at the shot's start or end is only compared with the beat it falls in.
     for (const [x, y] of [
       [a, b],
@@ -132,8 +138,6 @@ function bar(
     ] as const)
       if (x.kind === "shot" && typeof x.event === "number" && y.kind === "beat")
         if (x.event < y.span[0] || x.event > y.span[1]) return null;
-    if (a.event !== undefined && b.event !== undefined && (a.event === null || a.event !== b.event))
-      return null;
   }
   return { alike: ALIKE, fewest: FEWEST };
 }

@@ -482,6 +482,7 @@ import {
   alignmentMarkdown,
   targetShare,
   targetWarnings,
+  withinTarget,
   type Told,
   toldBoth,
   VIDEO_TARGET,
@@ -18536,10 +18537,11 @@ export interface VideoPromptOptions {
  * rewrite, or a handoff of the prompt's own, leaves it behind.
  */
 function finalPassPending(records: readonly LedgerRecord[]): VideoPromptRecord | null {
-  const prompt = videoPromptsOf(records).at(-1);
-  if (!prompt || prompt.alignment_sha256 === undefined) return null;
+  // The latest rewrite first, then its latest prompt: a prompt made of an
+  // older rewrite since leaves the current one's pass as it was (D-86).
   const rewrite = records.findLast((r) => r.type === "rewrite");
-  if (rewrite?.id !== prompt.rewrite) return null;
+  const prompt = videoPromptsOf(records).findLast((r) => r.rewrite === rewrite?.id);
+  if (!prompt || prompt.alignment_sha256 === undefined) return null;
   const done = records.some(
     (r) =>
       (r.type === "video-prompt-final" &&
@@ -18671,8 +18673,12 @@ export async function cmdVideoPrompt(
   const share = targetShare(markdown).share;
   // The two parts (D-82): the warnings stand on the person's sheet, never
   // in the text the model is given.
+  const fits = withinTarget(prompt.total_seconds, markdown);
   const alignment = alignmentMarkdown({
     ...built.alignment,
+    hold: fits.seconds
+      ? null
+      : `Nothing can be pasted yet: the piece is longer than ${VIDEO_TARGET.name} makes in one request, and no cut in the text changes that. It has to be shortened or split first.`,
     measures: [
       // No duration the target cannot be set to (D-84).
       prompt.total_seconds > VIDEO_TARGET.max_seconds + 1e-6
@@ -18776,7 +18782,7 @@ export async function cmdVideoPrompt(
         ],
         [
           `make the final pass, always (bungo --skill video-prompt, "The final pass"): copy ${VIDEO_PROMPT_FILE} to a file of your own, only cut there what is said twice or what the model cannot use${prompt.model.near_repeats.length > 0 ? ` (${prompt.model.near_repeats.length} likely ${prompt.model.near_repeats.length === 1 ? "place is" : "places are"} listed on the sheet)` : ""}, and file it: bungo video-prompt ${flag("story", storyId)} ${flag("final", id)} --text-file <your copy>. bungo checks that it only cuts, counts its characters and writes ${rel}/${VIDEO_FINAL_FILE}.`,
-          `show your person ${VIDEO_ALIGNMENT_FILE}. They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the highest number when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
+          `show your person ${VIDEO_ALIGNMENT_FILE}. ${fits.seconds ? "" : `The piece runs ${fmtSeconds(prompt.total_seconds)} s, over the ${VIDEO_TARGET.max_seconds} s ${VIDEO_TARGET.name} makes in one request, so nothing is pasted until it is shortened or split. After that, as always: `}They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the highest number when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
         ],
       ),
     ],
@@ -18883,6 +18889,15 @@ export async function cmdVideoPromptFinal(
     k === 1 ? VIDEO_FINAL_FILE : VIDEO_FINAL_FILE.replace(/\.md$/, `-${k}.md`);
   while (fs.existsSync(path.join(dir, nameOf(n)))) n += 1;
   const name = nameOf(n);
+  // A copy past what the target takes is filed, and is never called ready (D-86).
+  const fits = withinTarget(record.total_seconds, text);
+  const ready = fits.seconds && fits.prompt;
+  const over = [
+    ...(fits.seconds
+      ? []
+      : [`the piece is over ${VIDEO_TARGET.name}'s ${VIDEO_TARGET.max_seconds} s`]),
+    ...(fits.prompt ? [] : [`the prompt is over ${VIDEO_TARGET.name}'s limit`]),
+  ].join(" and ");
   const counted = `The final-pass copy has ${characters} characters (the draft had ${draftCharacters}), ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`;
   const head = [
     `Final-pass copy of video prompt ${record.id}, story ${storyId}: the draft with cuts only.`,
@@ -18904,7 +18919,9 @@ export async function cmdVideoPromptFinal(
     "",
     options.dryRun
       ? `===== FOR THE VIDEO MODEL, once it is filed (it would be ${name}) =====`
-      : `===== FOR THE VIDEO MODEL: paste only this (${name}) =====`,
+      : ready
+        ? `===== FOR THE VIDEO MODEL: paste only this (${name}) =====`
+        : `===== FOR THE VIDEO MODEL, not to be pasted yet: ${over} (${name}) =====`,
     "",
     ...text.trimEnd().split("\n"),
     "",
@@ -18919,6 +18936,7 @@ export async function cmdVideoPromptFinal(
     cuts,
     warnings,
     person_warnings: told.map((w) => w.person),
+    ready_to_paste: ready,
   };
   if (options.dryRun)
     return {
@@ -18956,7 +18974,9 @@ export async function cmdVideoPromptFinal(
           `final-pass copy ${final.id} of video prompt ${record.id}, story ${storyId} (revision ${next.revision}): ${final.evidence}${earlier.length > 0 ? `; it replaces ${earlier.map((r) => r.evidence.split("/").at(-1)).join(", ")} as the text to paste` : ""}`,
         ],
         [
-          `tell your person what was cut and the copy's length (${characters} characters), and give them ${final.evidence} as the one text to paste into ${VIDEO_TARGET.name} text to video${record.total_seconds > VIDEO_TARGET.max_seconds + 1e-6 ? "" : `, with the duration set to ${fmtSeconds(record.total_seconds)} seconds`}. bungo calls no video model. What comes back can be recorded with bungo production handoff and build.`,
+          ready
+            ? `tell your person what was cut and the copy's length (${characters} characters), and give them ${final.evidence} as the one text to paste into ${VIDEO_TARGET.name} text to video, with the duration set to ${fmtSeconds(record.total_seconds)} seconds. bungo calls no video model. What comes back can be recorded with bungo production handoff and build.`
+            : `tell your person what was cut and the copy's length (${characters} characters), and that it is not to be pasted yet: ${over}. ${fits.seconds ? "It needs to be shorter" : "The piece has to be shortened or split"}: ${shorterRewrite(storyId, { id: record.rewrite, style: record.style })}, with a final pass of its own.`,
         ],
       ),
     ],

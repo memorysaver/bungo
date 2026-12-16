@@ -481,6 +481,76 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     );
     expect(data["markdown"]).not.toContain("45 s");
     expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({ type: "video-prompt" });
+    // No cut makes it fit, so neither the sheet nor the filed copy is called ready (D-86).
+    expect(data["alignment"]).toContain(
+      "Nothing can be pasted yet: the piece is longer than Kling",
+    );
+    const file = path.join(world.root, "my-copy.md");
+    fs.writeFileSync(file, data["markdown"]);
+    const pass = ["video-prompt", "--story", QUICK, "--final", data["video_prompt"]["id"]];
+    const filed = await cli([...pass, "--text-file", file]);
+    expect(filed.code).toBe(0);
+    expect(filed.out).toContain(
+      "not to be pasted yet: the piece is over Kling 4.5's 45 s (final-prompt.md)",
+    );
+    expect(filed.out).toContain("The piece has to be shortened or split: ask your person");
+    for (const ready of [
+      "paste only this",
+      "as the one text to paste",
+      "You can paste it as it is",
+    ])
+      expect(filed.out).not.toContain(ready);
+    const json = JSON.parse((await cli([...pass, "--text-file", file, "--json"])).out);
+    expect(json["ready_to_paste"]).toBe(false);
+  });
+
+  test("a copy over Kling's prompt limit is filed and never called ready to paste (D-86)", async () => {
+    configure();
+    gagAgent(world, (script) => {
+      script["scenes"][0]["picture"] = "貓".repeat(22001);
+    });
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const made = JSON.parse((await cli(["video-prompt", "--story", QUICK, "--json"])).out);
+    const file = path.join(world.root, "my-copy.md");
+    fs.writeFileSync(file, made["markdown"]);
+    const pass = ["video-prompt", "--story", QUICK, "--final", made["video_prompt"]["id"]];
+    const filed = await cli([...pass, "--text-file", file]);
+    expect(filed.code).toBe(0);
+    expect(filed.out).toContain("It has to be shorter before it is pasted.");
+    expect(filed.out).toContain("not to be pasted yet: the prompt is over Kling 4.5's limit");
+    for (const ready of [
+      "paste only this",
+      "as the one text to paste",
+      "You can paste it as it is",
+    ])
+      expect(filed.out).not.toContain(ready);
+    // A copy within the limits is ready, as before.
+    fs.writeFileSync(file, made["markdown"].replace(`- ${"貓".repeat(22001)}\n`, ""));
+    const short = JSON.parse((await cli([...pass, "--text-file", file, "--json"])).out);
+    expect(short["ready_to_paste"]).toBe(true);
+  });
+
+  test("a prompt of an older rewrite does not hide the current one's final pass in next (D-86)", async () => {
+    configure();
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const older = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const newer = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(newer["type"]).toBe("rewrite");
+    expect(newer["id"]).not.toBe(older["id"]);
+    const make = async (rewrite: string) =>
+      JSON.parse(
+        (await cli(["video-prompt", "--story", QUICK, "--rewrite", rewrite, "--json"])).out,
+      )["video_prompt"]["id"];
+    const pending = async () =>
+      JSON.parse((await cli(["next", "--story", QUICK, "--json"])).out)["video_prompt_final"];
+    await make(older["id"]);
+    expect(await pending()).toBe(null);
+    const current = await make(newer["id"]);
+    expect((await pending())["pending"]).toBe(current);
+    await make(older["id"]);
+    expect((await pending())["pending"]).toBe(current);
   });
 
   test("the skill says what goes to the model, what to the person, and the final pass (D-82, D-83)", async () => {

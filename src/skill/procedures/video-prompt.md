@@ -49,8 +49,8 @@ with nothing in it is left out. A shot's heading gives its seconds
 heard stands in the order it is heard, and things at one second stand
 together under it, so no second is written twice. A scene the script
 names as `scene <id>` (or by an id such as `scene-2`) is given as its shot
-number; an id that could be a plain word is left as written, with a
-warning.
+number; an id that could be a plain word, or that could be more than one
+scene's, is left as written, with a warning.
 
 The routed writer fills the fields of a rewrite; bungo assembles them,
 checks them, and records the prompt on the ledger. bungo never calls a
@@ -392,6 +392,11 @@ file the draft unchanged.
      does, and a part that says no, or sets a limit, a side or a condition,
      goes only with its whole sentence.
 
+   Every section keeps something: a pass never cuts the art direction, the
+   audio or the negatives whole. A camera move that runs "on through the
+   next 2 beats" counts them: keep those beats, or cut the move too. What is
+   in quotes is never split.
+
    Never take a word out of a part that stays, and never reword, add, merge
    or reorder. A spoken line, text on screen, the person's anchor, a card,
    the opening and a shot's heading stay whole. What is at one moment is no
@@ -433,6 +438,8 @@ come back here with the new prompt.
 Then show your person the alignment sheet, talk through its warnings and
 its punchline, and give them the latest filed copy, by the path bungo printed,
 as the one text to paste.
+When the output says the copy is not to be pasted yet (the piece or the
+prompt is over what Kling 4.5 takes), do not hand it over: say why.
 They paste it into Kling 4.5 themself and set the duration there: the
 setting decides the length, not the text. A piece over 45 seconds has no
 such setting: it has to be shortened or split first. What comes back can be

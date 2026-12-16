@@ -140,6 +140,21 @@ export function toldBoth(text: string): Told {
 }
 
 /**
+ * Whether a piece and its prompt are within what the target takes (D-86):
+ * its seconds, and its prompt limit. What is not is filed all the same, and
+ * is never called ready to paste.
+ */
+export function withinTarget(
+  seconds: number,
+  markdown: string,
+): { seconds: boolean; prompt: boolean } {
+  return {
+    seconds: seconds <= VIDEO_TARGET.max_seconds + 1e-6,
+    prompt: targetShare(markdown).share <= 1,
+  };
+}
+
+/**
  * What to know before the prompt is pasted (D-82 to D-84), never a refusal:
  * a piece longer than the target makes in one request, a prompt over the
  * target's limit, one outside the length aimed for or over the length the
@@ -160,7 +175,8 @@ export function targetWarnings(input: {
   const found: Told[] = [];
   const { name, max_seconds, max_chars } = VIDEO_TARGET;
   const what = input.stage === "draft" ? "The assembled draft" : "The final-pass copy";
-  if (input.seconds > max_seconds + 1e-6)
+  const within = withinTarget(input.seconds, input.markdown);
+  if (!within.seconds)
     found.push(
       toldBoth(
         `The piece runs ${fmtSeconds(input.seconds)} s, and ${name} makes at most ${max_seconds} s in one request. Shorten it, or make it as more than one piece.`,
@@ -168,7 +184,7 @@ export function targetWarnings(input: {
     );
   const { english, other, share } = targetShare(input.markdown);
   const characters = english + other;
-  if (share > 1)
+  if (!within.prompt)
     found.push(
       toldBoth(
         `${what} is over ${name}'s prompt limit: ${grouped(english)} English characters of ${grouped(max_chars.english)} and ${grouped(other)} others of ${grouped(max_chars.other)} come to ${(Math.ceil(share * 100) / 100).toFixed(2)}, and together they may come to 1 at most. It has to be shorter before it is pasted.`,
@@ -193,7 +209,7 @@ export function targetWarnings(input: {
             agent: `${size} ${over(`your person set (${own?.from ?? ""})`)}. First make the final pass (bungo --skill video-prompt). If its copy is still over, cuts alone will not do it: ${input.again}. The writer is told the length to aim for.`,
           }
         : {
-            person: `${size} ${over("you set")}, after the final pass. Cuts alone will not do it: say how the piece reads and that it should be shorter, and it is written again with that length as the aim. You can paste it as it is.`,
+            person: `${size} ${over("you set")}, after the final pass. Cuts alone will not do it: say how the piece reads and that it should be shorter, and it is written again with that length as the aim.${within.seconds && within.prompt ? " You can paste it as it is." : ""}`,
             agent: `${size} ${over(`your person set (${own?.from ?? ""})`)}, after the final pass. Cuts alone will not do it: ${input.again}. The writer is told the length to aim for.`,
           },
     );
@@ -263,42 +279,75 @@ function part(line: Line, level?: 1 | 2): PromptPart {
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** The scene a text names, as it names it: one shot, or several when it could be any of them. */
+type Named = (said: string, shots: readonly number[]) => string;
+
 /**
- * The script's scene ids as the shot numbers the model is given (D-84,
- * D-85): a field may name a scene by its id ("strings enter at scene-2"),
+ * The script's scene ids as the shot numbers the model is given (D-84 to
+ * D-86): a field may name a scene by its id ("strings enter at scene-2"),
  * and no id stands in the model prompt. Only what can be nothing else is
- * read as a scene: an id made of "scene" or "shot" and a number, as it is
- * written ("scene-2", also "scene 2"), and any other id right after the
- * word "scene" ("scene bridge", "scene A1"), but not after "the scene" or
- * "this scene", where the next word may go on with the sentence. "Tile A1"
- * and "kitchen hum" stay as written.
+ * read as a scene: an id that itself says "scene" or "shot" ("scene-2",
+ * also "scene 2"), and any other id right after the word "scene" ("scene
+ * bridge", "scene A1"), but not after "the scene" or "this scene", where
+ * the next word may go on with the sentence. "Tile A1" and "kitchen hum"
+ * stay as written. The whole reference is read ("scene scene-2" is shot 2).
+ *
+ * The id as it is written comes first. Another spelling of it (its case,
+ * its hyphen, a zero before its number) is read only when one scene alone
+ * could be meant; else the text stays, and `as` is given every shot it
+ * could be.
  */
-export function shotNames(
-  ids: readonly string[],
-): (text: string, as?: (shot: number) => string) => string {
-  const forms = ids
-    .map((id, k) => {
-      const numbered = /^(scene|shot)([-_ ]?)(\d+)$/i.exec(id);
-      const [, kind = "", , n = ""] = numbered ?? [];
-      const form = !numbered
-        ? `(?<!\\p{L}\\s)scene[-_\\s]+${escaped(id)}|(?<=\\b(?:at|in|from|to|until|till|over|into|of|and|then|with|through|after|before|by|on|for|across|during|since|between)\\s)scene[-_\\s]+${escaped(id)}`
-        : // "Shot 2" is the model's own second shot: only the id as it is written names another.
-          kind.toLowerCase() === "shot" && Number(n) !== k + 1
-          ? escaped(id)
-          : `${kind}[-_ ]?${n}`;
-      return { form, id, n: k + 1 };
-    })
-    .sort((a, b) => b.id.length - a.id.length);
+export function shotNames(ids: readonly string[]): (text: string, as?: Named) => string {
+  const numberOf = (id: string): [string, string] | null => {
+    const [, kind, n] = /^(scene|shot)[-_ ]?0*(\d+)$/i.exec(id) ?? [];
+    return kind !== undefined && n !== undefined ? [kind.toLowerCase(), n] : null;
+  };
+  const loose = (id: string): string => numberOf(id)?.join(" ") ?? id.toLowerCase();
+  const own = (id: string): boolean => /^(?:scene|shot)[-_ ]?(?:\d+$|(?<=[-_]).)/i.test(id);
+  const longest = (list: readonly string[]): string =>
+    [...new Set(list)].sort((a, b) => b.length - a.length).join("|") || "(?!)";
+  const selves = ids.filter(own).flatMap((id) => {
+    const numbered = numberOf(id);
+    return [escaped(id), ...(numbered ? [`${numbered[0]}[-_ ]?0*${numbered[1]}`] : [])];
+  });
+  const plain = ids.filter((id) => !own(id)).map(escaped);
   const edge = String.raw`\p{Script=Latin}\d_`;
+  const before =
+    "at|in|from|to|until|till|over|into|of|and|then|with|through|after|before|by|on|for|across|during|since|between";
   const any = new RegExp(
-    `(?<![${edge}-])(?:${forms.map((f) => `(${f.form})`).join("|")})(?![${edge}]|-[${edge}]|\\.\\d)`,
+    `(?<![${edge}-])(?:(?:scenes?\\s+)?(?:${longest(selves)})|(?:(?<!\\p{L}\\s)|(?<=\\b(?:${before})\\s))scene\\s+(?:${longest(plain)}))(?![${edge}]|-[${edge}]|\\.\\d)`,
     "giu",
   );
+  const shotsOf = (said: string): number[] => {
+    const short = said.replace(/^scenes?\s+/i, "");
+    const at = (test: (id: string) => boolean): number[] =>
+      ids.flatMap((id, k) => (test(id) ? [k + 1] : []));
+    const whole = at((id) => id === said);
+    if (whole.length > 0) return whole;
+    const spelled = at(
+      (id) => loose(id) === loose(said) || (short !== said && loose(id) === loose(short)),
+    );
+    // "scene A1" beside an id "a1" is A1; "scene 1" beside an id "scene-1" may be either.
+    const exact = at((id) => id === short && short !== said);
+    const others = at((id) => loose(id) === loose(said) && id !== short);
+    const found = exact.length > 0 && others.length === 0 ? exact : spelled;
+    // "Shot 2" is the model's own second shot: only the id as it is written names another.
+    return found.filter((n) => {
+      const numbered = numberOf(ids[n - 1] ?? "");
+      return (
+        exact.includes(n) ||
+        numbered?.[0] !== "shot" ||
+        Number(numbered[1]) === n ||
+        ids[n - 1]?.toLowerCase() === short.toLowerCase()
+      );
+    });
+  };
   return (text, as) =>
-    text.replace(any, (match: string, ...groups: unknown[]) => {
-      const k = groups.slice(0, forms.length).findIndex((g) => g !== undefined);
-      if (as) return as(forms[k]?.n ?? 0);
-      return `${/^\p{Lu}/u.test(match) ? "Shot" : "shot"} ${forms[k]?.n ?? ""}`;
+    text.replace(any, (said: string) => {
+      const shots = shotsOf(said);
+      if (shots.length === 0) return said;
+      if (as) return as(said, shots);
+      return shots.length === 1 ? `${/^\p{Lu}/u.test(said) ? "Shot" : "shot"} ${shots[0]}` : said;
     });
 }
 
@@ -390,9 +439,18 @@ export function buildModelPrompt(input: {
    * the writer is asked to place by scene, and after "at" or "until" in
    * the sound.
    */
-  const unread = new Map<string, { id: string; from: string }>();
+  const unread = new Map<string, string>();
   const watch = (from: string, text: string): void => {
-    const left = shotName(text, () => "\u0000");
+    const left = shotName(text, (said, shots) => {
+      if (shots.length > 1) {
+        const which = shots.map((n) => `shot ${n}`).join(" or ");
+        unread.set(
+          `${said} ${from}`,
+          `The model prompt says "${said}" (${from}), which could be the scene of ${which}: the ids differ only in how they are written. It is left as written. It has to name the id exactly, in a new rewrite.`,
+        );
+      }
+      return "\u0000";
+    });
     for (const [k, id] of ids.entries()) {
       const [, n] = /^shot[-_ ]?(\d+)$/i.exec(id) ?? [];
       const placed = (before: string): boolean =>
@@ -404,9 +462,17 @@ export function buildModelPrompt(input: {
         (/[-_\d]/.test(id) && /\p{L}/u.test(id) && names(left, id)) ||
         (n !== undefined && Number(n) !== k + 1 && names(left, `shot ${n}`)) ||
         placed("scenes?") ||
+        new RegExp(
+          `(?<!\\p{L})scenes\\s[^.!?。！？]*(?<![\\p{Script=Latin}\\d_-])${escaped(id)}(?![\\p{Script=Latin}\\d_-])`,
+          "iu",
+        ).test(left) ||
         (from.endsWith("sound.music") && names(left, id)) ||
         (/(?:^|\.)sound(?:\.|$)/.test(from) && placed("at|until|till"));
-      if (told) unread.set(`${id} ${from}`, { id, from });
+      if (told)
+        unread.set(
+          `${id} ${from}`,
+          `The model prompt says "${id}", which is also the id of shot ${k + 1} (${from}). The model is given shot numbers only: if the text means that shot, it has to say "shot ${k + 1}", in a new rewrite.`,
+        );
     }
   };
   const units: RepeatUnit[] = [];
@@ -504,7 +570,17 @@ export function buildModelPrompt(input: {
     const inShot = (what: string, line: Line, move?: string, when?: number | null): Line => {
       const made = named(line);
       const event = when === undefined ? {} : { event: when === null ? null : one(when) };
-      note(`${title}, ${what}`, made, { kind: "shot", shot: k, field: what, ...event }, move);
+      // A sound or a line at a second of its own is found by it (D-86).
+      const second =
+        typeof when === "number" && (what === "sound" || what === "line")
+          ? ` at ${sec(when)} s`
+          : "";
+      note(
+        `${title}${second}, ${what}`,
+        made,
+        { kind: "shot", shot: k, field: what, ...event },
+        move,
+      );
       return made;
     };
     const inBeat = (b: number, what: string, line: Line, move?: string, when?: number): Line => {
@@ -912,10 +988,7 @@ export function buildModelPrompt(input: {
   };
   return {
     model,
-    warnings: [...unread.values()].map(({ id, from }) => {
-      const n = ids.indexOf(id) + 1;
-      return `The model prompt says "${id}", which is also the id of shot ${n} (${from}). The model is given shot numbers only: if the text means that shot, it has to say "shot ${n}", in a new rewrite.`;
-    }),
+    warnings: [...unread.values()],
   };
 }
 
@@ -1033,6 +1106,8 @@ export interface AlignmentInput {
   /** Facts on the model prompt, one line each: its length, its longest camera text. */
   measures: readonly string[];
   warnings: readonly string[];
+  /** Why nothing can be pasted yet, or null (D-86). */
+  hold?: string | null;
   /** The file the assembled draft is in, and the one the final-pass copy is filed as (D-84). */
   draft: string;
   final: string;
@@ -1051,6 +1126,7 @@ export function alignmentMarkdown(input: AlignmentInput): string {
     `# ${input.title}`,
     "",
     `This sheet is for you, not for the video model. The text to paste is the final-pass copy, filed beside this sheet once the pass is made: ${input.final}, or, when the pass was made again, the copy with the highest number (${input.final.replace(/\.md$/, "-2.md")} comes after it). ${input.draft} is the assembled draft it is cut from: do not paste that one.`,
+    ...(input.hold ? ["", input.hold] : []),
     "",
     input.shape,
   ];

@@ -41,7 +41,8 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
   let last = root;
   for (const line of linesOf(text)) {
     const heading = /^(#{2,3}) /.exec(line)?.[1];
-    const bullet = /^( *)- ?/.exec(line);
+    // Only "- " opens a line: in "-2 °C" the sign is the text's own (D-86).
+    const bullet = /^ *- /.test(line);
     const indent = /^ */.exec(line)?.[0].length ?? 0;
     if (heading === undefined && !bullet && last.depth > 2 && indent >= (last.depth - 3) * 2 + 2) {
       // A further line of the same text.
@@ -52,11 +53,10 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
     const depth =
       heading !== undefined
         ? heading.length - 1
-        : bullet
-          ? 3 + Math.floor(indent / 2)
-          : all.length === 0
-            ? 1
-            : 3;
+        : all.length === 0 && !bullet
+          ? 1
+          : // A text's own line after a list in that text stands under the same line by its indent.
+            3 + Math.floor(indent / 2);
     let parent = last;
     while (parent.depth >= depth && parent.parent) parent = parent.parent;
     last = { depth, raw: [line], body: "", kids: [], parent };
@@ -66,9 +66,7 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
   }
   for (const block of all)
     block.body = block.raw
-      .map((line, n) =>
-        (n === 0 ? line.replace(/^ *- ?/, "") : line).replace(/[ \t]+/g, " ").trim(),
-      )
+      .map((line, n) => (n === 0 ? line.replace(/^ *- /, "") : line).replace(/[ \t]+/g, " ").trim())
       .join("\n");
   return { root, all, at };
 }
@@ -92,6 +90,18 @@ function leadOf(body: string): string {
 const REACHES =
   /(?<!\p{L})(?:no|not|non|never|none|nothing|nobody|nowhere|neither|nor|cannot|without|avoid|except|unless|until|only|but|if|when|while|hardly|barely|instead|rather|left|right)(?!\p{L})|n['’]t(?!\p{L})|[不沒没無无非未勿別别莫禁免只僅仅若但卻却左右]|除(?:了|非|外)|直到|如果|以外/iu;
 
+/**
+ * Chinese words that hold one of those characters and say nothing of the
+ * kind (D-86): "very", "especially", "respectively", "stainless steel",
+ * "wireless", and the simplified measure word in "two ducks". Each is
+ * written so that no "no" can hide in it: "並非常見" is "not common", and
+ * "無線條" is "no lines".
+ */
+const HARMLESS =
+  /(?<![並并絕绝若除莫])非常(?![見见態态規规])|特[別别]|分[別别]|不[鏽銹锈][鋼钢]|[無无][線线](?:[電电網网]|耳[機机]|滑鼠|鼠[標标]|[麥麦]克|充[電电]|通[訊讯]|喇叭|音箱)|(?<=[\d一二两兩三四五六七八九十百幾几每半])只(?![有能是見见會会要用在])/gu;
+
+const reaches = (text: string): boolean => REACHES.test(text.replace(HARMLESS, "□"));
+
 /** A part of a sentence: what stands between two marks, with the mark that follows it. */
 interface Clause {
   /** Its text, and its text without one or more of its asides in brackets. */
@@ -105,15 +115,74 @@ interface Clause {
   tied: boolean;
 }
 
+/** What closes each mark that opens quoted or bracketed text. */
 const CLOSES: Record<string, string> = {
   '"': '"',
+  "＂": "＂",
+  "`": "`",
   "“": "”",
+  "”": "”",
+  "„": "“”",
+  "«": "»",
+  "»": "«",
+  "‹": "›",
+  "›": "‹",
   "「": "」",
   "『": "』",
   "《": "》",
+  "〈": "〉",
+  "【": "】",
+  "〔": "〕",
+  "〖": "〗",
+  "〝": "〞〟",
+  "[": "]",
+  "［": "］",
+  "{": "}",
   "(": ")",
   "（": "）",
 };
+
+/** Where text quoted or bracketed from `at` ends, the same marks inside it counted; -1 when nothing closes it. */
+function closeOf(text: string, at: number): number {
+  const open = text[at] ?? "";
+  const close = CLOSES[open] ?? "";
+  let depth = 0;
+  for (let i = at; i < text.length; i += 1) {
+    const here = text[i] ?? "";
+    if (i > at && close.includes(here)) {
+      depth -= 1;
+      if (depth === 0) return i;
+    } else if (here === open) depth += 1;
+  }
+  return -1;
+}
+
+/**
+ * Where text in single quotes from `at` ends, or -1 when the mark is an
+ * apostrophe (D-86). A quote opens before its first letter and after none,
+ * and closes after its last and before none, so the one in "don't" does
+ * neither. "The cats' toys" inside a quote closes like one: of several that
+ * could, the last before the next quote opens is taken, so a quote may be
+ * read as too long, which only refuses more, and never as too short.
+ */
+function singleCloseOf(text: string, at: number): number {
+  const opens = (i: number): boolean =>
+    /['‘‚]/.test(text[i] ?? "") &&
+    !/[\p{L}\p{N}]/u.test(text[i - 1] ?? "") &&
+    /\S/.test(text[i + 1] ?? "");
+  if (!opens(at)) return -1;
+  let found = -1;
+  for (let i = at + 2; i < text.length; i += 1) {
+    const closes =
+      /['’‘]/.test(text[i] ?? "") &&
+      /\S/.test(text[i - 1] ?? "") &&
+      !/[\p{L}\p{N}]/u.test(text[i + 1] ?? "");
+    if (closes) found = i;
+    else if (found !== -1 && opens(i)) break;
+  }
+  return found;
+}
+
 const MARK = /(?:[.,;:!?…]+(?=\s|$)|[。，；：！？、…]+|\s+–(?=\s)|\s*—+|(?=\n))\s*/uy;
 
 /**
@@ -139,7 +208,7 @@ function clausesOf(text: string, entries: boolean): Clause[] {
       return (made + text.slice(from, end)).trim();
     };
     // An aside that holds a word that reaches further stays in its part.
-    const loose = asides.filter(([a, b]) => !REACHES.test(text.slice(a, b))).slice(0, 4);
+    const loose = asides.filter(([a, b]) => !reaches(text.slice(a, b))).slice(0, 4);
     const forms = [own.trim()];
     for (let pick = 1; pick < 1 << loose.length; pick += 1)
       forms.push(cutOut(loose.filter((_, n) => pick & (1 << n))));
@@ -151,7 +220,7 @@ function clausesOf(text: string, entries: boolean): Clause[] {
       apart,
       sentence,
       half,
-      tied: REACHES.test(own) || /[:：]/u.test(mark),
+      tied: reaches(own) || /[:：]/u.test(mark),
     });
     if (apart === 3) sentence += 1;
     if (apart >= 2) half += 1;
@@ -159,12 +228,16 @@ function clausesOf(text: string, entries: boolean): Clause[] {
   };
   let i = 0;
   while (i < text.length) {
-    const close = CLOSES[text[i] ?? ""];
-    if (close !== undefined) {
-      const end = text.indexOf(close, i + 1);
+    const single = singleCloseOf(text, i);
+    if (single !== -1) {
+      i = single + 1;
+      continue;
+    }
+    if (CLOSES[text[i] ?? ""] !== undefined) {
+      const end = closeOf(text, i);
+      // What opens and never closes is not split to its end.
       if (end === -1) break;
-      // Brackets in brackets are left alone.
-      if (/[)）]/.test(close) && !/[(（]/.test(text.slice(i + 1, end))) asides.push([i, end + 1]);
+      if (/[(（]/.test(text[i] ?? "")) asides.push([i, end + 1]);
       i = end + 1;
       continue;
     }
@@ -255,8 +328,14 @@ function makesStructure(line: string): boolean {
 /** Whether `to` is `from`, whole ("same") or cut ("cut"), or neither. A heading and the opening are never cut. */
 function fits(from: Block, to: Block): "same" | "cut" | null {
   if (from.depth !== to.depth) return null;
+  // What is never cut is compared as it is written, its signs and its spaces too (D-86).
+  if (from.whole !== undefined)
+    return from.raw.length === to.raw.length &&
+      from.raw.every((line, n) => line.trimEnd() === to.raw[n]?.trimEnd())
+      ? "same"
+      : null;
   if (from.body === to.body) return "same";
-  if (from.depth < 3 || from.whole !== undefined) return null;
+  if (from.depth < 3) return null;
   const lead = leadOf(from.body);
   if (!to.body.startsWith(lead)) return null;
   const rest = (body: string): string => body.slice(lead.length).trim();
@@ -360,6 +439,35 @@ function markWhole(at: readonly Block[], model: ModelPrompt): void {
   }
 }
 
+/** A camera line that runs on through beats after its own, and how many; null for any other. */
+function runsThrough(body: string): number | null {
+  const on = /^Camera, on through the next (?:beat|(\d+) beats):/.exec(body);
+  return on ? Number(on[1] ?? 1) : null;
+}
+
+/**
+ * The beats each running camera move of the copy needs (D-86): its line
+ * counts them ("on through the next beat"), so with one of them cut it
+ * would run over another.
+ */
+function movesOverCuts(draft: readonly Block[], matched: ReadonlyMap<Block, Block>): string[] {
+  return draft.flatMap((move) => {
+    const beats = runsThrough(move.body);
+    const beat = move.parent;
+    if (beats === null || !matched.has(move) || !beat?.parent) return [];
+    const later = beat.parent.kids
+      .slice(beat.parent.kids.indexOf(beat) + 1)
+      .filter((one) => /^From [\d.]+ s:/.test(one.body));
+    return later
+      .slice(0, beats)
+      .filter((one) => !matched.has(one))
+      .map(
+        (one) =>
+          `"${one.body.replace(/\n/g, " ")}" is gone, and the camera move "${move.body.replace(/\n/g, " ")}" counts it: it would run over another beat. Keep that beat, or cut the move too.`,
+      );
+  });
+}
+
 /**
  * Check a final-pass copy against its draft (D-84, D-85). Each line of the
  * copy is a line of the draft, in the draft's order and under the line it
@@ -407,6 +515,13 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
     );
   }
   const still = new Set(copy.all.map((b) => `${b.depth} ${b.body}`));
+  problems.push(...movesOverCuts(draft.all, matched));
+  // Each section stands in the model prompt: a pass cuts in it, never all of it (D-86).
+  for (const section of draft.root.kids)
+    if (section.raw[0]?.startsWith("## ") && !matched.has(section) && !orphans.has(section))
+      problems.push(
+        `The section "${shown(section)}" is gone. A pass cuts in a section, never the whole of it: keep what it says that nothing else does, or its most exact line.`,
+      );
   for (const block of draft.all)
     if (block.whole !== undefined && !matched.has(block)) {
       // A line that stands elsewhere in the copy is told above.
