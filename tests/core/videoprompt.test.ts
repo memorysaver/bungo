@@ -30,8 +30,15 @@ import {
   buildVideoPrompt,
   cameraWords,
   VIDEO_PROMPT_SECTIONS,
-  videoPromptMarkdown,
+  type VideoPrompt,
 } from "../../src/core/videoprompt.ts";
+import {
+  alignmentMarkdown,
+  type AlignmentInput,
+  targetShare,
+  targetWarnings,
+  VIDEO_TARGET,
+} from "../../src/core/videoparts.ts";
 import {
   asOneSecond,
   resolveSpoken,
@@ -120,6 +127,38 @@ function piece(): Record<string, unknown> {
       },
     ],
   };
+}
+
+const MODEL_HEADINGS = ["h2", "h2", "h2", "h3", "h3", "h2", "h2"];
+
+/** The alignment sheet with nothing measured or warned of (D-82). */
+function sheet(built: { alignment: Omit<AlignmentInput, "measures" | "warnings"> }): string {
+  return alignmentMarkdown({ ...built.alignment, measures: [], warnings: [] });
+}
+
+/**
+ * Both things a person can check (D-82): the sheet's opening lines and the
+ * full record of video-prompt.json, section by section, one line a field.
+ * What the model is given is `markdown`, tested on its own.
+ */
+function full(built: {
+  prompt: VideoPrompt;
+  alignment: { title: string; shape: string; label: string | null };
+}): string {
+  const { title, shape, label } = built.alignment;
+  return [
+    `# ${title}`,
+    "",
+    shape,
+    ...(label !== null ? ["", `For: ${label}`] : []),
+    ...built.prompt.sections.flatMap((section, i) => [
+      "",
+      `## ${i + 1}. ${section.title}`,
+      "",
+      ...section.parts.map((p) => `${p.level === 1 ? "  " : ""}- ${p.text}`),
+    ]),
+    "",
+  ].join("\n");
 }
 
 const MODE = { requireCamera: true, cardIds: ["pip"] };
@@ -463,7 +502,9 @@ describe("assembling the prompt (D-67)", () => {
       "negatives",
       "punchline",
     ]);
-    const headings = built.markdown.split("\n").filter((line) => line.startsWith("## "));
+    const headings = full(built)
+      .split("\n")
+      .filter((line) => line.startsWith("## "));
     expect(headings).toEqual([
       "## 1. Art direction",
       "## 2. Character and prop cards",
@@ -475,11 +516,18 @@ describe("assembling the prompt (D-67)", () => {
       "## 8. Punchline",
     ]);
     expect(
-      built.markdown.startsWith(
-        "# One video, 12 seconds, in one generation request\n\n2 shots over 12 seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take. Every second below counts from the start of the video.\n\nFor: any video model\n",
+      full(built).startsWith(
+        "# One video, 12 seconds, in one generation request\n\n2 shots over 12 seconds, generated together as one video and joined by the cuts and transitions the shots give; not one continuous take. Every second in the model prompt counts from the start of the video.\n\nFor: any video model\n",
       ),
     ).toBe(true);
-    expect(videoPromptMarkdown(built.prompt)).toBe(built.markdown);
+    // The model prompt has its own sections (D-82, D-83), none of them for people.
+    expect(built.markdown.split("\n").filter((line) => line.startsWith("## "))).toEqual([
+      "## Art direction",
+      "## Characters and props",
+      "## Shots",
+      "## Audio",
+      "## Negatives",
+    ]);
   });
 
   test("the global section and the layers' anchor and cards flow into the prompt", () => {
@@ -518,7 +566,7 @@ describe("assembling the prompt (D-67)", () => {
   test("beats, camera, sound and the punchline are placed in the piece's seconds", () => {
     const built = build();
     if (!built.ok) throw new Error(built.problems.join("; "));
-    const md = built.markdown;
+    const md = full(built);
     expect(md).toContain("- 0–7 s · scene-1: Pip sits on the counter, watching the toaster");
     expect(md).toContain("  - 3–7 s: The lever clicks down; Pip leans in.");
     expect(md).toContain("  - 10.5–12 s: The toast launches.");
@@ -660,12 +708,12 @@ describe("the scenarios of change C-29", () => {
       label: null,
     });
     if (!built.ok) throw new Error(built.problems.join("; "));
-    expect(built.markdown).toContain(
+    expect(full(built)).toContain(
       "## 1. Art direction\n\n- Soft pastel gouache, visible paper grain.",
     );
-    expect(built.markdown).toContain("- Pip, a small grey cat: round, short-legged");
-    expect(built.markdown).toContain('  - Expression "wide-eyed": eyes fully open, ears flat');
-    expect(built.markdown).toContain("- the chrome toaster (prop): one dent");
+    expect(full(built)).toContain("- Pip, a small grey cat: round, short-legged");
+    expect(full(built)).toContain('  - Expression "wide-eyed": eyes fully open, ears flat');
+    expect(full(built)).toContain("- the chrome toaster (prop): one dent");
   });
 
   test("global-section: scene 1 carries no art direction or negatives", () => {
@@ -860,8 +908,8 @@ describe("the dialogue lock is resolved once, for checking and for placing (D-68
     expect(validateScript(untimed, "goal-1", { videoPrompt: MODE })).toEqual([]);
     const built = build(untimed);
     if (!built.ok) throw new Error(built.problems.join("; "));
-    expect(built.markdown).toContain('  - 8 s · Pip: "Not today, toaster."');
-    expect(built.markdown).not.toContain('7–12 s · Pip: "Not today, toaster."');
+    expect(full(built)).toContain('  - 8 s · Pip: "Not today, toaster."');
+    expect(full(built)).not.toContain('7–12 s · Pip: "Not today, toaster."');
   });
 
   test("an untimed line outside its lock line's window is refused", () => {
@@ -937,7 +985,7 @@ describe("the assembly's rendering (D-68)", () => {
   test("no narration comes first, the lock's lines nest under the lock", () => {
     const built = build(piece());
     if (!built.ok) throw new Error(built.problems.join("; "));
-    const section = soundSection(built.markdown);
+    const section = soundSection(full(built));
     const lines = section.split("\n");
     const noNarration = lines.indexOf("- No narration.");
     const lock = lines.indexOf(
@@ -955,7 +1003,7 @@ describe("the assembly's rendering (D-68)", () => {
     });
     const built = build(silent);
     if (!built.ok) throw new Error(built.problems.join("; "));
-    const section = soundSection(built.markdown);
+    const section = soundSection(full(built));
     expect(section).toContain("- No narration.\n- No spoken words.");
     expect(section).not.toContain("Only these lines");
   });
@@ -1065,8 +1113,8 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     expect(problems(repeated)).toEqual([]);
     const fast = build(repeated);
     if (!fast.ok) throw new Error(fast.problems.join("; "));
-    expect(fast.markdown).toContain('  - 8 s · Pip: "No!"');
-    expect(fast.markdown).toContain('  - 8.5 s · Pip: "No!"');
+    expect(full(fast)).toContain('  - 8 s · Pip: "No!"');
+    expect(full(fast)).toContain('  - 8.5 s · Pip: "No!"');
     expect(fast.warnings).toEqual([]);
     const mixed = edit((doc) => {
       doc.piece.dialogue_lock.lines = [
@@ -1080,7 +1128,7 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     if (!built.ok) throw new Error(built.problems.join("; "));
     // The timed lock line is spoken; the untimed one is left over.
     expect(built.warnings).toEqual(['The dialogue lock\'s line "Pip: No!" is spoken in no scene.']);
-    expect(built.markdown).toContain('  - 9 s · Pip: "No!"');
+    expect(full(built)).toContain('  - 9 s · Pip: "No!"');
     // A nearest timed line in the same second is taken over one with no second.
     const near = edit((doc) => {
       doc.piece.dialogue_lock.lines = [
@@ -1190,8 +1238,13 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
     ).toThrow(BungoError);
     const built = build(piece(), "a model\n## 0. More");
     if (!built.ok) throw new Error(built.problems.join("; "));
-    expect(built.markdown).toContain("For: a model ## 0. More");
-    expect(built.markdown.split("\n").filter((l) => l.startsWith("## "))).toHaveLength(8);
+    const page = sheet(built);
+    expect(page).toContain("\nFor: a model ## 0. More\n");
+    expect(page.split("\n").filter((l) => l.startsWith("## "))).toEqual([
+      "## To check",
+      "## Punchline",
+    ]);
+    expect(built.markdown).not.toContain("a model");
   });
 });
 
@@ -1400,7 +1453,7 @@ describe("a prompt a video model reads as given (D-71)", () => {
       }),
     );
     if (!built.ok) throw new Error(built.problems.join("; "));
-    const camera = cameraSection(built.markdown);
+    const camera = cameraSection(full(built));
     expect(camera).toContain(
       "- 0–7 s: Medium shot, slow dolly in — Pip's tail starting to twitch. Ends with a whip pan.",
     );
@@ -1428,14 +1481,14 @@ describe("a prompt a video model reads as given (D-71)", () => {
       );
     const toBeat = through(1);
     if (!toBeat.ok) throw new Error(toBeat.problems.join("; "));
-    expect(toBeat.markdown).toContain("- 7–10.5 s: Slow push in.");
+    expect(full(toBeat)).toContain("- 7–10.5 s: Slow push in.");
     const toEnd = through("end");
     if (!toEnd.ok) throw new Error(toEnd.problems.join("; "));
-    expect(toEnd.markdown).toContain("- 7–12 s: Slow push in.");
+    expect(full(toEnd)).toContain("- 7–12 s: Slow push in.");
     // Without it the move is the beat's own.
     const own = build();
     if (!own.ok) throw new Error(own.problems.join("; "));
-    expect(own.markdown).toContain("- 7–9 s: Slow push in.");
+    expect(full(own)).toContain("- 7–9 s: Slow push in.");
     // An earlier beat, a beat past the scene, or no camera to run on: named problems.
     for (const bad of [0, 3, "later"])
       expect(
@@ -1532,10 +1585,10 @@ describe("a prompt a video model reads as given (D-71)", () => {
   test("the header says the length and where seconds count from; the length in characters is given", () => {
     const built = build();
     if (!built.ok) throw new Error(built.problems.join("; "));
-    expect(built.markdown.split("\n").slice(0, 3)).toEqual([
+    expect(full(built).split("\n").slice(0, 3)).toEqual([
       "# One video, 12 seconds, in one generation request",
       "",
-      "2 shots over 12 seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take. Every second below counts from the start of the video.",
+      "2 shots over 12 seconds, generated together as one video and joined by the cuts and transitions the shots give; not one continuous take. Every second in the model prompt counts from the start of the video.",
     ]);
     expect(built.characters).toBe(Array.from(built.markdown).length);
   });
@@ -1658,7 +1711,7 @@ describe("review 5 of the single-shot video prompt (D-72)", () => {
       }),
     );
     if (!built.ok) throw new Error(built.problems.join("; "));
-    const section = cameraSection(built.markdown);
+    const section = cameraSection(full(built));
     expect(section).not.toMatch(/None\.|N\/A|none/);
     expect(section).toContain(
       "- 7–12 s: Close-up, locked off — Pip's paw on the lever. 50mm lens. Shallow focus. Window light from frame right.",
@@ -1703,7 +1756,7 @@ describe("review 5 of the single-shot video prompt (D-72)", () => {
     });
     const book = build(v2);
     if (!book.ok) throw new Error(book.problems.join("; "));
-    const bookSection = cameraSection(book.markdown);
+    const bookSection = cameraSection(full(book));
     expect(bookSection).not.toMatch(/None\.|N\/A|none|carrying none/);
     expect(bookSection).toContain("- 7 s: Hard cut.");
     expect(bookSection).toContain(
@@ -1857,9 +1910,9 @@ describe("review 6 of the single-shot video prompt (D-73)", () => {
     expect(problems).toEqual([]);
     const built = build(tight);
     if (!built.ok) throw new Error(built.problems.join("; "));
-    expect(built.markdown).toContain("6.9996–7 s");
-    expect(built.markdown).toContain('6.9996 s · Pip: "Hm."');
-    expect(built.markdown).not.toMatch(/\b7–7 s|\b7 s · Pip: "Hm\."/);
+    expect(full(built)).toContain("6.9996–7 s");
+    expect(full(built)).toContain('6.9996 s · Pip: "Hm."');
+    expect(full(built)).not.toMatch(/\b7–7 s|\b7 s · Pip: "Hm\."/);
   });
 });
 
@@ -1892,13 +1945,13 @@ describe("what a video model needs in the prompt (D-73)", () => {
       }),
     );
     expect(one.prompt.shots).toBe(1);
-    expect(one.markdown.split("\n").slice(0, 3)).toEqual([
+    expect(full(one).split("\n").slice(0, 3)).toEqual([
       "# One video, 7 seconds, in one generation request",
       "",
-      "One continuous take of 7 seconds, with no cut. Every second below counts from the start of the video.",
+      "One continuous take of 7 seconds, with no cut. Every second in the model prompt counts from the start of the video.",
     ]);
-    expect(one.markdown).not.toContain("single-shot");
-    expect(ok().markdown).toContain("2 shots over 12 seconds");
+    expect(full(one)).not.toContain("single-shot");
+    expect(full(ok())).toContain("2 shots over 12 seconds");
   });
 
   test("a line too long for its time is a warning by its pace, in characters for a language without spaces", () => {
@@ -1946,7 +1999,7 @@ describe("what a video model needs in the prompt (D-73)", () => {
         doc["scenes"][0]["state"] = { start: "Lever up, slots empty", end: "Lever down, bread in" };
       }),
     );
-    const md = built.markdown;
+    const md = full(built);
     const art = md.slice(md.indexOf("## 1."), md.indexOf("## 2."));
     expect(art).toContain(
       "- Light, from where it falls on the set, kept across every cut: Window light from the set's right side",
@@ -1982,10 +2035,7 @@ describe("what a video model needs in the prompt (D-73)", () => {
         ];
       }),
     );
-    const negatives = built.markdown.slice(
-      built.markdown.indexOf("## 7."),
-      built.markdown.indexOf("## 8."),
-    );
+    const negatives = full(built).slice(full(built).indexOf("## 7."), full(built).indexOf("## 8."));
     // A plain negative is printed as filed, as before.
     expect(negatives).toContain("- captions or subtitles of any kind.\n");
     expect(negatives).toContain("- Mouth movement, except when Pip says his one line\n");
@@ -2291,10 +2341,7 @@ describe("no printed beat has no length (D-74)", () => {
   test("the shortest beat allowed prints with a length, and a line's fine second keeps its decimals (D-74, D-75)", () => {
     const built = assemble(twoBeats(6.99999, 0.00001));
     if (!built.ok) throw new Error(built.problems.join("; "));
-    const beats = built.markdown.slice(
-      built.markdown.indexOf("## 3."),
-      built.markdown.indexOf("## 4."),
-    );
+    const beats = full(built).slice(full(built).indexOf("## 3."), full(built).indexOf("## 4."));
     expect(beats).toContain("- 0–6.99999 s: Pip stares at the toaster.");
     expect(beats).toContain("- 6.99999–7 s: The lever clicks.");
     for (const [, from, to] of beats.matchAll(/(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?) s/g))
@@ -2311,7 +2358,7 @@ describe("no printed beat has no length (D-74)", () => {
       }),
     );
     if (!fine.ok) throw new Error(fine.problems.join("; "));
-    expect(fine.markdown).toContain('3.0000001 s · Pip: "Hm."');
+    expect(full(fine)).toContain('3.0000001 s · Pip: "Hm."');
   });
 
   test("ordinary seconds print as before", () => {
@@ -2323,8 +2370,8 @@ describe("no printed beat has no length (D-74)", () => {
       label: null,
     });
     if (!built.ok) throw new Error(built.problems.join("; "));
-    expect(built.markdown).toContain("- 0–3 s: Pip stares at the toaster.");
-    expect(built.markdown).not.toMatch(/\d\.\d{7,} s/);
+    expect(full(built)).toContain("- 0–3 s: Pip stares at the toaster.");
+    expect(full(built)).not.toMatch(/\d\.\d{7,} s/);
   });
 });
 
@@ -2338,7 +2385,7 @@ describe("the header and exceptions say only what the script says (D-74)", () =>
       label: null,
     });
     if (!built.ok) throw new Error(built.problems.join("; "));
-    return built.markdown;
+    return full(built);
   };
 
   test("an exception that says nothing is left out, and the negative holds everywhere", () => {
@@ -2356,7 +2403,7 @@ describe("the header and exceptions say only what the script says (D-74)", () =>
       doc["scenes"][0]["camera"]["transition_out"] = "continuous take into the next shot";
     });
     expect(text).toContain(
-      "2 shots over 12 seconds, generated together as one video and joined as the camera section gives, some handovers carrying the take on without a cut.",
+      "2 shots over 12 seconds, generated together as one video and joined as the shots say, some handovers carrying the take on without a cut.",
     );
     expect(text).not.toContain("not one continuous take");
   });
@@ -2550,7 +2597,7 @@ describe("review 8: starts, still cameras and denied takes (D-75)", () => {
         doc["scenes"][0]["camera"]["transition_out"] = words;
       });
       expect(built.prompt.takes_on, words).toBe(false);
-      expect(built.markdown).toContain("; not one continuous take.");
+      expect(full(built)).toContain("; not one continuous take.");
     }
     const kept = header((doc) => {
       doc["scenes"][0]["camera"]["transition_out"] = "no cut: the take runs on";
@@ -2591,9 +2638,9 @@ describe("review 8: starts, still cameras and denied takes (D-75)", () => {
         }
       });
       expect(built.prompt.takes_on, kind).toBe(true);
-      expect(built.markdown).toContain("some handovers carrying the take on without a cut.");
-      expect(built.markdown).not.toContain("not one continuous take");
-      expect(built.markdown.toLowerCase()).toContain("- 7 s: continuous take — pip turning");
+      expect(full(built)).toContain("some handovers carrying the take on without a cut.");
+      expect(full(built)).not.toContain("not one continuous take");
+      expect(full(built).toLowerCase()).toContain("- 7 s: continuous take — pip turning");
     }
   });
 });
@@ -2634,9 +2681,9 @@ describe("review 9: denied takes, moving cameras and edges kept in place (D-75)"
       });
       expect(result.prompt.takes_on, words).toBe(takesOn);
       if (takesOn) {
-        expect(result.markdown, words).toContain("some handovers carrying the take on");
-        expect(result.markdown, words).not.toContain("not one continuous take");
-      } else expect(result.markdown, words).toContain("; not one continuous take.");
+        expect(full(result), words).toContain("some handovers carrying the take on");
+        expect(full(result), words).not.toContain("not one continuous take");
+      } else expect(full(result), words).toContain("; not one continuous take.");
     }
   });
 
@@ -2712,9 +2759,9 @@ describe("review 9: denied takes, moving cameras and edges kept in place (D-75)"
     }));
     const result = fourSeconds([...ranges, { duration: 0.000011 }]);
     if (!result.ok) throw new Error(result.problems.join("; "));
-    expect(beatsOf(result.markdown)).not.toContain("4–4 s");
-    expect(beatsOf(result.markdown)).toContain("3.999989–4 s: Beat 17.");
-    everyBeatHasLength(result.markdown);
+    expect(beatsOf(full(result))).not.toContain("4–4 s");
+    expect(beatsOf(full(result))).toContain("3.999989–4 s: Beat 17.");
+    everyBeatHasLength(full(result));
   });
 
   test("a beat whose length collapses once it starts where the last one ended is refused (Astra 9.2)", () => {
@@ -2743,7 +2790,7 @@ describe("review 9: denied takes, moving cameras and edges kept in place (D-75)"
       ];
     });
     if (!result.ok) throw new Error(result.problems.join("; "));
-    expect(beatsOf(result.markdown)).toContain("- 6.99999–7 s: The lever clicks.");
+    expect(beatsOf(full(result))).toContain("- 6.99999–7 s: The lever clicks.");
   });
 
   test("a punchline that starts at the piece's end is refused; a short one inside it prints (Astra 9.3)", () => {
@@ -2760,9 +2807,9 @@ describe("review 9: denied takes, moving cameras and edges kept in place (D-75)"
       [3.9999804, 4.0000004],
     );
     if (!short.ok) throw new Error(short.problems.join("; "));
-    const section = short.markdown.slice(short.markdown.indexOf("Punchline"));
+    const section = full(short).slice(full(short).indexOf("Punchline"));
     expect(section).toContain("- 3.9999804–4 s");
-    expect(beatsOf(short.markdown)).toContain("- 3.99998–4 s: Beat 2.");
+    expect(beatsOf(full(short))).toContain("- 3.99998–4 s: Beat 2.");
     expect(section).not.toContain("4.0000004");
   });
 });
@@ -2939,13 +2986,13 @@ describe("review 11: a take ended in one, truck nouns, a rising camera, newlines
     expect(crowded("Static, steam rises from the cup")).toEqual([]);
   });
 
-  test("a lone carriage return never starts a section: eight headings (Astra 11.2)", () => {
+  test("a lone carriage return never starts a section (Astra 11.2)", () => {
     for (const text of ["Blue\r## 0. Place\rOr green", "Blue\r\n## 0. Place\nOr green"]) {
       const result = built((doc) => {
         doc["piece"]["art_direction"] = text;
       });
       const headings = result.markdown.split(/\r\n|\r|\n/).filter((l) => l.startsWith("## "));
-      expect(headings, JSON.stringify(text)).toHaveLength(8);
+      expect(headings, JSON.stringify(text)).toHaveLength(5);
       expect(result.markdown).toContain("  \\## 0. Place");
     }
   });
@@ -2961,7 +3008,7 @@ describe("review 11: a take ended in one, truck nouns, a rising camera, newlines
         ],
       };
     });
-    expect(result.markdown).toContain("1 s a click; 1.0000004 s a creak");
+    expect(full(result)).toContain("1 s a click; 1.0000004 s a creak");
   });
 });
 
@@ -3083,9 +3130,24 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
           art_direction: given.art_direction ? { ...given.art_direction, text } : null,
         },
       );
-      expect(headingsOf(await parseMarkdown(result.markdown)), JSON.stringify(text)).toEqual([
+      // The opening line, five sections and a heading for each shot; nothing else.
+      expect(headingsOf(await parseMarkdown(result.markdown)), JSON.stringify(text)).toEqual(
+        MODEL_HEADINGS,
+      );
+    }
+    // Nor does a punchline, a warning or a text left out, on the sheet (D-82).
+    for (const text of texts) {
+      const result = built((doc) => {
+        doc["piece"]["punchline"]["beat"] = text;
+        doc["piece"]["performance"] = `${text}\nPip is calm all along.`;
+        doc["scenes"][0]["beats"][0]["performance"] = `${text}\nPip is calm all along.`;
+      });
+      const page = alignmentMarkdown({ ...result.alignment, measures: [], warnings: [text] });
+      expect(headingsOf(await parseMarkdown(page)), JSON.stringify(text)).toEqual([
         "h1",
-        ...Array.from({ length: 8 }, () => "h2"),
+        "h2",
+        "h2",
+        "h2",
       ]);
     }
     // The label, given on the command line, makes no heading either (Astra 13.1, Fable 13.1).
@@ -3096,10 +3158,14 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
       "# Not a title",
     ]) {
       const result = built(() => {}, slots(), label);
-      expect(headingsOf(await parseMarkdown(result.markdown)), JSON.stringify(label)).toEqual([
+      expect(headingsOf(await parseMarkdown(sheet(result))), JSON.stringify(label)).toEqual([
         "h1",
-        ...Array.from({ length: 8 }, () => "h2"),
+        "h2",
+        "h2",
       ]);
+      expect(headingsOf(await parseMarkdown(result.markdown)), JSON.stringify(label)).toEqual(
+        MODEL_HEADINGS,
+      );
     }
     // Text that only looks like a marker is left as written.
     const plain = built((doc) => {
@@ -3137,10 +3203,14 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
         },
       ];
     });
-    expect(result.markdown).toContain("0–5.0000004 s");
-    expect(result.markdown).toContain("# One video, 5.0000004 seconds, in one generation request");
-    expect(result.markdown).toContain("One continuous take of 5.0000004 seconds, with no cut.");
-    expect(result.markdown).not.toMatch(/\b5 seconds/);
+    expect(full(result)).toContain("0–5.0000004 s");
+    expect(full(result)).toContain("# One video, 5.0000004 seconds, in one generation request");
+    expect(full(result)).toContain("One continuous take of 5.0000004 seconds, with no cut.");
+    expect(full(result)).not.toMatch(/\b5 seconds/);
+    expect(result.markdown).toContain(
+      "One video of 5.0000004 seconds: one continuous take, no cut.",
+    );
+    expect(result.markdown).toContain("### Shot 1 (0–5.0000004 s)");
   });
 
   test("a voiceover of only spaces under no_narration narrates nothing: the lines keep the lock's order (Astra 12.1)", () => {
@@ -3292,8 +3362,8 @@ describe("one spoken order for every reader (Astra 14, D-81)", () => {
     });
     if (!built.ok) throw new Error(built.problems.join("; "));
     // The prompt.
-    const narration = built.markdown.indexOf('0.9 s · narration: "The toaster has plans."');
-    const line = built.markdown.indexOf('0.9 s · Pip: "Not today, toaster."');
+    const narration = full(built).indexOf('0.9 s · narration: "The toaster has plans."');
+    const line = full(built).indexOf('0.9 s · Pip: "Not today, toaster."');
     expect(narration).toBeGreaterThan(-1);
     expect(line).toBeGreaterThan(narration);
     // The spoken display.
@@ -3331,5 +3401,352 @@ describe("one spoken order for every reader (Astra 14, D-81)", () => {
     expect(key(0.3 + 0.6)).toBe(key(0.9));
     expect(key(0.9000004)).toBeGreaterThan(key(0.9));
     expect(key(1)).toBeGreaterThan(key(0.9000004));
+  });
+});
+
+describe("the model prompt and the alignment sheet (D-82)", () => {
+  const build = (change: (doc: Record<string, any>) => void = () => {}) => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit(change),
+      slots: slots(),
+      label: "Kling 4.5",
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built;
+  };
+  const shotOf = (markdown: string, n: number): string => {
+    const from = markdown.indexOf(`### Shot ${n} (`);
+    const next = markdown.indexOf("\n##", from);
+    return markdown.slice(from, next === -1 ? undefined : next);
+  };
+  const scene2Camera = {
+    shot_size: "medium",
+    camera_move: "slow push in",
+    motivation: "Pip leaning closer",
+    lens: "35mm, the whole counter in frame",
+    focus: "deep; Pip and the toaster both sharp",
+    transition_in: "hard cut",
+    transition_out: "cut to black",
+    vfx: null,
+    light: "Soft window light from frame right.",
+  };
+
+  test("the model prompt is one list of shots, each with its picture, action, camera, performance, sound and lines", () => {
+    expect(build().markdown).toBe(
+      `One video of 12 seconds, 2 shots.
+
+## Art direction
+
+- Flat colour, thick ink outlines, a cream palette.
+- This piece adds: a warm morning kitchen, steam in the backlight.
+
+## Characters and props
+
+- Pip, a small grey cat (character): round, short-legged, one white sock on the left forepaw
+  - Expression "deadpan": half-closed eyes, flat mouth
+- the chrome toaster (prop): two slots, one dent
+
+## Shots
+
+- Performance throughout: Pip is deadpan throughout; the toaster does all the moving.
+
+### Shot 1 (0–7 s)
+
+- Pip sits on the counter, watching the toaster
+- Starts with a cut in from black.
+- Camera: Wide shot, locked off — Pip and the toaster facing off, neither moving. 35mm lens, the whole counter in frame. Deep focus; Pip and the toaster both sharp. Soft window light from frame right.
+- Action: Pip stares at the toaster.
+  - Camera: Insert on the toaster's dent.
+  - Performance: Deadpan; one slow blink at 2 s.
+- From 3 s: The lever clicks down; Pip leans in.
+  - Sound: a click
+- Ends with a hard cut on the click.
+
+### Shot 2 (7–12 s)
+
+- The toaster fires; toast flies
+- Action: Pip speaks to the toaster.
+  - Camera: Slow push in.
+  - Pip at 8 s: "Not today, toaster."
+- From 9 s: Silence; the toaster trembles.
+  - Performance: Anticipation: the toaster crouches on its springs.
+- From 10.5 s: The toast launches.
+  - Camera: Crash zoom onto Pip's face.
+  - Performance: Pip does not flinch; hold.
+
+## Audio
+
+- Throughout: Room tone of a quiet kitchen; no music until the beat.
+- No narration.
+- Only the lines given in the shots are spoken, word for word; nothing else is said.
+
+## Negatives
+
+None of these, seen or heard: captions or subtitles of any kind; a second cat.
+`,
+    );
+  });
+
+  test("what is for the person is on the sheet only", () => {
+    const built = build((doc) => {
+      doc.scenes[0].camera.vfx = { technique: "speed ramp", serves: "the lever's snap" };
+    });
+    const page = sheet(built);
+    for (const text of [
+      "One video, 12 seconds, in one generation request",
+      "not one continuous take",
+      "For: Kling 4.5",
+      "## Punchline",
+      "Setup: Pip waits for toast that never comes.",
+      "Silence before the beat: Room tone drops out for half a second.",
+      "Callback: The dent from the opening insert faces the camera.",
+      "speed ramp: the lever's snap",
+      "Shot 1 (0–7 s): scene-1",
+    ]) {
+      expect(page).toContain(text);
+      expect(built.markdown).not.toContain(text);
+    }
+    expect(built.markdown).not.toMatch(/punchline|scene-\d|Warning/i);
+    expect(page).toContain("The text to paste is video-prompt.md.");
+  });
+
+  test("a second is written once: a shot's range in its heading, a later beat's start on the beat", () => {
+    const { markdown } = build();
+    const seconds = [...markdown.matchAll(/(\d+(?:\.\d+)?)(?:–(\d+(?:\.\d+)?))? s\b/g)]
+      .map((m) => m[0])
+      // A writer's own second inside a field's text stays as written.
+      .filter((text) => text !== "2 s");
+    expect(seconds).toEqual(["0–7 s", "3 s", "7–12 s", "8 s", "9 s", "10.5 s"]);
+  });
+
+  test("a move in the shot and in a beat, a cut in two shots, and a state carried over are each said once, and the sheet lists them", () => {
+    const built = build((doc) => {
+      doc.scenes[1].camera = scene2Camera;
+      doc.scenes[0].state = { start: "Lever up", end: "Toast down in the slots" };
+      doc.scenes[1].state = { start: "toast down in the slots.", end: "Toast in the sink" };
+    });
+    const second = shotOf(built.markdown, 2);
+    expect(second).toContain("  - Camera: Slow push in — Pip leaning closer.");
+    expect(second).toContain("- Camera: Medium shot.");
+    expect(second).not.toContain("Starts with");
+    expect(second).not.toContain("As the shot starts");
+    expect(shotOf(built.markdown, 1)).toContain("- As the shot ends: Toast down in the slots");
+    expect(built.markdown.match(/push in/gi)).toHaveLength(1);
+    expect(built.markdown.match(/hard cut/gi)).toHaveLength(1);
+    expect(built.prompt.model.left_out).toEqual([
+      {
+        from: "scenes.scene-2.camera.camera_move",
+        text: "slow push in",
+        said_in: "scenes.scene-2.beats[0].camera",
+      },
+      {
+        from: "scenes.scene-2.camera.transition_in",
+        text: "hard cut",
+        said_in: "scenes.scene-1.camera.transition_out",
+      },
+      {
+        from: "scenes.scene-2.state.start",
+        text: "toast down in the slots.",
+        said_in: "scenes.scene-1.state.end",
+      },
+    ]);
+    expect(sheet(built)).toContain(
+      '- "hard cut" (scenes.scene-2.camera.transition_in): said in scenes.scene-1.camera.transition_out',
+    );
+    // The full record keeps every field as filed.
+    expect(full(built)).toContain("Medium shot, slow push in — Pip leaning closer.");
+  });
+
+  test("a text left out points to where it is still said, never to another text left out", () => {
+    const built = build((doc) => {
+      doc.scenes[0].beats[1].action = "The lever clicks down.";
+      doc.scenes[0].state = { start: null, end: "the lever clicks down" };
+      doc.scenes[1].state = { start: "The lever clicks down", end: "The lever clicks down" };
+    });
+    expect(built.markdown.match(/lever clicks down/g)).toHaveLength(1);
+    expect(built.prompt.model.left_out.map((l) => l.said_in)).toEqual([
+      "scenes.scene-1.beats[1].action",
+      "scenes.scene-1.beats[1].action",
+      "scenes.scene-1.beats[1].action",
+    ]);
+  });
+
+  test("a move that runs the whole shot is said by the shot, and one that runs on says how far", () => {
+    const whole = build((doc) => {
+      doc.scenes[1].camera = scene2Camera;
+      doc.scenes[1].beats[0].camera_through = "end";
+      delete doc.scenes[1].beats[2].camera;
+    });
+    const second = shotOf(whole.markdown, 2);
+    expect(second).toContain("- Camera: Medium shot, slow push in — Pip leaning closer.");
+    expect(second.match(/push in/gi)).toHaveLength(1);
+    const on = build((doc) => {
+      doc.scenes[1].beats[0].camera_through = 1;
+    });
+    expect(on.markdown).toContain("  - Camera, on through the next beat: Slow push in.");
+    const end = build((doc) => {
+      doc.scenes[1].beats[0].camera_through = "end";
+    });
+    expect(end.markdown).toContain("  - Camera, on to the end of the shot: Slow push in.");
+  });
+
+  test("camera settings and sound every shot shares are said once for all shots", () => {
+    const built = build((doc) => {
+      doc.scenes[1].camera = scene2Camera;
+      doc.scenes[0].sound = { bed: "Kitchen hum", music: null, cues: [] };
+      doc.scenes[1].sound = { bed: "kitchen hum", music: null, cues: [] };
+    });
+    expect(built.markdown).toContain(
+      "- Camera in every shot: 35mm lens, the whole counter in frame. Deep focus; Pip and the toaster both sharp. Soft window light from frame right.",
+    );
+    expect(built.markdown.match(/35mm/g)).toHaveLength(1);
+    expect(built.markdown).toContain("- Sound bed: Kitchen hum");
+    expect(built.markdown.match(/kitchen hum/gi)).toHaveLength(1);
+    // A setting only one shot differs in stays with each shot.
+    const own = build((doc) => {
+      doc.scenes[1].camera = { ...scene2Camera, lens: "85mm" };
+    });
+    expect(shotOf(own.markdown, 1)).toContain("35mm lens");
+    expect(shotOf(own.markdown, 2)).toContain("85mm lens");
+  });
+
+  test("a whole-piece sentence restated in a shot goes; a sentence that adds something stays", () => {
+    const built = build((doc) => {
+      doc.scenes[0].beats[0].performance =
+        "Pip is deadpan throughout; the toaster does all the moving. One slow blink.";
+      doc.scenes[0].picture = "Pip sits on the counter. Pip stares at the toaster.";
+    });
+    const first = shotOf(built.markdown, 1);
+    expect(first).toContain("  - Performance: One slow blink.");
+    expect(first).toContain("- Pip sits on the counter.\n");
+    expect(first.match(/Pip stares at the toaster/g)).toHaveLength(1);
+  });
+
+  test("the same words in two beats, two cues or two lines are two events, never repeats", () => {
+    const built = build((doc) => {
+      doc.scenes[0].beats[0].performance = "One slow blink, then still.";
+      doc.scenes[0].beats[1].performance = "One slow blink, then still.";
+      doc.scenes[0].sound = {
+        bed: "kitchen hum",
+        music: null,
+        cues: [
+          { at: 1, sound: "a dry little click", serves: "the lever" },
+          { at: 2, sound: "a dry little click", serves: "the lever" },
+        ],
+      };
+      doc.piece.dialogue_lock.lines = [
+        { speaker: "Pip", line: "No.", at_seconds: 7 },
+        { speaker: "Pip", line: "No.", at_seconds: 8 },
+      ];
+      doc.scenes[1].dialogue = [
+        { speaker: "Pip", line: "No.", at_seconds: 0 },
+        { speaker: "Pip", line: "No.", at_seconds: 1 },
+      ];
+    });
+    expect(built.markdown.match(/One slow blink, then still/g)).toHaveLength(2);
+    expect(built.markdown).toContain("  - Sound at 1 s: a dry little click");
+    expect(built.markdown).toContain("  - Sound at 2 s: a dry little click");
+    expect(built.markdown).toContain('  - Pip: "No."\n  - Pip at 8 s: "No."');
+    expect(built.prompt.model.left_out).toEqual([]);
+  });
+
+  test("a short name or word is no repeat by itself", () => {
+    const built = build((doc) => {
+      doc.piece.performance = "Mr. Pip is calm all along. Hold.";
+      doc.scenes[0].beats[0].performance = "Mr. Pip blinks once.";
+      doc.scenes[0].beats[0].camera = "Hold";
+    });
+    expect(built.markdown).toContain("  - Performance: Mr. Pip blinks once.");
+    expect(built.markdown).toContain("  - Camera: Hold.");
+  });
+
+  test("repeats are found in a script written without spaces", () => {
+    const built = build((doc) => {
+      doc.piece.performance = "小灰全程面無表情。烤麵包機負責所有動作。";
+      doc.scenes[0].beats[0].performance = "小灰全程面無表情。慢慢眨一次眼。";
+    });
+    expect(shotOf(built.markdown, 1)).toContain("  - Performance: 慢慢眨一次眼。");
+    expect(built.markdown.match(/小灰全程面無表情/g)).toHaveLength(1);
+  });
+
+  test("a thing with no second of its own stands with its shot, a cue on a quote with the line", () => {
+    const built = build((doc) => {
+      delete doc.piece.dialogue_lock;
+      doc.scenes[1].dialogue = [{ speaker: "Pip", line: "Not today, toaster." }];
+      doc.scenes[1].sound = {
+        bed: "kitchen hum",
+        music: null,
+        cues: [{ on: "Not today", sound: "a sniff", serves: "Pip's mood" }],
+      };
+    });
+    const second = shotOf(built.markdown, 2);
+    expect(second).toContain(
+      '\n- Sound on "Not today": a sniff\n- Pip: "Not today, toaster."\n- Action:',
+    );
+  });
+
+  test("a negative that says no itself stands as written, and an equal one is listed once", () => {
+    const built = build((doc) => {
+      doc.piece.negatives = [
+        "a second cat",
+        "no subtitles",
+        "A second cat.",
+        "no background music",
+      ];
+    });
+    expect(built.markdown).toContain(
+      "\n## Negatives\n\nNone of these, seen or heard: a second cat. No subtitles; no background music.\n",
+    );
+  });
+});
+
+describe("the target: Kling 4.5 text to video (D-83)", () => {
+  const warned = (input: Partial<Parameters<typeof targetWarnings>[0]>) =>
+    targetWarnings({ seconds: 45, markdown: "a".repeat(5000), label: "Kling 4.5", ...input });
+
+  test("a piece of 45 s is fine, a longer one is told", () => {
+    expect(warned({})).toEqual([]);
+    expect(warned({ seconds: 45.5 })).toEqual([
+      "The piece runs 45.5 s, and Kling 4.5 makes at most 45 s in one request. Shorten it, or make it as more than one piece.",
+    ]);
+  });
+
+  test("the prompt limit counts English and other characters together", () => {
+    expect(VIDEO_TARGET.max_chars).toEqual({ english: 52000, other: 22000 });
+    expect(targetShare("a".repeat(26000) + "貓".repeat(11000))).toEqual({
+      english: 26000,
+      other: 11000,
+      share: 1,
+    });
+    const over = (markdown: string) =>
+      warned({ markdown, max_chars: 100_000 }).some((w) => w.includes("prompt limit"));
+    expect(over("a".repeat(52000))).toBe(false);
+    expect(over("a".repeat(52001))).toBe(true);
+    expect(over("貓".repeat(22000))).toBe(false);
+    expect(over("貓".repeat(22001))).toBe(true);
+    expect(over("a".repeat(26000) + "貓".repeat(11000))).toBe(false);
+    expect(over("a".repeat(26001) + "貓".repeat(11000))).toBe(true);
+  });
+
+  test("the length aimed for is a guide in characters, and the person's own limit stands in for it", () => {
+    const told = (n: number, max_chars?: number) =>
+      warned({ markdown: "貓".repeat(n), ...(max_chars ? { max_chars } : {}) });
+    expect(told(4000)).toEqual([]);
+    expect(told(7000)).toEqual([]);
+    expect(told(3999)[0]).toContain("has 3,999 characters, under the 4,000 to 7,000 aimed for");
+    expect(told(7001)[0]).toContain("has 7,001 characters, over the 4,000 to 7,000 aimed for");
+    expect(told(7001, 9000)).toEqual([]);
+    expect(told(1500, 2000)).toEqual([]);
+  });
+
+  test("a label that names another target is told, never obeyed", () => {
+    for (const label of ["Kling 4.5", "kling v4.5 Preview", "Kling Video 4.5", null])
+      expect(warned({ label }), String(label)).toEqual([]);
+    for (const label of ["another model", "Kling 4.0", "Kling 4.50"])
+      expect(warned({ label })[0], label).toContain(
+        "bungo writes video prompts for Kling 4.5 text to video only",
+      );
   });
 });

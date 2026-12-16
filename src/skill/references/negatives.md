@@ -6,10 +6,16 @@ description: Generic negatives for a video prompt — the failures video models 
 # Negatives
 
 `piece.negatives` lists concrete things that must not appear anywhere in
-the piece. bungo puts them in the prompt exactly as written and adds none
-of its own: pick the ones this piece needs from the list below, word
-them for it, and add what is particular to it. The project's principle
-skills and the brand's art direction may add standing ones.
+the piece. bungo puts them in the prompt exactly as written, on one line,
+and adds none of its own: pick the few this piece could really get wrong
+from the list below, word them for it, and add what is particular to it.
+The project's principle skills and the brand's art direction may add
+standing ones.
+
+Keep the list short. The prompt guide of Kling, the model these prompts
+are written for, says a long list makes errors likelier, and names two
+negatives as truly needed, each when the piece has none: "no subtitles"
+and "no background music". The model may add both by itself.
 
 Write a negative as a concrete, visible thing, one per entry:
 "captions or subtitles of any kind" holds; "bad quality" does not. Say
@@ -29,7 +35,7 @@ instead of dropping it:
 { "text": "mouths moving", "except": "when a locked line is spoken or a character laughs" }
 ```
 
-The prompt prints it as "mouths moving, except when a locked line is
+The prompt gives it as "mouths moving, except when a locked line is
 spoken or a character laughs". A negative with no exception stays plain
 text. The reviewer checks for a negative that contradicts a beat.
 

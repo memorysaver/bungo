@@ -467,11 +467,19 @@ import {
   buildVideoPrompt,
   promptReviewOf,
   sectionKeys,
+  VIDEO_ALIGNMENT_FILE,
   VIDEO_PROMPT_FILE,
   VIDEO_PROMPT_JSON_FILE,
   type VideoPromptRecord,
   videoPromptsOf,
 } from "../core/videoprompt.ts";
+import {
+  alignmentMarkdown,
+  targetShare,
+  targetWarnings,
+  VIDEO_TARGET,
+} from "../core/videoparts.ts";
+import { fmtSeconds } from "../core/videoscript.ts";
 import { clock, elapsed, stamp } from "./clock.ts";
 import { type Discoverable, scanDiscoverable } from "./discover.ts";
 import {
@@ -9914,7 +9922,7 @@ function assembleRewrite(
   const hints: string[] = [];
   if (pairing?.video_prompt)
     hints.push(
-      `Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and once this rewrite is written, bungo video-prompt --story ${storyId} assembles the paste-ready prompt from it.`,
+      `Style "${style}" is a single-shot video prompt (D-67): the writer fills the whole-piece section, beats and any dialogue lock, and once this rewrite is written, bungo video-prompt --story ${storyId} assembles the model prompt (for ${VIDEO_TARGET.name}) and the alignment sheet (for your person) from it.`,
     );
   if (pairing?.shot_book && !cinematography)
     hints.push(
@@ -18495,13 +18503,14 @@ function videoPromptRel(storyId: string, id: string): string {
 }
 
 /**
- * `bungo video-prompt` (D-67): assemble one paste-ready prompt for a
- * single-shot video model from a rewrite's script and the story's layers,
- * check it, write it as Markdown and JSON, and record it on the ledger.
- * The routed writer wrote every field; bungo adds only the section titles
- * and the seconds. It calls no model and no video API, and it knows no
- * model: the label is free text. A script that does not hold in the mode
- * is refused with every problem, and nothing is written or recorded.
+ * `bungo video-prompt` (D-67): assemble a single-shot video prompt from a
+ * rewrite's script and the story's layers, check it, write its two parts
+ * (D-82) — the model prompt to paste into Kling 4.5 (D-83) and the
+ * alignment sheet for the person — and the full record as JSON, and record
+ * it on the ledger. The routed writer wrote every field; bungo adds only
+ * titles, labels and the seconds, and says each thing once. It calls no
+ * model and no video API. A script that does not hold in the mode is
+ * refused with every problem, and nothing is written or recorded.
  */
 export async function cmdVideoPrompt(
   deps: Deps,
@@ -18532,7 +18541,7 @@ export async function cmdVideoPrompt(
   const label =
     flagLabel !== undefined && flagLabel !== ""
       ? flagLabel
-      : (pairing?.video_prompt?.label ?? rewrite.video_prompt?.label ?? null);
+      : (pairing?.video_prompt?.label ?? rewrite.video_prompt?.label ?? VIDEO_TARGET.name);
   const { doc } = readRewriteScript(project, storyId, rewrite);
   const built = buildVideoPrompt({
     story: storyId,
@@ -18556,7 +18565,17 @@ export async function cmdVideoPrompt(
     );
   }
   const { prompt, markdown, characters, feasibility } = built;
-  const warnings = [...built.warnings];
+  const maxChars = pairing?.video_prompt?.max_chars;
+  // What the target takes, and the length aimed for (D-82, D-83).
+  const warnings = [
+    ...built.warnings,
+    ...targetWarnings({
+      seconds: prompt.total_seconds,
+      markdown,
+      label,
+      max_chars: maxChars,
+    }),
+  ];
   // The camera texts' lengths (D-73): the longest is reported, and each
   // past the length the person set is a warning, never a limit.
   const cameraLongest =
@@ -18583,10 +18602,9 @@ export async function cmdVideoPrompt(
       `The prompt is assembled from rewrite ${rewrite.id} as it stands. For one that mends these, show your person the breaks above; when they say how it reads, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, then write it again from it: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite.`,
     );
   // A length the person set is a warning past it, never a limit (D-71).
-  const maxChars = pairing?.video_prompt?.max_chars;
   if (maxChars !== undefined && characters > maxChars)
     warnings.push(
-      `The prompt has ${characters} characters, over the ${maxChars} your person set (script_types.${JSON.stringify(rewrite.style)}.video_prompt.max_chars). It is assembled anyway; to shorten it, ask your person what to cut, and write it again with shorter beats and camera lines.`,
+      `The model prompt has ${characters} characters, over the ${maxChars} your person set (script_types.${JSON.stringify(rewrite.style)}.video_prompt.max_chars). It is assembled anyway; to shorten it, ask your person what to cut, and write it again with shorter beats and camera lines.`,
     );
   const notInMode =
     !rewrite.video_prompt && !pairing?.video_prompt
@@ -18594,18 +18612,34 @@ export async function cmdVideoPrompt(
           `Style "${rewrite.style}" does not turn the mode on (script_types.${rewrite.style}.video_prompt), so its writer was not handed the craft references; the script holds anyway.`,
         ]
       : [];
+  const share = targetShare(markdown).share;
+  // The two parts (D-82): the warnings stand on the person's sheet, never
+  // in the text the model is given.
+  const alignment = alignmentMarkdown({
+    ...built.alignment,
+    measures: [
+      `Set the duration to ${fmtSeconds(prompt.total_seconds)} seconds in ${VIDEO_TARGET.name}: the setting decides the length, not the text.`,
+      `Model prompt length: ${characters} characters${maxChars !== undefined ? ` (the limit you set: ${maxChars})` : ""}, ${Math.ceil(share * 100)}% of what ${VIDEO_TARGET.name} takes.`,
+      ...(cameraLongest !== null
+        ? [
+            `Longest camera text: ${cameraLongest.characters} characters, from ${cameraLongest.from}${maxCamera !== undefined ? ` (the limit you set: ${maxCamera})` : ""}.`,
+          ]
+        : []),
+    ],
+    warnings: [...notInMode, ...warnings],
+  });
   const head = [
-    `Video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}): one generation request of ${prompt.shots} shot${prompt.shots === 1 ? "" : "s"}, ${prompt.total_seconds} seconds${label !== null ? `, for ${label}` : ""}.`,
+    `Video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}): one generation request of ${prompt.shots} shot${prompt.shots === 1 ? "" : "s"}, ${prompt.total_seconds} seconds, for ${label}.`,
+    "",
+    `===== FOR YOUR PERSON, not for the video model (${VIDEO_ALIGNMENT_FILE}) =====`,
+    "",
+    ...alignment.trimEnd().split("\n"),
+    "",
+    `===== FOR THE VIDEO MODEL: paste only this (${VIDEO_PROMPT_FILE}) =====`,
     "",
     ...markdown.trimEnd().split("\n"),
     "",
-    `Prompt length: ${characters} characters${maxChars !== undefined ? ` (your person's limit: ${maxChars})` : ""}.`,
-    ...(cameraLongest !== null
-      ? [
-          `Longest camera text: ${cameraLongest.characters} characters, from ${cameraLongest.from}${maxCamera !== undefined ? ` (your person's limit: ${maxCamera})` : ""}.`,
-        ]
-      : []),
-    ...[...notInMode, ...warnings].map((w) => `Warning: ${w}`),
+    "===== END OF THE MODEL PROMPT =====",
   ];
   if (options.dryRun)
     return {
@@ -18616,6 +18650,7 @@ export async function cmdVideoPrompt(
         rewrite: rewrite.id,
         prompt,
         markdown,
+        alignment,
         characters,
         camera_longest: cameraLongest,
         review,
@@ -18629,6 +18664,7 @@ export async function cmdVideoPrompt(
   const dir = path.join(project.root, ...rel.split("/"));
   ensureDir(dir);
   fs.writeFileSync(path.join(dir, VIDEO_PROMPT_FILE), markdown);
+  fs.writeFileSync(path.join(dir, VIDEO_ALIGNMENT_FILE), alignment);
   fs.writeFileSync(path.join(dir, VIDEO_PROMPT_JSON_FILE), json);
   const record: VideoPromptRecord = {
     type: "video-prompt",
@@ -18643,6 +18679,8 @@ export async function cmdVideoPrompt(
     script_sha256: prompt.locks.script_sha256,
     prompt_sha256: sha256(markdown),
     json_sha256: sha256(json),
+    alignment_sha256: sha256(alignment),
+    target: { model: VIDEO_TARGET.name, share: Number(share.toFixed(4)) },
     characters,
     review,
     feasibility,
@@ -18659,6 +18697,7 @@ export async function cmdVideoPrompt(
       video_prompt: record,
       prompt,
       markdown,
+      alignment,
       characters,
       camera_longest: cameraLongest,
       review,
@@ -18670,10 +18709,11 @@ export async function cmdVideoPrompt(
       ...head,
       ...recorded(
         [
-          `video prompt ${id} of story ${storyId}, from rewrite ${rewrite.id} (revision ${next.revision}): ${rel}/${VIDEO_PROMPT_FILE} and ${VIDEO_PROMPT_JSON_FILE}${earlier.length > 0 ? `; rewrite ${rewrite.id} already had ${earlier.map((r) => r.id).join(", ")}` : ""}`,
+          `video prompt ${id} of story ${storyId}, from rewrite ${rewrite.id} (revision ${next.revision}): ${rel}/${VIDEO_PROMPT_FILE} (for the model), ${VIDEO_ALIGNMENT_FILE} (for your person) and ${VIDEO_PROMPT_JSON_FILE}${earlier.length > 0 ? `; rewrite ${rewrite.id} already had ${earlier.map((r) => r.id).join(", ")}` : ""}`,
         ],
         [
-          "paste the prompt above into the video model your person uses; bungo calls none. What comes back can be recorded with bungo production handoff and build.",
+          `read the model prompt once more and make the final pass (bungo --skill video-prompt: only cut what is said twice or what the model cannot use), and show your person ${VIDEO_ALIGNMENT_FILE}.`,
+          `your person pastes ${VIDEO_PROMPT_FILE}, and nothing else, into ${VIDEO_TARGET.name} text to video; bungo calls no video model. What comes back can be recorded with bungo production handoff and build.`,
         ],
       ),
     ],

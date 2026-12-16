@@ -7,7 +7,9 @@ description: How a gag is built and how it lands in the last seconds of a short 
 
 A short comic piece is built backwards from its last seconds. The
 `piece.punchline` section states that ending as parts a viewer feels in
-order. The terms below are the shared craft of comedy writing and
+order, for the person: it goes on the alignment sheet and the video model
+is never given it, so each part also has to be in the beats, as
+something seen or heard. The terms below are the shared craft of comedy writing and
 editing. Whether a piece is comic at all, and what its humour is like,
 is the project's and the person's: the principle skills and the goal
 decide. A piece that is not a gag still ends on a beat, and the same

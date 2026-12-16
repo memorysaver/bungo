@@ -140,10 +140,11 @@ the evidence. A shot_book with no cinematographer runs nothing, and
 `--dry-run` says so.
 
 `video_prompt` is optional and turns on the single-shot video prompt
-(D-67) for the style — one paste-ready prompt, one generation request
-for the whole piece, which may have several shots joined by cuts: `{}`, or `{ "label": "<free text, one line>" }`
-naming what your person pastes the prompt into. bungo shows the label and never
-reads it: there is no model-specific setting. A later layer's label
+(D-67) for the style — a prompt for Kling 4.5 text to video (D-83), one generation request
+for the whole piece, which may have several shots joined by cuts: `{}`, or `{ "label": "<free text, one line>" }`,
+a name your person sees on the alignment sheet. Without one it is Kling 4.5.
+Kling 4.5 is the only target: a label that names something else changes
+nothing but a warning. A later layer's label
 wins; an entry without one keeps the earlier one. In the mode the writer
 fills the whole-piece section and the beats, and the writer, any
 cinematographer and the reviewer are handed the craft references
@@ -152,7 +153,8 @@ inputs. `bungo video-prompt` assembles the prompt (procedure
 `video-prompt`). The entry needs no routes: without them the story's own
 routes write and review. An optional `max_chars` (a whole number of at
 least 1) is a length your person wants the prompt kept under: a longer
-prompt is a warning when it is assembled, never a refusal, and it is not
+prompt is a warning when it is assembled, never a refusal; it stands in
+for the 4,000 to 7,000 characters bungo aims for, and it is not
 part of the pairing's digest. So are two more (D-73): `max_camera_chars`
 (a whole number of at least 1), a length for each camera text, a warning
 past it (without it the cinematographer is told about 120 characters);

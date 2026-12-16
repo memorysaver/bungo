@@ -187,7 +187,8 @@ export interface ScriptTypeDef {
   shot_book?: { lock_cards: string; transition_kinds?: string[] };
   /**
    * The single-shot video prompt mode (D-67); opt-in. The label is free
-   * text shown at the top of the prompt: bungo never branches on it.
+   * text shown on the alignment sheet; without one it is the target bungo
+   * writes for, Kling 4.5 (D-83).
    */
   video_prompt?: VideoPromptMode;
 }

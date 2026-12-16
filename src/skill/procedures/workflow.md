@@ -51,7 +51,7 @@ A stage is named by what bungo records, never by a label you give it:
   person's word, compared as written).
 - `cinematography`: a rewrite whose style ran a cinematographer;
   `frame-sheet`: one that filed a frame sheet (a shot book).
-- `video-prompt`: a single-shot video prompt assembled from the current
+- `video-prompt`: a single-shot video prompt for Kling 4.5 assembled from the current
   rewrite (`bungo video-prompt`).
 - `rewrite-accepted`: a rewrite your person accepted as the piece.
 - `production-handoff`, `production-build`, `production-release`: the

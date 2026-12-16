@@ -1,22 +1,21 @@
 /**
- * The single-shot video prompt (D-67): one paste-ready prompt for a whole
+ * The single-shot video prompt (D-67): one generation request for a whole
  * piece, assembled by the host from a rewrite's script and the story's
- * layers, in eight sections in a fixed order.
+ * layers, and given in two parts (D-82): the model prompt, the only text
+ * pasted into the video model, and the alignment sheet, for the person.
  *
  * bungo assembles and checks; the routed writer (and cinematographer)
  * wrote every field. Every part of the prompt is a field's own text with
  * where it came from, the way the frame sheet's parts are (D-54); bungo
- * adds only the section titles, the seconds counted from the piece's
- * start, and a few fixed labels a field implies (a locked line, no
- * narration, none). It knows no model: the label is free text it shows
- * and never reads. It calls no model and no video API.
+ * adds only titles, the seconds counted from the piece's start, and a few
+ * fixed labels a field implies (a locked line, no narration, none). It
+ * writes for one target, Kling 4.5 text to video (D-83), and calls no
+ * model and no video API.
  */
 import type { ResolvedVideoPromptSlots } from "./compose.ts";
 import { digestJson, sha256 } from "./digest.ts";
 import {
   beatsIn,
-  colourIn,
-  type SceneCamera,
   type Script,
   type ScriptScene,
   scriptOf,
@@ -25,9 +24,20 @@ import {
   validateScript,
 } from "./rewrite.ts";
 import {
+  type AlignmentInput,
+  buildModelPrompt,
+  type Line,
+  type ModelPrompt,
+  modelPromptMarkdown,
+  type PlacedScene,
+  type PromptPart,
+  reasonsOf,
+  seamWords,
+  VIDEO_TARGET,
+} from "./videoparts.ts";
+import {
   type DialogueLine,
   fmtSeconds,
-  meaningful,
   negativeOf,
   type PieceSection,
   resolveSpoken,
@@ -37,6 +47,10 @@ import {
   type SpokenItem,
   type VideoCard,
 } from "./videoscript.ts";
+import { cameraWords, inner, kindWords, said, sentence } from "./videowords.ts";
+
+export { cameraWords } from "./videowords.ts";
+export type { PromptPart } from "./videoparts.ts";
 
 /**
  * The marker a writer ends unspoken on-screen text with (the rewrite's
@@ -46,12 +60,18 @@ import {
  */
 const SCREEN_ONLY = /[ \t]*\(screen-only\)/gi;
 
-/** The paste-ready prompt, as Markdown. */
+/** The model prompt, as Markdown: the only text to paste into the video model (D-82). */
 export const VIDEO_PROMPT_FILE = "video-prompt.md";
-/** The same prompt as structured parts with where each came from. */
+/** The alignment sheet, as Markdown: for the person, never for the model (D-82). */
+export const VIDEO_ALIGNMENT_FILE = "alignment.md";
+/** Every field's text with where it came from, and both parts' structure. */
 export const VIDEO_PROMPT_JSON_FILE = "video-prompt.json";
 
-/** The eight sections, in exactly this order. */
+/**
+ * The eight sections of the full record (video-prompt.json), in exactly
+ * this order: every field as filed. The model prompt puts them together
+ * shot by shot (D-82).
+ */
 export const VIDEO_PROMPT_SECTIONS = [
   { key: "art-direction", title: "Art direction" },
   { key: "cards", title: "Character and prop cards" },
@@ -63,14 +83,6 @@ export const VIDEO_PROMPT_SECTIONS = [
   { key: "punchline", title: "Punchline" },
 ] as const;
 export type VideoPromptSectionKey = (typeof VIDEO_PROMPT_SECTIONS)[number]["key"];
-
-/** One line of a section: a field's text, where it came from, and whether it sits under the line before. */
-export interface PromptPart {
-  from: string;
-  text: string;
-  /** 1 for a line that belongs to the line above it (a beat of a scene). */
-  level?: 1;
-}
 
 /** The prompt as filed: `bungo-video-prompt/v1`. */
 export interface VideoPrompt {
@@ -97,6 +109,12 @@ export interface VideoPrompt {
     cards: { id: string; from: string; sha256: string }[];
   };
   sections: { key: VideoPromptSectionKey; title: string; parts: PromptPart[] }[];
+  /** The video model it is written for (D-83). */
+  target: string;
+  /** The model prompt, shot by shot, with what it leaves out as already said (D-82). */
+  model: ModelPrompt;
+  /** Why an effect, a sound or a colour is there: on the alignment sheet only (D-82). */
+  reasons: PromptPart[];
 }
 
 /** A video prompt on the story's ledger (D-67): hashes and references, never the prompt itself. */
@@ -115,10 +133,14 @@ export interface VideoPromptRecord {
   /** Where the art-direction anchor came from, and its digest; null without one. */
   art_direction: { from: string; sha256: string } | null;
   script_sha256: string;
-  /** sha256 of video-prompt.md and of video-prompt.json as written. */
+  /** sha256 of video-prompt.md (the model prompt) and of video-prompt.json as written. */
   prompt_sha256: string;
   json_sha256: string;
-  /** The paste-ready prompt's length in characters (D-71). */
+  /** sha256 of alignment.md as written; absent before 0.24.0, when video-prompt.md held both parts (D-82). */
+  alignment_sha256?: string;
+  /** The video model it is written for, and how much of its prompt limit the text takes (D-83). */
+  target?: { model: string; share: number };
+  /** The model prompt's length in characters (D-71). */
   characters?: number;
   /** What the rewrite's reviewer said of it, when a check did not pass (D-71). */
   review?: PromptReview;
@@ -206,13 +228,13 @@ export function secondsDigits(seconds: readonly number[]): number {
   return 15;
 }
 
-function provenance(from: { layer: string; layer_id: string; scope: string }): string {
-  return `${from.layer}/${from.layer_id}: ${from.scope}`;
+/** A scene's text on screen, without the reviewer's marker (D-68). */
+function onScreenOf(scene: ScriptScene): string {
+  return (scene.on_screen ?? "").replace(SCREEN_ONLY, "");
 }
 
-/** A value that says something to show (D-71, D-72): see `meaningful`. */
-function said(value: string | null | undefined): value is string {
-  return meaningful(value);
+function provenance(from: { layer: string; layer_id: string; scope: string }): string {
+  return `${from.layer}/${from.layer_id}: ${from.scope}`;
 }
 
 /** A camera that says it stays still (D-75): the vocabulary's "locked off" and its kin. */
@@ -241,179 +263,6 @@ const CAMERA_MOVING = new RegExp(
  */
 function moves(camera: string | null | undefined): camera is string {
   return said(camera) && !(STATIC_CAMERA.test(camera) && !CAMERA_MOVING.test(camera));
-}
-
-function capitalised(text: string): string {
-  const trimmed = text.trim();
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-}
-
-/**
- * A sentence: capitalised, ending in a stop unless it ends in one already,
- * in any script, before a closing quote or bracket (D-72).
- */
-function sentence(text: string): string {
-  const trimmed = capitalised(text);
-  if (/[.!?…。！？]["'”’)\]」』]*$/u.test(trimmed)) return trimmed;
-  // A text in a script written without spaces ends in its own stop (D-73).
-  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(trimmed)
-    ? `${trimmed}。`
-    : `${trimmed}.`;
-}
-
-/** Bare shot sizes that read as a framing only with "shot" after them. */
-const BARE_SIZES = new Set([
-  "wide",
-  "very wide",
-  "extreme wide",
-  "full",
-  "medium",
-  "medium wide",
-  "medium full",
-  "medium close",
-  "long",
-  "extreme long",
-  "establishing",
-  "cowboy",
-  "two",
-  "three",
-  "aerial",
-  "master",
-  "insert",
-]);
-/** Bare lens terms that read as a lens only with "lens" after them. */
-const BARE_LENSES = new Set([
-  "wide",
-  "wide-angle",
-  "wide angle",
-  "ultra-wide",
-  "ultra wide",
-  "telephoto",
-  "long",
-  "normal",
-  "standard",
-  "fisheye",
-  "macro",
-  "anamorphic",
-  "tilt-shift",
-]);
-/** Bare focus terms that read as focus only with "focus" after them. */
-const BARE_FOCUS = new Set(["deep", "shallow", "soft", "sharp", "selective", "split", "follow"]);
-/** Handover terms that take an article: "starts with a hard cut". */
-const HANDOVERS = [
-  "hard cut",
-  "smash cut",
-  "match cut",
-  "jump cut",
-  "whip cut",
-  "whip pan",
-  "cross dissolve",
-  "dissolve",
-  "crossfade",
-  "fade to black",
-  "fade from black",
-  "fade in",
-  "fade out",
-  "fade",
-  "wipe",
-  "iris",
-  "cut to black",
-  "cut",
-  "continuous take",
-];
-
-/**
- * The field's text with a naming word after its first words when they are
- * a known bare term (D-72): "35mm, the whole counter" reads "35mm lens, the
- * whole counter", "deep" reads "deep focus". Any other text is printed as
- * written, whatever its language.
- */
-function named(text: string, bare: (head: string) => boolean, word: string): string {
-  const trimmed = text.trim();
-  const cut = trimmed.search(/[;,(—]/);
-  const head = (cut === -1 ? trimmed : trimmed.slice(0, cut)).trim();
-  const rest = cut === -1 ? "" : trimmed.slice(cut);
-  return bare(head.toLowerCase()) ? `${head} ${word}${rest}` : trimmed;
-}
-
-const focalLength = (head: string): boolean => /^\d+(\.\d+)?\s?mm$/.test(head);
-
-/** A handover with "starts with a ..." when it opens with a known term, else its own sentence. */
-function handover(text: string, lead: string): { joined: boolean; text: string } {
-  // A leading article and a trailing stop are not part of the term (D-73).
-  const core = inner(text).replace(/^(a|an|the)\s+/i, "");
-  const lower = core.toLowerCase();
-  const term = HANDOVERS.find(
-    (t) => lower === t || (lower.startsWith(t) && /^[\s,;]/.test(lower.slice(t.length))),
-  );
-  if (term === undefined) return { joined: false, text: sentence(text) };
-  const rest = core.slice(term.length);
-  return { joined: true, text: `${lead} ${/^[aeiou]/i.test(term) ? "an" : "a"} ${term}${rest}` };
-}
-
-/**
- * A text that is joined to more text (D-73): trimmed, without one
- * trailing full stop of any script, so the sentence it joins ends once.
- */
-function inner(text: string): string {
-  return text
-    .trim()
-    .replace(/[.。．]$/u, "")
-    .trim();
-}
-
-/**
- * A scene's camera section as plain sentences a video model reads (D-71,
- * D-72): the framing and the move, what the move follows, the lens, the
- * focus, the light, the effect, the colour and the handovers, each only
- * when the field says something. No field names, no ids, no "none". A
- * naming word or an article is added only to a known bare term; any other
- * text is the field's own, as written.
- */
-export function cameraWords(camera: SceneCamera): string {
-  const parts: string[] = [];
-  const size = said(camera.shot_size)
-    ? named(inner(camera.shot_size), (head) => BARE_SIZES.has(head), "shot")
-    : null;
-  const move = said(camera.camera_move) ? inner(camera.camera_move) : null;
-  const opening = [size, move].filter((p): p is string => p !== null).join(", ");
-  if (opening !== "")
-    parts.push(
-      sentence(`${opening}${said(camera.motivation) ? ` — ${inner(camera.motivation)}` : ""}`),
-    );
-  if (said(camera.lens))
-    parts.push(
-      sentence(
-        named(inner(camera.lens), (head) => focalLength(head) || BARE_LENSES.has(head), "lens"),
-      ),
-    );
-  if (said(camera.focus))
-    parts.push(sentence(named(inner(camera.focus), (head) => BARE_FOCUS.has(head), "focus")));
-  if (said(camera.light)) parts.push(sentence(camera.light));
-  if (camera.vfx && said(camera.vfx.technique)) parts.push(sentence(camera.vfx.technique));
-  const colour = colourIn(camera);
-  if (colour) {
-    const palette = [
-      said(colour.dominant) ? `mostly ${inner(colour.dominant)}` : null,
-      said(colour.accent) ? `${inner(colour.accent)} accents` : null,
-      said(colour.rest) ? `${inner(colour.rest)} for the rest` : null,
-    ].filter((p): p is string => p !== null);
-    const shifts = colour.departures
-      .filter((d) => said(d.to))
-      .map((d) => `${inner(d.knob)} goes ${inner(d.to)}`);
-    if (palette.length + shifts.length > 0)
-      parts.push(sentence(`Colour ${[...palette, ...shifts].join(", ")}`));
-  }
-  const handovers = [
-    said(camera.transition_in) ? handover(camera.transition_in, "starts with") : null,
-    said(camera.transition_out) ? handover(camera.transition_out, "ends with") : null,
-  ].filter((p): p is { joined: boolean; text: string } => p !== null);
-  // The entry always before the exit (D-73): two known handovers share one
-  // sentence; otherwise each is its own, in that order.
-  if (handovers.length === 2 && handovers.every((h) => h.joined))
-    parts.push(sentence(handovers.map((h) => h.text).join("; ")));
-  else for (const h of handovers) parts.push(h.joined ? sentence(h.text) : h.text);
-  return parts.join(" ");
 }
 
 function cardDigest(card: VideoCard): string {
@@ -453,9 +302,12 @@ export function buildVideoPrompt(input: {
   | {
       ok: true;
       prompt: VideoPrompt;
+      /** The model prompt: the text to paste (D-82). */
       markdown: string;
+      /** The alignment sheet, all but what the command measures and warns of (D-82). */
+      alignment: Omit<AlignmentInput, "measures" | "warnings">;
       warnings: string[];
-      /** The paste-ready prompt's length in characters (D-71). */
+      /** The model prompt's length in characters (D-71). */
       characters: number;
       /**
        * What may not fit in its seconds (D-73): a line too long to say in
@@ -484,7 +336,7 @@ export function buildVideoPrompt(input: {
   const total = piece.total_seconds as number;
   // Where each scene sits in the piece: every scene's seconds are numbers here.
   let cursor = 0;
-  const placed = script.scenes.map((scene) => {
+  const placed = script.scenes.map((scene): PlacedScene => {
     const seconds = secondsOf(scene.timing_seconds) as number;
     const start = cursor;
     cursor += seconds;
@@ -545,11 +397,20 @@ export function buildVideoPrompt(input: {
     ["light", "Light, from where it falls on the set, kept across every cut"],
     ["hands", "Hands and what they hold, kept across every cut"],
   ];
-  for (const [key, label] of continuityLabels) {
+  const kept = continuityLabels.flatMap(([key, label]): Omit<Line, "about">[] => {
     const text = piece.continuity?.[key];
-    if (said(text))
-      push("art-direction", { from: `piece.continuity.${key}`, text: `${label}: ${text}` });
-  }
+    return said(text) ? [{ from: `piece.continuity.${key}`, lead: `${label}: `, text }] : [];
+  });
+  for (const { from, lead, text } of kept)
+    push("art-direction", { from, text: `${lead ?? ""}${text}` });
+  const look: Omit<Line, "about">[] = [
+    // The person's own anchor stays word for word.
+    ...(anchor ? [{ from: provenance(anchor.from), text: anchor.text, fixed: true }] : []),
+    ...(nonEmpty(piece.art_direction)
+      ? [{ from: "piece.art_direction", text: piece.art_direction }]
+      : []),
+    ...kept,
+  ];
 
   // 2. Cards: the layers' cards the piece names (all of them when it names
   // none), word for word, then the piece's own.
@@ -571,7 +432,7 @@ export function buildVideoPrompt(input: {
       from: sceneFrom(scene.id, "picture"),
       text: `${range(start, end)} · ${scene.id}: ${scene.picture}`,
     });
-    const onScreen = (scene.on_screen ?? "").replace(SCREEN_ONLY, "");
+    const onScreen = onScreenOf(scene);
     if (onScreen.trim() !== "")
       push("beats", {
         from: sceneFrom(scene.id, "on_screen"),
@@ -650,22 +511,11 @@ export function buildVideoPrompt(input: {
         : seam.from !== null
           ? (sceneAt.get(seam.from)?.end ?? total)
           : 0;
-    // Each clause only when its field says something (D-72).
-    const bare = (text: string): string => text.trim().replace(/[.。]$/u, "");
-    const kind = said(seam.kind) ? kindWords(seam.kind) : "";
-    const where =
-      seam.from === null ? "into the first shot" : seam.to === null ? "out of the last shot" : "";
-    const head = [kind, where].filter((p) => p !== "").join(" ");
-    const tail = [
-      said(seam.state) ? bare(seam.state) : "",
-      said(seam.carries) ? `carrying ${bare(seam.carries)}` : "",
-    ]
-      .filter((p) => p !== "")
-      .join(", ");
-    if (kind === "" && tail === "") continue;
+    const words = seamWords(seam);
+    if (words === "") continue;
     push("camera", {
       from: `seams[${k}]`,
-      text: `${sec(second)} s: ${sentence(tail === "" ? head : head === "" ? tail : `${head} — ${tail}`)}`,
+      text: `${sec(second)} s: ${words}`,
     });
   }
   // A scene with nothing a model can shoot from is refused by the script
@@ -811,6 +661,21 @@ export function buildVideoPrompt(input: {
     }
   }
 
+  // The model prompt puts the same fields together shot by shot (D-82).
+  const own = (key: VideoPromptSectionKey): PromptPart[] => [...(sections.get(key) ?? [])];
+  const model = buildModelPrompt({
+    script,
+    piece,
+    total,
+    digits,
+    placed,
+    spoken: resolved.items,
+    look,
+    cards: own("cards"),
+    negatives: own("negatives"),
+    onScreen: onScreenOf,
+  });
+
   // A section a piece leaves empty says so, so the eight stay in place.
   for (const parts of sections.values())
     if (parts.length === 0) parts.push({ from: "none", text: "None." });
@@ -837,6 +702,9 @@ export function buildVideoPrompt(input: {
       title: section.title,
       parts: sections.get(section.key) ?? [],
     })),
+    target: VIDEO_TARGET.name,
+    model,
+    reasons: reasonsOf(script),
   };
   const warnings = [
     ...resolved.unspoken.map(
@@ -853,11 +721,20 @@ export function buildVideoPrompt(input: {
     );
   const feasibility = feasibilityOf(script, placed, resolved.items, digits);
   warnings.push(...feasibility);
-  const markdown = videoPromptMarkdown(prompt, digits);
+  const markdown = modelPromptMarkdown(model);
   return {
     ok: true,
     prompt,
     markdown,
+    alignment: {
+      title: `One video, ${sec(total)} seconds, in one generation request`,
+      shape: shapeSentence(prompt, digits),
+      label: input.label,
+      model,
+      punchline: sections.get("punchline") ?? [],
+      reasons: prompt.reasons,
+      paste: VIDEO_PROMPT_FILE,
+    },
     warnings,
     characters: promptCharacters(markdown),
     feasibility,
@@ -1003,70 +880,6 @@ function feasibilityOf(
   return found;
 }
 
-/**
- * Text with every HTML heading tag's "<" written as "&lt;" (D-80), so no
- * tag makes a heading, inside a raw HTML block too, where a backslash is
- * no escape; also a bare "<h2" at the end of a line, its attributes on
- * the next.
- */
-function noHtmlHeading(text: string): string {
-  return text.replace(/<(?=\/?h[1-6](?:[\s>/]|$))/gim, "&lt;");
-}
-
-/**
- * A line of a field's text that can never make a heading of the prompt
- * (D-79). A heading marker ("## ") at the line's start, also after the
- * markers of a quote or a list, and a setext underline ("===", "---") are
- * escaped with a backslash, an HTML heading tag with an entity (D-80);
- * any other text is left as written.
- */
-function noHeading(line: string): string {
-  const prefix = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*/.exec(line)?.[0] ?? "";
-  const rest = line.slice(prefix.length);
-  const quoted = /^[ \t]*(?:>[ \t]*)*/.exec(line)?.[0] ?? "";
-  const escaped = /^#{1,6}(?:[ \t]|$)/.test(rest)
-    ? `${prefix}\\${rest}`
-    : /^(?:=+|-+)[ \t]*$/.test(line.slice(quoted.length))
-      ? `${quoted}\\${line.slice(quoted.length)}`
-      : line;
-  return noHtmlHeading(escaped);
-}
-
-/**
- * The prompt as paste-ready Markdown: a title line, then the eight sections
- * in order. `digits` are the decimals the assembly printed every second
- * with, so the title and the header give the length as the sections do
- * (D-79); without it, six.
- */
-export function videoPromptMarkdown(prompt: VideoPrompt, digits = 6): string {
-  const lines = [
-    `# One video, ${fmtSeconds(prompt.total_seconds, digits)} seconds, in one generation request`,
-    "",
-    // bungo's own fixed sentence, like the section titles (D-71): one
-    // request of several shots joined by cuts, or one continuous take,
-    // never read as one take when it is several shots (D-73).
-    headerSentence(prompt, digits),
-  ];
-  // The label is one line, whatever it was given as (D-69): it never adds a heading.
-  // Nor an HTML heading tag in it (D-80).
-  if (prompt.label !== null)
-    lines.push("", `For: ${noHtmlHeading(prompt.label.replace(/\s+/g, " ").trim())}`);
-  for (const [i, section] of prompt.sections.entries()) {
-    lines.push("", `## ${i + 1}. ${section.title}`, "");
-    for (const part of section.parts) {
-      // A text of several lines stays inside its bullet (D-68): every
-      // continuation line is indented to the bullet's text.
-      const indent = part.level === 1 ? "  " : "";
-      // Every newline form, a lone carriage return included, stays inside the bullet (D-78).
-      // No line of a field's text makes a heading (D-79).
-      const [first, ...rest] = part.text.split(/\r\n|\r|\n/).map(noHeading);
-      lines.push(`${indent}- ${first ?? ""}`);
-      for (const line of rest) lines.push(line.trim() === "" ? "" : `${indent}  ${line}`);
-    }
-  }
-  return `${lines.join("\n")}\n`;
-}
-
 /** Words that say a handover carries the take on without a cut (D-74). */
 const TAKE_ON =
   /\b(continuous (take|shot|move)|one take|single take|oner|no cut|without a cut|unbroken (take|shot))\b/gi;
@@ -1087,11 +900,6 @@ const DENIED =
  * one continuous take" names one (D-78).
  */
 const ENDED = /\b(ends?|ending|breaks?|broken)\s+((a|an|the|one|single|long|true|real)\s+)*$/i;
-
-/** A transition's kind as words: "continuous-take" reads "continuous take" (D-72, D-75). */
-function kindWords(kind: string): string {
-  return kind.replace(/[-_]+/g, " ").trim();
-}
 
 /** Whether a handover's text names a continuous take it does not deny (D-74, D-75). */
 function namesTake(text: string | null | undefined): boolean {
@@ -1124,20 +932,20 @@ function takesOn(script: Script): boolean {
   return fromCamera || fromSeams;
 }
 
-/** The fixed sentence under the title (D-71, D-73, D-74). */
-function headerSentence(prompt: VideoPrompt, digits: number): string {
+/** The sheet's fixed sentence under its title (D-71, D-73, D-74). */
+function shapeSentence(prompt: VideoPrompt, digits: number): string {
   const seconds = fmtSeconds(prompt.total_seconds, digits);
   const shots = prompt.shots;
   const shape =
     shots === 1
       ? `One continuous take of ${seconds} seconds, with no cut.`
       : prompt.takes_on
-        ? `${shots} shots over ${seconds} seconds, generated together as one video and joined as the camera section gives, some handovers carrying the take on without a cut.`
-        : `${shots} shots over ${seconds} seconds, generated together as one video and joined by the cuts and transitions the camera section gives; not one continuous take.`;
-  return `${shape} Every second below counts from the start of the video.`;
+        ? `${shots} shots over ${seconds} seconds, generated together as one video and joined as the shots say, some handovers carrying the take on without a cut.`
+        : `${shots} shots over ${seconds} seconds, generated together as one video and joined by the cuts and transitions the shots give; not one continuous take.`;
+  return `${shape} Every second in the model prompt counts from the start of the video.`;
 }
 
-/** The length of a paste-ready prompt in characters, as a person counts them (D-71). */
+/** The length of a prompt in characters, as a person counts them (D-71). */
 export function promptCharacters(markdown: string): number {
   return Array.from(markdown).length;
 }
