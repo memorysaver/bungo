@@ -5162,28 +5162,31 @@ describe("the final-pass copy, sentence by sentence (D-84, D-95)", () => {
     }
   });
 
-  test("no word alone, and no mark or space, can go from a whole draft (D-85, D-94)", () => {
-    const { draft, model } = made(comedyPiece(), comedySlots());
-    const lines = draft.trimEnd().split("\n");
-    const accepted: string[] = [];
-    for (const [n, line] of lines.entries()) {
-      const chars = Array.from(line);
-      const ends = new Set(sentencesOf(line).map((one) => one.length));
-      for (const [c, char] of chars.entries()) {
-        const text = lines.with(n, chars.filter((_, k) => k !== c).join("")).join("\n");
-        if (checkFinalPrompt({ model, text }).problems.length === 0)
-          accepted.push(`"${char}" at ${c} of "${line.slice(0, 20)}" (${ends.size})`);
-      }
-      for (const more of [" ", "　"]) {
-        const c = Math.floor(chars.length / 2);
-        const text = lines
-          .with(n, line === "" ? line : [...chars.slice(0, c), more, ...chars.slice(c)].join(""))
-          .join("\n");
-        if (line !== "") expect(checkFinalPrompt({ model, text }).problems, line).not.toEqual([]);
-      }
-    }
-    expect(accepted).toEqual([]);
-    // Every sentence that may go, goes alone, and is listed as the one cut.
+  // One test a line: every character of a whole draft is a check of its own.
+  const whole = made(comedyPiece(), comedySlots());
+  const wholeLines = whole.draft.trimEnd().split("\n");
+  test.each(wholeLines.flatMap((line, n) => (line === "" ? [] : [[line.slice(0, 18), n, line]])))(
+    'no character alone can go from, and no space come into, "%s" (line %i) (D-85, D-94)',
+    (_, n, line) => {
+      const { model } = whole;
+      const chars = Array.from(String(line));
+      const problems = (changed: readonly string[]): string[] =>
+        checkFinalPrompt({
+          model,
+          text: wholeLines.with(Number(n), changed.join("")).join("\n"),
+        }).problems;
+      const accepted = chars.flatMap((char, c) =>
+        problems(chars.filter((_c, k) => k !== c)).length === 0 ? [`"${char}" at ${c}`] : [],
+      );
+      expect(accepted).toEqual([]);
+      const c = Math.floor(chars.length / 2);
+      for (const more of [" ", "　"])
+        expect(problems([...chars.slice(0, c), more, ...chars.slice(c)])).not.toEqual([]);
+    },
+  );
+
+  test("every sentence that may go, goes alone, and is listed as the one cut (D-95)", () => {
+    const { draft, model } = whole;
     let alone = 0;
     for (const [n, line] of model.sections
       .flatMap((s) => [...s.lines, ...(s.shots ?? [])])
