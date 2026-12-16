@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-54
 title: 'The single-shot video prompt from 0.24.0, as corrected by review 10 of the split: indents, brackets around quotes, and quotes compared in their place'
-status: accepted
+status: cancelled
 description: 'The contract of C-53 with the corrections of D-93. Spec: project-ledger/changes/C-54/specs/video-prompt/spec.md.'
 refs:
 - D-67
@@ -34,11 +34,13 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-16T12:23:42.500Z
-updated_at: 2026-12-16T12:23:42.845Z
+updated_at: 2026-12-16T12:41:50.273Z
 data:
   acceptance_class: attributed_decision
   accepted_by: memorysaver
+  cancelled_by: memorysaver
   released_in: 0.24.0
+  replaced_by: C-55
   replaces: C-53
   replaces_note: 'C-53, and C-44 to C-52 before it, were never released. C-43 stays accepted: it is the contract of 0.23.0, and S-28, the story of that version, links it. C-54 is the contract from 0.24.0 on (D-82 to D-93, S-29).'
   specs:
