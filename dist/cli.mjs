@@ -8656,6 +8656,262 @@ function checkContinuity(input) {
 	}
 	return { breaks };
 }
+// src/core/quotes.ts
+/**
+* Where quoted text ends (D-86 to D-94), for the places that must not
+* touch it: the final-pass check, which never splits it, the reader of
+* scene names, which never changes it, and the comparing of two texts,
+* which never sets its spaces aside. Wherever the marks can be read in
+* two ways the quoted text is taken as longer, which only refuses a cut or
+* leaves a name as it is.
+*/
+/** What closes each mark that opens quoted or bracketed text. */
+const CLOSES = {
+	"\"": "\"",
+	"＂": "＂",
+	"`": "`",
+	"“": "”",
+	"”": "”",
+	"„": "“”",
+	"«": "»",
+	"»": "«",
+	"‹": "›",
+	"›": "‹",
+	"「": "」",
+	"『": "』",
+	"《": "》",
+	"〈": "〉",
+	"【": "】",
+	"〔": "〕",
+	"〖": "〗",
+	"〝": "〞〟",
+	"[": "]",
+	"［": "］",
+	"{": "}",
+	"(": ")",
+	"（": "）"
+};
+/** A letter or a number of a script that writes apostrophes inside its words. */
+const JOINED = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{N}]/u;
+/** A letter of such a script. */
+const LETTER = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/u;
+/** What a word ends in where a mark after it may be an apostrophe: "the kids' club", "goin' home", "rock 'n' roll". */
+const SHORTENED = /(?:s|in|(?<!\p{L})(?:n|o|th|an|wi|ol|lil|po|mo|cap))$/iu;
+/** What a mark stands after when it may be an inch or a foot and close nothing: 5", 8 ″ as typed on a keyboard, 五" (D-91, D-92). */
+const MEASURED = /[\p{N}〇一二三四五六七八九十百千兩两半]\s*$/u;
+/** What may follow a mark that closes: the end, a space, a mark that ends or joins text, or one that closes what is around it. */
+const ENDS$1 = /^(?:$|[\s,;:!?。，．；：！？、·・)\]}）］｝」』》〉】〕〗〞〟”’›/／]|\.(?![.\d]))/u;
+/** What stands before a mark that may open a quote with a space after it: a space, a colon, a dash, an opening bracket or quote. */
+const LEADS_IN = /[\s:：，、;；—–\-([{（［｛「『《〈【〔〖〝“‘«‹]$/u;
+/**
+* Whether the mark at `i` can do nothing but close the quote it stands in
+* (D-92), in any script. It may be an inch after a number, and it may open a
+* quote in the quote where text follows it at once ("今晚："紅茶"), or where a
+* space does after a space, a colon or the like.
+*/
+function onlyCloses(text, i) {
+	const before = text.slice(0, i);
+	const after = text.slice(i + 1, i + 3);
+	return !MEASURED.test(before) && ENDS$1.test(after) && !(/^\s/.test(after) && LEADS_IN.test(before));
+}
+/** The quotes with a mark for each end; the brackets that quote nothing are not of them. */
+const PAIRED = /* @__PURE__ */ new Set([
+	"“",
+	"„",
+	"«",
+	"‹",
+	"「",
+	"『",
+	"《",
+	"〈",
+	"【",
+	"〔",
+	"〖",
+	"〝"
+]);
+/**
+* The end of text from `at` in quotes with one mark for both ends (D-91).
+* The first mark after it is taken only when it can do nothing but close.
+* Otherwise the text's last mark is taken, so what stands between is never
+* touched. With one mark too many nobody can tell which
+* are the pairs, and the quote runs to the end.
+*/
+function sameMarkEnd(text, at) {
+	const mark = text[at] ?? "";
+	const spaced = /\s/.test(text[at + 1] ?? "");
+	const first = text.indexOf(mark, at + 1);
+	const inch = JOINED.test(text[at - 1] ?? "") || spaced && MEASURED.test(text.slice(0, at));
+	if (first === -1 || inch || text.slice(at).split(mark).length % 2 === 0) return text.length;
+	return onlyCloses(text, first) && !within(text, at, first) ? first : text.lastIndexOf(mark);
+}
+/**
+* Whether the mark at `at`, which no mark closes for certain, is an inch
+* beside something that `close` closes (D-94): it stands after a number, and
+* the next mark like it, if any, comes before anything that could close what
+* is around it. Any other, as the one in r"Type ]", opens a quote.
+*/
+function isInch(text, at, close) {
+	if (!MEASURED.test(text.slice(0, at))) return false;
+	const next = text.indexOf(text[at] ?? "", at + 1);
+	return next === -1 || !Array.from(text.slice(at + 1, next)).some((mark) => close.includes(mark));
+}
+/**
+* Where a quote that opens right after a letter or a number ends (D-94), as
+* in r'Type ]'; -1 when the mark is an apostrophe: a word's own ending
+* follows it, or nothing after it can close a quote.
+*/
+function prefixedEnd(text, at) {
+	const after = text.slice(at + 1);
+	if (/^(?:\s|$|(?:s|t|d|m|ll|re|ve|n|em|clock)(?!\p{L}))/iu.test(after)) return -1;
+	const end = singleEnd(text, at);
+	return end === text.length || LETTER.test(text[end - 1] ?? "") && LETTER.test(text[end + 1] ?? "") ? -1 : end;
+}
+/**
+* Whether the place `i` stands in a quote or a bracket of another kind that
+* opened after `at` and closes after `i` (D-93): a mark there is that one's
+* text, as the bracket in “Type ], then Enter”.
+*/
+function within(text, at, i) {
+	const own = text[at] ?? "";
+	for (let k = at + 1; k < i; k += 1) {
+		const here = text[k] ?? "";
+		if (here === own || (CLOSES[own] ?? (/[‘‚]/.test(own) ? "’‘" : own)).includes(here)) continue;
+		const end = quoteEnd(text, k);
+		if (end === -1) continue;
+		if (end === text.length) {
+			if (!/['‘‚]/.test(here) && !isInch(text, k, text[i] ?? "")) return true;
+			continue;
+		}
+		if (end > i) return true;
+		k = end;
+	}
+	return false;
+}
+/**
+* Whether the mark at `i`, which would close a quote with a mark for each
+* end, may stand inside it (D-91): a later mark closes a quote that nothing
+* opened, and it is not the inch and this one the quote's end.
+*/
+function maybeInside(text, i, open, close) {
+	let depth = 0;
+	for (let j = i + 1; j < text.length; j += 1) {
+		const here = text[j] ?? "";
+		if (here === open) depth += 1;
+		else if (close.includes(here)) {
+			if (depth === 0 && (!onlyCloses(text, i) || !MEASURED.test(text.slice(0, j)))) return true;
+			depth = Math.max(0, depth - 1);
+		}
+	}
+	return false;
+}
+/**
+* The end of text in single quotes from `at`: the longest that is plausible
+* (D-89). An apostrophe stands between two letters of a script that has
+* them, or where a word is shortened; anywhere else a single quote opens or
+* closes a quote, spaces inside it or not. The last mark that could close it
+* is taken, unless the quote closed for certain and another opens. A quote
+* whose only other marks stand between two letters has no certain end.
+*/
+function singleEnd(text, at) {
+	const low = text[at] === "‚";
+	let end = -1;
+	let between = -1;
+	let sure = false;
+	let closed = false;
+	let depth = 1;
+	for (let i = at + 1; i < text.length; i += 1) {
+		const here = text[i] ?? "";
+		const before = text[i - 1] ?? "";
+		const after = text[i + 1] ?? "";
+		if (here === "‘" && !low || here === "'" && /\s/.test(before) && JOINED.test(after)) {
+			if (sure && depth <= 0) break;
+			depth += 1;
+			if (here === "‘") continue;
+		}
+		if (!/['’]/.test(here) && !(low && here === "‘")) continue;
+		if (LETTER.test(before) && LETTER.test(after)) {
+			between = i;
+			continue;
+		}
+		if (closed && /s/i.test(before) && /^\s\p{L}/u.test(text.slice(i + 1))) continue;
+		end = i;
+		sure = onlyCloses(text, i) && !SHORTENED.test(text.slice(0, i)) && !within(text, at, i);
+		if (sure) depth -= 1;
+		closed = sure && depth <= 0 && /[.,;:!?。，；：！？、]/u.test(after);
+	}
+	if (end === -1) return text.length;
+	return sure ? end : Math.max(end, between);
+}
+/** The ends found in the text read last: one quote is asked for from many places. */
+const found = {
+	text: "",
+	ends: /* @__PURE__ */ new Map()
+};
+/**
+* Where text quoted or bracketed from `at` ends: the place of the mark that
+* closes it, the text's length when nothing does, or -1 when no quote and no
+* bracket opens there.
+*/
+function quoteEnd(text, at) {
+	if (found.text !== text) {
+		found.text = text;
+		found.ends = /* @__PURE__ */ new Map();
+	}
+	const { ends } = found;
+	const known = ends.get(at);
+	if (known !== void 0) return known;
+	const end = endFrom(text, at);
+	ends.set(at, end);
+	return end;
+}
+function endFrom(text, at) {
+	const open = text[at] ?? "";
+	const before = text[at - 1] ?? "";
+	if (open === "'" && JOINED.test(before)) return prefixedEnd(text, at);
+	if (/['‘‚]/.test(open)) return singleEnd(text, at);
+	const close = CLOSES[open];
+	if (close === void 0) return -1;
+	if (close === open) return sameMarkEnd(text, at);
+	const quotes = PAIRED.has(open);
+	let depth = 1;
+	for (let i = at + 1; i < text.length; i += 1) {
+		const here = text[i] ?? "";
+		if (close.includes(here)) {
+			if (depth === 1 && quotes && maybeInside(text, i, open, close)) continue;
+			depth -= 1;
+			if (depth === 0) return i;
+		} else if (here === open) depth += 1;
+		else {
+			const inner = quoteEnd(text, i);
+			if (inner === -1) continue;
+			if (inner < text.length) i = inner;
+			else if (!quotes && !isInch(text, i, close)) return text.length;
+		}
+	}
+	return text.length;
+}
+/** The stretches of a text that stand in quotes, from the mark that opens each to the one that closes it; round brackets quote nothing. */
+function quotedIn(text) {
+	const out = [];
+	for (let i = 0; i < text.length; i += 1) {
+		if (/[(（]/.test(text[i] ?? "")) continue;
+		const end = quoteEnd(text, i);
+		if (end === -1) continue;
+		out.push([i, Math.min(end + 1, text.length)]);
+		i = end;
+	}
+	return out;
+}
+/** A text with `change` made to what stands outside its quotes; what is quoted stays as it is written (D-93). */
+function outsideQuotes(text, change) {
+	let made = "";
+	let from = 0;
+	for (const [a, b] of quotedIn(text)) {
+		made += change(text.slice(from, a)) + text.slice(a, b);
+		from = b;
+	}
+	return made + change(text.slice(from));
+}
 // src/core/videowords.ts
 /**
 * The words a single-shot video prompt is put in (D-71 to D-80): a field's
@@ -8911,9 +9167,18 @@ function tellingWords(text) {
 	}
 	return out;
 }
-/** A text in clauses long enough to compare: a shorter one joins the next, and a short last one is left aside. */
+/** Stands for a line's end outside quotes, until a text is in its clauses. */
+const BREAK = "";
+/** The spaces of a clause that are not one plain space: only a quote keeps such (D-94). */
+const quotedSpaces = (text) => (text.match(/\s{2,}|[^\S ]/g) ?? []).join("|");
+/**
+* A text in clauses long enough to compare: a shorter one joins the next,
+* and a short last one is left aside. Spaces are evened out but for those in
+* quotes, and no clause ends where a quote has a line's end or a second
+* space, so two that differ in those alone are seen to (D-94).
+*/
 function clausesOf$1(text) {
-	const pieces = text.split(/(?<=[.!?;,…—])\s+|(?<=[。！？；，、])|\n+/u);
+	const pieces = outsideQuotes(text.replace(/\r\n?/g, "\n"), (part) => part.replace(/\s*\n\s*/g, BREAK).replace(/\s+/g, " ")).split(/(?<=[.!?;,…—]) (?!\s)|(?<=[。！？；，、])(?!\s{2}|[^\S ])|\uE000+/u);
 	const out = [];
 	let held = "";
 	for (const piece of pieces) {
@@ -9015,7 +9280,7 @@ function nearRepeats(units, sameKey) {
 				from: b.unit.from,
 				where: b.unit.where,
 				text: b.text,
-				same_words: sameKey(a.text) === sameKey(b.text)
+				same_words: sameKey(a.text) === sameKey(b.text) && quotedSpaces(a.text) === quotedSpaces(b.text)
 			});
 		}
 		if (again.length > 0) found.push({
@@ -9087,235 +9352,6 @@ function nearRepeats(units, sameKey) {
 		});
 	}
 	return found;
-}
-// src/core/quotes.ts
-/**
-* Where quoted text ends (D-86 to D-93), for the places that must not
-* touch it: the final-pass check, which never splits it, the reader of
-* scene names, which never changes it, and the comparing of two texts,
-* which never sets its spaces aside. Wherever the marks can be read in
-* two ways the quoted text is taken as longer, which only refuses a cut or
-* leaves a name as it is.
-*/
-/** What closes each mark that opens quoted or bracketed text. */
-const CLOSES = {
-	"\"": "\"",
-	"＂": "＂",
-	"`": "`",
-	"“": "”",
-	"”": "”",
-	"„": "“”",
-	"«": "»",
-	"»": "«",
-	"‹": "›",
-	"›": "‹",
-	"「": "」",
-	"『": "』",
-	"《": "》",
-	"〈": "〉",
-	"【": "】",
-	"〔": "〕",
-	"〖": "〗",
-	"〝": "〞〟",
-	"[": "]",
-	"［": "］",
-	"{": "}",
-	"(": ")",
-	"（": "）"
-};
-/** A letter or a number of a script that writes apostrophes inside its words. */
-const JOINED = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{N}]/u;
-/** A letter of such a script. */
-const LETTER = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/u;
-/** What a word ends in where a mark after it may be an apostrophe: "the kids' club", "goin' home", "rock 'n' roll". */
-const SHORTENED = /(?:s|in|(?<!\p{L})(?:n|o|th|an|wi|ol|lil|po|mo|cap))$/iu;
-/** What a mark stands after when it may be an inch or a foot and close nothing: 5", 8 ″ as typed on a keyboard, 五" (D-91, D-92). */
-const MEASURED = /[\p{N}〇一二三四五六七八九十百千兩两半]\s*$/u;
-/** What may follow a mark that closes: the end, a space, a mark that ends or joins text, or one that closes what is around it. */
-const ENDS$1 = /^(?:$|[\s,;:!?。，．；：！？、·・)\]}）］｝」』》〉】〕〗〞〟”’›/／]|\.(?![.\d]))/u;
-/** What stands before a mark that may open a quote with a space after it: a space, a colon, a dash, an opening bracket or quote. */
-const LEADS_IN = /[\s:：，、;；—–\-([{（［｛「『《〈【〔〖〝“‘«‹]$/u;
-/**
-* Whether the mark at `i` can do nothing but close the quote it stands in
-* (D-92), in any script. It may be an inch after a number, and it may open a
-* quote in the quote where text follows it at once ("今晚："紅茶"), or where a
-* space does after a space, a colon or the like.
-*/
-function onlyCloses(text, i) {
-	const before = text.slice(0, i);
-	const after = text.slice(i + 1, i + 3);
-	return !MEASURED.test(before) && ENDS$1.test(after) && !(/^\s/.test(after) && LEADS_IN.test(before));
-}
-/** The quotes with a mark for each end; the brackets that quote nothing are not of them. */
-const PAIRED = /* @__PURE__ */ new Set([
-	"“",
-	"„",
-	"«",
-	"‹",
-	"「",
-	"『",
-	"《",
-	"〈",
-	"【",
-	"〔",
-	"〖",
-	"〝"
-]);
-/**
-* The end of text from `at` in quotes with one mark for both ends (D-91).
-* The first mark after it is taken only when it can do nothing but close.
-* Otherwise the text's last mark is taken, so what stands between is never
-* touched. With one mark too many nobody can tell which
-* are the pairs, and the quote runs to the end.
-*/
-function sameMarkEnd(text, at) {
-	const mark = text[at] ?? "";
-	const spaced = /\s/.test(text[at + 1] ?? "");
-	const first = text.indexOf(mark, at + 1);
-	const inch = JOINED.test(text[at - 1] ?? "") || spaced && MEASURED.test(text.slice(0, at));
-	if (first === -1 || inch || text.slice(at).split(mark).length % 2 === 0) return text.length;
-	return onlyCloses(text, first) && !within(text, at, first) ? first : text.lastIndexOf(mark);
-}
-/**
-* Whether the place `i` stands in a quote or a bracket of another kind that
-* opened after `at` and closes after `i` (D-93): a mark there is that one's
-* text, as the bracket in “Type ], then Enter”.
-*/
-function within(text, at, i) {
-	const own = text[at] ?? "";
-	for (let k = at + 1; k < i; k += 1) {
-		const here = text[k] ?? "";
-		if (here === own || (CLOSES[own] ?? (/[‘‚]/.test(own) ? "’‘" : own)).includes(here)) continue;
-		const end = quoteEnd(text, k);
-		if (end === -1 || end === text.length) continue;
-		if (end > i) return true;
-		k = end;
-	}
-	return false;
-}
-/**
-* Whether the mark at `i`, which would close a quote with a mark for each
-* end, may stand inside it (D-91): a later mark closes a quote that nothing
-* opened, and it is not the inch and this one the quote's end.
-*/
-function maybeInside(text, i, open, close) {
-	let depth = 0;
-	for (let j = i + 1; j < text.length; j += 1) {
-		const here = text[j] ?? "";
-		if (here === open) depth += 1;
-		else if (close.includes(here)) {
-			if (depth === 0 && (!onlyCloses(text, i) || !MEASURED.test(text.slice(0, j)))) return true;
-			depth = Math.max(0, depth - 1);
-		}
-	}
-	return false;
-}
-/**
-* The end of text in single quotes from `at`: the longest that is plausible
-* (D-89). An apostrophe stands between two letters of a script that has
-* them, or where a word is shortened; anywhere else a single quote opens or
-* closes a quote, spaces inside it or not. The last mark that could close it
-* is taken, unless the quote closed for certain and another opens. A quote
-* whose only other marks stand between two letters has no certain end.
-*/
-function singleEnd(text, at) {
-	const low = text[at] === "‚";
-	let end = -1;
-	let between = -1;
-	let sure = false;
-	let closed = false;
-	let depth = 1;
-	for (let i = at + 1; i < text.length; i += 1) {
-		const here = text[i] ?? "";
-		const before = text[i - 1] ?? "";
-		const after = text[i + 1] ?? "";
-		if (here === "‘" && !low || here === "'" && /\s/.test(before) && JOINED.test(after)) {
-			if (sure && depth <= 0) break;
-			depth += 1;
-			if (here === "‘") continue;
-		}
-		if (!/['’]/.test(here) && !(low && here === "‘")) continue;
-		if (LETTER.test(before) && LETTER.test(after)) {
-			between = i;
-			continue;
-		}
-		if (closed && /s/i.test(before) && /^\s\p{L}/u.test(text.slice(i + 1))) continue;
-		end = i;
-		sure = onlyCloses(text, i) && !SHORTENED.test(text.slice(0, i)) && !within(text, at, i);
-		if (sure) depth -= 1;
-		closed = sure && depth <= 0 && /[.,;:!?。，；：！？、]/u.test(after);
-	}
-	if (end === -1) return text.length;
-	return sure ? end : Math.max(end, between);
-}
-/** The ends found in the text read last: one quote is asked for from many places. */
-const found = {
-	text: "",
-	ends: /* @__PURE__ */ new Map()
-};
-/**
-* Where text quoted or bracketed from `at` ends: the place of the mark that
-* closes it, the text's length when nothing does, or -1 when no quote and no
-* bracket opens there.
-*/
-function quoteEnd(text, at) {
-	if (found.text !== text) {
-		found.text = text;
-		found.ends = /* @__PURE__ */ new Map();
-	}
-	const { ends } = found;
-	const known = ends.get(at);
-	if (known !== void 0) return known;
-	const end = endFrom(text, at);
-	ends.set(at, end);
-	return end;
-}
-function endFrom(text, at) {
-	const open = text[at] ?? "";
-	const before = text[at - 1] ?? "";
-	if (/[‘‚]/.test(open) || open === "'" && !JOINED.test(before)) return singleEnd(text, at);
-	const close = CLOSES[open];
-	if (close === void 0) return -1;
-	if (close === open) return sameMarkEnd(text, at);
-	const quotes = PAIRED.has(open);
-	let depth = 1;
-	for (let i = at + 1; i < text.length; i += 1) {
-		const here = text[i] ?? "";
-		if (close.includes(here)) {
-			if (depth === 1 && quotes && maybeInside(text, i, open, close)) continue;
-			depth -= 1;
-			if (depth === 0) return i;
-		} else if (here === open) depth += 1;
-		else {
-			const inner = quoteEnd(text, i);
-			if (inner === -1) continue;
-			if (inner < text.length) i = inner;
-			else if (!quotes && !JOINED.test(text[i - 1] ?? "")) return text.length;
-		}
-	}
-	return text.length;
-}
-/** The stretches of a text that stand in quotes, from the mark that opens each to the one that closes it; round brackets quote nothing. */
-function quotedIn(text) {
-	const out = [];
-	for (let i = 0; i < text.length; i += 1) {
-		if (/[(（]/.test(text[i] ?? "")) continue;
-		const end = quoteEnd(text, i);
-		if (end === -1) continue;
-		out.push([i, Math.min(end + 1, text.length)]);
-		i = end;
-	}
-	return out;
-}
-/** A text with `change` made to what stands outside its quotes; what is quoted stays as it is written (D-93). */
-function outsideQuotes(text, change) {
-	let made = "";
-	let from = 0;
-	for (const [a, b] of quotedIn(text)) {
-		made += change(text.slice(from, a)) + text.slice(a, b);
-		from = b;
-	}
-	return made + change(text.slice(from));
 }
 // src/core/scenenames.ts
 /**
@@ -10267,7 +10303,7 @@ function buildModelPrompt(input) {
 	const negatives = [];
 	const alsoThere = [];
 	for (const given of input.negatives) {
-		const text = spaced(inner(named(given.text, given.from))).replace(/\s*[\r\n]\s*/g, " ");
+		const text = onOneLine(inner(named(given.text, given.from)));
 		const line = {
 			from: given.from,
 			text
@@ -10280,7 +10316,7 @@ function buildModelPrompt(input) {
 			alsoThere.push({
 				from: said.from,
 				where: units.find((unit) => unit.from === said.from)?.where ?? said.from,
-				text: sentence.replace(/\s+/g, " ").trim(),
+				text: onOneLine(sentence),
 				again: [{
 					from: line.from,
 					where: "Negatives",
@@ -10410,17 +10446,27 @@ function oneLine(text) {
 * never has to tell them apart and none reads as its opposite.
 */
 const NEGATIVES_LEAD = "Not allowed, seen or heard (an entry that itself says \"no\" is the same ban, never its opposite): ";
-/** The negatives on one line, as written and in their order (D-82, D-84). */
-function negativeLine(texts) {
-	const list = texts.join("; ");
-	return `${NEGATIVES_LEAD}${/[.!?…。！？]["'”’)\]」』]*$/u.test(list) ? list : `${list}.`}`;
+/** A text with its lines joined and one space for each run of them, but for what it quotes (D-94). */
+function onOneLine(text) {
+	return outsideQuotes(text.replace(/\r\n?/g, "\n"), (part) => part.replace(/\s+/g, " ")).trim();
+}
+/**
+* The negatives behind their lead, as written and in their order (D-82,
+* D-84): on one line, but that a quote of several lines keeps them, each
+* further one set in as under a bullet, which the final pass reads as the
+* same text (D-94).
+*/
+function negativeText(parts) {
+	const list = parts.map((p) => onOneLine(p.text)).join("; ");
+	const [first = "", ...rest] = `${NEGATIVES_LEAD}${/[.!?…。！？]["'”’)\]」』]*$/u.test(list) ? list : `${list}.`}`.split("\n");
+	return [noHtmlHeading(first), ...rest.map((line) => line.trim() === "" ? "" : `  ${noHeading(line)}`)].join("\n");
 }
 /** The model prompt as it is pasted: the opening sentence, then its sections (D-82). */
 function modelPromptMarkdown(model) {
 	const lines = [model.opening];
 	for (const section of model.sections) {
 		lines.push("", `## ${section.title}`);
-		if (section.key === "negatives") lines.push("", negativeLine(section.parts.map((p) => oneLine(p.text))));
+		if (section.key === "negatives") lines.push("", negativeText(section.parts));
 		else if (section.parts.length > 0) lines.push("", ...bullets(section.parts));
 		for (const shot of section.shots ?? []) lines.push("", `### ${shot.title}`, "", ...bullets(shot.parts));
 	}
@@ -10460,8 +10506,9 @@ function alignmentMarkdown(input) {
 		const more = model.near_repeats.length - shown.length;
 		lines.push("", "## Said more than once? Pointers for the final pass", "", "These read alike, and bungo cut none of them: only a reader can tell whether they mean the same. Where they do, the final pass keeps the most exact one.", "", ...plain(shown.map((r) => {
 			const wordings = /* @__PURE__ */ new Map();
+			const flat = (text) => sameKey(text.replace(/\s+/g, " "));
 			for (const a of r.again) {
-				const key = a.same_words ? "in the same words" : `as "${brief(a.text)}"`;
+				const key = a.same_words ? "in the same words" : flat(a.text) === flat(r.text) && sameKey(a.text) !== sameKey(r.text) ? "in the same words, but with other spaces or lines inside its quotes, so it may be another thing to see" : `as "${brief(a.text)}"`;
 				wordings.set(key, [...wordings.get(key) ?? [], a.where]);
 			}
 			return `${r.where}: "${brief(r.text)}". Again, ${[...wordings].map(([how, where]) => `${how}: ${where.join("; ")}`).join(". Again, ")}.`;
@@ -12324,7 +12371,7 @@ var production_default = "---\nname: bungo-production\ndescription: Record produ
 // src/skill/procedures/workflow.md
 var workflow_default = "---\nname: bungo-workflow\ndescription: Record the process a series' pieces went through, derived from bungo's own records, let your person change it in their own words, and read what next recommends from it.\n---\n\n# The recorded process\n\nWhen your person writes the same kind of piece again and again — the\nepisodes of a series, the posts of a channel — bungo's ledger already\nshows what each finished piece went through: its accepted copy, the\nrewrites in each style, the cinematographer and the frame sheet, the\naccepted rewrite, the production handoff, build and release. `bungo\nworkflow` writes that down as one structured JSON record, so you can read\nit, and so `bungo next` can say which stage comes next for the piece in\nhand and warn when a piece went on past a stage the others went through.\n\nIt recommends and warns. It never blocks a command, and it never runs a\nstage for you.\n\n```text\nbungo workflow derive [--series <id>]\nbungo workflow show [--series <id>] [--story <id>]\nbungo workflow edit [--series <id>] --skip <stage> [--story <id>] --relayed-from chat --verbatim \"<their exact words>\"\nbungo workflow edit [--series <id>] --restore <stage> [--story <id>] --relayed-from chat --verbatim \"<their exact words>\"\nbungo workflow edit [--series <id>] --add <stage> --after <stage> --relayed-from chat --verbatim \"<their exact words>\"\n```\n\n## When to run it\n\n- Run `bungo workflow derive --series <id>` once a series has pieces\n  behind it, and again after more pieces are done; `--series` is the\n  series a story names (`series` in its story file, a layer under\n  `story-rules/layers/series/`), not a series bible. Without `--series`\n  it derives the project's process from every story. It reads the\n  ledger only, writes `story-ledger/workflows/series/<id>.json` (or\n  `story-ledger/workflows/project.json`) and keeps every edit.\n- Run `bungo workflow show` to read the process to your person: each\n  stage, how many pieces went through it and which ones, and their edits\n  with their words. `--story <id>` adds where that piece stands. It says\n  when the pieces' records changed since the derive; derive again then.\n- Always read `bungo next --story <id>` when you come back to a piece. It\n  reads the series' record (else the project's).\n\n## The stages\n\nA stage is named by what bungo records, never by a label you give it:\n\n- `copy`: the piece's copy accepted by your person.\n- `series-bible`: a series bible your person accepted.\n- `rewrite:<style>`: a finished rewrite in that style (the style is your\n  person's word, compared as written).\n- `cinematography`: a rewrite whose style ran a cinematographer;\n  `frame-sheet`: one that filed a frame sheet (a shot book).\n- `video-prompt`: a single-shot video prompt for Kling 4.5 assembled from the current\n  rewrite (`bungo video-prompt`).\n- `rewrite-accepted`: a rewrite your person accepted as the piece.\n- `production-handoff`, `production-build`, `production-release`: the\n  production records.\n\nEvery stage seen in at least one piece is in the process, with its count.\nbungo sets no threshold: a stage one piece of ten went through is listed\nas 1 of 10, and your person decides what it means.\n\n## Reading next\n\n- Where the draft loop has nothing to run (the piece is accepted, or its\n  rewrite was handed off), `recommended` is the next stage of the process,\n  with the piece's own ids filled in, and `workflow.recommends` is true;\n  the line starts `Run:`. The next stage is the one most past pieces went\n  on to from where this piece is (`went_next`), and the line says how\n  many went through it. A rewrite stage names the style the past pieces\n  used. `rewrite-accepted` is your person's decision: ask them, and relay\n  their words to `bungo accept`.\n- When the next stage acts on a rewrite, handoff or production build the\n  piece does not have (your person skipped the only rewrite, or the\n  build), it has no command: `recommended` stays null, and\n  `workflow.next.missing` names the record and the stages your person\n  skipped; the line says the same. Ask your person what they want; never\n  make up an id.\n- Where the draft loop has a command, that is `recommended`; the\n  workflow line names its stage without a command of its own. Run what\n  `recommended` says.\n- When your person reacted to the latest rewrite and neither accepted it\n  nor handed it off, the next stage is that rewrite again from its script\n  (`--from-rewrite`, `workflow.next.answers_reaction`).\n- Only what the piece has now counts: what your person accepted and did\n  not reopen, the copy or a rewrite. A copy accepted again (also other\n  text of their own) starts the chain over, and an earlier rewrite's\n  handoff or build is not this piece's once another rewrite is accepted\n  or handed off.\n- A stage your person added comes in its place, before the stage most\n  pieces went on to. When they skipped a rewrite, its cinematography and\n  frame sheet are skipped with it: their counts leave out the pieces in\n  that style.\n- A rewrite your person accepted without accepting the copy is where the\n  piece stands; it is no warning about copy.\n- A warning that the record could not be read names the derive for its\n  scope: `bungo workflow derive [--series <id>]` moves the file aside,\n  beside it, and writes a fresh record. The edits in it are not carried\n  over: show your person the moved file and relay their edits again if\n  they still want them. Never edit `story-ledger/` by hand.\n- A step your person added that bungo has no record of (narration, a\n  voice session) is named before the next stage. Do it outside bungo or\n  ask them; bungo will not see it done.\n- A warning `went on past <stage> without it` means the piece reached a\n  later stage of the process without that one, and your person did not\n  skip it. It names how many past pieces went through it. Tell your\n  person. Run the stage if they want it; if they say to leave it out,\n  relay their words with a skip. Never skip a stage on your own.\n- With no workflow on record, `next` is as before, and where it\n  recommends nothing it names `bungo workflow derive`.\n\n## Your person's edits\n\nYour person changes the process in their own words (\"skip the frame sheet\nfor this one\", \"add the voice session after the frames\"). bungo does not\nread a change out of their words: you name the change with its flags, and\npass on what they said, word for word, never a summary, with where they\nsaid it. Both are kept together on the edit.\n\n- `--skip <stage>` leaves a stage out for every piece; with\n  `--story <id>`, for that piece only. `next` then neither recommends nor\n  warns about it, and shows it as skipped with their words.\n- `--restore <stage>` takes a skip back (with the same `--story`).\n- `--add <stage> --after <stage>` or `--before <stage>` puts a stage in.\n  A stage bungo records (such as `frame-sheet`) becomes one `next` checks;\n  any other word is a step outside bungo.\n- `--verbatim-file <path>` takes their words when they do not fit a flag.\n  At a terminal, without a relay, bungo asks them to type their words.\n\nA derive keeps every edit and applies them again in the order they were\nmade: an added stage goes where it was put (to the end, marked, when the\nstage it was put beside is gone), and a skip of a stage that is not in the\nprocess waits, dormant, until that stage is back. A later edit wins over\nan earlier one.\n\nA step your person added as `video-prompt` before 0.23.0, when that was\nno stage of bungo's, stays theirs: it shows as `video-prompt (outside\nbungo)`, beside bungo's own `video-prompt` stage when the pieces have\none, and edits name it by that id, before and after the next derive.\n\nWith `--json`, `derive` and `edit` carry `workflow` (the record) and\n`file`; `show` carries `workflow`, `file` and `stale`; see the reference\n`json`.\n";
 // src/skill/procedures/video-prompt.md
-var video_prompt_default = "---\nname: bungo-videoprompt\ndescription: Make a prompt from a piece for Kling 4.5, text to video, which makes the whole piece from one generation request. The routed writer fills a rewrite's fields; bungo video-prompt writes the draft of the model prompt and the alignment sheet for your person; you make the final pass, and the copy bungo files is the text to paste. bungo calls no video model.\n---\n\n# A single-shot video prompt\n\nUse this when your person makes the piece with Kling 4.5, text to video,\nfrom one whole prompt, rather than building the video from a designed\nscript. \"Single-shot\" means one generation request, not one camera take:\nthe piece may have several shots joined by cuts.\n\nKling 4.5 is the one target bungo writes video prompts for. The format\nfollows Kling's official prompt guide (the one for 4.0, since 4.5 has\nnone of its own), and the limits are those of Kling 4.5 text to video: at\nleast 3 and at most 45 seconds, and a prompt limit counted over English and other\ncharacters together. Text only: no reference images, no Elements. Never\ntell your person that another model is supported.\n\n## What goes to the model, and what goes to your person\n\nbungo writes two texts, and files a third that you make from the first.\nNever mix them:\n\n- `video-prompt.md`: the model prompt as assembled, the draft. Nobody\n  pastes it.\n- `alignment.md`: the alignment sheet, for your person, never pasted.\n- `final-prompt.md`: your final-pass copy of the draft, with cuts only.\n  This is the one text your person pastes. When you make the pass again\n  for the same prompt, the new copy is `final-prompt-2.md`, and so on: the\n  latest one filed is the one to paste.\n\n| Content                                                                        | The model prompt (`video-prompt.md`, then `final-prompt.md`) | `alignment.md`: the alignment sheet, for your person                     |\n| ------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------ |\n| Length and shots                                                               | One short sentence                                           | The opening lines in full, each shot with its scene, the duration to set |\n| `For: <label>`                                                                 | Never                                                        | Yes                                                                      |\n| Art direction, character and prop cards                                        | Yes                                                          | No                                                                       |\n| What happens, camera, performance, sound, lines                                | Yes, together under each shot                                | No                                                                       |\n| Sound of the whole piece, the lock's rule                                      | Yes, under Audio                                             | No                                                                       |\n| Negatives                                                                      | Yes, on one short line                                       | No                                                                       |\n| The punchline explained (setup, escalation, silence, beat, reaction, callback) | Never: the shots show it                                     | Yes                                                                      |\n| Why something is there, why this order                                         | Never                                                        | Yes                                                                      |\n| Warnings: the reviewer's breaks, feasibility, length                           | Never                                                        | Yes                                                                      |\n\nThe model prompt's sections, in order: one sentence on length and shots;\nArt direction; Characters and props; Shots; Audio; Negatives. A section\nwith nothing in it is left out. A shot's heading gives its seconds\n(\"Shot 2 (7–12 s)\"), a later beat in it starts with \"From 9 s:\", what is\nheard stands in the order it is heard, and things at one second stand\ntogether under it, so no second is written twice. A scene the script\nnames as `scene <id>` (or by an id such as `scene-2`) is given as its shot\nnumber only when the name can mean nothing else. A field stays as written,\nwith a warning that says why, when a name in it is listed with a number\n(\"scene 3 and 4\"), stands inside another name or a longer phrase, is in\nquotes, has the same words as text the piece shows or says (a slate that\nreads \"Scene 1\"), or fits more than one scene. Tell your person of those\nwarnings: the model does not know the ids, so the next rewrite has to say\n`scene <id>` once for each scene, or the shot's number.\n\nThe routed writer fills the fields of a rewrite; bungo assembles them,\nchecks them, and records the prompt on the ledger. bungo never calls a\nvideo model or any generation API; pasting the prompt is your person's\nstep.\n\n## 1. The settings (your person's)\n\nThese live in the rules layers, like every setting: change them only when\nyour person tells you to, and say what you changed.\n\nTurn the mode on for a style word in a rules layer:\n\n```json\n\"script_types\": {\n  \"<style word>\": {\n    \"video_prompt\": {\n      \"label\": \"<optional: a name your person sees on the sheet; Kling 4.5 when left out>\",\n      \"max_chars\": \"<optional: a whole number of characters for the model prompt; a longer one is a warning, never a refusal>\",\n      \"max_camera_chars\": \"<optional: a whole number of characters for each camera text; a longer one is a warning, never a refusal>\",\n      \"camera_rounds\": \"<optional: 0 to 3 more passes for the cinematographer when the reviewer does not pass the camera; 0 when left out>\"\n    }\n  }\n}\n```\n\nThe entry may also name `writer`, `cinematographer` and `reviewer` routes,\neffects, reference images and a shot book, exactly as any script type.\nWithout routes in the entry, the story's script or copy routes write and\nreview.\n\nWithout `max_camera_chars`, the cinematographer is told to keep each\ncamera text to about 120 characters; bungo only reports the longest.\n`camera_rounds` is off unless your person sets it. With it set and a\ncinematographer in the style, a camera the reviewer did not pass goes\nback to the cinematographer with the reviewer's breaks (the input\n`camera-review`, and its previous script under `previous/cinematography/`),\nthen to the reviewer again, up to that many times. The rewrite records\neach round (`camera_rounds`: the check that asked for it, the runs it\nreplaced). In a round the cinematographer changes only what is its own —\neach scene's camera section and state, and under a shot book the\nscene's sound, the seams and the frames — because the host refuses a\nscript whose beats changed, a beat's camera and `camera_through`\nincluded; it mends a break about a beat's move in the scene's camera\nsection. A round that does not finish — its pass rejected, its agent\nnot started, its wait run out, or the connection to hc lost — ends what\nit started (over a new connection when the old one dropped), records\nwhy in plain words (`failed`), and leaves the rewrite as the reviewer\nchecked it before; the rewrite is still filed. A terminal bungo could\nnot end or find is named in the round's `still_running` and printed,\nwith how to end it: end it before you run anything else. One exception:\na camera pass that was held (its candidate verified) and whose terminal\ncould not be ended is not named when a later step of the same round\nfails, so after a failed round, check hc for a terminal of this rewrite\nthat is still running. Every later\ncommand — `bungo video-prompt`, `accept --rewrite`, `feel --rewrite`,\n`--from-rewrite` — reads the script of the run the rewrite's record\nnames, the one the reviewer passed; when that run is no longer on\nrecord, they refuse (`evidence_missing`) rather than read another. None of these three numbers changes\nwhat the writer is paired with.\n\nThe look every piece of a brand shares goes in the brand layer\n(`story-rules/layers/brand/<id>.json`); the characters and props a\nseries keeps go in the series layer\n(`story-rules/layers/series/<id>.json`):\n\n```json\n\"video_prompt\": {\n  \"art_direction\": \"<the look, written once by your person>\",\n  \"negatives\": [\"<a thing no piece of this brand or series ever shows>\"],\n  \"cards\": [\n    {\n      \"id\": \"<short id>\",\n      \"kind\": \"<a free word: character, prop, place>\",\n      \"names\": \"<who or what>\",\n      \"text\": \"<how it looks and moves>\",\n      \"expressions\": [{ \"name\": \"<a free word>\", \"text\": \"<how the face reads>\" }]\n    }\n  ]\n}\n```\n\nAll three are optional. bungo ships no anchor, no negative and no card.\nStanding `negatives` of every layer come first in the prompt's\nnegatives, each once, then the piece's own\n(with standing negatives, `piece.negatives` may be empty). A card takes only\nthese keys (and an expression only `name` and `text`); any other key\nrefuses the layer, so nothing is dropped silently. The anchor and the\ncards are placed in the prompt word for word; the writer, the\ncinematographer and the reviewer are handed the cards whole (kind, text,\nexpressions) in their packet and as the input `video-prompt/cards.json`,\nand the writer cites cards by id and never retypes them.\n\n## 2. The rewrite (the routed writer fills the fields)\n\nWhen your person's words fix what is said, the writer fills\n`piece.dialogue_lock`: words like \"only these lines\", \"nothing else is\nsaid\", \"no narration\" or \"no voiceover\" mean a lock, with\n`no_narration: true` for the last two. Record their words as their\ndirection before the rewrite, so the writer is given them as material:\n\n```text\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their words, exactly>\"\n```\n\nThe writer's packet says such words need a lock. Check the script holds\nthe lock before you make the prompt; without it, bungo checks nothing\nabout what is said.\n\nWith the copy accepted, ask for the rewrite in that style:\n\n```text\nbungo rewrite --story <id> --style <style word>\n```\n\nIn the mode, the writer is handed the video script shape, the anchor,\nthe cards and four craft references, and the cinematographer (if the\nstyle has one) and the reviewer get the references too. The writer puts\nthe whole piece once in `piece` and splits every scene into beats:\n\n- `piece`: `total_seconds`, `art_direction` (only what this piece adds to\n  the anchor), `cards` (ids of layer cards it uses), `extra_cards` (a\n  card only this piece needs), `performance`, `sound`, `negatives`, an\n  optional `dialogue_lock`, an optional `continuity`, and the\n  `punchline`.\n- `piece.continuity` (optional): what stays the same across every cut —\n  `space` (the layout and which way the action moves on screen),\n  `light` (where it comes from, relative to the set) and `hands` (which\n  hand holds what). The model prompt has it in the art direction.\n- A negative is text, or `{ \"text\": \"<what appears nowhere>\", \"except\":\n  \"<when a beat needs it>\" }`: a negative never forbids what a beat\n  needs, so \"no mouth movement\" in a piece where a character laughs is\n  written with its exception. The prompt gives it as \"<text>, except\n  <when>\"; an exception that says nothing (\"none\", \"n/a\") is none.\n- Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`\n  from the scene's start, or a `duration`, lasting at least 0.00001 s from where the beat\n  before it ends, and an `action`, with\n  optional `camera`, `performance` and `sound`; a `camera` move that\n  runs on over later beats is written once, on the beat it starts, with\n  `camera_through`: the index of the last beat it runs through,\n  counting the scene's beats from 0, or\n  `\"end\"`), and `dialogue` for the\n  lines spoken in it (`speaker`, `line`, optionally `at_seconds` from\n  the scene's start, before its end). `voiceover` is optional: null when\n  nothing is narrated. A piece may have no narration, or no spoken words\n  at all; in the mode, text spoken in a scene's dialogue counts as\n  spoken, and only text spoken nowhere is flagged ` (screen-only)` (the\n  marker is for the reviewer; the prompt leaves out every one).\n- A scene's `state` (optional): `start` and `end`, what the objects,\n  hands and props are as the shot starts and as it ends (\"bag in the\n  right hand\" → \"bag on the floor\"), so the next shot starts as this one\n  ended. The prompt puts them around the shot's beats. The\n  cinematographer may make them more exact.\n- A scene's `sound`, when the writer gives one: a `bed` and `cues`, each\n  with `at` (seconds from the scene's start, inside the scene) or `on`\n  (words the scene speaks, in its voiceover or dialogue, quoted\n  exactly); in a scene where nothing is spoken, `at`. Under a shot book\n  the cinematographer writes the sound, and there `on` quotes the\n  voiceover only: a cue on a dialogue line is timed with `at`.\n- `dialogue_lock`: the only lines spoken (`speaker`, `line`, optionally\n  `at_seconds` from the piece's start) and `no_narration`.\n- Null is the same as leaving a field out, in cards too (`kind`,\n  `expressions`).\n- What the writer, the cinematographer and the reviewer are told: say\n  each thing once, in the field it belongs to; a scene never restates, in\n  any words, a rule of the whole piece (the look, a card, the continuity,\n  the performance, the sound); the picture never sums up its beats; a\n  negative never says the opposite of a card or a rule; the length to aim\n  for; the punchline section is\n  not sent, so the beats show all of it; name light, material, action and\n  framing, never \"cinematic\"; few negatives, with \"no subtitles\" and \"no\n  background music\" where the piece has none; write\n  only what the camera can see (a face reads on the side turned to the\n  lens, feet only in a framing that includes them, light from where it\n  falls in frame); seconds live only in the beats' timing, never inside\n  camera, performance or sound text; each beat's camera is a short\n  phrase. The `camera-moves` reference has a section on what the camera\n  can see. A spoken line fits the seconds it has, and a beat under about\n  a second carries one thing, not an action, a move and a change of\n  performance at once.\n\nThe host checks it before the rewrite goes on: beats run from 0 and add\nup to their scene's seconds, scenes add up to `total_seconds`, every\nspoken line (dialogue, and narration when the lock allows it) is one of\nthe lock's lines, spoken once, and a locked second falls inside the\nscene that speaks it. A line with its own `at_seconds` speaks the lock\nline at exactly that second, else the nearest one in the same second,\nelse one with no second, so a quick repeated line locked at 8 and 8.5\nseconds is spoken at 8 and 8.5. A line with no second of its own that\nfits lock lines at different seconds must give its own `at_seconds`.\nNothing is narrated under\n`no_narration`, the punchline starts before the piece ends and ends inside it, a scene's sound and\ncolour have the shape the host reads, its cues sit inside the scene or\nquote words it speaks, and the whole-piece fields, a\ncamera on every scene and a performance on at least one beat are there.\nA script that misses is rejected: the command stops and names every\nproblem. Run the same `bungo rewrite` again for another attempt; it\nstarts a new rewrite from the copy in force. The reviewer adds a\n`video_prompt` section to the alignment: a note, never a refusal. Its\nchecklist covers the seconds (a line that cannot be said in its time,\na crowded beat), the continuity across cuts (a prop back in a reset\nstate, a hand that changes what it holds with no beat that shows it)\nand negatives that forbid what a beat needs.\n\nA style outside the mode is never refused for these fields unless its\nscript carries a `piece` section: its cinematographer may leave out\nbeats and dialogue, and its reviewer's `video_prompt` key is ignored. A\nscript filed before them reads back as before: without `piece`, its old\n`beats` and `dialogue`, its scene sound and its colour are kept exactly\nas filed, and beats and dialogue are never read as copy; with `piece`,\nwhat does not read is left out.\n\nRead the round's script and the alignment to your person as for any\nrewrite (procedure `rewrite`). Their reaction to it is `bungo feel\n--story <id> --rewrite <rewrite id>`; the next rewrite answers it with\n`--from-rewrite`.\n\n## 3. The two texts (bungo assembles, checks and records)\n\n```text\nbungo video-prompt --story <id> [--rewrite <rewrite id>] [--label \"<text>\"] [--dry-run]\n```\n\n- Without `--rewrite`, the story's latest finished rewrite.\n- `--label` overrides the style's label for this prompt; with neither it\n  is Kling 4.5. It is shown on the sheet only. A label that names\n  something else is a warning: the format and the limits stay Kling\n  4.5's. A label is one line, in the flag and in the settings.\n- It checks the script in the mode and every card id against the layers.\n  Any problem exits 1 (`video_prompt_invalid`), lists every problem, and\n  records nothing. Fix it by rewriting, never by editing the evidence:\n  the message gives the command, `bungo rewrite --story <id> --style\n  <style word>` in a style that turns the mode on. To start from that\n  rewrite instead, record your person's reaction to it first (`bungo\n  feel --story <id> --rewrite <rewrite id>`), then add `--from-rewrite\n  <rewrite id>`.\n- A label that starts with two dashes is given with `=`\n  (`--label=\"<text>\"`). An option where a value should be, or an empty\n  or blank `--story`, `--rewrite` or `--label` (an empty shell\n  variable), is refused before anything runs (exit 2): leave an option\n  out rather than give it empty.\n- It reads the rewrite's alignment: when the reviewer did not pass the\n  camera, video prompt, frames or sound check, it prints a warning with\n  the reviewer's breaks, puts them in `review` (in `--json` and on the\n  record), and says how to get a rewrite that mends them: your person's\n  words on the breaks with `bungo feel`, then `bungo rewrite ...\n  --from-rewrite <rewrite id>`, then `bungo video-prompt` for the new\n  rewrite. The prompt is still assembled and recorded; nothing is\n  blocked.\n- Otherwise it prints both texts, each under a line that says who it is\n  for, and writes `video-prompt.md` (the draft), `alignment.md`\n  (the sheet) and `video-prompt.json` (every field with where it came\n  from, and the model prompt's structure) under\n  `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,\n  with a `video-prompt` record on the ledger. A prompt filed before\n  0.24.0 has no `alignment.md`: its `video-prompt.md` holds both, so run\n  the command again for that rewrite. Spoken lines are placed in the beat\n  the lock check resolved for them; a sound on a seam is placed at its\n  cut. A lock line nobody speaks is a warning, and so is a punchline that\n  ends before the piece does.\n- It leaves out a field only when the same words already stand in the\n  same role over the same time: a cut given by both its shots, a state a\n  shot takes over from the one before, a camera setting or a sound bed\n  every shot gives (said once for all shots), a ban that is the whole of\n  the piece's sound or art direction. A ban beside other words (\"From shot 4\n  on: no music\"), or under the hands or the space, stays in the negatives\n  too, and the sheet lists both places: cut one only when the other holds\n  for the whole piece. It always leaves out the whole field, never\n  part of one, and the sheet lists it. Two fields that differ in so much as\n  a capital both stay (\"Mochi\" may be the cat and \"mochi\" the food), but\n  for a lens, focus, light, effect or colour that prints the same in every\n  shot. The sheet lists the pair when a capital is all that the two whole\n  texts differ in, so cut one when they mean the same; a part of a longer\n  line it may not list. The same words in another role or\n  at another time (a beat's performance a card also describes, a shot that\n  ends as it started) are never touched. `video-prompt.json` keeps every\n  field as filed.\n- It points to likely repeats and cuts none of them: the sheet's \"Said\n  more than once?\" lists texts that share most of their telling words, with\n  every place they stand (`model.near_repeats`). It finds shared words, not\n  shared meaning: some of what it lists is no repeat, and a repeat in\n  quite other words is not listed.\n- The camera reads as plain shot descriptions (framing, move, lens,\n  focus, light), with no field names, no scene ids and nothing a field\n  leaves empty; a beat's move that runs on says how far.\n- It warns, on the sheet and in `warnings`, when the piece runs over 45\n  seconds or under 3 and when the model prompt is over Kling 4.5's limit: English\n  (ASCII) characters divided by 52,000 plus all others divided by 22,000\n  is at most 1. The sheet gives the share it takes, and `target` on the\n  record does too.\n- It gives the draft's length in characters, not bytes (`characters` in\n  `--json` and on the record), and warns when it is outside the 4,000 to\n  7,000 aimed for, whatever `max_chars` is. That is a guide, never a\n  limit: a short piece may need less. The warning past it, or past a\n  `max_chars` your person set, names the steps: the final pass first; and\n  when its copy is still over, your person's words with `bungo feel`, then\n  `bungo rewrite ... --from-rewrite <rewrite id>`, whose writer is told the\n  length to aim for.\n- A warning on the sheet speaks to your person. The same warning with the\n  commands is printed for you above it, and stands in `warnings`.\n- It gives the longest camera text (`camera_longest`: where it is and\n  its length, as the script gives it). With `max_camera_chars` set, each\n  longer camera text is a warning.\n- It warns of what may not fit in its seconds, as `feasibility` (in\n  `--json` and on the record), at a quick pace (about 5 characters a\n  second in a language written without spaces, about 3 words a second\n  otherwise; natural speech is 4 to 5 characters, or 2.5 to 3 words):\n  a line placed at a second that needs more time than it has before the\n  scene's next later line or its end (lines that start at the same\n  second share that time); a line with no second of its own that is\n  longer than its whole scene; the lines of a scene that together need\n  more than the scene; and a beat under a second that carries three of\n  an action, a camera move (its own, or one that runs on through it\n  with `camera_through`; a camera that only stays still, such as\n  \"locked off\", is no move), a performance and the start of a spoken\n  line.\n  These are estimates: a warning, never a refusal.\n- `--dry-run` checks and prints, and writes nothing.\n\n## 4. The final pass (you): required, every time\n\nThe draft repeats itself wherever the script does. The final pass is the\nstep that mends it, and its filed copy is the only text your person may\npaste. Make it for every prompt, also when you find nothing to cut: then\nfile the draft unchanged.\n\n1. Copy `video-prompt.md` to a file of your own. Never edit the evidence.\n2. Read the sheet's \"Said more than once?\" and go through every line of it:\n   do the places mean the same? Then read the copy once from top to bottom\n   for the repeats bungo cannot find. Cut:\n   - what is said twice in other words. Keep it where it is most exact: a\n     look in the art direction or the card, not in each shot; a rule of the\n     light, the space or the hands in its one line, not in each camera; a\n     move on the beat that makes it; an action in the beat, not in the\n     picture that sums the beats up; a prop's rule on its card, not in a\n     negative;\n   - what the model cannot use: an explanation, a reason, a label for\n     people, praise or mood with nothing to see (\"cinematic\"), a setting\n     such as the resolution.\n3. Only cut, and only whole things:\n   - a line, with everything indented under it. A beat's line (\"From 9 s:\")\n     and a second's (\"At 8 s:\") hold the time of what stands under them: to\n     cut a beat's action alone, leave `- From 9 s:` and the lines under it;\n   - a sentence, or an entry of the negatives;\n   - a part of a sentence, between commas, semicolons or dashes, or in\n     brackets. The part that opens the sentence stays while the rest of it\n     does, and a part that says no, or sets a limit, a side or a condition,\n     goes only with its whole sentence. In a camera line what the move\n     follows (\"— the duck walking past\") and the lens (\"50mm lens.\") can\n     each go on their own. Quoted text, and the words a sound stands on\n     (`Sound on \"…\":`), are never cut in part, also over several lines. Leave each\n     line's indent and its \"- \" as they are: they say what it stands under.\n\n   Every section keeps something: a pass never cuts the art direction, the\n   audio or the negatives whole. A camera move that runs \"on through the\n   next 2 beats\" counts them: keep those beats, or cut the move too. What is\n   in quotes is never split.\n\n   Never take a word out of a part that stays, and never reword, add, merge\n   or reorder. A spoken line, text on screen, the person's anchor, a card,\n   the opening and a shot's heading stay whole. What is at one moment is no\n   repeat of what holds all along: a face that returns to deadpan after a\n   fright is an event, so leave it. When you are not sure a text adds\n   nothing, keep it.\n\n4. File the copy:\n\n   ```text\n   bungo video-prompt --story <id> --final <video-prompt id> --text-file <your copy>\n   ```\n\n   bungo checks that it is the draft with cuts only and that what is never\n   cut is there, and refuses it otherwise (exit 1, `final_pass_invalid`,\n   every problem named, nothing written). It prints the copy's length in\n   characters beside the draft's, and every cut. Then it writes\n   `final-prompt.md` beside the draft, in\n   `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,\n   with a `video-prompt-final` record. A later copy for the same prompt is\n   `final-prompt-2.md`, and so on; the output and the record (`evidence`)\n   name the file. `--dry-run` checks and counts, and writes nothing. Until\n   a copy is filed, `bungo next` says so.\n\n   The check is of the structure and the words, not of the meaning. It\n   cannot tell that a sentence you cut was the gag, that a part you cut\n   limited the one before it in a way no listed word shows, or that two\n   places you took for one were two. Its list of words that say no or set a\n   limit is of English and Chinese only, and not complete. That judgment is\n   yours: read the filed copy once as the model will.\n\n5. Tell your person the copy's length and what you cut.\n\nWhen the copy is still over the length, or something is missing (a\npunchline part no shot shows), cuts cannot mend it: show your person, record\ntheir words with `bungo feel`, write it again with `--from-rewrite`, and\ncome back here with the new prompt.\n\nThen show your person the alignment sheet, talk through its warnings and\nits punchline, and give them the latest filed copy, by the path bungo printed,\nas the one text to paste.\nWhen the output says the copy is not to be pasted yet (the piece or the\nprompt is outside what Kling 4.5 takes), do not hand it over: say why.\nThey paste it into Kling 4.5 themself and set the duration there: the\nsetting decides the length, not the text. A piece over 45 seconds or\nunder 3 has no such setting: it has to be shortened or split, or made\nlonger, first. What comes back can be\nrecorded as production: `bungo production handoff` and `build` (procedure\n`production`).\n\n## The craft references\n\nFour references ship with bungo. Read them when you or your person want\nthe words for something:\n\n```text\nbungo --skill --ref camera-moves\nbungo --skill --ref performance\nbungo --skill --ref punchline\nbungo --skill --ref negatives\n```\n\nThey are vocabulary in bungo's own words, not taste: the project's\nprinciple skills, the goal and your person's words decide where they\ndiffer.\n\n## The recorded process\n\n`video-prompt` is a stage of `bungo workflow`. Once past pieces went\nthrough it, `bungo next` recommends `bungo video-prompt --story <id>\n--rewrite <its current rewrite>` after the rewrite (procedure\n`workflow`).\n";
+var video_prompt_default = "---\nname: bungo-videoprompt\ndescription: Make a prompt from a piece for Kling 4.5, text to video, which makes the whole piece from one generation request. The routed writer fills a rewrite's fields; bungo video-prompt writes the draft of the model prompt and the alignment sheet for your person; you make the final pass, and the copy bungo files is the text to paste. bungo calls no video model.\n---\n\n# A single-shot video prompt\n\nUse this when your person makes the piece with Kling 4.5, text to video,\nfrom one whole prompt, rather than building the video from a designed\nscript. \"Single-shot\" means one generation request, not one camera take:\nthe piece may have several shots joined by cuts.\n\nKling 4.5 is the one target bungo writes video prompts for. The format\nfollows Kling's official prompt guide (the one for 4.0, since 4.5 has\nnone of its own), and the limits are those of Kling 4.5 text to video: at\nleast 3 and at most 45 seconds, and a prompt limit counted over English and other\ncharacters together. Text only: no reference images, no Elements. Never\ntell your person that another model is supported.\n\n## What goes to the model, and what goes to your person\n\nbungo writes two texts, and files a third that you make from the first.\nNever mix them:\n\n- `video-prompt.md`: the model prompt as assembled, the draft. Nobody\n  pastes it.\n- `alignment.md`: the alignment sheet, for your person, never pasted.\n- `final-prompt.md`: your final-pass copy of the draft, with cuts only.\n  This is the one text your person pastes. When you make the pass again\n  for the same prompt, the new copy is `final-prompt-2.md`, and so on: the\n  latest one filed is the one to paste.\n\n| Content                                                                        | The model prompt (`video-prompt.md`, then `final-prompt.md`) | `alignment.md`: the alignment sheet, for your person                     |\n| ------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------ |\n| Length and shots                                                               | One short sentence                                           | The opening lines in full, each shot with its scene, the duration to set |\n| `For: <label>`                                                                 | Never                                                        | Yes                                                                      |\n| Art direction, character and prop cards                                        | Yes                                                          | No                                                                       |\n| What happens, camera, performance, sound, lines                                | Yes, together under each shot                                | No                                                                       |\n| Sound of the whole piece, the lock's rule                                      | Yes, under Audio                                             | No                                                                       |\n| Negatives                                                                      | Yes, on one short line                                       | No                                                                       |\n| The punchline explained (setup, escalation, silence, beat, reaction, callback) | Never: the shots show it                                     | Yes                                                                      |\n| Why something is there, why this order                                         | Never                                                        | Yes                                                                      |\n| Warnings: the reviewer's breaks, feasibility, length                           | Never                                                        | Yes                                                                      |\n\nThe model prompt's sections, in order: one sentence on length and shots;\nArt direction; Characters and props; Shots; Audio; Negatives. A section\nwith nothing in it is left out. A shot's heading gives its seconds\n(\"Shot 2 (7–12 s)\"), a later beat in it starts with \"From 9 s:\", what is\nheard stands in the order it is heard, and things at one second stand\ntogether under it, so no second is written twice. A scene the script\nnames as `scene <id>` (or by an id such as `scene-2`) is given as its shot\nnumber only when the name can mean nothing else. A field stays as written,\nwith a warning that says why, when a name in it is listed with a number\n(\"scene 3 and 4\"), stands inside another name or a longer phrase, is in\nquotes, has the same words as text the piece shows or says (a slate that\nreads \"Scene 1\"), or fits more than one scene. Tell your person of those\nwarnings: the model does not know the ids, so the next rewrite has to say\n`scene <id>` once for each scene, or the shot's number.\n\nThe routed writer fills the fields of a rewrite; bungo assembles them,\nchecks them, and records the prompt on the ledger. bungo never calls a\nvideo model or any generation API; pasting the prompt is your person's\nstep.\n\n## 1. The settings (your person's)\n\nThese live in the rules layers, like every setting: change them only when\nyour person tells you to, and say what you changed.\n\nTurn the mode on for a style word in a rules layer:\n\n```json\n\"script_types\": {\n  \"<style word>\": {\n    \"video_prompt\": {\n      \"label\": \"<optional: a name your person sees on the sheet; Kling 4.5 when left out>\",\n      \"max_chars\": \"<optional: a whole number of characters for the model prompt; a longer one is a warning, never a refusal>\",\n      \"max_camera_chars\": \"<optional: a whole number of characters for each camera text; a longer one is a warning, never a refusal>\",\n      \"camera_rounds\": \"<optional: 0 to 3 more passes for the cinematographer when the reviewer does not pass the camera; 0 when left out>\"\n    }\n  }\n}\n```\n\nThe entry may also name `writer`, `cinematographer` and `reviewer` routes,\neffects, reference images and a shot book, exactly as any script type.\nWithout routes in the entry, the story's script or copy routes write and\nreview.\n\nWithout `max_camera_chars`, the cinematographer is told to keep each\ncamera text to about 120 characters; bungo only reports the longest.\n`camera_rounds` is off unless your person sets it. With it set and a\ncinematographer in the style, a camera the reviewer did not pass goes\nback to the cinematographer with the reviewer's breaks (the input\n`camera-review`, and its previous script under `previous/cinematography/`),\nthen to the reviewer again, up to that many times. The rewrite records\neach round (`camera_rounds`: the check that asked for it, the runs it\nreplaced). In a round the cinematographer changes only what is its own —\neach scene's camera section and state, and under a shot book the\nscene's sound, the seams and the frames — because the host refuses a\nscript whose beats changed, a beat's camera and `camera_through`\nincluded; it mends a break about a beat's move in the scene's camera\nsection. A round that does not finish — its pass rejected, its agent\nnot started, its wait run out, or the connection to hc lost — ends what\nit started (over a new connection when the old one dropped), records\nwhy in plain words (`failed`), and leaves the rewrite as the reviewer\nchecked it before; the rewrite is still filed. A terminal bungo could\nnot end or find is named in the round's `still_running` and printed,\nwith how to end it: end it before you run anything else. One exception:\na camera pass that was held (its candidate verified) and whose terminal\ncould not be ended is not named when a later step of the same round\nfails, so after a failed round, check hc for a terminal of this rewrite\nthat is still running. Every later\ncommand — `bungo video-prompt`, `accept --rewrite`, `feel --rewrite`,\n`--from-rewrite` — reads the script of the run the rewrite's record\nnames, the one the reviewer passed; when that run is no longer on\nrecord, they refuse (`evidence_missing`) rather than read another. None of these three numbers changes\nwhat the writer is paired with.\n\nThe look every piece of a brand shares goes in the brand layer\n(`story-rules/layers/brand/<id>.json`); the characters and props a\nseries keeps go in the series layer\n(`story-rules/layers/series/<id>.json`):\n\n```json\n\"video_prompt\": {\n  \"art_direction\": \"<the look, written once by your person>\",\n  \"negatives\": [\"<a thing no piece of this brand or series ever shows>\"],\n  \"cards\": [\n    {\n      \"id\": \"<short id>\",\n      \"kind\": \"<a free word: character, prop, place>\",\n      \"names\": \"<who or what>\",\n      \"text\": \"<how it looks and moves>\",\n      \"expressions\": [{ \"name\": \"<a free word>\", \"text\": \"<how the face reads>\" }]\n    }\n  ]\n}\n```\n\nAll three are optional. bungo ships no anchor, no negative and no card.\nStanding `negatives` of every layer come first in the prompt's\nnegatives, each once, then the piece's own\n(with standing negatives, `piece.negatives` may be empty). A card takes only\nthese keys (and an expression only `name` and `text`); any other key\nrefuses the layer, so nothing is dropped silently. The anchor and the\ncards are placed in the prompt word for word; the writer, the\ncinematographer and the reviewer are handed the cards whole (kind, text,\nexpressions) in their packet and as the input `video-prompt/cards.json`,\nand the writer cites cards by id and never retypes them.\n\n## 2. The rewrite (the routed writer fills the fields)\n\nWhen your person's words fix what is said, the writer fills\n`piece.dialogue_lock`: words like \"only these lines\", \"nothing else is\nsaid\", \"no narration\" or \"no voiceover\" mean a lock, with\n`no_narration: true` for the last two. Record their words as their\ndirection before the rewrite, so the writer is given them as material:\n\n```text\nbungo direction --story <id> --decided-by person --relayed-from chat --verbatim \"<their words, exactly>\"\n```\n\nThe writer's packet says such words need a lock. Check the script holds\nthe lock before you make the prompt; without it, bungo checks nothing\nabout what is said.\n\nWith the copy accepted, ask for the rewrite in that style:\n\n```text\nbungo rewrite --story <id> --style <style word>\n```\n\nIn the mode, the writer is handed the video script shape, the anchor,\nthe cards and four craft references, and the cinematographer (if the\nstyle has one) and the reviewer get the references too. The writer puts\nthe whole piece once in `piece` and splits every scene into beats:\n\n- `piece`: `total_seconds`, `art_direction` (only what this piece adds to\n  the anchor), `cards` (ids of layer cards it uses), `extra_cards` (a\n  card only this piece needs), `performance`, `sound`, `negatives`, an\n  optional `dialogue_lock`, an optional `continuity`, and the\n  `punchline`.\n- `piece.continuity` (optional): what stays the same across every cut —\n  `space` (the layout and which way the action moves on screen),\n  `light` (where it comes from, relative to the set) and `hands` (which\n  hand holds what). The model prompt has it in the art direction.\n- A negative is text, or `{ \"text\": \"<what appears nowhere>\", \"except\":\n  \"<when a beat needs it>\" }`: a negative never forbids what a beat\n  needs, so \"no mouth movement\" in a piece where a character laughs is\n  written with its exception. The prompt gives it as \"<text>, except\n  <when>\"; an exception that says nothing (\"none\", \"n/a\") is none.\n- Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`\n  from the scene's start, or a `duration`, lasting at least 0.00001 s from where the beat\n  before it ends, and an `action`, with\n  optional `camera`, `performance` and `sound`; a `camera` move that\n  runs on over later beats is written once, on the beat it starts, with\n  `camera_through`: the index of the last beat it runs through,\n  counting the scene's beats from 0, or\n  `\"end\"`), and `dialogue` for the\n  lines spoken in it (`speaker`, `line`, optionally `at_seconds` from\n  the scene's start, before its end). `voiceover` is optional: null when\n  nothing is narrated. A piece may have no narration, or no spoken words\n  at all; in the mode, text spoken in a scene's dialogue counts as\n  spoken, and only text spoken nowhere is flagged ` (screen-only)` (the\n  marker is for the reviewer; the prompt leaves out every one).\n- A scene's `state` (optional): `start` and `end`, what the objects,\n  hands and props are as the shot starts and as it ends (\"bag in the\n  right hand\" → \"bag on the floor\"), so the next shot starts as this one\n  ended. The prompt puts them around the shot's beats. The\n  cinematographer may make them more exact.\n- A scene's `sound`, when the writer gives one: a `bed` and `cues`, each\n  with `at` (seconds from the scene's start, inside the scene) or `on`\n  (words the scene speaks, in its voiceover or dialogue, quoted\n  exactly); in a scene where nothing is spoken, `at`. Under a shot book\n  the cinematographer writes the sound, and there `on` quotes the\n  voiceover only: a cue on a dialogue line is timed with `at`.\n- `dialogue_lock`: the only lines spoken (`speaker`, `line`, optionally\n  `at_seconds` from the piece's start) and `no_narration`.\n- Null is the same as leaving a field out, in cards too (`kind`,\n  `expressions`).\n- What the writer, the cinematographer and the reviewer are told: say\n  each thing once, in the field it belongs to; a scene never restates, in\n  any words, a rule of the whole piece (the look, a card, the continuity,\n  the performance, the sound); the picture never sums up its beats; a\n  negative never says the opposite of a card or a rule; the length to aim\n  for; the punchline section is\n  not sent, so the beats show all of it; name light, material, action and\n  framing, never \"cinematic\"; few negatives, with \"no subtitles\" and \"no\n  background music\" where the piece has none; write\n  only what the camera can see (a face reads on the side turned to the\n  lens, feet only in a framing that includes them, light from where it\n  falls in frame); seconds live only in the beats' timing, never inside\n  camera, performance or sound text; each beat's camera is a short\n  phrase. The `camera-moves` reference has a section on what the camera\n  can see. A spoken line fits the seconds it has, and a beat under about\n  a second carries one thing, not an action, a move and a change of\n  performance at once.\n\nThe host checks it before the rewrite goes on: beats run from 0 and add\nup to their scene's seconds, scenes add up to `total_seconds`, every\nspoken line (dialogue, and narration when the lock allows it) is one of\nthe lock's lines, spoken once, and a locked second falls inside the\nscene that speaks it. A line with its own `at_seconds` speaks the lock\nline at exactly that second, else the nearest one in the same second,\nelse one with no second, so a quick repeated line locked at 8 and 8.5\nseconds is spoken at 8 and 8.5. A line with no second of its own that\nfits lock lines at different seconds must give its own `at_seconds`.\nNothing is narrated under\n`no_narration`, the punchline starts before the piece ends and ends inside it, a scene's sound and\ncolour have the shape the host reads, its cues sit inside the scene or\nquote words it speaks, and the whole-piece fields, a\ncamera on every scene and a performance on at least one beat are there.\nA script that misses is rejected: the command stops and names every\nproblem. Run the same `bungo rewrite` again for another attempt; it\nstarts a new rewrite from the copy in force. The reviewer adds a\n`video_prompt` section to the alignment: a note, never a refusal. Its\nchecklist covers the seconds (a line that cannot be said in its time,\na crowded beat), the continuity across cuts (a prop back in a reset\nstate, a hand that changes what it holds with no beat that shows it)\nand negatives that forbid what a beat needs.\n\nA style outside the mode is never refused for these fields unless its\nscript carries a `piece` section: its cinematographer may leave out\nbeats and dialogue, and its reviewer's `video_prompt` key is ignored. A\nscript filed before them reads back as before: without `piece`, its old\n`beats` and `dialogue`, its scene sound and its colour are kept exactly\nas filed, and beats and dialogue are never read as copy; with `piece`,\nwhat does not read is left out.\n\nRead the round's script and the alignment to your person as for any\nrewrite (procedure `rewrite`). Their reaction to it is `bungo feel\n--story <id> --rewrite <rewrite id>`; the next rewrite answers it with\n`--from-rewrite`.\n\n## 3. The two texts (bungo assembles, checks and records)\n\n```text\nbungo video-prompt --story <id> [--rewrite <rewrite id>] [--label \"<text>\"] [--dry-run]\n```\n\n- Without `--rewrite`, the story's latest finished rewrite.\n- `--label` overrides the style's label for this prompt; with neither it\n  is Kling 4.5. It is shown on the sheet only. A label that names\n  something else is a warning: the format and the limits stay Kling\n  4.5's. A label is one line, in the flag and in the settings.\n- It checks the script in the mode and every card id against the layers.\n  Any problem exits 1 (`video_prompt_invalid`), lists every problem, and\n  records nothing. Fix it by rewriting, never by editing the evidence:\n  the message gives the command, `bungo rewrite --story <id> --style\n  <style word>` in a style that turns the mode on. To start from that\n  rewrite instead, record your person's reaction to it first (`bungo\n  feel --story <id> --rewrite <rewrite id>`), then add `--from-rewrite\n  <rewrite id>`.\n- A label that starts with two dashes is given with `=`\n  (`--label=\"<text>\"`). An option where a value should be, or an empty\n  or blank `--story`, `--rewrite` or `--label` (an empty shell\n  variable), is refused before anything runs (exit 2): leave an option\n  out rather than give it empty.\n- It reads the rewrite's alignment: when the reviewer did not pass the\n  camera, video prompt, frames or sound check, it prints a warning with\n  the reviewer's breaks, puts them in `review` (in `--json` and on the\n  record), and says how to get a rewrite that mends them: your person's\n  words on the breaks with `bungo feel`, then `bungo rewrite ...\n  --from-rewrite <rewrite id>`, then `bungo video-prompt` for the new\n  rewrite. The prompt is still assembled and recorded; nothing is\n  blocked.\n- Otherwise it prints both texts, each under a line that says who it is\n  for, and writes `video-prompt.md` (the draft), `alignment.md`\n  (the sheet) and `video-prompt.json` (every field with where it came\n  from, and the model prompt's structure) under\n  `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,\n  with a `video-prompt` record on the ledger. A prompt filed before\n  0.24.0 has no `alignment.md`: its `video-prompt.md` holds both, so run\n  the command again for that rewrite. Spoken lines are placed in the beat\n  the lock check resolved for them; a sound on a seam is placed at its\n  cut. A lock line nobody speaks is a warning, and so is a punchline that\n  ends before the piece does.\n- It leaves out a field only when the same words already stand in the\n  same role over the same time: a cut given by both its shots, a state a\n  shot takes over from the one before, a camera setting or a sound bed\n  every shot gives (said once for all shots), a ban that is the whole of\n  the piece's sound or art direction. A ban beside other words (\"From shot 4\n  on: no music\"), or under the hands or the space, stays in the negatives\n  too, and the sheet lists both places: cut one only when the other holds\n  for the whole piece. It always leaves out the whole field, never\n  part of one, and the sheet lists it. Two fields that differ in so much as\n  a capital both stay (\"Mochi\" may be the cat and \"mochi\" the food), but\n  for a lens, focus, light, effect or colour that prints the same in every\n  shot. The sheet lists the pair when a capital is all that the two whole\n  texts differ in, so cut one when they mean the same; a part of a longer\n  line it may not list. The same words in another role or\n  at another time (a beat's performance a card also describes, a shot that\n  ends as it started) are never touched. `video-prompt.json` keeps every\n  field as filed.\n- It points to likely repeats and cuts none of them: the sheet's \"Said\n  more than once?\" lists texts that share most of their telling words, with\n  every place they stand (`model.near_repeats`). It finds shared words, not\n  shared meaning: some of what it lists is no repeat, and a repeat in\n  quite other words is not listed.\n- The camera reads as plain shot descriptions (framing, move, lens,\n  focus, light), with no field names, no scene ids and nothing a field\n  leaves empty; a beat's move that runs on says how far.\n- It warns, on the sheet and in `warnings`, when the piece runs over 45\n  seconds or under 3 and when the model prompt is over Kling 4.5's limit: English\n  (ASCII) characters divided by 52,000 plus all others divided by 22,000\n  is at most 1. The sheet gives the share it takes, and `target` on the\n  record does too.\n- It gives the draft's length in characters, not bytes (`characters` in\n  `--json` and on the record), and warns when it is outside the 4,000 to\n  7,000 aimed for, whatever `max_chars` is. That is a guide, never a\n  limit: a short piece may need less. The warning past it, or past a\n  `max_chars` your person set, names the steps: the final pass first; and\n  when its copy is still over, your person's words with `bungo feel`, then\n  `bungo rewrite ... --from-rewrite <rewrite id>`, whose writer is told the\n  length to aim for.\n- A warning on the sheet speaks to your person. The same warning with the\n  commands is printed for you above it, and stands in `warnings`.\n- It gives the longest camera text (`camera_longest`: where it is and\n  its length, as the script gives it). With `max_camera_chars` set, each\n  longer camera text is a warning.\n- It warns of what may not fit in its seconds, as `feasibility` (in\n  `--json` and on the record), at a quick pace (about 5 characters a\n  second in a language written without spaces, about 3 words a second\n  otherwise; natural speech is 4 to 5 characters, or 2.5 to 3 words):\n  a line placed at a second that needs more time than it has before the\n  scene's next later line or its end (lines that start at the same\n  second share that time); a line with no second of its own that is\n  longer than its whole scene; the lines of a scene that together need\n  more than the scene; and a beat under a second that carries three of\n  an action, a camera move (its own, or one that runs on through it\n  with `camera_through`; a camera that only stays still, such as\n  \"locked off\", is no move), a performance and the start of a spoken\n  line.\n  These are estimates: a warning, never a refusal.\n- `--dry-run` checks and prints, and writes nothing.\n\n## 4. The final pass (you): required, every time\n\nThe draft repeats itself wherever the script does. The final pass is the\nstep that mends it, and its filed copy is the only text your person may\npaste. Make it for every prompt, also when you find nothing to cut: then\nfile the draft unchanged.\n\n1. Copy `video-prompt.md` to a file of your own. Never edit the evidence.\n2. Read the sheet's \"Said more than once?\" and go through every line of it:\n   do the places mean the same? Then read the copy once from top to bottom\n   for the repeats bungo cannot find. Cut:\n   - what is said twice in other words. Keep it where it is most exact: a\n     look in the art direction or the card, not in each shot; a rule of the\n     light, the space or the hands in its one line, not in each camera; a\n     move on the beat that makes it; an action in the beat, not in the\n     picture that sums the beats up; a prop's rule on its card, not in a\n     negative;\n   - what the model cannot use: an explanation, a reason, a label for\n     people, praise or mood with nothing to see (\"cinematic\"), a setting\n     such as the resolution.\n3. Only cut, and only whole things:\n   - a line, with everything indented under it. A beat's line (\"From 9 s:\")\n     and a second's (\"At 8 s:\") hold the time of what stands under them: to\n     cut a beat's action alone, leave `- From 9 s:` and the lines under it;\n   - a sentence, or an entry of the negatives;\n   - a part of a sentence, between commas, semicolons or dashes, or in\n     brackets. The part that opens the sentence stays while the rest of it\n     does, and a part that says no, or sets a limit, a side or a condition,\n     goes only with its whole sentence. In a camera line what the move\n     follows (\"— the duck walking past\") and the lens (\"50mm lens.\") can\n     each go on their own. Quoted text, and the words a sound stands on\n     (`Sound on \"…\":`), are never cut in part, also over several lines. Cut\n     words, never change a space: each line keeps its indent, its \"- \" and\n     its spacing, which say what it stands under.\n\n   Every section keeps something: a pass never cuts the art direction, the\n   audio or the negatives whole. A camera move that runs \"on through the\n   next 2 beats\" counts them: keep those beats, or cut the move too. What is\n   in quotes is never split.\n\n   Never take a word out of a part that stays, and never reword, add, merge\n   or reorder. A spoken line, text on screen, the person's anchor, a card,\n   the opening and a shot's heading stay whole. What is at one moment is no\n   repeat of what holds all along: a face that returns to deadpan after a\n   fright is an event, so leave it. When you are not sure a text adds\n   nothing, keep it.\n\n4. File the copy:\n\n   ```text\n   bungo video-prompt --story <id> --final <video-prompt id> --text-file <your copy>\n   ```\n\n   bungo checks that it is the draft with cuts only and that what is never\n   cut is there, and refuses it otherwise (exit 1, `final_pass_invalid`,\n   every problem named, nothing written). It prints the copy's length in\n   characters beside the draft's, and every cut. Then it writes\n   `final-prompt.md` beside the draft, in\n   `story-roadmap/stories/<id>/evidence/video-prompts/<video-prompt id>/`,\n   with a `video-prompt-final` record. A later copy for the same prompt is\n   `final-prompt-2.md`, and so on; the output and the record (`evidence`)\n   name the file. `--dry-run` checks and counts, and writes nothing. Until\n   a copy is filed, `bungo next` says so.\n\n   The check is of the structure and the words, not of the meaning. It\n   cannot tell that a sentence you cut was the gag, that a part you cut\n   limited the one before it in a way no listed word shows, or that two\n   places you took for one were two. Its list of words that say no or set a\n   limit is of English and Chinese only, and not complete. That judgment is\n   yours: read the filed copy once as the model will.\n\n5. Tell your person the copy's length and what you cut.\n\nWhen the copy is still over the length, or something is missing (a\npunchline part no shot shows), cuts cannot mend it: show your person, record\ntheir words with `bungo feel`, write it again with `--from-rewrite`, and\ncome back here with the new prompt.\n\nThen show your person the alignment sheet, talk through its warnings and\nits punchline, and give them the latest filed copy, by the path bungo printed,\nas the one text to paste.\nWhen the output says the copy is not to be pasted yet (the piece or the\nprompt is outside what Kling 4.5 takes), do not hand it over: say why.\nThey paste it into Kling 4.5 themself and set the duration there: the\nsetting decides the length, not the text. A piece over 45 seconds or\nunder 3 has no such setting: it has to be shortened or split, or made\nlonger, first. What comes back can be\nrecorded as production: `bungo production handoff` and `build` (procedure\n`production`).\n\n## The craft references\n\nFour references ship with bungo. Read them when you or your person want\nthe words for something:\n\n```text\nbungo --skill --ref camera-moves\nbungo --skill --ref performance\nbungo --skill --ref punchline\nbungo --skill --ref negatives\n```\n\nThey are vocabulary in bungo's own words, not taste: the project's\nprinciple skills, the goal and your person's words decide where they\ndiffer.\n\n## The recorded process\n\n`video-prompt` is a stage of `bungo workflow`. Once past pieces went\nthrough it, `bungo next` recommends `bungo video-prompt --story <id>\n--rewrite <its current rewrite>` after the rewrite (procedure\n`workflow`).\n";
 // src/skill/references/camera-moves.md
 var camera_moves_default = "---\nname: bungo-camera-moves\ndescription: A vocabulary of camera moves and angles for a single-shot video prompt — each term, what it means and when to use it — so a beat names its move instead of describing it loosely.\n---\n\n# Camera moves and angles\n\nA vocabulary, not a style. Name a move by its term in a beat's `camera`\nor a scene's camera section, then say what it follows or reveals and\nwhere it ends. A video model holds a named move better than a loose\ndescription of one. The project's principle skills decide which of these\nits pieces use; this list only gives them names.\n\nWrite a move as: the term, the subject, the direction, and the frame it\nlands on; its length is the beat's seconds, never a number in the text.\nA beat of half a second with \"crash zoom onto the kettle's spout, landing\non an extreme close-up\" holds; \"the camera moves closer quickly\" does\nnot.\n\n## Angles: where the camera stands\n\n| Term                | What it is                                                                                | Use it when                                                                 |\n| ------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |\n| Eye level           | The lens at the subject's eye height.                                                     | The viewer meets the subject as an equal; the neutral default.              |\n| Low angle           | Below the subject, looking up.                                                            | The subject should feel big, threatening or heroic.                         |\n| High angle          | Above the subject, looking down.                                                          | The subject should feel small, trapped or overlooked.                       |\n| Worm's-eye          | From the ground, looking almost straight up.                                              | A towering subject, or a small creature's view of a big world.              |\n| Bird's-eye          | Straight down from above (also: overhead, top shot).                                      | Showing a layout, a pattern, or a character lost in space.                  |\n| Dutch angle         | The horizon tilted.                                                                       | Unease, a world off balance, a mind going wrong; use once, not as a habit.  |\n| Over-the-shoulder   | Past one character's shoulder at another.                                                 | Two characters facing each other, so the viewer knows who sees whom.        |\n| Point of view (POV) | What a character sees, from their eyes.                                                   | The viewer should share a discovery at the same instant the character does. |\n| Rear three-quarter  | Behind the subject and to one side, seeing the back of the head and the side of the face. | Following someone into a place while still reading their reaction.          |\n| Profile             | Straight from the side.                                                                   | A clean silhouette, a race, two faces in opposition.                        |\n\n## Moves: how the camera travels\n\n| Term                        | What it is                                                                                                                         | Use it when                                                                     |\n| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |\n| Locked off                  | The camera does not move at all.                                                                                                   | The action inside the frame is the event; also for deadpan comedy.              |\n| Pan                         | The camera turns left or right on its axis.                                                                                        | Following a subject across, or revealing what sits beside it.                   |\n| Tilt                        | The camera turns up or down on its axis.                                                                                           | Revealing height: from feet to face, from a door to the tower above it.         |\n| Push in (dolly in)          | The camera travels toward the subject.                                                                                             | Growing attention or tension; the moment a realisation lands.                   |\n| Pull out (dolly out)        | The camera travels away from the subject.                                                                                          | A reveal of context, loneliness, or the size of a problem.                      |\n| Truck (track)               | The camera travels sideways alongside the subject.                                                                                 | Keeping pace with someone walking or running past a world.                      |\n| Rear three-quarter tracking | Travelling behind and to one side of a moving subject.                                                                             | A chase or a walk-in where the viewer rides along and still sees the face.      |\n| Leading shot                | Travelling backward in front of a moving subject.                                                                                  | A character advancing on the viewer; a confrontation on the move.               |\n| Crane up / crane down       | The camera rises or sinks through space.                                                                                           | Opening up a scene or settling down into it; a lift into a wide.                |\n| Orbit (arc)                 | The camera circles the subject.                                                                                                    | A character at the centre of a turning point; showing an object from all sides. |\n| Foreshortened push          | A push in with a wide lens close to a near object, so the near thing looms huge and the far thing stays small.                     | Exaggerated action and depth: a fist, a foot or a prop thrust at the lens.      |\n| Handheld                    | Small, organic shake.                                                                                                              | Urgency, documentary feel, a character's nerves; never by default.              |\n| Dolly zoom                  | The camera travels one way while the lens zooms the other, so the subject holds its size and the background stretches or squeezes. | A sudden dread or a world tilting under a character.                            |\n\n## Zooms and focus: changing the lens, not the place\n\n| Term               | What it is                                                                              | Use it when                                                                     |\n| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |\n| Zoom in / zoom out | The lens narrows or widens; the camera stays put.                                       | A deliberate, slightly artificial look at a detail.                             |\n| Snap zoom          | A very fast zoom that stops dead on a detail.                                           | Pointing at the one thing the viewer must notice; comic emphasis.               |\n| Crash zoom         | A snap zoom fast enough to feel like an impact, often with a sound.                     | A shock, a reveal, a punchline accent.                                          |\n| Smash zoom         | A crash zoom timed onto a hard sound or an action peak, landing on an extreme close-up. | The single loudest beat of a gag; once per piece.                               |\n| Rack focus         | Focus shifts from a near subject to a far one (or back) inside one shot.                | Moving the viewer's attention without a cut: from a hand to the face behind it. |\n| Shallow focus      | Only a thin slice of depth is sharp.                                                    | Isolating one subject from a busy world.                                        |\n| Deep focus         | Near and far are both sharp.                                                            | Two events at different depths that the viewer must read together.              |\n\n## Shot sizes: how much of the subject\n\n| Term             | What it is                              | Use it when                                                       |\n| ---------------- | --------------------------------------- | ----------------------------------------------------------------- |\n| Extreme wide     | The place dominates; figures are small. | Establishing a world, or isolating a character in it.             |\n| Wide (full)      | The whole body, head to toe, with room. | Physical comedy and action: the body has to read.                 |\n| Medium           | Waist up.                               | Conversation and gesture.                                         |\n| Close-up         | The face.                               | Emotion and reaction.                                             |\n| Extreme close-up | One feature: an eye, a mouth, a button. | The detail that carries the beat; a reaction pushed to its limit. |\n| Insert           | A close shot of an object or a hand.    | A prop that will matter later; a callback's setup.                |\n\n## Joins: how one shot hands over to the next\n\n| Term                       | What it is                                                                         | Use it when                                                      |\n| -------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- |\n| Hard cut                   | The next shot simply replaces this one.                                            | The default; keep the eye-line and screen direction.             |\n| Smash cut                  | An abrupt cut from one mood or volume to its opposite.                             | Comic contrast: from calm to chaos, from a boast to its failure. |\n| Whip pan                   | A pan so fast the image blurs into streaks.                                        | Switching attention to something beside the subject with energy. |\n| Whip cut (whip transition) | Two whip pans joined in the blur, so one shot hands over to another place or time. | Fast movement between places while keeping momentum.             |\n| Match cut                  | Two shots joined on a shared shape, movement or sound.                             | A clever link between two places, objects or moments.            |\n| Continuous take            | No cut at all; the camera moves through the action.                                | A piece of one shot; immersion; when a cut would cheat a trick.  |\n\n## What the camera can see\n\nA video model draws what the frame shows and nothing else. Write each\nbeat from where the camera stands, and check that what the beat needs\nis on the camera's side of things.\n\n| Term                  | What it is                                                                                                     | Use it when                                                                                              |\n| --------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |\n| Screen direction      | Left and right as the viewer sees the frame, never the character's own left and right.                         | Every movement and every look: \"runs to frame left\", \"glances screen right\".                             |\n| Camera side of a face | The side of a face turned toward the lens; only that side can be drawn.                                        | Saying which cheek, eye or profile shows: a profile shows one eye, a three-quarter view one and a bit.   |\n| Readable expression   | An expression reads only on a face turned toward the camera, at a size that shows the eyes and mouth.          | A reaction carries the beat: turn the face to the lens and frame a close-up or a medium close-up.        |\n| Light from the camera | Light direction written from the camera's position: from frame left, from behind the subject, toward the lens. | Any light that matters: \"rim light from behind, the face toward the lens in shadow\".                     |\n| Framing for the feet  | Footwork exists only in a framing that includes the feet: a full shot, a wide, or a low shot at floor level.   | Steps, slips, tiptoes, a skid or a dance: never ask a medium shot for them.                              |\n| The back of a head    | An over-the-shoulder shot shows the back of the near character's head and the far character's face.            | Two characters facing each other: give the expression to the one facing the lens.                        |\n| The 180-degree line   | An imaginary line between two subjects; the camera stays on one side of it across cuts so each keeps its side. | Every cut between two subjects or along a chase: if one runs left to right, they still do after the cut. |\n\n## Habits that keep a video prompt readable\n\n- One named move per beat. Two moves at once (an orbit and a crash zoom)\n  read as noise to a model and to a viewer.\n- Keep screen direction: a subject moving left to right keeps doing so\n  across beats unless a shot shows the turn.\n- Motivate every move by what it follows or reveals; a move for its own\n  sake is the first thing a viewer feels as fake.\n- Save the fastest move (crash zoom, smash zoom, whip) for the beat that\n  needs it. Used everywhere, none of them lands.\n- Write only what the frame shows: no thoughts, no reasons, nothing\n  behind a head or off the frame's edge. If a beat needs it, move the\n  camera so it is seen.\n- Leave the seconds to the beats' timing. A camera line names the move\n  and where it lands; a move that runs over several beats is written\n  once, on the beat it starts.\n";
 // src/skill/references/negatives.md
@@ -13153,8 +13200,8 @@ const linesOf = (text) => text.split(/\r\n|\r|\n/).filter((line) => line.trim() 
 const blank = (line) => line.trim() === "";
 /** What opens a line; in "-2 °C" the sign is the text's own (D-86). */
 const BULLET = /^ *- /;
-/** The spaces a line opens with, with its bullet and what follows that. */
-const opening = (line) => /^[ \t]*(?:- +)?/.exec(line)?.[0] ?? "";
+/** The indent of a line, with its bullet if it has one. */
+const OPENS = /^ *(?:- )?/;
 /** A line's text as it is written, but for the spaces each of its lines ends in, which are the page's. */
 const written = (block) => block.raw.map((line) => line.replace(/[ \t]+$/, "")).join("\n");
 /** A prompt as a tree: a heading holds its section or shot, and a line the lines indented under it. */
@@ -13210,34 +13257,32 @@ function blocksOf(text) {
 	};
 }
 /**
-* A line's text without its bullet, with one space for each run of them and
-* no blank line. What stands in quotes or brackets is as it was written
-* (D-93), so each quote of a copy is compared with the one in its place.
+* A line's text without its indent and its bullet, and as it is written in
+* all else (D-94): the spaces after the bullet, the indent of each further
+* line and the spaces between words are part of it, so a copy that changes
+* one has another text. Only the blank lines outside quotes are set aside.
 */
 function bodyOf(block) {
-	const text = written(block).replace(BULLET, "");
-	const tidy = (part) => part.replace(/[ \t]*\n\s*/g, "\n").replace(/[ \t]+/g, " ");
+	const text = written(block).replace(block.depth > 2 ? OPENS : "", "");
 	let made = "";
 	let from = 0;
 	for (const [a, b] of heldIn(text)) {
-		made += tidy(text.slice(from, a)) + text.slice(a, b + 1);
+		made += text.slice(from, a).replace(/\n+/g, "\n") + text.slice(a, b + 1);
 		from = b + 1;
 	}
-	return (made + tidy(text.slice(from))).trim();
+	return made + text.slice(from).replace(/\n+/g, "\n");
 }
 /**
-* Whether the copy's line stands where the draft's does on the page (D-93).
-* Its indent says what it is under: one space more or less, or a second one
-* after the bullet, and Markdown puts the lines below it beside it.
+* Whether the copy's line stands where the draft's does on the page (D-93):
+* its indent and its "- " are the draft's, and so are the blank lines that
+* change what a line is. All other spaces are in its text.
 */
 function placedAlike(from, to) {
-	const [was, is] = [opening(from.raw[0] ?? ""), opening(to.raw[0] ?? "")];
-	if (is !== was && is !== was.replace(/- +$/, "- ")) return false;
-	if (!BULLET.test(was) && (from.parent?.depth ?? 0) > 2 && from.gap > 0 !== to.gap > 0) return false;
-	const [old, now] = [from, to].map((block) => block.raw.slice(1).filter((line) => !blank(line)).map(opening));
+	const [was, is] = [from, to].map((block) => OPENS.exec(block.raw[0] ?? "")?.[0]);
+	if (is !== was) return false;
+	if (!was?.endsWith("- ") && (from.parent?.depth ?? 0) > 2 && from.gap > 0 !== to.gap > 0) return false;
 	const set = (from.depth - 3) * 2 + 2 + 4;
-	if ([...old, ...now].some((indent) => indent.search(/\S|$/) >= set) && from.raw.map(blank).join() !== to.raw.map(blank).join()) return false;
-	return old.length === now.length ? old.every((indent, n) => indent === now[n]) : now.every((indent) => old.includes(indent));
+	return ![from, to].some((block) => block.raw.slice(1).some((line) => !blank(line) && line.search(/\S/) >= set)) || from.raw.map(blank).join() === to.raw.map(blank).join();
 }
 /** What opens a line and says what it is or when: kept as long as the line is. */
 const LEAD = /^(?:(?:From|At) [\d.]+ s(?:, [^:]*)?|As the shot (?:starts|ends)|Action|(?:Camera|Performance|Sound|Music)\b[^:]{0,80}|Into (?:this|the next) shot|Out of this shot|Opening|Ending|Throughout|[^:]{0,40}, kept across every cut):/u;
@@ -13381,7 +13426,6 @@ const MOST_STEPS = 2e6;
 /** Whether text `to` is text `from` with whole sentences, or whole parts of one, taken out. */
 function cutsOnly(from, to, entries) {
 	const all = clausesOf(from, entries);
-	const flat = (mark) => mark.trim() === "" ? [mark] : [mark, mark.replace(/\n/g, " ")];
 	let steps = 0;
 	/** Where the copy can go on after part `i`, kept, whose text ends at `at`: the next part it keeps, and its end. */
 	function* after(i, at) {
@@ -13390,6 +13434,7 @@ function cutsOnly(from, to, entries) {
 		let opener = -1;
 		let apart = 0;
 		let joins = i < 0 ? [""] : [];
+		let line = "";
 		for (let j = i + 1; j < all.length; j += 1) {
 			steps += 1;
 			const part = all[j];
@@ -13404,12 +13449,13 @@ function cutsOnly(from, to, entries) {
 			if (last && i >= 0) {
 				if (last.apart > apart) joins = [];
 				apart = Math.max(apart, last.apart);
-				if (last.apart === apart) {
-					for (const mark of flat(last.mark)) if (!joins.includes(mark)) joins.push(mark);
-				}
+				if (last.apart === apart && !joins.includes(last.mark)) joins.push(last.mark);
+				const spaces = last.mark.slice(last.mark.trimEnd().length);
+				if (spaces.includes("\n")) line = spaces;
 			}
 			if (part.sentence === tied || part.half === opener) continue;
-			for (const join of joins) {
+			for (const mark of joins) {
+				const join = line === "" ? mark : mark.trimEnd() + line;
 				if (!to.startsWith(join, at)) continue;
 				for (const form of part.forms) {
 					const opened = j === 0 || last?.apart === 3;
@@ -13464,6 +13510,8 @@ function fits(from, to) {
 	if (!to.body.startsWith(lead)) return null;
 	const rest = (body) => body.slice(lead.length).trim();
 	if (rest(to.body) === "") return lead === "" ? null : "cut";
+	const spaces = (body) => /^\s*/.exec(body.slice(lead.length))?.[0] ?? "";
+	if (spaces(from.body) !== spaces(to.body)) return null;
 	return cutsOnly(rest(from.body), rest(to.body), lead === "Not allowed, seen or heard (an entry that itself says \"no\" is the same ban, never its opposite): ".trim()) ? "cut" : null;
 }
 /** The copy's lines on the draft's: in order, and each under the line it stands under in the draft. */
@@ -13548,8 +13596,11 @@ function markWhole(at, model) {
 	take(1, "The opening sentence");
 	for (const section of model.sections) {
 		take(1);
-		if (section.key === "negatives") take(1);
-		else for (const p of section.parts) {
+		if (section.key === "negatives") {
+			const text = negativeText(section.parts);
+			markQuoted(at.slice(n), text);
+			take(linesOf(text).length);
+		} else for (const p of section.parts) {
 			markQuoted(at.slice(n), p.text.replace(/\r\n?/g, "\n"));
 			take(linesOf(bullets([p]).join("\n")).length, p.whole ? section.key === "cards" ? "A card" : section.key === "art-direction" ? "The person's anchor" : "The rule on what is spoken" : void 0);
 		}
@@ -13597,7 +13648,7 @@ function checkFinalPrompt(input) {
 		if (plain.size > matched.size) matched = plain;
 	}
 	const placed = new Set(matched.values());
-	const shown = (block) => block.body.replace(/\s+/g, " ");
+	const shown = (block) => block.body.replace(/\s+/g, " ").trim();
 	const problems = [];
 	const orphans = /* @__PURE__ */ new Map();
 	const taken = /* @__PURE__ */ new Set();
@@ -13642,8 +13693,9 @@ function checkFinalPrompt(input) {
 	for (const [from, to] of matched) {
 		if (from === draft.root) continue;
 		if ((to.depth < 3 || to.body === leadOf(to.body)) && to.kids.length === 0 && (from.kids.length > 0 || from.body !== to.body)) problems.push(`"${shown(to)}" has nothing left under it.`);
-		const texts = to.body.split("\n");
-		const before = new Set(from.body.split("\n"));
+		const linesIn = (body) => body.split("\n").map((line) => line.trim());
+		const texts = linesIn(to.body);
+		const before = new Set(linesIn(from.body));
 		for (const line of texts) if (to.depth > 2 && !before.has(line) && makesStructure(line)) problems.push(`"${line}" now opens with a mark that makes a heading, a list or a quote of it: leave the words before it, or cut it too.`);
 	}
 	const cuts = draft.all.flatMap((from) => {
