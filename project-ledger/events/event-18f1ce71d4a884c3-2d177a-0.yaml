@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1ce71d4a884c3-2d177a-0
+title: Records updated
+status: recorded
+description: Checks after D-98
+refs:
+- S-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T18:11:54.591Z
+updated_at: 2026-12-16T18:11:54.591Z
+data:
+  recorded_at: 2026-12-16T18:11:54.591Z
+  revisions:
+    S-30: f01fd7cb19dddfbe33217f1c5f68bac9501a6ab80985e90d4e33fa9d012c061d
+  transitions:
+  - after_revision: f01fd7cb19dddfbe33217f1c5f68bac9501a6ab80985e90d4e33fa9d012c061d
+    before_revision: 6d5777e50cf37c2cebcc36e21e313bc23d96146f40bd6b4295d600d1a90e0607
+    from: pending
+    id: S-30
+    kind: story
+    to: pending

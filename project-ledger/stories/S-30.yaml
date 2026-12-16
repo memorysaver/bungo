@@ -47,21 +47,22 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-16T16:22:59.234Z
-updated_at: 2026-12-16T18:10:56.737Z
+updated_at: 2026-12-16T18:11:54.590Z
 data:
   released_in: 0.24.1
   verification:
     base: edc8712
-    candidate: 043ad61c6fe4ebfa9dc6d42f5045923c3cfc5092
+    candidate: 6b31d3aba5abc8dc2a48603503d6ff63857fe64a
     checks:
       aep_check: PASS
       aep_spec_check: PASS
       hygiene: grep over the diff and the commit messages clean but for the co-author trailer
-      npm_run_bundle: dist/cli.mjs as committed (sha256 e176cf5d8ac93cd816df1ef691aac97a1e1867e2e8626f150599327bbc045926)
+      npm_run_bundle: dist/cli.mjs as committed (sha256 60299eb4bb5514efcc010aa642af45a24e05f0bed99c6888e69d121083e4d5f3)
       npm_run_check: PASS (no warnings, lint errors or type errors in 128 files)
-      npm_test: 'PASS, two runs (npm test -- --maxWorkers=4: 69 files, 1395 tests)'
+      npm_test: 'PASS, two runs (npm test -- --maxWorkers=4: 69 files, 1,400 tests)'
     earlier_failure: 'One full run before this candidate failed: an exhaustive test of the final pass took over 5 s as one case. It is now one case a line, with the same coverage.'
     not_checked: 'No video was generated: whether the format gives better results is not measured.'
+    real_prompt_reading: Four findings on the renderer and the skill fixed (D-98), each code finding with a test that fails on f3d6944.
     recorded_on: 2026-12-17
     review_1: Approved with fixes; all ten findings fixed (D-96). The nine regression tests of the code findings fail on 1fc657b and pass on the candidate.
     review_2: Approved with fixes; all seven findings fixed (D-97), each code finding with a test that fails on 5848237.
