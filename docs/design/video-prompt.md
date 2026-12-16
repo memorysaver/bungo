@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-84)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-85)
 
 Status of the split: accepted; implemented for 0.24.0, not released.
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -6,12 +6,13 @@ D-82 gives the output two parts, the model prompt and the alignment sheet
 the first review of both, narrows what bungo leaves out to what is
 certain, points to the likely repeats it leaves, and makes the final pass
 a required step with a filed copy: `video-prompt.md` is the assembled
-draft, `final-prompt.md` the text to paste. D-83 makes Kling 4.5, text to video,
+draft, `final-prompt.md` the text to paste. D-85, after the second review,
+makes the check of that copy one of structure. D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-three are in "The two parts and the target (D-82 to D-84)" below; where an older
+four are in "The two parts and the target (D-82 to D-85)" below; where an older
 section describes the Markdown as eight sections, it describes the full
-record that `video-prompt.json` still keeps. Change C-45 carries the
-contract, replaces C-44, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
+record that `video-prompt.json` still keeps. Change C-46 carries the
+contract, replaces C-45 and C-44 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -180,8 +181,8 @@ text of its own and calls no video model.
 ```
 
 - `video_prompt` turns the mode on for that style. `{}` is enough;
-  `label` is optional free text, shown at the top of the prompt and kept
-  on the record. bungo never acts on it: it calls no model and picks none
+  `label` is optional free text, shown to the person (from 0.24.0 on the
+  alignment sheet only, never in the prompt) and kept on the record. bungo never acts on it: it calls no model and picks none
   (rules 5, 9 and 14). From 0.24.0 a label that names something else than
   Kling 4.5 is a warning, and changes neither the target, nor the format,
   nor the limits (D-83). A later layer's label
@@ -759,7 +760,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-84)
+## The two parts and the target (D-82 to D-85)
 
 ### The request
 
@@ -812,8 +813,16 @@ the shot.
 
 A field may name a scene by its id (the shot book's packet asks for music
 that way). The model sees shot numbers only, so an id is given as its
-shot ("strings enter at shot 2"). An id that could be a plain phrase
-("cold-open") is left as written and told to the person.
+shot, but only where it can be nothing else (D-85): an id made of "scene"
+and a number as it stands ("scene-2"), any other id after the word "scene"
+("strings enter at scene bridge"). "Tile A1" and "kitchen hum" are content
+and stay. The writer is asked for `scene <id>`. An id that stands alone
+and may mean the shot ("cold-open" anywhere, "bridge" in the music) is
+left as written and told, with its field.
+
+Seconds that differ only by arithmetic are one second where the prompt
+orders, groups and writes them (D-81), so 0.6000005 and 0.1 + 0.5000005
+print as one, the narration first.
 
 Sound for the whole piece has its own Audio section, as Kling's template
 has (asset roles, overall settings, sequence of events, audio). Whole-
@@ -831,7 +840,10 @@ same words are one instruction only in the same role over the same time.
 **Left out** is a whole field, never a sentence of one, because the
 sentences around it may lean on it, and only in these cases:
 
-- two fields of the whole piece in the same role (the look; the bed);
+- two fields of the whole piece in the same role (the person's anchor and
+  the piece's art direction; the sound and the bed). The space, the light
+  and the hands are three roles: "Screen left" under two of them is two
+  rules (D-85);
 - a cut both its shots give: the same words, or a known kind of cut beside
   that kind "on" a moment ("hard cut", "hard cut on the click");
 - a state a shot starts in that is the state the shot before ended in;
@@ -841,8 +853,11 @@ sentences around it may lean on it, and only in these cases:
 - the picture of a one-beat shot that is its action;
 - lens, focus, light, effect, colour, bed or music that every shot gives:
   once, "in every shot";
-- a negative given twice, and a ban that a line of the whole piece gives as
-  a sentence of its own ("No background music.").
+- a negative given twice, and a ban on music, narration, subtitles,
+  captions, a watermark or a logo that a line of the whole piece gives as a
+  sentence of its own ("No background music."). Any other ban stays: "no
+  bells" under the sound is about what is heard, and in the negatives about
+  what is seen too (D-85).
 
 Two texts are the same when every word, number and symbol is; only
 spacing, one closing stop and the first letter's case are set aside.
@@ -852,30 +867,60 @@ most of their telling words (word stems, or pairs of characters in a
 script without spaces, each weighed by how rare it is in the piece)
 between the whole piece, the cards, the shots, their beats and the
 negatives, and a shot's camera move beside its beats'. Two beats are never
-compared, nor one shot's events with another's: the same words there are
-two events. The sheet lists them under "Said more than once?" with every
+compared, nor one shot's events with another's, nor two things of one shot
+at different seconds (D-85): the same words there are two events, a click
+at 1 s and a click at 2 s. A place in the list gives its second. The sheet lists them under "Said more than once?" with every
 place, and `model.near_repeats` holds them. Shared words are not shared
 meaning, so the list has false ones and misses a repeat in quite other
 words; that is why it cuts nothing.
 
 **Cut** by the agent, in the final pass. It is required, with one defined
 output: the agent cuts in a copy of the draft and gives it to `bungo
-video-prompt --final <video-prompt id> --text-file <path>`. The host checks
-that each line of the copy is a line of the draft in its order, whole or
-with clauses or idle words out; that no "no", limit, side, number or sign
-left a clause that stays; and that the opening, the shots' headings, the
-seconds, the spoken lines, the text on screen, the anchor and the cards
-are whole. It refuses any other copy (`final_pass_invalid`) with every
-problem. It counts the copy's characters, lists every cut, writes
+video-prompt --final <video-prompt id> --text-file <path>`. It refuses
+what is not the draft with cuts only (`final_pass_invalid`), with every
+problem. Otherwise it counts the copy's characters, lists every cut, writes
 `final-prompt.md` beside the draft and records `video-prompt-final`.
-Whether a cut lost meaning stays the agent's and the person's to judge.
+
+The first check let words out of a clause unless they were on a list of
+words that decide. Two reviews took "cannot", "two" and "兩" out, and no
+list is ever complete. From D-85 the check is of structure, and what it
+accepts is safe by how it is built:
+
+- The draft is a tree: a section holds its shots, a shot its lines, a beat
+  or a second what is indented under it. A line of the copy is a line of
+  the draft under the same parent. So a line goes only with everything
+  under it, and a spoken line can never fall under another second. A
+  beat's words alone may go, with "- From 9 s:" left.
+- What goes out of a line is a whole sentence (or an entry of the
+  negatives), or a whole part of one between its marks. No word ever
+  leaves a part that stays, so no "cannot", number or direction can, in
+  any language.
+- The part that opens a sentence stays while the rest of its half does,
+  and a part with a "no", a limit, a side or a condition goes only with its
+  whole sentence: "No dog, cat or bird" without "No dog" is its opposite.
+- Two sentences stay two, quotes and brackets are never split, and no cut
+  leaves a text that Markdown reads as a heading, a list or a quote.
+
+**What the check cannot tell.** It reads marks and words, not meaning. The
+words for a "no" or a limit are a short list of English and Chinese, and
+decide only whether a _part_ may leave its sentence: in another language,
+or in words not on it, a part that limits the rest can still be cut. A
+whole sentence may be cut whatever it says, also one that another leans on
+("Only these. A cup."), and so may a beat with no spoken line, with all
+that is under it. A title, an abbreviation or a stop before a small letter
+makes it stricter, never looser. Every cut is listed for this reason, and
+whether one lost meaning stays the agent's and the person's to judge.
 
 The copy stands in the prompt's own evidence folder so that one folder
 holds the draft, the sheet and the text that was pasted. bungo writes it,
 not the agent, because only the host writes evidence (rule 2), and it can
 count and check what it writes. A copy with nothing cut is filed too, so
 "the text to paste" is always the same file. A later copy gets its own
-number and overwrites nothing.
+number and overwrites nothing; the latest filed is the one to paste, and
+the output names it. The sheet is filed before any copy is, so it says how
+to tell the latest. `bungo next` names the pass until a copy of the latest
+prompt is filed (`video_prompt_final`); it changes no stage and no
+recommendation (D-85).
 
 **Prevented** by the writer: its packet says that a scene never restates a
 rule of the whole piece in any words, that a picture never sums up its
@@ -925,8 +970,7 @@ the cards and the art direction carry the look in words.
 Warnings, never refusals: a piece over 45 seconds (and then the sheet
 gives no duration to set); a prompt over the limit; a prompt outside 4,000
 to 7,000 characters, a guide drawn from what current models take, told
-whatever `max_chars` the person set (a `max_chars` under 4,000 stops only
-the one for a short prompt); and a label that names something else, which
+whatever `max_chars` the person set, on both sides of it (D-85); and a label that names something else, which
 changes neither the target, nor the format, nor the limits. The warning
 past the length is one, for the guide and the person's number together,
 and names the steps: the final pass, then `bungo feel` and `bungo rewrite
@@ -1193,11 +1237,12 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios D-82 to D-84 add are in change C-45
-(`project-ledger/changes/C-45/specs/video-prompt/spec.md`): two-parts,
+The scenarios D-82 to D-85 add are in change C-46
+(`project-ledger/changes/C-46/specs/video-prompt/spec.md`): two-parts,
 one-shot-list, seconds-once, heard-in-order, quoted-cue, shot-names,
 left-out, never-left-out, near-repeats, negatives-line, target-limits,
-length-guide, other-label, final-pass, final-pass-refused, skill-rule.
+length-guide, other-label, final-pass, final-pass-refused, final-pass-tree, final-pass-parts,
+final-pass-latest, final-pass-pending, skill-rule.
 
 ## Open questions
 
