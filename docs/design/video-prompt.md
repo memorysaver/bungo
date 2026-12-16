@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-91)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-92)
 
 Status of the split: accepted; implemented for 0.24.0, not released.
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -13,13 +13,14 @@ rule, applied to the fields as they were written. D-88, after the fifth,
 makes that rule safe by default, and the dropping of bans too. D-89, after
 the sixth, closes gaps in both and lets the camera lines be cut. D-90,
 after the seventh, sets no capital aside and keeps quoted text whole over
-its lines. D-91, after the eighth, keeps an inch mark from ending a quote.
+its lines. D-91, after the eighth, keeps an inch mark from ending a quote,
+and D-92, after the ninth, a quote in the quote, in any script.
 D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-ten are in "The two parts and the target (D-82 to D-91)" below; where an older
+eleven are in "The two parts and the target (D-82 to D-92)" below; where an older
 section describes the Markdown as eight sections, it describes the full
-record that `video-prompt.json` still keeps. Change C-52 carries the
-contract, replaces C-51 and C-44 to C-50 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
+record that `video-prompt.json` still keeps. Change C-53 carries the
+contract, replaces C-52 and C-44 to C-51 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -768,7 +769,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-91)
+## The two parts and the target (D-82 to D-92)
 
 ### The request
 
@@ -991,14 +992,20 @@ accepts is safe by how it is built:
   longest that is plausible is taken (D-89); a plural's mark after a quote
   that closed before a comma or a stop ("'hot', …, the dogs' bowl") closes
   nothing (D-90). What never closes, or has one mark too many (5" tile), is
-  not split to its end. A mark after a number may be an inch inside the
-  quote ('"Small 5" frame, large 8" frame"'), and one before a letter or
-  after a space may open a quote in it: the quote then runs to the last
-  mark that could close it (D-91). So a quote that ends in a number may
-  hold more than it should ("Route 5" and a later quote), which only
+  not split to its end. A mark ends a quote for certain only when it
+  can do nothing but close (D-91, D-92): a space, the end or a mark that
+  ends text follows it, and it stands after no number (an inch, in '"Small
+  5" frame, large 8" frame"') and after no colon, dash or space that has a
+  space behind it too. Before text of any script it may open a quote in
+  the quote ("今晚放映："紅茶、吐司"特輯"). A mark in doubt is taken as inside,
+  and the quote runs to the last mark that could close it. So a quote may
+  be taken as longer than it is ("Route 5" and a later quote), which only
   refuses a cut or leaves a name with a warning (`src/core/quotes.ts`).
+- A quote that stays is as the draft has it, its spaces and lines too, and
+  a line keeps its "- ": in a list of readings that is a minus (D-92).
 - Where the draft has two equal lines and one of them is never cut, the one
-  left in the copy is that one (D-91).
+  left in the copy is that one (D-91). Cutting the never-cut one instead is
+  refused in those words, with the place of the one to keep (D-92).
 - A quote or a bracket that runs over several lines of a field, a list in
   it too, is one thing: all its lines stay as they are, or all go (D-90).
   The words a sound stands on (`Sound on "Listen: red, tea": clack`) are
@@ -1366,8 +1373,8 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios D-82 to D-91 add are in change C-52
-(`project-ledger/changes/C-52/specs/video-prompt/spec.md`): two-parts,
+The scenarios D-82 to D-92 add are in change C-53
+(`project-ledger/changes/C-53/specs/video-prompt/spec.md`): two-parts,
 one-shot-list, seconds-once, heard-in-order, quoted-cue, shot-names,
 left-out, never-left-out, near-repeats, negatives-line, target-limits,
 length-guide, other-label, final-pass, final-pass-refused, final-pass-tree, final-pass-parts,
@@ -1378,7 +1385,8 @@ listed-names, name-inside-a-name, names-as-text, ban-with-a-time,
 final-pass-case, too-short, capitals-that-count, ban-of-a-part,
 ids-of-any-characters, camera-line-cuts, capitals-are-words, final-pass-cue,
 final-pass-quoted-lines, final-pass-number, printed-alike, inch-marks,
-final-pass-equal-lines, final-pass-unrecorded, skill-rule.
+final-pass-equal-lines, final-pass-unrecorded, quotes-in-quotes,
+final-pass-quoted-signs, final-pass-dry-run, skill-rule.
 
 ## Open questions
 
