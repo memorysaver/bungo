@@ -41,6 +41,19 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-16T16:22:59.234Z
-updated_at: 2026-12-16T16:22:59.234Z
+updated_at: 2026-12-16T16:25:44.158Z
 data:
   released_in: 0.24.1
+  verification:
+    base: edc8712
+    candidate: 8853ccd43ac2425a1f9796060f9f38ff1fcafe82
+    checks:
+      aep_check: PASS
+      aep_spec_check: PASS
+      hygiene: grep over the diff and the commit messages clean but for the co-author trailer
+      npm_run_bundle: dist/cli.mjs as committed (sha256 dbc67f5d952d55ad4f855e8000d1e85b790a257880f4aa23e244027c2e186351)
+      npm_run_check: PASS (no warnings, lint errors or type errors in 128 files)
+      npm_test: 'PASS, three runs (npm test -- --maxWorkers=4: 69 files, 1380 tests)'
+    earlier_failure: 'One full run before this candidate failed: an exhaustive test of the final pass took over 5 s as one case. It is now one case a line, with the same coverage.'
+    not_checked: 'No video was generated: whether the format gives better results is not measured.'
+    recorded_on: 2026-12-17
