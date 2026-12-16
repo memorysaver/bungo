@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-88)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-89)
 
 Status of the split: accepted; implemented for 0.24.0, not released.
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -10,12 +10,13 @@ draft, `final-prompt.md` the text to paste. D-85, after the second review,
 makes the check of that copy one of structure. D-86, after the third,
 closes what was left in it. D-87, after the fourth, gives scene names one
 rule, applied to the fields as they were written. D-88, after the fifth,
-makes that rule safe by default, and the dropping of bans too. D-83 makes Kling 4.5, text to video,
+makes that rule safe by default, and the dropping of bans too. D-89, after
+the sixth, closes gaps in both and lets the camera lines be cut. D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-seven are in "The two parts and the target (D-82 to D-88)" below; where an older
+eight are in "The two parts and the target (D-82 to D-89)" below; where an older
 section describes the Markdown as eight sections, it describes the full
-record that `video-prompt.json` still keeps. Change C-49 carries the
-contract, replaces C-48 and C-44 to C-47 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
+record that `video-prompt.json` still keeps. Change C-50 carries the
+contract, replaces C-49 and C-44 to C-48 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -764,7 +765,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-88)
+## The two parts and the target (D-82 to D-89)
 
 ### The request
 
@@ -845,8 +846,9 @@ A name is the word "scene" and an id, or an id that itself says "scene" or
    such as "and", "starts"; "scene kitchen noises" and "scene 1 cup falls"
    are none.
 4. **No number and no other id is listed with it:** "scene 3 and 4", "scene
-   3 to the 4th", "scene kitchen and hall". A number on its own later in the
-   sentence is a doubt too; "2 ducks" and "at 5 s" are not.
+   3 to the 4th", "scene kitchen and hall". A number later in the sentence is a
+   doubt too when a mark, "and", "to" or the sentence's end follows it;
+   "2 ducks" and "at 5 s" are not.
 5. **It is not text to be read or said.** Nothing in quotes is a name, and
    a name whose words the piece shows on screen, has spoken, or quotes
    anywhere is left in every field: the hand that points at a slate reading
@@ -867,7 +869,12 @@ What it cannot tell: a plain word that is an id ("bridge") is told only
 where it can be a place in the piece: after "scene", in the music, after
 "at" or "until" in the sound. "Tile A1" and "kitchen hum" stay as content.
 A slate described without quotes, whose words stand on no screen and in no
-line ("a board with scene-1 on it"), still reads as a reference.
+line ("a board with scene-1 on it"), still reads as a reference. Nor can it
+tell a scene meant by a number alone, away from the name and with a word
+after it, or in another sentence: "in scene-4 while 5 stays quiet" and "in
+scene-4. None in 5." give scene-4 its shot and leave the 5, with no
+warning (D-89). It is wrong only where ids are out of step with the shots,
+and the writer is told to name each scene with its own `scene <its id>`.
 
 Seconds that differ only by arithmetic are one second where the prompt
 orders, groups and writes them (D-81), so 0.6000005 and 0.1 + 0.5000005
@@ -903,16 +910,28 @@ sentences around it may lean on it, and only in these cases:
 - lens, focus, light, effect, colour, bed or music that every shot gives:
   once, "in every shot";
 - a negative given twice, and a ban on music, narration, subtitles,
-  captions, a watermark or a logo when a field of the whole piece is that
-  ban and nothing else ("No background music."). Beside any other words
+  captions, a watermark or a logo when the field that holds for the whole
+  piece is that ban and nothing else ("No background music."): the piece's
+  sound or the rule on narration for what is heard, its art direction for
+  what is seen. The space, the light, the hands, the performance, a bed and
+  the music are each a part of the piece, so a ban there is none of the
+  whole (D-89). Beside any other words
   ("From shot 4 to the end: / No music.", "A hum. No music.") the ban may
-  hold for less than the piece, so it stays in the negatives too, and both
-  places are listed for the final pass (D-88). Any other ban stays: "no
+  hold for less than the piece, so it stays in the negatives too. Both
+  places are listed for the final pass, also when the ban stands inside a
+  longer sentence ("No music until shot 4.") (D-88, D-89). Any other ban stays: "no
   bells" under the sound is about what is heard, and in the negatives about
   what is seen too (D-85).
 
 Two texts are the same when every word, number and symbol is; only
-spacing, one closing stop and the first letter's case are set aside.
+spacing, one closing stop and the capital of an ordinary first word are set
+aside. Where the capital may mean another thing the texts are compared as
+written (D-89): a first word of few letters or with a capital inside ("mA"
+and "MA", "MΩ" and "mΩ"), a known pair ("Polish" and "polish", "A scale"
+and "a scale"), and a name of this piece, one it writes with a capital
+inside a sentence, on a card or as a speaker ("Mochi" the cat, mochi on a
+plate). The list of known pairs is not complete; a word wrongly taken for
+one only leaves both texts in.
 
 **Pointed to**, and never touched, is what reads alike: texts that share
 most of their telling words (word stems, or pairs of characters in a
@@ -956,8 +975,9 @@ accepts is safe by how it is built:
   marks that quote are single and double quotes, straight and curly, and
   the angled, corner and lenticular ones, with spaces inside them or not. A
   single quote between two letters of a script that has apostrophes, or
-  after a word, is one; anywhere else it is a quote (D-87, D-88). Where one
-  could close in two places the longer is taken, and what never closes, or
+  after a shortened word ("the kids' club", "goin' home"), is one; anywhere
+  else it is a quote (D-87, D-88). Where one could close in two places the
+  longest that is plausible is taken (D-89), and what never closes, or
   has one mark too many (5" tile), is not split to its end
   (`src/core/quotes.ts`).
 - A part stands letter by letter as in the draft. Only a part that a cut
@@ -982,7 +1002,12 @@ that is under it: the beat before it then runs on over its seconds. A quote in m
 only contain one of the characters ("非常", "特別", "不鏽鋼", "無線電", the
 measure word "只") are let through; that list is short too, and a word not
 on it only makes the check stricter. A title, an abbreviation or a stop before a small letter
-makes it stricter, never looser. Every cut is listed for this reason, and
+makes it stricter, never looser. A stop before a focal length ends its
+sentence, so "— the duck walking past" and "50mm lens." can each go from
+bungo's own camera line (D-89); before another number it does after a word
+of four letters or more. After a short form ("No. 5", "approx. 3 steps") it
+does not; that list is short too, and a short form not on it can be parted
+from its number. Every cut is listed for this reason, and
 whether one lost meaning stays the agent's and the person's to judge.
 
 The copy stands in the prompt's own evidence folder so that one folder
@@ -1316,8 +1341,8 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios D-82 to D-88 add are in change C-49
-(`project-ledger/changes/C-49/specs/video-prompt/spec.md`): two-parts,
+The scenarios D-82 to D-89 add are in change C-50
+(`project-ledger/changes/C-50/specs/video-prompt/spec.md`): two-parts,
 one-shot-list, seconds-once, heard-in-order, quoted-cue, shot-names,
 left-out, never-left-out, near-repeats, negatives-line, target-limits,
 length-guide, other-label, final-pass, final-pass-refused, final-pass-tree, final-pass-parts,
@@ -1325,7 +1350,8 @@ final-pass-latest, final-pass-pending, final-pass-protected,
 final-pass-quotes, final-pass-moves, final-pass-sections, not-ready,
 exact-scene, whole-scene-name, names-before-words, never-another-shot,
 listed-names, name-inside-a-name, names-as-text, ban-with-a-time,
-final-pass-case, too-short, skill-rule.
+final-pass-case, too-short, capitals-that-count, ban-of-a-part,
+ids-of-any-characters, camera-line-cuts, skill-rule.
 
 ## Open questions
 
