@@ -324,7 +324,9 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   on: no music"), or under the hands or the space, stays in the negatives
   too, and the sheet lists both places: cut one only when the other holds
   for the whole piece. It always leaves out the whole field, never
-  part of one, and the sheet lists it. The same words in another role or
+  part of one, and the sheet lists it. Two fields that differ in so much as
+  a capital both stay ("Mochi" may be the cat and "mochi" the food); the
+  sheet lists the pair, so cut one when they mean the same. The same words in another role or
   at another time (a beat's performance a card also describes, a shot that
   ends as it started) are never touched. `video-prompt.json` keeps every
   field as filed.
@@ -400,7 +402,8 @@ file the draft unchanged.
      does, and a part that says no, or sets a limit, a side or a condition,
      goes only with its whole sentence. In a camera line what the move
      follows ("— the duck walking past") and the lens ("50mm lens.") can
-     each go on their own.
+     each go on their own. Quoted text, and the words a sound stands on
+     (`Sound on "…":`), are never cut in part, also over several lines.
 
    Every section keeps something: a pass never cuts the art direction, the
    audio or the negatives whole. A camera move that runs "on through the

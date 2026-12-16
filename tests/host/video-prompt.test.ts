@@ -755,6 +755,23 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     // The stage and what is next read as before.
     expect((await cli(["next", "--story", QUICK])).code).toBe(0);
 
+    // A copy whose file is gone gives its name to no other (D-90).
+    fs.renameSync(path.join(dir, "final-prompt.md"), path.join(world.root, "moved-1.md"));
+    const third = await ask();
+    expect(third.out).toContain("paste only this (final-prompt-3.md)");
+    expect(third.out).toContain("; final-prompt.md is on record and missing from the folder");
+    fs.renameSync(path.join(dir, "final-prompt-3.md"), path.join(world.root, "moved-3.md"));
+    // Not the last one's either, nor a file's that is on no record.
+    expect((await ask("--dry-run")).out).toContain("it would be final-prompt-4.md");
+    fs.writeFileSync(path.join(dir, "final-prompt-6.md"), "stray\n");
+    expect((await ask()).out).toContain("paste only this (final-prompt-7.md)");
+    const paths = readStoryOf(world, QUICK)
+      .records.filter((one) => one.type === "video-prompt-final")
+      .map((one) => (one as Record<string, any>)["evidence"]);
+    expect(paths).toEqual(
+      ["", "-2", "-3", "-7"].map((n) => `${record["evidence"]}/final-prompt${n}.md`),
+    );
+
     // A draft that is not as it was filed cannot be checked against.
     fs.writeFileSync(path.join(dir, "video-prompt.md"), copy);
     expect((await ask()).code).toBe(1);

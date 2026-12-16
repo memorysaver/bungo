@@ -32,6 +32,8 @@ interface Block {
   whole?: string;
   /** In the draft: it goes on with the never-cut text of the line before. */
   inner?: true;
+  /** In the draft: the lines, this one too, that one quote or bracket runs over (D-90). */
+  quoted?: readonly Block[];
 }
 
 const linesOf = (text: string): string[] =>
@@ -91,9 +93,32 @@ function blocksOf(text: string): { root: Block; all: Block[]; at: Block[] } {
 const LEAD =
   /^(?:(?:From|At) [\d.]+ s(?:, [^:]*)?|As the shot (?:starts|ends)|Action|(?:Camera|Performance|Sound|Music)\b[^:]{0,80}|Into (?:this|the next) shot|Out of this shot|Opening|Ending|Throughout|[^:]{0,40}, kept across every cut):/u;
 
+/**
+ * The lead of a sound on quoted words (D-90). The words may hold a colon and
+ * quotes of their own, so it runs to the last place it could end at: no cut
+ * reaches into them.
+ */
+const CUE = /^Sound on "[\s\S]*":(?=\s|$)/u;
+
 function leadOf(body: string): string {
   if (body.startsWith(NEGATIVES_LEAD.trim())) return NEGATIVES_LEAD.trim();
-  return LEAD.exec(body)?.[0] ?? "";
+  const cue = CUE.exec(body)?.[0];
+  if (cue !== undefined) return cue;
+  const lead = LEAD.exec(body)?.[0] ?? "";
+  // A colon inside a quote or a bracket ends no lead.
+  return heldIn(body).some(([a, b]) => a < lead.length && lead.length <= b) ? "" : lead;
+}
+
+/** The stretches of a text that are never split: what stands in quotes or in brackets. */
+function heldIn(text: string): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const end = quoteEnd(text, i);
+    if (end === -1) continue;
+    out.push([i, end]);
+    i = end;
+  }
+  return out;
 }
 
 /**
@@ -135,7 +160,7 @@ const MARK = /(?:[.,;:!?…]+(?=\s|$)|[。，；：！？、…]+|\s+–(?=\s)|\
 
 /** What ends in a stop that ends no sentence before a number: "No. 5", "approx. 3 steps", "e.g. 50mm". */
 const SHORT_FOR_MORE =
-  /(?<!\p{L})(?:\p{L}|nos?|nrs?|num|approx|appr|ca|circa|cf|vs|vols?|figs?|pp|pgs?|min|max|secs?|hrs?|est|abt|ave|chs?|scs?|eps?|pts?|art|incl|excl|inc|ext|int|temp|lat|dist|deg|avg|std|ref|etc|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)$/iu;
+  /(?<!\p{L})(?:\p{L}|nos?|nrs?|num|approx|appr|ca|circa|cf|vs|vols?|figs?|pp|pgs?|min|max|secs?|hrs?|est|abt|ave|chs?|scs?|eps?|pts?|art|incl|excl|inc|ext|int|temp|lat|dist|deg|avg|std|ref|etc|chaps?|sects?|subsects?|bldgs?|blvd|appx|appx?s|para|paras|eqns?|exhs?|tbls|illus|prob|vers|edns?|sched|seqs|segs|qtrs?|pkts?|tbsps?|tsps|serv|depts?|stns?|circ|equiv|aver|capt|corp|lieut|approxs|nums|mins|refs|temps|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)$/iu;
 /** A focal length, as bungo's own camera line starts a sentence with: "50mm lens", "24-70 mm". */
 const FOCAL = /^\d+(?:\.\d+)?(?:\s?[-–]\s?\d+(?:\.\d+)?)?\s?mm(?!\p{L})/iu;
 
@@ -373,6 +398,36 @@ function align(draft: Block, copy: Block): Map<Block, Block> {
   return matched;
 }
 
+/**
+ * Say of the lines of one field which of them a quote or a bracket runs
+ * over (D-90): a list inside a quote is the quote's, not the field's.
+ */
+function markQuoted(at: readonly Block[], text: string): void {
+  const cue = CUE.exec(text)?.[0].length ?? 0;
+  const held = [
+    ...(cue > 0 ? [[0, cue] as [number, number]] : []),
+    ...heldIn(text.slice(cue)).map(([a, b]): [number, number] => [a + cue, b + cue]),
+  ];
+  let n = 0;
+  let start = 0;
+  let run: Block[] = [];
+  const close = (): void => {
+    const lines = [...new Set(run)];
+    if (lines.length > 1) for (const block of lines) block.quoted = lines;
+    run = [];
+  };
+  for (const line of text.split("\n")) {
+    const block = blank(line) && start > 0 ? undefined : at[n];
+    if (!held.some(([a, b]) => a < start && b >= start)) close();
+    if (block) {
+      run.push(block);
+      n += 1;
+    }
+    start += line.length + 1;
+  }
+  close();
+}
+
 /** Say of each line of the draft that is never cut what it is, from the model's own parts. */
 function markWhole(at: readonly Block[], model: ModelPrompt): void {
   let n = 0;
@@ -389,7 +444,8 @@ function markWhole(at: readonly Block[], model: ModelPrompt): void {
     take(1);
     if (section.key === "negatives") take(1);
     else
-      for (const p of section.parts)
+      for (const p of section.parts) {
+        markQuoted(at.slice(n), p.text.replace(/\r\n?/g, "\n"));
         take(
           linesOf(bullets([p]).join("\n")).length,
           p.whole
@@ -400,13 +456,16 @@ function markWhole(at: readonly Block[], model: ModelPrompt): void {
                 : "The rule on what is spoken"
             : undefined,
         );
+      }
     for (const shot of section.shots ?? []) {
       take(1, "A shot's heading");
-      for (const p of shot.parts)
+      for (const p of shot.parts) {
+        markQuoted(at.slice(n), p.text.replace(/\r\n?/g, "\n"));
         take(
           linesOf(bullets([p]).join("\n")).length,
           p.whole ? "A spoken line or text on screen" : undefined,
         );
+      }
     }
   }
 }
@@ -488,6 +547,14 @@ export function checkFinalPrompt(input: { draft: string; model: ModelPrompt; tex
   }
   const still = new Set(copy.all.map((b) => `${b.depth} ${b.body}`));
   problems.push(...movesOverCuts(draft.all, matched));
+  // What one quote runs over stays as it is, or goes with all its lines (D-90).
+  for (const lines of new Set(draft.all.flatMap((b) => (b.quoted ? [b.quoted] : [])))) {
+    const left = lines.filter((b) => matched.has(b));
+    if (left.length === 0 || lines.every((b) => matched.get(b)?.body === b.body)) continue;
+    problems.push(
+      `A quote or a bracket runs over the lines ${lines.map((b) => `"${shown(b)}"`).join(", ")}, and only a part of them is left: keep them all as they are, or cut them all.`,
+    );
+  }
   // Each section stands in the model prompt: a pass cuts in it, never all of it (D-86).
   for (const section of draft.root.kids)
     if (section.raw[0]?.startsWith("## ") && !matched.has(section) && !orphans.has(section))

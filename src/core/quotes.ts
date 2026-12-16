@@ -55,6 +55,8 @@ function singleEnd(text: string, at: number): number {
   let end = -1;
   let between = -1;
   let sure = false;
+  // Whether the mark at `end` closed the quote with a comma or a stop behind it.
+  let closed = false;
   // How many quotes are open: one in another closes before the outer one does.
   let depth = 1;
   for (let i = at + 1; i < text.length; i += 1) {
@@ -71,9 +73,13 @@ function singleEnd(text: string, at: number): number {
       between = i;
       continue;
     }
+    // After 'hot', the mark in "the dogs' bowl" is a plural's and closes
+    // nothing (D-90); one further on that can only close still counts.
+    if (closed && /s/i.test(before) && /^\s\p{L}/u.test(text.slice(i + 1))) continue;
     end = i;
     sure = !JOINED.test(after) && !SHORTENED.test(text.slice(0, i));
     if (sure) depth -= 1;
+    closed = sure && depth <= 0 && /[.,;:!?。，；：！？、]/u.test(after);
   }
   if (end === -1) return text.length;
   return sure ? end : Math.max(end, between);

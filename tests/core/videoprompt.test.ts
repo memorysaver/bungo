@@ -36,7 +36,7 @@ import { checkFinalPrompt, isCutOf } from "../../src/core/finalprompt.ts";
 import { repetitivePiece } from "./video-fixtures.ts";
 import {
   alignmentMarkdown,
-  comparing,
+  sameKey,
   type AlignmentInput,
   NEGATIVES_LEAD,
   targetShare,
@@ -3550,9 +3550,10 @@ ${NEGATIVES_LEAD}captions or subtitles of any kind; a second cat.
   test("a move in the shot and in its one beat without another camera, a cut in two shots, and a state carried over are each said once, and the sheet lists them", () => {
     const built = build((doc) => {
       doc.scenes[1].camera = scene2Camera;
+      doc.scenes[1].beats[0].camera = "slow push in";
       doc.scenes[1].beats[1].camera = "Insert on the dent";
       doc.scenes[0].state = { start: "Lever up", end: "Toast down in the slots" };
-      doc.scenes[1].state = { start: "toast down in the slots.", end: "Toast in the sink" };
+      doc.scenes[1].state = { start: "Toast down in the slots.", end: "Toast in the sink" };
     });
     const second = shotOf(built.markdown, 2);
     expect(second).toContain("  - Camera: Slow push in — Pip leaning closer.");
@@ -3575,7 +3576,7 @@ ${NEGATIVES_LEAD}captions or subtitles of any kind; a second cat.
       },
       {
         from: "scenes.scene-2.state.start",
-        text: "toast down in the slots.",
+        text: "Toast down in the slots.",
         said_in: "scenes.scene-1.state.end",
       },
     ]);
@@ -3590,10 +3591,10 @@ ${NEGATIVES_LEAD}captions or subtitles of any kind; a second cat.
     const built = build((doc) => {
       doc.piece.art_direction = "Flat colour, thick ink outlines, a cream palette";
       doc.piece.continuity = { space: "The counter runs left to right.", light: null };
-      doc.piece.negatives = ["no second cat", "No second cat."];
+      doc.piece.negatives = ["no second cat", "no second cat."];
       doc.scenes[1].camera = scene2Camera;
       doc.scenes[0].state = { start: null, end: "The lever is down" };
-      doc.scenes[1].state = { start: "the lever is down.", end: "The lever is down" };
+      doc.scenes[1].state = { start: "The lever is down.", end: "The lever is down" };
     });
     const said = new Set(
       built.prompt.model.sections.flatMap((s) => [
@@ -3619,6 +3620,7 @@ ${NEGATIVES_LEAD}captions or subtitles of any kind; a second cat.
   test("a move that runs the whole shot is said by the shot, and one that runs on says how far", () => {
     const whole = build((doc) => {
       doc.scenes[1].camera = scene2Camera;
+      doc.scenes[1].beats[0].camera = "slow push in";
       doc.scenes[1].beats[0].camera_through = "end";
       delete doc.scenes[1].beats[2].camera;
     });
@@ -3637,15 +3639,15 @@ ${NEGATIVES_LEAD}captions or subtitles of any kind; a second cat.
 
   test("camera settings and sound every shot shares are said once for all shots", () => {
     const built = build((doc) => {
-      doc.scenes[1].camera = scene2Camera;
-      doc.scenes[0].sound = { bed: "Kitchen hum", music: null, cues: [] };
+      doc.scenes[1].camera = { ...scene2Camera, light: doc.scenes[0].camera.light };
+      doc.scenes[0].sound = { bed: "kitchen hum", music: null, cues: [] };
       doc.scenes[1].sound = { bed: "kitchen hum", music: null, cues: [] };
     });
     expect(built.markdown).toContain(
       "- Camera in every shot: 35mm lens, the whole counter in frame. Deep focus; Pip and the toaster both sharp. Soft window light from frame right.",
     );
     expect(built.markdown.match(/35mm/g)).toHaveLength(1);
-    expect(built.markdown).toContain("- Sound bed in every shot: Kitchen hum");
+    expect(built.markdown).toContain("- Sound bed in every shot: kitchen hum");
     expect(built.markdown.match(/kitchen hum/gi)).toHaveLength(1);
     // A setting only one shot differs in stays with each shot.
     const own = build((doc) => {
@@ -3767,7 +3769,7 @@ ${NEGATIVES_LEAD}captions or subtitles of any kind; a second cat.
       doc.piece.negatives = [
         "a second cat",
         "no subtitles",
-        "A second cat.",
+        "a second cat.",
         "no background music",
       ];
     });
@@ -3901,17 +3903,10 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     expect(built.markdown).toContain("-2 EV.");
     expect(built.markdown).toContain("+2 EV.");
     expect(built.markdown).not.toContain("in every shot: -2 EV");
-    const { key: sameKey } = comparing(new Set(["mochi"]));
     expect(sameKey("-2 EV")).not.toBe(sameKey("+2 EV"));
     expect(sameKey("A wait...")).not.toBe(sameKey("A wait."));
-    expect(sameKey("Kitchen  hum.")).toBe(sameKey("kitchen hum"));
-    // A capital is set aside only from a word that means the same without it (D-89).
-    for (const [a, b] of [
-      ["No music", "no music"],
-      ["A second cat", "a second cat"],
-      ["Hard cut", "hard cut"],
-    ])
-      expect(sameKey(a as string)).toBe(sameKey(b as string));
+    expect(sameKey("Kitchen  hum.")).toBe(sameKey("Kitchen\nhum"));
+    // No capital is set aside, not even a first word's (D-90).
     for (const [a, b] of [
       ["MΩ readings", "mΩ readings"],
       ["MA scale glowing", "mA scale glowing"],
@@ -3920,6 +3915,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       ["Polish on the shelf", "polish on the shelf"],
       ["Mochi on a plate", "mochi on a plate"],
       ["Жар", "жар"],
+      ["No music", "no music"],
     ])
       expect(sameKey(a as string), a).not.toBe(sameKey(b as string));
   });
@@ -4213,7 +4209,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     // The same scene in two spellings is one setting.
     const same = of("scene-1", "scene-2", (doc) => {
       doc.scenes[0].sound.music = "scene-1 theme";
-      doc.scenes[1].sound.music = "Scene-1 theme";
+      doc.scenes[1].sound.music = "scene scene-1 theme";
     });
     expect(same.markdown).toContain("- Music in every shot: shot 1 theme");
     // A card and the person's anchor stay as written, and are told.
@@ -4446,8 +4442,10 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     const units = build((doc) => {
       doc.piece.negatives = ["MΩ readings", "mΩ readings", "a second cat", "A second cat"];
     });
-    expect(units.markdown).toContain(`${NEGATIVES_LEAD}MΩ readings; mΩ readings; a second cat.`);
-    expect(units.prompt.model.left_out.map((l) => l.text)).toEqual(["A second cat"]);
+    expect(units.markdown).toContain(
+      `${NEGATIVES_LEAD}MΩ readings; mΩ readings; a second cat; A second cat.`,
+    );
+    expect(units.prompt.model.left_out).toEqual([]);
     const state = (end: string, start: string) =>
       build((doc) => {
         doc.scenes[0].state = { start: "lever up", end };
@@ -4456,17 +4454,153 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     const meter = state("mA scale glowing.", "MA scale glowing.");
     expect(meter).toContain("As the shot ends: mA scale glowing.");
     expect(meter).toContain("As the shot starts: MA scale glowing.");
-    // The cat of the piece, named in another field, and the food.
-    const cat = build((doc) => {
-      doc.scenes[0].picture = "The counter, with Mochi on it";
-      doc.scenes[0].state = { start: "lever up", end: "Mochi on the plate" };
-      doc.scenes[1].state = { start: "mochi on the plate", end: "lever down" };
-    }).markdown;
-    expect(cat).toContain("As the shot ends: Mochi on the plate");
-    expect(cat).toContain("As the shot starts: mochi on the plate");
-    expect(state("Toast in the slots", "toast in the slots")).not.toContain(
-      "As the shot starts: toast in the slots",
+    // A name is a name wherever else the piece writes it, or nowhere (D-90).
+    for (const picture of [
+      "The counter, with Mochi on it",
+      "A tabby named “Mochi” is on the counter.",
+      'A tabby named "Mochi" is on the counter.',
+      "A tabby — Mochi — is on the counter.",
+      "Mochi is on the counter.",
+      "The counter.",
+    ]) {
+      const cat = build((doc) => {
+        doc.scenes[0].picture = picture;
+        doc.scenes[0].state = { start: "lever up", end: "Mochi on the plate" };
+        doc.scenes[1].state = { start: "mochi on the plate", end: "lever down" };
+      });
+      expect(cat.markdown, picture).toContain("As the shot ends: Mochi on the plate");
+      expect(cat.markdown, picture).toContain("As the shot starts: mochi on the plate");
+      expect(cat.prompt.model.left_out.map((l) => l.text)).not.toContain("mochi on the plate");
+    }
+    // In the same letters it is still said once.
+    expect(state("Toast in the slots.", "Toast in  the slots")).not.toContain(
+      "As the shot starts: Toast in",
     );
+  });
+
+  test("what a capital keeps from being left out stays in both places (D-90)", () => {
+    const built = build((doc) => {
+      doc.scenes[1].beats[1].camera = "Insert on the dent";
+      doc.scenes[1].camera = { ...camera, camera_move: "slow push in", light: "Soft window light" };
+      doc.scenes[0].camera.light = "soft window light";
+      doc.scenes[0].sound = { bed: "Kitchen hum", music: null, cues: [] };
+      doc.scenes[1].sound = { bed: "kitchen hum", music: null, cues: [] };
+      doc.piece.negatives = ["a second cat", "A second cat"];
+    });
+    expect(built.prompt.model.left_out.map((l) => l.text)).toEqual(["hard cut"]);
+    expect(built.markdown.match(/soft window light/gi)).toHaveLength(2);
+    expect(built.markdown.match(/kitchen hum/gi)).toHaveLength(2);
+    // Nothing of it goes unsaid: the pass is shown each pair, however short.
+    const pairs = built.prompt.model.near_repeats.flatMap((n) =>
+      n.again.map((a) => [n.text, a.text, a.same_words]),
+    );
+    expect(pairs).toEqual(
+      expect.arrayContaining([
+        ["Kitchen hum", "kitchen hum", false],
+        ["a second cat", "A second cat", false],
+        ["slow push in", "Slow push in", false],
+      ]),
+    );
+    const states = build((doc) => {
+      doc.scenes[0].state = { start: "lever up", end: "Mochi sits" };
+      doc.scenes[1].state = { start: "mochi sits", end: "lever down" };
+    });
+    expect(
+      states.prompt.model.near_repeats.find((n) => n.text === "Mochi sits")?.again[0],
+    ).toMatchObject({ from: "scenes.scene-2.state.start", text: "mochi sits", same_words: false });
+  });
+
+  test("a ban wrapped over two lines is the ban it reads as (D-90)", () => {
+    const wrapped = (sound: string) =>
+      build((doc) => {
+        doc.piece.sound = sound;
+        doc.piece.negatives = ["No\nmusic", "a second cat"];
+      });
+    const whole = wrapped("No music.");
+    expect(whole.markdown).toContain(`${NEGATIVES_LEAD}a second cat.`);
+    expect(whole.prompt.model.left_out.map((l) => l.from)).toEqual(["piece.negatives[0]"]);
+    const held = wrapped("No music before the cut.");
+    expect(held.markdown).toContain(`${NEGATIVES_LEAD}No music; a second cat.`);
+    const pairs = held.prompt.model.near_repeats.filter((n) => n.from === "piece.sound");
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0]?.again.map((a) => a.text)).toEqual(["No music"]);
+    // All of both texts is one listed ban: only there the capital of its "no" is set aside.
+    const capital = build((doc) => {
+      doc.piece.sound = "No music.";
+      doc.piece.negatives = ["no music", "no subtitles", "No subtitles", "no Music"];
+    });
+    expect(capital.markdown).toContain(`${NEGATIVES_LEAD}no subtitles; no Music.`);
+    expect(capital.prompt.model.left_out.map((l) => l.text)).toEqual(["no music", "No subtitles"]);
+  });
+
+  test("the words a sound stands on are never cut (D-90)", () => {
+    const cue = 'Sound on "Listen: red, tea, green": clack, then a low hum, then a ring';
+    const ok = (to: string) => isCutOf(`- ${cue}`, `- ${to}`);
+    expect(ok('Sound on "Listen: red, green": clack, then a low hum, then a ring')).toBe(false);
+    expect(ok('Sound on "Listen: red, tea, green": clack, then a ring')).toBe(true);
+    for (const [from, to] of [
+      ['Sound on "Say "a: b, c, d": now": clack', 'Sound on "Say "a: b, d": now": clack'],
+      ['Sound on "It\'s 5": red, tea, green": clack', 'Sound on "It\'s 5": red, green": clack'],
+      ["Music from “red: tea, milk, jam”: soft", "Music from “red: tea, jam”: soft"],
+      ["Sound (a bell: low, dry, far): soft", "Sound (a bell: low, far): soft"],
+    ])
+      expect(isCutOf(`- ${from}`, `- ${to}`), from).toBe(false);
+    const built = build((doc) => {
+      delete doc.piece.dialogue_lock;
+      doc.scenes[1].dialogue = [{ speaker: "Pip", line: "Listen: red, tea, green" }];
+      doc.scenes[1].sound = {
+        bed: "kitchen hum",
+        music: null,
+        cues: [{ on: "Listen: red, tea, green", sound: "clack", serves: "the beat" }],
+      };
+    });
+    const line = 'Sound on "Listen: red, tea, green": clack';
+    expect(built.markdown).toContain(line);
+    const problems = (to: string) =>
+      checkFinalPrompt({
+        draft: built.markdown,
+        model: built.prompt.model,
+        text: built.markdown.replace(line, to),
+      }).problems;
+    expect(problems(line)).toEqual([]);
+    expect(problems('Sound on "Listen: red, green": clack')).not.toEqual([]);
+  });
+
+  test("a quote that runs over several lines stays whole, or goes with all of them (D-90)", () => {
+    const check = (picture: string, from: string, to: string): string[] => {
+      const built = build((doc) => {
+        doc.scenes[0].picture = picture;
+      });
+      const text = built.markdown.replace(from, to);
+      expect(text, from).not.toBe(built.markdown);
+      return checkFinalPrompt({ draft: built.markdown, model: built.prompt.model, text }).problems;
+    };
+    const menu = "A menu reads “Tea\n- toast\n- butter”.\n- A cup beside it.\n- A spoon.";
+    expect(check(menu, "  - toast\n", "").join("\n")).toContain(
+      "A quote or a bracket runs over the lines",
+    );
+    expect(check(menu, "  - butter”.\n", "")).not.toEqual([]);
+    expect(check(menu, "  - toast\n  - butter”.\n", "")).not.toEqual([]);
+    // What stands after the quote is the field's own, and the whole may go.
+    expect(check(menu, "  - A spoon.\n", "")).toEqual([]);
+    expect(check(menu, "  - A cup beside it.\n  - A spoon.\n", "")).toEqual([]);
+    expect(
+      check(
+        menu,
+        "- A menu reads “Tea\n  - toast\n  - butter”.\n  - A cup beside it.\n  - A spoon.\n",
+        "",
+      ),
+    ).toEqual([]);
+    for (const [picture, line] of [
+      ["A menu reads ‘Tea\n- toast\n- butter’.", "  - toast\n"],
+      ['A menu reads "Tea\n\n- toast\n- butter".', "  - toast\n"],
+      ["A menu: 「茶\n- 吐司\n- 奶油」。", "  - 吐司\n"],
+      ["A shelf (a cup\n- a spoon\n- a jar) in sun.", "  - a spoon\n"],
+      ["A menu reads “Tea\nand jam\n- toast\nand milk\n- butter”.", "  - toast\n  and milk\n"],
+    ] as const)
+      expect(check(picture, line, ""), picture).not.toEqual([]);
+    // A list with no quote around it is cut as before.
+    expect(check("A menu.\n- “toast”\n- “butter”", "  - “toast”\n", "")).toEqual([]);
   });
 
   test("a ban under the hands, the space or a part of the sound is no ban of the whole piece (D-89)", () => {
@@ -4612,6 +4746,11 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     for (const [from, to] of [
       ["- Bus No. 5 stops. Pip waits.", "- Bus No. Pip waits."],
       ["- Steps back approx. 3 steps. Pip waits.", "- Steps back approx. Pip waits."],
+      ["- A page of Chap. 3 lies open. Pip waits.", "- A page of Chap. Pip waits."],
+      ["- A page of Sect. 12 lies open. Pip waits.", "- A page of Sect. Pip waits."],
+      ["- The door of Bldg. 4 opens. Pip waits.", "- The door of Bldg. Pip waits."],
+      // Nor does a stop after a number, also before a focal length.
+      ["- Now — take 3. 50mm lens. Pip waits.", "- Now. 50mm lens. Pip waits."],
       ["- A prime, e.g. 50mm. Pip waits.", "- A prime, e.g. Pip waits."],
       ["- A zoom of approx. 50mm. Pip waits.", "- A zoom of approx. Pip waits."],
       ["- At take 3. 5 ducks walk. Pip waits.", "- At take 3. Pip waits."],
@@ -5191,6 +5330,8 @@ describe("the final-pass copy (D-84)", () => {
       ["- A sign ‘Rock ’n’ roll, tea, toast’3 hangs.", "- A sign ‘Rock ’n’ roll, toast’3 hangs."],
       ["- A sign ‘Goin’ home, tea, toast’now.", "- A sign ‘Goin’ home, toast’now."],
       ["- A sign ‘A ‘b’ c, ‘d’ e, f, g’ hangs.", "- A sign ‘A ‘b’ c, ‘d’ e, g’ hangs."],
+      ["- A sign ‘Fish’, the dogs’ tea, toast’ hangs.", "- A sign ‘Fish’, toast’ hangs."],
+      ["- A sign ‘A ‘b’, the dogs’ tea, f, g’ hangs.", "- A sign ‘A ‘b’, the dogs’ tea, g’ hangs."],
       ["- A sign ‘Don’t stop, thief, please", "- A sign ‘Don’t stop, please"],
     ] as const)
       expect(isCutOf(from, to), to).toBe(false);
@@ -5203,6 +5344,15 @@ describe("the final-pass copy (D-84)", () => {
       ["- The cats' bowl, the dogs' bowl, a cup", "- The cats' bowl, a cup"],
       ["- A sign 'Tea', a cup, a sign 'Cake'", "- A sign 'Tea', a sign 'Cake'"],
       ["- A sign 'Tea, toast' hangs. A cup.", "- A cup."],
+      // A plural's mark after a quote that has closed opens nothing again (D-90).
+      [
+        "- The cup says 'hot', a lid rattles, the dogs' bowl spins.",
+        "- The cup says 'hot', the dogs' bowl spins.",
+      ],
+      [
+        "- The cup says ‘hot’, a lid rattles, the dogs’ bowl spins.",
+        "- The cup says ‘hot’, the dogs’ bowl spins.",
+      ],
       [
         "- A sign ‘Tea’ hangs, a cup tips, Pip’s paw waits.",
         "- A sign ‘Tea’ hangs, Pip’s paw waits.",

@@ -255,72 +255,22 @@ export interface Line {
   whole?: true;
 }
 
-/** Short words that are the same with a capital and without; any other of three letters or fewer may be a unit or a sign ("Ma", "Pa"). */
-const SHORT_WORDS = new Set(
-  "the no not any all in on at to of or and by as a an if it its his her one two cut low".split(
-    " ",
-  ),
-);
-/** What "A" is the name of, and no article: the ampere scale, the string, the side of a record. */
-const LETTER_A =
-  /^a (?:scale|meter|metre|gauge|range|reading|side|string|key|note|chord|minor|major|flat|sharp|team|road|frame|roll|battery|level|grade|train|line|camera|cam|rating|fuse|current)(?!\p{L})/iu;
-/** Longer words that mean another thing with a capital: names of people, places, months, peoples and makers. */
-const OTHER_IN_CAPITALS = new Set(
-  (
-    "polish turkey china march august nice reading mobile lima jack mark bill rose will grace hope faith dawn " +
-    "frank drew chip cliff rich olive lily daisy violet iris ruby pearl amber jade ginger robin earth mercury " +
-    "mars venus saturn cancer lent pole swede dane scot slough bath cork swift java python apple windows titan " +
-    "catholic scone tangier rainier victor gene dean miles chase hunter mason cooper baker carter taylor " +
-    "summer autumn april june cherry hazel holly heather poppy melody harmony crystal sandy rusty dusty buddy " +
-    "bishop king prince duke brown white black gray grey green young long strong sharp shell ford dodge target " +
-    "amazon oracle meta alphabet visa champagne bordeaux cologne jersey guinea chile panama wales essex troy " +
-    "orange lincoln phoenix buffalo galaxy moon sunday state internet bible hamburger frankfurter labrador"
-  ).split(" "),
-);
-
-/** The words a piece writes with a capital where no sentence starts, or on a card, or as a speaker: its names. */
-function namesIn(texts: readonly string[], named: readonly string[]): ReadonlySet<string> {
-  const capitals = (text: string): string[] => text.match(/(?<![\p{L}\p{N}])\p{Lu}\p{Ll}+/gu) ?? [];
-  return new Set(
-    [
-      ...named.flatMap(capitals),
-      ...texts.flatMap((text) =>
-        [...text.matchAll(/(?<=[\p{L}\p{N},]['’")\]]?\s+)\p{Lu}\p{Ll}+/gu)].map((hit) => hit[0]),
-      ),
-    ].map((word) => word.toLowerCase()),
-  );
-}
-
-/** How the texts of one piece are compared. */
-export interface Comparing {
-  key: (text: string) => string;
-  same: (a: string | null | undefined, b: string | null | undefined) => boolean;
-}
-
 /**
  * How a text is compared (D-84). Two texts are the same only when every
- * word, number and symbol is: what is set aside is the spacing, one full
- * stop at the end, and the capital of an ordinary first word. "-2 EV" and
- * "+2 EV" are never the same. A first word that may mean another thing with
- * a capital is compared as it is written (D-89): one of few letters or with
- * a capital inside ("mA" and "MA", "MΩ" and "mΩ"), a known one ("Polish"),
- * and a name of the piece ("Mochi" the cat and mochi on a plate).
+ * word, number and symbol is, its capitals too: what is set aside is the
+ * spacing and one full stop at the end. "-2 EV" and "+2 EV" are never the
+ * same, nor are "mA" and "MA". No capital is set aside, not even a first
+ * word's (D-90): "Mochi on the plate" is the cat and "mochi on the plate"
+ * the food, and no rule can tell every such pair. Texts that differ in one
+ * both stay, and are listed for the final pass.
  */
-export function comparing(names: ReadonlySet<string>): Comparing {
-  const key = (text: string): string => {
-    const tight = text.normalize("NFC").replace(/\s+/g, " ").trim();
-    const bare = /(?:\.\.|…)$/.test(tight) ? tight : tight.replace(/[.。．]$/u, "").trimEnd();
-    const first = /^[A-Za-z][a-z]*(?![\p{L}\p{N}\p{M}_'’])/u.exec(bare)?.[0] ?? "";
-    const small = first.toLowerCase();
-    const ordinary =
-      (small.length > 3 || SHORT_WORDS.has(small)) &&
-      !LETTER_A.test(bare) &&
-      !OTHER_IN_CAPITALS.has(small) &&
-      !names.has(small);
-    return ordinary ? small + bare.slice(first.length) : bare;
-  };
-  return { key, same: (a, b) => said(a) && said(b) && key(a) === key(b) };
+export function sameKey(text: string): string {
+  const tight = text.normalize("NFC").replace(/\s+/g, " ").trim();
+  return /(?:\.\.|…)$/.test(tight) ? tight : tight.replace(/[.。．]$/u, "").trimEnd();
 }
+
+const same = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  said(a) && said(b) && sameKey(a) === sameKey(b);
 
 /**
  * A ban that means one thing wherever it is said, because what it names is
@@ -332,6 +282,18 @@ export function comparing(names: ReadonlySet<string>): Comparing {
  */
 const FORBIDS =
   /^(?:no|never any|without) (?:background music|music|narration|voice-?over|subtitles|captions|watermarks?|logos?)$|^(?:不要|請勿|请勿|禁止|不出現|不出现|無|无|沒有|没有)(?:任何)?(?:字幕|旁白|配樂|配乐|音樂|音乐|背景音樂|背景音乐|浮水印|水印)$/iu;
+
+/**
+ * Whether two texts are one such ban. Only here is a capital set aside, the
+ * one of its "no" (D-90): all of both is a phrase of the list above, so
+ * "No music" under the sound and "no music" in the negatives cannot be two
+ * things.
+ */
+const sameBan = (a: string, b: string): boolean => {
+  const [one, two] = [sameKey(a), sameKey(b)];
+  const small = (text: string): string => text.slice(0, 1).toLowerCase() + text.slice(1);
+  return FORBIDS.test(one) && FORBIDS.test(two) && small(one) === small(two);
+};
 
 /** Such a ban on what is heard; the others are on what is seen. */
 const HEARD = /music|narration|voice|旁白|配[樂乐]|音[樂乐]/iu;
@@ -444,12 +406,6 @@ export function buildModelPrompt(input: {
   onScreen: (scene: ScriptScene) => string;
 }): { model: ModelPrompt; warnings: string[] } {
   const { digits } = input;
-  const { key, same } = comparing(
-    namesIn(textsOf([input.script, input.piece, input.look, input.negatives]), [
-      ...input.cards.map((card) => card.text),
-      ...input.spoken.map((item) => item.speaker ?? ""),
-    ]),
-  );
   // The scenes the fields name become shots first, in the text as it was
   // written (D-87): a capital, a shortened field or a comparison that came
   // before it could make one id another. What is kept word for word, what
@@ -564,7 +520,7 @@ export function buildModelPrompt(input: {
   const cards = input.cards.map((p): PromptPart => namedLine({ ...p, whole: true }));
   for (const card of cards) note("Characters and props", card, { kind: "card" });
 
-  const shared = sharedCamera(script, key);
+  const shared = sharedCamera(script);
   const beds = script.scenes.map((scene) => soundIn(scene)?.bed);
   const musics = script.scenes.map((scene) => soundIn(scene)?.music);
   const inEvery = (texts: readonly (string | null | undefined)[]): string | null =>
@@ -799,7 +755,7 @@ export function buildModelPrompt(input: {
     const entryNext = next?.camera?.transition_in;
     // One cut is said once: by the shot that says more of it, else by the one it ends.
     const enter =
-      before && saysCut(exitBefore, entry, same)
+      before && saysCut(exitBefore, entry)
         ? (leave(
             from("camera.transition_in"),
             entry ?? "",
@@ -808,7 +764,7 @@ export function buildModelPrompt(input: {
           null)
         : way("transition_in", "starts with", "Into this shot: ");
     const leaveBy =
-      next && !saysCut(exit, entryNext, same) && saysCut(entryNext, exit, same)
+      next && !saysCut(exit, entryNext) && saysCut(entryNext, exit)
         ? (leave(
             from("camera.transition_out"),
             exit ?? "",
@@ -1011,11 +967,13 @@ export function buildModelPrompt(input: {
   const negatives: Line[] = [];
   const alsoThere: NearRepeat[] = [];
   for (const given of input.negatives) {
-    const line: Line = { from: given.from, text: inner(named(given.text, given.from)) };
+    // On one line, as it is written below: a ban wrapped in its field is that ban (D-90).
+    const text = inner(named(given.text, given.from)).replace(/\s+/g, " ");
+    const line: Line = { from: given.from, text };
     const ban = FORBIDS.test(line.text);
     const twin =
-      negatives.find((l) => same(l.text, line.text)) ??
-      (ban ? everywhere.find((l) => holdsBan(l, line.text) && same(l.text, line.text)) : undefined);
+      negatives.find((l) => same(l.text, line.text) || sameBan(l.text, line.text)) ??
+      everywhere.find((l) => holdsBan(l, line.text) && sameBan(l.text, line.text));
     if (ban && !twin)
       for (const said of everywhere) {
         const sentence = sentenceWith(said.text, line.text);
@@ -1041,7 +999,7 @@ export function buildModelPrompt(input: {
     { key: "audio", title: "Audio", parts: heardThroughout.map((line) => part(line)) },
     { key: "negatives", title: "Negatives", parts: negatives.map((line) => part(line)) },
   ];
-  const alike = nearRepeats(units, key);
+  const alike = nearRepeats(units, sameKey);
   const length = `One video of ${sec(input.total)} seconds`;
   const model: ModelPrompt = {
     opening:
@@ -1069,13 +1027,10 @@ export function buildModelPrompt(input: {
  * Whether the handover `a` says all that `b` does, for the one cut both are
  * about (D-84): the same words; or `b` is only a known kind of cut and `a`
  * is that kind, alone or "on" a moment ("hard cut on the click" says "hard
- * cut"). "Fade to black and white" is not a "fade to black".
+ * cut"). "Fade to black and white" is not a "fade to black". Capitals count
+ * for nothing here only: all of `b` is one of the few kinds bungo knows.
  */
-function saysCut(
-  a: string | null | undefined,
-  b: string | null | undefined,
-  same: Comparing["same"],
-): boolean {
+function saysCut(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!said(a) || !said(b)) return false;
   if (same(a, b)) return true;
   const bare = (text: string): string =>
@@ -1094,7 +1049,7 @@ function saysCut(
 const SHARED_FIELDS = ["lens", "focus", "light"] as const;
 
 /** The camera settings every shot gives in the same words, or null: said once, not per shot. */
-function sharedCamera(script: Script, sameKey: Comparing["key"]): SceneCamera | null {
+function sharedCamera(script: Script): SceneCamera | null {
   const cameras = script.scenes.map((scene) => scene.camera);
   const [first] = cameras;
   if (!first || cameras.length < 2 || cameras.some((c) => !c)) return null;

@@ -18888,13 +18888,23 @@ export async function cmdVideoPromptFinal(
     again: shorterRewrite(storyId, { id: record.rewrite, style: record.style }),
   });
   const warnings = told.map((w) => w.agent);
+  const earlier = story.records.filter(
+    (r): r is VideoPromptFinalRecord =>
+      r.type === "video-prompt-final" && r.video_prompt === record.id,
+  );
   // An earlier copy is evidence and stays: a later one gets its own number,
-  // and is the one every line here names (D-85).
-  let n = 1;
+  // and is the one every line here names (D-85). The number is above every
+  // one on file and on record, so a copy whose file is gone never gives its
+  // name to another, and the highest is the latest (D-90).
   const nameOf = (k: number): string =>
     k === 1 ? VIDEO_FINAL_FILE : VIDEO_FINAL_FILE.replace(/\.md$/, `-${k}.md`);
-  while (fs.existsSync(path.join(dir, nameOf(n)))) n += 1;
-  const name = nameOf(n);
+  const numberOf = (file: string): number => {
+    const k = Number(/-(\d+)\.md$/.exec(file)?.[1] ?? 1);
+    return nameOf(k) === file ? k : 0;
+  };
+  const recordedNames = earlier.map((r) => path.posix.basename(r.evidence));
+  const name = nameOf(Math.max(0, ...[...fs.readdirSync(dir), ...recordedNames].map(numberOf)) + 1);
+  const gone = recordedNames.filter((file) => !fs.existsSync(path.join(dir, file)));
   // A copy past what the target takes is filed, and is never called ready (D-86).
   const fits = withinTarget(record.total_seconds, text);
   const outside = outsideSeconds(record.total_seconds);
@@ -18951,10 +18961,6 @@ export async function cmdVideoPromptFinal(
       data: { ...shown, dry_run: true },
       text: [...head, "Dry run: nothing was written or recorded."],
     };
-  const earlier = story.records.filter(
-    (r): r is VideoPromptFinalRecord =>
-      r.type === "video-prompt-final" && r.video_prompt === record.id,
-  );
   fs.writeFileSync(path.join(dir, name), text, { flag: "wx" });
   const final: VideoPromptFinalRecord = {
     type: "video-prompt-final",
@@ -18971,6 +18977,14 @@ export async function cmdVideoPromptFinal(
     recorded_at: deps.now().toISOString(),
   };
   const next = appendRecords(project, storyId, story.revision, [final]);
+  const kept = recordedNames.filter((file) => !gone.includes(file));
+  const earlierSaid = [
+    ...(ready && recordedNames.length > 0
+      ? [`; it replaces ${recordedNames.join(", ")} as the text to paste`]
+      : []),
+    ...(!ready && kept.length > 0 ? [`; ${kept.join(", ")} stays on file`] : []),
+    ...(gone.length > 0 ? [`; ${gone.join(", ")} is on record and missing from the folder`] : []),
+  ].join("");
   return {
     exit: 0,
     data: { ...shown, video_prompt_final: final, revision: next.revision },
@@ -18978,7 +18992,7 @@ export async function cmdVideoPromptFinal(
       ...head,
       ...recorded(
         [
-          `final-pass copy ${final.id} of video prompt ${record.id}, story ${storyId} (revision ${next.revision}): ${final.evidence}${earlier.length > 0 ? `; ${ready ? "it replaces " : ""}${earlier.map((r) => r.evidence.split("/").at(-1)).join(", ")}${ready ? " as the text to paste" : " stays on file"}` : ""}`,
+          `final-pass copy ${final.id} of video prompt ${record.id}, story ${storyId} (revision ${next.revision}): ${final.evidence}${earlierSaid}`,
         ],
         [
           ready
