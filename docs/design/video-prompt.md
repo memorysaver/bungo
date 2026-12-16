@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-87)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-88)
 
 Status of the split: accepted; implemented for 0.24.0, not released.
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -9,12 +9,13 @@ a required step with a filed copy: `video-prompt.md` is the assembled
 draft, `final-prompt.md` the text to paste. D-85, after the second review,
 makes the check of that copy one of structure. D-86, after the third,
 closes what was left in it. D-87, after the fourth, gives scene names one
-rule, applied to the fields as they were written. D-83 makes Kling 4.5, text to video,
+rule, applied to the fields as they were written. D-88, after the fifth,
+makes that rule safe by default, and the dropping of bans too. D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-six are in "The two parts and the target (D-82 to D-87)" below; where an older
+seven are in "The two parts and the target (D-82 to D-88)" below; where an older
 section describes the Markdown as eight sections, it describes the full
-record that `video-prompt.json` still keeps. Change C-48 carries the
-contract, replaces C-47 and C-44 to C-46 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
+record that `video-prompt.json` still keeps. Change C-49 carries the
+contract, replaces C-48 and C-44 to C-47 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
 
 Status: accepted; implemented for 0.23.0, not released. D-68 records
 review 1's corrections (the new field checks only in the mode or on a
@@ -763,7 +764,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-87)
+## The two parts and the target (D-82 to D-88)
 
 ### The request
 
@@ -816,36 +817,57 @@ the shot.
 
 A field may name a scene by its id (the shot book's packet asks for music
 that way). The model sees shot numbers only, so an id is given as its
-shot. Three reviews in a row found a name read as the wrong shot, each
-mended with one more pattern, so D-87 replaces them with one rule
-(`src/core/scenenames.ts`), applied once, to each field as it was written
-and before anything else is done with it:
+shot, when it is certain that the id is meant. Four reviews in a row found
+a name read as the wrong shot. D-87 gave names one rule, applied once, to
+each field as it was written and before anything else is done with it;
+D-88 makes that rule safe by default (`src/core/scenenames.ts`). **A name
+becomes a number only when nothing about it can be read another way; in
+every other case the field stays exactly as written, with a warning.** Each
+condition is a list of what is let through, so what nobody thought of
+leaves the text alone.
 
-1. Every id that could be named at a place is tried whole, as written and
-   in its other spellings (case; a hyphen, a low line, a space or nothing
-   before its number; a zero before that). An id that itself says "scene"
-   or "shot" names itself; any other is read only after the word "scene",
-   and not where that word may go on with the sentence ("the scene kitchen
-   noises"). A name that goes on past the id ("scene-1.red", "scene-1-b")
-   is another name, and no reading of it.
-2. The longest id that stands there exactly as written is meant, with the
-   word "scene" before it. When a shorter id stands there too ("bridge" in
-   "scene bridge two"), the reading is told.
-3. Without one, another spelling counts only when one scene alone could be
-   meant.
-4. Everything else stays as written and is told, with its field.
+A name is the word "scene" and an id, or an id that itself says "scene" or
+"shot" ("scene-2"). It is resolved when all of this holds:
 
-Because names are resolved first, no capital bungo adds and no comparison
-that sets a first letter's case aside can make one id another: "scene-1
-theme" and "Scene-1 theme" are shot 1 and shot 2 before they are compared.
-A name that stays, beside an id that differs only in case, keeps its case.
-A test names every one of a list of awkward ids in several sentences and
-checks that each gives its own shot or stays and is told.
+1. **One scene alone fits.** Every id that stands there or across it
+   counts, in any spelling. Ids that read alike ("scene-1" and "scene_1",
+   "A1" and "a1", "1" and "scene-1") are never told apart, and neither are
+   two ids of which one holds the other ("bridge" in "scene bridge two",
+   "scene-1" in "scene alternate scene-1"). "scene-1" in the one word
+   "scene-1.red", itself an id, is no name.
+2. **It is the whole name.** A mark that joins it to more ("scene-1.red"
+   where no scene has that id, "pre-scene-1", "scene-1/2") is a doubt, and
+   so is a spelling other than the id's own, its case, or the mark before
+   its number ("scene 2" for "scene-2").
+3. **The words around it are ones a reference stands between.** Before it:
+   the start, a mark, or a word such as "at", "from", "until"; "crime scene
+   1" is none. After a name with a space in it: the end, a mark, or a word
+   such as "and", "starts"; "scene kitchen noises" and "scene 1 cup falls"
+   are none.
+4. **No number and no other id is listed with it:** "scene 3 and 4", "scene
+   3 to the 4th", "scene kitchen and hall". A number on its own later in the
+   sentence is a doubt too; "2 ducks" and "at 5 s" are not.
+5. **It is not text to be read or said.** Nothing in quotes is a name, and
+   a name whose words the piece shows on screen, has spoken, or quotes
+   anywhere is left in every field: the hand that points at a slate reading
+   "Scene 1" points at no shot. Only "scene scene-1" is still a reference
+   then.
 
-What the rule cannot tell: in "at scene 1 cup falls" the number is read as
-the scene. A plain word that is an id ("bridge") is told only where it can
-be a place in the piece: after "scene", in the music, after "at" or
-"until" in the sound. "Tile A1" and "kitchen hum" stay as content.
+An id such as "shot-2" on the third scene is left unless it is "scene
+shot-2": the model would read it as its own second shot. When one name of
+a field is in doubt all of them stay, because "shot 2 and scene 4" counts
+in two ways at once. A name that stays keeps its first letter as written,
+and two fields that hold such names are the same only letter by letter.
+
+What this costs: more names stay, each with a warning that says why and
+what to write instead. The writer is asked for `scene <its id>`, once for
+each scene, with a comma, a stop or the end of the field after it.
+
+What it cannot tell: a plain word that is an id ("bridge") is told only
+where it can be a place in the piece: after "scene", in the music, after
+"at" or "until" in the sound. "Tile A1" and "kitchen hum" stay as content.
+A slate described without quotes, whose words stand on no screen and in no
+line ("a board with scene-1 on it"), still reads as a reference.
 
 Seconds that differ only by arithmetic are one second where the prompt
 orders, groups and writes them (D-81), so 0.6000005 and 0.1 + 0.5000005
@@ -881,8 +903,11 @@ sentences around it may lean on it, and only in these cases:
 - lens, focus, light, effect, colour, bed or music that every shot gives:
   once, "in every shot";
 - a negative given twice, and a ban on music, narration, subtitles,
-  captions, a watermark or a logo that a line of the whole piece gives as a
-  sentence of its own ("No background music."). Any other ban stays: "no
+  captions, a watermark or a logo when a field of the whole piece is that
+  ban and nothing else ("No background music."). Beside any other words
+  ("From shot 4 to the end: / No music.", "A hum. No music.") the ban may
+  hold for less than the piece, so it stays in the negatives too, and both
+  places are listed for the final pass (D-88). Any other ban stays: "no
   bells" under the sound is about what is heard, and in the negatives about
   what is seen too (D-85).
 
@@ -929,9 +954,15 @@ accepts is safe by how it is built:
 - Two sentences stay two, quotes and brackets are never split, and no cut
   leaves a text that Markdown reads as a heading, a list or a quote. The
   marks that quote are single and double quotes, straight and curly, and
-  the angled, corner and lenticular ones; a single quote between two letters
-  of a script that has apostrophes, or after a word, is one, and next to
-  Chinese, Japanese or Korean it is a quote (D-87). Where one could close in two places the longer is taken.
+  the angled, corner and lenticular ones, with spaces inside them or not. A
+  single quote between two letters of a script that has apostrophes, or
+  after a word, is one; anywhere else it is a quote (D-87, D-88). Where one
+  could close in two places the longer is taken, and what never closes, or
+  has one mark too many (5" tile), is not split to its end
+  (`src/core/quotes.ts`).
+- A part stands letter by letter as in the draft. Only a part that a cut
+  made open its sentence may take a capital; "mA" never becomes "MA" where
+  nothing went (D-88).
 - What is never cut is compared character by character, so "- 2 °C" on a
   screen never becomes "-2 °C" (D-86), and the blank lines inside it are
   counted (D-87). Only the spaces a line ends in and the blank lines around
@@ -999,7 +1030,7 @@ sheet with the rest of what is for the person.
 ### The target (D-83)
 
 `VIDEO_TARGET` in `src/core/videoparts.ts` holds Kling 4.5's name and
-limits, from its text-to-video API reference: 45 seconds in one request,
+limits, from its text-to-video API reference: 3 to 45 seconds in one request,
 and a prompt whose English characters over 52,000 plus other characters
 over 22,000 come to at most 1. bungo counts ASCII characters as English
 and all others as the rest, which can only overstate the length. Kling
@@ -1010,7 +1041,7 @@ music" said outright because the model adds both by itself; resolution
 and duration as settings. 4.5 takes no reference image and no Element, so
 the cards and the art direction carry the look in words.
 
-Warnings, never refusals: a piece over 45 seconds (and then the sheet
+Warnings, never refusals: a piece over 45 seconds or under 3 (and then the sheet
 gives no duration to set); a prompt over the limit; a prompt outside 4,000
 to 7,000 characters, a guide drawn from what current models take, told
 whatever `max_chars` the person set, on both sides of it (D-85); and a label that names something else, which
@@ -1023,7 +1054,7 @@ for the agent, with the commands, in the output and in `--json`.
 A copy past either of Kling 4.5's limits, the seconds or the prompt's
 length, is filed all the same and never called ready to paste: the banner,
 the next step and `ready_to_paste` say so, and the sheet of a piece over
-45 seconds says that no cut mends it (D-86).
+45 seconds, or under 3, says that no cut mends it (D-86, D-88).
 
 Negatives stand on one line, as written and in their order, behind one
 lead that says how to read them: "Not allowed, seen or heard (an entry
@@ -1285,15 +1316,16 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios D-82 to D-87 add are in change C-48
-(`project-ledger/changes/C-48/specs/video-prompt/spec.md`): two-parts,
+The scenarios D-82 to D-88 add are in change C-49
+(`project-ledger/changes/C-49/specs/video-prompt/spec.md`): two-parts,
 one-shot-list, seconds-once, heard-in-order, quoted-cue, shot-names,
 left-out, never-left-out, near-repeats, negatives-line, target-limits,
 length-guide, other-label, final-pass, final-pass-refused, final-pass-tree, final-pass-parts,
 final-pass-latest, final-pass-pending, final-pass-protected,
 final-pass-quotes, final-pass-moves, final-pass-sections, not-ready,
 exact-scene, whole-scene-name, names-before-words, never-another-shot,
-skill-rule.
+listed-names, name-inside-a-name, names-as-text, ban-with-a-time,
+final-pass-case, too-short, skill-rule.
 
 ## Open questions
 
