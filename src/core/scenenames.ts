@@ -1,6 +1,6 @@
 /**
  * The scenes a writer's fields name, as the shot numbers the video model is
- * given (D-84 to D-88): "strings enter at scene-2" reads "at shot 2".
+ * given (D-84 to D-89): "strings enter at scene-2" reads "at shot 2".
  *
  * Safe by default: a name becomes a number only when nothing about it can be
  * read another way, and every condition is a list of what is let through,
@@ -116,7 +116,11 @@ function looseForm(id: string): string {
     }
     const number = /^\d/.test(piece);
     if (last !== "") made += number && /\d$/.test(last) && apart ? "[-_\\s]+" : "[-_\\s]*";
-    made += number ? `0*${piece.replace(/^0+(?=\d)/, "")}` : escaped(piece);
+    made += number
+      ? `0*${piece.replace(/^0+(?=\d)/, "")}`
+      : Array.from(piece.replaceAll("\uFE0F", ""), (c) =>
+          /[\p{L}\p{N}\p{M}]/u.test(c) || c.length < 2 ? escaped(c) : `${c}\uFE0F?`,
+        ).join("");
     last = piece;
     apart = false;
   }
@@ -126,19 +130,31 @@ function looseForm(id: string): string {
 /** Whether an id itself says it is a scene: "scene-2", "shot 3", "scene-bridge". */
 const speaksForItself = (id: string): boolean => /^(?:scene|shot)(?:\d|[^\p{L}\d].)/iu.test(id);
 
+/** The whole character that starts at a place, or the one that ends there: "𠮷" and "🎬" are two code units. */
+const charAt = (text: string, at: number): string =>
+  at < text.length ? String.fromCodePoint(text.codePointAt(at) as number) : "";
+const charBefore = (text: string, at: number): string =>
+  /[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(0, at))
+    ? text.slice(at - 2, at)
+    : at > 0
+      ? (text[at - 1] as string)
+      : "";
+
 /** Every match of a pattern, those that overlap too. */
 function* everyMatch(form: RegExp, text: string): Generator<RegExpExecArray> {
   form.lastIndex = 0;
   for (let hit = form.exec(text); hit; hit = form.exec(text)) {
     yield hit;
-    form.lastIndex = hit.index + 1;
+    // Past the whole character: from inside a pair of code units the pattern
+    // goes back to its start, and would match there for ever (D-89).
+    form.lastIndex = hit.index + Math.max(charAt(text, hit.index).length, 1);
   }
 }
 
 /** Whether a mark before `at` joins it to a longer name: "pre-scene-1", "a/scene-1". */
 function joinedBefore(text: string, at: number): boolean {
-  const before = text[at - 1] ?? "";
-  const further = text[at - 2] ?? "";
+  const before = charBefore(text, at);
+  const further = charBefore(text, at - before.length);
   if (before === "" || /[\s(（]/.test(before) || DENSE.test(before)) return false;
   return !MARKS_BEFORE.test(before) || (/[.:]/.test(before) && WORD.test(further));
 }
@@ -147,8 +163,8 @@ function joinedBefore(text: string, at: number): boolean {
 function joinedAfter(text: string, end: number): boolean {
   const rest = text.slice(end);
   if (/^\s/.test(rest) || OWNS.test(rest)) return false;
-  if (DENSE.test(rest[0] ?? "")) return DENSE.test(text[end - 1] ?? "");
-  return !MARKS_AFTER.test(rest) || (/^[.:]/.test(rest) && WORD.test(rest[1] ?? ""));
+  if (DENSE.test(charAt(rest, 0))) return DENSE.test(charBefore(text, end));
+  return !MARKS_AFTER.test(rest) || (/^[.:]/.test(rest) && WORD.test(charAt(rest, 1)));
 }
 
 /** A reader of the scenes named in a script's fields, by its ids in order. */
@@ -283,7 +299,7 @@ export function sceneReader(
     const opensHere =
       /\n\s*$/.test(before) ||
       MARKS_BEFORE.test(before.trimEnd()) ||
-      DENSE.test(before.trimEnd().slice(-1)) ||
+      DENSE.test(charBefore(before.trimEnd(), before.trimEnd().length)) ||
       (word !== undefined && (BEFORE.has(word) || (name.oneWord && BEFORE_ONE_WORD.has(word))));
     const closesHere =
       name.oneWord ||

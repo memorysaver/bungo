@@ -1,5 +1,5 @@
 /**
- * Where quoted text ends (D-86 to D-88), for the two places that must not
+ * Where quoted text ends (D-86 to D-89), for the two places that must not
  * touch it: the final-pass check, which never splits it, and the reader of
  * scene names, which never changes it. Wherever the marks can be read in
  * two ways the quoted text is taken as longer, which only refuses a cut or
@@ -36,32 +36,47 @@ const CLOSES: Record<string, string> = {
 /** A letter or a number of a script that writes apostrophes inside its words. */
 const JOINED = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{N}]/u;
 
+/** A letter of such a script. */
+const LETTER = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/u;
+
+/** What a word ends in where a mark after it may be an apostrophe: "the kids' club", "goin' home", "rock 'n' roll". */
+const SHORTENED = /(?:s|in|(?<!\p{L})(?:n|o|th|an|wi|ol|lil|po|mo|cap))$/iu;
+
 /**
- * The end of text in single quotes from `at`. An apostrophe stands between
- * two letters of a script that has them, or after the last ("the cats'
- * bowl"); anywhere else a single quote opens a quote, spaces inside it or
- * not. Of several marks that could close it the last is taken, unless a
- * quote closed for certain and another opens.
+ * The end of text in single quotes from `at`: the longest that is plausible
+ * (D-89). An apostrophe stands between two letters of a script that has
+ * them, or where a word is shortened; anywhere else a single quote opens or
+ * closes a quote, spaces inside it or not. The last mark that could close it
+ * is taken, unless the quote closed for certain and another opens. A quote
+ * whose only other marks stand between two letters has no certain end.
  */
 function singleEnd(text: string, at: number): number {
-  let found = -1;
+  const low = text[at] === "‚";
+  let end = -1;
+  let between = -1;
   let sure = false;
-  let inWord = -1;
+  // How many quotes are open: one in another closes before the outer one does.
+  let depth = 1;
   for (let i = at + 1; i < text.length; i += 1) {
     const here = text[i] ?? "";
     const before = text[i - 1] ?? "";
     const after = text[i + 1] ?? "";
-    const opens = here === "‘" || (here === "'" && /\s/.test(before) && JOINED.test(after));
-    if (opens && sure && text[at] !== "‚") break;
-    if (!/['’]/.test(here) && !(text[at] === "‚" && here === "‘")) continue;
-    if (JOINED.test(after)) inWord = i;
-    else {
-      found = i;
-      // "The cats' bowl" may go on: only such a mark is not sure to close.
-      sure = !(/s/i.test(before) && /^\s+[\p{L}\p{N}]/u.test(text.slice(i + 1)));
+    if ((here === "‘" && !low) || (here === "'" && /\s/.test(before) && JOINED.test(after))) {
+      if (sure && depth <= 0) break;
+      depth += 1;
+      if (here === "‘") continue;
     }
+    if (!/['’]/.test(here) && !(low && here === "‘")) continue;
+    if (LETTER.test(before) && LETTER.test(after)) {
+      between = i;
+      continue;
+    }
+    end = i;
+    sure = !JOINED.test(after) && !SHORTENED.test(text.slice(0, i));
+    if (sure) depth -= 1;
   }
-  return found !== -1 ? found : inWord !== -1 ? inWord : text.length;
+  if (end === -1) return text.length;
+  return sure ? end : Math.max(end, between);
 }
 
 /**

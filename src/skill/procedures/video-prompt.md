@@ -320,9 +320,10 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   same role over the same time: a cut given by both its shots, a state a
   shot takes over from the one before, a camera setting or a sound bed
   every shot gives (said once for all shots), a ban that is the whole of
-  another field of the piece. A ban beside other words ("From shot 4 on:
-  no music") stays in the negatives too, and the sheet lists both places:
-  cut one only when the other holds for the whole piece. It always leaves out the whole field, never
+  the piece's sound or art direction. A ban beside other words ("From shot 4
+  on: no music"), or under the hands or the space, stays in the negatives
+  too, and the sheet lists both places: cut one only when the other holds
+  for the whole piece. It always leaves out the whole field, never
   part of one, and the sheet lists it. The same words in another role or
   at another time (a beat's performance a card also describes, a shot that
   ends as it started) are never touched. `video-prompt.json` keeps every
@@ -397,7 +398,9 @@ file the draft unchanged.
    - a part of a sentence, between commas, semicolons or dashes, or in
      brackets. The part that opens the sentence stays while the rest of it
      does, and a part that says no, or sets a limit, a side or a condition,
-     goes only with its whole sentence.
+     goes only with its whole sentence. In a camera line what the move
+     follows ("— the duck walking past") and the lens ("50mm lens.") can
+     each go on their own.
 
    Every section keeps something: a pass never cuts the art direction, the
    audio or the negatives whole. A camera move that runs "on through the

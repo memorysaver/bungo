@@ -133,10 +133,27 @@ interface Clause {
 
 const MARK = /(?:[.,;:!?…]+(?=\s|$)|[。，；：！？、…]+|\s+–(?=\s)|\s*—+|(?=\n))\s*/uy;
 
+/** What ends in a stop that ends no sentence before a number: "No. 5", "approx. 3 steps", "e.g. 50mm". */
+const SHORT_FOR_MORE =
+  /(?<!\p{L})(?:\p{L}|nos?|nrs?|num|approx|appr|ca|circa|cf|vs|vols?|figs?|pp|pgs?|min|max|secs?|hrs?|est|abt|ave|chs?|scs?|eps?|pts?|art|incl|excl|inc|ext|int|temp|lat|dist|deg|avg|std|ref|etc|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)$/iu;
+/** A focal length, as bungo's own camera line starts a sentence with: "50mm lens", "24-70 mm". */
+const FOCAL = /^\d+(?:\.\d+)?(?:\s?[-–]\s?\d+(?:\.\d+)?)?\s?mm(?!\p{L})/iu;
+
+/**
+ * Whether a stop before a number ends its sentence (D-89): before a focal
+ * length, and else after a word of four letters or more; never after a
+ * number or what is short for more. Any other keeps the two one part, which
+ * only refuses more.
+ */
+const endsBeforeNumber = (before: string, rest: string): boolean =>
+  !SHORT_FOR_MORE.test(before) &&
+  (FOCAL.test(rest) ? !/\d$/.test(before) : /\p{L}{4}$/u.test(before));
+
 /**
  * A text in its sentences and their parts. What stands in quotes or in
- * brackets is never split. A stop before a small letter or a number, or
- * after a title, ends nothing: the text around it is then one part.
+ * brackets is never split. A stop before a small letter, after a title, or
+ * before a number where `endsBeforeNumber` is not sure, ends nothing: the
+ * text around it is then one part.
  */
 function clausesOf(text: string, entries: boolean): Clause[] {
   const out: Clause[] = [];
@@ -189,7 +206,8 @@ function clausesOf(text: string, entries: boolean): Clause[] {
     const rest = text.slice(i + mark.length);
     const goesOn =
       /^[.!?]+\s/.test(mark) &&
-      (/^(?:\p{Ll}|\p{N})/u.test(rest) ||
+      (/^\p{Ll}/u.test(rest) ||
+        (/^\p{N}/u.test(rest) && !endsBeforeNumber(text.slice(0, i), rest)) ||
         /(?<!\p{L})(?:Mr|Mrs|Ms|Dr|St|Mt|Prof|\p{Lu})$/u.test(text.slice(0, i)));
     if (mark === "" || goesOn) {
       i += Math.max(mark.length, 1);

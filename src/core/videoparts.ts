@@ -255,21 +255,71 @@ export interface Line {
   whole?: true;
 }
 
-/**
- * A text as it is compared (D-84). Two texts are the same only when every
- * word, number and symbol is: what is set aside is the spacing, one full
- * stop at the end, and whether the first letter is a capital. "-2 EV" and
- * "+2 EV" are never the same.
- */
-export function sameKey(text: string): string {
-  const tight = text.normalize("NFC").replace(/\s+/g, " ").trim();
-  const bare = /(?:\.\.|…)$/.test(tight) ? tight : tight.replace(/[.。．]$/u, "").trimEnd();
-  const [first = ""] = bare;
-  return first.toLowerCase() + bare.slice(first.length);
+/** Short words that are the same with a capital and without; any other of three letters or fewer may be a unit or a sign ("Ma", "Pa"). */
+const SHORT_WORDS = new Set(
+  "the no not any all in on at to of or and by as a an if it its his her one two cut low".split(
+    " ",
+  ),
+);
+/** What "A" is the name of, and no article: the ampere scale, the string, the side of a record. */
+const LETTER_A =
+  /^a (?:scale|meter|metre|gauge|range|reading|side|string|key|note|chord|minor|major|flat|sharp|team|road|frame|roll|battery|level|grade|train|line|camera|cam|rating|fuse|current)(?!\p{L})/iu;
+/** Longer words that mean another thing with a capital: names of people, places, months, peoples and makers. */
+const OTHER_IN_CAPITALS = new Set(
+  (
+    "polish turkey china march august nice reading mobile lima jack mark bill rose will grace hope faith dawn " +
+    "frank drew chip cliff rich olive lily daisy violet iris ruby pearl amber jade ginger robin earth mercury " +
+    "mars venus saturn cancer lent pole swede dane scot slough bath cork swift java python apple windows titan " +
+    "catholic scone tangier rainier victor gene dean miles chase hunter mason cooper baker carter taylor " +
+    "summer autumn april june cherry hazel holly heather poppy melody harmony crystal sandy rusty dusty buddy " +
+    "bishop king prince duke brown white black gray grey green young long strong sharp shell ford dodge target " +
+    "amazon oracle meta alphabet visa champagne bordeaux cologne jersey guinea chile panama wales essex troy " +
+    "orange lincoln phoenix buffalo galaxy moon sunday state internet bible hamburger frankfurter labrador"
+  ).split(" "),
+);
+
+/** The words a piece writes with a capital where no sentence starts, or on a card, or as a speaker: its names. */
+function namesIn(texts: readonly string[], named: readonly string[]): ReadonlySet<string> {
+  const capitals = (text: string): string[] => text.match(/(?<![\p{L}\p{N}])\p{Lu}\p{Ll}+/gu) ?? [];
+  return new Set(
+    [
+      ...named.flatMap(capitals),
+      ...texts.flatMap((text) =>
+        [...text.matchAll(/(?<=[\p{L}\p{N},]['’")\]]?\s+)\p{Lu}\p{Ll}+/gu)].map((hit) => hit[0]),
+      ),
+    ].map((word) => word.toLowerCase()),
+  );
 }
 
-function same(a: string | null | undefined, b: string | null | undefined): boolean {
-  return said(a) && said(b) && sameKey(a) === sameKey(b);
+/** How the texts of one piece are compared. */
+export interface Comparing {
+  key: (text: string) => string;
+  same: (a: string | null | undefined, b: string | null | undefined) => boolean;
+}
+
+/**
+ * How a text is compared (D-84). Two texts are the same only when every
+ * word, number and symbol is: what is set aside is the spacing, one full
+ * stop at the end, and the capital of an ordinary first word. "-2 EV" and
+ * "+2 EV" are never the same. A first word that may mean another thing with
+ * a capital is compared as it is written (D-89): one of few letters or with
+ * a capital inside ("mA" and "MA", "MΩ" and "mΩ"), a known one ("Polish"),
+ * and a name of the piece ("Mochi" the cat and mochi on a plate).
+ */
+export function comparing(names: ReadonlySet<string>): Comparing {
+  const key = (text: string): string => {
+    const tight = text.normalize("NFC").replace(/\s+/g, " ").trim();
+    const bare = /(?:\.\.|…)$/.test(tight) ? tight : tight.replace(/[.。．]$/u, "").trimEnd();
+    const first = /^[A-Za-z][a-z]*(?![\p{L}\p{N}\p{M}_'’])/u.exec(bare)?.[0] ?? "";
+    const small = first.toLowerCase();
+    const ordinary =
+      (small.length > 3 || SHORT_WORDS.has(small)) &&
+      !LETTER_A.test(bare) &&
+      !OTHER_IN_CAPITALS.has(small) &&
+      !names.has(small);
+    return ordinary ? small + bare.slice(first.length) : bare;
+  };
+  return { key, same: (a, b) => said(a) && said(b) && key(a) === key(b) };
 }
 
 /**
@@ -282,6 +332,35 @@ function same(a: string | null | undefined, b: string | null | undefined): boole
  */
 const FORBIDS =
   /^(?:no|never any|without) (?:background music|music|narration|voice-?over|subtitles|captions|watermarks?|logos?)$|^(?:不要|請勿|请勿|禁止|不出現|不出现|無|无|沒有|没有)(?:任何)?(?:字幕|旁白|配樂|配乐|音樂|音乐|背景音樂|背景音乐|浮水印|水印)$/iu;
+
+/** Such a ban on what is heard; the others are on what is seen. */
+const HEARD = /music|narration|voice|旁白|配[樂乐]|音[樂乐]/iu;
+
+/**
+ * Where a ban stands that holds for the whole piece in every way (D-89): the
+ * art direction for what is seen, the piece's sound and the rule on
+ * narration for what is heard. The space, the light, the hands, the
+ * performance, a sound bed and the music are each a part of it only.
+ */
+const holdsBan = (line: Line, ban: string): boolean =>
+  (HEARD.test(ban)
+    ? ["piece.sound", "piece.dialogue_lock.no_narration"]
+    : ["piece.art_direction"]
+  ).includes(line.from);
+
+/** The sentence of a text that has a ban's words in it, whatever stands around them, or null. */
+function sentenceWith(text: string, ban: string): string | null {
+  const words = ban
+    .trim()
+    .replace(/[.。]$/u, "")
+    .split(/\s+/)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const form = new RegExp(
+    `(?<![\\p{Script=Latin}\\d])${words.join("\\s+")}(?![\\p{Script=Latin}\\d])`,
+    "iu",
+  );
+  return text.split(/(?<=[.!?])\s+|(?<=[。！？])|\n\s*\n/u).find((one) => form.test(one)) ?? null;
+}
 
 /** The line's part, its lead words before the field's text. */
 function part(line: Line, level?: 1 | 2): PromptPart {
@@ -365,6 +444,12 @@ export function buildModelPrompt(input: {
   onScreen: (scene: ScriptScene) => string;
 }): { model: ModelPrompt; warnings: string[] } {
   const { digits } = input;
+  const { key, same } = comparing(
+    namesIn(textsOf([input.script, input.piece, input.look, input.negatives]), [
+      ...input.cards.map((card) => card.text),
+      ...input.spoken.map((item) => item.speaker ?? ""),
+    ]),
+  );
   // The scenes the fields name become shots first, in the text as it was
   // written (D-87): a capital, a shortened field or a comparison that came
   // before it could make one id another. What is kept word for word, what
@@ -479,7 +564,7 @@ export function buildModelPrompt(input: {
   const cards = input.cards.map((p): PromptPart => namedLine({ ...p, whole: true }));
   for (const card of cards) note("Characters and props", card, { kind: "card" });
 
-  const shared = sharedCamera(script);
+  const shared = sharedCamera(script, key);
   const beds = script.scenes.map((scene) => soundIn(scene)?.bed);
   const musics = script.scenes.map((scene) => soundIn(scene)?.music);
   const inEvery = (texts: readonly (string | null | undefined)[]): string | null =>
@@ -714,7 +799,7 @@ export function buildModelPrompt(input: {
     const entryNext = next?.camera?.transition_in;
     // One cut is said once: by the shot that says more of it, else by the one it ends.
     const enter =
-      before && saysCut(exitBefore, entry)
+      before && saysCut(exitBefore, entry, same)
         ? (leave(
             from("camera.transition_in"),
             entry ?? "",
@@ -723,7 +808,7 @@ export function buildModelPrompt(input: {
           null)
         : way("transition_in", "starts with", "Into this shot: ");
     const leaveBy =
-      next && !saysCut(exit, entryNext) && saysCut(entryNext, exit)
+      next && !saysCut(exit, entryNext, same) && saysCut(entryNext, exit, same)
         ? (leave(
             from("camera.transition_out"),
             exit ?? "",
@@ -918,8 +1003,8 @@ export function buildModelPrompt(input: {
   });
 
   // The negatives, the person's standing ones first: each text once. A ban
-  // is left out only where a field of the whole piece is that ban and nothing
-  // else: beside other words ("From shot 4 to the end: / No music.", "A hum.
+  // is left out only where the piece's art direction or sound is that ban and
+  // nothing else: beside other words ("From shot 4 to the end: / No music.", "A hum.
   // No music.") it may hold for less than the piece, so it stays, and the
   // place is listed for the final pass (D-88).
   const everywhere = [...look, ...throughout, ...heardThroughout];
@@ -930,17 +1015,15 @@ export function buildModelPrompt(input: {
     const ban = FORBIDS.test(line.text);
     const twin =
       negatives.find((l) => same(l.text, line.text)) ??
-      (ban ? everywhere.find((l) => same(l.text, line.text)) : undefined);
+      (ban ? everywhere.find((l) => holdsBan(l, line.text) && same(l.text, line.text)) : undefined);
     if (ban && !twin)
       for (const said of everywhere) {
-        const sentence = said.text
-          .split(/(?<=[.!?:;,])\s+|(?<=[。！？：；，])|\n/u)
-          .find((part) => same(part.replace(/[,;:，；：]$/u, ""), line.text));
-        if (sentence === undefined) continue;
+        const sentence = sentenceWith(said.text, line.text);
+        if (sentence === null) continue;
         alsoThere.push({
           from: said.from,
           where: units.find((unit) => unit.from === said.from)?.where ?? said.from,
-          text: sentence.trim(),
+          text: sentence.replace(/\s+/g, " ").trim(),
           again: [{ from: line.from, where: "Negatives", text: line.text, same_words: false }],
         });
       }
@@ -958,7 +1041,7 @@ export function buildModelPrompt(input: {
     { key: "audio", title: "Audio", parts: heardThroughout.map((line) => part(line)) },
     { key: "negatives", title: "Negatives", parts: negatives.map((line) => part(line)) },
   ];
-  const alike = nearRepeats(units, sameKey);
+  const alike = nearRepeats(units, key);
   const length = `One video of ${sec(input.total)} seconds`;
   const model: ModelPrompt = {
     opening:
@@ -988,11 +1071,21 @@ export function buildModelPrompt(input: {
  * is that kind, alone or "on" a moment ("hard cut on the click" says "hard
  * cut"). "Fade to black and white" is not a "fade to black".
  */
-function saysCut(a: string | null | undefined, b: string | null | undefined): boolean {
+function saysCut(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  same: Comparing["same"],
+): boolean {
   if (!said(a) || !said(b)) return false;
   if (same(a, b)) return true;
   const bare = (text: string): string =>
-    kindWords(sameKey(text).toLowerCase()).replace(/^(a|an|the) /, "");
+    kindWords(
+      text
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/[.。．]$/u, "")
+        .toLowerCase(),
+    ).replace(/^(a|an|the) /, "");
   return (
     HANDOVERS.includes(bare(b)) && (bare(a) === bare(b) || bare(a).startsWith(`${bare(b)} on `))
   );
@@ -1001,7 +1094,7 @@ function saysCut(a: string | null | undefined, b: string | null | undefined): bo
 const SHARED_FIELDS = ["lens", "focus", "light"] as const;
 
 /** The camera settings every shot gives in the same words, or null: said once, not per shot. */
-function sharedCamera(script: Script): SceneCamera | null {
+function sharedCamera(script: Script, sameKey: Comparing["key"]): SceneCamera | null {
   const cameras = script.scenes.map((scene) => scene.camera);
   const [first] = cameras;
   if (!first || cameras.length < 2 || cameras.some((c) => !c)) return null;
