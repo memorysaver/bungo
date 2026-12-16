@@ -1,11 +1,13 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-95)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-96)
 
 Status: the split is accepted and released in 0.24.0; the format of the
 model prompt (D-95) is accepted and implemented for 0.24.1, not released.
 D-95 makes the model prompt Kling's own template: three blocks of Chinese
 prose, one line a shot, whole seconds, the negatives last, and a final pass
-that cuts whole sentences. Change C-56 carries the contract from 0.24.1 on
-and replaces C-55; story S-30, roadmap item RM-85. Where an older part
+that cuts whole sentences. D-96, after its first review, reads music, camera
+moves and expression names where a field says more than the bare term.
+Change C-57 carries the contract from 0.24.1 on and replaces C-55 (and C-56,
+never released); story S-30, roadmap item RM-85. Where an older part
 below differs from "The format of the model prompt", that section holds.
 
 D-82 gives the output two parts, the model prompt and the alignment sheet
@@ -26,7 +28,7 @@ after the tenth, does the same for brackets, and keeps each line's indent, and D
 after the eleventh, lets a copy change no space at all.
 D-83 makes Kling 4.5, text to video,
 the one target, and supersedes the model-agnostic stance of D-67. All
-thirteen are in "The two parts and the target (D-82 to D-95)" below; where an older
+thirteen are in "The two parts and the target (D-82 to D-96)" below; where an older
 section describes the Markdown as eight sections, it describes the full
 record that `video-prompt.json` still keeps. Change C-55 carries the
 contract, replaces C-54 and C-44 to C-53 before it, and stands for C-43 from 0.24.0; story S-29, roadmap item RM-84.
@@ -778,7 +780,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-95)
+## The two parts and the target (D-82 to D-96)
 
 ### The request
 
@@ -861,9 +863,13 @@ them, found as the check finds it (under a shot book only narration is
 quoted; words said at two seconds name neither, and the cue stays with the
 shot). What has no second of its own says 這一段裡.
 
-A camera move is named once in a shot. When the scene's camera and a beat
-name the same one, the longer telling stays, and the other goes to
-`model.not_sent` with a note to the agent. The camera's motivation is not
+A camera move is named once in a shot. When the scene's camera and a later
+beat name the same one, it is told at that beat, which knows when, in the
+longer of the two tellings (D-96); of two beats the longer one stays at its
+own place. What goes is in `model.not_sent`, with a note to the agent that
+says where the move is told now, whether a moment was lost, and that a second
+move of the same kind needs a shot or a word of its own. A camera held still
+has no moment and stays the shot's. The camera's motivation is not
 sent: it is a reason, and reasons are the person's.
 
 **[Audio].** The sound that holds for the whole piece, and one sentence on
@@ -873,8 +879,25 @@ what is spoken. Music that enters at a beat is that beat's sound.
 when the piece says it has none, and at most three of its own, the layers'
 first. A fourth is not sent, and the agent is told which. With a drawn or
 animated look the one against a realistic texture is always among the
-three, because the guide asks for it by name. A ban on narration is the
-audio's sentence already.
+three, because the guide asks for it by name; a look that denies the word
+("不是動畫") is not drawn, and one that calls itself filmed or lifelike is
+asked for no such negative (D-96). A ban on narration is the audio's sentence
+already.
+
+That the piece has no music is read clause by clause (D-96): "全片沒有配樂，
+只有環境音。" says it. Beside a clause that sets a time, or after a colon
+("切斷以後：沒有配樂"), it may hold for a part, so the line stays without the
+ban and the agent is asked. A ban beside music described in any sound field
+stays, because no word tells a radio in the scene from a score; the agent is
+given the fields. Only a music field (`sound.music`) that gives music sets a
+ban aside.
+
+**Expressions.** A card's own text is read for its names too. A name in
+quotes is the card's where its clause speaks of a face, or in a performance
+or a state; where the clause speaks of writing (a poster, a sign) it stays as
+what is seen. Unquoted names are looked for in a performance, a state and a
+card only, and one of a single character only where it stands alone, so "好笑"
+is never the expression "笑" (D-96).
 
 **What bungo writes and what it does not.** It writes the connecting words
 above, puts marks between Chinese words in Chinese, joins a field's lines,
@@ -1406,9 +1429,10 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios from 0.24.1 on are in change C-56
-(`project-ledger/changes/C-56/specs/video-prompt/spec.md`), which replaces
-C-55 and adds: kling-template, whole-seconds, keyframe, performance-tone,
+The scenarios from 0.24.1 on are in change C-57
+(`project-ledger/changes/C-57/specs/video-prompt/spec.md`), which replaces
+C-55 and adds: no-music-said, music-and-ban, move-at-its-beat, card-names,
+names-where-faces-act, look-denied, kling-template, whole-seconds, keyframe, performance-tone,
 faces-not-names, move-once, cut-once, line-after-action, last-line,
 negatives-limit, agent-notes, sheet-unchanged, final-pass-sentences,
 final-pass-headers, final-pass-old-format.
