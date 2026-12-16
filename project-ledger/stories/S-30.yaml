@@ -1,0 +1,46 @@
+schema_version: 1
+kind: story
+id: S-30
+title: The video model prompt in Kling's own template (0.24.1)
+status: pending
+description: 'Implement C-56 (D-95) for release 0.24.1 on branch fix/kling-template-0241, based on edc8712 (0.24.0). The worktree was created before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: any change to the alignment sheet, translating fields, reference images, any call to a video model.'
+refs:
+- C-56
+- D-95
+- RM-85
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/README.md
+- docs/design/video-prompt.md
+- project-ledger/changes/C-56/specs/video-prompt/spec.md
+- project-roadmap/decisions/D-95.md
+- project-roadmap/plans/RM-85.md
+- src/core/finalprompt.ts
+- src/core/packet.ts
+- src/core/rewrite.ts
+- src/core/videoparts.ts
+- src/core/videoprompt.ts
+- src/core/videoprose.ts
+- src/core/videoscript.ts
+- src/help.ts
+- src/host/commands.ts
+- src/skill
+- tests
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-56
+changes:
+- C-56
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-16T16:22:59.234Z
+updated_at: 2026-12-16T16:22:59.234Z
+data:
+  released_in: 0.24.1

@@ -1,0 +1,56 @@
+schema_version: 1
+kind: event
+id: event-18f1c8803361b560-2b6622-0
+title: Records updated
+status: recorded
+description: 'D-95: the model prompt in Kling''s own template'
+refs:
+- D-95
+- RM-85
+- C-56
+- S-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T16:22:59.240Z
+updated_at: 2026-12-16T16:22:59.240Z
+data:
+  recorded_at: 2026-12-16T16:22:59.240Z
+  revisions:
+    C-56: 1770419fec1852c4fb6b6acd880382dc6dc2d2d548013ff2707c0671010fe956
+    D-95: fd4a3c38ffc45332b8baa536cddf2dc4972aed803a04ba74709c0dd2241fadcd
+    RM-85: 04b2f617b04dc7fee0673fbe5e3d513505848fc0ccd6fdafdc591273af4b3238
+    S-30: 1efde9650b29347fb335baf2c472acf3a434d9be648956239cd642361587fdc6
+  transitions:
+  - after_revision: fd4a3c38ffc45332b8baa536cddf2dc4972aed803a04ba74709c0dd2241fadcd
+    before_revision: null
+    from: null
+    id: D-95
+    kind: decision
+    to: pending
+  - after_revision: 04b2f617b04dc7fee0673fbe5e3d513505848fc0ccd6fdafdc591273af4b3238
+    before_revision: null
+    from: null
+    id: RM-85
+    kind: roadmap
+    to: pending
+  - after_revision: 1770419fec1852c4fb6b6acd880382dc6dc2d2d548013ff2707c0671010fe956
+    before_revision: null
+    from: null
+    id: C-56
+    kind: change
+    to: pending
+  - after_revision: 1efde9650b29347fb335baf2c472acf3a434d9be648956239cd642361587fdc6
+    before_revision: null
+    from: null
+    id: S-30
+    kind: story
+    to: pending
