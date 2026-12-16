@@ -178,9 +178,13 @@ negatives, each once, then the piece's own
 prompt takes three of them in all beside "no subtitles" and "no background
 music", so a layer keeps one or two. A card takes only
 these keys (and an expression only `name` and `text`); any other key
-refuses the layer, so nothing is dropped silently. The anchor and the
-cards are placed in the prompt word for word, a card's expressions apart
-(they tell the writer what a face does), and with its lines joined; the writer, the
+refuses the layer, so nothing is dropped silently. The anchor is placed in
+the prompt exactly as written, its line breaks apart. A card keeps its
+words, not every mark: its lines are joined into one sentence and a
+half-width mark between Chinese words becomes full-width (`,` to `，`). Its
+expressions are not sent (they tell the writer what a face does), so a
+card that names one of its own ("平常都是「決意」的臉") has it written as what
+that expression's text says. The writer, the
 cinematographer and the reviewer are handed the cards whole (kind, text,
 expressions) in their packet and as the input `video-prompt/cards.json`,
 and the writer cites cards by id and never retypes them.
@@ -365,7 +369,10 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
 - What goes against Kling's format because a field says it so is a warning
   for you alone, in `warnings` and above the sheet, under "For you, the
   agent": words that are not Chinese, a decimal second in a field, a
-  camera move told twice (the shorter telling is left out), more than three
+  camera move told twice (one telling is left out: a move the shot's camera
+  and a later beat both name is told at that beat, in the longer words, and
+  the note says when a beat's moment was lost), music that the piece bans
+  and also describes, or a "no music" that may hold for a part only, more than three
   negatives of the piece's own (the rest are left out; with a drawn or
   animated look the one against a realistic texture always stays), a drawn
   look with no such negative, an expression bungo could not put in plain

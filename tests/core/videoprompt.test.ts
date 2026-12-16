@@ -5444,6 +5444,255 @@ describe("the model prompt follows the target's own template (D-95)", () => {
   });
 });
 
+/** Review 1 of the template (D-96): where a field says more than the golden piece does. */
+describe("review 1 of the template: music, moves, names and looks said in other words (D-96)", () => {
+  const build = (
+    change: (doc: Record<string, any>) => void = () => {},
+    given: ResolvedVideoPromptSlots = slots(),
+  ) => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script: edit(change),
+      slots: given,
+      label: null,
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built;
+  };
+  const camera = {
+    motivation: "Pip",
+    lens: "50mm",
+    focus: "deep",
+    transition_in: "hard cut",
+    transition_out: "cut to black",
+    vfx: null,
+    light: "晨光",
+  };
+  const brand = (...texts: string[]) => {
+    const given = comedySlots();
+    return { ...given, negatives: texts.map((text) => negative(text)) };
+  };
+  /** A piece with no word of music in it, but for what `change` gives it. */
+  const quiet = (change: (doc: any) => void) =>
+    build((doc) => {
+      doc.piece.sound = "只有現場的聲音。";
+      for (const scene of doc.scenes) delete scene.sound;
+      for (const scene of doc.scenes) for (const beat of scene.beats) delete beat.sound;
+      doc.piece.negatives = ["第二隻貓"];
+      change(doc);
+    });
+  const BAN = "不要字幕。不要背景音樂。不要第二隻貓。";
+  const OPEN = "不要字幕。不要第二隻貓。";
+
+  test("a sentence that says more than no music still says it (1)", () => {
+    for (const sound of [
+      "全片沒有配樂，只有環境音。",
+      "全程無配樂，僅現場音",
+      "沒有背景音樂，只有鳥叫。",
+      "只有現場音，沒有配樂。",
+      "沒有配樂只有環境音。",
+      "沒有旁白和配樂。",
+      "No music, only birds.",
+    ]) {
+      const built = quiet((doc) => (doc.piece.sound = sound));
+      expect(lastLineOf(built.markdown), sound).toBe(BAN);
+      expect(built.notes.join("\n"), sound).not.toContain("music");
+    }
+  });
+
+  test("no music for a part of the piece is none for the whole, and the agent is told (1)", () => {
+    for (const sound of [
+      "切斷以後，沒有配樂。",
+      "切斷以後：沒有配樂。",
+      "切斷以後：\n沒有配樂。",
+      "沒有配樂，直到他接住肉包。",
+      "No music until the toast pops.",
+    ]) {
+      const built = quiet((doc) => (doc.piece.sound = sound));
+      expect(lastLineOf(built.markdown), sound).toBe(OPEN);
+      expect(built.notes.join("\n"), sound).toContain(
+        "piece.sound may say that the piece has no music, or that a part of it has none",
+      );
+      expect(sheet(built)).not.toContain("may say that the piece has no music");
+    }
+    // Where the music itself is described, the part without it needs no question.
+    const part = quiet((doc) => (doc.piece.sound = "鋼琴很輕。切斷以後，沒有配樂。"));
+    expect(lastLineOf(part.markdown)).toBe(OPEN);
+    expect(part.notes.join("\n")).not.toContain("may say that the piece has no music");
+  });
+
+  test("a music field that says there is none is no music (1)", () => {
+    const silent = (one: string, other: string, ...negatives: string[]) =>
+      quiet((doc) => {
+        doc.scenes[0].sound = { bed: "風聲", music: one };
+        doc.scenes[1].sound = { bed: "雨聲", music: other };
+        doc.piece.negatives = [...negatives, "第二隻貓"];
+      });
+    const same = "沒有配樂，只有環境音";
+    for (const built of [
+      silent(same, same),
+      silent(same, same, "背景音樂"),
+      silent(same, "全程無配樂，僅現場音"),
+      silent(same, "全程無配樂，僅現場音", "背景音樂"),
+    ]) {
+      expect(lastLineOf(built.markdown)).toBe(BAN);
+      expect(built.prompt.model.not_sent).toEqual([]);
+      expect(built.notes.join("\n")).not.toContain("music");
+      expect(built.markdown).not.toContain("音樂是");
+    }
+    // One shot's silence is no rule for the piece.
+    expect(lastLineOf(silent(same, "鋼琴").markdown)).toBe(OPEN);
+  });
+
+  test("a music ban beside music in the piece's sound or a beat's is told, with the fields (2)", () => {
+    const script = comedyPiece();
+    const of = (slots: ReturnType<typeof comedySlots>) => {
+      const built = buildVideoPrompt({
+        story: "a-story",
+        rewrite: { id: "r-1", style: "short" },
+        script,
+        slots,
+        label: null,
+      });
+      if (!built.ok) throw new Error(built.problems.join("; "));
+      return built;
+    };
+    const banned = of(brand("背景音樂"));
+    // The person's own ban is never dropped on the strength of a word.
+    expect(lastLineOf(banned.markdown)).toMatch(/^不要字幕。不要背景音樂。/u);
+    const told = banned.notes.filter((one) => one.includes("describes music"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('"背景音樂"');
+    expect(told[0]).toContain("piece.sound");
+    expect(told[0]).toContain("keep one of the two");
+    expect(of(brand()).notes.join("\n")).not.toContain("describes music");
+    const beat = quiet((doc) => {
+      doc.piece.negatives = ["背景音樂", "第二隻貓"];
+      doc.scenes[1].beats[1].sound = "低音弦樂從這裡進來";
+    });
+    expect(beat.notes.join("\n")).toContain("describes music: scenes.scene-2.beats[1].sound.");
+    // What is heard in the scene and is no music raises nothing.
+    const bell = quiet((doc) => {
+      doc.piece.negatives = ["背景音樂", "第二隻貓"];
+      doc.scenes[1].beats[1].sound = "銅鈴的五個音";
+    });
+    expect(bell.notes.join("\n")).not.toContain("describes music");
+  });
+
+  const moving = (move: string, beats: Record<number, string>) => {
+    const built = build((doc) => {
+      doc.scenes[1].camera = { ...camera, shot_size: "全景", camera_move: move };
+      for (const [n, beat] of doc.scenes[1].beats.entries()) {
+        delete beat.camera;
+        if (beats[n] !== undefined) beat.camera = beats[n];
+      }
+    });
+    return { ...built, line: shotLine(built.markdown, 2), all: built.notes.join("\n") };
+  };
+  const LONG = "從全景慢慢推近到阿傑的臉，停在眼睛";
+
+  test("a move the shot and a later beat both name is told at the beat, in the longer words (3)", () => {
+    const built = moving(LONG, { 1: "推近到他的臉" });
+    expect(built.line.match(/推近/gu)).toHaveLength(1);
+    expect(built.line).toContain(`鏡頭${LONG}。Silence`);
+    expect(built.line).toMatch(/^7–12 s：[^。]*全景。/u);
+    expect(built.prompt.model.not_sent).toEqual([
+      { from: "scenes.scene-2.beats[1].camera", text: "鏡頭推近到他的臉", why: "move told twice" },
+    ]);
+    expect(built.all).toContain(
+      "It is told at the moment of scenes.scene-2.beats[1].camera, in the longer words of scenes.scene-2.camera.camera_move.",
+    );
+    expect(built.all).not.toContain("is lost with it");
+    // Of two beats, the first is when it starts.
+    expect(moving(LONG, { 1: "推近", 2: "推近一點" }).line).toContain(`鏡頭${LONG}。Silence`);
+    // On the first beat there is no other moment.
+    expect(moving(LONG, { 0: "推近" }).line).toContain(`全景，${LONG}。`);
+    // A camera held still has none either: it stays the shot's, and the note says what went.
+    const still = moving("鎖定機位，和眼睛一樣高", { 1: "推近到杯子", 2: "鎖定" });
+    expect(still.line).toContain("全景，鎖定機位，和眼睛一樣高。");
+    expect(still.all).toContain("The moment this beat gave it is lost with it.");
+  });
+
+  test("two moves of one kind are one, and the note says how to keep both (6)", () => {
+    const built = moving("手持", { 0: "推近到阿傑的那隻手上", 2: "推近到油點" });
+    expect(built.line).toContain("鏡頭推近到阿傑的那隻手上。");
+    expect(built.line.match(/推近/gu)).toHaveLength(1);
+    expect(built.all).toContain("The moment this beat gave it is lost with it.");
+    expect(built.all).toContain("split the shot or give it another kind of move");
+  });
+
+  const faced = (change: (doc: any) => void) => {
+    const built = build((doc) => {
+      doc.piece.extra_cards[0].expressions = [
+        { name: "決意", text: "眉頭壓低，眼睛盯著前方不眨" },
+        { name: "笑", text: "嘴角慢慢抬起來" },
+      ];
+      change(doc);
+    });
+    return {
+      ...built,
+      names: built.notes.filter((one) => /"(?:決意|笑)", a name only a card/u.test(one)),
+    };
+  };
+
+  test("a card that names its own expression is read too (4)", () => {
+    const read = faced((doc) => (doc.piece.extra_cards[0].text = "灰貓，平常都是「決意」的臉"));
+    expect(read.markdown).toContain("灰貓，平常都是眉頭壓低，眼睛盯著前方不眨的臉。");
+    expect(read.markdown).not.toContain("決意");
+    expect(read.names).toEqual([]);
+    // One that bungo cannot place stays, and the agent is told where.
+    const left = faced((doc) => (doc.piece.extra_cards[0].text = "灰貓，靠決意過日子"));
+    expect(left.markdown).toContain("灰貓，靠決意過日子。");
+    expect(left.names).toHaveLength(1);
+    expect(left.names[0]).toContain('"決意"');
+    expect(left.names[0]).toContain("piece.extra_cards.toaster");
+  });
+
+  test("a look that says it is no animation is none (7)", () => {
+    const of = (look: string) =>
+      build(
+        (doc) => {
+          doc.piece.art_direction = look;
+          doc.piece.negatives = ["第二隻貓"];
+        },
+        { ...slots(), art_direction: null },
+      ).notes.join("\n");
+    const asks = "no negative rules out a realistic texture";
+    for (const look of [
+      "實拍電影質感，不是動畫，也不是手繪",
+      "Live-action, not animated or drawn.",
+      "寫實的手繪動畫",
+      "實拍，沒有動畫感",
+    ])
+      expect(of(look), look).not.toContain(asks);
+    for (const look of ["手繪動畫的質感。", "不是照片而是手繪動畫", "絕不是實拍，是賽璐珞動畫"])
+      expect(of(look), look).toContain(asks);
+  });
+
+  test("a name is read only where a face acts, and told only there (8)", () => {
+    // A common word in the look is no name.
+    expect(faced((doc) => (doc.piece.art_direction = "好笑來自事情太小。")).names).toEqual([]);
+    expect(faced((doc) => (doc.scenes[1].beats[1].performance = "他覺得好笑")).names).toEqual([]);
+    // A poster shows its words.
+    const poster = faced((doc) => (doc.scenes[1].picture = "牆上的海報寫著「決意」兩個字"));
+    expect(poster.markdown).toContain("牆上的海報寫著「決意」兩個字。");
+    expect(poster.names).toEqual([]);
+    // A face does not.
+    const face = faced((doc) => {
+      doc.scenes[1].picture = "海報寫著「決意」，阿傑的臉變成「決意」";
+      doc.scenes[1].beats[1].performance = "「笑」";
+    });
+    expect(face.markdown).toContain("海報寫著「決意」，阿傑的臉變成眉頭壓低，眼睛盯著前方不眨。");
+    expect(face.markdown).toContain("嘴角慢慢抬起來。");
+    expect(face.names).toEqual([]);
+    // A quoted name that is neither is still told.
+    const unsure = faced((doc) => (doc.scenes[1].beats[1].action = "阿傑「決意」地往前跑"));
+    expect(unsure.markdown).toContain("阿傑「決意」地往前跑。");
+    expect(unsure.names).toHaveLength(1);
+  });
+});
+
 describe("the target: Kling 4.5 text to video (D-83)", () => {
   const warned = (input: Partial<Parameters<typeof targetWarnings>[0]>) =>
     targetWarnings({

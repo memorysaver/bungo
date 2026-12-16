@@ -311,18 +311,34 @@ export interface CameraText {
   from: string;
   text: string;
   fixed?: true;
+  /** The beat that makes it, counted from 0; none for the shot's own. */
+  beat?: number;
+}
+
+/** A telling of a move that another one stands for. */
+export interface DroppedMove {
+  from: string;
+  text: string;
+  /** Where the move is told now. */
+  at: string;
+  /** The field whose longer words are told there, when they are not that place's own. */
+  words?: string;
+  /** The beat's moment went with it: the move is told somewhere else in the shot. */
+  late: boolean;
 }
 
 /**
  * The camera texts of one segment with each move told once (D-95). A move
  * is its clause and the clauses after it that name no move ("推近，越過她
  * 的肩膀"). Of two that name the same one the longer telling stays, and
- * of two as long the beat's, which knows when. What goes is returned, never
- * dropped in silence.
+ * of two as long the beat's. A move the shot gives in more words than a
+ * later beat is told in those words at the beat, which knows when (D-96);
+ * a camera held still has no moment, so it stays the shot's. What goes is
+ * returned, never dropped in silence.
  */
 export function eachMoveOnce(texts: readonly CameraText[]): {
   texts: string[];
-  dropped: { from: string; text: string }[];
+  dropped: DroppedMove[];
 } {
   interface Piece {
     of: number;
@@ -330,7 +346,10 @@ export function eachMoveOnce(texts: readonly CameraText[]): {
     verbs: string[];
     fixed: boolean;
     keep: boolean;
+    /** The field its words come from, when it is not its own. */
+    words?: string;
   }
+  const trimmed = (text: string): string => text.replace(/^[\s，；,;、]+|[\s，；,;、]+$/gu, "");
   const pieces: Piece[] = [];
   for (const [of, given] of texts.entries()) {
     let last: Piece | null = null;
@@ -345,7 +364,7 @@ export function eachMoveOnce(texts: readonly CameraText[]): {
       }
     }
   }
-  const taken = new Set<string>();
+  const told = new Map<string, Piece>();
   const order = [...pieces].sort(
     (a, b) =>
       Number(b.fixed) - Number(a.fixed) ||
@@ -353,10 +372,46 @@ export function eachMoveOnce(texts: readonly CameraText[]): {
       b.of - a.of,
   );
   for (const piece of order) {
-    piece.keep = piece.fixed || !piece.verbs.some((verb) => taken.has(verb));
-    if (piece.keep) for (const verb of piece.verbs) taken.add(verb);
+    piece.keep = piece.fixed || !piece.verbs.some((verb) => told.has(verb));
+    if (piece.keep) for (const verb of piece.verbs) if (!told.has(verb)) told.set(verb, piece);
   }
-  const trimmed = (text: string): string => text.replace(/^[\s，；,;、]+|[\s，；,;、]+$/gu, "");
+  const beatOf = (piece: Piece): number => texts[piece.of]?.beat ?? 0;
+  const fromOf = (piece: Piece): string => texts[piece.of]?.from ?? "";
+  const gone = pieces
+    .filter((piece) => !piece.keep)
+    .map((piece) => ({ piece, text: trimmed(piece.text) }));
+  // In the order of the shot: of two beats that repeat the shot's move, the first is when it starts.
+  for (const { piece } of gone) {
+    const other = told.get(piece.verbs[0] ?? "");
+    if (
+      !other ||
+      beatOf(piece) === 0 ||
+      texts[other.of]?.beat !== undefined ||
+      other.fixed ||
+      other.verbs.includes("鎖定") ||
+      !piece.verbs.every((verb) => told.get(verb) === other)
+    )
+      continue;
+    const opens = pieces.find((one) => one.of === piece.of) === piece;
+    const words = trimmed(other.text).replace(/[。.]$/u, "");
+    piece.text = `${opens ? beatCamera(words) : words}${/[\s，；。,;.、]*$/u.exec(piece.text)?.[0] ?? ""}`;
+    piece.words = fromOf(other);
+    piece.keep = true;
+    other.keep = false;
+    for (const verb of other.verbs) told.set(verb, piece);
+  }
+  const dropped = gone.map(({ piece, text }): DroppedMove => {
+    const here = piece.keep
+      ? piece
+      : (told.get(piece.verbs.find((v) => told.has(v)) ?? "") ?? piece);
+    return {
+      from: fromOf(piece),
+      text,
+      at: fromOf(here),
+      ...(here.words === undefined ? {} : { words: here.words }),
+      late: beatOf(piece) > 0 && here.of !== piece.of,
+    };
+  });
   return {
     texts: texts.map((_, of) =>
       trimmed(
@@ -366,9 +421,7 @@ export function eachMoveOnce(texts: readonly CameraText[]): {
           .join(""),
       ),
     ),
-    dropped: pieces
-      .filter((piece) => !piece.keep)
-      .map((piece) => ({ from: texts[piece.of]?.from ?? "", text: trimmed(piece.text) })),
+    dropped,
   };
 }
 
@@ -540,28 +593,42 @@ const QUOTES: [string, string][] = [
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** What a clause says when a name in it is a face's: the face itself, or what one does to wear one. */
+const FACE =
+  /臉|脸|表情|神情|神色|眼神|露出|擺出|摆出|擠出|挤出|\b(?:face|faces|expression|look|looks)\b/iu;
+/** What a clause says when the quoted words in it are writing: a poster, a sign, a title. */
+const WRITING =
+  /寫著|写着|寫了|写了|寫上|写上|印著|印着|刻著|刻着|貼著|贴着|標示|标示|招牌(?!的?(?:表情|動作|动作|笑|臉|脸))|海報|海报|牌子|看板|標語|标语|布條|布条|標籤|标签|螢幕|屏幕|封面|字樣|字样|大字|個字|个字|二字|\b(?:reads|says|sign|poster|label|titled|written)\b/iu;
+
 /**
  * A reader that gives a card's expression as what the face does (D-95):
  * the model is not given the names, so "臉變成「定住」" reads as the
- * definition. A name in quotes is always the card's; one without them only
- * where it is said of a face, or is all of the text. With one name on two
- * cards the one whose subject the text names last before it is meant.
+ * definition. A name in quotes is the card's where its clause speaks of a
+ * face, or anywhere in a field that tells how a face acts (`acts`), and
+ * never where the clause speaks of writing (D-96): a poster that reads
+ * 「決意」 shows those words. One without quotes is the card's only where it
+ * is said of a face, or is all of such a field. With one name on two cards
+ * the one whose subject the text names last before it is meant, and in a
+ * card's own text (`own`) that card's.
  */
 export function expressionReader(cards: readonly VideoCard[]): {
-  read: (text: string) => string;
-  /** The names that still stand in a text. */
-  left: (text: string) => string[];
+  read: (text: string, as?: { acts?: boolean; own?: VideoCard }) => string;
+  /** The names that still stand in a text and that only a card explains. */
+  left: (text: string, acts?: boolean) => string[];
 } {
   const known = cards.flatMap((card) =>
     (card.expressions ?? []).map((one) => ({
+      of: card,
       card: card.names.split(/[,，(（]/u)[0]?.trim() ?? card.names,
       name: one.name.trim(),
       text: open(one.text),
     })),
   );
   const names = [...new Set(known.map((one) => one.name))].sort((a, b) => b.length - a.length);
-  const meant = (name: string, before: string): string | null => {
+  const meant = (name: string, before: string, own?: VideoCard): string | null => {
     const all = known.filter((one) => one.name === name);
+    const mine = all.find((one) => one.of === own);
+    if (mine) return mine.text;
     if (new Set(all.map((one) => one.text)).size === 1) return all[0]?.text ?? null;
     const [nearest] = all
       .map((one) => ({ one, at: before.lastIndexOf(one.card) }))
@@ -569,7 +636,12 @@ export function expressionReader(cards: readonly VideoCard[]): {
       .sort((a, b) => b.at - a.at);
     return nearest?.one.text ?? null;
   };
-  const read = (text: string): string => {
+  /** The clause a place of a text stands in. */
+  const clauseAt = (text: string, at: number, end: number): string =>
+    `${/[^，。；！？,;!?\n]*$/u.exec(text.slice(0, at))?.[0] ?? ""}${text.slice(at, end)}${/^[^，。；！？,;!?\n]*/u.exec(text.slice(end))?.[0] ?? ""}`;
+  const quoted = (name: string): string =>
+    QUOTES.map(([a, b]) => `${escaped(a)}\\s*${escaped(name)}\\s*${escaped(b)}`).join("|");
+  const read = (text: string, { acts = false, own }: { acts?: boolean; own?: VideoCard } = {}) => {
     // "臉是「定住」" names a face by what it is; what the face does follows "臉上".
     let made = text.replace(
       /(臉|脸)((?:還|还|仍然|也|都|又|再)?)(?:是|為|为)(?=\s*["'「『“‘])/gu,
@@ -586,22 +658,47 @@ export function expressionReader(cards: readonly VideoCard[]): {
     );
     for (const name of names) {
       const form = escaped(name);
-      const forms = [
-        ...QUOTES.map(([a, b]) => `${escaped(a)}${form}${escaped(b)}`),
-        `(?<=(?:表情|臉|脸|臉色|神情)(?:還|还|仍然|也|都|又|再)*(?:是|為|为|變成|变成|換成|换成|轉為|转为|回到|維持|维持|保持|：|:)?\\s*)${form}`,
-        `${form}(?=的?(?:表情|臉|脸|神情))`,
-        `(?<=^\\s*)${form}(?=\\s*[.。]?\\s*$)`,
-      ];
-      made = made.replace(new RegExp(`(?:${forms.join("|")})`, "giu"), (hit, at: number) => {
-        return meant(name, made.slice(0, at)) ?? hit;
+      made = made.replace(new RegExp(quoted(name), "giu"), (hit, at: number) => {
+        const clause = clauseAt(made, at, at + hit.length);
+        return !WRITING.test(clause) && (acts || FACE.test(clause))
+          ? (meant(name, made.slice(0, at), own) ?? hit)
+          : hit;
       });
+      const becomes = "(?:是|為|为|變成|变成|換成|换成|轉為|转为|回到|維持|维持|保持|：|:)";
+      const forms =
+        // One character is a part of many words ("好笑", "笑臉"): only one that stands alone is a name.
+        Array.from(name).length === 1
+          ? [
+              `(?<=(?:表情|臉|脸|臉色|神情)(?:還|还|仍然|也|都|又|再)*${becomes}\\s*)${form}(?=\\s*(?:[，。；,;.]|$))`,
+            ]
+          : [
+              `(?<=(?:表情|臉|脸|臉色|神情)(?:還|还|仍然|也|都|又|再)*${becomes}?\\s*)${form}`,
+              `${form}(?=的?(?:表情|臉|脸|神情))`,
+              ...(acts ? [`(?<=^\\s*)${form}(?=\\s*[.。]?\\s*$)`] : []),
+            ];
+      made = made.replace(
+        new RegExp(`(?:${forms.join("|")})`, "giu"),
+        (hit, at: number) => meant(name, made.slice(0, at), own) ?? hit,
+      );
     }
     // "一張眼睛睜圓…的臉" reads on; "…的表情" after a description says nothing more.
     return made;
   };
   return {
     read,
-    left: (text) => names.filter((name) => text.toLowerCase().includes(name.toLowerCase())),
+    left: (text, acts = false) =>
+      names.filter((name) => {
+        // Writing that shows the same words is no name.
+        const inQuotes = [...text.matchAll(new RegExp(quoted(name), "giu"))].some(
+          (hit) => !WRITING.test(clauseAt(text, hit.index, hit.index + hit[0].length)),
+        );
+        return (
+          inQuotes ||
+          (acts &&
+            Array.from(name).length > 1 &&
+            outside(text).toLowerCase().includes(name.toLowerCase()))
+        );
+      }),
   };
 }
 
@@ -657,23 +754,95 @@ export function standingBan(text: string): "subtitles" | "music" | "narration" |
   return NARRATION.test(bare) ? "narration" : null;
 }
 
+/** What a ban on music may list beside it: "沒有旁白和配樂", "no music or narration". */
+const BESIDE =
+  "(?:旁白|字幕|歌曲|歌聲|歌声|人聲|人声|對白|对白|解說|解说|narration|voice-?over|subtitles?|songs?|singing|dialogue)";
+const AND = "\\s*(?:和|或|與|与|跟|及|、|or|and|nor)\\s*";
+/** A clause that says there is no music: alone, in a list, or with what there is instead ("沒有配樂只有環境音"). */
+const NO_MUSIC_CLAUSE = new RegExp(
+  `^(?:(?:聲音|声音|音樂|音乐|配樂|配乐|sound|audio|music)\\s*[:：]\\s*)?${WHOLE}(?:there(?: is|'s|’s) )?(?:${NO}${ANY}|(?:no|without)(?: any)? )(?:${BESIDE}${AND})*(?:${MUSIC})(?:${AND}(?:${NO}|no )?${BESIDE})*(?:\\s*(?:只|僅|仅|而只|only |just ).*)?$`,
+  "iu",
+);
+/** "音樂：無", "配樂全無", "music: none". */
+const MUSIC_NONE =
+  /^(?:背景)?(?:配樂|配乐|音樂|音乐|music|score)\s*(?:[:：]|是|全)?\s*(?:無|无|沒有|没有|none|no)$/iu;
+/** A "no" and music in one clause that is neither: it may be about a part, or a kind, of the music. */
+const NO_NEAR_MUSIC = new RegExp(
+  `(?:${NO}|\\b(?:no|without|never)\\b)[^只僅仅]{0,12}(?:${MUSIC})`,
+  "iu",
+);
+/** What holds the clause after it to a part of the piece: "切斷以後，沒有配樂". */
+const LIMITS =
+  /以後|以后|以前|之後|之后|之前|直到|等到|開始|开始|結束|结束|最後|最后|結尾|结尾|片頭|片头|片尾|開頭|开头|前半|後半|后半|中段|第.{0,3}[鏡镜段秒幕]|這一段|这一段|[那這这]一?刻|[時时]候?$|[後后前]$|除了|\b(?:until|till|after|before|when|while|once|from|except|during|unless|first|last|end|start|then)\b/iu;
+/** What holds the clause before it to a part: "沒有配樂，直到他接住". */
+const LIMITS_BEFORE =
+  /^(?:一?直到|等到|除了|除非)|才|以前|之前|\b(?:until|till|except|unless|before|after)\b/iu;
+/** Words for music that is heard. A drum or a piano in the scene reads the same, so what is found is told, never acted on. */
+const MUSICAL =
+  /配樂|配乐|(?:音樂|音乐)(?![盒課课教廳厅])|樂句|乐句|旋律|樂器|乐器|樂團|乐团|樂隊|乐队|主題曲|主题曲|歌曲|弦樂|弦乐|管弦|銅管|铜管|木管|合唱|交響|交响|鋼琴|钢琴|吉他|太鼓|大鼓|鼓聲|鼓声|鼓點|鼓点|小提琴|大提琴|貝斯|贝斯|合成器|\b(?:music(?! box)|melod(?:y|ies)|soundtrack|piano|guitars?|strings|orchestra\w*|choir|brass|synth\w*|violins?|cellos?|drums?|drumbeat|bassline)\b/iu;
+
+/** What a sound text says of music. */
+export interface MusicSaid {
+  /** A clause says that there is none, and nothing in its sentence holds it to a part of the piece. */
+  none: boolean;
+  /** A "no" near music that may be about a part, or a kind, of it. */
+  unsure: boolean;
+  /** Music is described. */
+  some: boolean;
+}
+
 /**
- * Whether a sound text says that the piece has no music: a sentence of its
- * own that says only that. One after a colon or on a line that sets a limit
- * ("From shot 4 to the end: / No music.") may hold for a part only.
+ * What a sound text says of music, clause by clause (D-96): "全片沒有配樂，
+ * 只有環境音。" says that there is none. After a colon, or beside a clause that
+ * sets a time ("切斷以後，沒有配樂"), it may hold for a part only, which is
+ * not sure; and nobody is told that it is.
  */
-export function saysNoMusic(text: string): boolean {
+export function musicSaid(text: string): MusicSaid {
+  const out: MusicSaid = { none: false, unsure: false, some: false };
   const all = text.split(/\r\n|\r|\n/).flatMap((line) => sentencesOf(line));
-  return all.some((one, n) => NO_MUSIC.test(open(one)) && !/[:：]\s*$/u.test(all[n - 1] ?? "。"));
+  for (const [n, sentence] of all.entries()) {
+    const clauses = clausesOf(sentence).map((clause) =>
+      clause.replace(/^[\s，；,;、]+|[\s，；。,;.、!！]+$/gu, ""),
+    );
+    const held = /[:：]\s*$/u.test(all[n - 1] ?? "。");
+    for (const [c, clause] of clauses.entries()) {
+      const bare = outside(clause);
+      if (NO_MUSIC_CLAUSE.test(clause) || MUSIC_NONE.test(clause)) {
+        const limited =
+          held ||
+          clauses.slice(0, c).some((one) => LIMITS.test(one)) ||
+          clauses.slice(c + 1).some((one) => LIMITS_BEFORE.test(one)) ||
+          /(?:until|till|except|unless|before|after|直到|除了)/iu.test(clause);
+        if (limited) out.unsure = true;
+        else out.none = true;
+      } else if (NO_NEAR_MUSIC.test(bare)) out.unsure = true;
+      // What a "no" stands before is not heard; what follows "只有" is.
+      const heard = bare
+        .split(/(?=只|僅|仅|\bonly\b|\bjust\b)/iu)
+        .filter((part) => !new RegExp(`${NO}|\\b(?:no|without|never)\\b`, "iu").test(part));
+      if (heard.some((part) => MUSICAL.test(part)) && !MUSIC_NONE.test(clause)) out.some = true;
+    }
+  }
+  return out;
 }
 
 /** A look that is drawn or animated, as its words say. */
-const DRAWN =
-  /賽璐珞|赛璐珞|動畫|动画|手繪|手绘|水彩|漫畫|漫画|黏土|剪紙|\b(?:cel|cels|anime|animation|animated|cartoon|gouache|watercolou?r|hand[- ]drawn|claymation)\b/iu;
+const DRAWN_WORDS =
+  "賽璐珞|赛璐珞|動畫|动画|手繪|手绘|水彩|漫畫|漫画|黏土|剪紙|\\b(?:cel|cels|anime|animation|animated|cartoon|gouache|watercolou?r|hand[- ]drawn|claymation)\\b";
+const DRAWN = new RegExp(DRAWN_WORDS, "iu");
 const REALISTIC =
   /照片|寫實|写实|實拍|实拍|真人|算圖|\b(?:photo\w*|realis\w*|live[- ]action|3d|cgi)\b|3D/iu;
+/** What a look says it is not, up to a mark, a "的" or what it is instead: "不是動畫，也不是手繪". */
+const IS_NOT = new RegExp(
+  `(?:不是|並非|并非|絕非|绝非|不像|不要|不用|避免|禁止|\\b(?:not|never|isn['’]t|rather than|instead of)\\b)(?:(?!而是|但|的|\\bbut\\b)[^，。；,.;\\n])*|(?:沒有|没有|無|无|\\b(?:no|without)\\b)\\s*(?:任何|any)?\\s*(?:${DRAWN_WORDS})`,
+  "giu",
+);
+const itIs = (look: string): string => look.replace(IS_NOT, "");
 
-export const isDrawn = (text: string): boolean => DRAWN.test(text);
+/** A look that says it is drawn or animated; a word for it that the look denies is none (D-96). */
+export const isDrawn = (look: string): boolean => DRAWN.test(itIs(look));
+/** A look that says it is filmed, lifelike or rendered: nothing has to rule that out. */
+export const isRealistic = (look: string): boolean => REALISTIC.test(itIs(look));
 /** The exclusion Kling's guide asks an animation style for: no realistic texture. */
 export const excludesRealism = (text: string): boolean => REALISTIC.test(text);
 

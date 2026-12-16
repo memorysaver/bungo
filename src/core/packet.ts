@@ -318,7 +318,7 @@ function videoPromptSection(
       "A shot's paragraph runs in this order: the cut into it, the framing and the move, what is in the frame, how it starts, each beat's action with its performance, its sound and its lines, and how it ends. A line is told after the action of the beat it starts in, so what a line causes is the next beat. " +
       "A shot lasts a whole number of seconds. The model is told no beat's second, only the order, except for the one beat of a shot you mark as its `keyframe`: one that has to fall on its second, and starts on a whole one. Mark one only where the moment matters (a sound that cuts out, a hit on the music). " +
       "A performance says what can be seen on the face and the body (眼睛睜圓，嘴巴微微張開), never the name of a card's expression: the model is given no names. " +
-      "A camera move is said once in a shot, in the scene's camera section or on the beat that makes it; a second telling of the same move is left out.",
+      "A camera move is said once in a shot, in the scene's camera section or on the beat that makes it; a second telling of the same move is left out, and so is a second move of the same kind (two push-ins): split the shot, or give one of them another move.",
     "",
     // The rule on what belongs where, and on saying it once (D-82).
     "Say each thing once, in the one field it belongs to: a move in a beat's camera or in the scene's camera section, not both; what holds for the whole piece in `piece`, never again in a scene; what happens in the beat's action, not again in the picture, the performance or the state. bungo leaves out almost nothing: what you write twice, the model reads twice. " +
@@ -345,7 +345,7 @@ function videoPromptSection(
     "",
     ...(v.cards.length > 0
       ? [
-          `Cards of the rules layers, written by a person, cited by id in piece.cards and placed in the prompt word for word${v.cards_input !== null ? ` (the same cards, with where each came from, are the input \`${v.cards_input}\`)` : ""}. Never retype a card; name a subject the way its card does, and write an expression in a beat's performance as what its text says the face does, never by its name:`,
+          `Cards of the rules layers, written by a person, cited by id in piece.cards and placed in the prompt in their own words${v.cards_input !== null ? ` (the same cards, with where each came from, are the input \`${v.cards_input}\`)` : ""}. Never retype a card; name a subject the way its card does, and write an expression in a beat's performance as what its text says the face does, never by its name:`,
           "",
           ...v.cards.flatMap((card) => [
             `- \`${card.id}\`${card.kind !== undefined ? ` (${card.kind})` : ""}: ${card.names} — ${card.text}`,

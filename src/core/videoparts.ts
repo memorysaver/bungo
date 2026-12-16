@@ -46,7 +46,8 @@ import {
   oneLine as onePlainLine,
   open,
   prose,
-  saysNoMusic,
+  isRealistic,
+  musicSaid,
   seamTexts,
   standingBan,
   stop,
@@ -576,8 +577,10 @@ export function buildModelPrompt(input: {
   const unread = new Map<string, Set<string>>();
   /** A field's text as a sentence of the paragraph it stands in. */
   const told = (from: string, text: string, before = ""): PromptPart => {
-    const read = faces.read(text);
-    for (const name of faces.left(read))
+    // A name that is a common word ("笑") is looked for only where a face acts.
+    const acts = /(?:performance|\.state\.(?:start|end))$/u.test(from);
+    const read = faces.read(text, { acts });
+    for (const name of faces.left(read, acts))
       unread.set(name, (unread.get(name) ?? new Set()).add(from));
     return { from, text: stop(`${before}${prose(read)}`) };
   };
@@ -918,18 +921,24 @@ export function buildModelPrompt(input: {
     // Each move once in a shot, wherever the script says it.
     const { size, move } = camera ? framing(camera) : { size: null, move: null };
     const texts: CameraText[] = [
+      // Each move is named once, at the moment its beat gives it.
       { from: from("camera.shot_size"), text: faces.read(size ?? ""), fixed: true },
       { from: from("camera.camera_move"), text: faces.read(move ?? "") },
       ...cameras.map((m) => ({
         from: from(`beats[${m.index}].camera`),
         text: beatCamera(faces.read(m.move)),
+        beat: m.index,
       })),
     ];
     const once = eachMoveOnce(texts);
-    for (const { from, text } of once.dropped) {
+    for (const { from, text, at, words, late } of once.dropped) {
       notSent.push({ from, text, why: "move told twice" });
+      const stays =
+        words === undefined
+          ? `It is told in ${at}.${late ? " The moment this beat gave it is lost with it." : ""}`
+          : `It is told at the moment of ${at}, in the longer words of ${words}.`;
       notes.push(
-        `${title} tells one camera move more than once: "${text}" (${from}) is left out of the model prompt, which names a move once. If it says something the other does not, say the move in one place, in a new rewrite.`,
+        `${title} tells one camera move more than once: "${text}" (${from}) is left out of the model prompt, which names a move once. ${stays} If it is the same move, say it once, on the beat that makes it; if it is a second one, split the shot or give it another kind of move, in a new rewrite.`,
       );
     }
     const [framed = "", moved = "", ...ofBeats] = once.texts;
@@ -1145,12 +1154,26 @@ export function buildModelPrompt(input: {
         { from: "piece.total_seconds", text: opening, whole: true },
         ...look.filter((line) => !keeps.includes(line)).map(plain),
         ...(shared
-          ? cameraSettings(shared).map((text) => ({ from: "scenes[*].camera", text }))
+          ? cameraSettings(shared).map((text) => ({
+              from: "scenes[*].camera",
+              text: faces.read(text),
+            }))
           : []),
         ...(said(piece.performance) ? [told("piece.performance", piece.performance)] : []),
       ],
     },
-    { lead: "", parts: subjectParts(input.subjects) },
+    {
+      lead: "",
+      parts: subjectParts(
+        input.subjects.map(({ from, card }) => {
+          // A card may name its own expression ("平常都是「決意」的臉"), which nothing else explains (D-96).
+          const text = faces.read(card.text, { own: card });
+          for (const name of faces.left(text, true))
+            unread.set(name, (unread.get(name) ?? new Set()).add(from));
+          return { from, card: { ...card, text } };
+        }),
+      ),
+    },
     { lead: "全片一致：", parts: keeps.map(plain) },
   ];
   // [Audio]: the sound of the whole piece, then the one rule on what is spoken.
@@ -1161,6 +1184,10 @@ export function buildModelPrompt(input: {
         ? musicPart(told, line.from, line.text)
         : told(line.from, line.text),
   );
+  // Music is a field of its own, or words in the piece's sound, a shot's or a beat's.
+  const fields = [script.sound?.music, ...musics].filter(said).map(musicSaid);
+  const everyMusic = musics.filter(said).map(musicSaid);
+  const played = soundTexts(script, piece).filter(({ text }) => musicSaid(text).some);
   const last = lastLine({
     negatives: input.negatives.map((given) => ({
       ...given,
@@ -1168,9 +1195,11 @@ export function buildModelPrompt(input: {
       plain: onOneLine(named(given.plain, given.from)),
       kept: negatives.some((line) => line.given === given),
     })),
-    sounds: audio.map((line) => line.text),
-    music: [script.sound?.music, ...musics].some((text) => said(text) && !saysNoMusic(text)),
-    drawn: isDrawn(look.map((line) => line.text).join("\n")),
+    sounds: audio,
+    silent: everyMusic.length === musics.length && everyMusic.every(({ none }) => none),
+    music: fields.some(({ none, unsure, some }) => !none && (some || !unsure)),
+    played: played.map(({ from }) => from),
+    look: look.map((line) => line.text).join("\n"),
     narrated: input.spoken.some((item) => item.kind === "narration"),
   });
   notSent.push(...last.notSent);
@@ -1233,8 +1262,32 @@ const bedPart = (told: ToldAs, from: string, text: string): PromptPart =>
   told(from, text, /環境|环境|背景/u.test(text.slice(0, 6)) ? "" : "環境音是");
 
 /** The music as a sentence; one that already speaks of music, or says there is none, stands as it is. */
-const musicPart = (told: ToldAs, from: string, text: string): PromptPart =>
-  told(from, text, saysNoMusic(text) || /[配音][樂乐]/u.test(text) ? "" : "音樂是");
+const musicPart = (told: ToldAs, from: string, text: string): PromptPart => {
+  const { none, unsure } = musicSaid(text);
+  return told(from, text, none || unsure || /[配音][樂乐]/u.test(text) ? "" : "音樂是");
+};
+
+/** Every text of the script that says what is heard, with its field. */
+function soundTexts(script: Script, piece: PieceSection): { from: string; text: string }[] {
+  const of = (from: string, text: string | null | undefined): { from: string; text: string }[] =>
+    said(text) ? [{ from, text }] : [];
+  return [
+    ...of("piece.sound", piece.sound),
+    ...of("sound.bed", script.sound?.bed),
+    ...of("sound.music", script.sound?.music),
+    ...script.scenes.flatMap((scene) => {
+      const sound = soundIn(scene);
+      const at = `scenes.${scene.id}`;
+      return [
+        ...of(`${at}.sound.bed`, sound?.bed),
+        ...of(`${at}.sound.music`, sound?.music),
+        ...(sound?.cues ?? []).flatMap((cue, n) => of(`${at}.sound.cues[${n}]`, cue.sound)),
+        ...beatsIn(script, scene).flatMap((beat, n) => of(`${at}.beats[${n}].sound`, beat.sound)),
+      ];
+    }),
+    ...(script.seams ?? []).flatMap((seam, n) => of(`seams[${n}].sound`, seam.sound)),
+  ];
+}
 
 /** What a card's subject is, by its free word: the Chinese for the words an English card uses. */
 function kindOf(card: VideoCard): string {
@@ -1289,9 +1342,15 @@ function spokenRule(spoken: readonly SpokenItem[]): PromptPart {
  */
 function lastLine(input: {
   negatives: readonly (GivenNegative & { kept: boolean })[];
-  sounds: readonly string[];
+  /** The sound of the whole piece, as the audio has it. */
+  sounds: readonly Line[];
+  /** Every shot's own music says that there is none. */
+  silent: boolean;
+  /** A music field gives the piece music. */
   music: boolean;
-  drawn: boolean;
+  /** The fields that describe music, in any words. */
+  played: readonly string[];
+  look: string;
   narrated: boolean;
 }): { parts: PromptPart[]; notSent: NotSent[]; notes: string[] } {
   const notSent: NotSent[] = [];
@@ -1318,15 +1377,30 @@ function lastLine(input: {
     };
   };
   const given = standing.get("music");
-  const noMusic = given !== undefined || input.sounds.some(saysNoMusic);
+  const heard = input.sounds.map(({ from, text }) => ({ from, ...musicSaid(text) }));
+  const without =
+    heard.find(({ none }) => none)?.from ?? (input.silent ? "every scene's music" : null);
+  const noMusic = given !== undefined || without !== null;
   if (noMusic && input.music && given !== undefined && given.except === undefined) {
     notSent.push({ from: given.from, text: given.text, why: "the piece has music" });
     notes.push(
       `"${given.text}" (${given.from}) is left out of the model prompt, because the script also gives the piece music. Keep one of the two, in a new rewrite.`,
     );
   }
+  // A radio in the scene and no background music go together, and no word
+  // tells one music from the other: the ban stays, and the agent is told.
+  else if (noMusic && given?.except === undefined && input.played.length > 0)
+    notes.push(
+      `${given ? `"${given.text}" (${given.from})` : `${without}`} says that the piece has no background music, and the script describes music: ${input.played.slice(0, 6).join(", ")}${input.played.length > 6 ? ` and ${input.played.length - 6} more` : ""}. Where someone in the scene plays it or a radio does, both are right. Otherwise the model is told two opposite things: keep one of the two, in a new rewrite.`,
+    );
+  const unsure = heard.filter((one) => one.unsure).map(({ from }) => from);
+  if (!noMusic && !input.music && input.played.length === 0 && unsure.length > 0)
+    notes.push(
+      `${unsure.join(", ")} may say that the piece has no music, or that a part of it has none, so the model prompt does not say 不要背景音樂。 If the whole piece has none, write 沒有配樂。 as a sentence of its own, in a new rewrite.`,
+    );
   // The exclusion an animated look needs is never the one that goes.
-  const realism = input.drawn ? own.find((one) => excludesRealism(one.plain)) : undefined;
+  const drawn = isDrawn(input.look);
+  const realism = drawn ? own.find((one) => excludesRealism(one.plain)) : undefined;
   const picked = new Set(realism ? [realism] : []);
   for (const one of own) if (picked.size < NEGATIVES_GUIDE.own) picked.add(one);
   const over = own.filter((one) => !picked.has(one));
@@ -1336,7 +1410,7 @@ function lastLine(input: {
     notes.push(
       `The piece gives ${own.length} negatives of its own, and the model prompt takes ${NEGATIVES_GUIDE.own}: Kling's guide says a long list makes errors likelier. Left out: ${over.map((one) => `"${onOneLine(one.text)}" (${one.from})`).join("; ")}. Say what should be there instead, on a card or in the art direction, or drop another one, in a new rewrite.`,
     );
-  if (input.drawn && !realism)
+  if (drawn && !realism && !isRealistic(input.look))
     notes.push(
       'The look is drawn or animated, and no negative rules out a realistic texture. Kling\'s guide asks for that one by name with an animation style: give it in the negatives ("照片質感或 3D 算圖質感的畫面"), in a new rewrite.',
     );

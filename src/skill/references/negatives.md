@@ -36,7 +36,10 @@ negative alone is a weak instruction: what should be seen goes in the
 beat, the card or the art direction, and then needs no negative that says
 the opposite ("one chipped spout" on the card, "a spout without a chip"
 here). A ban such as "no background music" is written once, here or in
-`piece.sound`.
+`piece.sound` ("全片沒有配樂，只有環境音。"). One for a part of the piece
+("切斷以後，沒有配樂。") is no ban of the whole, so it stays in the sound. A ban
+beside music that the script describes is two opposite things: bungo sends
+both, since a radio in the scene is no background music, and tells you.
 
 ## A negative never forbids what a beat needs
 
@@ -51,8 +54,8 @@ instead of dropping it:
 { "text": "mouths moving", "except": "when a locked line is spoken or a character laughs" }
 ```
 
-In Chinese, `{ "text": "嘴巴在動", "except": "說台詞或大笑" }` reads 不要嘴巴
-在動（說台詞或大笑時除外）。 A negative with no exception stays plain
+In Chinese, `{ "text": "嘴巴在動", "except": "說台詞或大笑" }` reads
+`不要嘴巴在動（說台詞或大笑時除外）。` A negative with no exception stays plain
 text. The reviewer checks for a negative that contradicts a beat.
 
 ## Text and marks
