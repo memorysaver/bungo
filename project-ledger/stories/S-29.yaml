@@ -3,15 +3,16 @@ kind: story
 id: S-29
 title: 'The video prompt in two parts for Kling 4.5: model prompt, alignment sheet, no repeats, the skill rule (0.24.0)'
 status: pending
-description: 'Implement C-48 (the contract as corrected by D-84 to D-87 after reviews 1 to 4; C-44 to C-47 are replaced) for release 0.24.0 on branch feat/video-prompt-split, based on 0e0518e (the unreleased 0.23.0). The worktree was created before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: reference images, a rewrite that derives either part, any call to a video-generation API, any gate outside the mode''s own checks.'
+description: 'Implement C-49 (the contract as corrected by D-84 to D-88 after reviews 1 to 5; C-44 to C-48 are replaced) for release 0.24.0 on branch feat/video-prompt-split, based on 0e0518e (the unreleased 0.23.0). The worktree was created before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: reference images, a rewrite that derives either part, any call to a video-generation API, any gate outside the mode''s own checks.'
 refs:
-- C-48
+- C-49
 - D-82
 - D-83
 - D-84
 - D-85
 - D-86
 - D-87
+- D-88
 - RM-84
 paths:
 - AGENTS.md
@@ -20,13 +21,14 @@ paths:
 - dist/cli.mjs
 - docs/design/README.md
 - docs/design/video-prompt.md
-- project-ledger/changes/C-48/specs/video-prompt/spec.md
+- project-ledger/changes/C-49/specs/video-prompt/spec.md
 - project-roadmap/decisions/D-82.md
 - project-roadmap/decisions/D-83.md
 - project-roadmap/decisions/D-84.md
 - project-roadmap/decisions/D-85.md
 - project-roadmap/decisions/D-86.md
 - project-roadmap/decisions/D-87.md
+- project-roadmap/decisions/D-88.md
 - project-roadmap/plans/RM-84.md
 - src/cli.ts
 - src/core/compose.ts
@@ -34,6 +36,7 @@ paths:
 - src/core/nearrepeats.ts
 - src/core/next.ts
 - src/core/packet.ts
+- src/core/quotes.ts
 - src/core/rewrite.ts
 - src/core/scenenames.ts
 - src/core/videoparts.ts
@@ -47,9 +50,9 @@ depends_on: []
 layer: null
 wave: null
 release: null
-change: C-48
+change: C-49
 changes:
-- C-48
+- C-49
 owner: null
 required_checks:
 - test
@@ -57,7 +60,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-16T09:34:13.632Z
-updated_at: 2026-12-16T10:52:45.074Z
+updated_at: 2026-12-16T11:12:28.771Z
 data:
   base: 0e0518e
   branch: feat/video-prompt-split
