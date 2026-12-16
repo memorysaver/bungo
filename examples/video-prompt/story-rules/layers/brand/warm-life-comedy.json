@@ -1,0 +1,9 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "brand",
+  "id": "warm-life-comedy",
+  "video_prompt": {
+    "art_direction": "真人實拍質感的生活喜劇，橫式 16:9。自然膚質、真實布料與用舊的家具，不磨皮、不卡通。色調以暖木色與奶油白為主，一點褪色的紅作點綴，對比柔和，暗部仍看得見細節。",
+    "negatives": ["字幕或任何後加的文字", "背景音樂"]
+  }
+}

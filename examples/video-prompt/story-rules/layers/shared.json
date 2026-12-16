@@ -1,0 +1,38 @@
+{
+  "schema": "bungo-layer/v1",
+  "layer": "shared",
+  "id": "shared",
+  "skills": { "principles": [], "style": [] },
+  "genres": {
+    "fiction-short": { "kind": "fiction", "modules": { "fact_check": false, "fill": false, "research": false, "outline": false } },
+    "short-film": { "kind": "fiction" }
+  },
+  "routing": {
+    "copy.writer": { "kind": "claude", "model": "claude-fable-5-2", "effort": "high" },
+    "copy.reviewer": { "kind": "claude", "model": "claude-fable-5-2", "effort": "high" }
+  },
+  "script_types": {
+    "kling-short": {
+      "writer": { "kind": "claude", "model": "claude-fable-5-2", "effort": "high" },
+      "cinematographer": { "kind": "claude", "model": "claude-opus-5-5", "effort": "high" },
+      "reviewer": { "kind": "codex", "model": "gpt-6.3-astra", "effort": "high" },
+      "vfx_techniques": [],
+      "reference_images": [],
+      "video_prompt": { "camera_rounds": 1 }
+    },
+    "realist-short-film": {
+      "writer": { "kind": "claude", "model": "claude-fable-5-2", "effort": "high" },
+      "cinematographer": { "kind": "claude", "model": "claude-opus-5-5", "effort": "high" },
+      "reviewer": { "kind": "codex", "model": "gpt-6.3-astra", "effort": "high" },
+      "video_prompt": { "label": "Kling 4.5", "camera_rounds": 1, "max_camera_chars": 120 }
+    },
+    "single-shot-video": {
+      "writer": { "kind": "claude", "model": "claude-fable-5-2", "effort": "high" },
+      "cinematographer": { "kind": "claude", "model": "claude-opus-5-5", "effort": "high" },
+      "reviewer": { "kind": "codex", "model": "gpt-6.3-astra", "effort": "high" },
+      "video_prompt": {}
+    }
+  },
+  "review_loop": { "max_rounds": 2 },
+  "modules": { "research": false, "outline": false, "fact_check": false, "fill": false, "rewrite": false, "series": false }
+}

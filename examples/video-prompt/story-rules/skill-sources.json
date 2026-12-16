@@ -1,0 +1,10 @@
+{
+  "schema": "bungo-skill-sources/v1",
+  "roots": {
+    "house": {
+      "kind": "in-repo",
+      "path": "story-rules/skills"
+    }
+  },
+  "skills": {}
+}

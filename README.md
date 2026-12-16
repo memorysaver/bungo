@@ -206,6 +206,13 @@ bungo talks to hc over stdio through `hc connect`. When hc reports "done", it on
 
 bungo supports hc 0.1.23 or later: check with `hc --version` and update with `hc update`; on an older hc a run still starts, with a warning on every step and in the run's record.
 
+## Examples
+
+[`examples/README.md`](examples/README.md) lists them all:
+
+- [Video prompts for Kling 4.5](examples/README.md#video-prompts-kling-45-text-to-video): three everyday-life themes, each with the model prompt to paste and the alignment sheet for the person.
+- [`indiehack-in`](examples/indiehack-in/README.md): a full bungo project you can run.
+
 ## Architecture
 
 - **core**: parses rules, composes skills, runs checks and gates. It does not touch the file system or connect to hc directly.

@@ -1,0 +1,9 @@
+{
+  "schema": "bungo-skills-lock/v1",
+  "written_by": "bungo lock",
+  "policy": {
+    "missing_skill_ref": "warn",
+    "out_of_root_ref": "warn"
+  },
+  "skills": {}
+}
