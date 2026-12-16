@@ -76,13 +76,27 @@ What each scenario adds:
 
 ### Whose words these are
 
-The theme sentence is the only thing a person said. The goal fields were filled
-with that same sentence. An agent decided everything else (length, style, tone,
-limits on the spoken lines, which variant to use) and recorded it as an agent's
-decision. No person reacted to or accepted these pieces, so they show what
-bungo produces before a person has had their say. In normal use you answer a
-round with `bungo feel` and take a variant with `bungo accept` before the
-rewrite.
+The theme sentence is the only thing recorded here that a person said. The
+written task for each test run set the models, the round cap and a rough length,
+asked for limits on the spoken lines, and for two of the three named the tone
+(tense and realistic for `life-typhoon-knock`, warm and funny for
+`life-grandma-video-call`). An agent decided the rest, and bungo's records show
+that only in part:
+
+- **Directions** (the exact length, the style, which lines may be spoken, which
+  variant to use) are recorded as the agent's decisions.
+- **Settings** (the look, the standing negatives, the 120-character camera
+  limit) were written by the agent straight into the rules layers, where nothing
+  marks them as the agent's. bungo takes settings to be the person's, so the
+  `life-typhoon-knock` sheet says "the limit you set: 120" and "over the 120 you
+  set". That means the agent's setting; no person set it.
+- **Goals** are recorded as relayed, which bungo counts as the person's own
+  words. The person was never asked those questions: the agent filled every
+  answer with the theme sentence.
+
+No person reacted to or accepted these pieces, so they show what bungo produces
+before a person has had their say. In normal use you answer a round with
+`bungo feel` and take a variant with `bungo accept` before the rewrite.
 
 ### How they were produced
 
@@ -101,6 +115,10 @@ With bungo 0.24.0, with these steps:
 The commands below come from each run's log. Read-only commands and most dry
 runs are left out, `--story` is filled in where the log leaves it out, and
 `<...>` stands for a name, a text or a file that is not published.
+
+**Do not copy the goal commands as they stand.** Giving the theme sentence as
+every answer was a stand-in for these test runs. In real use, ask the person
+and relay their actual answers, word for word.
 
 <details>
 <summary><code>life-busy-dad</code></summary>
@@ -166,5 +184,6 @@ bungo video-prompt --story life-grandma-video --final video-prompt-1c25832c --te
 
 </details>
 
-The settings are in [`video-prompt/story-rules/`](video-prompt/README.md). For
-the procedure, run `bungo --skill video-prompt`.
+The settings are in [`video-prompt/story-rules/`](video-prompt/story-rules/), and
+[its README](video-prompt/README.md) says which belong to which scenario. For the
+procedure, run `bungo --skill video-prompt`.

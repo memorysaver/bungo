@@ -16,7 +16,7 @@ into one. Each run keeps its own style word, and its brand layer is unchanged.
 A style word with `video_prompt` in its entry turns the mode on. The brand
 layer holds the look (`art_direction`) and what no piece may show
 (`negatives`); bungo puts both in the prompt word for word. An agent wrote
-these settings for the runs.
+these settings for the runs; the models and the round cap were given to it.
 
 `shared.json` sets no default `genre`, because the runs differed. To use one,
 add `"genre": "<id>"` to a layer.
