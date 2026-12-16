@@ -26,6 +26,12 @@ export interface Beat {
   camera_through?: number | "end";
   performance?: string | null;
   sound?: string | null;
+  /**
+   * The one beat of a scene the model is told the second of (D-95): its
+   * start, a whole second of the piece. Absent, the beat is told in its
+   * place, with no second.
+   */
+  keyframe?: boolean | null;
 }
 
 /** One spoken line: in a scene, seconds from the scene's start; in a lock, from the piece's. */
@@ -932,6 +938,12 @@ export function videoScriptProblems(
       problems.push(
         `scenes[${i}].timing_seconds must be a number of seconds ${beats !== undefined ? "when the scene has beats" : total !== null ? "when the piece has a total" : inMode ? "in a single-shot video prompt" : placedInTime ? "when the piece places a locked line or a punchline in time" : "when one of its lines has at_seconds"}`,
       );
+    // The model is given each shot's seconds as whole numbers (D-95), so a
+    // shot has them; a beat inside it may start anywhere.
+    if (inMode && secs !== null && !Number.isInteger(secs))
+      problems.push(
+        `scenes[${i}].timing_seconds is ${secs}; in a single-shot video prompt a scene lasts a whole number of seconds, because the model prompt gives each shot as whole seconds ("5–10 s"). Make it ${secs < 1 ? "1" : `${Math.floor(secs)} or ${Math.ceil(secs)}`}, let its beats add up to that (a beat may still end on a decimal), and piece.total_seconds with it`,
+      );
     if (beats === undefined) {
       if (inMode) problems.push(`scenes[${i}] needs beats: what happens, second by second`);
     } else if (!Array.isArray(beats) || beats.length === 0)
@@ -939,6 +951,7 @@ export function videoScriptProblems(
     else {
       let cursor = 0;
       let shapeOk = true;
+      const keyframes: number[] = [];
       for (const [j, beat] of beats.entries()) {
         const where = `scenes[${i}].beats[${j}]`;
         if (!isRecord(beat)) {
@@ -957,6 +970,16 @@ export function videoScriptProblems(
           else if (!throughOk(through, j, beats.length))
             problems.push(
               `${where}.camera_through must be "end" or the index of a later beat of the scene${j + 1 < beats.length ? ` (${j + 1}${j + 2 < beats.length ? ` to ${beats.length - 1}` : ""})` : ""}`,
+            );
+        }
+        const keyframe = beat["keyframe"];
+        if (present(keyframe) && typeof keyframe !== "boolean")
+          problems.push(`${where}.keyframe must be true, false or null`);
+        else if (keyframe === true) {
+          keyframes.push(j);
+          if (inMode && shapeOk && Math.abs(cursor - Math.round(cursor)) > EPS)
+            problems.push(
+              `${where} is the scene's keyframe and starts at ${fmtSeconds(cursor)} s; the model is told its second, so it starts at a whole one. Move its start to ${Math.round(cursor)} s, or leave keyframe out: the beat is then told in its place, with no second`,
             );
         }
         const hasRange = present(beat["seconds"]);
@@ -999,6 +1022,10 @@ export function videoScriptProblems(
           cursor += duration;
         }
       }
+      if (inMode && keyframes.length > 1)
+        problems.push(
+          `scenes[${i}] marks ${keyframes.length} beats as its keyframe (${keyframes.join(", ")}); a scene has at most one, the moment that has to fall on its second`,
+        );
       if (shapeOk && secs !== null && Math.abs(cursor - secs) > EPS)
         problems.push(
           `scenes[${i}].beats add up to ${fmtSeconds(cursor)} seconds; the scene lasts ${fmtSeconds(secs)}`,

@@ -49,8 +49,11 @@ hold" holds; "she jumps energetically" does not.
 
 ## An expression sheet
 
-Name the expression, then what the face does: brows, eyes, mouth, head.
-A card's `expressions` can lock the ones a character uses.
+A name is for you and your person; the model reads only what the face
+does: brows, eyes, mouth, head. In a beat's `performance` write that (眉頭
+壓低，眼睛盯著前方不眨), never the name. A card's `expressions` can lock the
+ones a character uses, each with its name and what the face does; where a
+field names one all the same, bungo writes its text there.
 
 | Expression          | What the face does                                                                       |
 | ------------------- | ---------------------------------------------------------------------------------------- |

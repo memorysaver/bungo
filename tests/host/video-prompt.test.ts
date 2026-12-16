@@ -22,6 +22,7 @@ import {
 } from "../../src/host/commands.ts";
 import { RUN_ENV } from "../../src/host/human.ts";
 import { REFERENCES } from "../../src/skill/index.ts";
+import { COMEDY_ANCHOR, COMEDY_CARD, comedyPiece } from "../core/video-fixtures.ts";
 import {
   BARE_RESULT,
   draftAgent,
@@ -335,23 +336,24 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(result.out).toContain(
       "===== ASSEMBLED DRAFT FOR THE VIDEO MODEL: make the final pass on it, do not paste it (video-prompt.md) =====",
     );
-    expect(head).not.toContain("For you, the agent:");
+    // What goes against Kling's format is for the agent, above the person's sheet (D-95).
+    expect(head).toContain("For you, the agent:");
+    expect(head).toContain("words that are not Chinese outside the spoken lines");
+    expect(forPerson).not.toContain("not Chinese");
     expect(forPerson.split("\n").filter((l) => l.startsWith("## "))).toContain("## Punchline");
     expect(forPerson).toContain("in Kling 4.5: the setting decides the length");
-    expect(forModel.split("\n").filter((l) => l.startsWith("## "))).toEqual([
-      "## Art direction",
-      "## Characters and props",
-      "## Shots",
-      "## Audio",
-      "## Negatives",
+    expect(forModel.split("\n").filter((l) => /^(?:\[|#|- )/.test(l))).toEqual([
+      "[Overall Settings]",
+      "[Sequence of Events]",
+      "[Audio]",
     ]);
     expect(result.out).toContain("For: any video model");
     // The brand's anchor and the series' card, word for word.
-    expect(result.out).toContain("- Flat colour, thick ink outlines, a cream palette.");
-    expect(result.out).toContain(
-      "- Pip, a small grey cat (character): round, short-legged, one white sock on the left forepaw",
+    expect(forModel).toContain("硬切。Flat colour, thick ink outlines, a cream palette.");
+    expect(forModel).toContain(
+      "角色：Pip, a small grey cat，round, short-legged, one white sock on the left forepaw.",
     );
-    expect(forModel).toContain('  - Pip at 5 s: "Not today, toaster."');
+    expect(forModel).toMatch(/^4–10 s：.*Pip說："Not today, toaster\."/mu);
 
     const stored = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
     expect(stored).toMatchObject({
@@ -375,7 +377,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     });
     const dir = path.join(world.root, ...String(stored["evidence"]).split("/"));
     const md = fs.readFileSync(path.join(dir, "video-prompt.md"), "utf8");
-    expect(md.startsWith("One video of 10 seconds, 2 shots.\n")).toBe(true);
+    expect(md.startsWith("[Overall Settings]\n10 秒，16:9，2 個鏡頭，鏡頭之間硬切。")).toBe(true);
     expect(md.trim()).toBe(forModel.trim());
     const page = fs.readFileSync(path.join(dir, "alignment.md"), "utf8");
     expect(page.startsWith("# One video, 10 seconds, in one generation request\n")).toBe(true);
@@ -390,11 +392,10 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(json.sections).toHaveLength(8);
     expect(json.target).toBe("Kling 4.5");
     expect(json.model.sections.map((s: { key: string }) => s.key)).toEqual([
-      "art-direction",
-      "cards",
-      "shots",
+      "settings",
+      "events",
       "audio",
-      "negatives",
+      "negative",
     ]);
   });
 
@@ -412,9 +413,8 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     // No label on the style: the target bungo writes for (D-83).
     expect(prompt.out).toContain("\nFor: Kling 4.5\n");
     expect(prompt.out).not.toContain("Warning: The label");
-    expect(prompt.out).toContain(
-      "- Camera: Wide shot, locked off — Pip and the toaster facing off, neither moving.",
-    );
+    expect(prompt.out).toContain("全景，鎖定機位。");
+    expect(prompt.out).not.toContain("neither moving");
   });
 
   test("a cinematographer that rewrites the piece section is rejected", async () => {
@@ -580,7 +580,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     ])
       expect(filed.out).not.toContain(ready);
     // A copy within the limits is ready, as before.
-    fs.writeFileSync(file, made["markdown"].replace(`- ${"貓".repeat(22001)}\n`, ""));
+    fs.writeFileSync(file, made["markdown"].replace(`${"貓".repeat(22001)}。`, ""));
     const short = JSON.parse((await cli([...pass, "--text-file", file, "--json"])).out);
     expect(short["ready_to_paste"]).toBe(true);
   });
@@ -663,7 +663,9 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       "## What goes to the model, and what goes to your person",
       "| The punchline explained",
       "## 4. The final pass (you): required, every time",
-      "Never take a word out of a part that stays, and never reword, add, merge\n   or reorder",
+      "never take a word or a half of one out, and\n   never reword, add, merge or reorder",
+      "[Sequence of Events]",
+      "only whole sentences",
       "bungo video-prompt --story <id> --final <video-prompt id> --text-file <your copy>",
       "This is the one text your person pastes.",
       "divided by 52,000",
@@ -742,7 +744,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(fs.existsSync(path.join(dir, "final-prompt.md"))).toBe(false);
     expect(readStoryOf(world, QUICK).records.at(-1)).toMatchObject({ type: "video-prompt" });
 
-    const copy = draft.replace(" Pip stares at the toaster.\n", "\n");
+    const copy = draft.replace("cream counter. Pip stares at the toaster.", "cream counter.");
     expect(copy).not.toBe(draft);
     fs.writeFileSync(file, copy.replace(/\n/g, "\r\n"));
     const dry = await ask("--dry-run");
@@ -757,9 +759,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     expect(filed.out).toContain(
       `The final-pass copy has ${size} characters (the draft had ${Array.from(draft).length})`,
     );
-    expect(filed.out).toContain(
-      "- shortened: Pip on the cream counter. Pip stares at the toaster.\n  to: Pip on the cream counter.",
-    );
+    expect(filed.out).toContain("Cut (1 sentence):\n- 0–4 s：Pip stares at the toaster.");
     expect(filed.out).toContain("paste only this (final-prompt.md)");
     expect(filed.out).toContain("with the duration set to 10 seconds");
     expect(fs.readFileSync(path.join(dir, "final-prompt.md"), "utf8")).toBe(copy);
@@ -812,6 +812,141 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     // A draft that is not as it was filed cannot be checked against.
     fs.writeFileSync(path.join(dir, "video-prompt.md"), copy);
     expect((await ask()).code).toBe(1);
+  });
+
+  test("the cel-animation comedy, from the rewrite to the golden prompt and a final copy (D-95)", async () => {
+    configure();
+    editLayer(world, "brand/demo-channel.json", (layer) => {
+      layer["video_prompt"] = { art_direction: COMEDY_ANCHOR };
+    });
+    editLayer(world, `series/${SERIES}.json`, (layer) => {
+      layer["video_prompt"] = { cards: [COMEDY_CARD] };
+    });
+    const ids: string[] = [];
+    gagAgent(
+      world,
+      (script) => {
+        const comedy = comedyPiece(script["goal_ref"]) as Script;
+        for (const key of Object.keys(script)) delete script[key];
+        Object.assign(script, comedy);
+        ids.splice(0, ids.length, ...comedy["scenes"].map((one: { id: string }) => one.id));
+      },
+      () => {},
+      (doc) => {
+        doc["fluency"]["transitions"] = [null, ...ids].map((from, n) => ({
+          from,
+          to: ids[n] ?? null,
+          holds: "yes",
+          note: "Carries.",
+        }));
+      },
+    );
+    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    const made = JSON.parse((await cli(["video-prompt", "--story", QUICK, "--json"])).out);
+    const golden = fs.readFileSync(
+      path.join(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "fixtures",
+        "video-prompt",
+        "model-prompt-comedy.md",
+      ),
+      "utf8",
+    );
+    expect(made["markdown"]).toBe(golden);
+    expect(made["warnings"].filter((w: string) => !w.startsWith("The label says"))).toEqual([]);
+    expect(made["prompt"]["model"]["not_sent"]).toEqual([]);
+
+    const file = path.join(world.root, "my-copy.md");
+    const pass = ["video-prompt", "--story", QUICK, "--final", made["video_prompt"]["id"]];
+    const fileCopy = async (text: string) => {
+      fs.writeFileSync(file, text);
+      return JSON.parse((await cli([...pass, "--text-file", file, "--json"])).out);
+    };
+    // A shot's line with nothing after its seconds is refused, and nothing is filed.
+    const bare = await fileCopy(golden.replace(/^(10–15 s：).*$/mu, "$1"));
+    expect(bare["error"]["code"]).toBe("final_pass_invalid");
+    expect(bare["error"]["details"].join("\n")).toContain(
+      '"10–15 s：" has no sentence left after it.',
+    );
+    const cut = "他的胸口還在起伏";
+    const sentence = new RegExp(`${cut}[^。]*。`, "u").exec(golden)?.[0] ?? "";
+    expect(sentence).not.toBe("");
+    const filed = await fileCopy(golden.replace(sentence, ""));
+    expect(filed["ok"]).toBe(true);
+    expect(filed["cuts"]).toEqual([{ at: "0–5 s：", from: sentence, to: null }]);
+    expect(filed["ready_to_paste"]).toBe(true);
+  });
+
+  test("a prompt filed in the format before 0.24.1 takes no final pass: it is made again (D-95)", async () => {
+    configure();
+    gagAgent(world);
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    const made = JSON.parse((await cli(["video-prompt", "--story", QUICK, "--json"])).out);
+    const record = made["video_prompt"];
+    // The file as 0.24.0 wrote it: its sections have parts, and no lines.
+    const json = path.join(
+      world.root,
+      ...String(record["evidence"]).split("/"),
+      "video-prompt.json",
+    );
+    const held = JSON.parse(fs.readFileSync(json, "utf8"));
+    held.model.sections = [{ key: "shots", title: "Shots", parts: [], shots: [] }];
+    const text = `${JSON.stringify(held, null, 2)}\n`;
+    fs.writeFileSync(json, text);
+    const ledger = path.join(world.root, "story-ledger", "stories", `${QUICK}.json`);
+    fs.writeFileSync(
+      ledger,
+      fs
+        .readFileSync(ledger, "utf8")
+        .replaceAll(record["json_sha256"], createHash("sha256").update(text).digest("hex")),
+    );
+    const file = path.join(world.root, "my-copy.md");
+    fs.writeFileSync(file, made["markdown"]);
+    const before = readStoryOf(world, QUICK).records.length;
+    const run = await cli([
+      "video-prompt",
+      "--story",
+      QUICK,
+      "--final",
+      record["id"],
+      "--text-file",
+      file,
+      "--json",
+    ]);
+    expect(run.code).not.toBe(0);
+    const { error } = JSON.parse(run.out);
+    expect(error.code).toBe("video_prompt_old");
+    expect(error.message).toContain(
+      `bungo video-prompt --story ${QUICK} --rewrite ${record["rewrite"]}`,
+    );
+    expect(readStoryOf(world, QUICK).records).toHaveLength(before);
+  });
+
+  test("a writer who gives a scene a decimal length is told which and what to make it (D-95)", async () => {
+    configure();
+    const seen = gagAgent(world, (script) => {
+      script["scenes"][1]["timing_seconds"] = 5.5;
+    });
+    let message = "";
+    try {
+      await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    } catch (error) {
+      if (!(error instanceof BungoError)) throw error;
+      message = error.message;
+    }
+    expect(message).toContain("scenes[1].timing_seconds is 5.5");
+    expect(message).toContain("Make it 5 or 6");
+    // The packet says so before: whole seconds, one keyframe, faces and not names, Chinese.
+    for (const text of [
+      "<how long it lasts, as a whole number of seconds>",
+      '"keyframe"',
+      "Write every field the model reads in Chinese",
+      "never the name of a card's expression",
+      "A camera move is said once in a shot",
+      "at most 3 that this piece could really get wrong",
+    ])
+      expect(seen.prompts["rewrite"], text).toContain(text);
   });
 
   test("a final copy that could not be recorded is not left in the folder (D-91)", async () => {
@@ -1567,11 +1702,13 @@ describe("the single-shot video prompt with a shot book (D-68)", () => {
     expect(sound?.parts.map((p) => p.text)).toContain(
       "4–10 s · scene-2: bed kitchen hum; 5 s a dry sniff under Pip's line",
     );
-    expect(data.markdown).toContain(
-      '  - At 5 s:\n    - Sound: a dry sniff under Pip\'s line\n    - Pip: "Not today, toaster."',
+    expect(data.markdown).toContain('a dry sniff under Pip\'s line. Pip說："Not today, toaster."');
+    // A sound over a cut stands in the line that the cut opens.
+    expect(data.markdown).toMatch(
+      /^4–10 s：.*剪接的時候，the lever's click rings across the cut\./mu,
     );
-    expect(data.markdown).toContain("- Sound over the cut: the lever's click rings across the cut");
-    expect(data.markdown).toContain("- Sound bed: room tone under the whole piece");
+    expect(data.markdown).toContain("[Audio]\n");
+    expect(data.markdown).toMatch(/環境音是room tone under the whole piece\./u);
   });
 
   test("a round whose camera pass carries a cue that quotes nothing is checked, never crashes, and the rewrite is filed (Astra 8.2)", async () => {
@@ -1668,7 +1805,8 @@ describe("the shared craft knowledge is discoverable (D-67)", () => {
       expect(punchline).toContain(`| ${term}`);
     const negatives = (await cli(["--skill", "--ref", "negatives"])).out;
     for (const phrase of [
-      "Subtitles, captions",
+      "At most three, the standing ones counted in",
+      "照片質感或 3D 算圖質感的畫面",
       "Watermarks, logos",
       "Extra or missing limbs, fingers",
       "Faces that morph",
@@ -2128,9 +2266,9 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect(record["camera_rounds"][0]).not.toHaveProperty("failed");
     const markdown = await promptOf(record["id"]);
     // The camera sections are the round's; the beat camera stays the writer's.
-    expect(markdown).toContain(`Wide shot, ${TRACK}`);
-    expect(markdown).not.toContain("Wide shot, locked off");
-    expect(markdown).toContain("As the shot starts: Toast in the slots");
+    expect(markdown).toContain(`全景，${TRACK}`);
+    expect(markdown).not.toContain("全景，鎖定機位");
+    expect(markdown).toContain("Toast in the slots.");
     const accept = await cmdAccept(world.deps, world.root, QUICK, {
       rewrite: record["id"],
       relayedFrom: "chat",
@@ -2227,7 +2365,7 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect(record["alignment"]["camera"]).toMatchObject({ fit: "no" });
     expect(record["camera_rounds"][0]["failed"]).toMatch(/^the reviewer's pass was rejected: /);
     const markdown = await promptOf(record["id"]);
-    expect(markdown).toContain("Wide shot, locked off");
+    expect(markdown).toContain("全景，鎖定機位");
     expect(markdown).not.toContain(TRACK);
   });
 
@@ -2723,16 +2861,18 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
       camera_longest: { from: string; characters: number };
       video_prompt: Record<string, unknown>;
     };
-    expect(data.markdown.startsWith("One video of 10 seconds, 2 shots.\n")).toBe(true);
+    expect(data.markdown.split("\n")[1]).toMatch(/^10 秒，16:9，2 個鏡頭，鏡頭之間硬切。/u);
     expect(data.alignment).toContain(
       "2 shots over 10 seconds, generated together as one video and joined by the cuts and transitions the shots give; not one continuous take.",
     );
     expect(data.markdown).toContain(
-      "- Space and screen direction, kept across every cut: The counter runs left to right; the toaster sits screen left of Pip.",
+      "\n全片一致：The counter runs left to right; the toaster sits screen left of Pip.",
     );
-    expect(data.markdown).toContain("\n- As the shot starts: Lever up, toast in the slots");
-    expect(data.markdown).toContain("\n- As the shot ends: Toast in the sink");
-    expect(data.markdown).toContain("Mouth movement, except when Pip says the locked line");
+    expect(data.markdown).toContain("Lever up, toast in the slots.");
+    expect(data.markdown).toContain("最後，Toast in the sink.");
+    expect(data.markdown).toContain(
+      "\n不要字幕。不要 Mouth movement（when Pip says the locked line時除外）。",
+    );
     expect(data.feasibility).toHaveLength(2);
     expect(data.feasibility[0]).toContain("Pip's line \"Not today, toaster, not tomorrow");
     expect(data.feasibility[0]).toContain("has 1 s from 9 s to the end of its scene");
@@ -2744,7 +2884,13 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     // The sheet speaks to the person, the JSON to the agent (D-84).
     for (const line of data.feasibility) expect(data.alignment).toContain(`- Warning: ${line}`);
     expect(data.alignment).toMatch(/- Warning: The camera text from .* over the 20 you set\./);
-    expect(data.alignment.match(/- Warning: /g)).toHaveLength(data.warnings.length);
+    // But for what goes against Kling's format, which is for the agent alone (D-95).
+    const format = data.warnings.filter((line) =>
+      /Kling's format|a name only a card explains/.test(line),
+    );
+    expect(format.length).toBeGreaterThan(0);
+    for (const line of format) expect(data.alignment).not.toContain(line);
+    expect(data.alignment.match(/- Warning: /g)).toHaveLength(data.warnings.length - format.length);
     expect(data.alignment).not.toMatch(/your person|bungo feel|script_types/);
     for (const line of data.warnings) expect(data.markdown).not.toContain(line);
     expect(data.camera_longest.characters).toBeGreaterThan(20);
@@ -2864,7 +3010,7 @@ describe("narration and lines are shown in the order they are spoken (Astra 11.1
     // The prompt orders them the same way.
     const prompt = await cli(["video-prompt", "--story", QUICK, "--rewrite", id]);
     expect(prompt.code).toBe(0);
-    before(prompt.out, 'Pip: "Not today, toaster."', `Narration at 8 s: "${NARRATION}"`);
+    before(prompt.out, 'Pip說："Not today, toaster."', `旁白說："${NARRATION}"`);
 
     world.human.answers.push("It lands.", "", "y");
     const said = world.human.said.length;

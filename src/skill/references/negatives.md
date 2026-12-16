@@ -6,19 +6,32 @@ description: Generic negatives for a video prompt — the failures video models 
 # Negatives
 
 `piece.negatives` lists concrete things that must not appear anywhere in
-the piece. bungo puts them in the prompt exactly as written, on one line
-that opens by saying how to read them, and adds none of its own: pick the few this piece could really get wrong
-from the list below, word them for it, and add what is particular to it.
-The project's principle skills and the brand's art direction may add
-standing ones.
+the piece. bungo puts them on the last line of the prompt, each a short
+sentence that opens with 不要, after the one it always writes, 不要字幕。, and
+after 不要背景音樂。 where the piece says it has none. Pick the few this piece
+could really get wrong from the list below, word them for it, and add what
+is particular to it. The project's principle skills and the brand's art
+direction may add standing ones.
 
-Keep the list short. The prompt guide of Kling, the model these prompts
+At most three, the standing ones counted in. The prompt guide of Kling, the model these prompts
 are written for, says a long list makes errors likelier, and names two
 negatives as truly needed, each when the piece has none: "no subtitles"
-and "no background music". The model may add both by itself.
+and "no background music". Those two do not count among the three. Past
+three, bungo leaves the later ones out of the prompt and tells you which.
 
-Write a negative as a concrete, visible thing, one per entry:
-"captions or subtitles of any kind" holds; "bad quality" does not. A
+Before you write a negative, try to say it as what is there, where it
+belongs: "a live duck that blinks" ruled out is "a plastic hair clip shaped
+like a duck" on the card; "no second cat" is "one cat" in the picture. Only
+what no card and no look can say is left for this list.
+
+One exception is worth its place every time: a drawn or animated look rules
+out a realistic texture by name (照片質感或 3D 算圖質感的畫面). Kling's guide asks
+for it, and bungo never drops that one.
+
+Write a negative as a concrete, visible thing, one per entry, and as the
+thing itself, in Chinese: 第二隻貓, not 沒有第二隻貓. One that opens with 沒有
+may say no or name a thing that lacks something (沒有臉的路人), so bungo
+leaves it as written and tells you. "Bad quality" is no thing. A
 negative alone is a weak instruction: what should be seen goes in the
 beat, the card or the art direction, and then needs no negative that says
 the opposite ("one chipped spout" on the card, "a spout without a chip"
@@ -38,13 +51,12 @@ instead of dropping it:
 { "text": "mouths moving", "except": "when a locked line is spoken or a character laughs" }
 ```
 
-The prompt gives it as "mouths moving, except when a locked line is
-spoken or a character laughs". A negative with no exception stays plain
+In Chinese, `{ "text": "嘴巴在動", "except": "說台詞或大笑" }` reads 不要嘴巴
+在動（說台詞或大笑時除外）。 A negative with no exception stays plain
 text. The reviewer checks for a negative that contradicts a beat.
 
 ## Text and marks
 
-- Subtitles, captions or burned-in text of any kind.
 - Watermarks, logos, signatures or channel marks.
 - Any on-screen text, sign lettering or labels, unless the scene's
   `on_screen` text names it; then only that text, spelled exactly.

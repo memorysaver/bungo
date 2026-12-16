@@ -1,0 +1,739 @@
+/**
+ * The words of the model prompt as Kling's own prompt guide has them
+ * (D-95): running Chinese prose, not a form. A field keeps its words; what
+ * is put right here is how fields meet in one paragraph (commas, stops,
+ * lines), the few camera and handover terms bungo knows, which are given in
+ * Chinese, and a card's expression, which is given as what the face does.
+ */
+import { quoteEnd, quotedIn } from "./quotes.ts";
+import { colourIn, type SceneCamera } from "./rewrite.ts";
+import { withoutMarks } from "./scenenames.ts";
+import type { VideoCard } from "./videoscript.ts";
+import { HANDOVERS, kindWords, said } from "./videowords.ts";
+
+const HAN = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}";
+const HAS_HAN = new RegExp(`[${HAN}]`, "u");
+/** What a Chinese clause may end in, before a comma typed half-width. */
+const BEFORE = `[${HAN}）」』》”"\\d%]`;
+/** What may open the clause after it. */
+const AFTER = `[${HAN}「『《（“"\\d]`;
+
+/** A character that ends a sentence, with the quotes and brackets that close on it. */
+const ENDED = /[.!?…。！？]["'”’)\]」』）》]*$/u;
+
+/** One text in Chinese prose: half-width marks between Chinese made full-width, no dash set in spaces. */
+function marks(part: string, opens: boolean): string {
+  const wide: Record<string, string> = { ",": "，", ";": "；", ":": "：", "!": "！", "?": "？" };
+  return (
+    part
+      .replace(
+        new RegExp(`(${BEFORE})\\s*([,;:!?])\\s*(?=${AFTER}|$)`, "gu"),
+        (_all, before: string, mark: string) =>
+          // "16:9" and "1,000" are numbers.
+          /\d/.test(before) ? `${before}${mark}` : `${before}${wide[mark] ?? mark}`,
+      )
+      .replace(new RegExp(`([${HAN}）」』》”])\\.(?=\\s*(?:${AFTER}|$))`, "gu"), "$1。")
+      .replace(
+        new RegExp(`(\\d|[A-Za-z])\\s*([,;])\\s+(?=[${HAN}])`, "gu"),
+        (_all, a: string, m) => `${a}${wide[m as string] ?? ""}`,
+      )
+      .replace(new RegExp(`([${HAN}）」』》”%])\\s+[—–-]+\\s+`, "gu"), "$1，")
+      .replace(new RegExp(`\\s+[—–-]+\\s+(?=[${HAN}])`, "gu"), "，")
+      // "5 – 10" is a range.
+      .replace(/(?<!\d)\s+[—–]+\s+|\s+[—–]+\s+(?!\d)/gu, ", ")
+      .replace(/([，。；：！？、])[ \t]+/gu, "$1")
+      .replace(opens ? /^\s+/u : /(?!)/u, "")
+      .replace(/[ \t]+/g, " ")
+  );
+}
+
+/**
+ * A field's lines as one: what makes a list, a quote or a heading of a line
+ * goes, and a line that ends in no mark is joined with a comma. "- 2 °C"
+ * may be a reading below zero, so a mark before a number stays.
+ */
+export function oneLine(text: string): string {
+  const bare = withoutMarks(text);
+  // A line break inside a quote is a space of what is quoted, not a comma.
+  const whole = quotedIn(bare).reduceRight(
+    (made, [a, b]) =>
+      made.slice(0, a) + made.slice(a, b).replace(/\s*[\r\n]+\s*/g, " ") + made.slice(b),
+    bare,
+  );
+  const lines = whole
+    .split(/\r\n|\r|\n/)
+    .map((line) => {
+      const text = line
+        .trim()
+        .replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+(?!\d))+/u, "")
+        .trim();
+      // A line that goes on in small letters was only wrapped there.
+      return { text, wrapped: text === line.trim() && /^\p{Ll}/u.test(text) };
+    })
+    .filter(({ text }) => text !== "");
+  return lines.reduce((made, { text: line, wrapped }) => {
+    if (made === "") return line;
+    if (wrapped && /[\p{L}\p{N}]$/u.test(made)) return `${made} ${line}`;
+    if (/[，。；：！？、]["'”’)\]」』）》]*$/u.test(made)) return `${made}${line}`;
+    if (/[,;:.!?…]["'”’)\]」』）》]*$/u.test(made)) return `${made} ${line}`;
+    return HAS_HAN.test(made) ? `${made}，${line}` : `${made}, ${line}`;
+  }, "");
+}
+
+/** A field's text for a paragraph of the model prompt: on one line, in the marks of Chinese prose; what it quotes stays. */
+export function prose(text: string): string {
+  const flat = oneLine(text);
+  let made = "";
+  let from = 0;
+  for (const [a, b] of quotedIn(flat)) {
+    made += marks(flat.slice(from, a), from === 0) + flat.slice(a, b);
+    from = b;
+    // A comma right after a quote belongs to the prose around it.
+    const after = new RegExp(`^\\s*([,;])\\s*(?=[${HAN}])`, "u").exec(flat.slice(from));
+    if (after) {
+      made += after[1] === "," ? "，" : "；";
+      from += after[0].length;
+    }
+  }
+  made += marks(flat.slice(from), from === 0);
+  return shotWords(made).trim();
+}
+
+/** "shot 3", as the scene reader writes it, is the third shot in Chinese too. */
+function shotWords(text: string): string {
+  let made = "";
+  let from = 0;
+  const put = (part: string): string =>
+    HAS_HAN.test(text)
+      ? part.replace(/\s*(?<![\p{L}\p{N}_-])shot (\d+)(?![\p{N}_-])\s*/giu, "第 $1 個鏡頭")
+      : part;
+  for (const [a, b] of quotedIn(text)) {
+    made += put(text.slice(from, a)) + text.slice(a, b);
+    from = b;
+  }
+  return made + put(text.slice(from));
+}
+
+/** A text without the mark it ends in, to be joined to more. */
+export function open(text: string): string {
+  return prose(text)
+    .replace(/[\s.。．,，;；:：、]+$/u, "")
+    .trim();
+}
+
+/** A text as a sentence of the paragraph: with a stop of its own script, once. */
+export function stop(text: string): string {
+  const made = text.trim().replace(/[\s,，;；:：、]+$/u, "");
+  if (made === "") return "";
+  if (ENDED.test(made)) return made;
+  if (new RegExp(`[${HAN}」』）》】]$`, "u").test(made)) return `${made}。`;
+  // A name in Latin letters at the end of a Chinese sentence ends it in a Chinese stop.
+  const count = (form: RegExp): number => made.match(form)?.length ?? 0;
+  return count(new RegExp(`[${HAN}]`, "gu")) >= count(/[A-Za-z]/g) / 2 ? `${made}。` : `${made}.`;
+}
+
+/** A field's text as a sentence of the paragraph. */
+export const sentenceOf = (text: string): string => stop(prose(text));
+
+/** Two texts of one paragraph, with a space after a Latin stop, and before a Latin text that follows a quote. */
+export function glue(before: string, after: string): string {
+  if (before === "" || after === "") return "";
+  if (/[.!?]$/.test(before)) return " ";
+  return /[.!?…"')\]]$/u.test(before) && /^[\p{Script=Latin}\d"'([]/u.test(after) ? " " : "";
+}
+
+export function joined(texts: readonly string[]): string {
+  return texts.reduce((made, text) => `${made}${glue(made, text)}${text}`, "");
+}
+
+/** A stop before a number belongs to what comes next: "No. 5", "approx. 3 m". */
+const SHORT_BEFORE =
+  /(?<!\p{L})(?:Mr|Mrs|Ms|Dr|St|Mt|Prof|No|Fig|Vol|Chap|Sect|Bldg|approx|vs|etc|e\.g|i\.e|\p{Lu})$/iu;
+
+/**
+ * The sentences of a paragraph's text, in order. Nothing is split inside
+ * quotes or brackets, and a text whose quote never closes is split no
+ * further: the final pass cuts whole sentences only (D-95).
+ */
+export function sentencesOf(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  let i = 0;
+  while (i < text.length) {
+    const end = quoteEnd(text, i);
+    if (end !== -1) {
+      if (end === text.length) break;
+      i = end + 1;
+      continue;
+    }
+    const mark = /^(?:[。！？]+|[.!?]+(?=\s|$))/u.exec(text.slice(i))?.[0];
+    if (mark === undefined) {
+      i += 1;
+      continue;
+    }
+    const rest = text.slice(i + mark.length);
+    const goesOn =
+      /^[.]/.test(mark) &&
+      (/^\s+\p{Ll}/u.test(rest) || SHORT_BEFORE.test(text.slice(start, i)) || mark.length > 1);
+    i += mark.length;
+    if (goesOn && rest.trim() !== "") continue;
+    out.push(text.slice(start, i).trim());
+    start = i;
+  }
+  const last = text.slice(start).trim();
+  if (last !== "") out.push(last);
+  return out.filter((one) => one !== "");
+}
+
+/** What bungo calls the terms it knows, in Chinese: a whole field or its first words, never a word inside a text. */
+const SIZES: Record<string, string> = {
+  wide: "全景",
+  "very wide": "大遠景",
+  "extreme wide": "大遠景",
+  full: "全身景",
+  medium: "中景",
+  "medium wide": "中全景",
+  "medium full": "中全景",
+  "medium close": "中近景",
+  "medium close-up": "中近景",
+  "close-up": "特寫",
+  "close up": "特寫",
+  closeup: "特寫",
+  "extreme close-up": "大特寫",
+  "extreme close up": "大特寫",
+  long: "遠景",
+  "extreme long": "大遠景",
+  establishing: "交代環境的全景",
+  two: "雙人鏡頭",
+  three: "三人鏡頭",
+  aerial: "空拍",
+  insert: "插入特寫",
+};
+const MOVES: Record<string, string> = {
+  "locked off": "鎖定機位",
+  "locked-off": "鎖定機位",
+  locked: "鎖定機位",
+  static: "鎖定機位",
+  "dolly in": "推近",
+  "push in": "推近",
+  "slow push in": "緩慢推近",
+  "dolly out": "拉遠",
+  "pull back": "拉遠",
+  "pull out": "拉遠",
+  "tilt up": "上搖",
+  "tilt down": "下搖",
+  "pan left": "向左搖",
+  "pan right": "向右搖",
+  "truck left": "向左橫移",
+  "truck right": "向右橫移",
+  "crane up": "升高",
+  "crane down": "下降",
+  orbit: "環繞",
+  handheld: "手持",
+  tracking: "跟拍",
+  follow: "跟拍",
+  "zoom in": "變焦拉近",
+  "zoom out": "變焦拉開",
+};
+const LENSES: Record<string, string> = {
+  wide: "廣角鏡頭",
+  "wide-angle": "廣角鏡頭",
+  "wide angle": "廣角鏡頭",
+  "ultra-wide": "超廣角鏡頭",
+  "ultra wide": "超廣角鏡頭",
+  telephoto: "長焦鏡頭",
+  long: "長焦鏡頭",
+  normal: "標準鏡頭",
+  standard: "標準鏡頭",
+  fisheye: "魚眼鏡頭",
+  macro: "微距鏡頭",
+  anamorphic: "變形寬銀幕鏡頭",
+  "tilt-shift": "移軸鏡頭",
+};
+const FOCUS: Record<string, string> = {
+  deep: "深焦",
+  shallow: "淺景深",
+  soft: "柔焦",
+  sharp: "焦點清晰",
+  selective: "選擇性對焦",
+  split: "分割對焦",
+  follow: "跟焦",
+};
+const KNOBS: Record<string, string> = {
+  dominant: "主色",
+  accents: "點綴色",
+  saturation: "飽和度",
+  contrast: "對比",
+  blacks: "暗部",
+  highlights: "亮部",
+};
+
+/** A field whose first words are a known term, with that term in Chinese; any other as written. */
+function inChinese(text: string, terms: Record<string, string>, word: RegExp): string {
+  const flat = oneLine(text);
+  const cut = flat.search(/[,;:(，；：（]|\s[—–]\s/u);
+  const head = (cut === -1 ? flat : flat.slice(0, cut)).trim().replace(/[.。]$/u, "");
+  const term = terms[head.toLowerCase().replace(word, "").trim()];
+  return open(term === undefined ? flat : `${term}${cut === -1 ? "" : flat.slice(cut)}`);
+}
+
+/** The moves a segment names once (D-95): each with the other words for the same one. */
+const VERBS: readonly [name: string, form: RegExp][] = [
+  ["鎖定", /鎖定|锁定|固定機位|固定机位|固定不動|機位固定|鏡頭固定|(?:機位|鏡頭)(?:完全)?不動/u],
+  ["推近", /推近|推進|推进|推鏡|推向|推到|推上/u],
+  ["拉遠", /拉遠|拉远|後拉|后拉|拉開|拉开|拉出/u],
+  ["拉近", /拉近/u],
+  ["上搖", /上搖|上摇|仰搖/u],
+  ["下搖", /下搖|下摇|俯搖/u],
+  ["左搖", /左搖|左摇/u],
+  ["右搖", /右搖|右摇/u],
+  ["橫移", /橫移|横移|平移|側移/u],
+  ["跟拍", /跟拍|跟攝|跟隨拍攝/u],
+  ["環繞", /環繞|环绕|繞拍/u],
+];
+
+const verbsIn = (text: string): string[] =>
+  VERBS.filter(([, form]) => form.test(outside(text))).map(([name]) => name);
+
+/** A text without what it quotes. */
+function outside(text: string): string {
+  let made = "";
+  let from = 0;
+  for (const [a, b] of quotedIn(text)) {
+    made += text.slice(from, a);
+    from = b;
+  }
+  return made + text.slice(from);
+}
+
+/** A camera text of a segment: the shot's own, or a beat's; `fixed` for the size, which is never dropped. */
+export interface CameraText {
+  from: string;
+  text: string;
+  fixed?: true;
+}
+
+/**
+ * The camera texts of one segment with each move told once (D-95). A move
+ * is its clause and the clauses after it that name no move ("推近，越過她
+ * 的肩膀"). Of two that name the same one the longer telling stays, and
+ * of two as long the beat's, which knows when. What goes is returned, never
+ * dropped in silence.
+ */
+export function eachMoveOnce(texts: readonly CameraText[]): {
+  texts: string[];
+  dropped: { from: string; text: string }[];
+} {
+  interface Piece {
+    of: number;
+    text: string;
+    verbs: string[];
+    fixed: boolean;
+    keep: boolean;
+  }
+  const pieces: Piece[] = [];
+  for (const [of, given] of texts.entries()) {
+    let last: Piece | null = null;
+    for (const clause of clausesOf(given.text)) {
+      const verbs = verbsIn(clause);
+      // What says no move goes on with the one before it, up to a half stop.
+      if (last && last.verbs.length > 0 && verbs.length === 0 && !/[；。;.]\s*$/u.test(last.text))
+        last.text += clause;
+      else {
+        last = { of, text: clause, verbs, fixed: given.fixed === true, keep: false };
+        pieces.push(last);
+      }
+    }
+  }
+  const taken = new Set<string>();
+  const order = [...pieces].sort(
+    (a, b) =>
+      Number(b.fixed) - Number(a.fixed) ||
+      Array.from(b.text).length - Array.from(a.text).length ||
+      b.of - a.of,
+  );
+  for (const piece of order) {
+    piece.keep = piece.fixed || !piece.verbs.some((verb) => taken.has(verb));
+    if (piece.keep) for (const verb of piece.verbs) taken.add(verb);
+  }
+  const trimmed = (text: string): string => text.replace(/^[\s，；,;、]+|[\s，；,;、]+$/gu, "");
+  return {
+    texts: texts.map((_, of) =>
+      trimmed(
+        pieces
+          .filter((piece) => piece.of === of && piece.keep)
+          .map((piece) => piece.text)
+          .join(""),
+      ),
+    ),
+    dropped: pieces
+      .filter((piece) => !piece.keep)
+      .map((piece) => ({ from: texts[piece.of]?.from ?? "", text: trimmed(piece.text) })),
+  };
+}
+
+/** A text in its clauses, each with the mark after it; quotes and brackets are never split. */
+function clausesOf(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const end = quoteEnd(text, i);
+    if (end !== -1) {
+      if (end === text.length) break;
+      i = end;
+    } else if (/[，；。]/u.test(text[i] ?? "") || /^[,;.]\s/.test(text.slice(i, i + 2))) {
+      out.push(text.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  if (text.slice(start).trim() !== "") out.push(text.slice(start));
+  return out;
+}
+
+/** The framing and the move of a shot's camera, in Chinese where they are terms bungo knows; null for one that says nothing. */
+export function framing(camera: Pick<SceneCamera, "shot_size" | "camera_move">): {
+  size: string | null;
+  move: string | null;
+} {
+  return {
+    size: said(camera.shot_size)
+      ? inChinese(camera.shot_size, SIZES, /\s+(?:shot|framing)$/)
+      : null,
+    move: said(camera.camera_move) ? inChinese(camera.camera_move, MOVES, /\s+shot$/) : null,
+  };
+}
+
+/** A beat's camera text: a known term in Chinese, and "鏡頭" before a move that names no camera. */
+export function beatCamera(text: string): string {
+  const made = inChinese(text, MOVES, /\s+shot$/);
+  return HAS_HAN.test(made.slice(0, 1)) && !/鏡頭|镜头|機位|机位|畫面|画面/u.test(made)
+    ? `鏡頭${made}`
+    : made;
+}
+
+/** What a camera says beside its framing and its move: lens, focus, light, effect and colour, a sentence each. Never its motivation (D-95). */
+export function cameraSettings(camera: SceneCamera): string[] {
+  const out: string[] = [];
+  if (said(camera.lens)) {
+    const lens = inChinese(camera.lens, LENSES, /\s+lens$/);
+    out.push(stop(lens.replace(/^(\d+(?:\.\d+)?)\s?mm(?:\s+lens)?(?=$|[，；,;：])/u, "$1mm 鏡頭")));
+  }
+  if (said(camera.focus)) out.push(stop(inChinese(camera.focus, FOCUS, /\s+focus$/)));
+  if (said(camera.light)) out.push(sentenceOf(camera.light));
+  if (camera.vfx && said(camera.vfx.technique)) out.push(sentenceOf(camera.vfx.technique));
+  const colour = colourIn(camera);
+  if (colour) {
+    const palette = [
+      said(colour.dominant) ? `主色是${open(colour.dominant)}` : "",
+      said(colour.accent) ? `點綴色是${open(colour.accent)}` : "",
+      said(colour.rest) ? `其他顏色${open(colour.rest)}` : "",
+      ...colour.departures
+        .filter((d) => said(d.to))
+        .map((d) => `${KNOBS[d.knob] ?? open(d.knob)}變成${open(d.to)}`),
+    ].filter((one) => one !== "");
+    if (palette.length > 0) out.push(stop(palette.join("，")));
+  }
+  return out;
+}
+
+/** The handovers bungo knows by name, in Chinese. */
+const JOINS: Record<string, string> = {
+  "hard cut": "硬切",
+  "smash cut": "猛然硬切",
+  "match cut": "匹配剪接",
+  "jump cut": "跳切",
+  "whip cut": "甩鏡接過去",
+  "whip pan": "甩鏡接過去",
+  "cross dissolve": "疊化",
+  dissolve: "疊化",
+  crossfade: "疊化",
+  "fade to black": "淡出到黑",
+  "fade from black": "從黑淡入",
+  "fade in": "淡入",
+  "fade out": "淡出",
+  fade: "淡出淡入",
+  wipe: "劃接",
+  iris: "圈接",
+  "cut to black": "切到黑",
+  cut: "硬切",
+  "continuous take": "不剪接，一鏡到底",
+};
+/** The same, as a Chinese text opens with them; the longer before the shorter. */
+const JOINS_HERE = [
+  "不剪接，一鏡到底",
+  "猛然硬切",
+  "匹配剪接",
+  "甩鏡接過去",
+  "交叉疊化",
+  "一鏡到底",
+  "淡出淡入",
+  "淡出到黑",
+  "從黑淡入",
+  "切到黑",
+  "硬切",
+  "跳切",
+  "疊化",
+  "溶接",
+  "淡入",
+  "淡出",
+  "劃接",
+  "圈接",
+];
+
+/** A handover in two: the kind bungo knows, and what else it says. */
+function handoverParts(text: string): { kind: string | null; rest: string } {
+  const flat = open(text);
+  const here = JOINS_HERE.find((kind) => flat.startsWith(kind));
+  if (here !== undefined)
+    return { kind: here, rest: flat.slice(here.length).replace(/^[\s，、：；,:;]+/u, "") };
+  const bare = flat.replace(/^(?:a|an|the)\s+/i, "");
+  const term = HANDOVERS.find(
+    (one) =>
+      bare.toLowerCase() === one ||
+      // "Cut in from black" is no "cut": a short word is a kind only where it ends.
+      (bare.toLowerCase().startsWith(one) &&
+        (one.includes(" ") ? /^[\s,;:，；：]/u : /^\s*[,;:，；：]/u).test(bare.slice(one.length))),
+  );
+  return term === undefined
+    ? { kind: null, rest: flat }
+    : {
+        kind: JOINS[term] ?? term,
+        rest: bare.slice(term.length).replace(/^[\s，、：；,:;]+/u, ""),
+      };
+}
+
+/**
+ * One cut from everything the script says of it: the way out of the shot
+ * before, the way into this one, and the seam between them (D-95). The kind
+ * is said once and what each adds after it, so a segment opens with its cut.
+ */
+export function handoverProse(texts: readonly string[]): { text: string; kinds: string[] } {
+  const parts = texts.filter((text) => said(text)).map(handoverParts);
+  const kinds = [...new Set(parts.flatMap(({ kind }) => (kind === null ? [] : [kind])))];
+  const rests = [...new Set(parts.map(({ rest }) => rest).filter((rest) => rest !== ""))];
+  // "硬切到她的右側" is one clause: what starts with where it cuts to comes first.
+  const [to] = kinds.length > 0 ? rests.filter((rest) => /^(?:到|回|進|至)/u.test(rest)) : [];
+  const text = [`${kinds.join("，")}${to ?? ""}`, ...rests.filter((rest) => rest !== to)]
+    .filter((one) => one !== "")
+    .join("，");
+  return { text, kinds };
+}
+
+/** A seam's kind, what it carries across and the state it leaves, as handover texts. */
+export function seamTexts(seam: { kind: string; carries: string; state: string }): string[] {
+  return [
+    said(seam.kind) ? kindWords(seam.kind) : "",
+    said(seam.state) ? open(seam.state) : "",
+    said(seam.carries) ? `由${open(seam.carries)}帶過去` : "",
+  ].filter((one) => one !== "");
+}
+
+/** What opens a name of an expression in quotes, and what closes it. */
+const QUOTES: [string, string][] = [
+  ["「", "」"],
+  ["『", "』"],
+  ["“", "”"],
+  ['"', '"'],
+  ["‘", "’"],
+  ["'", "'"],
+];
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A reader that gives a card's expression as what the face does (D-95):
+ * the model is not given the names, so "臉變成「定住」" reads as the
+ * definition. A name in quotes is always the card's; one without them only
+ * where it is said of a face, or is all of the text. With one name on two
+ * cards the one whose subject the text names last before it is meant.
+ */
+export function expressionReader(cards: readonly VideoCard[]): {
+  read: (text: string) => string;
+  /** The names that still stand in a text. */
+  left: (text: string) => string[];
+} {
+  const known = cards.flatMap((card) =>
+    (card.expressions ?? []).map((one) => ({
+      card: card.names.split(/[,，(（]/u)[0]?.trim() ?? card.names,
+      name: one.name.trim(),
+      text: open(one.text),
+    })),
+  );
+  const names = [...new Set(known.map((one) => one.name))].sort((a, b) => b.length - a.length);
+  const meant = (name: string, before: string): string | null => {
+    const all = known.filter((one) => one.name === name);
+    if (new Set(all.map((one) => one.text)).size === 1) return all[0]?.text ?? null;
+    const [nearest] = all
+      .map((one) => ({ one, at: before.lastIndexOf(one.card) }))
+      .filter(({ at }) => at !== -1)
+      .sort((a, b) => b.at - a.at);
+    return nearest?.one.text ?? null;
+  };
+  const read = (text: string): string => {
+    // "臉是「定住」" names a face by what it is; what the face does follows "臉上".
+    let made = text.replace(
+      /(臉|脸)((?:還|还|仍然|也|都|又|再)?)(?:是|為|为)(?=\s*["'「『“‘])/gu,
+      (hit, face: string, still: string, at: number) =>
+        names.some((name) =>
+          text
+            .slice(at + hit.length)
+            .trimStart()
+            .slice(1)
+            .startsWith(name),
+        )
+          ? `${face}上${/[還还]/u.test(still) ? `${still}是` : still}`
+          : hit,
+    );
+    for (const name of names) {
+      const form = escaped(name);
+      const forms = [
+        ...QUOTES.map(([a, b]) => `${escaped(a)}${form}${escaped(b)}`),
+        `(?<=(?:表情|臉|脸|臉色|神情)(?:還|还|仍然|也|都|又|再)*(?:是|為|为|變成|变成|換成|换成|轉為|转为|回到|維持|维持|保持|：|:)?\\s*)${form}`,
+        `${form}(?=的?(?:表情|臉|脸|神情))`,
+        `(?<=^\\s*)${form}(?=\\s*[.。]?\\s*$)`,
+      ];
+      made = made.replace(new RegExp(`(?:${forms.join("|")})`, "giu"), (hit, at: number) => {
+        return meant(name, made.slice(0, at)) ?? hit;
+      });
+    }
+    // "一張眼睛睜圓…的臉" reads on; "…的表情" after a description says nothing more.
+    return made;
+  };
+  return {
+    read,
+    left: (text) => names.filter((name) => text.toLowerCase().includes(name.toLowerCase())),
+  };
+}
+
+/** What opens a negative that says its own "no". */
+const SAYS_NO =
+  /^(?:不要|不可以|不可|不准|不得|不出現|不出现|禁止|避免|請勿|请勿|勿|別(?!人)|别(?!人)|(?:no|never|without|avoid|not|don['’]t|do not)\s)/iu;
+/** What may say "no" or name a thing that lacks something: "沒有多餘的手指", "沒有臉的路人". */
+const MAY_SAY_NO = /^(?:沒有|没有|不會|不会|不能|無|无)/u;
+
+/** A negative as it is said in the last line, and whether nobody can tell that it is one. */
+export function negativeSentence(negative: { text: string; except?: string | undefined }): {
+  text: string;
+  unsure: boolean;
+} {
+  const text = open(negative.text);
+  const except =
+    negative.except === undefined
+      ? ""
+      : `（${open(negative.except)
+          .replace(/^(?:當|当|除了|除非|except\s+)/iu, "")
+          .replace(/(?:的)?(?:時候|时候|時|时)$/u, "")}時除外）`;
+  const unsure = MAY_SAY_NO.test(text);
+  return {
+    text: stop(
+      `${SAYS_NO.test(text) || unsure ? "" : /^[A-Za-z]/.test(text) ? "不要 " : "不要"}${text}${except}`,
+    ),
+    unsure,
+  };
+}
+
+const NO =
+  "(?:不要|不可以有|不可有|不出現|不出现|禁止|避免|請勿|请勿|沒有|没有|無|无|不加|不用|不放)";
+const ANY = "(?:有|加|放|出現|出现|任何|所有|形式的|種類的|语言的|語言的)*";
+const SUBTITLES = new RegExp(
+  `^(?:${NO})?${ANY}(?:螢幕|畫面|硬|燒錄)?字幕$|^(?:no |any |without )*(?:burned-in )?(?:subtitles?|captions?)(?:(?: or | and |, )(?:burned-in )?(?:subtitles?|captions?))*(?: of any kind| at all| anywhere)?$`,
+  "iu",
+);
+const WHOLE = "(?:全片|整片|整支片|全程|從頭到尾|从头到尾|完全|都|，|,|\\s)*";
+const MUSIC =
+  "(?:背景|任何)*(?:配樂|配乐|音樂|音乐)|(?:background )?(?:music|score)(?: at all| anywhere| throughout| of any kind)?";
+const NO_MUSIC = new RegExp(`^${WHOLE}(?:${NO}${ANY}|(?:no|without)(?: any)? )(?:${MUSIC})$`, "iu");
+const BARE_MUSIC = new RegExp(`^(?:any )?(?:${MUSIC})$`, "iu");
+const NARRATION = new RegExp(
+  `^(?:${NO})?${ANY}(?:旁白|旁白聲|旁白声)$|^(?:no |any )*(?:narration|voice-?over)$`,
+  "iu",
+);
+
+/** A negative that the last line or the audio says in its own words: subtitles, background music, narration. */
+export function standingBan(text: string): "subtitles" | "music" | "narration" | null {
+  const bare = open(text);
+  if (SUBTITLES.test(bare)) return "subtitles";
+  if (NO_MUSIC.test(bare) || BARE_MUSIC.test(bare)) return "music";
+  return NARRATION.test(bare) ? "narration" : null;
+}
+
+/**
+ * Whether a sound text says that the piece has no music: a sentence of its
+ * own that says only that. One after a colon or on a line that sets a limit
+ * ("From shot 4 to the end: / No music.") may hold for a part only.
+ */
+export function saysNoMusic(text: string): boolean {
+  const all = text.split(/\r\n|\r|\n/).flatMap((line) => sentencesOf(line));
+  return all.some((one, n) => NO_MUSIC.test(open(one)) && !/[:：]\s*$/u.test(all[n - 1] ?? "。"));
+}
+
+/** A look that is drawn or animated, as its words say. */
+const DRAWN =
+  /賽璐珞|赛璐珞|動畫|动画|手繪|手绘|水彩|漫畫|漫画|黏土|剪紙|\b(?:cel|cels|anime|animation|animated|cartoon|gouache|watercolou?r|hand[- ]drawn|claymation)\b/iu;
+const REALISTIC =
+  /照片|寫實|写实|實拍|实拍|真人|算圖|\b(?:photo\w*|realis\w*|live[- ]action|3d|cgi)\b|3D/iu;
+
+export const isDrawn = (text: string): boolean => DRAWN.test(text);
+/** The exclusion Kling's guide asks an animation style for: no realistic texture. */
+export const excludesRealism = (text: string): boolean => REALISTIC.test(text);
+
+/** The frame a look names, of those the target makes; 16:9 when it names none. */
+export function aspectOf(texts: readonly string[]): string {
+  for (const text of texts) {
+    const hit = /(?<![\d:：])(16|9|1)\s*[:：]\s*(16|9|1)(?![\d:：])/u.exec(text);
+    const ratio = hit ? `${hit[1]}:${hit[2]}` : "";
+    if (["16:9", "9:16", "1:1"].includes(ratio)) return ratio;
+  }
+  return "16:9";
+}
+
+/** The moves Kling's guide wants once in a segment, as the final look over the prompt counts them. */
+const COUNTED = ["推近", "拉遠", "上搖", "橫移", "跟拍", "鎖定"];
+
+/**
+ * What in a finished prompt still goes against the target's format because
+ * a field says it so (D-95): bungo rewrites no field, so the agent is told
+ * and a new rewrite mends it. `kept` is text that is never changed, the
+ * person's anchor.
+ */
+export function formatNotes(
+  lines: readonly { lead: string; text: string }[],
+  kept: readonly string[],
+): string[] {
+  const out: string[] = [];
+  const brief = (text: string): string =>
+    Array.from(text).length > 60 ? `${Array.from(text).slice(0, 59).join("")}…` : text;
+  const foreign: string[] = [];
+  for (const { lead, text } of lines) {
+    const own = kept.reduce((left, one) => left.replace(one, ""), text);
+    const bare = outside(own);
+    const at = lead === "" ? "" : ` (${lead.replace(/：$/u, "")})`;
+    const latin = [...new Set(bare.match(/[A-Za-z]{2,}(?:[ '’-]+[A-Za-z]+)*/gu) ?? [])].filter(
+      (word) => word !== "mm",
+    );
+    foreign.push(...latin.map((word) => `"${brief(word)}"${at}`));
+    const decimals = bare.match(/\d+\.\d+\s*(?:s(?![A-Za-z])|秒)/gu) ?? [];
+    if (decimals.length > 0)
+      out.push(
+        `A field writes a second with a decimal${at}: ${decimals.map((one) => `"${one}"`).join(", ")}. The model is given whole seconds only, and seconds belong in the beats' timing, never in a field.`,
+      );
+    if ((bare.match(/第\s*\d+\s*秒/gu) ?? []).length > 1)
+      out.push(
+        `A segment names more than one second${at}. Mark one beat as its keyframe and write no second into a field.`,
+      );
+    for (const verb of COUNTED)
+      if (bare.split(verb).length > 2)
+        out.push(
+          `A segment says "${verb}" more than once${at}. Say the shot's move once, in the scene's camera section or on the beat that makes it.`,
+        );
+  }
+  if (foreign.length > 0)
+    out.unshift(
+      `The model prompt has words that are not Chinese outside the spoken lines: ${foreign
+        .slice(0, 8)
+        .join(
+          ", ",
+        )}${foreign.length > 8 ? ` and ${foreign.length - 8} more` : ""}. Kling's format is written in Chinese here: the writer gives every field the model reads in Chinese, in a new rewrite.`,
+    );
+  return out;
+}

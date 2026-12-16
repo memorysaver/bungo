@@ -69,7 +69,7 @@ export const REWRITE_SCRIPT_SHAPE_VIDEO =
   '  "schema": "bungo-script/v1",\n' +
   '  "goal_ref": "<the id of the goal the script is for>",\n' +
   '  "piece": {\n' +
-  '    "total_seconds": "<the whole piece, in seconds, as a number: the scenes add up to it>",\n' +
+  '    "total_seconds": "<the whole piece, in whole seconds, as a number: the scenes add up to it>",\n' +
   '    "art_direction": "<what this piece adds to the art-direction anchor, once for the whole piece, never in a scene>",\n' +
   '    "cards": ["<the id of a card of the rules layers that appears in the piece>"],\n' +
   '    "extra_cards": [{ "id": "<short id>", "kind": "<a free word: character, prop, place>", "names": "<who or what>", "text": "<how it looks and moves, once>", "expressions": [{ "name": "<a free word>", "text": "<how the face reads>" }] }],\n' +
@@ -85,11 +85,11 @@ export const REWRITE_SCRIPT_SHAPE_VIDEO =
   '      "id": "scene-1",\n' +
   '      "picture": "<what the viewer sees in this shot>",\n' +
   '      "voiceover": "<the words narrated over it, or null when nothing is narrated>",\n' +
-  '      "timing_seconds": "<how long it lasts, in seconds, as a number>",\n' +
+  '      "timing_seconds": "<how long it lasts, as a whole number of seconds>",\n' +
   '      "on_screen": "<text shown on screen, or null>",\n' +
   '      "state": { "start": "<objects, hands and props as the shot starts, or null>", "end": "<as it ends, or null>" },\n' +
   '      "beats": [\n' +
-  '        { "seconds": [0, 2], "action": "<what happens, as the camera sees it>", "camera": "<the move, by its name, in a short phrase, no seconds; or null>", "camera_through": "<null; or the index of a later beat of this scene, counting from 0, or \\"end\\", when the move runs on>", "performance": "<timing and expression, or null>", "sound": "<what is heard, or null>" },\n' +
+  '        { "seconds": [0, 2], "action": "<what happens, as the camera sees it>", "camera": "<the move, by its name, in a short phrase, no seconds; or null>", "camera_through": "<null; or the index of a later beat of this scene, counting from 0, or \\"end\\", when the move runs on>", "performance": "<what the face and the body visibly do, and when; or null>", "sound": "<what is heard, or null>", "keyframe": "<true on the one beat of the scene that has to fall on its second, a whole one; else null>" },\n' +
   '        { "duration": "<seconds, as a number>", "action": "<what happens next>", "camera": null, "performance": null, "sound": null }\n' +
   "      ],\n" +
   '      "dialogue": [{ "speaker": "<who>", "line": "<the exact words, as locked>", "at_seconds": "<seconds from the scene\'s start>" }]\n' +

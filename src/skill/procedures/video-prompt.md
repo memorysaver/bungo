@@ -32,22 +32,55 @@ Never mix them:
 
 | Content                                                                        | The model prompt (`video-prompt.md`, then `final-prompt.md`) | `alignment.md`: the alignment sheet, for your person                     |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| Length and shots                                                               | One short sentence                                           | The opening lines in full, each shot with its scene, the duration to set |
+| Length and shots                                                               | The first sentence                                           | The opening lines in full, each shot with its scene, the duration to set |
 | `For: <label>`                                                                 | Never                                                        | Yes                                                                      |
-| Art direction, character and prop cards                                        | Yes                                                          | No                                                                       |
-| What happens, camera, performance, sound, lines                                | Yes, together under each shot                                | No                                                                       |
-| Sound of the whole piece, the lock's rule                                      | Yes, under Audio                                             | No                                                                       |
-| Negatives                                                                      | Yes, on one short line                                       | No                                                                       |
+| The look, the performance's tone, the cards, what stays the same               | Yes, under [Overall Settings]                                | No                                                                       |
+| What happens, camera, performance, sound, lines                                | Yes, one paragraph a shot, under [Sequence of Events]        | No                                                                       |
+| Sound of the whole piece, the rule on what is spoken                           | Yes, under [Audio]                                           | No                                                                       |
+| Negatives                                                                      | Yes, the last line                                           | No                                                                       |
 | The punchline explained (setup, escalation, silence, beat, reaction, callback) | Never: the shots show it                                     | Yes                                                                      |
 | Why something is there, why this order                                         | Never                                                        | Yes                                                                      |
 | Warnings: the reviewer's breaks, feasibility, length                           | Never                                                        | Yes                                                                      |
+| Warnings about Kling's format, which a new rewrite mends                       | Never                                                        | No: for you alone, in `warnings` and above the sheet                     |
 
-The model prompt's sections, in order: one sentence on length and shots;
-Art direction; Characters and props; Shots; Audio; Negatives. A section
-with nothing in it is left out. A shot's heading gives its seconds
-("Shot 2 (7–12 s)"), a later beat in it starts with "From 9 s:", what is
-heard stands in the order it is heard, and things at one second stand
-together under it, so no second is written twice. A scene the script
+The model prompt is Kling's own template, written as Chinese prose:
+
+```text
+[Overall Settings]
+<total> 秒，16:9，<N> 個鏡頭，鏡頭之間硬切。<the look>。<colour and light>。<the camera's tone>。<the performance's tone>。
+角色：<name>，<how they look and sound>。<name>，…。道具：<name>，<how it looks>。
+全片一致：<direction>。<light>。<hands>。
+
+[Sequence of Events]
+0–5 s：<one paragraph>
+5–10 s：<one paragraph>
+
+[Audio]
+<the sound of the whole piece>。沒有旁白，只說上面引號裡的台詞。
+
+不要字幕。<不要背景音樂。>不要<at most three things of this piece's own>。
+```
+
+- A shot is one line, opened by its whole seconds. Its paragraph runs in
+  one order: the cut into it, the framing and the move, what is in the
+  frame, how it starts, each beat's action with its performance, its sound
+  and its lines (`小女孩說："…"`, word for word), and how it ends. A line is
+  told after the action of the beat it starts in, so a reaction to a line
+  is the next beat.
+- No beat's second is given: the order tells it. The one exception is the
+  beat a scene marks as its `keyframe`, told as 「第 N 秒」.
+- `piece.performance` stands in [Overall Settings], once. A camera's
+  `motivation` is not sent. A card's expression is never named: where a
+  field names one, bungo writes what its text says the face does.
+- There are no headings, no bullets and no labels, and no [Asset Roles]: a
+  text-to-video request has no asset to declare.
+- The frame is 16:9 unless the look names 9:16 or 1:1.
+
+bungo translates no field. It puts the few camera and cut terms it knows
+("hard cut", "locked off", "wide") into Chinese where they open a field,
+and tells you of every other word that is not Chinese.
+
+A scene the script
 names as `scene <id>` (or by an id such as `scene-2`) is given as its shot
 number only when the name can mean nothing else. A field stays as written,
 with a warning that says why, when a name in it is listed with a number
@@ -141,10 +174,13 @@ series keeps go in the series layer
 All three are optional. bungo ships no anchor, no negative and no card.
 Standing `negatives` of every layer come first in the prompt's
 negatives, each once, then the piece's own
-(with standing negatives, `piece.negatives` may be empty). A card takes only
+(with standing negatives, `piece.negatives` may be empty). The model
+prompt takes three of them in all beside "no subtitles" and "no background
+music", so a layer keeps one or two. A card takes only
 these keys (and an expression only `name` and `text`); any other key
 refuses the layer, so nothing is dropped silently. The anchor and the
-cards are placed in the prompt word for word; the writer, the
+cards are placed in the prompt word for word, a card's expressions apart
+(they tell the writer what a face does), and with its lines joined; the writer, the
 cinematographer and the reviewer are handed the cards whole (kind, text,
 expressions) in their packet and as the input `video-prompt/cards.json`,
 and the writer cites cards by id and never retypes them.
@@ -184,20 +220,26 @@ the whole piece once in `piece` and splits every scene into beats:
 - `piece.continuity` (optional): what stays the same across every cut —
   `space` (the layout and which way the action moves on screen),
   `light` (where it comes from, relative to the set) and `hands` (which
-  hand holds what). The model prompt has it in the art direction.
+  hand holds what). The model prompt has it once, after 全片一致：.
 - A negative is text, or `{ "text": "<what appears nowhere>", "except":
   "<when a beat needs it>" }`: a negative never forbids what a beat
   needs, so "no mouth movement" in a piece where a character laughs is
-  written with its exception. The prompt gives it as "<text>, except
-  <when>"; an exception that says nothing ("none", "n/a") is none.
-- Each scene: its own `id` (used once), `timing_seconds` as a number, `beats` (each with `seconds`
-  from the scene's start, or a `duration`, lasting at least 0.00001 s from where the beat
-  before it ends, and an `action`, with
-  optional `camera`, `performance` and `sound`; a `camera` move that
+  written with its exception. The prompt gives it as
+  `不要<text>（<when>時除外）`; an exception that says nothing ("none",
+  "n/a") is none.
+- Each scene: its own `id` (used once), `timing_seconds` as a whole number
+  (the model prompt gives a shot as whole seconds, and the host refuses any
+  other), `beats` (each with `seconds` from the scene's start, or a
+  `duration`, with no gap between them, and an `action`, with optional
+  `camera`, `performance` and `sound`; a beat may end on a decimal, which
+  places its lines and its sounds in order and is never printed; a
+  `camera` move that
   runs on over later beats is written once, on the beat it starts, with
   `camera_through`: the index of the last beat it runs through,
   counting the scene's beats from 0, or
-  `"end"`), and `dialogue` for the
+  `"end"`; and `keyframe: true` on at most one beat of a scene, the moment
+  that has to fall on its second, which then starts on a whole one), and
+  `dialogue` for the
   lines spoken in it (`speaker`, `line`, optionally `at_seconds` from
   the scene's start, before its end). `voiceover` is optional: null when
   nothing is narrated. A piece may have no narration, or no spoken words
@@ -207,7 +249,7 @@ the whole piece once in `piece` and splits every scene into beats:
 - A scene's `state` (optional): `start` and `end`, what the objects,
   hands and props are as the shot starts and as it ends ("bag in the
   right hand" → "bag on the floor"), so the next shot starts as this one
-  ended. The prompt puts them around the shot's beats. The
+  ended. The prompt puts them before and after the shot's beats. The
   cinematographer may make them more exact.
 - A scene's `sound`, when the writer gives one: a `bed` and `cues`, each
   with `at` (seconds from the scene's start, inside the scene) or `on`
@@ -226,9 +268,13 @@ the whole piece once in `piece` and splits every scene into beats:
   negative never says the opposite of a card or a rule; the length to aim
   for; the punchline section is
   not sent, so the beats show all of it; name light, material, action and
-  framing, never "cinematic"; few negatives, with "no subtitles" and "no
-  background music" where the piece has none; write
-  only what the camera can see (a face reads on the side turned to the
+  framing, never "cinematic"; write every field the model reads in
+  Chinese, as whole sentences that can stand in one paragraph; a
+  performance is what the face and the body visibly do (「眼睛睜圓，嘴巴微微張開」),
+  never a card's expression by its name; a camera move is said once in a
+  shot, in the scene's camera section or on the beat that makes it; at most
+  three negatives, with "no background music" where the piece has none;
+  write only what the camera can see (a face reads on the side turned to the
   lens, feet only in a framing that includes them, light from where it
   falls in frame); seconds live only in the beats' timing, never inside
   camera, performance or sound text; each beat's camera is a short
@@ -316,6 +362,15 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   the lock check resolved for them; a sound on a seam is placed at its
   cut. A lock line nobody speaks is a warning, and so is a punchline that
   ends before the piece does.
+- What goes against Kling's format because a field says it so is a warning
+  for you alone, in `warnings` and above the sheet, under "For you, the
+  agent": words that are not Chinese, a decimal second in a field, a
+  camera move told twice (the shorter telling is left out), more than three
+  negatives of the piece's own (the rest are left out; with a drawn or
+  animated look the one against a realistic texture always stays), a drawn
+  look with no such negative, an expression bungo could not put in plain
+  words. Each is mended in a new rewrite; what was left out is in
+  `video-prompt.json` (`model.not_sent`).
 - It leaves out a field only when the same words already stand in the
   same role over the same time: a cut given by both its shots, a state a
   shot takes over from the one before, a camera setting or a sound bed
@@ -339,8 +394,8 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   shared meaning: some of what it lists is no repeat, and a repeat in
   quite other words is not listed.
 - The camera reads as plain shot descriptions (framing, move, lens,
-  focus, light), with no field names, no scene ids and nothing a field
-  leaves empty; a beat's move that runs on says how far.
+  focus, light), with no field names, no reasons, no scene ids and nothing
+  a field leaves empty; a beat's move that runs on says how far.
 - It warns, on the sheet and in `warnings`, when the piece runs over 45
   seconds or under 3 and when the model prompt is over Kling 4.5's limit: English
   (ASCII) characters divided by 52,000 plus all others divided by 22,000
@@ -388,39 +443,28 @@ file the draft unchanged.
    for the repeats bungo cannot find. Cut:
    - what is said twice in other words. Keep it where it is most exact: a
      look in the art direction or the card, not in each shot; a rule of the
-     light, the space or the hands in its one line, not in each camera; a
-     move on the beat that makes it; an action in the beat, not in the
-     picture that sums the beats up; a prop's rule on its card, not in a
-     negative;
+     light, the space or the hands after 全片一致：, not in each shot; an
+     action in the beat, not in the picture that sums the beats up; a prop's
+     rule on its card, not in a negative;
    - what the model cannot use: an explanation, a reason, a label for
      people, praise or mood with nothing to see ("cinematic"), a setting
      such as the resolution.
-3. Only cut, and only whole things:
-   - a line, with everything indented under it. A beat's line ("From 9 s:")
-     and a second's ("At 8 s:") hold the time of what stands under them: to
-     cut a beat's action alone, leave `- From 9 s:` and the lines under it;
-   - a sentence, or an entry of the negatives;
-   - a part of a sentence, between commas, semicolons or dashes, or in
-     brackets. The part that opens the sentence stays while the rest of it
-     does, and a part that says no, or sets a limit, a side or a condition,
-     goes only with its whole sentence. In a camera line what the move
-     follows ("— the duck walking past") and the lens ("50mm lens.") can
-     each go on their own. Quoted text, and the words a sound stands on
-     (`Sound on "…":`), are never cut in part, also over several lines. Cut
-     words, never change a space: each line keeps its indent, its "- " and
-     its spacing, which say what it stands under.
+3. Only cut, and only whole sentences. The prompt is prose, so a sentence
+   goes whole or stays as it is: never take a word or a half of one out, and
+   never reword, add, merge or reorder. Each line stays a line.
+   - Every header stays, and so does every shot's line: after its "5–10 s："
+     at least one sentence is left, and better all that its moment needs.
+   - Never cut: the opening sentence, your person's anchor, a card, a spoken
+     line, text on screen, the sentence on what is spoken, "不要字幕。" and
+     "不要背景音樂。".
+   - A negative of the piece's own is a sentence of the last line, and may go.
 
-   Every section keeps something: a pass never cuts the art direction, the
-   audio or the negatives whole. A camera move that runs "on through the
-   next 2 beats" counts them: keep those beats, or cut the move too. What is
-   in quotes is never split.
-
-   Never take a word out of a part that stays, and never reword, add, merge
-   or reorder. A spoken line, text on screen, the person's anchor, a card,
-   the opening and a shot's heading stay whole. What is at one moment is no
-   repeat of what holds all along: a face that returns to deadpan after a
-   fright is an event, so leave it. When you are not sure a text adds
-   nothing, keep it.
+   What is at one moment is no repeat of what holds all along: a face that
+   goes still again after a fright is an event, so leave it. A silence, a
+   pause and the reaction after a line are where a gag lands: leave them.
+   The sheet may list a place the draft no longer has (a camera's reason, a
+   card's expression): there is nothing to cut there. When you are not sure
+   a sentence adds nothing, keep it.
 
 4. File the copy:
 
@@ -440,11 +484,11 @@ file the draft unchanged.
    a copy is filed, `bungo next` says so.
 
    The check is of the structure and the words, not of the meaning. It
-   cannot tell that a sentence you cut was the gag, that a part you cut
-   limited the one before it in a way no listed word shows, or that two
-   places you took for one were two. Its list of words that say no or set a
-   limit is of English and Chinese only, and not complete. That judgment is
-   yours: read the filed copy once as the model will.
+   cannot tell that a sentence you cut was the gag, that the next one leaned
+   on it ("他" with nobody named before), or that two places you took for one
+   were two. That judgment is yours: read the filed copy once as the model
+   will. A prompt filed before 0.24.1 is in another format: run the command
+   again for its rewrite first.
 
 5. Tell your person the copy's length and what you cut.
 
