@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1c8a69952a8e2-2b812f-0
+title: Records updated
+status: recorded
+description: Checks of the candidate, run in the worktree
+refs:
+- S-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T16:25:44.160Z
+updated_at: 2026-12-16T16:25:44.160Z
+data:
+  recorded_at: 2026-12-16T16:25:44.160Z
+  revisions:
+    S-30: 7c1dcb99bce0ff2221834849f4db689c67722c57c89a421166e4f3488efa3867
+  transitions:
+  - after_revision: 7c1dcb99bce0ff2221834849f4db689c67722c57c89a421166e4f3488efa3867
+    before_revision: 1efde9650b29347fb335baf2c472acf3a434d9be648956239cd642361587fdc6
+    from: pending
+    id: S-30
+    kind: story
+    to: pending

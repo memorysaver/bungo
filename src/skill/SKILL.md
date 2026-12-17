@@ -123,22 +123,23 @@ supported.
 The rewrite's writer then fills a whole-piece section (art direction,
 cards, performance, sound, negatives, an optional dialogue lock with only
 the lines spoken and no narration, the punchline) and splits every scene
-into beats with their seconds; bungo checks that the seconds add up and
+into beats with their seconds, each scene a whole number of them; bungo checks that the seconds add up and
 the lines stay inside the lock. Then `bungo video-prompt --story <id>
 --rewrite <rewrite id>` checks it, records it, and writes two files. Keep
 them apart:
 
 - `video-prompt.md` is the assembled draft of the model prompt, never
-  pasted as it is: one sentence on length and shots, art direction, characters and
-  props, the shots in playing order (picture, action, camera,
-  performance, sound and lines together under each), audio, negatives.
+  pasted as it is, in the format of Kling's own guide and in Chinese: the
+  overall settings (length and shots, the look, the performance's tone, the
+  cards, what stays the same), one paragraph a shot opened by its whole
+  seconds, the audio, and one last line of negatives.
 - `alignment.md`, the alignment sheet, is for your person and never for
   the model: length, shot count, label, warnings, the punchline
   explained, reasons.
 
-Then always make the final pass: in a copy of the draft, cut what is said
-twice (the sheet lists the likely places) and what the model cannot show
-or sound, and reword nothing. File the copy with `bungo video-prompt
+Then always make the final pass: in a copy of the draft, cut whole
+sentences, what is said twice (the sheet lists the likely places) and what
+the model cannot show or sound, and reword nothing. File the copy with `bungo video-prompt
 --story <id> --final <video-prompt id> --text-file <your copy>`: bungo
 checks that it only cuts, counts its characters and writes
 `final-prompt.md` (a later copy is `final-prompt-2.md`: the latest is the

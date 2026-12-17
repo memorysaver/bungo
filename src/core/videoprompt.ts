@@ -26,6 +26,7 @@ import {
 import {
   type AlignmentInput,
   buildModelPrompt,
+  type GivenNegative,
   type Line,
   type ModelPrompt,
   modelPromptMarkdown,
@@ -170,7 +171,7 @@ export interface VideoPromptFinalRecord {
   /** Lengths in characters. */
   draft_characters: number;
   characters: number;
-  /** How many lines of the draft were shortened or left out. */
+  /** How many sentences of the draft were left out; before 0.24.1, how many lines were shortened or left out. */
   cuts: number;
   target: { model: string; share: number };
   /** The copy's file, relative to the project root. */
@@ -305,6 +306,11 @@ export function buildVideoPrompt(input: {
       /** The alignment sheet, all but what the command measures and warns of (D-82). */
       alignment: Omit<AlignmentInput, "measures" | "warnings">;
       warnings: string[];
+      /**
+       * What goes against the target's format because a field says it so, or
+       * was left out for it (D-95): for the agent, never on the sheet.
+       */
+      notes: string[];
       /** The model prompt's length in characters (D-71). */
       characters: number;
       /**
@@ -417,12 +423,16 @@ export function buildVideoPrompt(input: {
     named === undefined
       ? input.slots.cards
       : named.flatMap((id) => input.slots.cards.filter((card) => card.id === id));
+  const subjects: { from: string; card: VideoCard }[] = [];
   for (const card of layerCards) {
     const { from, ...plain } = card;
+    subjects.push({ from: provenance(from), card: plain });
     for (const part of cardParts(plain, provenance(from))) push("cards", part);
   }
-  for (const card of piece.extra_cards ?? [])
+  for (const card of piece.extra_cards ?? []) {
+    subjects.push({ from: `piece.extra_cards.${card.id}`, card });
     for (const part of cardParts(card, `piece.extra_cards.${card.id}`)) push("cards", part);
+  }
 
   // 3. Beats: each scene where it sits in the piece, and its beats inside it.
   for (const { scene, start, end, beats } of placed) {
@@ -621,17 +631,24 @@ export function buildVideoPrompt(input: {
   }
 
   // 7. Negatives: the layers' standing ones first (D-71), then the piece's, as written.
+  const negatives: GivenNegative[] = [];
+  const forbid = (given: GivenNegative): void => {
+    negatives.push(given);
+    push("negatives", { from: given.from, text: given.text });
+  };
   for (const negative of input.slots.negatives)
-    push("negatives", { from: provenance(negative.from), text: negative.text });
+    forbid({ from: provenance(negative.from), text: negative.text, plain: negative.text });
   // A negative with an exception says when it does not hold (D-73).
   for (const [k, given] of (piece.negatives ?? []).entries()) {
     const negative = negativeOf(given);
-    push("negatives", {
+    forbid({
       from: `piece.negatives[${k}]`,
       text:
         negative.except !== undefined
           ? `${inner(negative.text)}, except ${inner(negative.except).replace(/^except\s+/i, "")}`
           : negative.text,
+      plain: negative.text,
+      ...(negative.except !== undefined ? { except: negative.except } : {}),
     });
   }
 
@@ -661,7 +678,11 @@ export function buildVideoPrompt(input: {
 
   // The model prompt puts the same fields together shot by shot (D-82).
   const own = (key: VideoPromptSectionKey): PromptPart[] => [...(sections.get(key) ?? [])];
-  const { model, warnings: unread } = buildModelPrompt({
+  const {
+    model,
+    warnings: unread,
+    notes,
+  } = buildModelPrompt({
     script,
     piece,
     total,
@@ -670,7 +691,8 @@ export function buildVideoPrompt(input: {
     spoken: resolved.items,
     look,
     cards: own("cards"),
-    negatives: own("negatives"),
+    subjects,
+    negatives,
     onScreen: onScreenOf,
   });
 
@@ -736,6 +758,7 @@ export function buildVideoPrompt(input: {
       final: VIDEO_FINAL_FILE,
     },
     warnings,
+    notes,
     characters: promptCharacters(markdown),
     feasibility,
     camera_texts: (sections.get("camera") ?? [])

@@ -480,6 +480,7 @@ import {
 import { checkFinalPrompt } from "../core/finalprompt.ts";
 import {
   alignmentMarkdown,
+  inThisFormat,
   targetShare,
   outsideSeconds,
   targetWarnings,
@@ -18664,7 +18665,9 @@ export async function cmdVideoPrompt(
       person: `The prompt is made from the script as it stands. If what the reviewer found above matters to you, say how the piece reads, and it is written again to mend it.`,
       agent: `The prompt is assembled from rewrite ${rewrite.id} as it stands. For one that mends these, show your person the breaks above; when they say how it reads, record their words with bungo feel ${flag("story", storyId)} ${flag("rewrite", rewrite.id)}, then write it again from it: bungo rewrite ${flag("story", storyId)} ${flag("style", rewrite.style)} ${flag("from-rewrite", rewrite.id)}, and run bungo video-prompt for the new rewrite.`,
     });
-  const warnings = told.map((w) => w.agent);
+  // What goes against the target's format is the agent's to mend in a new
+  // rewrite, so it is not on the person's sheet (D-95).
+  const warnings = [...told.map((w) => w.agent), ...built.notes];
   const notInMode =
     !rewrite.video_prompt && !pairing?.video_prompt
       ? [
@@ -18698,9 +18701,9 @@ export async function cmdVideoPrompt(
   const head = [
     `Video prompt for story ${storyId}, from rewrite ${rewrite.id} (${rewrite.style}): one generation request of ${prompt.shots} shot${prompt.shots === 1 ? "" : "s"}, ${prompt.total_seconds} seconds, for ${label}.`,
     // The sheet words these for the person; the commands are the agent's (D-84).
-    ...told
-      .filter((w) => w.agent !== w.person)
-      .flatMap((w, n) => [...(n === 0 ? ["", "For you, the agent:"] : []), `- ${w.agent}`]),
+    ...[...told.filter((w) => w.agent !== w.person).map((w) => w.agent), ...built.notes].flatMap(
+      (text, n) => [...(n === 0 ? ["", "For you, the agent:"] : []), `- ${text}`],
+    ),
     "",
     `===== FOR YOUR PERSON, not for the video model (${VIDEO_ALIGNMENT_FILE}) =====`,
     "",
@@ -18783,7 +18786,7 @@ export async function cmdVideoPrompt(
           `video prompt ${id} of story ${storyId}, from rewrite ${rewrite.id} (revision ${next.revision}): ${rel}/${VIDEO_PROMPT_FILE} (the assembled draft for the model), ${VIDEO_ALIGNMENT_FILE} (for your person) and ${VIDEO_PROMPT_JSON_FILE}${earlier.length > 0 ? `; rewrite ${rewrite.id} already had ${earlier.map((r) => r.id).join(", ")}` : ""}`,
         ],
         [
-          `make the final pass, always (bungo --skill video-prompt, "The final pass"): copy ${VIDEO_PROMPT_FILE} to a file of your own, only cut there what is said twice or what the model cannot use${prompt.model.near_repeats.length > 0 ? ` (${prompt.model.near_repeats.length} likely ${prompt.model.near_repeats.length === 1 ? "place is" : "places are"} listed on the sheet)` : ""}, and file it: bungo video-prompt ${flag("story", storyId)} ${flag("final", id)} --text-file <your copy>. bungo checks that it only cuts, counts its characters and writes ${rel}/${VIDEO_FINAL_FILE}.`,
+          `make the final pass, always (bungo --skill video-prompt, "The final pass"): copy ${VIDEO_PROMPT_FILE} to a file of your own, only cut whole sentences there, what is said twice or what the model cannot use${prompt.model.near_repeats.length > 0 ? ` (${prompt.model.near_repeats.length} likely ${prompt.model.near_repeats.length === 1 ? "place is" : "places are"} listed on the sheet)` : ""}, and file it: bungo video-prompt ${flag("story", storyId)} ${flag("final", id)} --text-file <your copy>. bungo checks that it only cuts, counts its characters and writes ${rel}/${VIDEO_FINAL_FILE}.`,
           `show your person ${VIDEO_ALIGNMENT_FILE}. ${outside === null ? "" : `The piece runs ${fmtSeconds(prompt.total_seconds)} s, ${outside.is} in one request, so nothing is pasted until it is ${outside.mend}. After that, as always: `}They paste the final-pass copy, and nothing else, by the path bungo gives when it is filed (${VIDEO_FINAL_FILE}, or the one filed last when the pass was made again), into ${VIDEO_TARGET.name} text to video; never ${VIDEO_PROMPT_FILE}, the draft. bungo calls no video model.`,
         ],
       ),
@@ -18865,11 +18868,16 @@ export async function cmdVideoPromptFinal(
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?/g, "\n")
     .trim()}\n`;
-  const { problems, cuts } = checkFinalPrompt({ draft, model, text });
+  if (!inThisFormat(model))
+    throw notReady(
+      "video_prompt_old",
+      `Video prompt ${record.id} was filed in the format before 0.24.1, and a final pass is checked sentence by sentence in the one in force. Make it again: bungo video-prompt ${flag("story", storyId)} ${flag("rewrite", record.rewrite)}. Nothing was recorded.`,
+    );
+  const { problems, cuts } = checkFinalPrompt({ model, text });
   if (problems.length > 0)
     throw checkFailed(
       "final_pass_invalid",
-      `"${options.textFile}" is not ${VIDEO_PROMPT_FILE} of ${record.id} with cuts only; nothing was written or recorded:\n${problems.map((p) => `  - ${p}`).join("\n")}\nThe final pass only cuts: a whole line with everything under it, a whole sentence, or a whole part of one. A part that says no, or sets a limit, a side or a condition, goes only with its whole sentence, and the part that opens a sentence stays while the rest of it does. No word is taken out of a part that stays. Start again from ${record.evidence}/${VIDEO_PROMPT_FILE}. What needs other words needs a new rewrite.`,
+      `"${options.textFile}" is not ${VIDEO_PROMPT_FILE} of ${record.id} with cuts only; nothing was written or recorded:\n${problems.map((p) => `  - ${p}`).join("\n")}\nThe final pass only cuts, and only whole sentences: nothing is taken out of a sentence that stays, and nothing is added, reworded or moved. Every header and every shot's line (its "a–b s：") keeps at least one sentence. Start again from ${record.evidence}/${VIDEO_PROMPT_FILE}. What needs other words needs a new rewrite.`,
       problems,
     );
   const characters = promptCharacters(text);
@@ -18925,13 +18933,8 @@ export async function cmdVideoPromptFinal(
     "",
     cuts.length === 0
       ? "Nothing was cut."
-      : `Cut (${cuts.length} line${cuts.length === 1 ? "" : "s"}):`,
-    ...cuts.flatMap((c) => {
-      const line = (text: string): string => text.trim().replace(/^- /, "");
-      return c.to === null
-        ? [`- left out: ${line(c.from)}`]
-        : [`- shortened: ${line(c.from)}`, `  to: ${line(c.to)}`];
-    }),
+      : `Cut (${cuts.length} sentence${cuts.length === 1 ? "" : "s"}):`,
+    ...cuts.map((c) => `- ${c.at}${c.at.endsWith("：") ? "" : ": "}${c.from}`),
     "",
     options.dryRun
       ? ready

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f1ca632531445c-2bfd5d-0
+title: Records updated
+status: recorded
+description: Checks after the fixes of review 1
+refs:
+- S-30
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-16T16:57:33.472Z
+updated_at: 2026-12-16T16:57:33.472Z
+data:
+  recorded_at: 2026-12-16T16:57:33.472Z
+  revisions:
+    S-30: 163111e2e5816cefb74e189c0d3dd02b72ff833f29310e07cf5301531011f28c
+  transitions:
+  - after_revision: 163111e2e5816cefb74e189c0d3dd02b72ff833f29310e07cf5301531011f28c
+    before_revision: 4394ca8afd612a81fe2793b223753fd1cb6fcf487034990632e26837aa61cdd9
+    from: pending
+    id: S-30
+    kind: story
+    to: pending

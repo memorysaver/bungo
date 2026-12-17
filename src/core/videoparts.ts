@@ -3,14 +3,16 @@
  * only text pasted into a video model, and the alignment sheet, for the
  * person and never for the model.
  *
- * The model prompt is one list of shots in the order they play. A shot's
- * seconds stand in its heading, and its picture, action, camera,
- * performance, sound and lines stand under it, so no second is written
- * twice. bungo rewrites nothing: it places each field's text, and leaves
- * out a whole field only where the same words already stand in the same
- * role over the same time (D-84). What it left out is listed on the sheet,
- * never dropped silently; a likely repeat in other words, another role or
- * at another time is only pointed to there, for the final pass.
+ * The model prompt follows the template of Kling's own prompt guide (D-95):
+ * [Overall Settings], [Sequence of Events] with one line of prose a shot,
+ * [Audio], and a last line of negatives. bungo rewords no field: it places
+ * each field's text, and leaves out a whole field only where the same words
+ * already stand in the same role over the same time (D-84). What it left
+ * out for that is listed on the sheet; a likely repeat in other words,
+ * another role or at another time is only pointed to there, for the final
+ * pass. What the template has no place for (a camera's reason, an
+ * expression's name, a move told twice, a fourth piece-specific negative)
+ * is kept in `not_sent`, and told to the agent where it says anything.
  */
 import { quotedInMaterial } from "./feedback.ts";
 import { nearRepeats, type NearRepeat, type RepeatUnit } from "./nearrepeats.ts";
@@ -28,11 +30,44 @@ import {
 import { outsideQuotes } from "./quotes.ts";
 import { sceneReader, withoutMarks } from "./scenenames.ts";
 import {
+  aspectOf,
+  beatCamera,
+  cameraSettings,
+  type CameraText,
+  eachMoveOnce,
+  excludesRealism,
+  expressionReader,
+  formatNotes,
+  framing,
+  cutInto,
+  handoverProse,
+  isDrawn,
+  joined,
+  negativeSentence,
+  oneLine as onePlainLine,
+  open,
+  prose,
+  isRealistic,
+  musicField,
+  musicSaid,
+  type MusicSaid,
+  namesNarrator,
+  saysStraightFace,
+  saysVoice,
+  seamTexts,
+  sentencesOf,
+  withoutAnchors,
+  standingBan,
+  stop,
+} from "./videoprose.ts";
+import {
   asOneSecond,
   fmtSeconds,
   type PieceSection,
+  sameLine,
   type SpokenItem,
   spokenOrder,
+  type VideoCard,
 } from "./videoscript.ts";
 import {
   cameraWords,
@@ -50,25 +85,32 @@ import {
 export interface PromptPart {
   from: string;
   text: string;
-  /** 1 for a line under the line above it (a beat of a scene), 2 for one under a level-1 line. */
-  level?: 1 | 2;
+  /** 1 for a line under the line above it (a beat of a scene); the record and the sheet only. */
+  level?: 1;
   /** Never cut in the final pass: a spoken line, text on screen, the person's anchor, a card (D-84). */
   whole?: true;
 }
 
-/** One shot of the model prompt: its heading, its scene, its seconds in the piece, its lines in playing order. */
-export interface ModelShot {
-  title: string;
-  scene: string;
-  seconds: [number, number];
+/** One line of the model prompt (D-95): what opens it and is never cut ("5–10 s：", "全片一致："), and its sentences. */
+export interface ModelLine {
+  lead: string;
   parts: PromptPart[];
 }
 
-/** A section of the model prompt; the shots section also holds the shots. */
-export interface ModelSection {
-  key: "art-direction" | "cards" | "shots" | "audio" | "negatives";
+/** One shot of the model prompt: one line of prose. Its title and its scene are for the sheet. */
+export interface ModelShot extends ModelLine {
   title: string;
-  parts: PromptPart[];
+  scene: string;
+  seconds: [number, number];
+}
+
+/** A block of the model prompt (D-95); the last one, the negatives, has no header. */
+export interface ModelSection {
+  key: "settings" | "events" | "audio" | "negative";
+  /** Its header as written, "[Overall Settings]"; empty for the negatives. */
+  title: string;
+  lines: ModelLine[];
+  /** The lines of the sequence of events, one a shot. */
   shots?: ModelShot[];
 }
 
@@ -80,12 +122,25 @@ export interface LeftOut {
   said_in: string;
 }
 
-/** The text a video model is given (D-82). A section with nothing in it is left out. */
+/** What the target's template has no place for (D-95): why it is not in the model prompt. */
+export interface NotSent {
+  from: string;
+  text: string;
+  why:
+    | "move told twice"
+    | "the next shot says how it is cut to"
+    | "over the negatives' limit"
+    | "said in the audio"
+    | "the piece has music";
+}
+
+/** The text a video model is given (D-82, D-95). */
 export interface ModelPrompt {
-  /** The one sentence on length and shots. */
+  /** The first sentence: length, frame, shots and how they are joined. */
   opening: string;
   sections: ModelSection[];
   left_out: LeftOut[];
+  not_sent: NotSent[];
   /** Likely repeats it did not touch, for the final pass (D-84). */
   near_repeats: NearRepeat[];
 }
@@ -104,6 +159,13 @@ export interface PlacedScene {
  * `max_chars` a style sets (D-84).
  */
 export const MODEL_PROMPT_GUIDE = { from: 4000, to: 7000 } as const;
+
+/**
+ * How many negatives of the piece's own the last line takes beside "no
+ * subtitles" and "no background music" (D-95), and how long it may get.
+ * Kling's guide names those two as the only ones truly needed.
+ */
+export const NEGATIVES_GUIDE = { own: 3, characters: 120 } as const;
 
 /**
  * The one target bungo writes video prompts for (D-83): text to video, with
@@ -330,16 +392,6 @@ function sentenceWith(text: string, ban: string): string | null {
   return text.split(/(?<=[.!?])\s+|(?<=[。！？])|\n\s*\n/u).find((one) => form.test(one)) ?? null;
 }
 
-/** The line's part, its lead words before the field's text. */
-function part(line: Line, level?: 1 | 2): PromptPart {
-  return {
-    from: line.from,
-    text: `${line.lead ?? ""}${line.text}`,
-    ...(level ? { level } : {}),
-    ...(line.whole ? { whole: true as const } : {}),
-  };
-}
-
 /** A seam's handover in words, without its sound; each clause only when its field says something (D-72). */
 export function seamWords(seam: Seam): string {
   const bare = (text: string): string => text.trim().replace(/[.。]$/u, "");
@@ -380,17 +432,50 @@ function eachText<T>(value: T, where: string, change: (text: string, from: strin
   ) as T;
 }
 
-/** One thing heard in a shot: its second in the piece, and its line once it is known how the second is said. */
+/** One thing heard in a shot: its second in the piece, its line for the sheet, and how the paragraph says it. */
 interface Heard {
   second: number;
   what: "sound" | "line";
-  say: (when: string) => Line;
+  line: Line;
+  text: string;
+  /** Said of a spoken line, so it stands after it. */
+  after?: true;
+}
+
+/** What a shot says of a cut, for the line that opens with it. */
+interface Cut {
+  from: string;
+  texts: string[];
+}
+
+/** A shot whose line is made but for the cut it opens with. */
+interface Drafted {
+  shot: Omit<ModelShot, "parts">;
+  /** How it is cut to and how it is left, in the script's words. */
+  entry: string | null | undefined;
+  exit: string | null | undefined;
+  /** The ways into it and out of it that it says itself. */
+  into: Cut[];
+  out: Cut[];
+  /** What is heard over its first and its last cut. */
+  intoSound: PromptPart[];
+  outSound: PromptPart[];
+  /** The framing and the move, one clause each. */
+  frame: { from: string; text: string } | null;
+  rest: PromptPart[];
+}
+
+/** A negative as the script has it: what the record prints, and its two texts. */
+export interface GivenNegative extends PromptPart {
+  plain: string;
+  except?: string | undefined;
 }
 
 /**
- * Put the script's fields in the model prompt's order (D-82). `look`,
+ * Put the script's fields in the model prompt's order (D-82, D-95). `look`,
  * `cards` and `negatives` are the lines the full record holds for those
- * sections.
+ * sections; the repeats are looked for in them, as the script has them,
+ * whatever the template says of a text.
  *
  * A field is left out only when the same words already stand in the same
  * role over the same time (D-84), and always the whole field, never a
@@ -407,10 +492,18 @@ export function buildModelPrompt(input: {
   spoken: readonly SpokenItem[];
   look: readonly Line[];
   cards: readonly PromptPart[];
-  negatives: readonly PromptPart[];
+  /** The same cards whole, for the one sentence each gets. */
+  subjects: readonly { from: string; card: VideoCard }[];
+  negatives: readonly GivenNegative[];
   /** A scene's text on screen, without the reviewer's marker. */
   onScreen: (scene: ScriptScene) => string;
-}): { model: ModelPrompt; warnings: string[] } {
+}): {
+  model: ModelPrompt;
+  /** For the person and the agent: a scene's name nobody can resolve. */
+  warnings: string[];
+  /** For the agent alone: what goes against the target's format (D-95). */
+  notes: string[];
+} {
   const { digits } = input;
   // The scenes the fields name become shots first, in the text as it was
   // written (D-87): a capital, a shortened field or a comparison that came
@@ -492,6 +585,19 @@ export function buildModelPrompt(input: {
     ),
   ]);
   const sec = (n: number): string => fmtSeconds(one(n), digits);
+  const faces = expressionReader(input.subjects.map(({ card }) => card));
+  const unread = new Map<string, Set<string>>();
+  /** A field's text as a sentence of the paragraph it stands in. */
+  const told = (from: string, text: string, before = ""): PromptPart => {
+    // A name that is a common word ("笑") is looked for only where a face acts.
+    const acts = /(?:performance|\.state\.(?:start|end))$/u.test(from);
+    const read = faces.read(text, { acts });
+    for (const name of faces.left(read, acts))
+      unread.set(name, (unread.get(name) ?? new Set()).add(from));
+    return { from, text: stop(`${before}${prose(read)}`) };
+  };
+  const notSent: NotSent[] = [];
+  const notes: string[] = [];
   const leftOut: LeftOut[] = [];
   const leave = (from: string, text: string, saidIn: string): void => {
     leftOut.push({ from, text: text.trim(), said_in: saidIn });
@@ -537,51 +643,51 @@ export function buildModelPrompt(input: {
   if (shared)
     forShots.push({
       from: "scenes[*].camera",
-      lead: "Camera in every shot: ",
       text: cameraWords(shared),
     });
   if (said(piece.performance))
     forShots.push({
       from: "piece.performance",
-      lead: "Performance throughout: ",
       text: piece.performance,
     });
   // The sound of the whole piece. A bed is the same thing said twice when
   // the piece's sound, or its bed, is in the same words; music never is one.
   const audio: Line[] = [];
-  if (said(piece.sound))
-    audio.push({ from: "piece.sound", lead: "Throughout: ", text: piece.sound });
-  for (const [from, lead, text, twins] of [
-    ["sound.bed", "Sound bed: ", script.sound?.bed, ["piece.sound"]],
-    ["scenes[*].sound.bed", "Sound bed in every shot: ", sharedBed, ["piece.sound", "sound.bed"]],
-    ["sound.music", "Music: ", script.sound?.music, []],
-    ["scenes[*].sound.music", "Music in every shot: ", sharedMusic, ["sound.music"]],
+  if (said(piece.sound)) audio.push({ from: "piece.sound", text: piece.sound });
+  for (const [from, text, twins] of [
+    ["sound.bed", script.sound?.bed, ["piece.sound"]],
+    ["scenes[*].sound.bed", sharedBed, ["piece.sound", "sound.bed"]],
+    ["sound.music", script.sound?.music, []],
+    ["scenes[*].sound.music", sharedMusic, ["sound.music"]],
   ] as const) {
     if (!said(text)) continue;
     const twin = audio.find(
       (l) => (twins as readonly string[]).includes(l.from) && same(l.text, text),
     );
     if (twin) leave(from, text, twin.from);
-    else audio.push({ from, lead, text });
+    else audio.push({ from, text });
   }
+  // The rules on what is spoken, as the repeats are looked for in them; the
+  // prompt says them in the one sentence the audio ends with (`spokenRule`).
   const lock = piece.dialogue_lock;
+  const rules: Line[] = [];
   if (lock?.no_narration)
-    audio.push({ from: "piece.dialogue_lock.no_narration", text: "No narration.", whole: true });
+    rules.push({ from: "piece.dialogue_lock.no_narration", text: "No narration.", whole: true });
   if (input.spoken.length === 0)
-    audio.push({ from: "scenes", text: "No spoken words.", whole: true });
+    rules.push({ from: "scenes", text: "No spoken words.", whole: true });
   else if (lock)
-    audio.push({
+    rules.push({
       from: "piece.dialogue_lock",
       text: "Only the lines given in the shots are spoken, word for word; nothing else is said.",
       whole: true,
     });
   const throughout = forShots;
-  const heardThroughout = audio;
+  const heardThroughout = [...audio, ...rules];
   for (const line of throughout) note("Shots, for every shot", line, { kind: "piece" });
   for (const line of heardThroughout) note("Audio", line, { kind: "piece" });
 
   const ordered = spokenOrder(input.spoken);
-  const shots = placed.map((here, k): ModelShot => {
+  const drafted = placed.map((here, k): Drafted => {
     const { scene, start, end, beats } = here;
     const from = (field: string): string => `scenes.${scene.id}.${field}`;
     const sceneBeats = beatsIn(script, scene);
@@ -641,7 +747,9 @@ export function buildModelPrompt(input: {
       const text = sceneBeats[index]?.camera;
       if (!said(text)) return [];
       const through = sceneBeats[index]?.camera_through;
-      return [{ index, last: through === "end" ? beats.length - 1 : (through ?? index), text }];
+      const last = through === "end" ? beats.length - 1 : (through ?? index);
+      // `move`: the beat's own words; `text` gets the reason of a shot's move that goes with it.
+      return [{ index, last, text, move: text }];
     });
     const copies = moves.filter((m) => same(camera?.camera_move, m.text));
     const [copy] = copies;
@@ -673,7 +781,7 @@ export function buildModelPrompt(input: {
     // What is heard, each at its second; what has none of its own stands
     // with the shot, or in its only beat.
     const heard: Heard[][] = beats.map(() => []);
-    const loose: { line: Line; what: Heard["what"] }[] = [];
+    const loose: Heard[] = [];
     const spoken = ordered.filter((item) => item.scene === k);
     const secondOf = (item: SpokenItem): number | null =>
       // A line is shown inside the scene that speaks it (D-73).
@@ -688,16 +796,18 @@ export function buildModelPrompt(input: {
     const lifted = new Set(
       onlyBeat ? [] : spoken.filter((item, n) => n < lastLoose && atStart(secondOf(item))),
     );
-    const put = (second: number | null, what: Heard["what"], say: Heard["say"]): void => {
-      if (second !== null) heard[beatAt(second)]?.push({ second, what, say });
-      else if (onlyBeat) heard[0]?.push({ second: start, what, say });
-      else loose.push({ line: say(""), what });
+    const put = (second: number | null, one: Omit<Heard, "second">): void => {
+      if (second !== null) heard[beatAt(second)]?.push({ second, ...one });
+      else if (onlyBeat) heard[0]?.push({ second: start, ...one });
+      // The paragraph tells things in their order: what has no second says so.
+      else loose.push({ second: start, ...one, text: `這一段裡，${one.text}` });
     };
     const sound = soundIn(scene);
     for (const [c, cue] of (sound?.cues ?? []).entries()) {
       const line = { from: from(`sound.cues[${c}]`), text: cue.sound };
+      const text = told(line.from, cue.sound).text;
       if (typeof cue.at === "number") {
-        put(start + cue.at, "sound", (when) => ({ ...line, lead: `Sound${when}: ` }));
+        put(start + cue.at, { what: "sound", line, text });
         continue;
       }
       // A cue on quoted words stands with the line that says them, found as
@@ -712,10 +822,18 @@ export function buildModelPrompt(input: {
       );
       const seconds = [...new Set(quoted.map((i) => (lifted.has(i) ? null : secondOf(i))))];
       const apart = new Set(seconds.map((n) => (n === null ? "" : sec(n)))).size > 1;
-      put(apart ? null : (seconds[0] ?? null), "sound", () => ({
-        ...line,
-        lead: `Sound on "${on}": `,
-      }));
+      // Right after the one line it is on, "this line" is that line; else its words are given.
+      const second = seconds[0] ?? null;
+      const alone =
+        quoted.length === 1 &&
+        sameLine(quoted[0]?.line ?? "", on) &&
+        spoken.filter((item) => secondOf(item) === second).length === 1;
+      put(apart ? null : second, {
+        what: "sound",
+        line,
+        text: `${alone && second !== null ? "說這句時" : `說到"${onePlainLine(on)}"時`}，${text}`,
+        after: true,
+      });
     }
     for (const { index } of beats) {
       const text = sceneBeats[index]?.sound;
@@ -724,33 +842,40 @@ export function buildModelPrompt(input: {
         heard[index]?.push({
           second: at,
           what: "sound",
-          say: () => ({ from: from(`beats[${index}].sound`), lead: "Sound: ", text }),
+          line: { from: from(`beats[${index}].sound`), text },
+          text: told(from(`beats[${index}].sound`), text).text,
         });
     }
     for (const item of spoken) {
-      const say = (when: string): Line => ({
+      const line: Line = {
         from: item.kind === "narration" ? from("voiceover") : from(`dialogue[${item.entry ?? 0}]`),
-        lead: `${item.kind === "narration" ? "Narration" : (item.speaker ?? "")}${when}: `,
         text: `"${item.line}"`,
         whole: true,
-      });
-      if (lifted.has(item)) loose.push({ line: say(" as the shot starts"), what: "line" });
-      else put(secondOf(item), "line", say);
+      };
+      const who = item.kind === "narration" ? "旁白" : prose(item.speaker ?? "");
+      // Its own words, as written: only a line break in them is a space here.
+      const words = item.line.trim().replace(/\s*[\r\n]+\s*/g, " ");
+      const text = `${who}說："${words}"${/[.!?…。！？]["'”’)\]」』]*$/u.test(words) ? "" : "。"}`;
+      if (lifted.has(item))
+        loose.push({ second: start, what: "line", line, text: `這一段一開始，${text}` });
+      else put(secondOf(item), { what: "line", line, text });
     }
 
-    // How the shot is entered and left, from its camera or the seams.
-    const way = (
-      field: "transition_in" | "transition_out",
-      lead: string,
-      own: string,
-    ): Line | null => {
+    // How the shot is entered and left, from its camera or the seams. The
+    // cut is said once, by the line it opens (D-95): what the shot before
+    // says of it goes there too.
+    const into: Cut[] = [];
+    const out: Cut[] = [];
+    const way = (field: "transition_in" | "transition_out", lead: string): void => {
       const text = scene.camera?.[field];
-      if (!said(text)) return null;
-      const words = handover(text, lead);
-      return inShot(field === "transition_in" ? "entry" : "exit", {
+      if (!said(text)) return;
+      inShot(field === "transition_in" ? "entry" : "exit", {
         from: from(`camera.${field}`),
-        ...(words.joined ? {} : { lead: own }),
-        text: sentence(words.text),
+        text: sentence(handover(text, lead).text),
+      });
+      (field === "transition_in" ? into : out).push({
+        from: from(`camera.${field}`),
+        texts: [faces.read(text)],
       });
     };
     const before = placed[k - 1]?.scene;
@@ -760,209 +885,296 @@ export function buildModelPrompt(input: {
     const exit = scene.camera?.transition_out;
     const entryNext = next?.camera?.transition_in;
     // One cut is said once: by the shot that says more of it, else by the one it ends.
-    const enter =
-      before && saysCut(exitBefore, entry)
-        ? (leave(
-            from("camera.transition_in"),
-            entry ?? "",
-            `scenes.${before.id}.camera.transition_out`,
-          ),
-          null)
-        : way("transition_in", "starts with", "Into this shot: ");
-    const leaveBy =
-      next && !saysCut(exit, entryNext) && saysCut(entryNext, exit)
-        ? (leave(
-            from("camera.transition_out"),
-            exit ?? "",
-            `scenes.${next.id}.camera.transition_in`,
-          ),
-          null)
-        : way("transition_out", "ends with", "Out of this shot: ");
-    const seams = (script.seams ?? []).flatMap((seam, n) => {
+    if (before && saysCut(exitBefore, entry))
+      leave(from("camera.transition_in"), entry ?? "", `scenes.${before.id}.camera.transition_out`);
+    else way("transition_in", "starts with");
+    if (next && !saysCut(exit, entryNext) && saysCut(entryNext, exit))
+      leave(from("camera.transition_out"), exit ?? "", `scenes.${next.id}.camera.transition_in`);
+    else way("transition_out", "ends with");
+    const intoSound: PromptPart[] = [];
+    const outSound: PromptPart[] = [];
+    for (const [n, seam] of (script.seams ?? []).entries()) {
       const opens = seam.from === null && seam.to === scene.id;
-      if (!opens && seam.from !== scene.id) return [];
+      if (!opens && seam.from !== scene.id) continue;
       const words = seamWords(seam);
-      const at = opens ? "Opening" : seam.to === null ? "Ending" : "Into the next shot";
-      const made: Line[] = [];
-      if (words !== "")
-        made.push(
-          inShot(opens ? "entry" : "exit", { from: `seams[${n}]`, lead: `${at}: `, text: words }),
-        );
-      if (said(seam.sound))
-        made.push(
-          inShot(
-            "sound",
-            {
-              from: `seams[${n}].sound`,
-              lead: opens
-                ? "Sound as it opens: "
-                : seam.to === null
-                  ? "Sound as it ends: "
-                  : "Sound over the cut: ",
-              text: seam.sound,
-            },
-            undefined,
-            opens ? start : end,
+      if (words !== "") {
+        inShot(opens ? "entry" : "exit", { from: `seams[${n}]`, text: words });
+        (opens ? into : out).push({
+          from: `seams[${n}]`,
+          texts: seamTexts(seam).map((text) => faces.read(text)),
+        });
+      }
+      if (said(seam.sound)) {
+        const line = { from: `seams[${n}].sound`, text: seam.sound };
+        inShot("sound", line, undefined, opens ? start : end);
+        (opens ? intoSound : outSound).push(
+          told(
+            line.from,
+            line.text,
+            opens ? "一開始，" : seam.to === null ? "結尾時，" : "剪接的時候，",
           ),
         );
-      return made.map((line) => ({ line, opens }));
-    });
+      }
+    }
 
-    const ofShot: Line[] = [];
+    // The paragraph (D-95), in one order: the framing with the move, what
+    // the frame holds and how it starts, the beats, and how it ends.
+    const opening: PromptPart[] = [];
     // With one beat, the picture and its action are the same seconds.
     const only = onlyBeat ? sceneBeats[0]?.action : undefined;
     if (only !== undefined && same(scene.picture, only))
       leave(from("picture"), scene.picture, from("beats[0].action"));
-    else ofShot.push(inShot("picture", { from: from("picture"), text: scene.picture }));
-    if (enter) ofShot.push(enter);
-    ofShot.push(...seams.filter((s) => s.opens).map((s) => s.line));
+    else {
+      inShot("picture", { from: from("picture"), text: scene.picture });
+      opening.push(told(from("picture"), scene.picture));
+    }
     const words = camera ? cameraWords({ ...camera, transition_in: "", transition_out: "" }) : "";
-    if (words !== "")
-      ofShot.push(
-        inShot(
-          "camera",
-          { from: from("camera"), lead: "Camera: ", text: words },
-          camera?.camera_move,
-        ),
+    if (words !== "") inShot("camera", { from: from("camera"), text: words }, camera?.camera_move);
+    // Each move once in a shot, wherever the script says it.
+    const { size, move } = camera ? framing(camera) : { size: null, move: null };
+    const texts: CameraText[] = [
+      // Each move is named once, at the moment its beat gives it.
+      { from: from("camera.shot_size"), text: faces.read(size ?? ""), fixed: true },
+      { from: from("camera.camera_move"), text: faces.read(move ?? "") },
+      ...cameras.map((m) => ({
+        from: from(`beats[${m.index}].camera`),
+        text: beatCamera(faces.read(m.move)),
+        beat: m.index,
+      })),
+    ];
+    const once = eachMoveOnce(texts);
+    for (const { from, text, at, words, late } of once.dropped) {
+      notSent.push({ from, text, why: "move told twice" });
+      const stays =
+        words === undefined
+          ? `It is told in ${at.join(" and ")}.${late ? " The moment this beat gave it is lost with it." : ""}`
+          : `It is told at the moment of ${at.join(" and ")}, in the longer words of ${words}.`;
+      notes.push(
+        `${title} tells one camera move more than once: "${text}" (${from}) is left out of the model prompt, which names a move once. ${stays} If it is the same move, say it once, on the beat that makes it; if it is a second one, split the shot or give it another kind of move, in a new rewrite.`,
       );
+    }
+    for (const { from, text, moves } of once.again)
+      notes.push(
+        `${title} names ${moves.map((one) => `"${one}"`).join(" and ")} more than once, and "${text}" (${from}) stays, because it also names a move told nowhere else. Kling's format names a move once in a shot: say each one once, in a new rewrite.`,
+      );
+    const [sized = "", shotMove = "", ...ofBeats] = once.texts;
+    const beatMoves = new Map<number, PromptPart[]>();
+    for (const [n, { index, last }] of cameras.entries()) {
+      const text = ofBeats[n] ?? "";
+      if (text === "") continue;
+      // A move that runs on says how far; one from the shot's start, or a still camera, needs no word for it.
+      const runs = last > index && index > 0 && !/鎖定|不動/u.test(text);
+      const far = last === beats.length - 1 ? "，一直到這一段結束" : "，一直到後面的動作";
+      beatMoves.set(index, [
+        ...(beatMoves.get(index) ?? []),
+        { from: from(`beats[${index}].camera`), text: stop(`${text}${runs ? far : ""}`) },
+      ]);
+    }
+    const settings = camera
+      ? cameraSettings(camera).map((text) => ({ from: from("camera"), text: faces.read(text) }))
+      : [];
     const onScreen = input.onScreen(scene);
-    if (onScreen.trim() !== "")
-      ofShot.push(
-        inShot("text on screen", {
-          from: from("on_screen"),
-          lead: "On screen: ",
-          text: onScreen,
-          whole: true,
-        }),
-      );
-    if (said(sound?.bed) && sharedBed === null)
-      ofShot.push(
-        inShot("sound bed", { from: from("sound.bed"), lead: "Sound bed: ", text: sound.bed }),
-      );
-    if (said(sound?.music) && sharedMusic === null)
-      ofShot.push(
-        inShot("music", { from: from("sound.music"), lead: "Music: ", text: sound.music }),
-      );
-    ofShot.push(...loose.map(({ line, what }) => inShot(what, line, undefined, null)));
+    if (onScreen.trim() !== "") {
+      inShot("text on screen", { from: from("on_screen"), text: onScreen, whole: true });
+      const text = onePlainLine(onScreen);
+      opening.push({
+        from: from("on_screen"),
+        text: stop(`畫面上有文字${/[「」]/u.test(text) ? `：${text}` : `「${text}」`}`),
+        whole: true,
+      });
+    }
+    if (said(sound?.bed) && sharedBed === null) {
+      inShot("sound bed", { from: from("sound.bed"), text: sound.bed });
+      opening.push(bedPart(told, from("sound.bed"), sound.bed));
+    }
+    if (said(sound?.music) && sharedMusic === null) {
+      inShot("music", { from: from("sound.music"), text: sound.music });
+      opening.push(musicPart(told, from("sound.music"), sound.music));
+    }
+    for (const { line, what, text } of loose) {
+      inShot(what, line, undefined, null);
+      opening.push({ from: line.from, text, ...(line.whole ? { whole: true as const } : {}) });
+    }
     // A shot that starts as the one before it ended says so once: the cut is one moment.
     const state = stateIn(script, scene);
     const endedAs = before ? stateIn(script, before)?.end : undefined;
     if (same(state?.start, endedAs))
       leave(from("state.start"), state?.start ?? "", `scenes.${before?.id ?? ""}.state.end`);
-    else if (said(state?.start))
-      ofShot.push(
-        inShot(
-          "state as it starts",
-          {
-            from: from("state.start"),
-            lead: "As the shot starts: ",
-            text: state.start,
-          },
-          undefined,
-          start,
-        ),
-      );
+    else if (said(state?.start)) {
+      const line = { from: from("state.start"), text: state.start };
+      inShot("state as it starts", line, undefined, start);
+      opening.push(told(line.from, line.text));
+    }
 
-    const beatParts = beats.flatMap(({ at, index }, b): PromptPart[] => {
+    const beatParts = beats.map(({ at, index }, b): PromptPart[] => {
       const beat = sceneBeats[index];
-      const parts = [
-        part(
-          inBeat(b, "action", {
-            from: from(`beats[${index}].action`),
-            lead: b === 0 ? "Action: " : `From ${sec(at[0])} s: `,
-            text: beat?.action ?? "",
-          }),
-        ),
-      ];
-      for (const move of cameras.filter((m) => m.index === index)) {
-        const on = move.last - index;
-        const runs =
-          on <= 0
-            ? ""
-            : move.last === beats.length - 1
-              ? ", on to the end of the shot"
-              : on === 1
-                ? ", on through the next beat"
-                : `, on through the next ${on} beats`;
-        parts.push(
-          part(
-            inBeat(
-              b,
-              "camera",
-              {
-                from: from(`beats[${index}].camera`),
-                lead: `Camera${runs}: `,
-                text: sentence(move.text),
-              },
-              move.text,
-            ),
-            1,
-          ),
+      const parts: PromptPart[] = [];
+      const action = beat?.action ?? "";
+      inBeat(b, "action", { from: from(`beats[${index}].action`), text: action });
+      for (const m of cameras.filter((m) => m.index === index))
+        inBeat(
+          b,
+          "camera",
+          { from: from(`beats[${index}].camera`), text: sentence(m.text) },
+          m.text,
         );
+      if (b > 0) parts.push(...(beatMoves.get(index) ?? []));
+      parts.push(told(from(`beats[${index}].action`), action));
+      if (said(beat?.performance)) {
+        const line = { from: from(`beats[${index}].performance`), text: beat.performance };
+        inBeat(b, "performance", line);
+        parts.push(told(line.from, line.text));
       }
-      if (said(beat?.performance))
-        parts.push(
-          part(
-            inBeat(b, "performance", {
-              from: from(`beats[${index}].performance`),
-              lead: "Performance: ",
-              text: beat.performance,
-            }),
-            1,
-          ),
-        );
-      // In the order they are heard; what falls at one second is given
-      // under that second once, and the beat's own start is not given again.
-      const bySecond = new Map<string, Heard[]>();
+      // In the order they are heard; a sound on a line's words stands after the line.
       const inOrder = [...(heard[b] ?? [])].sort((x, y) => one(x.second) - one(y.second));
-      for (const item of inOrder)
-        bySecond.set(sec(item.second), [...(bySecond.get(sec(item.second)) ?? []), item]);
-      for (const [second, together] of bySecond) {
-        const starts = second === sec(at[0]);
-        const ends = second === sec(end);
-        const apart = !starts && together.length > 1;
-        if (apart)
-          parts.push({
-            from: from(`beats[${index}]`),
-            text: ends ? "As the shot ends:" : `At ${second} s:`,
-            level: 1,
-          });
-        const when = starts || apart ? "" : ends ? " as the shot ends" : ` at ${second} s`;
-        for (const item of together)
-          parts.push(
-            part(inBeat(b, item.what, item.say(when), undefined, item.second), apart ? 2 : 1),
-          );
-      }
+      for (const item of inOrder) inBeat(b, item.what, item.line, undefined, item.second);
+      const rank = (item: Heard): number => (item.after ? 2 : item.what === "line" ? 1 : 0);
+      const asTold = inOrder.sort((x, y) => one(x.second) - one(y.second) || rank(x) - rank(y));
+      for (const item of asTold)
+        parts.push({
+          from: item.line.from,
+          text: item.text,
+          ...(item.line.whole ? { whole: true as const } : {}),
+        });
+      // The one second a segment may name: the beat the script marks (D-95).
+      const [first] = parts;
+      if (beat?.keyframe === true && b > 0 && first)
+        parts[0] = { ...first, text: `第 ${Math.round(one(at[0]))} 秒，${first.text}` };
       return parts;
     });
 
-    const after: Line[] = [];
-    if (said(state?.end))
-      after.push(
-        inShot(
-          "state as it ends",
-          {
-            from: from("state.end"),
-            lead: "As the shot ends: ",
-            text: state.end,
-          },
-          undefined,
-          end,
-        ),
-      );
-    if (leaveBy) after.push(leaveBy);
-    after.push(...seams.filter((s) => !s.opens).map((s) => s.line));
-    return {
-      title: `${title} (${sec(start)}–${sec(end)} s)`,
-      scene: scene.id,
-      seconds: [start, end],
-      parts: [
-        ...ofShot.map((line) => part(line)),
-        ...beatParts,
-        ...after.map((line) => part(line)),
+    const after: PromptPart[] = [];
+    if (said(state?.end)) {
+      const line = { from: from("state.end"), text: state.end };
+      inShot("state as it ends", line, undefined, end);
+      after.push(told(line.from, line.text, /^最[後后]/u.test(line.text.trim()) ? "" : "最後，"));
+    }
+    // Each move is named where it is told; a clause that only tells the time by one is put there (D-98).
+    const toldAt = new Map(
+      [...once.told].map(([verb, n]): [string, number] => [
+        verb,
+        n < 2 ? n - 2 : (cameras[n - 2]?.index ?? 0),
+      ]),
+    );
+    const told0 = beatMoves.get(0) ?? [];
+    const timed: { part: PromptPart; at: number; camera?: boolean }[] = [
+      ...told0.map((part) => ({ part, at: 0 })),
+      ...settings.map((part) => ({ part, at: 0.5, camera: true })),
+      ...opening.map((part) => ({ part, at: 0.6 })),
+      ...beatParts.flatMap((parts, b) => {
+        const moves = b === 0 ? 0 : (beatMoves.get(beats[b]?.index ?? 0) ?? []).length;
+        return parts.map((part, n) => ({ part, at: n < moves ? b : b + 0.7 }));
+      }),
+      ...after.map((part) => ({ part, at: beats.length + 0.7 })),
+    ];
+    const plainly = withoutAnchors(
+      [
+        { text: sized, at: -2, camera: true, stays: true },
+        { text: shotMove, at: -1, camera: true },
+        ...timed.map(({ part, at, camera: own }) => ({
+          text: part.whole ? "" : part.text,
+          at,
+          ...(own ? { camera: true } : {}),
+        })),
       ],
+      toldAt,
+    );
+    const [framed = "", moved = "", ...plain] = plainly.texts;
+    const clauses = [framed, moved].filter((text) => text !== "");
+    const behind = (since: number, until: number): PromptPart[] =>
+      plainly.moved
+        .filter((one) => one.at >= since && one.at < until)
+        .map((one) => ({
+          from: timed[one.of - 2]?.part.from ?? from("camera"),
+          text: stop(one.text),
+        }));
+    const rest = timed.flatMap(({ part, at }, n): PromptPart[] => {
+      const text = part.whole ? part.text : (plain[n] ?? part.text);
+      const own = text === "" ? [] : [{ ...part, text }];
+      // Right behind the move, which opens its beat.
+      const last = Number.isInteger(at) && timed[n + 1]?.at !== at;
+      return last ? [...own, ...behind(at, at + 1)] : own;
+    });
+    return {
+      shot: {
+        // The sheet's name for it; the model is given the seconds.
+        title: `${title} (${sec(start)}–${sec(end)} s)`,
+        scene: scene.id,
+        seconds: [start, end],
+        lead: `${Math.round(start)}–${Math.round(end)} s：`,
+      },
+      entry: scene.camera?.transition_in,
+      exit: scene.camera?.transition_out,
+      into,
+      out,
+      intoSound,
+      outSound,
+      frame:
+        clauses.length > 0
+          ? { from: from("camera"), text: clauses.join(/[。.]$/u.test(framed) ? "" : "，") }
+          : null,
+      rest: [...behind(-2, 0), ...rest],
     };
   });
+
+  // Each shot opens with its cut, from everything both its shots say of it.
+  const joins: string[][] = [];
+  const unsaidCuts: string[] = [];
+  const shots = drafted.map(
+    ({ shot, entry, into, intoSound, outSound, out, frame, rest }, k): ModelShot => {
+      const last = drafted[k - 1];
+      const cuts = [...(last?.out ?? []), ...into];
+      const ofSeams = cuts
+        .filter((one) => one.from.startsWith("seams["))
+        .flatMap((one) => one.texts);
+      const { unsaid, ...cut } = cutInto({
+        entry: said(entry) ? faces.read(entry) : null,
+        exit: said(last?.exit) ? faces.read(last.exit) : null,
+        exitSaysAll: saysCut(last?.exit, entry),
+        seams: ofSeams,
+      });
+      if (unsaid !== null && last) {
+        const field = `scenes.${last.shot.scene}.camera.transition_out`;
+        notSent.push({ from: field, text: unsaid, why: "the next shot says how it is cut to" });
+        unsaidCuts.push(field);
+      }
+      // Two shots that say nothing of it are joined by a plain cut.
+      const way = k > 0 && cut.text === "" ? { text: "硬切", kinds: ["硬切"] } : cut;
+      if (k > 0) joins.push(way.kinds);
+      const bare = way.text !== "" && way.text === way.kinds.join("，");
+      const from = cuts[0]?.from ?? `scenes.${shot.scene}`;
+      const opens: PromptPart[] =
+        way.text === ""
+          ? frame
+            ? [{ from: frame.from, text: stop(frame.text) }]
+            : []
+          : bare && frame
+            ? [{ from: frame.from, text: stop(`${way.text}，${frame.text}`) }]
+            : [
+                { from, text: stop(way.text) },
+                ...(frame ? [{ from: frame.from, text: stop(frame.text) }] : []),
+              ];
+      const ends = k === drafted.length - 1 ? handoverProse(out.flatMap((one) => one.texts)) : null;
+      return {
+        ...shot,
+        parts: [
+          ...opens,
+          ...(last?.outSound ?? []),
+          ...intoSound,
+          ...rest,
+          ...(ends !== null && ends.text !== ""
+            ? [{ from: out[0]?.from ?? shot.scene, text: stop(`結尾${ends.text}`) }]
+            : []),
+          ...(k === drafted.length - 1 ? outSound : []),
+        ],
+      };
+    },
+  );
+
+  if (unsaidCuts.length > 0)
+    notes.push(
+      `A segment opens with its own way in only, so what the shot before says of its way out is left out of the model prompt where both are given: ${unsaidCuts.join(", ")} (\`model.not_sent\` has the words). If something has to be seen before the cut, tell it in the last beat's action, in a new rewrite.`,
+    );
 
   // The negatives, the person's standing ones first: each text once. A ban
   // is left out only where the piece's art direction or sound is that ban and
@@ -970,13 +1182,13 @@ export function buildModelPrompt(input: {
   // No music.") it may hold for less than the piece, so it stays, and the
   // place is listed for the final pass (D-88).
   const everywhere = [...look, ...throughout, ...heardThroughout];
-  const negatives: Line[] = [];
+  const negatives: (Line & { given: GivenNegative })[] = [];
   const alsoThere: NearRepeat[] = [];
   for (const given of input.negatives) {
     // On one line, as it is written below: a ban wrapped in its field is that ban (D-90).
     // What a quote in it holds stays as it is, its lines too (D-94).
     const text = onOneLine(inner(named(given.text, given.from)));
-    const line: Line = { from: given.from, text };
+    const line = { from: given.from, text, given };
     const ban = FORBIDS.test(line.text);
     const twin =
       negatives.find((l) => same(l.text, line.text) || sameBan(l.text, line.text)) ??
@@ -997,37 +1209,382 @@ export function buildModelPrompt(input: {
   }
   for (const line of negatives) note("Negatives", line, { kind: "negative" });
 
-  const sections: ModelSection[] = [
-    { key: "art-direction", title: "Art direction", parts: look.map((line) => part(line)) },
-    { key: "cards", title: "Characters and props", parts: cards },
-    { key: "shots", title: "Shots", parts: throughout.map((line) => part(line)), shots },
-    // Sound that holds for the whole piece has its own section, as the
-    // target's own template has (D-83); a sound of a moment is in its shot.
-    { key: "audio", title: "Audio", parts: heardThroughout.map((line) => part(line)) },
-    { key: "negatives", title: "Negatives", parts: negatives.map((line) => part(line)) },
+  // [Overall Settings]: the length and the shots, the look, what every
+  // shot's camera shares and the tone it is all played in; who and what is
+  // in it; and what stays the same in every shot.
+  const total = Math.round(input.total);
+  const kinds = [...new Set(joins.flat())];
+  const alike = kinds.length === 1 && joins.every((one) => one.length === 1);
+  const how =
+    shots.length === 1
+      ? "，一鏡到底，中間不剪接"
+      : alike
+        ? /一鏡到底/u.test(kinds[0] ?? "")
+          ? "，鏡頭之間不剪接，一鏡到底"
+          : `，鏡頭之間${kinds[0]}`
+        : "，鏡頭之間怎麼接寫在每一段開頭";
+  const opening = `${total} 秒，${aspectOf(look.map((line) => line.text))}，${shots.length} 個鏡頭${how}。`;
+  const plain = (line: Line): PromptPart =>
+    line.whole
+      ? { from: line.from, text: stop(onePlainLine(line.text)), whole: true }
+      : told(line.from, line.text);
+  const keeps = look.filter((line) => line.from.startsWith("piece.continuity."));
+  // How the narrator sounds is sound, wherever the script says it (D-98); the person's anchor is never touched.
+  const narrated = input.spoken.some((item) => item.kind === "narration");
+  const voices: PromptPart[] = [];
+  const unvoiced = (part: PromptPart): PromptPart[] => {
+    if (!narrated || part.whole) return [part];
+    const all = sentencesOf(part.text);
+    const own = all.filter((one) => namesNarrator(one) && saysVoice(one));
+    if (own.length === 0) return [part];
+    voices.push({ ...part, text: joined(own) });
+    const text = joined(all.filter((one) => !own.includes(one)));
+    return text === "" ? [] : [{ ...part, text }];
+  };
+  const isNarrators = (card: VideoCard): boolean => narrated && namesNarrator(card.names);
+  const subjects = input.subjects.map(({ from, card }) => {
+    // A card may name its own expression ("平常都是「決意」的臉"), which nothing else explains (D-96).
+    const text = faces.read(card.text, { own: card });
+    for (const name of faces.left(text, true))
+      unread.set(name, (unread.get(name) ?? new Set()).add(from));
+    return { from, card: { ...card, text } };
+  });
+  const settings: ModelLine[] = [
+    {
+      lead: "",
+      parts: [
+        { from: "piece.total_seconds", text: opening, whole: true },
+        ...look
+          .filter((line) => !keeps.includes(line))
+          .map(plain)
+          .flatMap(unvoiced),
+        ...(shared
+          ? cameraSettings(shared).map((text) => ({
+              from: "scenes[*].camera",
+              text: faces.read(text),
+            }))
+          : []),
+        ...(said(piece.performance) ? unvoiced(told("piece.performance", piece.performance)) : []),
+      ],
+    },
+    { lead: "", parts: subjectParts(subjects.filter(({ card }) => !isNarrators(card))) },
+    { lead: "全片一致：", parts: keeps.map(plain) },
   ];
-  const alike = nearRepeats(units, sameKey);
-  const length = `One video of ${sec(input.total)} seconds`;
-  const model: ModelPrompt = {
-    opening:
-      shots.length === 1
-        ? `${length}: one continuous take, no cut.`
-        : `${length}, ${shots.length} shots.`,
-    sections: sections.filter((s) => s.parts.length > 0 || (s.shots ?? []).length > 0),
+  voices.push(
+    ...subjects
+      .filter(({ card }) => isNarrators(card))
+      .map(({ from, card }) => ({
+        from,
+        text: stop(`${open(card.names)}，${prose(card.text)}`),
+        whole: true as const,
+      })),
+  );
+  // Who speaks and is nowhere given a voice: the model would choose one.
+  const speakers = [
+    ...(narrated ? ["旁白"] : []),
+    ...new Set(
+      input.spoken.flatMap((item) =>
+        item.kind !== "narration" && said(item.speaker) ? [item.speaker.trim()] : [],
+      ),
+    ),
+  ];
+  const voiced = (who: string): boolean =>
+    who === "旁白" && narrated
+      ? voices.some(({ text }) => saysVoice(text)) ||
+        [...look, ...audio].some(({ text }) =>
+          sentencesOf(text).some((one) => /旁白|narrat/iu.test(one) && saysVoice(one)),
+        )
+      : subjects.some(
+          ({ card }) =>
+            card.names.toLowerCase().includes(who.toLowerCase()) && saysVoice(card.text),
+        ) || audio.some(({ text }) => text.includes(who) && saysVoice(text));
+  const mute = speakers.filter((who) => !voiced(who));
+  if (mute.length > 0)
+    notes.push(
+      `The model prompt does not say how ${mute.map((who) => `"${who}"`).join(", ")} ${mute.length > 1 ? "sound" : "sounds"}. Give a character's voice on their card, and the narrator's in piece.sound (旁白是低沉的男聲，語速慢。), in a new rewrite.`,
+    );
+  // A gag is played straight, and only the piece's performance can say so for every shot.
+  const tone = said(piece.performance)
+    ? sentencesOf(piece.performance).filter((one) => !namesNarrator(one))
+    : [];
+  if (piece.punchline && !tone.some(saysStraightFace))
+    notes.push(
+      "The piece has a punchline, and piece.performance does not say how straight it is played. For comedy or satire write it there for the whole piece: the characters act with total seriousness, nobody is surprised by the spectacle, and after the turn every movement becomes small. Do so in a new rewrite.",
+    );
+  // [Audio]: the sound of the whole piece, how the narrator sounds, then the one rule on what is spoken.
+  const heardAll = audio.map((line) =>
+    line.from.endsWith("bed")
+      ? bedPart(told, line.from, line.text)
+      : line.from.endsWith("music")
+        ? musicPart(told, line.from, line.text)
+        : told(line.from, line.text),
+  );
+  // Music is a field of its own, or words in the piece's sound, a shot's or a beat's.
+  const heard = soundTexts(script, piece).map(({ from, text }) => ({
+    from,
+    ...(from.endsWith(".music") ? musicField(text) : musicSaid(text)),
+  }));
+  // Every shot says for itself that it has none.
+  const silent = script.scenes.every((scene) =>
+    heard.some(
+      ({ from, none }) =>
+        none && from.startsWith(`scenes.${scene.id}.sound.`) && !/cues/u.test(from),
+    ),
+  );
+  const last = lastLine({
+    negatives: input.negatives.map((given) => ({
+      ...given,
+      // On one line, as it is compared above: a wrapped "no music" is that ban (D-90).
+      plain: onOneLine(named(given.plain, given.from)),
+      kept: negatives.some((line) => line.given === given),
+    })),
+    heard,
+    silent,
+    look: look.map((line) => line.text).join("\n"),
+    narrated: input.spoken.some((item) => item.kind === "narration"),
+  });
+  notSent.push(...last.notSent);
+  notes.push(...last.notes);
+  for (const [name, places] of unread)
+    notes.push(
+      `The model prompt says "${name}", a name only a card explains (${[...places].join(", ")}), and the model is not given the names. Write what the face does there, in a new rewrite.`,
+    );
+
+  const sections: ModelSection[] = [
+    {
+      key: "settings",
+      title: "[Overall Settings]",
+      lines: settings.filter((line) => line.parts.length > 0),
+    },
+    { key: "events", title: "[Sequence of Events]", lines: [], shots },
+    {
+      key: "audio",
+      title: "[Audio]",
+      lines: [{ lead: "", parts: [...heardAll, ...voices, spokenRule(input.spoken)] }],
+    },
+    { key: "negative", title: "", lines: [{ lead: "", parts: last.parts }] },
+  ];
+  const repeats = nearRepeats(units, sameKey);
+  const model: ModelPrompt = withoutMarks({
+    opening,
+    sections,
     left_out: leftOut,
+    not_sent: notSent,
     near_repeats: [
-      ...alike,
+      ...repeats,
       ...alsoThere.filter(
         (ban) =>
-          !alike.some(
+          !repeats.some(
             (n) =>
               [n.from, ...n.again.map((a) => a.from)].includes(ban.from) &&
               n.again.some((a) => a.from === ban.again[0]?.from),
           ),
       ),
     ],
+  });
+  const anchors = look.flatMap((line) => (line.whole ? [onePlainLine(line.text)] : []));
+  notes.push(
+    ...formatNotes(
+      modelLines(model).map(({ lead, parts }) => ({
+        lead,
+        text: joined(parts.map((p) => p.text)),
+      })),
+      anchors,
+    ),
+  );
+  return { model, warnings: [...unresolved], notes };
+}
+
+/** How a field's text is made a sentence of the prompt. */
+type ToldAs = (from: string, text: string, before?: string) => PromptPart;
+
+/** A sound bed as a sentence; the word for it only where the text does not say it. */
+const bedPart = (told: ToldAs, from: string, text: string): PromptPart =>
+  told(from, text, /環境|环境|背景/u.test(text.slice(0, 6)) ? "" : "環境音是");
+
+/** The music as a sentence; one that already speaks of music, or says there is none, stands as it is. */
+const musicPart = (told: ToldAs, from: string, text: string): PromptPart => {
+  const { none, unsure, bare } = musicField(text);
+  // "無" is an answer to the field, and no sentence of a prompt (D-97).
+  if (bare) return told(from, /^scenes\.(?!\[)/u.test(from) ? "這一段沒有配樂" : "沒有配樂");
+  return told(from, text, none || unsure || /[配音][樂乐]/u.test(text) ? "" : "音樂是");
+};
+
+/** Every text of the script that says what is heard, with its field. */
+function soundTexts(script: Script, piece: PieceSection): { from: string; text: string }[] {
+  const of = (from: string, text: string | null | undefined): { from: string; text: string }[] =>
+    said(text) ? [{ from, text }] : [];
+  return [
+    ...of("piece.sound", piece.sound),
+    ...of("sound.bed", script.sound?.bed),
+    ...of("sound.music", script.sound?.music),
+    ...script.scenes.flatMap((scene) => {
+      const sound = soundIn(scene);
+      const at = `scenes.${scene.id}`;
+      return [
+        ...of(`${at}.sound.bed`, sound?.bed),
+        ...of(`${at}.sound.music`, sound?.music),
+        ...(sound?.cues ?? []).flatMap((cue, n) => of(`${at}.sound.cues[${n}]`, cue.sound)),
+        ...beatsIn(script, scene).flatMap((beat, n) => of(`${at}.beats[${n}].sound`, beat.sound)),
+      ];
+    }),
+    ...(script.seams ?? []).flatMap((seam, n) => of(`seams[${n}].sound`, seam.sound)),
+  ];
+}
+
+/** What a card's subject is, by its free word: the Chinese for the words an English card uses. */
+function kindOf(card: VideoCard): string {
+  const kind = (card.kind ?? "").trim();
+  if (/角色|人物|^(?:characters?|persons?|people|animals?|cast)$/iu.test(kind)) return "角色";
+  if (/道具|^(?:props?|objects?|things?)$/iu.test(kind)) return "道具";
+  if (/場景|场景|地點|地点|^(?:places?|locations?|sets?)$/iu.test(kind)) return "場景";
+  return kind === "" ? "角色與道具" : open(kind);
+}
+
+/** Who and what is in the piece, by kind, each card's own sentence (D-95). Its expressions are read where a face makes them. */
+function subjectParts(subjects: readonly { from: string; card: VideoCard }[]): PromptPart[] {
+  const kinds = [...new Set(subjects.map(({ card }) => kindOf(card)))];
+  const order = ["角色", "道具", "場景"];
+  const rank = (kind: string): number =>
+    order.includes(kind) ? order.indexOf(kind) : order.length;
+  return kinds
+    .sort((a, b) => rank(a) - rank(b))
+    .flatMap((kind) =>
+      subjects
+        .filter(({ card }) => kindOf(card) === kind)
+        .map(({ from, card }, n): PromptPart => ({
+          from,
+          text: stop(`${n === 0 ? `${kind}：` : ""}${open(card.names)}，${prose(card.text)}`),
+          whole: true,
+        })),
+    );
+}
+
+/** The sentence the audio ends with: what is spoken, and nothing else (D-95). */
+function spokenRule(spoken: readonly SpokenItem[]): PromptPart {
+  const narrated = spoken.some((item) => item.kind === "narration");
+  const lines = spoken.some((item) => item.kind !== "narration");
+  return {
+    from: "piece.dialogue_lock",
+    text: !narrated
+      ? lines
+        ? "沒有旁白，只說上面引號裡的台詞。"
+        : "沒有旁白，也沒有人說話。"
+      : lines
+        ? "只說上面引號裡的旁白和台詞，沒有其他說話聲。"
+        : "只說上面引號裡的旁白，沒有其他說話聲。",
+    whole: true,
   };
-  return { model: withoutMarks(model), warnings: [...unresolved] };
+}
+
+/**
+ * The last line (D-95): no subtitles, no background music where the piece
+ * has none, and at most three risks of its own. An animated look keeps the
+ * one that rules out a realistic texture. What is over is not sent, and
+ * told: most of it reads better as what is there, on a card or in the look.
+ */
+function lastLine(input: {
+  negatives: readonly (GivenNegative & { kept: boolean })[];
+  /** What every sound field of the script says of music. */
+  heard: readonly ({ from: string } & MusicSaid)[];
+  /** Every shot says for itself that it has no music. */
+  silent: boolean;
+  look: string;
+  narrated: boolean;
+}): { parts: PromptPart[]; notSent: NotSent[]; notes: string[] } {
+  const notSent: NotSent[] = [];
+  const notes: string[] = [];
+  const standing = new Map<string, GivenNegative>();
+  const own: (GivenNegative & { text: string })[] = [];
+  for (const given of input.negatives) {
+    const ban = standingBan(given.plain);
+    if (ban === "narration" && !input.narrated)
+      notSent.push({ from: given.from, text: given.text, why: "said in the audio" });
+    else if (ban === "subtitles" || ban === "music") {
+      if (!standing.has(ban) || given.except !== undefined) standing.set(ban, given);
+    } else if (given.kept) own.push(given);
+  }
+  const banned = (kind: "subtitles" | "music", text: string): PromptPart => {
+    const given = standing.get(kind);
+    return {
+      from: given?.from ?? "target",
+      text:
+        given?.except === undefined
+          ? text
+          : negativeSentence({ ...given, text: text.slice(0, -1) }).text,
+      whole: true,
+    };
+  };
+  const given = standing.get("music");
+  const fields = (which: (one: { from: string } & MusicSaid) => boolean): string[] =>
+    input.heard.filter(which).map(({ from }) => from);
+  const few = (from: readonly string[]): string =>
+    `${from.slice(0, 6).join(", ")}${from.length > 6 ? ` and ${from.length - 6} more` : ""}`;
+  // Only a field that holds for the whole piece speaks for it; a shot's speaks for the shot.
+  const [whole] = fields(({ from, none }) => none && !from.startsWith("scenes."));
+  const without = whole ?? (input.silent ? "every scene's sound" : null);
+  const noMusic = given !== undefined || without !== null;
+  // A music field that gives music is the one thing that sets a ban aside.
+  const music = fields(({ from, some }) => some && from.endsWith(".music")).length > 0;
+  if (noMusic && music && given !== undefined && given.except === undefined) {
+    notSent.push({ from: given.from, text: given.text, why: "the piece has music" });
+    notes.push(
+      `"${given.text}" (${given.from}) is left out of the model prompt, because the script also gives the piece music. Keep one of the two, in a new rewrite.`,
+    );
+  }
+  // A radio in the scene and no background music go together, and no word
+  // tells one music from the other: the ban stays, and the agent is told.
+  else if (noMusic && given?.except === undefined) {
+    const played = fields(({ some, unsure }) => some || unsure);
+    if (played.length > 0)
+      notes.push(
+        `${given ? `"${given.text}" (${given.from})` : without} says that the piece has no background music, and the script describes music, or may: ${few(played)}. Where someone in the scene plays it or a radio does, both are right. Otherwise the model is told two opposite things: keep one of the two, in a new rewrite.`,
+      );
+  }
+  // Whatever else may say that there is none is asked about, never guessed and never passed over (D-97).
+  const unsure = fields((one) => one.unsure || one.none);
+  if (!noMusic && unsure.length > 0 && fields(({ some }) => some).length === 0)
+    notes.push(
+      `${few(unsure)} may say that the piece has no music, or that a part of it has none, so the model prompt does not say 不要背景音樂。 If the whole piece has none, write 沒有配樂。 as a sentence of its own in piece.sound, in a new rewrite.`,
+    );
+  // The exclusion an animated look needs is never the one that goes.
+  const drawn = isDrawn(input.look);
+  const realism = drawn ? own.find((one) => excludesRealism(one.plain)) : undefined;
+  const picked = new Set(realism ? [realism] : []);
+  for (const one of own) if (picked.size < NEGATIVES_GUIDE.own) picked.add(one);
+  const over = own.filter((one) => !picked.has(one));
+  for (const one of over)
+    notSent.push({ from: one.from, text: one.text, why: "over the negatives' limit" });
+  if (over.length > 0)
+    notes.push(
+      `The piece gives ${own.length} negatives of its own, and the model prompt takes ${NEGATIVES_GUIDE.own}: Kling's guide says a long list makes errors likelier. Left out: ${over.map((one) => `"${onOneLine(one.text)}" (${one.from})`).join("; ")}. Say what should be there instead, on a card or in the art direction, or drop another one, in a new rewrite.`,
+    );
+  if (drawn && !realism && !isRealistic(input.look))
+    notes.push(
+      'The look is drawn or animated, and no negative rules out a realistic texture. Kling\'s guide asks for that one by name with an animation style: give it in the negatives ("照片質感或 3D 算圖質感的畫面"), in a new rewrite.',
+    );
+  const parts = [
+    banned("subtitles", "不要字幕。"),
+    ...(noMusic && (!music || given?.except !== undefined)
+      ? [banned("music", "不要背景音樂。")]
+      : []),
+    ...own
+      .filter((one) => picked.has(one))
+      .map((one): PromptPart => {
+        const { text, unsure } = negativeSentence({ text: one.plain, except: one.except });
+        if (unsure)
+          notes.push(
+            `The negative "${onOneLine(one.text)}" (${one.from}) may say "no" itself or name a thing that lacks something, so it stands as written. Write it as a thing that must not appear, or open it with "不要".`,
+          );
+        return { from: one.from, text };
+      }),
+  ];
+  const length = Array.from(joined(parts.map((p) => p.text))).length;
+  if (length > NEGATIVES_GUIDE.characters)
+    notes.push(
+      `The line of negatives has ${length} characters, over the ${NEGATIVES_GUIDE.characters} aimed for. Shorter ones read better to the model.`,
+    );
+  return { parts, notSent, notes };
 }
 
 /**
@@ -1114,46 +1671,36 @@ function oneLine(text: string): string {
   return noHtmlHeading(text.replace(/\s+/g, " ").trim());
 }
 
-/**
- * What opens the negatives (D-84). It says how to read both a thing ("a
- * second cat") and a text that says no itself, in any language, so bungo
- * never has to tell them apart and none reads as its opposite.
- */
-export const NEGATIVES_LEAD =
-  'Not allowed, seen or heard (an entry that itself says "no" is the same ban, never its opposite): ';
-
 /** A text with its lines joined and one space for each run of them, but for what it quotes (D-94). */
 function onOneLine(text: string): string {
   return outsideQuotes(text.replace(/\r\n?/g, "\n"), (part) => part.replace(/\s+/g, " ")).trim();
 }
 
-/**
- * The negatives behind their lead, as written and in their order (D-82,
- * D-84): on one line, but that a quote of several lines keeps them, each
- * further one set in as under a bullet, which the final pass reads as the
- * same text (D-94).
- */
-export function negativeText(parts: readonly PromptPart[]): string {
-  const list = parts.map((p) => onOneLine(p.text)).join("; ");
-  const [first = "", ...rest] =
-    `${NEGATIVES_LEAD}${/[.!?…。！？]["'”’)\]」』]*$/u.test(list) ? list : `${list}.`}`.split("\n");
-  return [
-    noHtmlHeading(first),
-    ...rest.map((line) => (line.trim() === "" ? "" : `  ${noHeading(line)}`)),
-  ].join("\n");
+/** Every line of a model prompt that says something, in order: the settings, the shots, the audio, the negatives. */
+export function modelLines(model: ModelPrompt): ModelLine[] {
+  return model.sections.flatMap((section) => [...section.lines, ...(section.shots ?? [])]);
 }
 
-/** The model prompt as it is pasted: the opening sentence, then its sections (D-82). */
+/** A line as it is written: what opens it, then its sentences. */
+export function lineText(line: ModelLine): string {
+  return `${line.lead}${joined(line.parts.map((p) => p.text))}`;
+}
+
+/** Whether a filed prompt's structure is of the format in force (D-95); one from 0.24.0 is not. */
+export function inThisFormat(model: ModelPrompt): boolean {
+  return model.sections.every((section) => Array.isArray(section.lines));
+}
+
+/** The model prompt as it is pasted (D-95): Kling's three headers, a line for each shot, and the negatives last. */
 export function modelPromptMarkdown(model: ModelPrompt): string {
-  const lines = [model.opening];
-  for (const section of model.sections) {
-    lines.push("", `## ${section.title}`);
-    if (section.key === "negatives") lines.push("", negativeText(section.parts));
-    else if (section.parts.length > 0) lines.push("", ...bullets(section.parts));
-    for (const shot of section.shots ?? [])
-      lines.push("", `### ${shot.title}`, "", ...bullets(shot.parts));
-  }
-  return `${lines.join("\n")}\n`;
+  return `${model.sections
+    .map((section) =>
+      [
+        ...(section.title === "" ? [] : [section.title]),
+        ...[...section.lines, ...(section.shots ?? [])].map(lineText),
+      ].join("\n"),
+    )
+    .join("\n\n")}\n`;
 }
 
 /** What the alignment sheet is made from: everything about the piece that is for the person (D-82). */
