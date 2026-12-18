@@ -1,0 +1,40 @@
+schema_version: 1
+kind: event
+id: event-18f24092e52eda61-343f10-0
+title: Records updated
+status: recorded
+description: 'D-100: review 1 of the details'
+refs:
+- D-100
+- C-61
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T05:03:20.928Z
+updated_at: 2026-12-18T05:03:20.928Z
+data:
+  recorded_at: 2026-12-18T05:03:20.928Z
+  revisions:
+    C-61: 6dc55be21252d56e8cbfea1686b99ee5148969b3df81bea185ae5cd422a01d99
+    D-100: 53f71f92ebea8fa19c1217f658c88c0e5ad7e7ebd4c71acab0cfada818c35992
+  transitions:
+  - after_revision: 53f71f92ebea8fa19c1217f658c88c0e5ad7e7ebd4c71acab0cfada818c35992
+    before_revision: null
+    from: null
+    id: D-100
+    kind: decision
+    to: draft
+  - after_revision: 6dc55be21252d56e8cbfea1686b99ee5148969b3df81bea185ae5cd422a01d99
+    before_revision: null
+    from: null
+    id: C-61
+    kind: change
+    to: draft

@@ -3,17 +3,19 @@ kind: story
 id: S-31
 title: The video model prompt gives back faces, negatives and decimal seconds (0.24.2)
 status: pending
-description: 'Implement C-60 (the contract of C-59 as corrected by D-99) for release 0.24.2 on branch fix/video-prompt-details-0242, based on 9013e52 (0.24.1). The worktree was assigned before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: the punchline section, headings or lists in the model prompt, any change to the alignment sheet, any call to a video model.'
+description: 'Implement C-61 (the contract of C-59 as corrected by D-99 and, after review 1 of the details, D-100; C-61 replaces C-60, never released) for release 0.24.2 on branch fix/video-prompt-details-0242, based on 9013e52 (0.24.1). The worktree was assigned before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: the punchline section, headings or lists in the model prompt, any change to the alignment sheet, any call to a video model.'
 refs:
-- C-60
+- C-61
 - D-99
+- D-100
 - RM-85
 paths:
 - CHANGELOG.md
 - dist/cli.mjs
 - docs/design/README.md
 - docs/design/video-prompt.md
-- project-ledger/changes/C-60/specs/video-prompt/spec.md
+- project-ledger/changes/C-61/specs/video-prompt/spec.md
+- project-roadmap/decisions/D-100.md
 - project-roadmap/decisions/D-99.md
 - src/core/packet.ts
 - src/core/videoparts.ts
@@ -25,9 +27,9 @@ depends_on: []
 layer: null
 wave: null
 release: null
-change: C-60
+change: C-61
 changes:
-- C-60
+- C-61
 owner: null
 required_checks:
 - test
@@ -35,7 +37,7 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-18T04:42:45.172Z
-updated_at: 2026-12-18T04:48:09.538Z
+updated_at: 2026-12-18T05:03:36.982Z
 data:
   verification:
     base: '9013e52'

@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-60
 title: 'The single-shot video prompt from 0.24.2: faces for bare expression names, every negative once, a beat''s decimal second'
-status: accepted
+status: cancelled
 description: 'The contract of C-59 with the corrections of D-99. Spec: project-ledger/changes/C-60/specs/video-prompt/spec.md.'
 refs:
 - D-67
@@ -41,10 +41,12 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-18T04:42:45.172Z
-updated_at: 2026-12-18T04:46:26.757Z
+updated_at: 2026-12-18T05:03:37.174Z
 data:
   acceptance_class: attributed_decision
   accepted_by: memorysaver
+  cancelled_by: memorysaver
+  replaced_by: C-61
   replaces: C-59
   replaces_note: 'C-59 stays accepted: it is the contract of 0.24.1, and S-30, the story of that version, links it. C-60 is the contract from 0.24.2 on (D-99, S-31).'
   specs:

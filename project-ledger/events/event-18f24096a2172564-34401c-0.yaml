@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f24096a2172564-34401c-0
+title: Records updated
+status: recorded
+description: S-31 implements C-61, which replaces C-60 (D-100)
+refs:
+- S-31
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T05:03:36.982Z
+updated_at: 2026-12-18T05:03:36.982Z
+data:
+  recorded_at: 2026-12-18T05:03:36.982Z
+  revisions:
+    S-31: 45ed669bcf9be994967f73a4b10bcad7c1f1ace574ac6c4ca7291919c1151cf2
+  transitions:
+  - after_revision: 45ed669bcf9be994967f73a4b10bcad7c1f1ace574ac6c4ca7291919c1151cf2
+    before_revision: 4f3683355d2ab6193eda243ee559f86dee065aa1fdaadfc113619cc44b621184
+    from: pending
+    id: S-31
+    kind: story
+    to: pending
