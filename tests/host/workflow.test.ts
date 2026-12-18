@@ -206,7 +206,8 @@ describe("bungo workflow: the process a series went through, and next recommends
       next: { stage: "rewrite:storyboard", pieces: 3, observed_in: ["ep-1", "ep-2", "ep-3"] },
       passed_without: [],
     });
-    expect(after["warnings"]).toEqual([]);
+    // Nothing from the workflow; the staged path, which the project's goal lets start (D-102), has its own.
+    expect((after["warnings"] as string[]).filter((w) => w.startsWith("Workflow"))).toEqual([]);
     const afterText = (await cli(["next", "--story", QUICK])).out;
     expect(afterText).toContain("next in the process is rewrite:storyboard: 3 of 3 past pieces");
 

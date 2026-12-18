@@ -197,6 +197,9 @@ import {
   GOAL_QUESTION_TEXT,
   GOAL_QUESTIONS,
   type GoalQuestion,
+  LANGUAGE_FORMAT,
+  PROJECT_QUESTION_TEXT,
+  SETUP_GOAL_COMMAND,
   isRole,
   isStage,
   type ModuleId,
@@ -222,6 +225,7 @@ import {
   type NextStep,
   type ReplaySource,
   type ReviewRecord,
+  type StageGoal,
   type Story,
   type FetchedProvenance,
   fromPerson,
@@ -578,11 +582,13 @@ import {
 import {
   checkSetup,
   contradictionStatus,
+  GOAL_PARTIAL_REL,
   loadSetup,
   loadStandard,
   personWords,
   type PersonWords,
   type Setup,
+  type SetupGoalPartial,
   SETUP_REL,
   type SetupGoal,
   setupFiles,
@@ -728,6 +734,7 @@ function loadContext(
     addedGates: (stage) => addedGatesFor(layers, stage),
     maxRounds,
     standardDigest: standard ? standardDigest(standard) : null,
+    ...projectGoalFor(project),
     // Optional modules that are off take their stage, or their role, out of the staged path.
     model: applyModules(STAGE_MODEL, modules.switches),
   });
@@ -745,6 +752,32 @@ function loadContext(
     genre,
     modules,
     topic,
+  };
+}
+
+/**
+ * The project's default goal as a stage reads it (D-102): a person's own
+ * words confirm the goal gate of a piece that has no goal of its own. Null
+ * when the project has none. A setup file that cannot be read says nothing:
+ * the gate then asks for the piece's own goal, as before.
+ */
+function projectGoalFor(project: Project): { projectGoal?: StageGoal | null } {
+  let setup: Setup;
+  try {
+    setup = loadSetup(project);
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return {};
+  }
+  return {
+    projectGoal:
+      setup.goal && fromPerson(setup.goal.source)
+        ? {
+            id: SETUP_DEFAULT_GOAL,
+            answers: setup.goal.answers,
+            recorded_at: setup.goal.recorded_at,
+          }
+        : null,
   };
 }
 
@@ -797,17 +830,24 @@ const NO_ROUND_CAP =
 
 function describeStep(step: NextStep): string[] {
   switch (step.kind) {
-    case "human":
+    case "human": {
+      const answers = `--relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`;
+      // No goal of the project: its goal is asked for, and the piece's own is the other way.
+      if (step.record === "goal" && step.alternative !== undefined)
+        return [
+          `Next: a person has to answer (${step.gate}, stage ${step.stage}).`,
+          ...step.questions.map((q) => `  - ${q}`),
+          `The person, at a terminal: ${step.command}`,
+          `Or relay their exact words: ${SETUP_GOAL_RELAY}`,
+          `That is the project's goal, which holds for every piece. For this piece alone (the last three questions): ${step.alternative} ${answers}`,
+        ];
       return [
         `Next: a person has to answer (${step.gate}, stage ${step.stage}).`,
         ...step.questions.map((q) => `  - ${q}`),
         `The person, at a terminal: ${step.command}`,
-        `Or relay their exact words: ${step.command} ${
-          step.record === "goal"
-            ? `--relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`
-            : RELAY_HINT
-        }`,
+        `Or relay their exact words: ${step.command} ${step.record === "goal" ? answers : RELAY_HINT}`,
       ];
+    }
     case "dispatch":
       return [
         `Next: dispatch the ${step.role} for stage ${step.stage} (round ${step.round}, attempt ${step.attempt}, ${step.reason}).`,
@@ -848,19 +888,73 @@ function lockStatus(
   return { status: drift.length > 0 ? "drift" : "ok", drift };
 }
 
+const INIT_COMMAND = "bungo init --brand <brand>";
+const ADD_STORY_COMMAND = "bungo story add --story <id>";
+
+/**
+ * What `next` says where it has no story to speak of (D-102): no project is
+ * laid out here, or the project has no story. It names the one command that
+ * comes first, and is no error: asking where things stand is how one starts.
+ */
+function nextWithout(what: "project" | "story"): CommandResult {
+  const command = what === "project" ? INIT_COMMAND : ADD_STORY_COMMAND;
+  return {
+    exit: 0,
+    data: {
+      ...(what === "project" ? { project: null } : {}),
+      story: null,
+      next_action: { kind: what === "project" ? "init" : "story", command },
+      recommended: command,
+      warnings: [],
+    },
+    text:
+      what === "project"
+        ? [
+            `No bungo project here yet: there is no ${RULES_DIR}/ folder in this folder or any parent.`,
+            `Next: lay one out, with a first story: ${INIT_COMMAND}`,
+            "  --brand names the brand the first story is written for, and may be left out; bungo init --help lists what else it takes. For a project in another folder: bungo next --project <dir>",
+          ]
+        : ["This project has no story yet.", `Next: add one: ${ADD_STORY_COMMAND}`],
+  };
+}
+
 /** `bungo next`: read state, say what comes next. Never connects to hc, never writes. */
 export function cmdNext(
   deps: Deps,
   projectDir: string | undefined,
-  storyId: string,
+  storyArg: string | undefined,
 ): CommandResult {
-  const project = openProject(projectDir ?? deps.cwd);
+  let project: Project;
+  try {
+    project = openProject(projectDir ?? deps.cwd);
+  } catch (error) {
+    // Asked with no story where nothing is laid out: say how to start.
+    if (storyArg === undefined && error instanceof BungoError && error.code === "no_project")
+      return nextWithout("project");
+    throw error;
+  }
+  // Without --story, the project's only story is the one meant (D-102).
+  let storyId = storyArg;
+  if (storyId === undefined) {
+    const ids = listStoryIds(project);
+    if (ids.length === 0) return nextWithout("story");
+    if (ids.length > 1)
+      throw configError(
+        "missing_option",
+        `--story is required: this project has ${ids.length} stories (${ids.join(", ")}). Name one: bungo next --story <id>`,
+        { stories: ids },
+      );
+    storyId = ids[0] as string;
+  }
   const ctx = loadContext(project, storyId);
   const derivation = ctx.evaluator.derive();
   const step = derivation.step;
   const loop = draftState(ctx.story, ctx.maxRounds);
+  // What `bungo draft` would refuse for, when a round is what comes next (D-102).
+  const blockers = loop.next === "draft" ? draftBlockers(project, ctx.story) : [];
   const data: Record<string, unknown> = {
     story: ctx.story.id,
+    story_from: storyArg === undefined ? "only-story" : "option",
     revision: ctx.story.revision,
     stage: derivation.stage,
     next_action: step,
@@ -872,13 +966,15 @@ export function cmdNext(
       max_rounds: ctx.maxRounds,
       next: loop.next,
       command: draftNextCommand(ctx.story.id, loop),
+      runnable: blockers.length === 0,
+      blockers,
       ...leftOutNow(ctx.story, loop),
     },
   };
-  // A first round needs a goal. Without one, say how the person's words are
-  // recorded. Own text accepted before any round asks for nothing: the piece
-  // is accepted, and a round is only an option (D-58).
-  let goalLines: string[] = [];
+  // A first round needs a goal: `draft.goal` says whose it is written for,
+  // null when neither the piece nor the project has one. Own text accepted
+  // before any round asks for nothing: the piece is accepted, and a round is
+  // only an option (D-58).
   if (loop.next === "draft" && !loop.latest) {
     let from: DraftGoal["from"] | null = null;
     try {
@@ -887,12 +983,6 @@ export function cmdNext(
       if (!(error instanceof BungoError)) throw error;
     }
     (data["draft"] as Record<string, unknown>)["goal"] = from;
-    if (from === null)
-      goalLines = [
-        "Draft loop: no goal on record yet; a round is written for one. Ask the person the three questions and relay each answer word for word:",
-        `  bungo goal --story ${ctx.story.id} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`,
-        `  or for every piece of the project: ${SETUP_GOAL_RELAY}`,
-      ];
   }
   // The staged path is offered only where it can run: every role of the
   // stage it stands at has a route (D-58). bungo picks no model, so a role
@@ -915,13 +1005,22 @@ export function cmdNext(
     set_up: stagedSetUp,
     missing_routes: missingRoutes,
   };
-  // The derived step stays as it is, marked as nothing to run.
-  if (!stagedSetUp) data["next_action"] = { ...step, runnable: false };
-  data["recommended"] = recommendedCommand(ctx.story, loop, goalLines.length > 0);
+  // The derived step stays as it is, marked as nothing to run. A gate that
+  // asks for the project's goal is not the staged path's alone: that command
+  // runs, and it is what is recommended.
+  const asksProjectGoal = step.kind === "human" && step.alternative !== undefined;
+  if (!stagedSetUp && !asksProjectGoal) data["next_action"] = { ...step, runnable: false };
+  const recommended = recommendedCommand(ctx.story, loop, blockers);
+  data["recommended"] = recommended;
   // D-63: the recorded process recommends the next stage where the draft
   // loop has nothing to run, and warns about a stage this piece went on
-  // past without. It never blocks anything.
-  const workflow = workflowForNext(project, ctx.story, data["recommended"] as string | null);
+  // past without. It never blocks anything. A round that waits for a file
+  // to be filled in has no command, and is still what comes first.
+  const workflow = workflowForNext(
+    project,
+    ctx.story,
+    recommended === null && blockers.length > 0 ? BLOCKED_FIRST : recommended,
+  );
   data["workflow"] = workflow.data;
   if (workflow.recommends !== null) data["recommended"] = workflow.recommends;
   // D-59: `next` names pending principle convergence too. It is an offer:
@@ -947,9 +1046,8 @@ export function cmdNext(
           command: `bungo video-prompt ${flag("story", ctx.story.id)} ${flag("final", pending.id)} --text-file <your copy>`,
         };
   const text = [
-    `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}`,
-    ...goalLines,
-    ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story),
+    `Story ${ctx.story.id} (revision ${ctx.story.revision}), stage: ${derivation.stage ?? "done"}${storyArg === undefined ? " · the project's only story, taken because --story was not given" : ""}`,
+    ...draftLoopLines(ctx.story.id, loop, ctx.maxRounds, ctx.story, blockers),
     ...acceptedPieceLines(ctx.story),
     ...workflow.lines,
     ...(pending === null
@@ -1089,7 +1187,11 @@ function handedOff(story: Story, acceptance: AcceptanceRecord): boolean {
  * it, and text accepted before any round can also be drafted from with
  * `bungo draft`.
  */
-function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean): string | null {
+function recommendedCommand(
+  story: Story,
+  loop: DraftState,
+  blockers: readonly DraftBlocker[],
+): string | null {
   const latest = story.records.findLast(
     (r) =>
       r.type === "draft" ||
@@ -1105,9 +1207,16 @@ function recommendedCommand(story: Story, loop: DraftState, needsGoal: boolean):
         ? null
         : `bungo production handoff --story ${story.id} --rewrite ${piece.rewrite} --design-tokens-sha256 <sha256> --producer "<who or what>"`;
   }
-  if (needsGoal) return `bungo goal --story ${story.id}`;
+  // A round that cannot be written is not recommended (D-102): the first
+  // thing it needs is, where a command gives it; a route or a cap is written
+  // into a rules layer, so there is none, and `draft.blockers` says what.
+  const first = blockers[0];
+  if (first !== undefined) return first.command ?? null;
   return loop.next === "accepted" ? null : draftNextCommand(story.id, loop);
 }
+
+/** What next is said to recommend, to the workflow, where a round waits for a file to be filled in. */
+const BLOCKED_FIRST = "what the draft loop still needs (above)";
 
 function draftNextCommand(storyId: string, loop: DraftState): string {
   switch (loop.next) {
@@ -1128,6 +1237,7 @@ function draftLoopLines(
   loop: DraftState,
   maxRounds: number | null,
   story: Story,
+  blockers: readonly DraftBlocker[] = [],
 ): string[] {
   const replays = unconfirmedReplays(story);
   const setAside = loop.latest
@@ -1135,7 +1245,8 @@ function draftLoopLines(
     : [];
   const { left_out: dropped, previous_left_out: before } = leftOutNow(story, loop);
   return [
-    ...loopLines(storyId, loop, maxRounds),
+    ...loopLines(storyId, loop, maxRounds, blockers.length > 0),
+    ...blockerLines(storyId, blockers),
     ...(dropped && loop.next !== "accepted" ? leftOutLines(storyId, dropped, "Draft loop: ") : []),
     ...(before ? leftOutHistoryLines(storyId, before, "Draft loop: ") : []),
     ...setAside.map((line) => `Draft loop: round ${loop.rounds.length}: ${line}`),
@@ -1146,15 +1257,46 @@ function draftLoopLines(
   ];
 }
 
-function loopLines(storyId: string, loop: DraftState, maxRounds: number | null): string[] {
+/**
+ * What a round still needs, numbered in the order a project is filled in,
+ * then the round, then the one thing that comes first as `Next:`.
+ */
+function blockerLines(storyId: string, blockers: readonly DraftBlocker[]): string[] {
+  const first = blockers[0];
+  if (first === undefined) return [];
+  return [
+    ...blockers.flatMap((blocker, i) => [
+      `  ${i + 1}. ${blocker.message}`,
+      ...(blocker.alternative !== undefined
+        ? [
+            `     or for this piece alone: ${blocker.alternative} --relayed-from "<where they said it>" ${GOAL_QUESTIONS.map((q) => `--${GOAL_FLAGS[q]} "<their exact words>"`).join(" ")}`,
+          ]
+        : []),
+    ]),
+    `  Then: bungo draft --story ${storyId}`,
+    `Next: ${first.command ?? first.message}`,
+  ];
+}
+
+function loopLines(
+  storyId: string,
+  loop: DraftState,
+  maxRounds: number | null,
+  blocked = false,
+): string[] {
   const of = maxRounds !== null ? ` of ${maxRounds}` : "";
+  const needs = "What it still needs, in this order:";
   switch (loop.next) {
     case "draft":
       return loop.latest
         ? [
-            `Draft loop: round ${loop.rounds.length}${of} has ${loop.reaction?.source.kind === "replay" ? "a replayed reaction" : "your reaction"}. For the next round: bungo draft --story ${storyId}`,
+            `Draft loop: round ${loop.rounds.length}${of} has ${loop.reaction?.source.kind === "replay" ? "a replayed reaction" : "your reaction"}. ${blocked ? `The next round cannot be written yet. ${needs}` : `For the next round: bungo draft --story ${storyId}`}`,
           ]
-        : [`Draft loop: no round yet. To write one: bungo draft --story ${storyId}`];
+        : [
+            blocked
+              ? `Draft loop: no round yet, and one cannot be written yet. ${needs}`
+              : `Draft loop: no round yet. To write one: bungo draft --story ${storyId}`,
+          ];
     case "feel":
       return [
         `Draft loop: round ${loop.rounds.length}${of} waits for you. Say how it reads: bungo feel --story ${storyId} (or accept one: bungo accept --story ${storyId})`,
@@ -2970,11 +3112,7 @@ export function cmdLock(
       "missing_source",
       `Registered skills were not found on disk: ${absent.join(", ")}.`,
     );
-  const { lock, warnings } = buildLock(observed, {
-    policy: lockPolicy(sources),
-    nameAliases: sources.name_aliases ?? {},
-    digestOf: externalDigest(project, sources),
-  });
+  const { lock, warnings } = lockNow(project, sources);
   const before = previous?.skills ?? {};
   const added = Object.keys(lock.skills).filter((id) => !before[id]);
   const removed = Object.keys(before).filter((id) => !lock.skills[id]);
@@ -3173,6 +3311,15 @@ function relayedAnswers<K extends string>(
     noPrevious: string;
     /** Words relayed besides the answers (a goal's effects): with them, no answer has to be given, and they are in the digest. */
     extra?: [string, unknown][];
+    /**
+     * Called when an answer is missing, before the refusal: the caller may
+     * keep the answers that are there and says so (D-102). Without it
+     * nothing is kept, and the refusal says that.
+     */
+    keep?: (held: { answers: Partial<Record<K, string>>; missing: K[]; source: RelayedSource }) => {
+      message: string;
+      details: unknown;
+    };
   },
 ): { answers: Record<K, string>; kept: K[]; source: RelayedSource } {
   if (options.verbatim !== undefined)
@@ -3212,6 +3359,7 @@ function relayedAnswers<K extends string>(
     );
   const answers = {} as Record<K, string>;
   const kept: K[] = [];
+  const missing: K[] = [];
   for (const key of ask.keys) {
     const value = said[key];
     const before = ask.previous?.[key];
@@ -3219,20 +3367,22 @@ function relayedAnswers<K extends string>(
     else if (before !== undefined) {
       answers[key] = before;
       kept.push(key);
-    } else
-      throw configError(
-        "goal_incomplete",
-        `No answer for "${ask.labels[key]}" (--${ask.flags[key]}), and ${ask.noPrevious}. The relayed form: ${ask.template}. Nothing was recorded.`,
-      );
+    } else missing.push(key);
   }
-  return {
-    answers,
-    kept,
-    source: relayedSource(
-      from,
-      JSON.stringify([...given.map((key) => [key, answers[key]]), ...extra]),
-    ),
-  };
+  const source = relayedSource(
+    from,
+    JSON.stringify([...given.map((key) => [key, answers[key]]), ...extra]),
+  );
+  if (missing.length > 0) {
+    const held = ask.keep?.({ answers, missing, source });
+    throw configError(
+      "goal_incomplete",
+      held?.message ??
+        `No answer for ${missing.map((key) => `"${ask.labels[key]}" (--${ask.flags[key]})`).join(", ")}, and ${ask.noPrevious}. The relayed form: ${ask.template}. Nothing was recorded.`,
+      held?.details,
+    );
+  }
+  return { answers, kept, source };
 }
 
 /**
@@ -3835,11 +3985,76 @@ const SETUP_GOAL_FLAGS: Record<SetupGoalKey, string> = {
   ...GOAL_FLAGS,
 };
 const SETUP_GOAL_TEXT: Record<SetupGoalKey, string> = {
-  channel: "Which channel is this project for?",
-  language: "Which language does it publish in?",
+  ...PROJECT_QUESTION_TEXT,
   ...GOAL_QUESTION_TEXT,
 };
-const SETUP_GOAL_RELAY = `bungo setup goal --relayed-from "<where they said it>" ${SETUP_GOAL_KEYS.map((k) => `--${SETUP_GOAL_FLAGS[k]} "<their exact words>"`).join(" ")}`;
+/** The relayed form of `bungo setup goal` for some of its answers, all of them by default. */
+const setupGoalRelay = (keys: readonly SetupGoalKey[] = SETUP_GOAL_KEYS): string =>
+  `${SETUP_GOAL_COMMAND} --relayed-from "<where they said it>" ${keys.map((k) => `--${SETUP_GOAL_FLAGS[k]} "<their exact words>"`).join(" ")}`;
+const SETUP_GOAL_RELAY = setupGoalRelay();
+
+/** The answers of a goal that is not complete yet, as they wait; none when there are none. */
+function partialAnswers(setup: Setup): Partial<Record<SetupGoalKey, string>> {
+  const out: Partial<Record<SetupGoalKey, string>> = {};
+  for (const key of SETUP_GOAL_KEYS) {
+    const value = setup.goalPartial?.answers[key];
+    if (typeof value === "string" && value.trim() !== "") out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * What comes after the project's goal (D-102): the round of the project's
+ * only story when nothing it needs is missing, else what is missing, in the
+ * words and the order of `bungo next`. With several stories, `next` says it
+ * for each.
+ */
+function afterSetupGoal(project: Project): { lines: string[]; data: Record<string, unknown> } {
+  const ids = listStoryIds(project);
+  if (ids.length === 0)
+    return {
+      lines: [`Next: ${ADD_STORY_COMMAND}`],
+      data: { story: null, recommended: ADD_STORY_COMMAND },
+    };
+  const only = ids.length === 1 ? (ids[0] as string) : null;
+  if (only === null)
+    return {
+      lines: [
+        "Next: bungo next --story <id>   (what each piece still needs before its round: bungo draft --story <id>)",
+      ],
+      data: { story: null, recommended: "bungo next --story <id>" },
+    };
+  let blockers: DraftBlocker[];
+  let next: DraftState["next"];
+  try {
+    const story = loadStory(project, only);
+    next = draftState(story, null).next;
+    blockers = next === "draft" ? draftBlockers(project, story) : [];
+  } catch (error) {
+    if (!(error instanceof BungoError)) throw error;
+    return {
+      lines: [`Next: bungo next --story ${only}`],
+      data: { story: only, recommended: `bungo next --story ${only}` },
+    };
+  }
+  if (next !== "draft")
+    return {
+      lines: [`Next: bungo next --story ${only}`],
+      data: { story: only, recommended: `bungo next --story ${only}` },
+    };
+  const draft = `bungo draft --story ${only}`;
+  const first = blockers[0];
+  return first === undefined
+    ? { lines: [`Next: ${draft}`], data: { story: only, blockers, recommended: draft } }
+    : {
+        lines: [
+          `Next: story ${only} is not ready for a round yet. What it still needs, in this order:`,
+          ...blockers.map((blocker, i) => `  ${i + 1}. ${blocker.message}`),
+          `  Then: ${draft}`,
+        ],
+        data: { story: only, blockers, recommended: first.command ?? null },
+      };
+}
 
 /** True when `bungo setup goal` was given any part of the relayed form. */
 function setupGoalRelayGiven(options: SetupOptions): boolean {
@@ -3864,14 +4079,25 @@ function relaySetupGoal(
   project: Project,
   setup: Setup,
   options: SetupOptions,
-): { goal: SetupGoal; kept: SetupGoalKey[] } {
-  const previous: Record<SetupGoalKey, string> | null = setup.goal
-    ? {
-        channel: setup.goal.project.channel,
-        language: setup.goal.project.language,
-        ...setup.goal.answers,
-      }
-    : null;
+): { goal: SetupGoal; kept: SetupGoalKey[]; keptPartial: SetupGoalKey[] } {
+  // What an answer left out keeps: the goal on record, and over it what was
+  // relayed since for a goal that is not complete yet.
+  const waiting = partialAnswers(setup);
+  const fromPartial = (key: SetupGoalKey): boolean => waiting[key] !== undefined;
+  const previous: Partial<Record<SetupGoalKey, string>> | null =
+    setup.goal || Object.keys(waiting).length > 0
+      ? {
+          ...(setup.goal
+            ? {
+                channel: setup.goal.project.channel,
+                language: setup.goal.project.language,
+                ...setup.goal.answers,
+              }
+            : {}),
+          ...waiting,
+        }
+      : null;
+  const files = setupFiles(project);
   const relay = relayedAnswers(deps, options, {
     action: "Recording the project's default goal",
     keys: SETUP_GOAL_KEYS,
@@ -3886,18 +4112,56 @@ function relaySetupGoal(
     template: SETUP_GOAL_RELAY,
     note: "One piece's own goal is recorded with bungo goal --story <id>.",
     noPrevious: "the project has no default goal yet to keep it from",
+    // An answer is missing: the ones that are there are kept beside the
+    // goal, so that only what is missing has to be relayed (D-102).
+    keep: ({ answers, missing, source }) => {
+      const partial: SetupGoalPartial = {
+        schema: "bungo-setup-goal-partial/v1",
+        answers,
+        missing,
+        source,
+        recorded_at: deps.now().toISOString(),
+      };
+      writeJson(files.goalPartial, partial);
+      const have = SETUP_GOAL_KEYS.filter((key) => answers[key] !== undefined);
+      return {
+        message: [
+          `The project's default goal is not recorded yet: no answer for ${missing.map((key) => `"${SETUP_GOAL_TEXT[key]}" (--${SETUP_GOAL_FLAGS[key]})`).join(", ")}.`,
+          `The ${have.length === 1 ? "answer" : `${have.length} answers`} given ${have.length === 1 ? "is" : "are"} kept word for word in ${GOAL_PARTIAL_REL} (${have.map((key) => `--${SETUP_GOAL_FLAGS[key]}`).join(", ")}), so only what is missing has to be relayed:`,
+          `  ${setupGoalRelay(missing)}`,
+          "Until then the project has no default goal, and nothing is written for one.",
+        ].join("\n"),
+        details: {
+          missing: missing.map((key) => SETUP_GOAL_FLAGS[key]),
+          kept: have.map((key) => SETUP_GOAL_FLAGS[key]),
+          partial: GOAL_PARTIAL_REL,
+        },
+      };
+    },
   });
   const { channel, language, ...answers } = relay.answers;
+  const keptPartial = relay.kept.filter(fromPartial);
+  const keptGoal = relay.kept.filter((key) => !fromPartial(key));
   const goal: SetupGoal = {
     schema: "bungo-setup-goal/v1",
     project: { channel, language },
     answers,
-    ...(relay.kept.length > 0 ? { kept_previous: relay.kept } : {}),
+    ...(keptGoal.length > 0 ? { kept_previous: keptGoal } : {}),
+    ...(keptPartial.length > 0 && setup.goalPartial
+      ? {
+          kept_partial: {
+            keys: keptPartial,
+            source: setup.goalPartial.source,
+            recorded_at: setup.goalPartial.recorded_at,
+          },
+        }
+      : {}),
     source: relay.source,
     recorded_at: deps.now().toISOString(),
   };
-  writeJson(setupFiles(project).goal, goal);
-  return { goal, kept: relay.kept };
+  writeJson(files.goal, goal);
+  fs.rmSync(files.goalPartial, { force: true });
+  return { goal, kept: keptGoal, keptPartial };
 }
 
 /**
@@ -3912,15 +4176,38 @@ async function recordSetupGoal(
   heading(deps.human, "Project setup: the default goal", [
     "You lead; your words are recorded exactly as typed.",
   ]);
+  // What was relayed before for a goal that is not complete yet is not asked
+  // for again: the channel and the language are taken, and the three answers
+  // are shown to keep with Enter.
+  const waiting = partialAnswers(setup);
   const channel =
-    setup.goal?.project.channel ?? (await deps.human.ask("Which channel is this project for?"));
+    setup.goal?.project.channel ??
+    waiting.channel ??
+    (await deps.human.ask(SETUP_GOAL_TEXT.channel));
   const language =
-    setup.goal?.project.language ?? (await deps.human.ask("Which language does it publish in?"));
+    setup.goal?.project.language ??
+    waiting.language ??
+    (await deps.human.ask(SETUP_GOAL_TEXT.language));
   if (channel.trim() === "" || language.trim() === "")
-    throw notReady("setup_incomplete", "Channel and language are required. Nothing was recorded.");
+    throw notReady(
+      "setup_incomplete",
+      `The channel and the language are both required. The language is ${LANGUAGE_FORMAT}. Nothing was recorded.`,
+    );
+  const { audience, desired_action, takeaway } = waiting;
+  const relayedBefore = {
+    ...(audience !== undefined ? { audience } : {}),
+    ...(desired_action !== undefined ? { desired_action } : {}),
+    ...(takeaway !== undefined ? { takeaway } : {}),
+  };
   const { answers } = await askAnswers(
     deps.human,
-    goalFallbacks(null, setup.goal?.answers ?? null),
+    goalFallbacks(
+      null,
+      setup.goal?.answers ??
+        (Object.keys(relayedBefore).length > 0
+          ? (relayedBefore as Record<GoalQuestion, string>)
+          : null),
+    ),
   );
   await confirm(
     deps.human,
@@ -3934,7 +4221,9 @@ async function recordSetupGoal(
     source: HUMAN_SOURCE,
     recorded_at: deps.now().toISOString(),
   };
-  writeJson(setupFiles(project).goal, goal);
+  const files = setupFiles(project);
+  writeJson(files.goal, goal);
+  fs.rmSync(files.goalPartial, { force: true });
   return goal;
 }
 
@@ -6456,6 +6745,13 @@ export async function cmdSetup(
     const setupRuns = listSetupRuns(project);
     const inFlight = setupRuns.filter((r) => IN_FLIGHT.includes(r.state));
     const waiting: string[] = [];
+    if (setup.goal === null && setup.goalPartial) {
+      const have = SETUP_GOAL_KEYS.filter((key) => partialAnswers(setup)[key] !== undefined);
+      const lacks = SETUP_GOAL_KEYS.filter((key) => !have.includes(key));
+      waiting.push(
+        `the default goal has ${have.length} of ${SETUP_GOAL_KEYS.length} answers, kept in ${GOAL_PARTIAL_REL} (${have.map((key) => `--${SETUP_GOAL_FLAGS[key]}`).join(", ")}); the rest is still to relay: ${setupGoalRelay(lacks)}`,
+      );
+    }
     for (const run of inFlight)
       waiting.push(
         `run ${run.run_id} (${run.task}) is ${run.state}: bungo collect --run ${run.run_id}`,
@@ -6656,33 +6952,46 @@ export async function cmdSetup(
 
   if (action === "goal") {
     if (setupGoalRelayGiven(options)) {
-      const { goal, kept } = relaySetupGoal(deps, project, setup, options);
+      const { goal, kept, keptPartial } = relaySetupGoal(deps, project, setup, options);
+      const after = afterSetupGoal(project);
       return {
         exit: 0,
-        data: { goal, kept_previous: kept },
-        text: recorded(
-          [
-            `the project's default goal, ${sourceText(goal.source)}. A piece can still be given its own with \`bungo goal\`.`,
-            `channel: "${brief(goal.project.channel)}"`,
-            `language: "${brief(goal.project.language)}"`,
-            ...goalSummary(goal.answers),
-            ...(kept.length > 0
-              ? [`kept as it was: ${kept.map((k) => SETUP_GOAL_FLAGS[k]).join(", ")}`]
-              : []),
-          ],
-          ["bungo draft --story <id>"],
-        ),
+        data: { goal, kept_previous: kept, kept_partial: keptPartial, next: after.data },
+        text: [
+          ...recorded(
+            [
+              `the project's default goal, ${sourceText(goal.source)}. A piece can still be given its own with \`bungo goal\`.`,
+              `channel: "${brief(goal.project.channel)}"`,
+              `language: "${brief(goal.project.language)}"`,
+              ...goalSummary(goal.answers),
+              ...(kept.length > 0
+                ? [`kept as it was: ${kept.map((k) => SETUP_GOAL_FLAGS[k]).join(", ")}`]
+                : []),
+              ...(keptPartial.length > 0
+                ? [
+                    `kept from what was relayed before: ${keptPartial.map((k) => SETUP_GOAL_FLAGS[k]).join(", ")}`,
+                  ]
+                : []),
+            ],
+            [],
+          ),
+          ...after.lines,
+        ],
       };
     }
     requirePerson(deps.human, deps.env, "Recording the project's default goal", SETUP_GOAL_RELAY);
     const goal = await recordSetupGoal(deps, project, setup);
+    const after = afterSetupGoal(project);
     return {
       exit: 0,
-      data: { goal },
-      text: recorded(
-        ["the project's default goal. A piece can still be given its own with `bungo goal`."],
-        ["bungo draft --story <id>"],
-      ),
+      data: { goal, next: after.data },
+      text: [
+        ...recorded(
+          ["the project's default goal. A piece can still be given its own with `bungo goal`."],
+          [],
+        ),
+        ...after.lines,
+      ],
     };
   }
 
@@ -8753,6 +9062,138 @@ const FIRST_STORY = "first-story";
 /** The roles a draft round always needs a route for. */
 const DRAFT_ROUTES = ["copy.writer", "copy.reviewer"] as const;
 
+const SHARED_REL = `${RULES_DIR}/layers/shared.json`;
+
+/**
+ * What a first round needs, each said once: `bungo init` prints these as its
+ * steps, and `bungo next` and `bungo setup goal` name those still missing in
+ * the same words and the same order (D-102). The goal is first: it is the one
+ * thing only the person can give, and the one a command records.
+ */
+const ROUND_NEEDS = {
+  goal: (): string =>
+    `Say who this project writes for: ${SETUP_GOAL_COMMAND} at a terminal, or relay the person's exact words: ${SETUP_GOAL_RELAY}`,
+  routes: (keys: readonly string[], where = SHARED_REL): string => {
+    const count =
+      keys.length === 1 ? "route" : keys.length === 2 ? "two routes" : `${keys.length} routes`;
+    const named = keys.map((key) => `"${key}"`);
+    const list =
+      named.length > 2
+        ? `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`
+        : named.join(" and ");
+    return `Fill in the ${count} in ${where} (${list}): kind is the agent CLI, then its model and effort. bungo names no model.`;
+  },
+  cap: (): string =>
+    `Add "review_loop": {"max_rounds": <n>} to ${SHARED_REL}: how many rounds are written before bungo asks you to accept or raise it. bungo has no number of its own.`,
+  topic: (storyId: string): string =>
+    `Say what the piece is about, or attach what it is written from: bungo story topic --story ${storyId} "<topic>"  ·  bungo story add-material --story ${storyId} <path>...`,
+};
+
+/** One thing a round still needs before `bungo draft` writes it. */
+export interface DraftBlocker {
+  id: "goal" | "routes" | "round_cap" | "fill_cap" | "topic" | "other";
+  /** The code `bungo draft` refuses with while this is missing. */
+  code: string;
+  /** What to do about it, in the words `bungo init` prints for a new project. */
+  message: string;
+  /** The command that gives it, where one does. A route and a cap are written into a rules layer. */
+  command?: string;
+  /** The goal: the command that records this piece's own instead of the project's. */
+  alternative?: string;
+  /** The routes: the keys that have none. */
+  routes?: string[];
+}
+
+/**
+ * Everything `bungo draft` would refuse this story's next round for, in the
+ * order a project is filled in: the goal, the routes, the round cap, the
+ * topic or material. With none of those missing, the round is assembled as
+ * `draft --dry-run` assembles it, and what that refuses for is the one
+ * blocker (a lock that drifted, an agent bungo has no adapter for). Reads
+ * only; a project that cannot be read at all is one blocker too.
+ */
+function draftBlockers(project: Project, story: Story): DraftBlocker[] {
+  const other = (error: unknown): DraftBlocker[] => {
+    if (!(error instanceof BungoError)) throw error;
+    return [{ id: "other", code: error.code, message: error.message }];
+  };
+  const out: DraftBlocker[] = [];
+  try {
+    const layers = loadLayers(project, story);
+    const locked = lockedInfo(loadLock(project));
+    const modules = resolveModules(layers, resolveGenre(layers));
+    if (goalOrNone(story, project) === null)
+      out.push({
+        id: "goal",
+        code: "goal_missing",
+        message: ROUND_NEEDS.goal(),
+        command: SETUP_GOAL_COMMAND,
+        alternative: `bungo goal --story ${story.id}`,
+      });
+    const missing: string[] = [];
+    let elsewhere = false;
+    for (const def of draftPlan(modules.switches)) {
+      const composition = composeRules(layers, def.stage, def.role, locked);
+      if (composition.route) continue;
+      const key = `${composition.stage}.${composition.role}`;
+      if (!missing.includes(key)) missing.push(key);
+      if (
+        composition.route_placeholder !== undefined &&
+        !composition.route_placeholder.endsWith("in shared:shared")
+      )
+        elsewhere = true;
+    }
+    if (missing.length > 0) {
+      // In the order init names them, then any other.
+      const order = (key: string): number => {
+        const at = (DRAFT_ROUTES as readonly string[]).indexOf(key);
+        return at === -1 ? DRAFT_ROUTES.length : at;
+      };
+      const routes = [...missing].sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+      out.push({
+        id: "routes",
+        code: "route_not_filled",
+        message: ROUND_NEEDS.routes(routes, elsewhere ? `${RULES_DIR}/layers/` : SHARED_REL),
+        routes,
+      });
+    }
+    if (!reviewLoopCap(layers))
+      out.push({ id: "round_cap", code: "no_round_cap", message: ROUND_NEEDS.cap() });
+    if (modules.switches.fill && !fillCaps(layers))
+      out.push({ id: "fill_cap", code: "no_fill_cap", message: NO_FILL_CAP });
+    const brief = storyBrief(layers);
+    if (
+      (brief.topic ?? story.topic ?? null) === null &&
+      (story.material ?? []).length === 0 &&
+      brief.material.length === 0
+    )
+      out.push({
+        id: "topic",
+        code: "nothing_to_write_from",
+        message: ROUND_NEEDS.topic(story.id),
+        command: `bungo story topic --story ${story.id} "<topic>"`,
+      });
+  } catch (error) {
+    return other(error);
+  }
+  if (out.length > 0) return out;
+  try {
+    assembleDraft(project, story.id, false);
+  } catch (error) {
+    return other(error);
+  }
+  return [];
+}
+
+/** The skills lock as `bungo lock` writes it now, from the skills on disk. */
+function lockNow(project: Project, sources: SkillSources): ReturnType<typeof buildLock> {
+  return buildLock(observeSkills(project, sources, undefined, true), {
+    policy: lockPolicy(sources),
+    nameAliases: sources.name_aliases ?? {},
+    digestOf: externalDigest(project, sources),
+  });
+}
+
 function writeNew(project: string, rel: string, value: unknown, created: string[]): void {
   const file = path.join(project, ...rel.split("/"));
   if (exists(file)) return;
@@ -8868,6 +9309,15 @@ export async function cmdInit(
       ROADMAP_DIR,
     ])
       ensureDir(path.join(root, ...dir.split("/")));
+    // The lock is there from the start, as `bungo lock` writes it for the
+    // skills on disk: none yet (D-102). Later it is that command's alone.
+    const laidOut = openProject(root);
+    writeNew(
+      root,
+      `${RULES_DIR}/skills-lock.json`,
+      lockNow(laidOut, loadSources(laidOut)).lock,
+      created,
+    );
     writeNew(
       root,
       `${STATE_DIR}/config.json`,
@@ -8916,31 +9366,25 @@ export async function cmdInit(
     }
   }
 
+  // What a round needs first, in the order `bungo next` names what is still
+  // missing (ROUND_NEEDS, D-102); then what is optional; then the round.
   const steps: string[] = [];
   if (fresh) {
+    if (!goalRecorded) steps.push(ROUND_NEEDS.goal());
+    steps.push(ROUND_NEEDS.routes(DRAFT_ROUTES));
+    if (options.maxRounds === undefined) steps.push(ROUND_NEEDS.cap());
+  }
+  if (story.topic === undefined && (story.material ?? []).length === 0)
+    steps.push(ROUND_NEEDS.topic(storyId));
+  if (fresh) {
     steps.push(
-      `Fill in the two routes in ${RULES_DIR}/layers/shared.json ("${DRAFT_ROUTES.join('" and "')}"): kind is the agent CLI, then its model and effort. bungo names no model.`,
-    );
-    if (options.maxRounds === undefined)
-      steps.push(
-        `Add "review_loop": {"max_rounds": <n>} to the same file: how many rounds are written before bungo asks you to accept or raise it. bungo has no number of its own.`,
-      );
-    steps.push(
-      `Put your principle and style skills under ${RULES_DIR}/skills/, register them in ${RULES_DIR}/skill-sources.json and in the layer's "skills", then run: bungo lock`,
+      `Optional: put your principle and style skills under ${RULES_DIR}/skills/, register them in ${RULES_DIR}/skill-sources.json and in the layer's "skills", then run: bungo lock`,
     );
     if (options.genre === undefined)
       steps.push(
         `Optional: declare the genres you write in under "genres" and choose one with "genre". A genre can carry its own principle skills and switch modules, e.g. {"kind": "fiction", "modules": {"fact_check": false}}.`,
       );
-    if (!goalRecorded)
-      steps.push(
-        `Say who this project writes for: bungo setup goal at a terminal, or relay the person's exact words: ${SETUP_GOAL_RELAY}`,
-      );
   }
-  if (story.topic === undefined && (story.material ?? []).length === 0)
-    steps.push(
-      `Say what the piece is about, or attach what it is written from: bungo story topic --story ${storyId} "<topic>"  ·  bungo story add-material --story ${storyId} <path>...`,
-    );
   steps.push(`Write a round: bungo draft --story ${storyId}`);
   steps.push(
     `Say how it reads: bungo feel --story ${storyId}   ·   take one: bungo accept --story ${storyId}`,
@@ -8964,6 +9408,7 @@ export async function cmdInit(
       ...storyLines(story, story.topic ?? null),
       "Next steps:",
       ...steps.map((step, i) => `  ${i + 1}. ${step}`),
+      `bungo next --story ${storyId} names the step that comes first, whenever you ask.`,
       ...(fresh
         ? [
             "Research, outline and fact check are optional modules. They are off until a rules layer switches them on.",

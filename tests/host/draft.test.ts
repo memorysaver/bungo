@@ -247,9 +247,14 @@ describe("draft: one command writes a round, end to end", () => {
     }
     expect(runsOf().map((r) => r.state)).toEqual(["adopted", "adopted", "adopted"]);
     expect((result.data["draft"] as { id: string }).id).toMatch(/^draft-r1-/);
-    // The staged path does not see draft runs as copy-stage candidates.
+    // The staged path does not see draft runs as copy-stage candidates: with
+    // the project's goal as its goal (D-102), it still stands at its first role.
     const next = cmdNext(world.deps, world.root, QUICK);
-    expect(next.data["next_action"]).toMatchObject({ kind: "human", gate: "goal-confirmed" });
+    expect(next.data["next_action"]).toMatchObject({
+      kind: "dispatch",
+      role: "researcher",
+      round: 1,
+    });
     expect(next.data["draft"]).toMatchObject({ rounds: 1, next: "feel" });
     expect(all(next)).toContain("Draft loop: round 1 of 3 waits for you");
     const status = cmdStatus(world.deps, world.root, { story: QUICK });

@@ -40,11 +40,30 @@ import { listStoryIds, loadStory, type Project, RULES_DIR } from "./project.ts";
 export interface SetupGoal {
   schema: "bungo-setup-goal/v1";
   project: { channel: string; language: string };
-  /** Defaults for each piece's goal. Each piece still gets its own confirmation. */
+  /** The goal of every piece that has none of its own: a round is written for it, and it confirms the goal gate (D-102). */
   answers: Record<GoalQuestion, string>;
   /** Relayed: the answers that were not given and kept what the project had. */
   kept_previous?: string[];
+  /** Relayed in more than one go: the answers kept from the earlier relay, which was not complete, and where that one came from. */
+  kept_partial?: { keys: string[]; source: PersonSource; recorded_at: string };
   /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
+  source: PersonSource;
+  recorded_at: string;
+}
+
+/**
+ * Answers to the project's default goal that were relayed before all five
+ * were there (D-102). They are no goal: nothing reads them as one. They wait
+ * beside it so that only what is missing has to be relayed, and go when the
+ * goal is recorded.
+ */
+export interface SetupGoalPartial {
+  schema: "bungo-setup-goal-partial/v1";
+  /** The answers given so far, each the person's words, under the goal's keys. */
+  answers: Partial<Record<"channel" | "language" | GoalQuestion, string>>;
+  /** The keys that have no answer yet. */
+  missing: string[];
+  /** The relay that gave the latest of them. */
   source: PersonSource;
   recorded_at: string;
 }
@@ -76,6 +95,8 @@ export interface WaiverFile {
 
 export interface Setup {
   goal: SetupGoal | null;
+  /** Answers relayed for a goal that is not complete yet; never a goal. */
+  goalPartial?: SetupGoalPartial | null;
   voice: SetupVoice | null;
   waivers: WaiverRecord[];
   extraTerms: string[];
@@ -90,9 +111,11 @@ export interface Setup {
 }
 
 export const SETUP_REL = `${RULES_DIR}/setup`;
+export const GOAL_PARTIAL_REL = `${SETUP_REL}/goal-partial.json`;
 
 export function setupFiles(project: Project): {
   goal: string;
+  goalPartial: string;
   voice: string;
   waivers: string;
   lint: string;
@@ -108,6 +131,7 @@ export function setupFiles(project: Project): {
 } {
   return {
     goal: path.join(project.setupDir, "goal.json"),
+    goalPartial: path.join(project.setupDir, "goal-partial.json"),
     voice: path.join(project.setupDir, "voice.json"),
     waivers: path.join(project.setupDir, "axis-waivers.json"),
     lint: path.join(project.setupDir, "axis-lint.json"),
@@ -148,6 +172,7 @@ export function loadSetup(project: Project): Setup {
   const decisions = readJsonIfExists(files.decisions) as VoiceCheckDecisionFile | undefined;
   return {
     goal,
+    goalPartial: (readJsonIfExists(files.goalPartial) ?? null) as SetupGoalPartial | null,
     voice,
     waivers: waiverFile?.waivers ?? [],
     extraTerms: lint?.extra_terms ?? [],
