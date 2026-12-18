@@ -37,21 +37,29 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-18T04:42:45.172Z
-updated_at: 2026-12-18T05:03:36.982Z
+updated_at: 2026-12-18T05:06:36.466Z
 data:
   verification:
     base: '9013e52'
-    candidate: c022323e03460d7ff5f5e2403c39701bf3e563e3
+    candidate: ad86b82ce5f113231dd5a1eb4a8edb5e0c53c91d
     checks:
       aep_check: PASS
       aep_spec_check: PASS
-      hygiene: grep over the diff clean; package-lock.json unchanged
-      npm_run_bundle: dist/cli.mjs as committed (sha256 399006f016d4e18d40abd59a4cba1e2a11185fc3fbc718d6961d42e0635efdd6), the same bytes when built again
+      hygiene: grep over the diff from c0b2119 clean; package.json and package-lock.json unchanged
+      npm_run_bundle: dist/cli.mjs as committed (sha256 3cf52ebf02605219513ea76d6fd5de9b9d0cba455731726c3d640327c6b57914), the same bytes when built again from git archive of the candidate
       npm_run_check: PASS (no warnings, lint errors or type errors in 128 files; 172 files formatted)
-      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1,412 tests)'
+      npm_test: 'PASS (npm test: 69 files, 1,413 tests)'
     not_checked: 'No video was generated: whether the three give better results is not measured.'
-    real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,608 characters (0.24.1: 8,086); each of the five faces written where its name stood, no name left in a shot; all sixteen negatives of the piece in the last line (370 characters), none twice; the eleven decimal seconds of the script inside their lines, the ten lines opened by whole seconds; no heading, no list. The final pass with nothing cut was accepted.'
+    real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,608 characters (0.24.1: 8,086); each of the five faces written where its name stood, no name left in a shot; all sixteen negatives of the piece in the last line (370 characters), none twice; the eleven decimal seconds of the script inside their lines, the ten lines opened by whole seconds; no heading, no list. The final pass with nothing cut was accepted. Assembled again by this candidate in a new copy of the run, final pass with nothing cut: the same 8,608 characters, byte for byte (sha256 99b70877c1f9ee5a2a3ab76f19fc7cc238848b1877cdce2be00183660cabaa30); the five faces at six places, seventeen sentences in the last line, eleven decimal seconds and ten whole-second headers as before.'
     recorded_on: 2026-12-18
     reproduced: 'On the prompt 0.24.1 assembled from a script that names five card expressions bare, gives sixteen negatives and has ten beats and one line on a half second: no face of the five, three negatives of the piece, no decimal second.'
+    review_1:
+      fixed: 'The two medium ones (D-100, C-61): a bare name that ends its clause is a face only where the words before it say whose face it is; the subtitles taken off a list take the word that joined it to them.'
+      not_fixed: The low findings and the nits, on the owner's instruction. The last name of a list now stays and is told (one of the low findings), as a consequence of the first fix.
+      reproduced: 'On c0b2119: 語氣理所當然。, 每個動作都很認真。 and 收銀機當機，阿傑愣住。 in a performance each had the name replaced by a face, with no note; the negative 字幕，或任何文字 was sent as 不要或任何文字。'
+      reviewed: c0b21195bfbdfa899f0773daf546ee33cbde4ffc
+      root_cause: The clause-end reading looked only at what follows the name and at a denying word before it, never at what the name is said of; the pattern for a list that opens with subtitles ended at the mark.
+      test_first: Three tests of the D-99 block (one new, two extended) failed on the source of c0b2119 and pass on the candidate.
+      verdict: 'request changes: two medium findings, nine low, three nits'
     root_cause: A card's expressions are not sent, and an unquoted name was read only beside a word for a face or as a whole field, so a name that ends a clause stayed and was only told to the agent; the last line took three negatives of the piece; no beat's second was printed.
     test_first: 'The fifteen tests named D-99 in tests/core/videoprompt.test.ts, run against the source of 9013e52: 13 failed, 2 passed (the two that pin what stays). All pass on the candidate.'
