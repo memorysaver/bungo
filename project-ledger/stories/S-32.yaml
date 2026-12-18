@@ -1,0 +1,58 @@
+schema_version: 1
+kind: story
+id: S-32
+title: A new project gets from init to a first round without the commands contradicting each other (0.24.2, issue 83)
+status: pending
+description: 'Implement C-63 (D-102), the seven items of issue 83, for release 0.24.2 on branch fix/video-prompt-details-0242, after S-31 on the same branch. The worktree was assigned before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: bungo draft''s own order of refusal, any change to what a goal is or to the README''s wording, a command that writes routes or a round cap.'
+refs:
+- C-63
+- D-102
+- D-58
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/README.md
+- docs/design/glitch-fixes.md
+- docs/design/onboarding.md
+- project-ledger/changes/C-63/specs/onboarding/spec.md
+- project-roadmap/decisions/D-102.md
+- src/cli.ts
+- src/core/model.ts
+- src/core/next.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/setup.ts
+- src/skill
+- tests
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-63
+changes:
+- C-63
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-18T06:38:17.725Z
+updated_at: 2026-12-18T06:39:53.579Z
+data:
+  verification:
+    base: 11f02f0 (S-31 on the same branch; the branch is based on 9013e52, 0.24.1)
+    candidate: 7200fa7e1bd310f1643c704670799d6aaecb3ddb
+    checks:
+      aep_check: PASS
+      aep_spec_check: PASS
+      hygiene: grep over the diff from 35e50c4 and over the new records clean; package.json (0.24.1) and package-lock.json (0.12.0) unchanged; nothing under docs-draft/ or examples/
+      npm_run_bundle: dist/cli.mjs as committed (sha256 30886d6366b301d07366599bfa1cb37cc737070ed5fbe8b0d1aba84d3fe1335d), the same bytes when built again from git archive of the candidate
+      npm_run_check: PASS (no warnings, lint errors or type errors in 129 files; 174 files formatted)
+      npm_test: 'PASS (npm test: 70 files, 1,443 tests)'
+    not_checked: No round was written in the walk (it needs an agent CLI and a model); that a filled project then gets bungo draft recommended and that the dry run assembles is covered by the tests only.
+    recorded_on: 2026-12-18
+    reproduced: 'With the CLI of 35e50c4 in an empty folder: bungo next exits 2 with "--story is required" before and after bungo init --brand; init prints the goal as its fifth step while next asks for it first and recommends bungo goal --story; after bungo setup goal both say bungo draft, which refuses for the placeholder routes; next --json then has draft.goal project-default beside goal-confirmed unsatisfied and three questions in next_action; setup goal relayed without a language exits 2 and keeps nothing; there is no skills-lock.json.'
+    root_cause: next required --story before it looked at the project; init and next each had their own list and order of what a round needs; next recommended a round from the round count alone, never asking what draft would refuse; the staged goal gate read only the piece's own goals while the draft loop also read the project's; a relayed goal with a missing answer threw before anything was kept; only bungo lock wrote the lock.
+    test_first: 'The 18 tests of tests/host/onboarding.test.ts, run against the source of 11f02f0: 18 failed. All pass on the candidate. Eleven older tests that pinned the earlier behaviour (the staged goal gate asking each piece, the order of init''s steps, nothing kept of a partial goal, no lock at init) were changed to the contract of C-63.'
+    walked: 'With the candidate''s dist/cli.mjs in an empty folder: next names bungo init --brand <brand> (exit 0); after init, next takes first-story, lists goal, routes, cap and topic in init''s order and says Next: bungo setup goal; setup goal with four answers exits 2, keeps them and names --language; the language alone completes the goal, and its hint lists routes, cap and topic and no draft; next --json then has goal-confirmed satisfied, draft.runnable false, three blockers and recommended null; skills-lock.json is there from init.'

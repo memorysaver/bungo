@@ -1,21 +1,23 @@
 schema_version: 1
 kind: story
 id: S-31
-title: The video model prompt gives back faces, negatives and decimal seconds (0.24.2)
+title: The video model prompt gives back faces, negatives and seconds (0.24.2)
 status: pending
-description: 'Implement C-61 (the contract of C-59 as corrected by D-99 and, after review 1 of the details, D-100; C-61 replaces C-60, never released) for release 0.24.2 on branch fix/video-prompt-details-0242, based on 9013e52 (0.24.1). The worktree was assigned before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: the punchline section, headings or lists in the model prompt, any change to the alignment sheet, any call to a video model.'
+description: 'Implement C-62 (the contract of C-59 as corrected by D-99, after review 1 of the details by D-100, and after a second reading by D-101; C-62 replaces C-61, which replaced C-60, neither released) for release 0.24.2 on branch fix/video-prompt-details-0242, based on 9013e52 (0.24.1). The worktree was assigned before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: the punchline section, headings or lists in the model prompt, any change to the alignment sheet, any call to a video model.'
 refs:
-- C-61
+- C-62
 - D-99
 - D-100
+- D-101
 - RM-85
 paths:
 - CHANGELOG.md
 - dist/cli.mjs
 - docs/design/README.md
 - docs/design/video-prompt.md
-- project-ledger/changes/C-61/specs/video-prompt/spec.md
+- project-ledger/changes/C-62/specs/video-prompt/spec.md
 - project-roadmap/decisions/D-100.md
+- project-roadmap/decisions/D-101.md
 - project-roadmap/decisions/D-99.md
 - src/core/packet.ts
 - src/core/videoparts.ts
@@ -27,9 +29,9 @@ depends_on: []
 layer: null
 wave: null
 release: null
-change: C-61
+change: C-62
 changes:
-- C-61
+- C-62
 owner: null
 required_checks:
 - test
@@ -37,18 +39,18 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-18T04:42:45.172Z
-updated_at: 2026-12-18T05:06:36.466Z
+updated_at: 2026-12-18T06:39:53.273Z
 data:
   verification:
     base: '9013e52'
-    candidate: ad86b82ce5f113231dd5a1eb4a8edb5e0c53c91d
+    candidate: 7200fa7e1bd310f1643c704670799d6aaecb3ddb
     checks:
       aep_check: PASS
       aep_spec_check: PASS
-      hygiene: grep over the diff from c0b2119 clean; package.json and package-lock.json unchanged
-      npm_run_bundle: dist/cli.mjs as committed (sha256 3cf52ebf02605219513ea76d6fd5de9b9d0cba455731726c3d640327c6b57914), the same bytes when built again from git archive of the candidate
-      npm_run_check: PASS (no warnings, lint errors or type errors in 128 files; 172 files formatted)
-      npm_test: 'PASS (npm test: 69 files, 1,413 tests)'
+      hygiene: grep over the diff from 35e50c4 and over the new records clean; package.json (0.24.1) and package-lock.json (0.12.0) unchanged; nothing under docs-draft/ or examples/
+      npm_run_bundle: dist/cli.mjs as committed (sha256 30886d6366b301d07366599bfa1cb37cc737070ed5fbe8b0d1aba84d3fe1335d), the same bytes when built again from git archive of the candidate
+      npm_run_check: PASS (no warnings, lint errors or type errors in 129 files; 174 files formatted)
+      npm_test: 'PASS (npm test: 70 files, 1,443 tests)'
     not_checked: 'No video was generated: whether the three give better results is not measured.'
     real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,608 characters (0.24.1: 8,086); each of the five faces written where its name stood, no name left in a shot; all sixteen negatives of the piece in the last line (370 characters), none twice; the eleven decimal seconds of the script inside their lines, the ten lines opened by whole seconds; no heading, no list. The final pass with nothing cut was accepted. Assembled again by this candidate in a new copy of the run, final pass with nothing cut: the same 8,608 characters, byte for byte (sha256 99b70877c1f9ee5a2a3ab76f19fc7cc238848b1877cdce2be00183660cabaa30); the five faces at six places, seventeen sentences in the last line, eleven decimal seconds and ten whole-second headers as before.'
     recorded_on: 2026-12-18
@@ -62,4 +64,12 @@ data:
       test_first: Three tests of the D-99 block (one new, two extended) failed on the source of c0b2119 and pass on the candidate.
       verdict: 'request changes: two medium findings, nine low, three nits'
     root_cause: A card's expressions are not sent, and an unquoted name was read only beside a word for a face or as a whole field, so a name that ends a clause stayed and was only told to the agent; the last line took three negatives of the piece; no beat's second was printed.
+    second_reading:
+      compared: The text the candidate 35e50c4 assembled from the same script, with a prompt of that script that had given the video model the right timing.
+      fixed: 'D-101, C-62: each beat of a shot with more than one says its seconds and a single beat none; a line says its second; a beat''s move says the seconds it runs and stands after the action that starts it; a move is one under either name; a face joins the words around it; an exception is sent as written.'
+      not_checked: 'No video was generated with the new text: whether the model now keeps the hand and the lift is not measured.'
+      real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,702 characters (35e50c4: 8,608); ten lines opened by whole seconds from 0 to 45 with no gap; 43 ranges of seconds inside them, 36 on beats and 7 on moves, 30 of them whole; six lines and cues at 4, 6, 7, 22, 38 and 41.5 s; the press of the button at 14–15 s and then 14–17 s，鏡頭升高, the crane down once; no 眉眼是 and one clause on the chin where two stood; no 時除外 that the script did not write. No heading, no list, three sections.'
+      reproduced: 'On 35e50c4: only the beats, lines and cues on a decimal second said their seconds, so no beat on whole seconds, no move and no line at a whole second had one; the crane up of the lift stood before the beat that presses its button; a crane down was told twice in one shot, once by its English name; 眉眼是 stood before a face told part by part and the chin was told twice in one sentence; three exceptions ended in 時除外 that their script did not write.'
+      root_cause: Seconds were printed only for a decimal; a beat's move was placed before its beat's action and had no seconds; the list of moves had neither 升高 and 下降 nor the English names inside a longer text; a face was put where its name stood without looking at the words beside it; 時 was added to every exception.
+      test_first: 'The twelve tests named D-101 in tests/core/videoprompt.test.ts, run against the source of 35e50c4: 11 failed, 1 passed (the one that pins a move staying ahead of an action that tells the time by it). All pass on the candidate.'
     test_first: 'The fifteen tests named D-99 in tests/core/videoprompt.test.ts, run against the source of 9013e52: 13 failed, 2 passed (the two that pin what stays). All pass on the candidate.'
