@@ -954,7 +954,7 @@ export function buildModelPrompt(input: {
       const stays =
         words === undefined
           ? `It is told in ${at.join(" and ")}.${late ? " The moment this beat gave it is lost with it." : ""}`
-          : `It is told at the moment of ${at.join(" and ")}, in the longer words of ${words}.`;
+          : `It is told at the moment of ${at.join(" and ")}, in the longer words of ${words}.${late ? " The moment this beat gave it is lost with it." : ""}`;
       notes.push(
         `${title} tells one camera move more than once: "${text}" (${from}) is left out of the model prompt, which names a move once. ${stays} If it is the same move, say it once, on the beat that makes it; if it is a second one, split the shot or give it another kind of move, in a new rewrite.`,
       );
@@ -1044,7 +1044,7 @@ export function buildModelPrompt(input: {
       // Only an action that tells the time by the move ("推近後，他轉身") has it first.
       const moves = b > 0 ? (beatMoves.get(index) ?? []) : [];
       for (const move of moves) moveParts.add(move);
-      const ahead = moves.length > 0 && tellsTimeByMove(action);
+      const ahead = moves.some((move) => tellsTimeByMove(action, move.text));
       // The beat says its seconds (D-99, D-101); the one the script marks says its whole second (D-95).
       const opens =
         beat?.keyframe === true && b > 0

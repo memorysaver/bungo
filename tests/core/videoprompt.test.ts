@@ -5745,8 +5745,8 @@ describe("review 1 of the template: music, moves, names and looks said in other 
     expect(moving(LONG, { 1: "推近", 2: "推近一點" }).line).toContain(
       `trembles. 9–10.5 s，鏡頭${LONG}。Anticipation`,
     );
-    // On the first beat there is no other moment.
-    expect(moving(LONG, { 0: "推近" }).line).toContain(`全景，${LONG}。`);
+    // The first beat opens with the shot, but its move can end before it does.
+    expect(moving(LONG, { 0: "推近" }).line).toContain(`7–9 s，鏡頭${LONG}。`);
     // A camera held still has none either: it stays the shot's, and the note says what went.
     const still = moving("鎖定機位，和眼睛一樣高", { 1: "推近到杯子", 2: "鎖定" });
     expect(still.line).toContain("全景，鎖定機位，和眼睛一樣高。");
@@ -5763,7 +5763,7 @@ describe("review 1 of the template: music, moves, names and looks said in other 
 
   test("a move the shot and its first beat both name starts with the shot (D-97)", () => {
     const built = moving(LONG, { 0: "推近", 1: "推近" });
-    expect(built.line).toContain(`全景，${LONG}。`);
+    expect(built.line).toContain(`7–9 s，鏡頭${LONG}。`);
     expect(built.line.match(/推近/gu)).toHaveLength(1);
     expect(built.all).toContain("The moment this beat gave it is lost with it.");
     // Also when a later beat says it in more words.
@@ -6622,6 +6622,59 @@ describe("whole seconds, moves in their order and faces that join (D-101)", () =
     expect(first).toContain("2.5–5 s，鏡頭向右橫搖，停在屋頂上。之後，阿傑從畫面左邊跑進來。");
   });
 
+  test("an action timed by an earlier pan keeps its interval before a different move", () => {
+    const built = timed((doc) => {
+      doc.scenes[3].camera.camera_move = "鏡頭右搖";
+      doc.scenes[3].beats[1].action = "右搖後，他按下按鈕。";
+      doc.scenes[3].beats[1].camera = "鏡頭升高";
+    });
+    const fourth = shotLine(built.markdown, 4);
+    expect(fourth).toContain("17–18 s，之後，他按下按鈕。17–21 s，鏡頭升高。");
+    expect(fourth.indexOf("鏡頭右搖")).toBeLessThan(fourth.indexOf("他按下按鈕"));
+  });
+
+  test.each([true, false])(
+    "the first beat keeps its move's interval when the shot wording is longer: %s",
+    (longShot) => {
+      const detail = "鏡頭下降，從石階上方的屋頂降到攤車旁的人眼高度，落在平視的全景";
+      const build = (through?: "end") =>
+        timed((doc) => {
+          doc.scenes[3].camera.camera_move = longShot ? detail : "Crane down";
+          doc.scenes[3].beats[0].camera = longShot ? "Crane down" : detail;
+          delete doc.scenes[3].beats[0].camera_through;
+          if (through) doc.scenes[3].beats[0].camera_through = through;
+        });
+      const fourth = shotLine(build().markdown, 4);
+      expect(fourth).toContain(`15–17 s，${detail}。`);
+      expect(count(fourth, "下降")).toBe(1);
+      expect(fourth.indexOf(detail)).toBeLessThan(fourth.indexOf("15–17 s，肉包"));
+      const whole = shotLine(build("end").markdown, 4);
+      expect(whole).toContain(`${detail}。`);
+      expect(whole).not.toMatch(/\d s，鏡頭下降/u);
+    },
+  );
+
+  test("a moving camera keeps its seconds when the subject stays still", () => {
+    const built = timed((doc) => {
+      doc.scenes[3].camera.camera_move = "起幅不動";
+      doc.scenes[3].beats[1].camera = "鏡頭升高，阿傑不動。";
+    });
+    expect(shotLine(built.markdown, 4)).toContain("17–21 s，鏡頭升高，阿傑不動。");
+  });
+
+  test.each(["固定機位", "機位固定", "鏡頭固定", "鏡頭完全不動", "Static"])(
+    "a still camera has no movement seconds: %s",
+    (camera) => {
+      const built = timed((doc) => {
+        doc.scenes[3].camera.camera_move = "起幅不動";
+        doc.scenes[3].beats[1].camera = camera;
+      });
+      const fourth = shotLine(built.markdown, 4);
+      expect(fourth).not.toContain("17–21 s，");
+      expect(fourth).toContain("17–18 s，他用右手拍下");
+    },
+  );
+
   test("a rise, a descent and a move named in English are one move, told once", () => {
     const built = timed();
     const [first, fourth] = [shotLine(built.markdown, 1), shotLine(built.markdown, 4)];
@@ -6728,14 +6781,18 @@ describe("whole seconds, moves in their order and faces that join (D-101)", () =
     expect(said("嘴巴在動", "說台詞時，以及當機時微張的嘴")).toBe(
       "不要嘴巴在動（說台詞時，以及當機時微張的嘴除外）。",
     );
+    expect(said("嘴巴在動", "當機時微張的嘴")).toBe("不要嘴巴在動（當機時微張的嘴除外）。");
     // One that says when keeps its own word for it, once.
     expect(said("嘴巴在動", "說台詞時")).toBe("不要嘴巴在動（說台詞時除外）。");
     expect(said("嘴巴在動", "當他說台詞的時候")).toBe("不要嘴巴在動（他說台詞時除外）。");
     expect(said("mouth movement", "when Pip speaks")).toBe(
       "不要 mouth movement（when Pip speaks 除外）。",
     );
-    const built = timed();
+    const built = timed((doc) => {
+      doc.piece.negatives.push({ text: "嘴巴在動", except: "當機時微張的嘴" });
+    });
     const last = lastLineOf(built.markdown);
+    expect(last).toContain("不要嘴巴在動（當機時微張的嘴除外）。");
     expect(last).toContain("不要小學生入鏡（石階中段的那一個鏡頭除外）。");
     expect(last).toContain("（阿傑的手被殘影拉長除外）。");
     expect(last).not.toMatch(/時時除外|鏡頭時除外/u);

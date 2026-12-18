@@ -80,7 +80,10 @@ The model prompt is Kling's own template, written as Chinese prose:
   opens the shot, with the framing. A later beat's move stands right after
   that beat's action, which starts it (`14–15 s，他拍下按鈕…。14–17 s，鏡頭
   升高：…`); only where the action tells the time by the move
-  (`推近後，他轉身`) does the move come first.
+  (`推近後，他轉身`) does that same move come first; a reference to an earlier
+  pan does not put a new rise ahead of the action. Deduplication keeps the
+  first beat's interval with the retained wording. A stationary subject
+  does not make a moving camera lose its seconds.
 - [Audio] ends with what is spoken. With no narration that is the sentence
   above; with narration and lines it is
   「只說上面引號裡的旁白和台詞，沒有其他說話聲。」, and with narration alone

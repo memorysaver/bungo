@@ -280,13 +280,19 @@ function inChinese(text: string, terms: Record<string, string>, word: RegExp): s
 /** A move by the name a script may give it in English, inside a text: "拍鈕起 crane up 隨吊籃上升" (D-101). */
 const named = (...names: string[]): string => `(?<![A-Za-z])(?:${names.join("|")})(?![A-Za-z])`;
 
+/** Still-camera names shared by deduplication and timing; a subject's stillness is not one. */
+const FIXED_CAMERA = new RegExp(
+  `鎖定|锁定|固定機位|固定机位|固定不動|固定不动|(?:機位|机位|鏡頭|镜头)固定|(?:機位|机位|鏡頭|镜头)(?:完全)?不[動动]|${named("locked[- ]off", "static", "does not move", "no movement")}`,
+  "iu",
+);
+
 /**
  * The moves a segment names once (D-95): each with the other words for the
  * same one. A rise and a descent are moves too, and so is a move named in
  * English where a text does not open with it (D-101).
  */
 const VERBS: readonly [name: string, form: RegExp][] = [
-  ["鎖定", /鎖定|锁定|固定機位|固定机位|固定不動|機位固定|鏡頭固定|(?:機位|鏡頭)(?:完全)?不動/u],
+  ["鎖定", FIXED_CAMERA],
   ["推近", new RegExp(`推近|推進|推进|推鏡|推向|推到|推上|${named("push in", "dolly in")}`, "iu")],
   [
     "拉遠",
@@ -375,9 +381,12 @@ function anchorIn(
   };
 }
 
-/** Whether a text tells the time by a camera move ("推近後，他轉身"): the move has to be told before it (D-101). */
-export const tellsTimeByMove = (text: string): boolean =>
-  clausesOf(text).some((clause) => anchorIn(clause) !== null);
+/** Whether a text tells the time by this camera move, which then has to be told before it (D-101). */
+export const tellsTimeByMove = (text: string, move: string): boolean =>
+  clausesOf(text).some((clause) => {
+    const anchor = anchorIn(clause);
+    return anchor !== null && verbsIn(move).includes(anchor.verb);
+  });
 
 /** A text without what it quotes and without the moves it rules out: a move that is denied is none (D-97). */
 const moving = (text: string): string => outside(text).replace(NOT_MOVED, "");
@@ -521,7 +530,6 @@ export function eachMoveOnce(texts: readonly CameraText[]): {
       !other ||
       !isShots(other) ||
       first !== piece ||
-      given(piece).beat === 0 ||
       other.verbs.includes("鎖定") ||
       other.verbs.join() !== piece.verbs.join() ||
       again.some(({ moves }) => moves.some((verb) => other.verbs.includes(verb)))
@@ -697,9 +705,8 @@ export function framing(camera: Pick<SceneCamera, "shot_size" | "camera_move">):
 
 /** A camera text that holds the camera still: it has no moment of its own (D-96), so no seconds either (D-101). */
 export const holdsStill = (text: string): boolean =>
-  /鎖定|锁定|不動|不动|(?<![A-Za-z])(?:locked[- ]off|static|does not move|no movement)(?![A-Za-z])/iu.test(
-    moving(text),
-  );
+  !verbsIn(text).some((verb) => verb !== "鎖定") &&
+  (FIXED_CAMERA.test(moving(text)) || /^(?:起幅)?不[動动](?:[，；。,;.]|$)/u.test(open(text)));
 
 /**
  * A beat's camera text: a known term in Chinese, and "鏡頭" before a move
@@ -1167,7 +1174,10 @@ export function negativeSentence(negative: { text: string; except?: string | und
   const given =
     negative.except === undefined
       ? ""
-      : open(negative.except).replace(/^(?:當|当|除了|除非|except\s+)/iu, "");
+      : open(negative.except).replace(
+          /^(?:[當当](?=[他她它你我](?:們|们)?.+(?:時候|时候|時|时)$)|除了|除非|except\s+)/iu,
+          "",
+        );
   const when = /(?:的)?(?:時候|时候|時|时)$/u;
   const excepted = when.test(given) ? `${given.replace(when, "")}時` : given;
   const except =
