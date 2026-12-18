@@ -88,7 +88,9 @@ The model prompt is Kling's own template, written as Chinese prose:
   A name in quotes is read where its clause speaks of a face, or anywhere
   in a performance or a state; a bare name is read in a performance or a
   state where it ends its clause (`阿傑當機，捧著肉包的手停在胸口。`,
-  `側臉對著鏡頭，是決意。`). A field that already says the face in the card's
+  `側臉對著鏡頭，是決意。`) and nothing stands before it there but whose face
+  it is: a card that has expressions, a pronoun, a word for the face, 是,
+  還是 or 也. After any other word it is a word (`語氣理所當然。`). A field that already says the face in the card's
   words keeps its name and gets nothing added. Any other name stays as
   written, and is a warning for you.
 - There are no headings, no bullets and no labels, and no [Asset Roles]: a

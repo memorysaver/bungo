@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-99)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-100)
 
 Status: the split is accepted and released in 0.24.0; the format of the
 model prompt (D-95) is accepted and implemented for 0.24.1, not released.
@@ -14,10 +14,13 @@ contract of 0.24.1 and replaces C-55 (and C-56 to C-58, never released); story S
 D-99, implemented for 0.24.2 and not released, gives back three things the
 template dropped from a script that 0.23 had printed whole: the face behind
 an expression's bare name, every negative past the third, and a beat's second
-where it has a decimal. Change C-60 carries the contract from 0.24.2 on and
-replaces C-59; story S-31. Where an older part below differs from "The format
-of the model prompt", that section holds, and "What 0.24.2 gives back" says
-what D-99 changed in it.
+where it has a decimal. D-100, after a review of that, reads a bare name as a
+face only where the words before it say whose face it is, and takes the word
+that joined a list to its subtitles off with them. Change C-61 carries the
+contract from 0.24.2 on and replaces C-59 (and C-60, never released); story
+S-31. Where an older part below differs from "The format of the model
+prompt", that section holds, and "What 0.24.2 gives back" says what D-99 and
+D-100 changed in it.
 
 D-82 gives the output two parts, the model prompt and the alignment sheet
 (`alignment.md`, for the person), and says each thing once. D-84, after
@@ -918,7 +921,9 @@ of their own aside: the first, or the one with an exception, and the other is
 in `model.left_out`; two with different exceptions both stay. What a quote
 holds counts as written (D-94). A list that opens with subtitles
 ("字幕、片名、浮水印") goes on without them, because the line has just said so,
-unless the ban on subtitles has an exception of its own. Nothing is left out
+unless the ban on subtitles has an exception of its own. A word that joins
+the rest to them after a mark goes with them ("字幕，或任何文字" is sent as
+不要任何文字。, D-100). Nothing is left out
 for its number. A line over 400 characters (`NEGATIVES_GUIDE`, a guide and no
 limit) is a note to the agent with its length; the final pass may cut any of
 the piece's own, never a standing one. With a drawn or animated look the agent
@@ -947,13 +952,19 @@ what is seen, and where it speaks of both ("臉上寫著「決意」") it stays 
 agent is told (D-97). Unquoted names are looked for in a performance, a state and a
 card only, and one of a single character only where it stands alone, so "好笑"
 is never the expression "笑" (D-96). In a performance or a state, an unquoted
-name of two or more characters that ends its clause is the card's (D-99):
+name of two or more characters that ends its clause is the card's (D-99)
+where the words before it in that clause say whose face it is (D-100):
 "阿傑當機，捧著肉包的手停在胸口。" and "婆婆理所當然，只有手腕在動。" say what the
-card says the face does. 是 at the head of such a clause goes with the name
-("側臉對著鏡頭，是決意。"); after a word of its own it stays ("眉眼是…"). A name
-the clause goes on after ("理所當然地開口"), one in a list ("當機、發呆") and one
-whose clause before it may deny it ("沒有當機") stay as written, and the agent
-is told. So does one in an action or a sound, with no note: what happens is
+card says the face does. Those words are none; only 是, 還是, 也 or another
+such word (都, 又, 仍然); or words that end in the name of a card that has
+expressions, in a pronoun for a person (他, 她, 兩人) or in a word for the
+face (眉眼, 臉), with or without such a word after it ("婆婆還是理所當然，").
+是 at the head of such a clause goes with the name ("側臉對著鏡頭，是決意。");
+after a word of its own it stays ("眉眼是…"). An expression's name is a word
+too, so after any other word it is one: "語氣理所當然。" and
+"收銀機當機，阿傑愣住。" stay as written, and the agent is told. So do a name
+the clause goes on after ("理所當然地開口"), one in a list ("當機、發呆",
+"發呆、當機，") and one whose clause before it may deny it ("沒有當機"). So does one in an action or a sound, with no note: what happens is
 no face. A field that already says the face in the card's words, whatever
 marks join them, keeps its name and gets nothing added, and one face is
 written once in a field; each field that names it in another shot or beat is
@@ -972,7 +983,7 @@ only a new rewrite mends it and the person has nothing to decide there.
 There is no [Asset Roles] block: a text-to-video request has no asset.
 Scene ids never appear in the prompt.
 
-### What 0.24.2 gives back (D-99)
+### What 0.24.2 gives back (D-99, D-100)
 
 The owner compared two prompts made from one script, a 45-second piece of ten
 shots: the one 0.23 printed, section by section, and the one 0.24.1 assembled
@@ -992,7 +1003,13 @@ each. What it did not do is read them. The script names them as "<who><name>，"
 "，是<name>。": a name with no quotes and no word for a
 face beside it, which D-96 left as written. D-99 reads the one place where
 such a name can only be the face, the end of a clause in a field that tells
-how someone acts, and leaves every other as it was.
+how someone acts, and leaves every other as it was. D-100, after a review,
+adds what that place needs: the words before the name in its clause have to
+say whose face it is. Without that, "語氣理所當然。" gave a voice a face and
+"收銀機當機，" gave one to a machine, with no note. A card's kind is a free
+word, so "whose" is a card that has expressions, a pronoun for a person or a
+word for the face; a character whose card gives no expression does not make
+a name a face, and the agent is told of the name.
 
 Out of scope, and unchanged: the punchline section, headings and lists stay
 out of the model prompt; the alignment sheet; every check of the script.
@@ -1521,12 +1538,14 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios from 0.24.2 on are in change C-60
-(`project-ledger/changes/C-60/specs/video-prompt/spec.md`), which replaces
+The scenarios from 0.24.2 on are in change C-61
+(`project-ledger/changes/C-61/specs/video-prompt/spec.md`), which replaces
 C-59, gives `whole-seconds` its decimal beats, takes `negatives-limit` out
 and adds: negatives-all, negatives-once, subtitles-in-a-list, negatives-long,
 bare-name-ends-clause, bare-name-stays, face-already-said, decimal-beats,
-decimal-and-keyframe, final-pass-beat-seconds, details-golden.
+decimal-and-keyframe, final-pass-beat-seconds, details-golden, and, with
+D-100, subtitles-joined-by-a-word and bare-name-of-no-face. C-60, never
+released, held the same without those two.
 
 The scenarios of 0.24.1 are in change C-59
 (`project-ledger/changes/C-59/specs/video-prompt/spec.md`), which replaces
