@@ -39,20 +39,20 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-18T04:42:45.172Z
-updated_at: 2026-12-18T07:10:18.161Z
+updated_at: 2026-12-18T07:22:26.234Z
 data:
   verification:
     base: '9013e52'
-    candidate: 9e845b3e099d759be558c2385d44242e132e5a3b
+    candidate: 484380074635aa7713a4938c339c48bd5a65fd4d
     checks:
-      aep_check: 'PASS: 1,008 records before these evidence updates.'
+      aep_check: 'PASS: 1,010 records before review 4 evidence and lesson updates.'
       aep_spec_check: PASS.
-      hygiene: 'PASS: no prohibited names, local machine paths or emails added to tracked content. Package and lock untouched (0.24.1 and 0.12.0); no examples, local draft docs, README or lifecycle changes. New commits use a privacy address.'
-      npm_run_bundle: 'PASS: npm run bundle; a fresh git archive rebuild is byte-identical, sha256 b79e7f4f98080b49e38ff26f23fdb9abd47053c7519f3210bc9f0f970fd521a8.'
-      npm_run_check: 'PASS: 174 files formatted, zero warnings, lint or type errors in 129 files on the committed candidate.'
-      npm_test: 'PASS: 1,456 tests in 70 files on the committed candidate.'
+      hygiene: 'PASS: no prohibited names, local paths or personal emails added. Package and lock untouched (0.24.1 and 0.12.0); no examples, local draft docs, README or lifecycle changes. New commits use the GitHub privacy address.'
+      npm_run_bundle: 'PASS: npm run bundle; fresh candidate archive rebuild is byte-identical, sha256 184e128559f2ddac5be5676535a8a7caafbb42a072b2b1f1dda5201e4caf1857.'
+      npm_run_check: 'PASS: 174 formatted files, zero warnings, lint or type errors in 129 files on the committed candidate.'
+      npm_test: 'PASS: 1,463 tests in 70 files on the committed candidate.'
     not_checked: 'No video was generated: whether the three give better results is not measured.'
-    prior_candidate: 7200fa7e1bd310f1643c704670799d6aaecb3ddb
+    prior_candidate: 9e845b3e099d759be558c2385d44242e132e5a3b
     real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,608 characters (0.24.1: 8,086); each of the five faces written where its name stood, no name left in a shot; all sixteen negatives of the piece in the last line (370 characters), none twice; the eleven decimal seconds of the script inside their lines, the ten lines opened by whole seconds; no heading, no list. The final pass with nothing cut was accepted. Assembled again by this candidate in a new copy of the run, final pass with nothing cut: the same 8,608 characters, byte for byte (sha256 99b70877c1f9ee5a2a3ab76f19fc7cc238848b1877cdce2be00183660cabaa30); the five faces at six places, seventeen sentences in the last line, eleven decimal seconds and ten whole-second headers as before.'
     recorded_on: 2026-12-18
     reproduced: 'On the prompt 0.24.1 assembled from a script that names five card expressions bare, gives sixteen negatives and has ten beats and one line on a half second: no face of the five, three negatives of the piece, no decimal second.'
@@ -75,6 +75,17 @@ data:
       test_first: 'Before implementation, the two focused files had 11 failures and 283 passes, reproducing all six findings. Retained output: fix3-test-first.txt in the external fix report directory. After the fixes, the focused video, onboarding, relay and skill files pass all 345 tests.'
       tests: Nine added parameterized camera cases, standalone 當機 exception in both helper and assembled final line, and two older assertions corrected to require first-beat timing. Matching pan, whole-shot and fixed-camera boundaries remain covered.
       verification_method: Both stories use the pre-assigned branch without a native attempt, as their descriptions specify. Native verify plan reports no active attempt. Configured checks were run directly on the committed candidate and recorded here; no native verification receipt, integration or acceptance is claimed.
+    review_4:
+      candidate: 484380074635aa7713a4938c339c48bd5a65fd4d
+      evidence: External FIX4_REPORT.md, fix4-test-first.txt, fix4-focused.txt, fix4-npm-test.txt, fix4-npm-check.txt, fix4-bundle-reproducible.txt and fix4-regression/checks.json.
+      fixed: Recognize 不動 clauses with camera/frame subjects or no other subject, including the beatCamera prefix. Preserve the real-movement guard and existing fixed-camera forms.
+      lesson: 'LL-12: test camera/frame stillness and stationary-subject timing together through assembled beat text.'
+      real_script: 'Old 0.23 story and rewrite: assembly dry run, assembly, unchanged final-pass dry run and final pass all exit 0, only in a temporary copy. Final prompt: 8,702 characters, byte-identical to the review 3 prompt; sha256 443b82474d0745d2bbca138171316bcd21f6f8b5c6e1fe93e5716dd626ad044b. Timing, action order, faces, negatives and three-section format checks pass. Original project file hashes unchanged; temporary copy removed.'
+      reviewed: 7083db113c09dd0d5613a18fa82c226458f7d7b3
+      root_cause: The narrowed stillness pattern only accepted bare 起幅不動; beatCamera adds 鏡頭. Camera/frame subjects and 停住 were missed.
+      scope: Only review 4 M1. Low findings and nits are not changed; no version bump, integration or publication.
+      test_first: 'Seven added parameterized assembly cases: 起幅不動, 畫面不動, 鏡頭停住不動, 機位停住不動, 机位停住不动, 不動 and 停住不動. Before the fix: 6 failed, 273 passed; afterward: 279 passed. Existing 鏡頭升高，阿傑不動 and fixed-camera checks pass.'
+      verification_method: S-31 retains its assigned branch without a native attempt. aep verify plan reports no active attempt. Native runbook progress/read-log binding and native verification receipts are skipped for that reason; the runbook steps were performed directly and results retained here, as the story specifies. No native acceptance or delivery is claimed.
     root_cause: A card's expressions are not sent, and an unquoted name was read only beside a word for a face or as a whole field, so a name that ends a clause stayed and was only told to the agent; the last line took three negatives of the piece; no beat's second was printed.
     second_reading:
       compared: The text the candidate 35e50c4 assembled from the same script, with a prompt of that script that had given the video model the right timing.
