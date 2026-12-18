@@ -15,9 +15,11 @@ person, and pass on what they say, word for word.
 
 1. Read the project's own `AGENTS.md` and `README.md` first. They say what
    the project is and what your person expects.
-2. When you come back to a project, ask where things stand before you do
-   anything: `bungo next --story <id>` and `bungo status`. Neither starts
-   or changes anything.
+2. When you come to a project, new or not, ask where things stand before
+   you do anything: `bungo next --story <id>` and `bungo status`. Neither
+   starts or changes anything. `bungo next` without `--story` takes the
+   project's only story, lists them when there are several, and where
+   nothing is laid out yet says how to start (`bungo init --brand <brand>`).
 3. Do the one command `next` names. Then read what it printed.
 
 `bungo --help` is the command map. `bungo <command> --help` gives the exact
@@ -29,15 +31,20 @@ arguments of one command.
 goal → draft → (read it to your person) → feel → draft → … → accept
 ```
 
-| `next` says       | Run                                                                          | Then                                                       |
-| ----------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| no goal on record | `bungo goal`, with their words                                               | see the procedure `setup`                                  |
-| `draft`           | `bungo draft --story <id>`                                                   | read the round to your person: procedure `draft`           |
-| `feel`            | ask your person how it reads                                                 | relay their words with `bungo feel`: procedure `feel`      |
-| `cap`             | tell your person the cap is reached                                          | they accept one, or they raise it: `bungo story limits`    |
-| `accepted`        | `recommended` if it is not null (the next recorded stage); otherwise nothing | publishing is your person's to do; bungo publishes nothing |
+| `next` says                   | Run                                                                                      | Then                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| a round cannot be written yet | what it lists first: `bungo setup goal` with their words, the routes, the cap, the topic | see the procedure `setup`                                  |
+| `draft`                       | `bungo draft --story <id>`                                                               | read the round to your person: procedure `draft`           |
+| `feel`                        | ask your person how it reads                                                             | relay their words with `bungo feel`: procedure `feel`      |
+| `cap`                         | tell your person the cap is reached                                                      | they accept one, or they raise it: `bungo story limits`    |
+| `accepted`                    | `recommended` if it is not null (the next recorded stage); otherwise nothing             | publishing is your person's to do; bungo publishes nothing |
 
-Follow `recommended` in `bungo next --json`. It is null for a piece your
+Follow `recommended` in `bungo next --json`. A round is recommended only
+when `bungo draft` would write it: while something it needs is missing,
+`draft.runnable` is false, `draft.blockers` lists every such thing in the
+order to fill it in, and `recommended` is the first one's command, or null
+where it is written into a rules layer (a route, the round cap). Otherwise
+it is null for a piece your
 person accepted (a variant or their own text, also before any round):
 their words reopen it, and text accepted before any round can also be
 drafted from with `bungo draft`. When an accepted rewrite is the latest of
@@ -46,8 +53,12 @@ production handoff unless a handoff of that rewrite is on record (made
 before or after the acceptance); then null. Where it would be null and a
 workflow is on record (`bungo workflow`, below), `recommended` is the next
 stage of the process your person's pieces went through instead. `next_action` is the staged
-path's step, never a recommendation: a step that would dispatch or ask for the
-stage's goal is `runnable: false` where a role of that stage has no route.
+path's step, never a recommendation: a step that would dispatch is
+`runnable: false` where a role of that stage has no route. The one case
+where the two are the same command is a project with no goal: both name
+`bungo setup goal`, and `next_action.alternative` the command for this
+piece alone. The project's goal confirms the staged path's goal gate
+(`goal-confirmed`) for every piece that has no goal of its own.
 
 When your person wants the piece to have an effect, such as getting the
 click, they name it with their goal (`bungo goal --effect <name>`). bungo
