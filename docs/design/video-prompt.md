@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-98)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-99)
 
 Status: the split is accepted and released in 0.24.0; the format of the
 model prompt (D-95) is accepted and implemented for 0.24.1, not released.
@@ -10,8 +10,14 @@ D-97, after the second, keeps a text and tells the agent wherever those rules
 do not fit. D-98, after a reading of a whole prompt made by this version,
 takes the moves that only tell the time out of the other fields, opens a shot
 with its own way in, and gives narration its sentence. Change C-59 carries the
-contract from 0.24.1 on and replaces C-55 (and C-56 to C-58, never released); story S-30, roadmap item RM-85. Where an older part
-below differs from "The format of the model prompt", that section holds.
+contract of 0.24.1 and replaces C-55 (and C-56 to C-58, never released); story S-30, roadmap item RM-85.
+D-99, implemented for 0.24.2 and not released, gives back three things the
+template dropped from a script that 0.23 had printed whole: the face behind
+an expression's bare name, every negative past the third, and a beat's second
+where it has a decimal. Change C-60 carries the contract from 0.24.2 on and
+replaces C-59; story S-31. Where an older part below differs from "The format
+of the model prompt", that section holds, and "What 0.24.2 gives back" says
+what D-99 changed in it.
 
 D-82 gives the output two parts, the model prompt and the alignment sheet
 (`alignment.md`, for the person), and says each thing once. D-84, after
@@ -783,7 +789,7 @@ or `edit` use it (D-70): an edit made before the next derive names the
 person's step by the same id, and is never checked against the stored
 `video-prompt` and then applied to bungo's stage.
 
-## The two parts and the target (D-82 to D-98)
+## The two parts and the target (D-82 to D-99)
 
 ### The request
 
@@ -799,20 +805,20 @@ named Kling 4.5 as the target.
 
 ### What goes where
 
-| Content                                  | Model prompt                      | Alignment sheet                                                                                   |
-| ---------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Length and shots                         | The first sentence                | The title and the sentence of D-73 in full, each shot's seconds and scene id, the duration to set |
-| `For: <label>`                           | Never                             | Yes                                                                                               |
-| Art direction, cards, continuity         | Yes, in [Overall Settings]        | No                                                                                                |
-| The piece's performance                  | Yes, in [Overall Settings]        | No                                                                                                |
-| Beats, camera, performance, sound, lines | Yes, one paragraph a shot         | No                                                                                                |
-| The piece's sound, the lock's sentence   | Yes, in [Audio]                   | No                                                                                                |
-| Negatives                                | Yes, the last line, three of them | No                                                                                                |
-| Punchline                                | Never                             | Yes                                                                                               |
-| Reasons (`serves`, a colour's `why`)     | Never                             | Yes                                                                                               |
-| A camera's `motivation`                  | Never, from 0.24.1 (D-95)         | Where a camera text is quoted, as before                                                          |
-| Warnings                                 | Never                             | Yes                                                                                               |
-| What goes against the target's format    | As the field has it               | Never: for the agent alone (D-95)                                                                 |
+| Content                                  | Model prompt                  | Alignment sheet                                                                                   |
+| ---------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| Length and shots                         | The first sentence            | The title and the sentence of D-73 in full, each shot's seconds and scene id, the duration to set |
+| `For: <label>`                           | Never                         | Yes                                                                                               |
+| Art direction, cards, continuity         | Yes, in [Overall Settings]    | No                                                                                                |
+| The piece's performance                  | Yes, in [Overall Settings]    | No                                                                                                |
+| Beats, camera, performance, sound, lines | Yes, one paragraph a shot     | No                                                                                                |
+| The piece's sound, the lock's sentence   | Yes, in [Audio]               | No                                                                                                |
+| Negatives                                | Yes, the last line, each once | No                                                                                                |
+| Punchline                                | Never                         | Yes                                                                                               |
+| Reasons (`serves`, a colour's `why`)     | Never                         | Yes                                                                                               |
+| A camera's `motivation`                  | Never, from 0.24.1 (D-95)     | Where a camera text is quoted, as before                                                          |
+| Warnings                                 | Never                         | Yes                                                                                               |
+| What goes against the target's format    | As the field has it           | Never: for the agent alone (D-95)                                                                 |
 
 ### The format of the model prompt, from 0.24.1 (D-95)
 
@@ -831,12 +837,12 @@ on the script's meaning stay as they were.
 
 [Sequence of Events]
 0–5 s：<cut>，<framing>，<move>。<how it starts>。<actions, each with its performance, sounds and lines>。<how it ends>。
-5–10 s：…
+5–10 s：…<an action>。7–8.5 s，<an action on a decimal second>。8.5–10 s，<the next>。…
 
 [Audio]
 <music, ambience and effects of the whole piece>。沒有旁白，只說上面引號裡的台詞。
 
-不要字幕。<不要背景音樂。>不要<at most three risks of this piece>。
+不要字幕。<不要背景音樂。>不要<a risk of this piece>。不要<the next>。
 ```
 
 **[Overall Settings].** The first sentence is the length, the frame (16:9
@@ -846,9 +852,9 @@ when they are not, "1 個鏡頭，一鏡到底，中間不剪接" for one shot. 
 person's anchor word for word, what the piece adds, the lens, focus, light
 and colour every shot shares, and `piece.performance`: a tone that holds
 from the first second to the last is a setting, and no shot repeats it. The
-cards are a sentence each, by kind. A card's expressions are not sent; a
-name of one in a field is written as what its text says the face does. The
-space, the light and the hands follow 全片一致：.
+cards are a sentence each, by kind. A card's expressions are not sent as a
+list; a name of one in a field is written as what its text says the face does
+("Expressions", below). The space, the light and the hands follow 全片一致：.
 
 **[Sequence of Events].** One line a shot, opened by its whole seconds,
 from 0 to the end with no gap. A scene's `timing_seconds` is therefore a
@@ -861,10 +867,13 @@ the side it cuts to: "剪到下一鏡" at the head of a shot points the wrong wa
 What the shot before says of its way out is used only where this one gives
 none, or only the same kind of cut; otherwise it is in `model.not_sent`, with
 a note (D-98).
-A beat's second is not printed: the order tells it. A beat may still start on
-a decimal, which orders its lines and its sounds. The one exception is the
-beat a scene marks `keyframe: true`, at most one, on a whole second, printed
-as 「第 N 秒」. A line is `說話者說："…"`, word for word, after the action of
+A beat on whole seconds prints no second: the order tells it. A beat that
+starts or ends on a decimal opens with its own seconds, from the piece's
+start (`9–10.5 s，`), and a line or a cue at a decimal second that its beat
+has not written opens with that second (`3.5 s，婆婆說："慢慢來。"`), once for
+all that is heard at it (D-99). The seconds that open the line stay whole. The
+beat a scene marks `keyframe: true`, at most one, on a whole second, is
+printed as 「第 N 秒」 and with no other seconds. A line is `說話者說："…"`, word for word, after the action of
 the beat it starts in; a cue on quoted words follows the line that says
 them, found as the check finds it (under a shot book only narration is
 quoted; words said at two seconds name neither, and the cue stays with the
@@ -902,13 +911,22 @@ agent (D-98). Music that enters at a beat is that beat's sound.
 a word there makes a note; a word in the look does not count (D-98).
 
 **The last line.** No heading and no lead: 不要字幕。 always, 不要背景音樂。
-when the piece says it has none, and at most three of its own, the layers'
-first. A fourth is not sent, and the agent is told which. With a drawn or
-animated look the one against a realistic texture is always among the
-three, because the guide asks for it by name; a look that denies the word
-("不是動畫") is not drawn, and one that calls itself filmed or lifelike is
-asked for no such negative (D-96). A ban on narration is the audio's sentence
-already.
+when the piece says it has none, and then every negative of the layers and
+the piece, the layers' first, each a sentence and each once (D-99; D-95 sent
+three and told the agent of the rest). Two in the same words are one, a 不要
+of their own aside: the first, or the one with an exception, and the other is
+in `model.left_out`; two with different exceptions both stay. What a quote
+holds counts as written (D-94). A list that opens with subtitles
+("字幕、片名、浮水印") goes on without them, because the line has just said so,
+unless the ban on subtitles has an exception of its own. Nothing is left out
+for its number. A line over 400 characters (`NEGATIVES_GUIDE`, a guide and no
+limit) is a note to the agent with its length; the final pass may cut any of
+the piece's own, never a standing one. With a drawn or animated look the agent
+is told when no negative is against a realistic texture, because the guide
+asks for that one by name; a look that denies the word ("不是動畫") is not
+drawn, and one that calls itself filmed or lifelike is asked for no such
+negative (D-96). A ban on narration and nothing else is the audio's sentence
+already; one that says more ("旁白，或台詞以外的說話聲") is sent.
 
 That the piece has no music is read clause by clause (D-96): "全片沒有配樂，
 只有環境音。" says it. Beside a clause that sets a time, or after a colon
@@ -928,20 +946,63 @@ or a state; where the clause speaks of writing (a poster, a sign) it stays as
 what is seen, and where it speaks of both ("臉上寫著「決意」") it stays and the
 agent is told (D-97). Unquoted names are looked for in a performance, a state and a
 card only, and one of a single character only where it stands alone, so "好笑"
-is never the expression "笑" (D-96).
+is never the expression "笑" (D-96). In a performance or a state, an unquoted
+name of two or more characters that ends its clause is the card's (D-99):
+"阿傑當機，捧著肉包的手停在胸口。" and "婆婆理所當然，只有手腕在動。" say what the
+card says the face does. 是 at the head of such a clause goes with the name
+("側臉對著鏡頭，是決意。"); after a word of its own it stays ("眉眼是…"). A name
+the clause goes on after ("理所當然地開口"), one in a list ("當機、發呆") and one
+whose clause before it may deny it ("沒有當機") stay as written, and the agent
+is told. So does one in an action or a sound, with no note: what happens is
+no face. A field that already says the face in the card's words, whatever
+marks join them, keeps its name and gets nothing added, and one face is
+written once in a field; each field that names it in another shot or beat is
+given it again, because a shot's line has to stand by itself.
 
 **What bungo writes and what it does not.** It writes the connecting words
 above, puts marks between Chinese words in Chinese, joins a field's lines,
 and gives the few camera and cut terms it knows in Chinese where they open a
 field ("hard cut", "locked off", "wide"). It translates nothing else and
 rewrites no field. What a field says against the format (words that are not
-Chinese, a second with a decimal, a move told twice, an expression's name
-bungo could not place, a fourth negative) is a note: in `warnings` and
+Chinese, a second with a decimal that a field writes itself, a move told
+twice, an expression's name bungo could not place) is a note: in `warnings` and
 above the sheet, under "For you, the agent", and never on the sheet, because
 only a new rewrite mends it and the person has nothing to decide there.
 
 There is no [Asset Roles] block: a text-to-video request has no asset.
 Scene ids never appear in the prompt.
+
+### What 0.24.2 gives back (D-99)
+
+The owner compared two prompts made from one script, a 45-second piece of ten
+shots: the one 0.23 printed, section by section, and the one 0.24.1 assembled
+in Kling's template. The template held, and three kinds of information were
+gone.
+
+| What 0.23 printed                                 | In the prompt of 0.24.1         | Why                                                                                     | From 0.24.2                                           |
+| ------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Five expressions under their cards, name and face | Six names in the shots, no face | Cards' expressions are not sent, and a bare name was read only beside a word for a face | The face, where the name ends its clause              |
+| Sixteen negatives                                 | Three, and 不要字幕。           | D-95 sent three of the piece's own                                                      | All, each once                                        |
+| Ten beats and one line on a half second           | No second inside a line         | D-95 printed no beat's second                                                           | The seconds of a beat, a line or a cue with a decimal |
+
+The names were not lost to a label or a lookup: the script holds each card's
+`expressions` as `name` and `text`, 0.23 only printed them as `Expression
+"<name>": <text>`, and 0.24.1 found all five names and told the agent of
+each. What it did not do is read them. The script names them as "<who><name>，" and
+"，是<name>。": a name with no quotes and no word for a
+face beside it, which D-96 left as written. D-99 reads the one place where
+such a name can only be the face, the end of a clause in a field that tells
+how someone acts, and leaves every other as it was.
+
+Out of scope, and unchanged: the punchline section, headings and lists stay
+out of the model prompt; the alignment sheet; every check of the script.
+
+What this costs. One more kind of clause is reworded by bungo, on where a
+name stands and not on a list of words. The last line is as long as the
+script makes it, against the guide's advice of few negatives: the writer is
+told to give none twice and none a card already rules out, and the final pass
+may cut. A segment of Chinese prose holds "9–10.5 s" where a beat has a
+decimal; a beat on whole seconds still holds none.
 
 ### Scene names
 
@@ -1460,7 +1521,14 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios from 0.24.1 on are in change C-59
+The scenarios from 0.24.2 on are in change C-60
+(`project-ledger/changes/C-60/specs/video-prompt/spec.md`), which replaces
+C-59, gives `whole-seconds` its decimal beats, takes `negatives-limit` out
+and adds: negatives-all, negatives-once, subtitles-in-a-list, negatives-long,
+bare-name-ends-clause, bare-name-stays, face-already-said, decimal-beats,
+decimal-and-keyframe, final-pass-beat-seconds, details-golden.
+
+The scenarios of 0.24.1 are in change C-59
 (`project-ledger/changes/C-59/specs/video-prompt/spec.md`), which replaces
 C-55 and adds: no-music-said, music-and-ban, move-at-its-beat, card-names,
 names-where-faces-act, look-denied, move-from-the-start,
