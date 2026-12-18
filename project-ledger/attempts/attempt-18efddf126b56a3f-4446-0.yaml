@@ -24,5 +24,3 @@ data:
   branch: aep/S-1-attempt-18efddf126b56a3f-4446-0
   cli_version: 5.0.4
   guidance_digest: c5513c4eaded04be0d9990e78c9fa8ec57380d2d7365d899863e5dee4ee49e3b
-  store: /home/hatch/workspace/bungo
-  worktree: /home/hatch/workspace/bungo/.aep/worktrees/attempt-18efddf126b56a3f-4446-0

@@ -3,7 +3,7 @@ kind: story
 id: S-3
 title: Agy adapter uses --print instead of --prompt-interactive
 status: integrated
-description: Change the agy adapter in src/adapters/index.ts from --prompt-interactive to --print, keeping --model before --print and the prompt last, with a per-session command(*) allow-rule and stream-json output so a headless write step actually completes. Verify with a dry-run argv, then a live bungo draft write step as the muse user in /home/muse/workspace/GlitchonautTV. Do not pre-accept agy Terms of Service / data-collection consent and do not set onboardingComplete in its cache. Replaces S-2, whose dispatched scope omitted the bundled skill doc and the host test the adapter change necessarily touches.
+description: Change the agy adapter in src/adapters/index.ts from --prompt-interactive to --print, keeping --model before --print and the prompt last, with a per-session command(*) allow-rule and stream-json output so a headless write step actually completes. Verify with a dry-run argv, then a live bungo draft write step on the real GlitchonautTV project. Do not pre-accept agy Terms of Service / data-collection consent and do not set onboardingComplete in its cache. Replaces S-2, whose dispatched scope omitted the bundled skill doc and the host test the adapter change necessarily touches.
 refs:
 - D-30
 - D-31
