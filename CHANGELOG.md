@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.24.2)
+## 0.24.2 (2026-12-18)
 
 Three things a script gives that the template of 0.24.1 dropped are back in the model prompt of `bungo video-prompt`, in the same format (docs/design/video-prompt.md, "What 0.24.2 gives back", D-99 and D-100, change C-61, which replaces C-59, story S-31).
 
