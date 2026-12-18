@@ -498,3 +498,31 @@ export function comedyPiece(goalRef: string | null = "goal-1"): Record<string, a
     ],
   };
 }
+
+/**
+ * The comedy as a script wrote it before the template of 0.24.1 (D-99): a
+ * card's expression by its bare name in a performance, the concrete
+ * negatives a chase like this one needs, two of them twice, and beats on
+ * half seconds. Invented, like the comedy itself.
+ */
+export function detailedPiece(): Record<string, any> {
+  const doc = comedyPiece();
+  doc.scenes[0].beats[0].performance = "婆婆理所當然，只有手腕在動。";
+  doc.scenes[1].beats[1].performance = "側臉對著鏡頭，是決意，下巴朝肉包抬起。";
+  doc.scenes[6].beats[0].performance = "婆婆還是理所當然，站定以後才開口。";
+  doc.scenes[6].beats[1].performance = "阿傑當機，捧著肉包的手停在胸口。";
+  doc.piece.negatives = [
+    "字幕、片名、浮水印，或其他疊在畫面上的字",
+    "照片質感或 3D 算圖質感的畫面",
+    "旁白，或台詞以外的說話聲",
+    "罐頭笑聲",
+    { text: "小學生入鏡", except: "石階中段的那一個鏡頭" },
+    "安全帽掉下來或不見",
+    "直升機、無人機、熱氣球",
+    "不要罐頭笑聲",
+    "小學生入鏡",
+    "肉包長出臉或手腳",
+    { text: "多一隻或少一隻的手、多出來的手指", except: "阿傑的手被殘影拉長" },
+  ];
+  return doc;
+}

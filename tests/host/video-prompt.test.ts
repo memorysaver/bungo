@@ -944,7 +944,8 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       "Write every field the model reads in Chinese",
       "never the name of a card's expression",
       "A camera move is said once in a shot",
-      "at most 3 that this piece could really get wrong",
+      "a beat that starts or ends on a decimal second says them (9–10.5 s)",
+      "Every one is sent, as a sentence of the last line, so give none twice",
     ])
       expect(seen.prompts["rewrite"], text).toContain(text);
   });
@@ -1805,7 +1806,7 @@ describe("the shared craft knowledge is discoverable (D-67)", () => {
       expect(punchline).toContain(`| ${term}`);
     const negatives = (await cli(["--skill", "--ref", "negatives"])).out;
     for (const phrase of [
-      "At most three, the standing ones counted in",
+      "Every one you give is sent, the standing ones first, each once",
       "照片質感或 3D 算圖質感的畫面",
       "Watermarks, logos",
       "Extra or missing limbs, fingers",

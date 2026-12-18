@@ -11,8 +11,8 @@
  * out for that is listed on the sheet; a likely repeat in other words,
  * another role or at another time is only pointed to there, for the final
  * pass. What the template has no place for (a camera's reason, an
- * expression's name, a move told twice, a fourth piece-specific negative)
- * is kept in `not_sent`, and told to the agent where it says anything.
+ * expression's name bungo could not read, a move told twice) is kept in
+ * `not_sent`, or stays as written, and is told to the agent.
  */
 import { quotedInMaterial } from "./feedback.ts";
 import { nearRepeats, type NearRepeat, type RepeatUnit } from "./nearrepeats.ts";
@@ -129,7 +129,6 @@ export interface NotSent {
   why:
     | "move told twice"
     | "the next shot says how it is cut to"
-    | "over the negatives' limit"
     | "said in the audio"
     | "the piece has music";
 }
@@ -161,11 +160,12 @@ export interface PlacedScene {
 export const MODEL_PROMPT_GUIDE = { from: 4000, to: 7000 } as const;
 
 /**
- * How many negatives of the piece's own the last line takes beside "no
- * subtitles" and "no background music" (D-95), and how long it may get.
- * Kling's guide names those two as the only ones truly needed.
+ * The length of the last line past which the agent is told (D-99), in
+ * characters: a guide, never a limit. Every negative of the piece is sent,
+ * each once (D-95 took three); Kling's guide says a long list makes errors
+ * likelier, and the final pass may cut any of the piece's own.
  */
-export const NEGATIVES_GUIDE = { own: 3, characters: 120 } as const;
+export const NEGATIVES_GUIDE = { characters: 400 } as const;
 
 /**
  * The one target bungo writes video prompts for (D-83): text to video, with
@@ -585,6 +585,10 @@ export function buildModelPrompt(input: {
     ),
   ]);
   const sec = (n: number): string => fmtSeconds(one(n), digits);
+  /** A second that is no whole one: the header's whole seconds cannot tell it (D-99). */
+  const fine = (n: number): boolean => Math.abs(one(n) - Math.round(one(n))) > 1e-6;
+  /** The seconds bungo writes into a segment itself, as written. */
+  const stamps = new Set<string>();
   const faces = expressionReader(input.subjects.map(({ card }) => card));
   const unread = new Map<string, Set<string>>();
   /** A field's text as a sentence of the paragraph it stands in. */
@@ -1030,16 +1034,29 @@ export function buildModelPrompt(input: {
       for (const item of inOrder) inBeat(b, item.what, item.line, undefined, item.second);
       const rank = (item: Heard): number => (item.after ? 2 : item.what === "line" ? 1 : 0);
       const asTold = inOrder.sort((x, y) => one(x.second) - one(y.second) || rank(x) - rank(y));
-      for (const item of asTold)
+      // What is heard at a decimal second of its own, inside its beat, says it once (D-99).
+      let stamped = one(at[0]);
+      for (const item of asTold) {
+        const own = !item.after && fine(item.second) && one(item.second) !== stamped;
+        if (own) stamped = one(item.second);
+        const stamp = own ? `${sec(item.second)} s，` : "";
+        if (own) stamps.add(stamp);
         parts.push({
           from: item.line.from,
-          text: item.text,
+          text: `${stamp}${item.text}`,
           ...(item.line.whole ? { whole: true as const } : {}),
         });
-      // The one second a segment may name: the beat the script marks (D-95).
+      }
+      // The one whole second a segment may name: the beat the script marks (D-95).
       const [first] = parts;
       if (beat?.keyframe === true && b > 0 && first)
         parts[0] = { ...first, text: `第 ${Math.round(one(at[0]))} 秒，${first.text}` };
+      // A second with a decimal is told by no order of whole seconds: the beat says its own (D-99).
+      else if (first && at.some(fine)) {
+        const stamp = `${sec(at[0])}–${sec(at[1])} s，`;
+        stamps.add(stamp);
+        parts[0] = { ...first, text: `${stamp}${first.text}` };
+      }
       return parts;
     });
 
@@ -1345,6 +1362,7 @@ export function buildModelPrompt(input: {
   });
   notSent.push(...last.notSent);
   notes.push(...last.notes);
+  for (const one of last.same) leave(one.from, one.text, one.said_in);
   for (const [name, places] of unread)
     notes.push(
       `The model prompt says "${name}", a name only a card explains (${[...places].join(", ")}), and the model is not given the names. Write what the face does there, in a new rewrite.`,
@@ -1390,6 +1408,7 @@ export function buildModelPrompt(input: {
         text: joined(parts.map((p) => p.text)),
       })),
       anchors,
+      [...stamps],
     ),
   );
   return { model, warnings: [...unresolved], notes };
@@ -1477,11 +1496,19 @@ function spokenRule(spoken: readonly SpokenItem[]): PromptPart {
   };
 }
 
+/** A list that opens with subtitles: "字幕、片名、浮水印", "subtitles, titles or watermarks". */
+const SUBTITLES_FIRST =
+  /^(?:字幕\s*(?:、|，|,|或者?|和|及|與|与)\s*(?=\S)|(?:subtitles?|captions?)\s*(?:,|or|and)\s+(?=\S))/iu;
+
 /**
- * The last line (D-95): no subtitles, no background music where the piece
- * has none, and at most three risks of its own. An animated look keeps the
- * one that rules out a realistic texture. What is over is not sent, and
- * told: most of it reads better as what is there, on a card or in the look.
+ * The last line (D-95, D-99): no subtitles, no background music where the
+ * piece has none, and every negative of its own, the layers' first, each a
+ * sentence and each once. Two in the same words are one, with or without
+ * a 不要 of their own, and the one with an exception stays; a list that
+ * opens with subtitles goes on without them, because the line has just
+ * said so.
+ * Nothing is left out for its number: the agent is told when the line gets
+ * long, and the final pass may cut any of the piece's own.
  */
 function lastLine(input: {
   negatives: readonly (GivenNegative & { kept: boolean })[];
@@ -1491,9 +1518,10 @@ function lastLine(input: {
   silent: boolean;
   look: string;
   narrated: boolean;
-}): { parts: PromptPart[]; notSent: NotSent[]; notes: string[] } {
+}): { parts: PromptPart[]; notSent: NotSent[]; notes: string[]; same: LeftOut[] } {
   const notSent: NotSent[] = [];
   const notes: string[] = [];
+  const same: LeftOut[] = [];
   const standing = new Map<string, GivenNegative>();
   const own: (GivenNegative & { text: string })[] = [];
   for (const given of input.negatives) {
@@ -1547,44 +1575,54 @@ function lastLine(input: {
     notes.push(
       `${few(unsure)} may say that the piece has no music, or that a part of it has none, so the model prompt does not say 不要背景音樂。 If the whole piece has none, write 沒有配樂。 as a sentence of its own in piece.sound, in a new rewrite.`,
     );
-  // The exclusion an animated look needs is never the one that goes.
   const drawn = isDrawn(input.look);
   const realism = drawn ? own.find((one) => excludesRealism(one.plain)) : undefined;
-  const picked = new Set(realism ? [realism] : []);
-  for (const one of own) if (picked.size < NEGATIVES_GUIDE.own) picked.add(one);
-  const over = own.filter((one) => !picked.has(one));
-  for (const one of over)
-    notSent.push({ from: one.from, text: one.text, why: "over the negatives' limit" });
-  if (over.length > 0)
-    notes.push(
-      `The piece gives ${own.length} negatives of its own, and the model prompt takes ${NEGATIVES_GUIDE.own}: Kling's guide says a long list makes errors likelier. Left out: ${over.map((one) => `"${onOneLine(one.text)}" (${one.from})`).join("; ")}. Say what should be there instead, on a card or in the art direction, or drop another one, in a new rewrite.`,
-    );
   if (drawn && !realism && !isRealistic(input.look))
     notes.push(
       'The look is drawn or animated, and no negative rules out a realistic texture. Kling\'s guide asks for that one by name with an animation style: give it in the negatives ("照片質感或 3D 算圖質感的畫面"), in a new rewrite.',
     );
+  // Each as its sentence. The line opens with 不要字幕。, so a list need not open with them again.
+  const written = own.map((one) => {
+    const plain =
+      standing.get("subtitles")?.except === undefined
+        ? one.plain.replace(SUBTITLES_FIRST, "")
+        : one.plain;
+    return { one, plain, ...negativeSentence({ text: plain, except: one.except }) };
+  });
+  // Two that name the same thing in the same words are one: the first, or the one with an
+  // exception. What a quote holds stays as it is, its spaces and lines too (D-94).
+  const key = (one: (typeof written)[number]): string =>
+    sameKey(one.plain.replace(/^不要\s*/u, ""));
+  const sent = written.filter((mine, n) => {
+    const twin = written.find(
+      (other, k) =>
+        k !== n &&
+        key(other) === key(mine) &&
+        ((other.one.except === undefined) === (mine.one.except === undefined)
+          ? k < n && other.one.except === mine.one.except
+          : other.one.except !== undefined),
+    );
+    if (twin) same.push({ from: mine.one.from, text: mine.one.text, said_in: twin.one.from });
+    return twin === undefined;
+  });
+  for (const { one, unsure } of sent)
+    if (unsure)
+      notes.push(
+        `The negative "${onOneLine(one.text)}" (${one.from}) may say "no" itself or name a thing that lacks something, so it stands as written. Write it as a thing that must not appear, or open it with "不要".`,
+      );
   const parts = [
     banned("subtitles", "不要字幕。"),
     ...(noMusic && (!music || given?.except !== undefined)
       ? [banned("music", "不要背景音樂。")]
       : []),
-    ...own
-      .filter((one) => picked.has(one))
-      .map((one): PromptPart => {
-        const { text, unsure } = negativeSentence({ text: one.plain, except: one.except });
-        if (unsure)
-          notes.push(
-            `The negative "${onOneLine(one.text)}" (${one.from}) may say "no" itself or name a thing that lacks something, so it stands as written. Write it as a thing that must not appear, or open it with "不要".`,
-          );
-        return { from: one.from, text };
-      }),
+    ...sent.map(({ one, text }): PromptPart => ({ from: one.from, text })),
   ];
   const length = Array.from(joined(parts.map((p) => p.text))).length;
   if (length > NEGATIVES_GUIDE.characters)
     notes.push(
-      `The line of negatives has ${length} characters, over the ${NEGATIVES_GUIDE.characters} aimed for. Shorter ones read better to the model.`,
+      `The line of negatives has ${length} characters in ${parts.length} sentences, over the ${NEGATIVES_GUIDE.characters} aimed for (a guide, not a limit). Every one is sent; Kling's guide says a long list makes errors likelier. In the final pass, cut one of the piece's own only where a card or the look already rules the thing out; to say fewer, write fewer in a new rewrite.`,
     );
-  return { parts, notSent, notes };
+  return { parts, notSent, notes, same };
 }
 
 /**

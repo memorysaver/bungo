@@ -868,6 +868,9 @@ const QUOTES: [string, string][] = [
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** What makes a clause say that a face is not made: "不再當機", "沒有當機". */
+const DENIES = /[不沒没未別别勿無无非]/u;
+
 /** What a clause says when a name in it is a face's: the face itself, or what one does to wear one. */
 const FACE =
   /臉|脸|表情|神情|神色|眼神|露出|擺出|摆出|擠出|挤出|\b(?:face|faces|expression|look|looks)\b/iu;
@@ -882,10 +885,14 @@ const WRITING =
  * face, or anywhere in a field that tells how a face acts (`acts`), and
  * never where the clause speaks of writing (D-96): a poster that reads
  * 「決意」 shows those words. Where it speaks of both ("臉上寫著「決意」") the
- * name stays, and is told (D-97). One without quotes is the card's only where it
- * is said of a face, or is all of such a field. With one name on two cards
- * the one whose subject the text names last before it is meant, and in a
- * card's own text (`own`) that card's.
+ * name stays, and is told (D-97). One without quotes is the card's where it
+ * is said of a face, or, in such a field, where it ends its clause (D-99):
+ * "阿傑當機，捧著肉包的手停在胸口", "側臉對著鏡頭，是決意。". One of a single character,
+ * one a clause goes on after ("理所當然地開口") and one in a clause that may
+ * deny it stay, and are told. A field that already says what the face does,
+ * in the card's words, keeps its name and gets nothing added. With one name
+ * on two cards the one whose subject the text names last before it is meant,
+ * and in a card's own text (`own`) that card's.
  */
 export function expressionReader(cards: readonly VideoCard[]): {
   read: (text: string, as?: { acts?: boolean; own?: VideoCard }) => string;
@@ -927,7 +934,40 @@ export function expressionReader(cards: readonly VideoCard[]): {
       ? [`(?<=${face}${becomes}\\s*)${form}(?=\\s*(?:[，。；,;.]|$))`]
       : [`(?<=${face}${becomes}?\\s*)${form}`, `${form}(?=的?(?:表情|臉|脸|神情))`];
   };
+  /** A text without its marks and spaces: what a face does reads the same whatever joins it. */
+  const compact = (text: string): string => text.replace(/[\s\p{P}]+/gu, "");
+  /** Whether a text already says what a name's face does, in a card's words. */
+  const saysFace = (text: string, name: string): boolean =>
+    known.some((one) => one.name === name && compact(text).includes(compact(one.text)));
+  /**
+   * What a name is given as at a place: its face, or itself where the text
+   * says the face already, as written or by a place read before (`given`).
+   */
+  const faceOf = (
+    name: string,
+    hit: string,
+    made: string,
+    at: number,
+    given: Set<string>,
+    own?: VideoCard,
+  ): string => {
+    const text = meant(name, made.slice(0, at), own);
+    if (text === null || given.has(text) || compact(made).includes(compact(text))) return hit;
+    given.add(text);
+    return text;
+  };
+  const quotedAt = (text: string, at: number): boolean =>
+    quotedIn(text).some(([a, b]) => at >= a && at < b);
+  /** A name that ends its clause where a face acts (D-99); "是" at the head of the clause goes with it. */
+  const endsClause = (name: string): RegExp =>
+    new RegExp(
+      // A name in Latin letters is a word of its own: "deadpan" is not in "deadpanned".
+      `(是)?${/^[A-Za-z\d]/.test(name) ? "(?<![A-Za-z\\d])" : ""}${escaped(name)}(?=\\s*(?:[，。；！？,;.!?]|$))`,
+      "giu",
+    );
   const read = (text: string, { acts = false, own }: { acts?: boolean; own?: VideoCard } = {}) => {
+    /** The faces this text has been given: one face is told once in a field. */
+    const given = new Set<string>();
     // "臉是「定住」" names a face by what it is; what the face does follows "臉上".
     let made = text.replace(
       /(臉|脸)((?:還|还|仍然|也|都|又|再)?)(?:是|為|为)(?=\s*["'「『“‘])/gu,
@@ -947,17 +987,29 @@ export function expressionReader(cards: readonly VideoCard[]): {
       made = made.replace(new RegExp(quoted(name), "giu"), (hit, at: number) => {
         const clause = clauseAt(made, at, at + hit.length);
         return !WRITING.test(clause) && (acts || FACE.test(clause))
-          ? (meant(name, made.slice(0, at), own) ?? hit)
+          ? faceOf(name, hit, made, at, given, own)
           : hit;
       });
       const forms = [
         ...ofFace(name),
         ...(acts && Array.from(name).length > 1 ? [`(?<=^\\s*)${form}(?=\\s*[.。]?\\s*$)`] : []),
       ];
-      made = made.replace(
-        new RegExp(`(?:${forms.join("|")})`, "giu"),
-        (hit, at: number) => meant(name, made.slice(0, at), own) ?? hit,
+      made = made.replace(new RegExp(`(?:${forms.join("|")})`, "giu"), (hit, at: number) =>
+        faceOf(name, hit, made, at, given, own),
       );
+      if (!acts || Array.from(name).length < 2) continue;
+      made = made.replace(endsClause(name), (hit, is: string | undefined, at: number) => {
+        if (quotedAt(made, at)) return hit;
+        const before = /[^，。；！？,;!?\n]*$/u.exec(made.slice(0, at))?.[0] ?? "";
+        // "不再當機" and "沒有當機" say that the face is not made.
+        if (DENIES.test(before)) return hit;
+        const text = faceOf(name, hit, made, at, given, own);
+        if (text === hit) return hit;
+        // "，是決意" is the face itself; "眉眼是…" keeps its word.
+        const kept = is !== undefined && before.trim() !== "" ? is : "";
+        // A name that opened a Latin sentence leaves it its capital.
+        return `${kept}${/^\p{Lu}/u.test(hit) ? text.replace(/^\p{Ll}/u, (c) => c.toUpperCase()) : text}`;
+      });
     }
     // "一張眼睛睜圓…的臉" reads on; "…的表情" after a description says nothing more.
     return made;
@@ -966,6 +1018,8 @@ export function expressionReader(cards: readonly VideoCard[]): {
     read,
     left: (text, acts = false) =>
       names.filter((name) => {
+        // What the face does stands there in the card's words: the name explains itself.
+        if (saysFace(text, name)) return false;
         // Writing that shows the same words is no name; where a face is spoken of too, nobody can tell.
         const inQuotes = [...text.matchAll(new RegExp(quoted(name), "giu"))].some((hit) => {
           const clause = clauseAt(text, hit.index, hit.index + hit[0].length);
@@ -1169,6 +1223,7 @@ export function aspectOf(texts: readonly string[]): string {
 export function formatNotes(
   lines: readonly { lead: string; text: string }[],
   kept: readonly string[],
+  stamps: readonly string[] = [],
 ): string[] {
   const out: string[] = [];
   const brief = (text: string): string =>
@@ -1176,7 +1231,8 @@ export function formatNotes(
   const foreign: string[] = [];
   for (const { lead, text } of lines) {
     const own = kept.reduce((left, one) => left.replace(one, ""), text);
-    const bare = outside(own);
+    // A beat's own second with a decimal is bungo's to write (D-99); one in a field is not.
+    const bare = stamps.reduce((left, one) => left.replaceAll(one, ""), outside(own));
     const at = lead === "" ? "" : ` (${lead.replace(/：$/u, "")})`;
     const latin = [...new Set(bare.match(/[A-Za-z]{2,}(?:[ '’-]+[A-Za-z]+)*/gu) ?? [])].filter(
       (word) => word !== "mm",
@@ -1185,7 +1241,7 @@ export function formatNotes(
     const decimals = bare.match(/\d+\.\d+\s*(?:s(?![A-Za-z])|秒)/gu) ?? [];
     if (decimals.length > 0)
       out.push(
-        `A field writes a second with a decimal${at}: ${decimals.map((one) => `"${one}"`).join(", ")}. The model is given whole seconds only, and seconds belong in the beats' timing, never in a field.`,
+        `A field writes a second with a decimal${at}: ${decimals.map((one) => `"${one}"`).join(", ")}. Seconds belong in the beats' timing, never in a field: bungo writes a beat's own second where it has a decimal.`,
       );
     if ((bare.match(/第\s*\d+\s*秒/gu) ?? []).length > 1)
       out.push(

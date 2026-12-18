@@ -58,7 +58,7 @@ The model prompt is Kling's own template, written as Chinese prose:
 [Audio]
 <the sound of the whole piece>。<how the narrator sounds>。沒有旁白，只說上面引號裡的台詞。
 
-不要字幕。<不要背景音樂。>不要<at most three things of this piece's own>。
+不要字幕。<不要背景音樂。>不要<a thing of this piece's own>。不要<the next one>。
 ```
 
 - A shot is one line, opened by its whole seconds. Its paragraph runs in
@@ -67,8 +67,11 @@ The model prompt is Kling's own template, written as Chinese prose:
   and its lines (`小女孩說："…"`, word for word), and how it ends. A line is
   told after the action of the beat it starts in, so a reaction to a line
   is the next beat.
-- No beat's second is given: the order tells it. The one exception is the
-  beat a scene marks as its `keyframe`, told as 「第 N 秒」.
+- A beat on whole seconds is given no second: the order tells it. A beat
+  that starts or ends on a decimal second says its own inside the line
+  (`9–10.5 s，`), and so does a line or a cue at a decimal second
+  (`3.5 s，婆婆說："慢慢來。"`); the seconds that open the line stay whole. The
+  beat a scene marks as its `keyframe` is told as 「第 N 秒」.
 - [Audio] ends with what is spoken. With no narration that is the sentence
   above; with narration and lines it is
   「只說上面引號裡的旁白和台詞，沒有其他說話聲。」, and with narration alone
@@ -80,8 +83,14 @@ The model prompt is Kling's own template, written as Chinese prose:
   `以動作接續剪進來`). What the shot before says of its way out is sent only
   where this one gives none, or no more than the kind of cut.
 - `piece.performance` stands in [Overall Settings], once. A camera's
-  `motivation` is not sent. A card's expression is never named: where a
-  field names one, bungo writes what its text says the face does.
+  `motivation` is not sent. A card's expressions are not sent as a list:
+  where a field names one, bungo writes what its text says the face does.
+  A name in quotes is read where its clause speaks of a face, or anywhere
+  in a performance or a state; a bare name is read in a performance or a
+  state where it ends its clause (`阿傑當機，捧著肉包的手停在胸口。`,
+  `側臉對著鏡頭，是決意。`). A field that already says the face in the card's
+  words keeps its name and gets nothing added. Any other name stays as
+  written, and is a warning for you.
 - There are no headings, no bullets and no labels, and no [Asset Roles]: a
   text-to-video request has no asset to declare.
 - The frame is 16:9 unless the look names 9:16 or 1:1.
@@ -185,8 +194,8 @@ All three are optional. bungo ships no anchor, no negative and no card.
 Standing `negatives` of every layer come first in the prompt's
 negatives, each once, then the piece's own
 (with standing negatives, `piece.negatives` may be empty). The model
-prompt takes three of them in all beside "no subtitles" and "no background
-music", so a layer keeps one or two. A card takes only
+prompt takes every one of them, each a sentence of its last line, so a
+layer keeps the few that hold for every piece. A card takes only
 these keys (and an expression only `name` and `text`); any other key
 refuses the layer, so nothing is dropped silently. The anchor is placed in
 the prompt exactly as written, its line breaks apart. A card keeps its
@@ -294,8 +303,9 @@ the whole piece once in `piece` and splits every scene into beats:
   Chinese, as whole sentences that can stand in one paragraph; a
   performance is what the face and the body visibly do (「眼睛睜圓，嘴巴微微張開」),
   never a card's expression by its name; a camera move is said once in a
-  shot, in the scene's camera section or on the beat that makes it; at most
-  three negatives, with "no background music" where the piece has none;
+  shot, in the scene's camera section or on the beat that makes it;
+  negatives that are concrete and each given once, with "no background
+  music" where the piece has none;
   write only what the camera can see (a face reads on the side turned to the
   lens, feet only in a framing that includes them, light from where it
   falls in frame); seconds live only in the beats' timing, never inside
@@ -394,12 +404,13 @@ bungo video-prompt --story <id> [--rewrite <rewrite id>] [--label "<text>"] [--d
   piece bans and also describes, a "no" near music that may not hold for the
   whole piece, a camera move still named twice in a finished shot, a way out
   of a shot that was left out, a speaker with no voice, a punchline with no
-  word in `piece.performance` on how straight it is played, more than three
-  negatives of the piece's own (the rest are left out; with a drawn or
-  animated look the one against a realistic texture always stays), a drawn
-  look with no such negative, an expression bungo could not put in plain
-  words. Each is mended in a new rewrite; what was left out is in
-  `video-prompt.json` (`model.not_sent`).
+  word in `piece.performance` on how straight it is played, a line of
+  negatives past 400 characters (every one is sent; the final pass may cut
+  one of the piece's own), a drawn look with no negative against a
+  realistic texture, an expression's name bungo could not read as its face
+  (one a clause goes on after, one that may be denied, one outside a
+  performance or a state). Each is mended in a new rewrite; what was left
+  out is in `video-prompt.json` (`model.not_sent`).
 - It leaves out a field only when the same words already stand in the
   same role over the same time: a cut given by both its shots, a state a
   shot takes over from the one before, a camera setting or a sound bed

@@ -13,11 +13,16 @@ could really get wrong from the list below, word them for it, and add what
 is particular to it. The project's principle skills and the brand's art
 direction may add standing ones.
 
-At most three, the standing ones counted in. The prompt guide of Kling, the model these prompts
-are written for, says a long list makes errors likelier, and names two
-negatives as truly needed, each when the piece has none: "no subtitles"
-and "no background music". Those two do not count among the three. Past
-three, bungo leaves the later ones out of the prompt and tells you which.
+Every one you give is sent, the standing ones first, each once: two in the
+same words are one (the one with an exception stays), and a list that
+opens with subtitles (字幕、片名、浮水印) goes on without them, because the
+line has just said 不要字幕。 The prompt guide of Kling, the model these
+prompts are written for, says a long list makes errors likelier, and names
+two negatives as truly needed, each when the piece has none: "no
+subtitles" and "no background music". So keep the list to what this piece
+could really get wrong: a helmet that falls off on the stairs, a helicopter
+over a market that is reached on foot. bungo tells you when the line runs past
+400 characters, and the final pass may cut any of the piece's own.
 
 Before you write a negative, try to say it as what is there, where it
 belongs: "a live duck that blinks" ruled out is "a plastic hair clip shaped
@@ -26,7 +31,7 @@ what no card and no look can say is left for this list.
 
 One exception is worth its place every time: a drawn or animated look rules
 out a realistic texture by name (照片質感或 3D 算圖質感的畫面). Kling's guide asks
-for it, and bungo never drops that one.
+for it, and bungo tells you when a drawn look has none.
 
 Write a negative as a concrete, visible thing, one per entry, and as the
 thing itself, in Chinese: 第二隻貓, not 沒有第二隻貓. One that opens with 沒有
