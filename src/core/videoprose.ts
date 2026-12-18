@@ -706,7 +706,12 @@ export function framing(camera: Pick<SceneCamera, "shot_size" | "camera_move">):
 /** A camera text that holds the camera still: it has no moment of its own (D-96), so no seconds either (D-101). */
 export const holdsStill = (text: string): boolean =>
   !verbsIn(text).some((verb) => verb !== "鎖定") &&
-  (FIXED_CAMERA.test(moving(text)) || /^(?:起幅)?不[動动](?:[，；。,;.]|$)/u.test(open(text)));
+  (FIXED_CAMERA.test(moving(text)) ||
+    clausesOf(moving(text)).some((clause) =>
+      /^(?:鏡頭|镜头|機位|机位|畫面|画面)?(?:起幅)?(?:完全|停住)?不[動动](?:[，；。,;.]|$)/u.test(
+        open(clause),
+      ),
+    ));
 
 /**
  * A beat's camera text: a known term in Chinese, and "鏡頭" before a move

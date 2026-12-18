@@ -6662,18 +6662,28 @@ describe("whole seconds, moves in their order and faces that join (D-101)", () =
     expect(shotLine(built.markdown, 4)).toContain("17–21 s，鏡頭升高，阿傑不動。");
   });
 
-  test.each(["固定機位", "機位固定", "鏡頭固定", "鏡頭完全不動", "Static"])(
-    "a still camera has no movement seconds: %s",
-    (camera) => {
-      const built = timed((doc) => {
-        doc.scenes[3].camera.camera_move = "起幅不動";
-        doc.scenes[3].beats[1].camera = camera;
-      });
-      const fourth = shotLine(built.markdown, 4);
-      expect(fourth).not.toContain("17–21 s，");
-      expect(fourth).toContain("17–18 s，他用右手拍下");
-    },
-  );
+  test.each([
+    "固定機位",
+    "機位固定",
+    "鏡頭固定",
+    "鏡頭完全不動",
+    "Static",
+    "起幅不動",
+    "畫面不動",
+    "鏡頭停住不動",
+    "機位停住不動",
+    "机位停住不动",
+    "不動",
+    "停住不動",
+  ])("a still camera has no movement seconds: %s", (camera) => {
+    const built = timed((doc) => {
+      doc.scenes[3].camera.camera_move = "起幅不動";
+      doc.scenes[3].beats[1].camera = camera;
+    });
+    const fourth = shotLine(built.markdown, 4);
+    expect(fourth).not.toContain("17–21 s，");
+    expect(fourth).toContain("17–18 s，他用右手拍下");
+  });
 
   test("a rise, a descent and a move named in English are one move, told once", () => {
     const built = timed();

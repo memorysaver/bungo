@@ -76,7 +76,8 @@ The model prompt is Kling's own template, written as Chinese prose:
   「第 N 秒」 in place of its seconds.
 - A move on a beat says the seconds it runs, from its beat to the end of
   the last beat it runs through (`14–17 s，鏡頭升高：…`); one that runs the
-  whole shot, and a camera held still, say none. The first beat's move
+  whole shot, and a camera held still (`起幅不動`, `畫面不動`,
+  `鏡頭停住不動`), say none. The first beat's move
   opens the shot, with the framing. A later beat's move stands right after
   that beat's action, which starts it (`14–15 s，他拍下按鈕…。14–17 s，鏡頭
   升高：…`); only where the action tells the time by the move
