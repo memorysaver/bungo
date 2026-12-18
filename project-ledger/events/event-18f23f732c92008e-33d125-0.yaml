@@ -1,0 +1,48 @@
+schema_version: 1
+kind: event
+id: event-18f23f732c92008e-33d125-0
+title: Records updated
+status: recorded
+description: 'D-99: faces, negatives and decimal seconds'
+refs:
+- D-99
+- C-60
+- S-31
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T04:42:45.175Z
+updated_at: 2026-12-18T04:42:45.175Z
+data:
+  recorded_at: 2026-12-18T04:42:45.175Z
+  revisions:
+    C-60: b8f9a05325c12830dbc72727891027a83bda7887cffc0ad6ef7ae2cf1ff83ffb
+    D-99: bb6110d2c0493e4a1a12562442ea384676a51f700631b69ed6e7b71ff3e2f682
+    S-31: c76e17bea7514706978c6ec8abda00d5a528d70686ed6ae68707139be7f6626d
+  transitions:
+  - after_revision: bb6110d2c0493e4a1a12562442ea384676a51f700631b69ed6e7b71ff3e2f682
+    before_revision: null
+    from: null
+    id: D-99
+    kind: decision
+    to: draft
+  - after_revision: b8f9a05325c12830dbc72727891027a83bda7887cffc0ad6ef7ae2cf1ff83ffb
+    before_revision: null
+    from: null
+    id: C-60
+    kind: change
+    to: draft
+  - after_revision: c76e17bea7514706978c6ec8abda00d5a528d70686ed6ae68707139be7f6626d
+    before_revision: null
+    from: null
+    id: S-31
+    kind: story
+    to: pending

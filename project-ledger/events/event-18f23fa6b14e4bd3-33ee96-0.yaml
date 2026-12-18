@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f23fa6b14e4bd3-33ee96-0
+title: Records updated
+status: recorded
+description: 'C-60: acceptance class'
+refs:
+- C-60
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T04:46:26.446Z
+updated_at: 2026-12-18T04:46:26.446Z
+data:
+  recorded_at: 2026-12-18T04:46:26.446Z
+  revisions:
+    C-60: 4d69c86424fc6c4bfa4069a5c591871ca68520e9d2fa6f47513ccac48ae146d7
+  transitions:
+  - after_revision: 4d69c86424fc6c4bfa4069a5c591871ca68520e9d2fa6f47513ccac48ae146d7
+    before_revision: b8f9a05325c12830dbc72727891027a83bda7887cffc0ad6ef7ae2cf1ff83ffb
+    from: draft
+    id: C-60
+    kind: change
+    to: draft
