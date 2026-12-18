@@ -589,6 +589,7 @@ import {
   type PersonWords,
   type Setup,
   type SetupGoalPartial,
+  type SetupGoalContribution,
   SETUP_REL,
   type SetupGoal,
   setupFiles,
@@ -3316,7 +3317,12 @@ function relayedAnswers<K extends string>(
      * keep the answers that are there and says so (D-102). Without it
      * nothing is kept, and the refusal says that.
      */
-    keep?: (held: { answers: Partial<Record<K, string>>; missing: K[]; source: RelayedSource }) => {
+    keep?: (held: {
+      answers: Partial<Record<K, string>>;
+      missing: K[];
+      kept: K[];
+      source: RelayedSource;
+    }) => {
       message: string;
       details: unknown;
     };
@@ -3374,7 +3380,7 @@ function relayedAnswers<K extends string>(
     JSON.stringify([...given.map((key) => [key, answers[key]]), ...extra]),
   );
   if (missing.length > 0) {
-    const held = ask.keep?.({ answers, missing, source });
+    const held = ask.keep?.({ answers, missing, kept, source });
     throw configError(
       "goal_incomplete",
       held?.message ??
@@ -4028,7 +4034,7 @@ function afterSetupGoal(project: Project): { lines: string[]; data: Record<strin
   let next: DraftState["next"];
   try {
     const story = loadStory(project, only);
-    next = draftState(story, null).next;
+    next = draftState(story, reviewLoopCap(loadLayers(project, story))?.max_rounds ?? null).next;
     blockers = next === "draft" ? draftBlockers(project, story) : [];
   } catch (error) {
     if (!(error instanceof BungoError)) throw error;
@@ -4068,6 +4074,54 @@ function setupGoalRelayGiven(options: SetupOptions): boolean {
   );
 }
 
+/** Keep the attribution of just the answers that survive an update, without changing a relay's digest. */
+function keptGoalContributions(
+  contributions: readonly SetupGoalContribution[],
+  keys: readonly string[],
+): SetupGoalContribution[] {
+  return contributions
+    .map((entry) => ({ ...entry, keys: entry.keys.filter((key) => keys.includes(key)) }))
+    .filter((entry) => entry.keys.length > 0);
+}
+
+/** Read older single-source files as well as the per-relay provenance now written. */
+function goalContributions(setup: Setup): SetupGoalContribution[] {
+  const goal = setup.goal;
+  const partial = setup.goalPartial;
+  const held = goal?.kept_partial;
+  const earlier = held ? ("contributions" in held ? held.contributions : [held]) : [];
+  const complete =
+    goal?.contributions ??
+    (goal
+      ? [
+          ...earlier,
+          {
+            keys: SETUP_GOAL_KEYS.filter(
+              (key) => !goal.kept_previous?.includes(key) && !held?.keys.includes(key),
+            ),
+            source: goal.source,
+            recorded_at: goal.recorded_at,
+          },
+        ]
+      : []);
+  return [
+    ...keptGoalContributions(
+      complete,
+      SETUP_GOAL_KEYS.filter((key) => partial?.answers[key] === undefined),
+    ),
+    ...(partial?.contributions ??
+      (partial
+        ? [
+            {
+              keys: Object.keys(partial.answers),
+              source: partial.source,
+              recorded_at: partial.recorded_at,
+            },
+          ]
+        : [])),
+  ];
+}
+
 /**
  * The project's default goal as the agent the person talks to relayed it:
  * the channel, the language and the three answers, each the person's own
@@ -4098,6 +4152,7 @@ function relaySetupGoal(
         }
       : null;
   const files = setupFiles(project);
+  const contributions = goalContributions(setup);
   const relay = relayedAnswers(deps, options, {
     action: "Recording the project's default goal",
     keys: SETUP_GOAL_KEYS,
@@ -4114,13 +4169,22 @@ function relaySetupGoal(
     noPrevious: "the project has no default goal yet to keep it from",
     // An answer is missing: the ones that are there are kept beside the
     // goal, so that only what is missing has to be relayed (D-102).
-    keep: ({ answers, missing, source }) => {
+    keep: ({ answers, missing, kept, source }) => {
+      const recorded_at = deps.now().toISOString();
       const partial: SetupGoalPartial = {
         schema: "bungo-setup-goal-partial/v1",
         answers,
         missing,
+        contributions: [
+          ...keptGoalContributions(contributions, kept),
+          {
+            keys: SETUP_GOAL_KEYS.filter((key) => !kept.includes(key) && !missing.includes(key)),
+            source,
+            recorded_at,
+          },
+        ],
         source,
-        recorded_at: deps.now().toISOString(),
+        recorded_at,
       };
       writeJson(files.goalPartial, partial);
       const have = SETUP_GOAL_KEYS.filter((key) => answers[key] !== undefined);
@@ -4142,6 +4206,7 @@ function relaySetupGoal(
   const { channel, language, ...answers } = relay.answers;
   const keptPartial = relay.kept.filter(fromPartial);
   const keptGoal = relay.kept.filter((key) => !fromPartial(key));
+  const recorded_at = deps.now().toISOString();
   const goal: SetupGoal = {
     schema: "bungo-setup-goal/v1",
     project: { channel, language },
@@ -4151,13 +4216,20 @@ function relaySetupGoal(
       ? {
           kept_partial: {
             keys: keptPartial,
-            source: setup.goalPartial.source,
-            recorded_at: setup.goalPartial.recorded_at,
+            contributions: keptGoalContributions(contributions, keptPartial),
           },
         }
       : {}),
+    contributions: [
+      ...keptGoalContributions(contributions, relay.kept),
+      {
+        keys: SETUP_GOAL_KEYS.filter((key) => !relay.kept.includes(key)),
+        source: relay.source,
+        recorded_at,
+      },
+    ],
     source: relay.source,
-    recorded_at: deps.now().toISOString(),
+    recorded_at,
   };
   writeJson(files.goal, goal);
   fs.rmSync(files.goalPartial, { force: true });

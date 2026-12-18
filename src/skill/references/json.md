@@ -77,6 +77,14 @@ The same source is on the project's default goal, the scoring standard, the
 voice-log entries and the principles updates that `bungo setup` records.
 For a goal, `words_sha256` is the digest of the answers that were given, as
 a JSON list of `[key, words]` pairs.
+The project goal and its partial file carry `contributions`: each has
+`keys`, `source` and `recorded_at` for one contributing recording. A later
+relay removes replaced keys from the earlier contributions and adds its
+own; their original digests and times stay. The top-level `source` is the
+latest recording only. On a completed goal, `kept_partial` has `keys` and
+`contributions` for the retained partial answers. Older single-source
+files remain readable; provenance already lost by an older version cannot
+be recovered from them.
 
 `bungo setup status` carries `principles_convergence`: `pending`, `stage`
 (`none`, `in_flight`, `stale`, `held`, `review_failed`,

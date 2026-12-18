@@ -9,8 +9,19 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import { main } from "../../src/cli.ts";
-import { cmdDraft, cmdInit, cmdNext, cmdSetup } from "../../src/host/commands.ts";
-import { makeWorld, QUICK, recordSetupGoal, SETUP_GOAL_ANSWERS, type World } from "../helpers.ts";
+import { sha256 as digest } from "../../src/core/digest.ts";
+import { cmdDraft, cmdFeel, cmdInit, cmdNext, cmdSetup } from "../../src/host/commands.ts";
+import {
+  draftAgent,
+  editLayer,
+  editShared,
+  makeWorld,
+  QUICK,
+  recordSetupGoal,
+  SETUP_GOAL_ANSWERS,
+  STORY,
+  type World,
+} from "../helpers.ts";
 
 let world: World;
 let fresh: string;
@@ -258,6 +269,38 @@ describe("a draft is recommended only when it can run (B4)", () => {
     expect(data["recommended"]).toBeNull();
     expect((data["draft"]["blockers"] as { id: string }[]).map((b) => b.id)).toEqual(["other"]);
   });
+
+  test.each(["shared", "story"])(
+    "updating the goal at the %s round cap defers to next",
+    async (layer) => {
+      fs.rmSync(path.join(world.root, "story-ledger", "stories", `${STORY}.json`));
+      await recordSetupGoal(world);
+      editShared(world, (shared) => {
+        shared["review_loop"] = { max_rounds: layer === "shared" ? 1 : 3 };
+      });
+      if (layer === "story")
+        editLayer(world, `story/${QUICK}.json`, (story) => {
+          story["review_loop"] = { max_rounds: 1 };
+        });
+      draftAgent(world);
+      await cmdDraft(world.deps, world.root, QUICK, { dryRun: false });
+      world.human.answers.push("Shorter.", "", "y");
+      await cmdFeel(world.deps, world.root, QUICK);
+      expect(cmdNext(world.deps, world.root, QUICK).data["draft"]).toMatchObject({ next: "cap" });
+      await expect(cmdDraft(world.deps, world.root, QUICK, { dryRun: true })).rejects.toMatchObject(
+        { code: "round_cap_reached" },
+      );
+      const result = await cli(
+        ["setup", "goal", "--json", ...RELAYED, "--language", "en-US"],
+        world.root,
+      );
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.out).next.recommended).toBe(`bungo next --story ${QUICK}`);
+      const text = await cli(["setup", "goal", ...RELAYED, "--language", "zh-TW"], world.root);
+      expect(text.out).toContain(`Next: bungo next --story ${QUICK}`);
+      expect(text.out).not.toContain(`Next: bungo draft --story ${QUICK}`);
+    },
+  );
 });
 
 describe("the project's goal confirms the goal gate (B5)", () => {
@@ -387,6 +430,106 @@ describe("setup goal says what a language is and keeps what was given (B6)", () 
     expect(status.out).toContain("goal-partial.json");
     expect(status.out).toContain("--takeaway");
   });
+
+  test.each([false, true])(
+    "three relays retain each answer's provenance, replacing one field: %s",
+    async (replace) => {
+      await init();
+      const relay = (source: string, args: string[]) =>
+        cli(["setup", "goal", "--json", "--relayed-from", source, ...args]);
+      expect(
+        (await relay("conversation A", ["--channel", "Threads", "--audience", "獨立開發者"])).code,
+      ).toBe(2);
+      const a = json<Record<string, any>>("story-rules/setup/goal-partial.json");
+      expect(
+        (
+          await relay("conversation B", [
+            "--language",
+            "繁體中文",
+            ...(replace ? ["--channel", "Newsletter"] : []),
+          ])
+        ).code,
+      ).toBe(2);
+      const b = json<Record<string, any>>("story-rules/setup/goal-partial.json");
+      const earlier = [
+        {
+          keys: replace ? ["audience"] : ["channel", "audience"],
+          source: a.source,
+          recorded_at: a.recorded_at,
+        },
+        {
+          keys: replace ? ["channel", "language"] : ["language"],
+          source: b.source,
+          recorded_at: b.recorded_at,
+        },
+      ];
+      expect(b.contributions).toEqual(earlier);
+      expect(a.source).toMatchObject({
+        said_at: "conversation A",
+        words_sha256: digest(
+          JSON.stringify([
+            ["channel", "Threads"],
+            ["audience", "獨立開發者"],
+          ]),
+        ),
+      });
+      expect(b.source).toMatchObject({
+        said_at: "conversation B",
+        words_sha256: digest(
+          JSON.stringify([
+            ...(replace ? [["channel", "Newsletter"]] : []),
+            ["language", "繁體中文"],
+          ]),
+        ),
+      });
+      expect(a.recorded_at).not.toBe(b.recorded_at);
+      expect(
+        (
+          await relay("conversation C", [
+            "--desired-action",
+            "回一則自己的例子",
+            "--takeaway",
+            "這週可以試的一件事",
+          ])
+        ).code,
+      ).toBe(0);
+      const goal = json<Record<string, any>>("story-rules/setup/goal.json");
+      expect(goal.project).toEqual({
+        channel: replace ? "Newsletter" : "Threads",
+        language: "繁體中文",
+      });
+      const contributions = [
+        ...earlier,
+        {
+          keys: ["desired_action", "takeaway"],
+          source: goal.source,
+          recorded_at: goal.recorded_at,
+        },
+      ];
+      expect(goal.contributions).toEqual(contributions);
+      expect(goal.kept_partial.contributions).toEqual(earlier);
+      expect(goal.kept_partial.source).toBeUndefined();
+      expect(goal.source).toMatchObject({
+        said_at: "conversation C",
+        words_sha256: digest(
+          JSON.stringify([
+            ["desired_action", "回一則自己的例子"],
+            ["takeaway", "這週可以試的一件事"],
+          ]),
+        ),
+      });
+      expect(goal.recorded_at).not.toBe(b.recorded_at);
+      // A later single-field update changes only that field's provenance.
+      expect((await relay("conversation D", ["--language", "English"])).code).toBe(0);
+      const updated = json<Record<string, any>>("story-rules/setup/goal.json");
+      expect(updated.contributions).toEqual([
+        ...contributions
+          .map((entry) => ({ ...entry, keys: entry.keys.filter((key) => key !== "language") }))
+          .filter((entry) => entry.keys.length > 0),
+        { keys: ["language"], source: updated.source, recorded_at: updated.recorded_at },
+      ]);
+    },
+  );
 
   test("at a terminal the kept answers are not asked for again", async () => {
     await init();

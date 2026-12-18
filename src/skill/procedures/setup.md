@@ -119,9 +119,12 @@ not answered everything yet, relay what you have: the goal is not recorded
 (`goal_incomplete`), the answers given are kept word for word in
 `story-rules/setup/goal-partial.json`, and the refusal names what is
 missing and the form that relays only that. Ask them for the rest, relay
-it, and the goal is complete; never fill an answer in yourself. The
+it, and the goal is complete; never fill an answer in yourself. Each relay
+keeps its own source, digest, time and the answer keys it still supplies;
+replacing one answer changes only that answer's attribution. The
 command ends with what comes next: `bungo draft` for the project's only
-story when nothing a round needs is missing, else what is missing.
+story when nothing a round needs is missing, else what is missing. At the
+effective round cap it points to `bungo next --story <id>`.
 
 For one piece, when it is for someone else than the project's default:
 

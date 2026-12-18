@@ -37,6 +37,13 @@ import { exists, listSkillFiles, readJsonIfExists, readSkillFile } from "./fsio.
 import { rootDir, type SkillSources } from "./lock-io.ts";
 import { listStoryIds, loadStory, type Project, RULES_DIR } from "./project.ts";
 
+/** The current answers supplied by one recording, with its original words digest and time. */
+export interface SetupGoalContribution {
+  keys: string[];
+  source: PersonSource;
+  recorded_at: string;
+}
+
 export interface SetupGoal {
   schema: "bungo-setup-goal/v1";
   project: { channel: string; language: string };
@@ -44,8 +51,10 @@ export interface SetupGoal {
   answers: Record<GoalQuestion, string>;
   /** Relayed: the answers that were not given and kept what the project had. */
   kept_previous?: string[];
-  /** Relayed in more than one go: the answers kept from the earlier relay, which was not complete, and where that one came from. */
-  kept_partial?: { keys: string[]; source: PersonSource; recorded_at: string };
+  /** Relayed in more than one go: the answers kept from earlier incomplete relays, with each source. The single-source form is read for older files. */
+  kept_partial?: SetupGoalContribution | { keys: string[]; contributions: SetupGoalContribution[] };
+  /** Each recording that still supplies an answer; replacing one answer changes only its attribution. */
+  contributions?: SetupGoalContribution[];
   /** Typed at a terminal, or relayed word for word by the agent the person talks to. */
   source: PersonSource;
   recorded_at: string;
@@ -63,6 +72,8 @@ export interface SetupGoalPartial {
   answers: Partial<Record<"channel" | "language" | GoalQuestion, string>>;
   /** The keys that have no answer yet. */
   missing: string[];
+  /** Each relay that still supplies an answer. Absent on older partial files. */
+  contributions?: SetupGoalContribution[];
   /** The relay that gave the latest of them. */
   source: PersonSource;
   recorded_at: string;
