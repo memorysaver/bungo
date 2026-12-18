@@ -11,18 +11,21 @@ description: Start a bungo project or a new story, and get it ready for a first 
 bungo init --story <id> [--brand <id>] --topic "<what the piece is about>" [--material <path>]... [--genre <id>] [--max-rounds <n>]
 ```
 
-`init` lays out `story-rules/`, a first story and the host config, and
+`init` lays out `story-rules/` (with a `skills-lock.json` for the skills on
+disk, none yet), a first story and the host config, and
 prints what is still to fill in. With `--brand`, the first story gets that
 brand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;
 an existing layer is never overwritten. It names no model. Before
-`bungo draft` can run, the project needs (see the reference `settings`):
+`bungo draft` can run, the project needs, in the order `init` prints and
+`bungo next` names what is still missing (see the reference `settings`):
 
+- a goal from `bungo setup goal` (the project's, for every piece) or
+  `bungo goal --story <id>` (one piece's own);
 - filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;
   with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the
   staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a
   bare `writer` or `reviewer` key applies to that role in every stage;
 - a round cap, `"review_loop": {"max_rounds": <n>}`;
-- a goal from `bungo setup goal` or `bungo goal --story <id>`;
 - a topic or material, from `bungo story topic` or `bungo story add-material`;
 - with the fill step on, a route for `copy.researcher` and the fill caps.
 - for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the
@@ -30,8 +33,11 @@ an existing layer is never overwritten. It names no model. Before
 
 Voice and the scoring standard are not required for `draft`.
 
-Ask your person for the routes and caps, and write their choices into
-`story-rules/layers/shared.json`. Record the goal as below, then run `bungo lock` and
+Record the goal as below. Ask your person for the routes and caps, and
+write their choices into `story-rules/layers/shared.json`. `bungo next`
+says what is left after each (`draft.blockers` in `--json`), and
+recommends `bungo draft` only when nothing is. Run `bungo lock` once
+skills are registered, and
 `bungo draft --story <id> --dry-run` to see what would be assembled.
 
 ## A new story in a project that exists
@@ -99,11 +105,26 @@ terminal: ask them the questions, and relay each answer word for word,
 never a summary, a tidied version or your own wording.
 
 For the whole project, once: the channel, the language and the three
-answers. `bungo next` names this form when a story has no goal yet.
+answers. `bungo next` names this form first when neither the project nor
+the story has a goal, and it confirms the goal of every piece that has
+none of its own, in the draft loop and on the staged path.
 
 ```text
 bungo setup goal --relayed-from chat --channel "<their words>" --language "<their words>" --audience "<their words>" --desired-action "<their words>" --takeaway "<their words>"
 ```
+
+The language is a locale code or the language's name (`en-US`, `zh-TW`,
+`English`, `繁體中文`); their words are kept as given. If your person has
+not answered everything yet, relay what you have: the goal is not recorded
+(`goal_incomplete`), the answers given are kept word for word in
+`story-rules/setup/goal-partial.json`, and the refusal names what is
+missing and the form that relays only that. Ask them for the rest, relay
+it, and the goal is complete; never fill an answer in yourself. Each relay
+keeps its own source, digest, time and the answer keys it still supplies;
+replacing one answer changes only that answer's attribution. The
+command ends with what comes next: `bungo draft` for the project's only
+story when nothing a round needs is missing, else what is missing. At the
+effective round cap it points to `bungo next --story <id>`.
 
 For one piece, when it is for someone else than the project's default:
 

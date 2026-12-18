@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f24829dad16e9e-365d2f-0
+title: Records updated
+status: recorded
+description: Record the paired camera and subject stillness regression guard
+refs:
+- LL-12
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T07:22:25.876Z
+updated_at: 2026-12-18T07:22:25.876Z
+data:
+  recorded_at: 2026-12-18T07:22:25.876Z
+  revisions:
+    LL-12: b2766fe3a384a3717f1f7c7bd286521f5457312153d7d871a537804f4542d98c
+  transitions:
+  - after_revision: b2766fe3a384a3717f1f7c7bd286521f5457312153d7d871a537804f4542d98c
+    before_revision: null
+    from: null
+    id: LL-12
+    kind: lesson
+    to: pending

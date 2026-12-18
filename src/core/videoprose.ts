@@ -277,20 +277,41 @@ function inChinese(text: string, terms: Record<string, string>, word: RegExp): s
   return open(term === undefined ? flat : `${term}${cut === -1 ? "" : flat.slice(cut)}`);
 }
 
-/** The moves a segment names once (D-95): each with the other words for the same one. */
+/** A move by the name a script may give it in English, inside a text: "拍鈕起 crane up 隨吊籃上升" (D-101). */
+const named = (...names: string[]): string => `(?<![A-Za-z])(?:${names.join("|")})(?![A-Za-z])`;
+
+/** Still-camera names shared by deduplication and timing; a subject's stillness is not one. */
+const FIXED_CAMERA = new RegExp(
+  `鎖定|锁定|固定機位|固定机位|固定不動|固定不动|(?:機位|机位|鏡頭|镜头)固定|(?:機位|机位|鏡頭|镜头)(?:完全)?不[動动]|${named("locked[- ]off", "static", "does not move", "no movement")}`,
+  "iu",
+);
+
+/**
+ * The moves a segment names once (D-95): each with the other words for the
+ * same one. A rise and a descent are moves too, and so is a move named in
+ * English where a text does not open with it (D-101).
+ */
 const VERBS: readonly [name: string, form: RegExp][] = [
-  ["鎖定", /鎖定|锁定|固定機位|固定机位|固定不動|機位固定|鏡頭固定|(?:機位|鏡頭)(?:完全)?不動/u],
-  ["推近", /推近|推進|推进|推鏡|推向|推到|推上/u],
-  ["拉遠", /拉遠|拉远|後拉|后拉|拉開|拉开|拉出|拉寬|拉宽/u],
-  ["拉近", /拉近/u],
-  ["上搖", /上搖|上摇|仰搖/u],
-  ["下搖", /下搖|下摇|俯搖/u],
-  ["左搖", /左搖|左摇|[向往]左(?:橫|横)?[搖摇]/u],
-  ["右搖", /右搖|右摇|[向往]右(?:橫|横)?[搖摇]/u],
+  ["鎖定", FIXED_CAMERA],
+  ["推近", new RegExp(`推近|推進|推进|推鏡|推向|推到|推上|${named("push in", "dolly in")}`, "iu")],
+  [
+    "拉遠",
+    new RegExp(
+      `拉遠|拉远|後拉|后拉|拉開|拉开|拉出|拉寬|拉宽|${named("pull back", "pull out", "dolly out", "zoom out")}`,
+      "iu",
+    ),
+  ],
+  ["拉近", new RegExp(`拉近|${named("zoom in")}`, "iu")],
+  ["上搖", new RegExp(`上搖|上摇|仰搖|${named("tilt up")}`, "iu")],
+  ["下搖", new RegExp(`下搖|下摇|俯搖|${named("tilt down")}`, "iu")],
+  ["左搖", new RegExp(`左搖|左摇|[向往]左(?:橫|横)?[搖摇]|${named("pan left")}`, "iu")],
+  ["右搖", new RegExp(`右搖|右摇|[向往]右(?:橫|横)?[搖摇]|${named("pan right")}`, "iu")],
   ["橫搖", /(?<![向往][左右])(?:橫|横)[搖摇]/u],
-  ["橫移", /橫移|横移|平移|側移/u],
-  ["跟拍", /跟拍|跟攝|跟隨拍攝/u],
-  ["環繞", /環繞|环绕|繞拍/u],
+  ["橫移", new RegExp(`橫移|横移|平移|側移|${named("truck (?:left|right)")}`, "iu")],
+  ["跟拍", new RegExp(`跟拍|跟攝|跟隨拍攝|${named("tracking")}`, "iu")],
+  ["環繞", new RegExp(`環繞|环绕|繞拍|${named("orbit")}`, "iu")],
+  ["升高", new RegExp(`升高|上升|${named("crane up")}`, "iu")],
+  ["下降", new RegExp(`下降|${named("crane down")}`, "iu")],
 ];
 
 /** Moves a camera text rules out, with those listed after them: "不推近也不拉遠", "不要推近或拉遠". */
@@ -359,6 +380,13 @@ function anchorIn(
         : `${clause.slice(0, from)}跟著${clause.slice(to)}`,
   };
 }
+
+/** Whether a text tells the time by this camera move, which then has to be told before it (D-101). */
+export const tellsTimeByMove = (text: string, move: string): boolean =>
+  clausesOf(text).some((clause) => {
+    const anchor = anchorIn(clause);
+    return anchor !== null && verbsIn(move).includes(anchor.verb);
+  });
 
 /** A text without what it quotes and without the moves it rules out: a move that is denied is none (D-97). */
 const moving = (text: string): string => outside(text).replace(NOT_MOVED, "");
@@ -502,7 +530,6 @@ export function eachMoveOnce(texts: readonly CameraText[]): {
       !other ||
       !isShots(other) ||
       first !== piece ||
-      given(piece).beat === 0 ||
       other.verbs.includes("鎖定") ||
       other.verbs.join() !== piece.verbs.join() ||
       again.some(({ moves }) => moves.some((verb) => other.verbs.includes(verb)))
@@ -676,10 +703,27 @@ export function framing(camera: Pick<SceneCamera, "shot_size" | "camera_move">):
   };
 }
 
-/** A beat's camera text: a known term in Chinese, and "鏡頭" before a move that names no camera. */
+/** A camera text that holds the camera still: it has no moment of its own (D-96), so no seconds either (D-101). */
+export const holdsStill = (text: string): boolean =>
+  !verbsIn(text).some((verb) => verb !== "鎖定") &&
+  (FIXED_CAMERA.test(moving(text)) ||
+    clausesOf(moving(text)).some((clause) =>
+      /^(?:鏡頭|镜头|機位|机位|畫面|画面)?(?:起幅)?(?:完全|停住)?不[動动](?:[，；。,;.]|$)/u.test(
+        open(clause),
+      ),
+    ));
+
+/**
+ * A beat's camera text: a known term in Chinese, and "鏡頭" before a move
+ * that names no camera. What the frame holds, said after the move ("升高：…都
+ * 在畫面裡"), names none (D-101).
+ */
 export function beatCamera(text: string): string {
   const made = inChinese(text, MOVES, /\s+shot$/);
-  return HAS_HAN.test(made.slice(0, 1)) && !/鏡頭|镜头|機位|机位|畫面|画面/u.test(made)
+  const [head = ""] = made.split(/[，；。：,;:]/u);
+  return HAS_HAN.test(made.slice(0, 1)) &&
+    !/鏡頭|镜头|機位|机位/u.test(made) &&
+    !/畫面|画面/u.test(head)
     ? `鏡頭${made}`
     : made;
 }
@@ -887,6 +931,22 @@ const STILL =
 const WRITING =
   /寫著|写着|寫了|写了|寫上|写上|印著|印着|刻著|刻着|貼著|贴着|標示|标示|招牌(?!的?(?:表情|動作|动作|笑|臉|脸))|海報|海报|牌子|看板|標語|标语|布條|布条|標籤|标签|螢幕|屏幕|封面|字樣|字样|大字|個字|个字|二字|\b(?:reads|says|sign|poster|label|titled|written)\b/iu;
 
+/** A part of the face, as a clause of a card's expression or of a field opens with it. */
+const FACE_PART =
+  /^(?:眉頭|眉头|眉毛|眉心|雙眉|双眉|眉眼|眉目|眉宇|眉|眼神|眼睛|眼皮|眼角|眼眶|雙眼|双眼|兩眼|两眼|瞳孔|視線|视线|目光|眼|嘴唇|嘴角|嘴巴|雙唇|双唇|嘴|唇|牙關|牙关|牙齒|牙齿|下巴|下顎|下颚|臉頰|脸颊|額頭|额头|鼻子|鼻翼|臉|脸)/u;
+/** The part of the face a clause opens with, or null. */
+const facePart = (clause: string): string | null => FACE_PART.exec(clause.trim())?.[0] ?? null;
+/**
+ * A word for the whole face that a face may stand without (D-101): "眉眼是",
+ * "表情是", "臉上是" before what the brows, the eyes and the mouth do say it
+ * twice. A bare 臉 is such a word only at the head of its clause or after
+ * 的: "側臉" and "一臉" are words of their own.
+ */
+const FACE_WORD =
+  "(?:眉眼|眉目|眉宇|表情|神情|神色|臉色|脸色|臉上|脸上|(?<=^|[，。；！？,;.!?\\s的])(?:臉|脸))";
+/** What may stand between such a word and the face, and stays: "還", "也". */
+const STILL_HAN = "(?:還|还|仍然?|依然|依舊|依旧|也|都|又|再|就|則|则|卻|却)*";
+
 /**
  * A reader that gives a card's expression as what the face does (D-95):
  * the model is not given the names, so "臉變成「定住」" reads as the
@@ -907,6 +967,13 @@ const WRITING =
  * in the card's words, keeps its name and gets nothing added. With one name
  * on two cards the one whose subject the text names last before it is meant,
  * and in a card's own text (`own`) that card's.
+ *
+ * A face joins the words around it (D-101). A clause of it that opens with
+ * a part of the face goes where the field's own clause right before or
+ * after it opens with the same part ("…，下巴往前，下巴朝車尾抬起"): the field
+ * says of that part itself. And a word for the whole face before a face that
+ * opens with a part of it goes, with a bare 是 ("眉眼是眉頭壓低…"); a word
+ * between ("還是") stays.
  */
 export function expressionReader(cards: readonly VideoCard[]): {
   read: (text: string, as?: { acts?: boolean; own?: VideoCard }) => string;
@@ -968,7 +1035,34 @@ export function expressionReader(cards: readonly VideoCard[]): {
     const text = meant(name, made.slice(0, at), own);
     if (text === null || given.has(text) || compact(made).includes(compact(text))) return hit;
     given.add(text);
-    return text;
+    const face = fitted(text, made, at, at + hit.length);
+    written.add(face);
+    return face;
+  };
+  /** The faces as they were written into a text, for the words that stand before them. */
+  const written = new Set<string>();
+  /**
+   * A face without the clauses the field says again (D-101): one that opens
+   * with the part of the face that the field's own clause right before or
+   * right after the name opens with, in the same sentence. Never all of it.
+   */
+  const fitted = (face: string, made: string, at: number, end: number): string => {
+    const clause = "[^，。；！？,;.!?\\n]*";
+    const after = new RegExp(`^\\s*[，,]\\s*(${clause})`, "u").exec(made.slice(end))?.[1] ?? "";
+    // The name's own clause when it has words of its own, else the one before the comma.
+    const own = new RegExp(`${clause}$`, "u").exec(made.slice(0, at))?.[0] ?? "";
+    const before =
+      own.replace(STILL, "").trim() !== ""
+        ? own
+        : (new RegExp(`(${clause})[，,]\\s*$`, "u").exec(made.slice(0, at - own.length))?.[1] ??
+          "");
+    const said = new Set([facePart(before), facePart(after)].filter((part) => part !== null));
+    if (said.size === 0) return face;
+    const clauses = face.split(/(?<=[，,；;])/u);
+    const kept = clauses.filter((one) => !said.has(facePart(one) ?? ""));
+    return kept.length === 0 || kept.length === clauses.length
+      ? face
+      : kept.join("").replace(/[\s，,；;]+$/u, "");
   };
   /**
    * Whether the words before a name in its clause leave it a face's: none,
@@ -1035,7 +1129,17 @@ export function expressionReader(cards: readonly VideoCard[]): {
         return `${kept}${/^\p{Lu}/u.test(hit) ? text.replace(/^\p{Ll}/u, (c) => c.toUpperCase()) : text}`;
       });
     }
-    // "一張眼睛睜圓…的臉" reads on; "…的表情" after a description says nothing more.
+    // "眉眼是眉頭壓低…" says the face twice: the word for it goes, with a bare "是" (D-101).
+    for (const face of written) {
+      if (facePart(face) === null) continue;
+      made = made.replace(
+        new RegExp(`(的)?${FACE_WORD}(${STILL_HAN})(是|為|为)?\\s*(?=${escaped(face)})`, "gu"),
+        // "婆婆的臉還是…" is "婆婆還是…": "的" has nothing left to join.
+        (_all, of: string | undefined, still: string, is: string | undefined) =>
+          still === "" ? (of ?? "") : `${still}${is ?? ""}`,
+      );
+    }
+    written.clear();
     return made;
   };
   return {
@@ -1071,12 +1175,20 @@ export function negativeSentence(negative: { text: string; except?: string | und
   unsure: boolean;
 } {
   const text = open(negative.text);
+  // The exception as it is given (D-101): 時 only where it says when itself, once.
+  const given =
+    negative.except === undefined
+      ? ""
+      : open(negative.except).replace(
+          /^(?:[當当](?=[他她它你我](?:們|们)?.+(?:時候|时候|時|时)$)|除了|除非|except\s+)/iu,
+          "",
+        );
+  const when = /(?:的)?(?:時候|时候|時|时)$/u;
+  const excepted = when.test(given) ? `${given.replace(when, "")}時` : given;
   const except =
     negative.except === undefined
       ? ""
-      : `（${open(negative.except)
-          .replace(/^(?:當|当|除了|除非|except\s+)/iu, "")
-          .replace(/(?:的)?(?:時候|时候|時|时)$/u, "")}時除外）`;
+      : `（${excepted}${/[A-Za-z\d]$/.test(excepted) ? " " : ""}除外）`;
   const unsure = MAY_SAY_NO.test(text);
   return {
     text: stop(
@@ -1255,8 +1367,12 @@ export function formatNotes(
   const foreign: string[] = [];
   for (const { lead, text } of lines) {
     const own = kept.reduce((left, one) => left.replace(one, ""), text);
-    // A beat's own second with a decimal is bungo's to write (D-99); one in a field is not.
-    const bare = stamps.reduce((left, one) => left.replaceAll(one, ""), outside(own));
+    // A beat's own seconds are bungo's to write (D-99, D-101); a second in a field is not.
+    // A stamp is taken off whole: "5 s，" is no part of "10.5 s，".
+    const bare = stamps.reduce(
+      (left, one) => left.replace(new RegExp(`(?<![\\d.–])${escaped(one)}`, "gu"), ""),
+      outside(own),
+    );
     const at = lead === "" ? "" : ` (${lead.replace(/：$/u, "")})`;
     const latin = [...new Set(bare.match(/[A-Za-z]{2,}(?:[ '’-]+[A-Za-z]+)*/gu) ?? [])].filter(
       (word) => word !== "mm",
@@ -1265,7 +1381,7 @@ export function formatNotes(
     const decimals = bare.match(/\d+\.\d+\s*(?:s(?![A-Za-z])|秒)/gu) ?? [];
     if (decimals.length > 0)
       out.push(
-        `A field writes a second with a decimal${at}: ${decimals.map((one) => `"${one}"`).join(", ")}. Seconds belong in the beats' timing, never in a field: bungo writes a beat's own second where it has a decimal.`,
+        `A field writes a second with a decimal${at}: ${decimals.map((one) => `"${one}"`).join(", ")}. Seconds belong in the beats' timing, never in a field: bungo writes the seconds of a beat, a move and a line itself.`,
       );
     if ((bare.match(/第\s*\d+\s*秒/gu) ?? []).length > 1)
       out.push(

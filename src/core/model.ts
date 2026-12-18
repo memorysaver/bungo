@@ -242,6 +242,26 @@ export const GOAL_QUESTION_TEXT: Record<GoalQuestion, string> = {
   takeaway: "What should they take away from it?",
 };
 
+/**
+ * The project's default goal (`bungo setup goal`) answers two questions
+ * before a goal's own three. Both are the person's words, kept as given; a
+ * language is asked for in a form an agent can write in.
+ */
+export const PROJECT_QUESTIONS = ["channel", "language"] as const;
+export type ProjectQuestion = (typeof PROJECT_QUESTIONS)[number];
+
+/** What an answer to the language question looks like. A guide for the one who answers; any words are kept. */
+export const LANGUAGE_FORMAT =
+  "a locale code or the language's name, for example en-US, zh-TW, English, 繁體中文";
+
+export const PROJECT_QUESTION_TEXT: Record<ProjectQuestion, string> = {
+  channel: "Which channel is this project for?",
+  language: `Which language does it publish in? (${LANGUAGE_FORMAT})`,
+};
+
+/** The command that records the project's default goal. */
+export const SETUP_GOAL_COMMAND = "bungo setup goal";
+
 const RESULT_FILE = "result.json";
 export { RESULT_FILE };
 

@@ -84,21 +84,33 @@ describe("next recommends what is actually possible", () => {
     expect(out).not.toContain("a person has to answer (goal");
     expect(out).not.toContain(`bungo goal --story ${QUICK}`);
     expect(next.data["recommended"]).toBe(`bungo draft --story ${QUICK}`);
-    // The gate itself is as it was: the staged path still stands at the story's goal.
+    // The project's goal confirms the gate (D-102): the staged path stands at
+    // its first role, which has no route, so there is still nothing to run.
     expect(next.data["next_action"]).toMatchObject({
-      kind: "human",
-      gate: "goal-confirmed",
+      kind: "dispatch",
+      role: "researcher",
       runnable: false,
     });
+    expect(JSON.stringify(next.data["stages"])).toContain(
+      '{"id":"goal-confirmed","source":"core","satisfied":true}',
+    );
   });
 
-  test("with the project's goal and a staged path that is set up, the staged goal gate still asks", async () => {
+  test("with the project's goal and a staged path that is set up, the project's goal confirms the staged goal gate (D-102)", async () => {
     await recordSetupGoal(world);
     const next = cmdNext(world.deps, world.root, QUICK);
     const out = text(next.text);
     expect(next.data["staged"]).toMatchObject({ set_up: true, stage: "copy" });
-    expect(out).toContain("a person has to answer (goal-confirmed, stage copy)");
+    expect(out).not.toContain("a person has to answer (goal-confirmed");
+    expect(next.data["next_action"]).toMatchObject({ kind: "dispatch", role: "researcher" });
     expect((next.data["next_action"] as Record<string, unknown>)["runnable"]).toBeUndefined();
+    // A goal of the piece's own takes its place, and what was built on the other is stale.
+    world.human.answers.push(...GOAL_ANSWERS);
+    await cmdGoal(world.deps, world.root, QUICK, "copy");
+    expect(cmdNext(world.deps, world.root, QUICK).data["next_action"]).toMatchObject({
+      kind: "dispatch",
+      role: "researcher",
+    });
     // The draft loop has the project's goal, so what next recommends is a round.
     expect(next.data["recommended"]).toBe(`bungo draft --story ${QUICK}`);
   });
@@ -133,10 +145,20 @@ describe("next recommends what is actually possible", () => {
     );
   });
 
-  test("without any goal, next still asks for one", () => {
+  test("without any goal, next asks for the project's first and names the piece's own as the other way (D-102)", () => {
     const next = cmdNext(world.deps, world.root, QUICK);
-    expect(text(next.text)).toContain(`bungo goal --story ${QUICK}`);
-    expect(next.data["recommended"]).toBe(`bungo goal --story ${QUICK}`);
+    const out = text(next.text);
+    expect(out).toContain(`bungo goal --story ${QUICK}`);
+    expect(out.indexOf("bungo setup goal")).toBeLessThan(
+      out.indexOf(`bungo goal --story ${QUICK}`),
+    );
+    expect(next.data["recommended"]).toBe("bungo setup goal");
+    expect(next.data["next_action"]).toMatchObject({
+      kind: "human",
+      gate: "goal-confirmed",
+      command: "bungo setup goal",
+      alternative: `bungo goal --story ${QUICK} --stage copy`,
+    });
   });
 });
 

@@ -324,7 +324,8 @@ describe("gaps left out without a source are said loudly", () => {
       expect(text).toContain("Draft loop: LEFT OUT: round 2 dropped 1 gap(s)");
       expect(text).toContain("✗ c8 Where to see the address on a phone");
       expect(text).not.toContain("Shutdown ritual");
-      expect(text).not.toContain("round 1");
+      // The staged path has a round 1 of its own (the project's goal confirms its gate, D-102).
+      expect(text.split("Staged path")[0]).not.toContain("round 1");
     }
     for (const data of [after.data, afterShow.data]) {
       const loop = data["draft"] as {

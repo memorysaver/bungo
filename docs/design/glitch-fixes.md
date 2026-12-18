@@ -137,7 +137,9 @@ bungo direction --story <id> --decided-by <agent name> --text "<the direction>" 
   path that is set up still asks for it. Only what `next` says changes:
   when the draft loop has a goal (the project's) and the staged path is
   not set up, `next` neither prints the staged goal ask nor recommends
-  `bungo goal`. (Owner decision, review 1.)
+  `bungo goal`. (Owner decision, review 1.) From 0.24.2 this is corrected
+  by D-102 (`onboarding.md`): the project's goal confirms the gate for a
+  piece that has no goal of its own.
 - `bungo story add --series <id>` refuses with `series_layer_missing` (exit 2) unless `story-rules/layers/series/<id>.json` exists, the way `story
   brand` requires its layer. `--series` there names a rules layer; the
   bibles of `bungo series` and `rewrite --series` are ledger records with

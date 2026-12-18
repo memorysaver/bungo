@@ -1,4 +1,4 @@
-# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-100)
+# The single-shot video prompt: a model prompt and an alignment sheet from a rewrite (D-67 to D-101)
 
 Status: the split is accepted and released in 0.24.0; the format of the
 model prompt (D-95) is accepted and implemented for 0.24.1, not released.
@@ -16,11 +16,16 @@ template dropped from a script that 0.23 had printed whole: the face behind
 an expression's bare name, every negative past the third, and a beat's second
 where it has a decimal. D-100, after a review of that, reads a bare name as a
 face only where the words before it say whose face it is, and takes the word
-that joined a list to its subtitles off with them. Change C-61 carries the
-contract from 0.24.2 on and replaces C-59 (and C-60, never released); story
+that joined a list to its subtitles off with them. D-101, after the owner
+read a prompt of that version against the one 0.23 had printed, says the
+seconds of every beat, move and line where D-99 said only those with a
+decimal, tells a beat's move after the action that starts it, reads one move
+under its Chinese and its English name, joins a face to the words around it,
+and says an exception as it was written. Change C-62 carries the contract
+from 0.24.2 on and replaces C-59 (and C-60 and C-61, never released); story
 S-31. Where an older part below differs from "The format of the model
-prompt", that section holds, and "What 0.24.2 gives back" says what D-99 and
-D-100 changed in it.
+prompt", that section holds, and "What 0.24.2 gives back" says what D-99,
+D-100 and D-101 changed in it.
 
 D-82 gives the output two parts, the model prompt and the alignment sheet
 (`alignment.md`, for the person), and says each thing once. D-84, after
@@ -839,8 +844,8 @@ on the script's meaning stay as they were.
 全片一致：<direction>。<light>。<hands>。
 
 [Sequence of Events]
-0–5 s：<cut>，<framing>，<move>。<how it starts>。<actions, each with its performance, sounds and lines>。<how it ends>。
-5–10 s：…<an action>。7–8.5 s，<an action on a decimal second>。8.5–10 s，<the next>。…
+0–5 s：<cut>，<framing>。<how it starts>。<one action, with its performance, sounds and lines>。4 s，<who>說："<a line>"<how it ends>。
+5–10 s：…5–7 s，<an action>。7–8.5 s，<the next>。7–10 s，鏡頭<a move that this action starts>。8.5–10 s，<the last>。…
 
 [Audio]
 <music, ambience and effects of the whole piece>。沒有旁白，只說上面引號裡的台詞。
@@ -870,13 +875,16 @@ the side it cuts to: "剪到下一鏡" at the head of a shot points the wrong wa
 What the shot before says of its way out is used only where this one gives
 none, or only the same kind of cut; otherwise it is in `model.not_sent`, with
 a note (D-98).
-A beat on whole seconds prints no second: the order tells it. A beat that
-starts or ends on a decimal opens with its own seconds, from the piece's
-start (`9–10.5 s，`), and a line or a cue at a decimal second that its beat
-has not written opens with that second (`3.5 s，婆婆說："慢慢來。"`), once for
-all that is heard at it (D-99). The seconds that open the line stay whole. The
-beat a scene marks `keyframe: true`, at most one, on a whole second, is
-printed as 「第 N 秒」 and with no other seconds. A line is `說話者說："…"`, word for word, after the action of
+Every beat of a shot that has more than one opens with its own seconds, from
+the piece's start, whole or not (`12–14 s，`, `9–10.5 s，`; D-99 for those
+with a decimal, D-101 for all). One beat that runs its whole shot opens with
+none: the line has just said them. A spoken line opens with the second it is
+said at (`4 s，婆婆說："慢慢來。"`), once for all that is heard at that second
+in its beat; a cue opens with its second where that is not the start of its
+beat, and a beat's own sound has none. The seconds that open the line stay
+whole. The beat a scene marks `keyframe: true`, at most one, on a whole
+second and not the shot's first, is printed as 「第 N 秒」 in place of its
+seconds. A line is `說話者說："…"`, word for word, after the action of
 the beat it starts in; a cue on quoted words follows the line that says
 them, found as the check finds it (under a shot book only narration is
 quoted; words said at two seconds name neither, and the cue stays with the
@@ -894,6 +902,27 @@ says where the move is told now, whether a moment was lost, and that a second
 move of the same kind needs a shot or a word of its own. A camera held still
 has no moment and stays the shot's. The camera's motivation is not
 sent: it is a reason, and reasons are the person's.
+
+A beat's move says the seconds it runs, from the start of its beat to the
+end of the last beat it runs through (`camera_through`): `14–17 s，鏡頭升高：
+…` for a move that starts on the beat of 14–15 s and runs to the end of the
+shot (D-101). A move that runs its whole shot says none, and neither does a
+camera held still. Where it stands follows from when it starts. The first
+beat's move opens the shot, with the framing. A later beat's move stands
+right after that beat's action and before its performance and sound: the
+action starts it (a hand presses the button, then the camera rises), and a
+move told ahead of it is read as coming first. Only where the action tells
+the time by the move ("推近後，他轉身") does the move stand before it, and
+the action then has no seconds of its own. A move never stands before a beat
+that starts earlier than it.
+
+One move has one name, whatever the field calls it: 推近, "push in" and
+"dolly in"; 拉遠, "pull back" and "zoom out"; 升高, 上升 and "crane up"; 下降
+and "crane down"; the pans, the tilts, the truck, the tracking shot and the
+orbit likewise, also inside a longer text ("拍鈕起 crane up 隨吊籃上升").
+Before D-101 only the Chinese names were read and the rise and the descent
+were no moves at all, so a shot whose camera said "crane down" and whose
+beat said "下降" told the descent twice.
 
 A move that only tells the time in another field ("右搖後巷子往深處收", "焦點隨
 上搖移到臉") is written without it (D-98). After the move it is 之後 or 這時; a
@@ -959,8 +988,17 @@ card says the face does. Those words are none; only 是, 還是, 也 or another
 such word (都, 又, 仍然); or words that end in the name of a card that has
 expressions, in a pronoun for a person (他, 她, 兩人) or in a word for the
 face (眉眼, 臉), with or without such a word after it ("婆婆還是理所當然，").
-是 at the head of such a clause goes with the name ("側臉對著鏡頭，是決意。");
-after a word of its own it stays ("眉眼是…"). An expression's name is a word
+是 at the head of such a clause goes with the name ("側臉對著鏡頭，是決意。").
+A face joins the words around it (D-101). A word for the whole face (眉眼, 表情,
+臉上, 臉) that would stand right before a face told part by part goes, with
+its 是 and a 的 before it: "眉眼是決意" is written "眉頭壓低，眼睛盯著前方不眨，
+下巴往前收緊", never "眉眼是眉頭壓低…"; a word between them that says more
+stays ("婆婆的臉上還是…" is "婆婆還是…"). And where the field's own clause
+right before or right after the name opens with a part of the face, the
+clause of the face that opens with the same part goes: "是決意，下巴朝肉包抬
+起" keeps the field's 下巴 and is not given the card's as well. The field's
+words win because they say what this beat does; at least one clause of the
+face always stays. An expression's name is a word
 too, so after any other word it is one: "語氣理所當然。" and
 "收銀機當機，阿傑愣住。" stay as written, and the agent is told. So do a name
 the clause goes on after ("理所當然地開口"), one in a list ("當機、發呆",
@@ -995,6 +1033,7 @@ gone.
 | Five expressions under their cards, name and face | Six names in the shots, no face | Cards' expressions are not sent, and a bare name was read only beside a word for a face | The face, where the name ends its clause              |
 | Sixteen negatives                                 | Three, and 不要字幕。           | D-95 sent three of the piece's own                                                      | All, each once                                        |
 | Ten beats and one line on a half second           | No second inside a line         | D-95 printed no beat's second                                                           | The seconds of a beat, a line or a cue with a decimal |
+| Every beat, move and line with its seconds        | Only those with a decimal       | D-99 gave back the decimals alone                                                       | The seconds of every beat, move and line (D-101)      |
 
 The names were not lost to a label or a lookup: the script holds each card's
 `expressions` as `name` and `text`, 0.23 only printed them as `Expression
@@ -1019,7 +1058,40 @@ name stands and not on a list of words. The last line is as long as the
 script makes it, against the guide's advice of few negatives: the writer is
 told to give none twice and none a card already rules out, and the final pass
 may cut. A segment of Chinese prose holds "9–10.5 s" where a beat has a
-decimal; a beat on whole seconds still holds none.
+decimal.
+
+#### After a second reading: seconds, order and joins (D-101)
+
+The owner then read the prompt 0.24.2 assembled from the same script beside
+the one 0.23 had printed, and generated from both. Three things had changed
+what the video model did.
+
+| In the prompt of 0.24.2 as it stood                                                   | What it did                                                          | From D-101                                                                      |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Seconds only where a beat, a line or a cue had a decimal                              | Beats on whole seconds, every move and five of six lines had no time | Every beat of a shot with more than one, every move and every line says its own |
+| A beat's move told ahead of that beat's action ("鏡頭升高…" before the button is hit) | Read as "rise, then press": the hand and the lift were timed wrongly | The move follows the action that starts it, with the seconds it runs            |
+| One move told twice where a field named it in English ("下降…。鏡頭下降：…")          | The model was told a descent twice                                   | One move under either name; the rise and the descent are moves                  |
+| "眉眼是" before a face told part by part; the card's 下巴 beside the field's own      | A sentence that names the brows twice, a chin told to do two things  | The face joins: the word for the whole face goes, and the field's part wins     |
+| 時 added to every exception ("最後一個鏡頭時除外")                                    | A shot or a thing read as a time                                     | The exception as it was written: 時 only where the script wrote one             |
+
+D-99 held that a beat on whole seconds is told by its order. That is true of
+the order and not of the length: three beats in a shot of five seconds are
+not read as 2, 1 and 2 seconds unless the prompt says so, and a move that
+runs from the second beat to the end has no order to be read from at all.
+D-101 therefore says every beat's seconds where a shot has more than one,
+and leaves the single case where they would only repeat: one beat that is
+its whole shot. The seconds that open a line still stay whole and still run
+from 0 to the end with no gap; what is new stands inside the line.
+
+What this costs. A shot of four beats now holds four ranges and, with a move
+and a line, six stamps: about 8 characters each, some 200 to 300 in a piece
+of ten shots, inside the length the guide aims for only if the script is not
+already over. The final pass still cuts whole sentences, and a sentence it
+keeps keeps its seconds. The words that tell a beat's own sound are still
+unstamped, so a reader takes them with the beat before them. An exception
+that used to read well only because 時 was added ("說台詞" as "說台詞時除外")
+is now sent as written, "說台詞除外": the writer is told to write the 時
+where a time is meant.
 
 ### Scene names
 
@@ -1538,14 +1610,17 @@ The contract is change C-43 (`project-ledger/changes/C-43/specs/video-prompt/spe
   `continuous-take` or
   `continuous_take` seam kind is read as a continuous take.
 
-The scenarios from 0.24.2 on are in change C-61
-(`project-ledger/changes/C-61/specs/video-prompt/spec.md`), which replaces
-C-59, gives `whole-seconds` its decimal beats, takes `negatives-limit` out
+The scenarios from 0.24.2 on are in change C-62
+(`project-ledger/changes/C-62/specs/video-prompt/spec.md`), which replaces
+C-59, gives `whole-seconds` its beats' seconds, takes `negatives-limit` out
 and adds: negatives-all, negatives-once, subtitles-in-a-list, negatives-long,
 bare-name-ends-clause, bare-name-stays, face-already-said, decimal-beats,
-decimal-and-keyframe, final-pass-beat-seconds, details-golden, and, with
-D-100, subtitles-joined-by-a-word and bare-name-of-no-face. C-60, never
-released, held the same without those two.
+decimal-and-keyframe, final-pass-beat-seconds, details-golden, with
+D-100 subtitles-joined-by-a-word and bare-name-of-no-face, and with D-101
+beat-seconds, one-beat-no-seconds, line-seconds, move-after-its-action,
+move-seconds, move-by-either-name, face-joins, exception-as-written and
+timed-golden. C-60 and C-61, never released, held the same without the later
+ones.
 
 The scenarios of 0.24.1 are in change C-59
 (`project-ledger/changes/C-59/specs/video-prompt/spec.md`), which replaces

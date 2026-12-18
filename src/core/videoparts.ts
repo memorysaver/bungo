@@ -40,6 +40,7 @@ import {
   formatNotes,
   framing,
   cutInto,
+  holdsStill,
   handoverProse,
   isDrawn,
   joined,
@@ -59,6 +60,7 @@ import {
   withoutAnchors,
   standingBan,
   stop,
+  tellsTimeByMove,
 } from "./videoprose.ts";
 import {
   asOneSecond,
@@ -440,6 +442,8 @@ interface Heard {
   text: string;
   /** Said of a spoken line, so it stands after it. */
   after?: true;
+  /** It has a second of its own, which its sentence says (D-99, D-101). */
+  own?: true;
 }
 
 /** What a shot says of a cut, for the line that opens with it. */
@@ -585,8 +589,6 @@ export function buildModelPrompt(input: {
     ),
   ]);
   const sec = (n: number): string => fmtSeconds(one(n), digits);
-  /** A second that is no whole one: the header's whole seconds cannot tell it (D-99). */
-  const fine = (n: number): boolean => Math.abs(one(n) - Math.round(one(n))) > 1e-6;
   /** The seconds bungo writes into a segment itself, as written. */
   const stamps = new Set<string>();
   const faces = expressionReader(input.subjects.map(({ card }) => card));
@@ -801,7 +803,7 @@ export function buildModelPrompt(input: {
       onlyBeat ? [] : spoken.filter((item, n) => n < lastLoose && atStart(secondOf(item))),
     );
     const put = (second: number | null, one: Omit<Heard, "second">): void => {
-      if (second !== null) heard[beatAt(second)]?.push({ second, ...one });
+      if (second !== null) heard[beatAt(second)]?.push({ second, own: true, ...one });
       else if (onlyBeat) heard[0]?.push({ second: start, ...one });
       // The paragraph tells things in their order: what has no second says so.
       else loose.push({ second: start, ...one, text: `這一段裡，${one.text}` });
@@ -952,7 +954,7 @@ export function buildModelPrompt(input: {
       const stays =
         words === undefined
           ? `It is told in ${at.join(" and ")}.${late ? " The moment this beat gave it is lost with it." : ""}`
-          : `It is told at the moment of ${at.join(" and ")}, in the longer words of ${words}.`;
+          : `It is told at the moment of ${at.join(" and ")}, in the longer words of ${words}.${late ? " The moment this beat gave it is lost with it." : ""}`;
       notes.push(
         `${title} tells one camera move more than once: "${text}" (${from}) is left out of the model prompt, which names a move once. ${stays} If it is the same move, say it once, on the beat that makes it; if it is a second one, split the shot or give it another kind of move, in a new rewrite.`,
       );
@@ -962,16 +964,29 @@ export function buildModelPrompt(input: {
         `${title} names ${moves.map((one) => `"${one}"`).join(" and ")} more than once, and "${text}" (${from}) stays, because it also names a move told nowhere else. Kling's format names a move once in a shot: say each one once, in a new rewrite.`,
       );
     const [sized = "", shotMove = "", ...ofBeats] = once.texts;
+    /**
+     * The seconds a beat or a move opens with (D-99, D-101): its own, whole
+     * or not, from the piece's start. None for what runs the whole shot: the
+     * line has just said those.
+     */
+    const stampOf = (a: number, b: number): string => {
+      if (sec(a) === sec(start) && sec(b) === sec(end)) return "";
+      const stamp = `${sec(a)}–${sec(b)} s，`;
+      stamps.add(stamp);
+      return stamp;
+    };
     const beatMoves = new Map<number, PromptPart[]>();
     for (const [n, { index, last }] of cameras.entries()) {
       const text = ofBeats[n] ?? "";
       if (text === "") continue;
-      // A move that runs on says how far; one from the shot's start, or a still camera, needs no word for it.
-      const runs = last > index && index > 0 && !/鎖定|不動/u.test(text);
-      const far = last === beats.length - 1 ? "，一直到這一段結束" : "，一直到後面的動作";
+      // A move says the seconds it runs: from its beat to the end of the last one it runs
+      // through. A camera held still has no moment, so none.
+      const since = beats.find((b) => b.index === index)?.at[0] ?? start;
+      const until = (beats.find((b) => b.index === last) ?? beats[last])?.at[1] ?? end;
+      const stamp = holdsStill(text) ? "" : stampOf(since, until);
       beatMoves.set(index, [
         ...(beatMoves.get(index) ?? []),
-        { from: from(`beats[${index}].camera`), text: stop(`${text}${runs ? far : ""}`) },
+        { from: from(`beats[${index}].camera`), text: stop(`${stamp}${text}`) },
       ]);
     }
     const settings = camera
@@ -1010,6 +1025,8 @@ export function buildModelPrompt(input: {
       opening.push(told(line.from, line.text));
     }
 
+    /** The parts that are a beat's moves: each is told at its beat's own moment. */
+    const moveParts = new Set<PromptPart>();
     const beatParts = beats.map(({ at, index }, b): PromptPart[] => {
       const beat = sceneBeats[index];
       const parts: PromptPart[] = [];
@@ -1022,8 +1039,31 @@ export function buildModelPrompt(input: {
           { from: from(`beats[${index}].camera`), text: sentence(m.text) },
           m.text,
         );
-      if (b > 0) parts.push(...(beatMoves.get(index) ?? []));
-      parts.push(told(from(`beats[${index}].action`), action));
+      // The first beat's move opens the shot. A later one follows the action
+      // that starts it (D-101): "拍下按鈕" is told before the rise it sets off.
+      // Only an action that tells the time by the move ("推近後，他轉身") has it first.
+      const moves = b > 0 ? (beatMoves.get(index) ?? []) : [];
+      for (const move of moves) moveParts.add(move);
+      const ahead = moves.some((move) => tellsTimeByMove(action, move.text));
+      // The beat says its seconds (D-99, D-101); the one the script marks says its whole second (D-95).
+      const opens =
+        beat?.keyframe === true && b > 0
+          ? `第 ${Math.round(one(at[0]))} 秒，`
+          : stampOf(at[0], at[1]);
+      const acted = told(from(`beats[${index}].action`), action);
+      if (ahead) {
+        // The move's own seconds start with the beat: said once, by the move.
+        const [first, ...others] = moves;
+        const marked =
+          first && beat?.keyframe === true
+            ? { ...first, text: `${opens}${first.text.replace(/^\S+ s，/u, "")}` }
+            : first;
+        if (marked && marked !== first) {
+          moveParts.delete(first as PromptPart);
+          moveParts.add(marked);
+        }
+        parts.push(...(marked ? [marked] : []), ...others, acted);
+      } else parts.push({ ...acted, text: `${opens}${acted.text}` }, ...moves);
       if (said(beat?.performance)) {
         const line = { from: from(`beats[${index}].performance`), text: beat.performance };
         inBeat(b, "performance", line);
@@ -1034,11 +1074,18 @@ export function buildModelPrompt(input: {
       for (const item of inOrder) inBeat(b, item.what, item.line, undefined, item.second);
       const rank = (item: Heard): number => (item.after ? 2 : item.what === "line" ? 1 : 0);
       const asTold = inOrder.sort((x, y) => one(x.second) - one(y.second) || rank(x) - rank(y));
-      // What is heard at a decimal second of its own, inside its beat, says it once (D-99).
-      let stamped = one(at[0]);
+      // A line says the second it is said at, and a cue inside its beat its own,
+      // whole or not, once for all that is heard at it (D-99, D-101). A sound
+      // from the beat's start has the beat's seconds.
+      let stamped: number | null = null;
       for (const item of asTold) {
-        const own = !item.after && fine(item.second) && one(item.second) !== stamped;
-        if (own) stamped = one(item.second);
+        const second = one(item.second);
+        const own =
+          item.own === true &&
+          !item.after &&
+          second !== stamped &&
+          (item.what === "line" || second !== one(at[0]));
+        if (own) stamped = second;
         const stamp = own ? `${sec(item.second)} s，` : "";
         if (own) stamps.add(stamp);
         parts.push({
@@ -1046,16 +1093,6 @@ export function buildModelPrompt(input: {
           text: `${stamp}${item.text}`,
           ...(item.line.whole ? { whole: true as const } : {}),
         });
-      }
-      // The one whole second a segment may name: the beat the script marks (D-95).
-      const [first] = parts;
-      if (beat?.keyframe === true && b > 0 && first)
-        parts[0] = { ...first, text: `第 ${Math.round(one(at[0]))} 秒，${first.text}` };
-      // A second with a decimal is told by no order of whole seconds: the beat says its own (D-99).
-      else if (first && at.some(fine)) {
-        const stamp = `${sec(at[0])}–${sec(at[1])} s，`;
-        stamps.add(stamp);
-        parts[0] = { ...first, text: `${stamp}${first.text}` };
       }
       return parts;
     });
@@ -1078,10 +1115,9 @@ export function buildModelPrompt(input: {
       ...told0.map((part) => ({ part, at: 0 })),
       ...settings.map((part) => ({ part, at: 0.5, camera: true })),
       ...opening.map((part) => ({ part, at: 0.6 })),
-      ...beatParts.flatMap((parts, b) => {
-        const moves = b === 0 ? 0 : (beatMoves.get(beats[b]?.index ?? 0) ?? []).length;
-        return parts.map((part, n) => ({ part, at: n < moves ? b : b + 0.7 }));
-      }),
+      ...beatParts.flatMap((parts, b) =>
+        parts.map((part) => ({ part, at: moveParts.has(part) ? b : b + 0.7 })),
+      ),
       ...after.map((part) => ({ part, at: beats.length + 0.7 })),
     ];
     const plainly = withoutAnchors(
@@ -1108,7 +1144,7 @@ export function buildModelPrompt(input: {
     const rest = timed.flatMap(({ part, at }, n): PromptPart[] => {
       const text = part.whole ? part.text : (plain[n] ?? part.text);
       const own = text === "" ? [] : [{ ...part, text }];
-      // Right behind the move, which opens its beat.
+      // Right behind the move, at its beat's own moment.
       const last = Number.isInteger(at) && timed[n + 1]?.at !== at;
       return last ? [...own, ...behind(at, at + 1)] : own;
     });
