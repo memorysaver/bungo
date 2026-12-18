@@ -1496,9 +1496,12 @@ function spokenRule(spoken: readonly SpokenItem[]): PromptPart {
   };
 }
 
-/** A list that opens with subtitles: "字幕、片名、浮水印", "subtitles, titles or watermarks". */
+/**
+ * A list that opens with subtitles: "字幕、片名、浮水印", "subtitles, titles or watermarks".
+ * The word that joins the rest to them after a mark goes with them: "字幕，或任何文字".
+ */
 const SUBTITLES_FIRST =
-  /^(?:字幕\s*(?:、|，|,|或者?|和|及|與|与)\s*(?=\S)|(?:subtitles?|captions?)\s*(?:,|or|and)\s+(?=\S))/iu;
+  /^(?:字幕\s*(?:(?:、|，|,)\s*(?:或者?|和|及|以及)?|或者?|和|及|與|与)\s*(?=\S)|(?:subtitles?|captions?)\s*(?:,\s*(?:(?:or|and)\s+)?|(?:or|and)\s+)(?=\S))/iu;
 
 /**
  * The last line (D-95, D-99): no subtitles, no background music where the

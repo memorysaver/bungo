@@ -6202,6 +6202,33 @@ describe("faces, negatives and decimal seconds the template dropped (D-99)", () 
     expect(named(action)).toEqual([]);
   });
 
+  test("a bare name said of no face stays in a performance, and is told", () => {
+    // A name is a word too: what a voice, a step or a machine is like is no face.
+    for (const text of [
+      "語氣理所當然。",
+      "收銀機當機，阿傑愣住。",
+      "每一步都很決意。",
+      "發呆、當機，手還捧著肉包。",
+    ]) {
+      const built = made((doc) => (doc.scenes[6].beats[1].performance = text));
+      expect(shotLine(built.markdown, 7), text).toContain(text);
+      expect(named(built), text).toHaveLength(1);
+      expect(named(built)[0]).toContain("scenes.scene-7.beats[1].performance");
+    }
+    // After a pronoun, a word for the face, or 也 and 還是 with nothing else before, it is the face.
+    const built = made((doc) => {
+      doc.scenes[1].beats[1].performance = "他決意，下巴朝肉包抬起。";
+      doc.scenes[2].beats[0].performance = "一臉決意，每一步都用力。";
+      doc.scenes[6].beats[0].performance = "婆婆站定，還是理所當然。";
+      doc.scenes[6].beats[1].performance = "這時阿傑也當機，手停在胸口。";
+    });
+    expect(shotLine(built.markdown, 2)).toContain(`他${SET}，下巴朝肉包抬起。`);
+    expect(shotLine(built.markdown, 3)).toContain(`一臉${SET}，每一步都用力。`);
+    expect(shotLine(built.markdown, 7)).toContain(`婆婆站定，還是${GRANNY}。`);
+    expect(shotLine(built.markdown, 7)).toContain(`這時阿傑也${STUCK}，手停在胸口。`);
+    expect(named(built)).toEqual([]);
+  });
+
   test("a field that already says what the face does keeps its name, and nothing is added", () => {
     const built = made((doc) => {
       doc.scenes[1].beats[1].performance = `他的臉換成「決意」，${SET}。`;
@@ -6262,6 +6289,19 @@ describe("faces, negatives and decimal seconds the template dropped (D-99)", () 
     expect(read("She deadpanned.", acts)).toBe("She deadpanned.");
     // What a quote holds is never a bare name.
     expect(read("牌子寫著「今天當機」。", acts)).toBe("牌子寫著「今天當機」。");
+    // What stands before the name in its clause says whose it is: a card with a face, a
+    // pronoun or a word for the face. A card with no face and any other word leave it a word.
+    const props = [...cards, { id: "c", names: "收銀機", text: "攤子上的舊機器" }];
+    const mixed = expressionReader(props);
+    for (const text of ["收銀機當機，阿傑愣住。", "阿傑的手機當機。", "語氣很deadpan。"]) {
+      expect(mixed.read(text, acts), text).toBe(text);
+      expect(mixed.left(text, true), text).toHaveLength(1);
+    }
+    expect(mixed.read("她的臉當機，兩人都當機。", { acts: true, own: cards[1] })).toBe(
+      "她的臉眉毛抬高，手停在半空，兩人都當機。",
+    );
+    expect(read("She stays deadpan.", acts)).toBe("She stays half-closed eyes, flat mouth.");
+    expect(read("The register goes deadpan.", acts)).toBe("The register goes deadpan.");
   });
 
   const NEGATIVES = [
@@ -6309,6 +6349,18 @@ describe("faces, negatives and decimal seconds the template dropped (D-99)", () 
     expect(lastLineOf(signs.markdown)).toBe("不要字幕（片尾的攤車招牌時除外）。不要字幕、浮水印。");
     const plain = made((doc) => (doc.piece.negatives = ["字幕或浮水印", "字幕組的名字"]));
     expect(lastLineOf(plain.markdown)).toBe("不要字幕。不要浮水印。不要字幕組的名字。");
+    // The word that joined the list to its subtitles goes with them.
+    const joined = made(
+      (doc) =>
+        (doc.piece.negatives = [
+          "字幕，或任何文字",
+          "字幕、以及片名",
+          "subtitles, or any on-screen text",
+        ]),
+    );
+    expect(lastLineOf(joined.markdown)).toBe(
+      "不要字幕。不要任何文字。不要片名。不要 any on-screen text.",
+    );
   });
 
   test("a long line of negatives is told to the agent alone, and none is left out for it", () => {

@@ -874,6 +874,15 @@ const DENIES = /[不沒没未別别勿無无非]/u;
 /** What a clause says when a name in it is a face's: the face itself, or what one does to wear one. */
 const FACE =
   /臉|脸|表情|神情|神色|眼神|露出|擺出|摆出|擠出|挤出|\b(?:face|faces|expression|look|looks)\b/iu;
+/**
+ * Whose face a bare name is, where the words before it in its clause end in
+ * it: a pronoun for a person, or a word for the face ("他", "兩人", "眉眼", "一臉").
+ */
+const WHOSE =
+  /(?:(?<![其吉])他|她)(?:們|们)?$|(?:兩人|两人|兩個人|两个人|自己|對方|对方|大家|所有人|眉眼|眉目|眉宇|臉上?|脸上?|臉色|脸色|表情|神情|神色|眼神)$|(?<![A-Za-z])(?:he|she|they|face|faces|eyes|look|expression)$/iu;
+/** What may stand between whose face it is and the name: "還是", "也", "is still". */
+const STILL =
+  /(?:\s*(?:還|还|仍然?|依然|依舊|依旧|也|都|又|再|就|則|则|卻|却|是|(?<![A-Za-z])(?:is|are|was|were|stays?|remains?|goes|looks?|still|also|just)))*\s*$/iu;
 /** What a clause says when the quoted words in it are writing: a poster, a sign, a title. */
 const WRITING =
   /寫著|写着|寫了|写了|寫上|写上|印著|印着|刻著|刻着|貼著|贴着|標示|标示|招牌(?!的?(?:表情|動作|动作|笑|臉|脸))|海報|海报|牌子|看板|標語|标语|布條|布条|標籤|标签|螢幕|屏幕|封面|字樣|字样|大字|個字|个字|二字|\b(?:reads|says|sign|poster|label|titled|written)\b/iu;
@@ -886,10 +895,15 @@ const WRITING =
  * never where the clause speaks of writing (D-96): a poster that reads
  * 「決意」 shows those words. Where it speaks of both ("臉上寫著「決意」") the
  * name stays, and is told (D-97). One without quotes is the card's where it
- * is said of a face, or, in such a field, where it ends its clause (D-99):
- * "阿傑當機，捧著肉包的手停在胸口", "側臉對著鏡頭，是決意。". One of a single character,
- * one a clause goes on after ("理所當然地開口") and one in a clause that may
- * deny it stay, and are told. A field that already says what the face does,
+ * is said of a face, or, in such a field, where it ends its clause and the
+ * words before it there say whose face it is (D-99): nothing, or "是", "還是"
+ * or "也" alone, or words that end in the name of a card that has a face,
+ * a pronoun or a word for the face, with or without such a word after them:
+ * "阿傑當機，捧著肉包的手停在胸口", "側臉對著鏡頭，是決意。", "婆婆還是理所當然，".
+ * After any other word the name is a word ("語氣理所當然。", "收銀機當機，").
+ * Such a one, one of a single character, one a clause goes on after
+ * ("理所當然地開口") and one in a clause that may deny it stay, and are told.
+ * A field that already says what the face does,
  * in the card's words, keeps its name and gets nothing added. With one name
  * on two cards the one whose subject the text names last before it is meant,
  * and in a card's own text (`own`) that card's.
@@ -956,6 +970,14 @@ export function expressionReader(cards: readonly VideoCard[]): {
     given.add(text);
     return text;
   };
+  /**
+   * Whether the words before a name in its clause leave it a face's: none,
+   * or ones that end in whose it is, a card that has a face among them.
+   */
+  const saidOf = (before: string): boolean => {
+    const whose = before.replace(STILL, "").trim();
+    return whose === "" || WHOSE.test(whose) || known.some((one) => whose.endsWith(one.card));
+  };
   const quotedAt = (text: string, at: number): boolean =>
     quotedIn(text).some(([a, b]) => at >= a && at < b);
   /** A name that ends its clause where a face acts (D-99); "是" at the head of the clause goes with it. */
@@ -1003,6 +1025,8 @@ export function expressionReader(cards: readonly VideoCard[]): {
         const before = /[^，。；！？,;!?\n]*$/u.exec(made.slice(0, at))?.[0] ?? "";
         // "不再當機" and "沒有當機" say that the face is not made.
         if (DENIES.test(before)) return hit;
+        // "語氣理所當然" and "收銀機當機" say it of no face: the name is a word there.
+        if (!saidOf(`${before}${is ?? ""}`)) return hit;
         const text = faceOf(name, hit, made, at, given, own);
         if (text === hit) return hit;
         // "，是決意" is the face itself; "眉眼是…" keeps its word.
