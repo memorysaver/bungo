@@ -31786,7 +31786,7 @@ function renderCommandHelp(command) {
 * questions for the person go to stderr.
 */
 /** Kept equal to the version in package.json; a test compares the two. */
-const VERSION = "0.24.1";
+const VERSION = "0.24.2";
 /** `bungo --help`: the command map, for the agent that drives bungo. */
 const HELP = renderHelp(VERSION);
 /** Flags that take a value. A test holds the help and the skills to these. */
