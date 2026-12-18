@@ -35,5 +35,21 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-18T04:42:45.172Z
-updated_at: 2026-12-18T04:42:45.172Z
-data: {}
+updated_at: 2026-12-18T04:48:09.538Z
+data:
+  verification:
+    base: '9013e52'
+    candidate: c022323e03460d7ff5f5e2403c39701bf3e563e3
+    checks:
+      aep_check: PASS
+      aep_spec_check: PASS
+      hygiene: grep over the diff clean; package-lock.json unchanged
+      npm_run_bundle: dist/cli.mjs as committed (sha256 399006f016d4e18d40abd59a4cba1e2a11185fc3fbc718d6961d42e0635efdd6), the same bytes when built again
+      npm_run_check: PASS (no warnings, lint errors or type errors in 128 files; 172 files formatted)
+      npm_test: 'PASS (npm test -- --maxWorkers=4: 69 files, 1,412 tests)'
+    not_checked: 'No video was generated: whether the three give better results is not measured.'
+    real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,608 characters (0.24.1: 8,086); each of the five faces written where its name stood, no name left in a shot; all sixteen negatives of the piece in the last line (370 characters), none twice; the eleven decimal seconds of the script inside their lines, the ten lines opened by whole seconds; no heading, no list. The final pass with nothing cut was accepted.'
+    recorded_on: 2026-12-18
+    reproduced: 'On the prompt 0.24.1 assembled from a script that names five card expressions bare, gives sixteen negatives and has ten beats and one line on a half second: no face of the five, three negatives of the piece, no decimal second.'
+    root_cause: A card's expressions are not sent, and an unquoted name was read only beside a word for a face or as a whole field, so a name that ends a clause stayed and was only told to the agent; the last line took three negatives of the piece; no beat's second was printed.
+    test_first: 'The fifteen tests named D-99 in tests/core/videoprompt.test.ts, run against the source of 9013e52: 13 failed, 2 passed (the two that pin what stays). All pass on the candidate.'
