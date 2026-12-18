@@ -123,7 +123,7 @@ describe("bungo setup goal, relayed: the project's default goal without a termin
   test("every answer is stored byte for byte with a relayed source, and the goal counts for a draft", async () => {
     // Before: no goal, and next says how to relay one.
     const before = cmdNext(world.deps, world.root, QUICK);
-    expect(all(before)).toContain("Draft loop: no goal on record yet");
+    expect(all(before)).toContain("Draft loop: no round yet, and one cannot be written yet.");
     expect(all(before)).toContain(
       `bungo goal --story ${QUICK} --relayed-from "<where they said it>" --audience`,
     );
@@ -163,7 +163,7 @@ describe("bungo setup goal, relayed: the project's default goal without a termin
     expect(
       (cmdNext(world.deps, world.root, QUICK).data["draft"] as Record<string, unknown>)["goal"],
     ).toBe("project-default");
-    expect(all(cmdNext(world.deps, world.root, QUICK))).not.toContain("no goal on record");
+    expect(all(cmdNext(world.deps, world.root, QUICK))).not.toContain("cannot be written yet");
   });
 
   test("an answer not given keeps what the project has; without a goal on record it is refused", async () => {
@@ -171,10 +171,16 @@ describe("bungo setup goal, relayed: the project's default goal without a termin
     expect(await code(() => setup("goal", partial))).toBe("goal_incomplete/2");
     const incomplete = await failure(() => setup("goal", partial));
     expect(incomplete.message).toContain(
-      'No answer for "Which channel is this project for?" (--channel)',
+      'no answer for "Which channel is this project for?" (--channel)',
     );
     expect(incomplete.message).toContain("bungo setup goal --relayed-from");
     expect(fs.existsSync(setupFile("goal.json"))).toBe(false);
+    // What was given waits beside the goal, and is no goal (D-102).
+    expect(readSetup<Record<string, unknown>>("goal-partial.json")).toMatchObject({
+      answers: { language: "en" },
+      missing: ["channel", "audience", "desired_action", "takeaway"],
+    });
+    expect(fs.existsSync(setupFile("goal-partial.json"))).toBe(true);
 
     await relayProjectGoal();
     const changed = await setup("goal", { relayedFrom: "call", answers: { takeaway: "新的重點" } });
@@ -184,6 +190,7 @@ describe("bungo setup goal, relayed: the project's default goal without a termin
       "audience",
       "desired_action",
     ]);
+    expect(fs.existsSync(setupFile("goal-partial.json"))).toBe(false);
     const goal = readSetup<Record<string, unknown>>("goal.json");
     expect(goal).toMatchObject({
       project: { channel: PROJECT_GOAL.channel, language: PROJECT_GOAL.language },

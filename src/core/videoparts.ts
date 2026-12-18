@@ -11,8 +11,8 @@
  * out for that is listed on the sheet; a likely repeat in other words,
  * another role or at another time is only pointed to there, for the final
  * pass. What the template has no place for (a camera's reason, an
- * expression's name, a move told twice, a fourth piece-specific negative)
- * is kept in `not_sent`, and told to the agent where it says anything.
+ * expression's name bungo could not read, a move told twice) is kept in
+ * `not_sent`, or stays as written, and is told to the agent.
  */
 import { quotedInMaterial } from "./feedback.ts";
 import { nearRepeats, type NearRepeat, type RepeatUnit } from "./nearrepeats.ts";
@@ -40,6 +40,7 @@ import {
   formatNotes,
   framing,
   cutInto,
+  holdsStill,
   handoverProse,
   isDrawn,
   joined,
@@ -59,6 +60,7 @@ import {
   withoutAnchors,
   standingBan,
   stop,
+  tellsTimeByMove,
 } from "./videoprose.ts";
 import {
   asOneSecond,
@@ -129,7 +131,6 @@ export interface NotSent {
   why:
     | "move told twice"
     | "the next shot says how it is cut to"
-    | "over the negatives' limit"
     | "said in the audio"
     | "the piece has music";
 }
@@ -161,11 +162,12 @@ export interface PlacedScene {
 export const MODEL_PROMPT_GUIDE = { from: 4000, to: 7000 } as const;
 
 /**
- * How many negatives of the piece's own the last line takes beside "no
- * subtitles" and "no background music" (D-95), and how long it may get.
- * Kling's guide names those two as the only ones truly needed.
+ * The length of the last line past which the agent is told (D-99), in
+ * characters: a guide, never a limit. Every negative of the piece is sent,
+ * each once (D-95 took three); Kling's guide says a long list makes errors
+ * likelier, and the final pass may cut any of the piece's own.
  */
-export const NEGATIVES_GUIDE = { own: 3, characters: 120 } as const;
+export const NEGATIVES_GUIDE = { characters: 400 } as const;
 
 /**
  * The one target bungo writes video prompts for (D-83): text to video, with
@@ -440,6 +442,8 @@ interface Heard {
   text: string;
   /** Said of a spoken line, so it stands after it. */
   after?: true;
+  /** It has a second of its own, which its sentence says (D-99, D-101). */
+  own?: true;
 }
 
 /** What a shot says of a cut, for the line that opens with it. */
@@ -585,6 +589,8 @@ export function buildModelPrompt(input: {
     ),
   ]);
   const sec = (n: number): string => fmtSeconds(one(n), digits);
+  /** The seconds bungo writes into a segment itself, as written. */
+  const stamps = new Set<string>();
   const faces = expressionReader(input.subjects.map(({ card }) => card));
   const unread = new Map<string, Set<string>>();
   /** A field's text as a sentence of the paragraph it stands in. */
@@ -797,7 +803,7 @@ export function buildModelPrompt(input: {
       onlyBeat ? [] : spoken.filter((item, n) => n < lastLoose && atStart(secondOf(item))),
     );
     const put = (second: number | null, one: Omit<Heard, "second">): void => {
-      if (second !== null) heard[beatAt(second)]?.push({ second, ...one });
+      if (second !== null) heard[beatAt(second)]?.push({ second, own: true, ...one });
       else if (onlyBeat) heard[0]?.push({ second: start, ...one });
       // The paragraph tells things in their order: what has no second says so.
       else loose.push({ second: start, ...one, text: `這一段裡，${one.text}` });
@@ -948,7 +954,7 @@ export function buildModelPrompt(input: {
       const stays =
         words === undefined
           ? `It is told in ${at.join(" and ")}.${late ? " The moment this beat gave it is lost with it." : ""}`
-          : `It is told at the moment of ${at.join(" and ")}, in the longer words of ${words}.`;
+          : `It is told at the moment of ${at.join(" and ")}, in the longer words of ${words}.${late ? " The moment this beat gave it is lost with it." : ""}`;
       notes.push(
         `${title} tells one camera move more than once: "${text}" (${from}) is left out of the model prompt, which names a move once. ${stays} If it is the same move, say it once, on the beat that makes it; if it is a second one, split the shot or give it another kind of move, in a new rewrite.`,
       );
@@ -958,16 +964,29 @@ export function buildModelPrompt(input: {
         `${title} names ${moves.map((one) => `"${one}"`).join(" and ")} more than once, and "${text}" (${from}) stays, because it also names a move told nowhere else. Kling's format names a move once in a shot: say each one once, in a new rewrite.`,
       );
     const [sized = "", shotMove = "", ...ofBeats] = once.texts;
+    /**
+     * The seconds a beat or a move opens with (D-99, D-101): its own, whole
+     * or not, from the piece's start. None for what runs the whole shot: the
+     * line has just said those.
+     */
+    const stampOf = (a: number, b: number): string => {
+      if (sec(a) === sec(start) && sec(b) === sec(end)) return "";
+      const stamp = `${sec(a)}–${sec(b)} s，`;
+      stamps.add(stamp);
+      return stamp;
+    };
     const beatMoves = new Map<number, PromptPart[]>();
     for (const [n, { index, last }] of cameras.entries()) {
       const text = ofBeats[n] ?? "";
       if (text === "") continue;
-      // A move that runs on says how far; one from the shot's start, or a still camera, needs no word for it.
-      const runs = last > index && index > 0 && !/鎖定|不動/u.test(text);
-      const far = last === beats.length - 1 ? "，一直到這一段結束" : "，一直到後面的動作";
+      // A move says the seconds it runs: from its beat to the end of the last one it runs
+      // through. A camera held still has no moment, so none.
+      const since = beats.find((b) => b.index === index)?.at[0] ?? start;
+      const until = (beats.find((b) => b.index === last) ?? beats[last])?.at[1] ?? end;
+      const stamp = holdsStill(text) ? "" : stampOf(since, until);
       beatMoves.set(index, [
         ...(beatMoves.get(index) ?? []),
-        { from: from(`beats[${index}].camera`), text: stop(`${text}${runs ? far : ""}`) },
+        { from: from(`beats[${index}].camera`), text: stop(`${stamp}${text}`) },
       ]);
     }
     const settings = camera
@@ -1006,6 +1025,8 @@ export function buildModelPrompt(input: {
       opening.push(told(line.from, line.text));
     }
 
+    /** The parts that are a beat's moves: each is told at its beat's own moment. */
+    const moveParts = new Set<PromptPart>();
     const beatParts = beats.map(({ at, index }, b): PromptPart[] => {
       const beat = sceneBeats[index];
       const parts: PromptPart[] = [];
@@ -1018,8 +1039,31 @@ export function buildModelPrompt(input: {
           { from: from(`beats[${index}].camera`), text: sentence(m.text) },
           m.text,
         );
-      if (b > 0) parts.push(...(beatMoves.get(index) ?? []));
-      parts.push(told(from(`beats[${index}].action`), action));
+      // The first beat's move opens the shot. A later one follows the action
+      // that starts it (D-101): "拍下按鈕" is told before the rise it sets off.
+      // Only an action that tells the time by the move ("推近後，他轉身") has it first.
+      const moves = b > 0 ? (beatMoves.get(index) ?? []) : [];
+      for (const move of moves) moveParts.add(move);
+      const ahead = moves.some((move) => tellsTimeByMove(action, move.text));
+      // The beat says its seconds (D-99, D-101); the one the script marks says its whole second (D-95).
+      const opens =
+        beat?.keyframe === true && b > 0
+          ? `第 ${Math.round(one(at[0]))} 秒，`
+          : stampOf(at[0], at[1]);
+      const acted = told(from(`beats[${index}].action`), action);
+      if (ahead) {
+        // The move's own seconds start with the beat: said once, by the move.
+        const [first, ...others] = moves;
+        const marked =
+          first && beat?.keyframe === true
+            ? { ...first, text: `${opens}${first.text.replace(/^\S+ s，/u, "")}` }
+            : first;
+        if (marked && marked !== first) {
+          moveParts.delete(first as PromptPart);
+          moveParts.add(marked);
+        }
+        parts.push(...(marked ? [marked] : []), ...others, acted);
+      } else parts.push({ ...acted, text: `${opens}${acted.text}` }, ...moves);
       if (said(beat?.performance)) {
         const line = { from: from(`beats[${index}].performance`), text: beat.performance };
         inBeat(b, "performance", line);
@@ -1030,16 +1074,26 @@ export function buildModelPrompt(input: {
       for (const item of inOrder) inBeat(b, item.what, item.line, undefined, item.second);
       const rank = (item: Heard): number => (item.after ? 2 : item.what === "line" ? 1 : 0);
       const asTold = inOrder.sort((x, y) => one(x.second) - one(y.second) || rank(x) - rank(y));
-      for (const item of asTold)
+      // A line says the second it is said at, and a cue inside its beat its own,
+      // whole or not, once for all that is heard at it (D-99, D-101). A sound
+      // from the beat's start has the beat's seconds.
+      let stamped: number | null = null;
+      for (const item of asTold) {
+        const second = one(item.second);
+        const own =
+          item.own === true &&
+          !item.after &&
+          second !== stamped &&
+          (item.what === "line" || second !== one(at[0]));
+        if (own) stamped = second;
+        const stamp = own ? `${sec(item.second)} s，` : "";
+        if (own) stamps.add(stamp);
         parts.push({
           from: item.line.from,
-          text: item.text,
+          text: `${stamp}${item.text}`,
           ...(item.line.whole ? { whole: true as const } : {}),
         });
-      // The one second a segment may name: the beat the script marks (D-95).
-      const [first] = parts;
-      if (beat?.keyframe === true && b > 0 && first)
-        parts[0] = { ...first, text: `第 ${Math.round(one(at[0]))} 秒，${first.text}` };
+      }
       return parts;
     });
 
@@ -1061,10 +1115,9 @@ export function buildModelPrompt(input: {
       ...told0.map((part) => ({ part, at: 0 })),
       ...settings.map((part) => ({ part, at: 0.5, camera: true })),
       ...opening.map((part) => ({ part, at: 0.6 })),
-      ...beatParts.flatMap((parts, b) => {
-        const moves = b === 0 ? 0 : (beatMoves.get(beats[b]?.index ?? 0) ?? []).length;
-        return parts.map((part, n) => ({ part, at: n < moves ? b : b + 0.7 }));
-      }),
+      ...beatParts.flatMap((parts, b) =>
+        parts.map((part) => ({ part, at: moveParts.has(part) ? b : b + 0.7 })),
+      ),
       ...after.map((part) => ({ part, at: beats.length + 0.7 })),
     ];
     const plainly = withoutAnchors(
@@ -1091,7 +1144,7 @@ export function buildModelPrompt(input: {
     const rest = timed.flatMap(({ part, at }, n): PromptPart[] => {
       const text = part.whole ? part.text : (plain[n] ?? part.text);
       const own = text === "" ? [] : [{ ...part, text }];
-      // Right behind the move, which opens its beat.
+      // Right behind the move, at its beat's own moment.
       const last = Number.isInteger(at) && timed[n + 1]?.at !== at;
       return last ? [...own, ...behind(at, at + 1)] : own;
     });
@@ -1345,6 +1398,7 @@ export function buildModelPrompt(input: {
   });
   notSent.push(...last.notSent);
   notes.push(...last.notes);
+  for (const one of last.same) leave(one.from, one.text, one.said_in);
   for (const [name, places] of unread)
     notes.push(
       `The model prompt says "${name}", a name only a card explains (${[...places].join(", ")}), and the model is not given the names. Write what the face does there, in a new rewrite.`,
@@ -1390,6 +1444,7 @@ export function buildModelPrompt(input: {
         text: joined(parts.map((p) => p.text)),
       })),
       anchors,
+      [...stamps],
     ),
   );
   return { model, warnings: [...unresolved], notes };
@@ -1478,10 +1533,21 @@ function spokenRule(spoken: readonly SpokenItem[]): PromptPart {
 }
 
 /**
- * The last line (D-95): no subtitles, no background music where the piece
- * has none, and at most three risks of its own. An animated look keeps the
- * one that rules out a realistic texture. What is over is not sent, and
- * told: most of it reads better as what is there, on a card or in the look.
+ * A list that opens with subtitles: "字幕、片名、浮水印", "subtitles, titles or watermarks".
+ * The word that joins the rest to them after a mark goes with them: "字幕，或任何文字".
+ */
+const SUBTITLES_FIRST =
+  /^(?:字幕\s*(?:(?:、|，|,)\s*(?:或者?|和|及|以及)?|或者?|和|及|與|与)\s*(?=\S)|(?:subtitles?|captions?)\s*(?:,\s*(?:(?:or|and)\s+)?|(?:or|and)\s+)(?=\S))/iu;
+
+/**
+ * The last line (D-95, D-99): no subtitles, no background music where the
+ * piece has none, and every negative of its own, the layers' first, each a
+ * sentence and each once. Two in the same words are one, with or without
+ * a 不要 of their own, and the one with an exception stays; a list that
+ * opens with subtitles goes on without them, because the line has just
+ * said so.
+ * Nothing is left out for its number: the agent is told when the line gets
+ * long, and the final pass may cut any of the piece's own.
  */
 function lastLine(input: {
   negatives: readonly (GivenNegative & { kept: boolean })[];
@@ -1491,9 +1557,10 @@ function lastLine(input: {
   silent: boolean;
   look: string;
   narrated: boolean;
-}): { parts: PromptPart[]; notSent: NotSent[]; notes: string[] } {
+}): { parts: PromptPart[]; notSent: NotSent[]; notes: string[]; same: LeftOut[] } {
   const notSent: NotSent[] = [];
   const notes: string[] = [];
+  const same: LeftOut[] = [];
   const standing = new Map<string, GivenNegative>();
   const own: (GivenNegative & { text: string })[] = [];
   for (const given of input.negatives) {
@@ -1547,44 +1614,54 @@ function lastLine(input: {
     notes.push(
       `${few(unsure)} may say that the piece has no music, or that a part of it has none, so the model prompt does not say 不要背景音樂。 If the whole piece has none, write 沒有配樂。 as a sentence of its own in piece.sound, in a new rewrite.`,
     );
-  // The exclusion an animated look needs is never the one that goes.
   const drawn = isDrawn(input.look);
   const realism = drawn ? own.find((one) => excludesRealism(one.plain)) : undefined;
-  const picked = new Set(realism ? [realism] : []);
-  for (const one of own) if (picked.size < NEGATIVES_GUIDE.own) picked.add(one);
-  const over = own.filter((one) => !picked.has(one));
-  for (const one of over)
-    notSent.push({ from: one.from, text: one.text, why: "over the negatives' limit" });
-  if (over.length > 0)
-    notes.push(
-      `The piece gives ${own.length} negatives of its own, and the model prompt takes ${NEGATIVES_GUIDE.own}: Kling's guide says a long list makes errors likelier. Left out: ${over.map((one) => `"${onOneLine(one.text)}" (${one.from})`).join("; ")}. Say what should be there instead, on a card or in the art direction, or drop another one, in a new rewrite.`,
-    );
   if (drawn && !realism && !isRealistic(input.look))
     notes.push(
       'The look is drawn or animated, and no negative rules out a realistic texture. Kling\'s guide asks for that one by name with an animation style: give it in the negatives ("照片質感或 3D 算圖質感的畫面"), in a new rewrite.',
     );
+  // Each as its sentence. The line opens with 不要字幕。, so a list need not open with them again.
+  const written = own.map((one) => {
+    const plain =
+      standing.get("subtitles")?.except === undefined
+        ? one.plain.replace(SUBTITLES_FIRST, "")
+        : one.plain;
+    return { one, plain, ...negativeSentence({ text: plain, except: one.except }) };
+  });
+  // Two that name the same thing in the same words are one: the first, or the one with an
+  // exception. What a quote holds stays as it is, its spaces and lines too (D-94).
+  const key = (one: (typeof written)[number]): string =>
+    sameKey(one.plain.replace(/^不要\s*/u, ""));
+  const sent = written.filter((mine, n) => {
+    const twin = written.find(
+      (other, k) =>
+        k !== n &&
+        key(other) === key(mine) &&
+        ((other.one.except === undefined) === (mine.one.except === undefined)
+          ? k < n && other.one.except === mine.one.except
+          : other.one.except !== undefined),
+    );
+    if (twin) same.push({ from: mine.one.from, text: mine.one.text, said_in: twin.one.from });
+    return twin === undefined;
+  });
+  for (const { one, unsure } of sent)
+    if (unsure)
+      notes.push(
+        `The negative "${onOneLine(one.text)}" (${one.from}) may say "no" itself or name a thing that lacks something, so it stands as written. Write it as a thing that must not appear, or open it with "不要".`,
+      );
   const parts = [
     banned("subtitles", "不要字幕。"),
     ...(noMusic && (!music || given?.except !== undefined)
       ? [banned("music", "不要背景音樂。")]
       : []),
-    ...own
-      .filter((one) => picked.has(one))
-      .map((one): PromptPart => {
-        const { text, unsure } = negativeSentence({ text: one.plain, except: one.except });
-        if (unsure)
-          notes.push(
-            `The negative "${onOneLine(one.text)}" (${one.from}) may say "no" itself or name a thing that lacks something, so it stands as written. Write it as a thing that must not appear, or open it with "不要".`,
-          );
-        return { from: one.from, text };
-      }),
+    ...sent.map(({ one, text }): PromptPart => ({ from: one.from, text })),
   ];
   const length = Array.from(joined(parts.map((p) => p.text))).length;
   if (length > NEGATIVES_GUIDE.characters)
     notes.push(
-      `The line of negatives has ${length} characters, over the ${NEGATIVES_GUIDE.characters} aimed for. Shorter ones read better to the model.`,
+      `The line of negatives has ${length} characters in ${parts.length} sentences, over the ${NEGATIVES_GUIDE.characters} aimed for (a guide, not a limit). Every one is sent; Kling's guide says a long list makes errors likelier. In the final pass, cut one of the piece's own only where a card or the look already rules the thing out; to say fewer, write fewer in a new rewrite.`,
     );
-  return { parts, notSent, notes };
+  return { parts, notSent, notes, same };
 }
 
 /**

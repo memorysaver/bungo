@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f240c06c3a1ace-3451b4-0
+title: Records updated
+status: recorded
+description: 'S-31: verification of ad86b82 after review 1 (D-100)'
+refs:
+- S-31
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T05:06:36.467Z
+updated_at: 2026-12-18T05:06:36.467Z
+data:
+  recorded_at: 2026-12-18T05:06:36.467Z
+  revisions:
+    S-31: f3bdfdb74db7787113b4605888edc6b5d285f0fca4c250d97cb8212590cd15f9
+  transitions:
+  - after_revision: f3bdfdb74db7787113b4605888edc6b5d285f0fca4c250d97cb8212590cd15f9
+    before_revision: 45ed669bcf9be994967f73a4b10bcad7c1f1ace574ac6c4ca7291919c1151cf2
+    from: pending
+    id: S-31
+    kind: story
+    to: pending

@@ -33,8 +33,15 @@ import {
   type VideoPrompt,
 } from "../../src/core/videoprompt.ts";
 import { checkFinalPrompt } from "../../src/core/finalprompt.ts";
-import { sentencesOf } from "../../src/core/videoprose.ts";
-import { COMEDY_ANCHOR, COMEDY_CARD, comedyPiece, repetitivePiece } from "./video-fixtures.ts";
+import { expressionReader, negativeSentence, sentencesOf } from "../../src/core/videoprose.ts";
+import {
+  COMEDY_ANCHOR,
+  COMEDY_CARD,
+  comedyPiece,
+  detailedPiece,
+  repetitivePiece,
+  timedPiece,
+} from "./video-fixtures.ts";
 import {
   alignmentMarkdown,
   sameKey,
@@ -3204,7 +3211,7 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
     expect(plain.markdown).toContain("Shot #2 of 3 - keep it - warm, C# and F# notes.");
   });
 
-  test("a scene lasts a whole number of seconds; its beats may end on a decimal, which is never printed (D-95)", () => {
+  test("a scene lasts a whole number of seconds; a beat may end on a decimal, which it says under them (D-95, D-99)", () => {
     const of = (seconds: unknown, total: number) =>
       videoScriptProblems(
         edit((doc) => {
@@ -3236,7 +3243,7 @@ describe("review 12: no field makes a heading, the header's precision, a blank v
     });
     expect(videoScriptProblems(plain).join()).not.toContain("whole number of seconds");
     const { markdown } = built(() => {});
-    expect(markdown).not.toMatch(/10\.5/);
+    expect(markdown).toContain("9–10.5 s，Silence; the toaster trembles.");
     expect(markdown.match(/^\d+–\d+ s：/gmu)).toEqual(["0–7 s：", "7–12 s："]);
   });
 
@@ -3490,8 +3497,8 @@ describe("the model prompt and the alignment sheet (D-82)", () => {
 角色：Pip, a small grey cat，round, short-legged, one white sock on the left forepaw. 道具：the chrome toaster，two slots, one dent.
 
 [Sequence of Events]
-0–7 s：cut in from black. 全景，鎖定機位。Insert on the toaster's dent. 35mm 鏡頭, the whole counter in frame. 深焦; Pip and the toaster both sharp. soft window light from frame right. Pip sits on the counter, watching the toaster. Pip stares at the toaster. Deadpan; one slow blink at 2 s. The lever clicks down; Pip leans in. a click.
-7–12 s：硬切，on the click. 鏡頭緩慢推近。The toaster fires; toast flies. Pip speaks to the toaster. Pip說："Not today, toaster." Silence; the toaster trembles. Anticipation: the toaster crouches on its springs. Crash zoom onto Pip's face. The toast launches. Pip does not flinch; hold.
+0–7 s：cut in from black. 全景，鎖定機位。0–3 s，Insert on the toaster's dent. 35mm 鏡頭, the whole counter in frame. 深焦; Pip and the toaster both sharp. soft window light from frame right. Pip sits on the counter, watching the toaster. 0–3 s，Pip stares at the toaster. Half-closed eyes, flat mouth; one slow blink at 2 s. 3–7 s，The lever clicks down; Pip leans in. a click.
+7–12 s：硬切，on the click. 7–9 s，鏡頭緩慢推近。The toaster fires; toast flies. 7–9 s，Pip speaks to the toaster. 8 s，Pip說："Not today, toaster." 9–10.5 s，Silence; the toaster trembles. Anticipation: the toaster crouches on its springs. 10.5–12 s，The toast launches. 10.5–12 s，Crash zoom onto Pip's face. Pip does not flinch; hold.
 
 [Audio]
 Room tone of a quiet kitchen; no music until the beat. 沒有旁白，只說上面引號裡的台詞。
@@ -3527,12 +3534,40 @@ Room tone of a quiet kitchen; no music until the beat. 沒有旁白，只說上�
     expect(page).toContain("video-prompt.md is the assembled draft it is cut from: do not paste");
   });
 
-  test("no second is written but each shot's own, in whole ones (D-95)", () => {
+  test("a second is written for each shot, in whole ones, and for each beat, move and line under it (D-95, D-99, D-101)", () => {
+    const seconds = (markdown: string) =>
+      markdown.match(/\d+(?:\.\d+)?(?:–\d+(?:\.\d+)?)? s(?![A-Za-z])/gu);
     const { markdown } = build((doc) => (doc.scenes[0].beats[0].performance = "Still."));
-    expect(markdown.match(/\d+(?:\.\d+)?(?:–\d+(?:\.\d+)?)? s(?![A-Za-z])/gu)).toEqual([
+    // The shot, its first beat's move, each beat, the line, and the last beat's move.
+    expect(seconds(markdown)).toEqual([
       "0–7 s",
+      "0–3 s",
+      "0–3 s",
+      "3–7 s",
       "7–12 s",
+      "7–9 s",
+      "7–9 s",
+      "8 s",
+      "9–10.5 s",
+      "10.5–12 s",
+      "10.5–12 s",
     ]);
+    // Beats on whole seconds say theirs too; the lines that open a shot stay whole.
+    const whole = build((doc) => {
+      doc.scenes[0].beats[0].performance = "Still.";
+      doc.scenes[1].beats[1].seconds = [2, 4];
+      doc.scenes[1].beats[2].seconds = [4, 5];
+    });
+    expect(seconds(whole.markdown)?.slice(4)).toEqual([
+      "7–12 s",
+      "7–9 s",
+      "7–9 s",
+      "8 s",
+      "9–11 s",
+      "11–12 s",
+      "11–12 s",
+    ]);
+    expect(whole.markdown.match(/^\S+ s：/gmu)).toEqual(["0–7 s：", "7–12 s："]);
   });
 
   test("a move in the shot and in its one beat without another camera, a cut in two shots, and a state carried over are each said once, and the sheet lists them", () => {
@@ -3544,7 +3579,7 @@ Room tone of a quiet kitchen; no music until the beat. 沒有旁白，只說上�
       doc.scenes[1].state = { start: "Toast down in the slots.", end: "Toast in the sink" };
     });
     const second = shotLine(built.markdown, 2);
-    expect(second).toMatch(/^7–12 s：硬切，on the click\. 中景。鏡頭緩慢推近。/u);
+    expect(second).toMatch(/^7–12 s：硬切，on the click\. 中景。7–9 s，鏡頭緩慢推近。/u);
     // A camera's reason is for the person, never for the model (D-95).
     expect(built.markdown).not.toContain("leaning closer");
     expect(second).not.toContain("Toast down in the slots");
@@ -3605,7 +3640,7 @@ Room tone of a quiet kitchen; no music until the beat. 沒有旁白，只說上�
     expect(built.markdown.match(/最後，The lever is down\./gu)).toHaveLength(2);
   });
 
-  test("a move that runs the whole shot is said by the shot, and one that runs on says how far", () => {
+  test("a move that runs the whole shot is said by the shot, and one that runs on says its seconds", () => {
     const whole = build((doc) => {
       doc.scenes[1].camera = scene2Camera;
       doc.scenes[1].beats[0].camera = "slow push in";
@@ -3615,7 +3650,7 @@ Room tone of a quiet kitchen; no music until the beat. 沒有旁白，只說上�
     const second = shotLine(whole.markdown, 2);
     expect(second).toContain("中景，緩慢推近。");
     expect(second.match(/推近/gu)).toHaveLength(1);
-    // From the shot's start a move needs no word for how far it goes; a later one says it.
+    // A move says the seconds it runs, to the end of the last beat it runs through (D-101).
     const later = (through: number | "end") =>
       build((doc) => {
         doc.scenes[1].beats.push({ seconds: [4.5, 5], action: "Smoke." });
@@ -3624,8 +3659,11 @@ Room tone of a quiet kitchen; no music until the beat. 沒有旁白，只說上�
         doc.scenes[1].beats[1].camera = "緩慢拉遠";
         doc.scenes[1].beats[1].camera_through = through;
       }).markdown;
-    expect(later(2)).toContain("鏡頭緩慢拉遠，一直到後面的動作。Silence");
-    expect(later("end")).toContain("鏡頭緩慢拉遠，一直到這一段結束。Silence");
+    expect(later(2)).toContain("9–10.5 s，Silence; the toaster trembles. 9–11.5 s，鏡頭緩慢拉遠。");
+    expect(later("end")).toContain(
+      "9–10.5 s，Silence; the toaster trembles. 9–12 s，鏡頭緩慢拉遠。",
+    );
+    expect(later("end")).not.toMatch(/一直到/u);
   });
 
   test("camera settings and sound every shot shares are said once for all shots", () => {
@@ -3692,7 +3730,7 @@ Room tone of a quiet kitchen; no music until the beat. 沒有旁白，只說上�
     });
     expect(built.markdown.match(/One slow blink, then still/g)).toHaveLength(2);
     expect(shotLine(built.markdown, 1).match(/a dry little click\./g)).toHaveLength(2);
-    expect(shotLine(built.markdown, 2)).toContain('Pip說："No." Pip說："No."');
+    expect(shotLine(built.markdown, 2)).toContain('7 s，Pip說："No." 8 s，Pip說："No."');
     expect(built.prompt.model.left_out).toEqual([]);
     expect(built.prompt.model.near_repeats).toEqual([]);
     // A thing said for the beat and again at a second in it is pointed to, with its second.
@@ -3750,7 +3788,7 @@ Room tone of a quiet kitchen; no music until the beat. 沒有旁白，只說上�
     });
     const second = shotLine(built.markdown, 2);
     expect(second).toContain(
-      '這一段裡，說到"Not today"時，a sniff. 這一段裡，Pip說："Not today, toaster." Pip speaks',
+      '這一段裡，說到"Not today"時，a sniff. 這一段裡，Pip說："Not today, toaster." 7–9 s，Pip speaks',
     );
   });
 
@@ -3846,14 +3884,14 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       doc.scenes[0].state = { start: "Both eyes open", end: "Both eyes open" };
       doc.scenes[0].beats[0].action = "Pip closes both eyes.";
     }).markdown;
-    expect(eyes).toContain("Both eyes open. Pip closes both eyes.");
+    expect(eyes).toContain("Both eyes open. 0–3 s，Pip closes both eyes.");
     expect(eyes).toContain("最後，Both eyes open.");
     const jump = build((doc) => {
       doc.scenes[0].state = { start: "Pip jumps to the floor.", end: "Pip sits on the counter." };
       doc.scenes[0].beats[0].action = "Pip sits on the counter.";
       doc.scenes[0].beats[1].action = "Pip jumps to the floor.";
     }).markdown;
-    expect(jump).toContain("Pip jumps to the floor. Pip sits on the counter.");
+    expect(jump).toContain("Pip jumps to the floor. 0–3 s，Pip sits on the counter.");
     expect(jump).toContain("最後，Pip sits on the counter.");
   });
 
@@ -3875,7 +3913,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     // The one that says more stays, with its place.
     const middle = shot((scene) => (scene.beats[1].camera = "跟拍，越過她的肩膀"));
     expect(middle.line.match(/跟拍/gu)).toHaveLength(1);
-    expect(middle.line).toContain("鏡頭跟拍，越過她的肩膀。Silence");
+    expect(middle.line).toContain("trembles. 9–10.5 s，鏡頭跟拍，越過她的肩膀。Anticipation");
     expect(middle.not).toEqual([
       {
         from: "scenes.scene-2.camera.camera_move",
@@ -3957,9 +3995,15 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
         ],
       };
     });
-    expect(markdown).toContain('a dry click. Pip說："Not today, toaster." a spoon falls.');
+    // What is heard at a second of its own says it, a whole one too (D-99, D-101), once for
+    // all that is heard at it.
+    expect(markdown).toContain(
+      '8 s，a dry click. Pip說："Not today, toaster." 8.5 s，a spoon falls.',
+    );
+    expect(markdown).toContain("12 s，a door shuts.");
     expect(markdown.indexOf("a door shuts.")).toBeGreaterThan(markdown.indexOf("a spoon falls."));
-    expect(markdown).not.toMatch(/\b8(?:\.5)? s/);
+    expect(markdown.match(/(?<![\d.–])8 s，/gu)).toHaveLength(1);
+    expect(markdown.match(/8\.5 s/gu)).toHaveLength(1);
   });
 
   test("a line with no second never comes before a line spoken as the shot starts, written before it", () => {
@@ -3972,7 +4016,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       ];
     });
     expect(markdown).toContain(
-      '這一段一開始，Pip說："First."這一段裡，Pip說："Second." Pip speaks',
+      '這一段一開始，Pip說："First."這一段裡，Pip說："Second." 7–9 s，Pip speaks',
     );
     expect(markdown.indexOf('"Third."')).toBeGreaterThan(markdown.indexOf('"Second."'));
   });
@@ -4429,19 +4473,20 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     const line = built.markdown.indexOf('"Not today."');
     expect(narration).toBeGreaterThan(0);
     expect(line).toBeGreaterThan(narration);
-    expect(built.markdown).toContain('旁白說："Morning." Pip說："Not today."');
-    expect(built.markdown).not.toContain("1.6");
+    // The one second both start at is written once, before the first of them (D-99).
+    expect(built.markdown).toContain('1.600001 s，旁白說："Morning." Pip說："Not today."');
+    expect(built.markdown.match(/1\.6/gu)).toHaveLength(1);
   });
 
   test("two texts that differ in a capital that counts both stay (D-89)", () => {
     const units = build((doc) => {
       doc.piece.negatives = ["MΩ readings", "mΩ readings", "a second cat", "A second cat"];
     });
-    // Three are sent; what is over is kept, and told (D-95).
+    // Every one is sent (D-99), and no capital makes two of them one.
     expect(lastLineOf(units.markdown)).toBe(
-      "不要字幕。不要 MΩ readings. 不要 mΩ readings. 不要 a second cat.",
+      "不要字幕。不要 MΩ readings. 不要 mΩ readings. 不要 a second cat. 不要 A second cat.",
     );
-    expect(units.prompt.model.not_sent.map((n) => n.text)).toEqual(["A second cat"]);
+    expect(units.prompt.model.not_sent).toEqual([]);
     expect(units.prompt.model.left_out).toEqual([]);
     const state = (end: string, start: string) =>
       build((doc) => {
@@ -4671,7 +4716,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
       "a sign “NO ENTRY”",
     );
     expect(lastLineOf(spaces.markdown)).toBe(
-      "不要字幕。no sign at all（the one reading “NO  ENTRY”時除外）。不要 a sign “NO  ENTRY”. 不要 a sign “NO ENTRY”.",
+      "不要字幕。no sign at all（the one reading “NO  ENTRY”除外）。不要 a sign “NO  ENTRY”. 不要 a sign “NO ENTRY”.",
     );
     const chinese = banned({ text: "嘴巴在動", except: "說台詞或大笑時" });
     expect(lastLineOf(chinese.markdown)).toBe("不要字幕。不要嘴巴在動（說台詞或大笑時除外）。");
@@ -4913,7 +4958,7 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     );
     // "不要" opens what names a thing; what says its own "no", or may, is left as written and told.
     expect(lastLineOf(built.markdown)).toBe(
-      "不要字幕。無臉的路人。不要不自然的手部變形。不要 Mouth movement（when Pip speaks時除外）。",
+      "不要字幕。無臉的路人。不要不自然的手部變形。不要 Mouth movement（when Pip speaks 除外）。",
     );
     expect(built.notes.join("\n")).toContain(
       'The negative "無臉的路人" (brand/a-brand: video_prompt.negatives[0]) may say "no" itself',
@@ -4923,27 +4968,23 @@ describe("what is never left out, and where each thing stands (D-84)", () => {
     );
   });
 
-  test("three negatives of the piece's own are sent; the rest are told to the agent alone (D-95)", () => {
+  test("every negative of the piece's own is sent, each once (D-99)", () => {
     const many = ["第二隻貓", "打開的窗戶", "紅色的杯子", "會動的畫像", "任何形式的字幕"];
     const built = build((doc) => (doc.piece.negatives = many));
     expect(lastLineOf(built.markdown)).toBe(
-      "不要字幕。不要第二隻貓。不要打開的窗戶。不要紅色的杯子。",
+      "不要字幕。不要第二隻貓。不要打開的窗戶。不要紅色的杯子。不要會動的畫像。",
     );
-    expect(built.prompt.model.not_sent).toEqual([
-      { from: "piece.negatives[3]", text: "會動的畫像", why: "over the negatives' limit" },
-    ]);
-    const told = built.notes.filter((note) => note.includes("negatives of its own"));
-    expect(told).toHaveLength(1);
-    expect(told[0]).toContain('Left out: "會動的畫像" (piece.negatives[3])');
-    expect(built.warnings.join("\n")).not.toContain("會動的畫像");
-    expect(sheet(built)).not.toContain("negatives of its own");
-    // A drawn look keeps the one that rules out a realistic texture, wherever it stands in the list.
+    expect(built.prompt.model.not_sent).toEqual([]);
+    expect(built.notes.join("\n")).not.toMatch(/negatives/u);
+    // A drawn look has the one that rules out a realistic texture, wherever it stands in the list.
     const drawn = build((doc) => {
       doc.piece.art_direction = "手繪動畫的質感。";
       doc.piece.negatives = [...many.slice(0, 4), "照片質感的畫面"];
     });
-    expect(lastLineOf(drawn.markdown)).toContain("不要照片質感的畫面。");
-    expect(drawn.prompt.model.not_sent).toHaveLength(2);
+    expect(lastLineOf(drawn.markdown)).toBe(
+      "不要字幕。不要第二隻貓。不要打開的窗戶。不要紅色的杯子。不要會動的畫像。不要照片質感的畫面。",
+    );
+    expect(drawn.prompt.model.not_sent).toEqual([]);
     const bare = build((doc) => {
       doc.piece.art_direction = "手繪動畫的質感。";
       doc.piece.negatives = ["第二隻貓"];
@@ -5095,7 +5136,7 @@ describe("the final-pass copy, sentence by sentence (D-84, D-95)", () => {
     );
     const line = shotLine(quiet, 2);
     const of = (text: string) => checkFinalPrompt({ model, text: quiet.replace(line, text) });
-    expect(of("7–12 s：The toast launches.").problems).toEqual([]);
+    expect(of("7–12 s：10.5–12 s，The toast launches.").problems).toEqual([]);
     expect(of("7–12 s：").problems).toHaveLength(1);
   });
 
@@ -5194,7 +5235,10 @@ describe("the final-pass copy, sentence by sentence (D-84, D-95)", () => {
       for (const part of line.parts) {
         if (part.whole) continue;
         for (const sentence of sentencesOf(part.text)) {
-          const text = draft.replace(sentence, "");
+          // The space that stood before a second written after a quote goes with its sentence.
+          const text = draft.includes(`" ${sentence}`)
+            ? draft.replace(` ${sentence}`, "")
+            : draft.replace(sentence, "");
           const { problems, cuts } = checkFinalPrompt({ model, text });
           expect(problems, `${n} ${sentence}`).toEqual([]);
           expect(cuts.map((cut) => cut.from)).toEqual([sentence]);
@@ -5300,7 +5344,7 @@ describe("the model prompt follows the target's own template (D-95)", () => {
     expect(same.startsWith("全片一致：")).toBe(true);
     // A card's expression is what the face does, never its name.
     expect(markdown).not.toMatch(/理所當然|Expression|表情「/u);
-    expect(shotLine(markdown, 1)).toContain("婆婆的臉上眼皮半垂，嘴唇輕輕抿著");
+    expect(shotLine(markdown, 1)).toContain("婆婆的眼皮半垂，嘴唇輕輕抿著");
     // Six lines, word for word, each in its shot.
     const lines = [
       [1, '婆婆說："慢慢來。"'],
@@ -5335,7 +5379,24 @@ describe("the model prompt follows the target's own template (D-95)", () => {
     // Outside the headers and the quotes the only Latin letters are "s", "mm" and "3D".
     const words = bare(markdown.replace(/^\[[^\]]+\]$/gmu, "")).match(/[A-Za-z]+/g) ?? [];
     expect([...new Set(words)].sort()).toEqual(["D", "mm", "s"]);
-    expect(markdown).not.toMatch(/\d\.\d+ ?(?:s|秒)/u);
+    // A second with a decimal is a beat's own or a line's, written by bungo (D-99); no field has one.
+    expect(markdown.match(/\d[\d.–]*\.\d+[\d.–]* s，/gu)).toEqual([
+      "0–2.5 s，",
+      "2.5–5 s，",
+      "3.5 s，",
+      "10–12.2 s，",
+      "12.2–15 s，",
+      "13.4 s，",
+      "15–17.6 s，",
+      "17.6–21 s，",
+      "30.6 s，",
+      "32–34.4 s，",
+      "33.4 s，",
+      "34.4–37 s，",
+      "37–39.5 s，",
+      "39.5–42 s，",
+    ]);
+    expect(markdown.replace(/\d[\d.–]* s，/gu, "")).not.toMatch(/\d\.\d+ ?(?:s|秒)/u);
     expect(markdown).not.toMatch(/\p{Script=Han}, |, \p{Script=Han}| — /u);
     expect(markdown).not.toMatch(/Asset Roles|@Image|@圖/u);
     // The shots' lines run from 0 to the end with no gap.
@@ -5671,7 +5732,7 @@ describe("review 1 of the template: music, moves, names and looks said in other 
   test("a move the shot and a later beat both name is told at the beat, in the longer words (3)", () => {
     const built = moving(LONG, { 1: "推近到他的臉" });
     expect(built.line.match(/推近/gu)).toHaveLength(1);
-    expect(built.line).toContain(`鏡頭${LONG}。Silence`);
+    expect(built.line).toContain(`trembles. 9–10.5 s，鏡頭${LONG}。Anticipation`);
     expect(built.line).toMatch(/^7–12 s：[^。]*全景。/u);
     expect(built.prompt.model.not_sent).toEqual([
       { from: "scenes.scene-2.beats[1].camera", text: "鏡頭推近到他的臉", why: "move told twice" },
@@ -5681,9 +5742,11 @@ describe("review 1 of the template: music, moves, names and looks said in other 
     );
     expect(built.all).not.toContain("is lost with it");
     // Of two beats, the first is when it starts.
-    expect(moving(LONG, { 1: "推近", 2: "推近一點" }).line).toContain(`鏡頭${LONG}。Silence`);
-    // On the first beat there is no other moment.
-    expect(moving(LONG, { 0: "推近" }).line).toContain(`全景，${LONG}。`);
+    expect(moving(LONG, { 1: "推近", 2: "推近一點" }).line).toContain(
+      `trembles. 9–10.5 s，鏡頭${LONG}。Anticipation`,
+    );
+    // The first beat opens with the shot, but its move can end before it does.
+    expect(moving(LONG, { 0: "推近" }).line).toContain(`7–9 s，鏡頭${LONG}。`);
     // A camera held still has none either: it stays the shot's, and the note says what went.
     const still = moving("鎖定機位，和眼睛一樣高", { 1: "推近到杯子", 2: "鎖定" });
     expect(still.line).toContain("全景，鎖定機位，和眼睛一樣高。");
@@ -5700,12 +5763,12 @@ describe("review 1 of the template: music, moves, names and looks said in other 
 
   test("a move the shot and its first beat both name starts with the shot (D-97)", () => {
     const built = moving(LONG, { 0: "推近", 1: "推近" });
-    expect(built.line).toContain(`全景，${LONG}。`);
+    expect(built.line).toContain(`7–9 s，鏡頭${LONG}。`);
     expect(built.line.match(/推近/gu)).toHaveLength(1);
     expect(built.all).toContain("The moment this beat gave it is lost with it.");
     // Also when a later beat says it in more words.
     const later = moving("推近", { 0: "慢慢推近", 1: "推近一點點，到他的臉上" });
-    expect(later.line).toMatch(/全景。鏡頭慢慢推近。/u);
+    expect(later.line).toMatch(/全景。7–9 s，鏡頭慢慢推近。/u);
     expect(later.line.match(/推近/gu)).toHaveLength(1);
     expect(later.all).toContain('"鏡頭推近一點點，到他的臉上"');
   });
@@ -5713,7 +5776,7 @@ describe("review 1 of the template: music, moves, names and looks said in other 
   test("a move that is denied is none (D-97)", () => {
     const still = moving("鎖定機位，不推近也不拉遠", { 1: "推近到手" });
     expect(still.line).toContain("全景，鎖定機位，不推近也不拉遠。");
-    expect(still.line).toContain("鏡頭推近到手。Silence");
+    expect(still.line).toContain("trembles. 9–10.5 s，鏡頭推近到手。Anticipation");
     expect(still.prompt.model.not_sent).toEqual([]);
     expect(still.all).not.toContain("more than once");
     const listed = moving("不要推近或拉遠", { 1: "不再推近，橫移到窗邊" });
@@ -5721,7 +5784,7 @@ describe("review 1 of the template: music, moves, names and looks said in other 
     expect(listed.line).toContain("鏡頭不再推近，橫移到窗邊。");
     // "不斷" denies nothing.
     expect(moving("不斷推近到他的眼睛裡", { 1: "推近" }).line).toContain(
-      "鏡頭不斷推近到他的眼睛裡。Silence",
+      "trembles. 9–10.5 s，鏡頭不斷推近到他的眼睛裡。Anticipation",
     );
   });
 
@@ -5732,7 +5795,7 @@ describe("review 1 of the template: music, moves, names and looks said in other 
     ] as const) {
       const built = moving(move, { 1: beat });
       expect(built.line).toContain(`全景，${move}。`);
-      expect(built.line).toContain(`鏡頭${beat}。Silence`);
+      expect(built.line).toContain(`trembles. 9–10.5 s，鏡頭${beat}。Anticipation`);
       expect(built.prompt.model.not_sent).toEqual([]);
       expect(built.all).toContain(
         `names "${twice}" more than once, and "鏡頭${beat}" (scenes.scene-2.beats[1].camera) stays, because it also names a move told nowhere else`,
@@ -6080,5 +6143,685 @@ describe("the garbled segment: anchors, cuts, narration and tone (D-98)", () => 
     expect(notes).toContain('does not say how "旁白" sounds');
     expect(notes).toContain("does not say how straight it is played");
     expect(sheet(built)).not.toMatch(/does not say how/u);
+  });
+});
+
+/**
+ * What the template of 0.24.1 dropped from a script that 0.23 printed whole
+ * (D-99): the face behind an expression's bare name, every negative past the
+ * third, and a beat's second where it has a decimal.
+ */
+describe("faces, negatives and decimal seconds the template dropped (D-99)", () => {
+  const of = (script: Record<string, any>) => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: comedySlots(),
+      label: "Kling 4.5",
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built;
+  };
+  const made = (change: (doc: Record<string, any>) => void = () => {}) => {
+    const script = comedyPiece() as Record<string, any>;
+    change(script);
+    return of(script);
+  };
+  const count = (text: string, words: string): number => text.split(words).length - 1;
+  const named = (built: { notes: string[] }): string[] =>
+    built.notes.filter((note) => note.includes("a name only a card explains"));
+  const GRANNY = "眼皮半垂，嘴唇輕輕抿著，眉毛一點也不動";
+  const SET = "眉頭壓低，眼睛盯著前方不眨，下巴往前收緊";
+  const STUCK = "眼睛睜圓，瞳孔縮小，嘴巴微微張開，整張臉停住";
+
+  test("the golden prompt of a script that names faces, gives many negatives and half seconds", () => {
+    const built = of(detailedPiece());
+    const golden = fs.readFileSync(
+      path.join(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "fixtures",
+        "video-prompt",
+        "model-prompt-details.md",
+      ),
+      "utf8",
+    );
+    expect(built.markdown).toBe(golden);
+    expect(built.notes).toEqual([]);
+    expect(built.warnings).toEqual([]);
+    expect(built.prompt.model.not_sent).toEqual([]);
+    expect(structure(built.markdown)).toEqual(MODEL_HEADERS);
+  });
+
+  test("a bare name that ends its clause in a performance is what the face does", () => {
+    const built = made((doc) => {
+      doc.scenes[0].beats[0].performance = "婆婆理所當然，只有手腕在動。";
+      doc.scenes[1].beats[1].performance = "側臉對著鏡頭，是決意，下巴朝肉包抬起。";
+      doc.scenes[2].beats[0].performance = "眉眼是決意，每一步都用力。";
+      doc.scenes[3].beats[0].performance = "先沉一下再伸手，決意。";
+      doc.scenes[6].beats[0].performance = "婆婆還是理所當然，站定以後才開口。";
+      doc.scenes[6].beats[1].performance = "阿傑當機，婆婆直視前方。";
+    });
+    const shot = (n: number): string => shotLine(built.markdown, n);
+    expect(shot(1)).toContain(`婆婆${GRANNY}，只有手腕在動。`);
+    // "是" at the head of its clause goes with the name. What the field says of the chin
+    // itself is said once, and a word for the whole face goes before one told part by part (D-101).
+    expect(shot(2)).toContain("側臉對著鏡頭，眉頭壓低，眼睛盯著前方不眨，下巴朝肉包抬起。");
+    expect(shot(3)).toContain(`${SET}，每一步都用力。`);
+    expect(shot(3)).not.toContain("眉眼是");
+    expect(shot(4)).toContain(`先沉一下再伸手，${SET}。`);
+    expect(shot(7)).toContain(`婆婆還是${GRANNY}，站定以後才開口。`);
+    expect(shot(7)).toContain(`阿傑${STUCK}，婆婆直視前方。`);
+    // Each shot that names a face is given it: the model reads no name.
+    expect(count(built.markdown, "眉頭壓低，眼睛盯著前方不眨")).toBe(3);
+    expect(count(built.markdown, GRANNY)).toBe(2);
+    expect(built.markdown).not.toMatch(/理所當然|決意|當機/u);
+    expect(named(built)).toEqual([]);
+  });
+
+  test("a name its clause goes on after, a denied one and one in a list stay, and are told", () => {
+    for (const text of ["婆婆理所當然地開口。", "阿傑沒有當機，手還在動。", "阿傑當機、發呆。"]) {
+      const built = made((doc) => (doc.scenes[6].beats[1].performance = text));
+      expect(shotLine(built.markdown, 7), text).toContain(text);
+      expect(named(built), text).toHaveLength(1);
+      expect(named(built)[0]).toContain("scenes.scene-7.beats[1].performance");
+    }
+    // What happens is no face: the same word in an action is a word.
+    const action = made((doc) => {
+      doc.scenes[6].beats[1].action = "收銀機當機，兩個人都愣住。";
+      doc.scenes[6].beats[1].performance = "捧著肉包的手停在胸口。";
+    });
+    expect(shotLine(action.markdown, 7)).toContain("收銀機當機，兩個人都愣住。");
+    expect(named(action)).toEqual([]);
+  });
+
+  test("a bare name said of no face stays in a performance, and is told", () => {
+    // A name is a word too: what a voice, a step or a machine is like is no face.
+    for (const text of [
+      "語氣理所當然。",
+      "收銀機當機，阿傑愣住。",
+      "每一步都很決意。",
+      "發呆、當機，手還捧著肉包。",
+    ]) {
+      const built = made((doc) => (doc.scenes[6].beats[1].performance = text));
+      expect(shotLine(built.markdown, 7), text).toContain(text);
+      expect(named(built), text).toHaveLength(1);
+      expect(named(built)[0]).toContain("scenes.scene-7.beats[1].performance");
+    }
+    // After a pronoun, a word for the face, or 也 and 還是 with nothing else before, it is the face.
+    const built = made((doc) => {
+      doc.scenes[1].beats[1].performance = "他決意，下巴朝肉包抬起。";
+      doc.scenes[2].beats[0].performance = "一臉決意，每一步都用力。";
+      doc.scenes[6].beats[0].performance = "婆婆站定，還是理所當然。";
+      doc.scenes[6].beats[1].performance = "這時阿傑也當機，手停在胸口。";
+    });
+    expect(shotLine(built.markdown, 2)).toContain("他眉頭壓低，眼睛盯著前方不眨，下巴朝肉包抬起。");
+    expect(shotLine(built.markdown, 3)).toContain(`一臉${SET}，每一步都用力。`);
+    expect(shotLine(built.markdown, 7)).toContain(`婆婆站定，還是${GRANNY}。`);
+    expect(shotLine(built.markdown, 7)).toContain(`這時阿傑也${STUCK}，手停在胸口。`);
+    expect(named(built)).toEqual([]);
+  });
+
+  test("a field that already says what the face does keeps its name, and nothing is added", () => {
+    const built = made((doc) => {
+      doc.scenes[1].beats[1].performance = `他的臉換成「決意」，${SET}。`;
+      doc.scenes[6].beats[1].performance =
+        "阿傑當機，眼睛睜圓；瞳孔縮小、嘴巴微微張開、整張臉停住。";
+    });
+    expect(shotLine(built.markdown, 2)).toContain(`他的臉換成「決意」，${SET}。`);
+    expect(count(shotLine(built.markdown, 2), "眉頭壓低")).toBe(1);
+    expect(shotLine(built.markdown, 7)).toContain(
+      "阿傑當機，眼睛睜圓；瞳孔縮小、嘴巴微微張開、整張臉停住。",
+    );
+    expect(count(shotLine(built.markdown, 7), "眼睛睜圓")).toBe(1);
+    expect(named(built)).toEqual([]);
+    // Named twice in one field, the face is given once.
+    const twice = made(
+      (doc) => (doc.scenes[6].beats[1].performance = "阿傑當機，過了三秒還是當機。"),
+    );
+    expect(shotLine(twice.markdown, 7)).toContain(`阿傑${STUCK}，過了三秒還是當機。`);
+    expect(named(twice)).toEqual([]);
+  });
+
+  test("the reader takes a name where a face acts, whoever's card has it", () => {
+    const cards = [
+      {
+        id: "a",
+        names: "阿傑",
+        text: "上班族",
+        expressions: [{ name: "當機", text: "眼睛睜圓，嘴巴微張。" }],
+      },
+      {
+        id: "b",
+        names: "婆婆",
+        text: "鄰居",
+        expressions: [
+          { name: "當機", text: "眉毛抬高，手停在半空" },
+          { name: "笑", text: "嘴角慢慢抬起來" },
+          { name: "deadpan", text: "half-closed eyes, flat mouth" },
+        ],
+      },
+    ];
+    const { read, left } = expressionReader(cards);
+    const acts = { acts: true };
+    // With one name on two cards, the subject named last before it is meant.
+    expect(read("阿傑當機，婆婆也當機。", acts)).toBe(
+      "阿傑眼睛睜圓，嘴巴微張，婆婆也眉毛抬高，手停在半空。",
+    );
+    expect(read("臉朝鏡頭，是當機。", { acts: true, own: cards[1] })).toBe(
+      "臉朝鏡頭，眉毛抬高，手停在半空。",
+    );
+    // Only in a field where a face acts, and never a single character inside a word.
+    expect(read("阿傑當機，婆婆也當機。")).toBe("阿傑當機，婆婆也當機。");
+    expect(read("他覺得好笑。", acts)).toBe("他覺得好笑。");
+    expect(left("他覺得好笑。", true)).toEqual([]);
+    // A name in Latin letters is a word of its own, and leaves a sentence its capital.
+    expect(read("Deadpan; one slow blink.", acts)).toBe(
+      "Half-closed eyes, flat mouth; one slow blink.",
+    );
+    expect(read("She deadpanned.", acts)).toBe("She deadpanned.");
+    // What a quote holds is never a bare name.
+    expect(read("牌子寫著「今天當機」。", acts)).toBe("牌子寫著「今天當機」。");
+    // What stands before the name in its clause says whose it is: a card with a face, a
+    // pronoun or a word for the face. A card with no face and any other word leave it a word.
+    const props = [...cards, { id: "c", names: "收銀機", text: "攤子上的舊機器" }];
+    const mixed = expressionReader(props);
+    for (const text of ["收銀機當機，阿傑愣住。", "阿傑的手機當機。", "語氣很deadpan。"]) {
+      expect(mixed.read(text, acts), text).toBe(text);
+      expect(mixed.left(text, true), text).toHaveLength(1);
+    }
+    expect(mixed.read("她的臉當機，兩人都當機。", { acts: true, own: cards[1] })).toBe(
+      "她的眉毛抬高，手停在半空，兩人都當機。",
+    );
+    expect(read("She stays deadpan.", acts)).toBe("She stays half-closed eyes, flat mouth.");
+    expect(read("The register goes deadpan.", acts)).toBe("The register goes deadpan.");
+  });
+
+  const NEGATIVES = [
+    "不要字幕。",
+    "不要片名、浮水印，或其他疊在畫面上的字。",
+    "不要照片質感或 3D 算圖質感的畫面。",
+    "不要旁白，或台詞以外的說話聲。",
+    "不要罐頭笑聲。",
+    "不要小學生入鏡（石階中段的那一個鏡頭除外）。",
+    "不要安全帽掉下來或不見。",
+    "不要直升機、無人機、熱氣球。",
+    "不要肉包長出臉或手腳。",
+    "不要多一隻或少一隻的手、多出來的手指（阿傑的手被殘影拉長除外）。",
+  ];
+
+  test("every negative is sent as a sentence of the last line, each once", () => {
+    const built = of(detailedPiece());
+    expect(lastLineOf(built.markdown)).toBe(NEGATIVES.join(""));
+    expect(built.prompt.model.not_sent).toEqual([]);
+    // In the same words twice, with or without 不要, is once; the one with an exception stays.
+    expect(
+      built.prompt.model.left_out.filter(({ from }) => from.startsWith("piece.negatives")),
+    ).toEqual([
+      { from: "piece.negatives[7]", text: "不要罐頭笑聲", said_in: "piece.negatives[3]" },
+      { from: "piece.negatives[8]", text: "小學生入鏡", said_in: "piece.negatives[4]" },
+    ]);
+    expect(sheet(built)).toContain('"不要罐頭笑聲" (piece.negatives[7]): said in');
+    expect(built.notes.join("\n")).not.toMatch(/negatives/u);
+  });
+
+  test("two exceptions to one negative are two, and subtitles with an exception keep their list", () => {
+    const two = made((doc) => {
+      doc.piece.negatives = [
+        { text: "嘴巴在動", except: "說台詞時" },
+        { text: "嘴巴在動", except: "阿傑喘氣時" },
+        "嘴巴在動",
+      ];
+    });
+    expect(lastLineOf(two.markdown)).toBe(
+      "不要字幕。不要嘴巴在動（說台詞時除外）。不要嘴巴在動（阿傑喘氣時除外）。",
+    );
+    const signs = made((doc) => {
+      doc.piece.negatives = [{ text: "字幕", except: "片尾的攤車招牌" }, "字幕、浮水印"];
+    });
+    expect(lastLineOf(signs.markdown)).toBe("不要字幕（片尾的攤車招牌除外）。不要字幕、浮水印。");
+    const plain = made((doc) => (doc.piece.negatives = ["字幕或浮水印", "字幕組的名字"]));
+    expect(lastLineOf(plain.markdown)).toBe("不要字幕。不要浮水印。不要字幕組的名字。");
+    // The word that joined the list to its subtitles goes with them.
+    const joined = made(
+      (doc) =>
+        (doc.piece.negatives = [
+          "字幕，或任何文字",
+          "字幕、以及片名",
+          "subtitles, or any on-screen text",
+        ]),
+    );
+    expect(lastLineOf(joined.markdown)).toBe(
+      "不要字幕。不要任何文字。不要片名。不要 any on-screen text.",
+    );
+  });
+
+  test("a long line of negatives is told to the agent alone, and none is left out for it", () => {
+    const things = Array.from({ length: 40 }, (_, n) => `第 ${n + 2} 顆從蒸籠裡掉出來的肉包`);
+    const built = made((doc) => (doc.piece.negatives = things));
+    const last = lastLineOf(built.markdown);
+    for (const thing of things) expect(last).toContain(`不要${thing}。`);
+    expect(built.prompt.model.not_sent).toEqual([]);
+    const told = built.notes.filter((note) => note.startsWith("The line of negatives has"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(`${Array.from(last).length} characters in 41 sentences`);
+    expect(told[0]).toContain("over the 400 aimed for (a guide, not a limit)");
+    expect(sheet(built)).not.toContain("The line of negatives");
+    // The final pass may cut any of the piece's own, and never 不要字幕。
+    const { model } = built.prompt;
+    const without = (text: string) =>
+      checkFinalPrompt({ model, text: built.markdown.replace(text, "") });
+    expect(without(`不要${things[7]}。`).problems).toEqual([]);
+    expect(without("不要字幕。").problems.join("\n")).toContain("A standing negative is never cut");
+  });
+
+  test("a beat that starts or ends on a decimal says its seconds under the shot's whole ones", () => {
+    const built = made();
+    const shot = (n: number): string => shotLine(built.markdown, n);
+    expect(built.markdown.match(/^\S+ s：/gmu)).toEqual([
+      "0–5 s：",
+      "5–10 s：",
+      "10–15 s：",
+      "15–21 s：",
+      "21–27 s：",
+      "27–32 s：",
+      "32–37 s：",
+      "37–42 s：",
+    ]);
+    expect(shot(1)).toContain("0–2.5 s，婆婆用右手搖了一下銅鈴");
+    expect(shot(1)).toContain("2.5–5 s，阿傑從畫面左邊大步跑進來");
+    expect(shot(3)).toContain("10–12.2 s，肉包一階一階往上彈");
+    expect(shot(7)).toContain("34.4–37 s，兩個人都不動");
+    // A line says the second it is said at, a whole one too (D-101).
+    expect(shot(1)).toContain('3.5 s，婆婆說："慢慢來。"');
+    expect(shot(2)).toContain('8 s，阿傑說："最後一顆！"');
+    // A beat on whole seconds says its own as well; the one the script marks says its whole second.
+    expect(shot(5)).toContain("21–24 s，阿傑翻上車頂");
+    expect(shot(5)).toContain("第 24 秒，車廂晃了一下");
+    expect(shot(5)).not.toContain("24–27 s");
+    expect(built.notes).toEqual([]);
+  });
+
+  test("the keyframe keeps its whole second, and the beat after it says its decimal", () => {
+    const built = made((doc) => {
+      const [first, marked] = doc.scenes[1].beats;
+      doc.scenes[1].beats = [
+        first,
+        { ...marked, seconds: [2, 3.5] },
+        { seconds: [3.5, 5], action: "肉包滾出畫面右邊。" },
+      ];
+    });
+    const second = shotLine(built.markdown, 2);
+    expect(second).toContain("第 7 秒，");
+    expect(second).not.toContain("7–8.5 s");
+    expect(second).toContain("8.5–10 s，肉包滾出畫面右邊。");
+    expect(second).toMatch(/^5–10 s：/u);
+  });
+
+  test("a second that a field writes itself is still told to the agent, a beat's own is not", () => {
+    const built = made((doc) => (doc.scenes[0].beats[1].action = "阿傑在 2.5 s 的時候跑進來。"));
+    const told = built.notes.filter((note) => note.includes("a second with a decimal"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('(0–5 s): "2.5 s"');
+    expect(told[0]).not.toContain("0–2.5 s");
+  });
+
+  test("in the final pass a beat's seconds go with their sentence, never alone", () => {
+    const built = made();
+    const { model } = built.prompt;
+    const sentence =
+      "2.5–5 s，阿傑從畫面左邊大步跑進來，在攤車前面煞住，身體停了，外套還往前飄了一下，右手伸向那顆肉包。";
+    expect(built.markdown).toContain(sentence);
+    const whole = checkFinalPrompt({ model, text: built.markdown.replace(sentence, "") });
+    expect(whole.problems).toEqual([]);
+    expect(whole.cuts.map((cut) => cut.from)).toEqual([sentence]);
+    const alone = checkFinalPrompt({ model, text: built.markdown.replace("2.5–5 s，", "") });
+    expect(alone.problems.join("\n")).toContain("a sentence goes whole or stays whole");
+  });
+});
+
+/**
+ * What the owner's comparison with the prompt of 0.23 still found gone or
+ * wrong in 0.24.2 (D-101): the seconds of a beat, a move and a line on whole
+ * seconds, a move told before the action that starts it and told twice in
+ * other words, a face joined to words that say the same, and a 時 no
+ * exception has.
+ */
+describe("whole seconds, moves in their order and faces that join (D-101)", () => {
+  const of = (script: Record<string, any>) => {
+    const built = buildVideoPrompt({
+      story: "a-story",
+      rewrite: { id: "rewrite-1", style: "short-gag" },
+      script,
+      slots: comedySlots(),
+      label: "Kling 4.5",
+    });
+    if (!built.ok) throw new Error(built.problems.join("; "));
+    return built;
+  };
+  const timed = (change: (doc: Record<string, any>) => void = () => {}) => {
+    const script = timedPiece();
+    change(script);
+    return of(script);
+  };
+  const comedy = (change: (doc: Record<string, any>) => void = () => {}) => {
+    const script = comedyPiece() as Record<string, any>;
+    change(script);
+    return of(script);
+  };
+  const count = (text: string, words: string): number => text.split(words).length - 1;
+  const SET = "眉頭壓低，眼睛盯著前方不眨，下巴往前收緊";
+  const GRANNY = "眼皮半垂，嘴唇輕輕抿著，眉毛一點也不動";
+
+  test("each beat of a shot says its seconds, whole ones too, under the shot's own", () => {
+    const built = timed();
+    const shot = (n: number): string => shotLine(built.markdown, n);
+    expect(built.markdown.match(/^\S+ s：/gmu)).toEqual([
+      "0–5 s：",
+      "5–10 s：",
+      "10–15 s：",
+      "15–21 s：",
+      "21–27 s：",
+      "27–32 s：",
+      "32–37 s：",
+      "37–42 s：",
+    ]);
+    for (const beat of [
+      "0–2 s，婆婆用右手搖了一下銅鈴",
+      "2–3 s，阿傑從畫面左邊大步跑進來",
+      "3–5 s，他的右手伸向那顆肉包",
+    ])
+      expect(shot(1), beat).toContain(beat);
+    for (const beat of ["15–17 s，肉包沿著屋脊", "17–18 s，他用右手拍下", "18–21 s，他探出欄杆"])
+      expect(shot(4), beat).toContain(beat);
+    // A beat with a decimal says its seconds as it did.
+    expect(shot(3)).toContain("10–12.2 s，肉包一階一階往上彈");
+    expect(shot(5)).toContain("21–24 s，阿傑翻上車頂");
+    expect(built.notes.join("\n")).not.toMatch(/a second with a decimal|more than one second/u);
+  });
+
+  test("one beat that runs its whole shot does not say the shot's seconds again", () => {
+    const built = comedy((doc) => {
+      doc.scenes[2].beats = [{ seconds: [0, 5], action: "肉包一階一階往上彈。" }];
+      doc.scenes[2].dialogue = [{ speaker: "小學生", line: "叔叔加油。", at_seconds: 3 }];
+    });
+    const third = shotLine(built.markdown, 3);
+    expect(third).toMatch(/^10–15 s：/u);
+    expect(third).not.toContain("10–15 s，");
+    expect(third).toContain("肉包一階一階往上彈。");
+    // Its line still says when it is said.
+    expect(third).toContain('13 s，小學生說："叔叔加油。"');
+  });
+
+  test("a line says its second, a whole one too, and a cue inside a beat says its own", () => {
+    const built = timed((doc) => {
+      doc.scenes[0].sound = {
+        bed: "清晨市場的環境音",
+        music: null,
+        cues: [{ at: 1, sound: "一隻鳥叫了一聲", serves: "清晨" }],
+      };
+    });
+    const shot = (n: number): string => shotLine(built.markdown, n);
+    expect(shot(1)).toContain('4 s，婆婆說："慢慢來。"');
+    expect(shot(2)).toContain('8 s，阿傑說："最後一顆！"');
+    expect(shot(4)).toContain('18 s，阿傑說："交給我！"');
+    expect(shot(1)).toContain("1 s，一隻鳥叫了一聲。");
+    // A beat's own sound is heard from its start: the beat has said when.
+    expect(shot(1)).not.toMatch(/\d s，銅鈴的五個音/u);
+    // What is heard at one second says it once.
+    const both = timed((doc) => {
+      doc.scenes[0].sound = {
+        bed: "清晨市場的環境音",
+        music: null,
+        cues: [{ at: 4, sound: "蒸籠蓋跳了一下", serves: "她開口的那一下" }],
+      };
+    });
+    expect(shotLine(both.markdown, 1)).toContain('4 s，蒸籠蓋跳了一下。婆婆說："慢慢來。"');
+  });
+
+  test("a beat's move says the seconds it runs, after the action that starts it", () => {
+    const built = timed();
+    const fourth = shotLine(built.markdown, 4);
+    const move = "17–21 s，鏡頭升高：跟著貨梯沿鋼架同速上升，阿傑和頭頂的纜車都在畫面裡。";
+    expect(fourth).toContain(move);
+    const at = (words: string): number => {
+      expect(fourth, words).toContain(words);
+      return fourth.indexOf(words);
+    };
+    // The beats before it, the action it starts on, the move, and then how that beat is played.
+    expect(at("15–17 s，肉包沿著屋脊")).toBeLessThan(at("17–18 s，他用右手拍下"));
+    expect(at("17–18 s，他用右手拍下")).toBeLessThan(at(move));
+    expect(at(move)).toBeLessThan(at("身體往下一沉，隨即挺直。"));
+    expect(at(move)).toBeLessThan(at("18–21 s，他探出欄杆"));
+    // The seconds say how far it runs: no words for it.
+    expect(fourth).not.toMatch(/一直到這一段結束|一直到後面的動作/u);
+  });
+
+  test("a move that starts with the shot opens it, with its seconds when it ends before the shot", () => {
+    const built = timed();
+    const first = shotLine(built.markdown, 1);
+    expect(first).toContain(
+      "0–2 s，鏡頭下降：從石階上方的屋頂降到攤車旁的人眼高度，落在平視的全景。",
+    );
+    expect(first.indexOf("0–2 s，鏡頭下降")).toBeLessThan(first.indexOf("0–2 s，婆婆用右手"));
+    // One that runs the whole shot is the shot's, with no seconds of its own.
+    const whole = timed((doc) => (doc.scenes[0].beats[0].camera_through = "end"));
+    const line = shotLine(whole.markdown, 1);
+    expect(line).toContain("鏡頭下降：從石階上方的屋頂");
+    expect(line).not.toMatch(/\d s，鏡頭下降/u);
+  });
+
+  test("a move the action tells the time by stays ahead of it", () => {
+    const built = comedy((doc) => {
+      doc.scenes[0].camera.camera_move = "機位在膝蓋高度";
+      doc.scenes[0].beats[1].camera = "鏡頭向右橫搖，停在屋頂上";
+      doc.scenes[0].beats[1].action = "右搖後，阿傑從畫面左邊跑進來。";
+    });
+    const first = shotLine(built.markdown, 1);
+    expect(first).toContain("2.5–5 s，鏡頭向右橫搖，停在屋頂上。之後，阿傑從畫面左邊跑進來。");
+  });
+
+  test("an action timed by an earlier pan keeps its interval before a different move", () => {
+    const built = timed((doc) => {
+      doc.scenes[3].camera.camera_move = "鏡頭右搖";
+      doc.scenes[3].beats[1].action = "右搖後，他按下按鈕。";
+      doc.scenes[3].beats[1].camera = "鏡頭升高";
+    });
+    const fourth = shotLine(built.markdown, 4);
+    expect(fourth).toContain("17–18 s，之後，他按下按鈕。17–21 s，鏡頭升高。");
+    expect(fourth.indexOf("鏡頭右搖")).toBeLessThan(fourth.indexOf("他按下按鈕"));
+  });
+
+  test.each([true, false])(
+    "the first beat keeps its move's interval when the shot wording is longer: %s",
+    (longShot) => {
+      const detail = "鏡頭下降，從石階上方的屋頂降到攤車旁的人眼高度，落在平視的全景";
+      const build = (through?: "end") =>
+        timed((doc) => {
+          doc.scenes[3].camera.camera_move = longShot ? detail : "Crane down";
+          doc.scenes[3].beats[0].camera = longShot ? "Crane down" : detail;
+          delete doc.scenes[3].beats[0].camera_through;
+          if (through) doc.scenes[3].beats[0].camera_through = through;
+        });
+      const fourth = shotLine(build().markdown, 4);
+      expect(fourth).toContain(`15–17 s，${detail}。`);
+      expect(count(fourth, "下降")).toBe(1);
+      expect(fourth.indexOf(detail)).toBeLessThan(fourth.indexOf("15–17 s，肉包"));
+      const whole = shotLine(build("end").markdown, 4);
+      expect(whole).toContain(`${detail}。`);
+      expect(whole).not.toMatch(/\d s，鏡頭下降/u);
+    },
+  );
+
+  test("a moving camera keeps its seconds when the subject stays still", () => {
+    const built = timed((doc) => {
+      doc.scenes[3].camera.camera_move = "起幅不動";
+      doc.scenes[3].beats[1].camera = "鏡頭升高，阿傑不動。";
+    });
+    expect(shotLine(built.markdown, 4)).toContain("17–21 s，鏡頭升高，阿傑不動。");
+  });
+
+  test.each([
+    "固定機位",
+    "機位固定",
+    "鏡頭固定",
+    "鏡頭完全不動",
+    "Static",
+    "起幅不動",
+    "畫面不動",
+    "鏡頭停住不動",
+    "機位停住不動",
+    "机位停住不动",
+    "不動",
+    "停住不動",
+  ])("a still camera has no movement seconds: %s", (camera) => {
+    const built = timed((doc) => {
+      doc.scenes[3].camera.camera_move = "起幅不動";
+      doc.scenes[3].beats[1].camera = camera;
+    });
+    const fourth = shotLine(built.markdown, 4);
+    expect(fourth).not.toContain("17–21 s，");
+    expect(fourth).toContain("17–18 s，他用右手拍下");
+  });
+
+  test("a rise, a descent and a move named in English are one move, told once", () => {
+    const built = timed();
+    const [first, fourth] = [shotLine(built.markdown, 1), shotLine(built.markdown, 4)];
+    expect(count(first, "下降")).toBe(1);
+    expect(first).not.toContain("從屋頂降到攤車旁的人眼高度");
+    expect(fourth).not.toMatch(/crane up/iu);
+    expect(count(fourth, "升高")).toBe(1);
+    // What the shot's camera says beside the move stays.
+    expect(fourth).toContain("起幅不動。");
+    const { not_sent } = built.prompt.model;
+    expect(not_sent).toContainEqual({
+      from: "scenes.scene-1.camera.camera_move",
+      text: "下降，從屋頂降到攤車旁的人眼高度",
+      why: "move told twice",
+    });
+    expect(not_sent).toContainEqual({
+      from: "scenes.scene-4.camera.camera_move",
+      text: "他拍下按鈕以後 crane up 跟著貨梯上升",
+      why: "move told twice",
+    });
+    expect(
+      built.notes.filter((note) => note.includes("tells one camera move more than once")),
+    ).toHaveLength(2);
+    // Other moves named in English are found the same way.
+    const english = comedy((doc) => {
+      doc.scenes[2].camera.camera_move = "起幅不動；她開口時 push in 到吸管";
+      doc.scenes[2].beats[1].camera = "Push in：從全景推到她咬著的吸管，停住";
+    });
+    const third = shotLine(english.markdown, 3);
+    expect(third).not.toMatch(/push in/iu);
+    expect(count(third, "推近")).toBe(1);
+    expect(third).toContain("12.2–15 s，鏡頭推近：從全景推到她咬著的吸管，停住。");
+  });
+
+  test("a face after a word for the face stands without that word", () => {
+    const built = comedy((doc) => {
+      doc.scenes[2].beats[0].performance = "眉眼是決意，每一步都用力。";
+      doc.scenes[3].beats[0].performance = "阿傑的表情是決意，身體往前傾。";
+      doc.scenes[6].beats[0].performance = "婆婆臉上還是理所當然，站定以後才開口。";
+    });
+    const shot = (n: number): string => shotLine(built.markdown, n);
+    expect(shot(3)).toContain(`${SET}，每一步都用力。`);
+    expect(shot(3)).not.toContain("眉眼是");
+    expect(shot(4)).toContain(`阿傑的${SET}，身體往前傾。`);
+    expect(shot(4)).not.toContain("表情是");
+    // A word between ("還是") stays: it says the face has not changed.
+    expect(shot(7)).toContain(`婆婆還是${GRANNY}，站定以後才開口。`);
+    expect(shot(7)).not.toContain("臉上");
+    expect(built.notes.join("\n")).not.toContain("a name only a card explains");
+  });
+
+  test("the reader joins a face to the words around it", () => {
+    const cards = [
+      {
+        id: "a",
+        names: "阿傑",
+        text: "外送員",
+        expressions: [
+          { name: "決意", text: "眉頭壓低，眼睛盯著前方不眨，下巴往前收緊" },
+          { name: "定住", text: "整張臉停住不動" },
+        ],
+      },
+    ];
+    const { read } = expressionReader(cards);
+    const acts = { acts: true };
+    expect(read("眉眼是決意，字字用力。", acts)).toBe(`${SET}，字字用力。`);
+    expect(read("表情是決意。", acts)).toBe(`${SET}。`);
+    expect(read("他臉上是決意。", acts)).toBe(`他${SET}。`);
+    expect(read("神情也是決意。", acts)).toBe(`也是${SET}。`);
+    expect(read("他的臉是「決意」。", acts)).toBe(`他的${SET}。`);
+    // A face that names no part of the face first keeps the word it is said of.
+    expect(read("表情是定住。", acts)).toBe("表情是整張臉停住不動。");
+    // A side of the face, or a face that is one of a kind, is no bare word for it.
+    expect(read("側臉是決意。", acts)).toBe(`側臉是${SET}。`);
+    expect(read("一臉決意，每一步都用力。", acts)).toBe(`一臉${SET}，每一步都用力。`);
+    // What the field says of a part of the face itself, right before or after, is said once.
+    expect(read("側臉朝右，是決意，下巴朝車尾抬起。", acts)).toBe(
+      "側臉朝右，眉頭壓低，眼睛盯著前方不眨，下巴朝車尾抬起。",
+    );
+    expect(read("眉頭一挑，是決意。", acts)).toBe("眉頭一挑，眼睛盯著前方不眨，下巴往前收緊。");
+    expect(read("他決意，下巴抬高，眉頭也抬高。", acts)).toBe(
+      "他眉頭壓低，眼睛盯著前方不眨，下巴抬高，眉頭也抬高。",
+    );
+    // Another part, or the same one in another sentence, takes nothing from the face.
+    expect(read("側臉朝右，是決意，手指收緊。", acts)).toBe(`側臉朝右，${SET}，手指收緊。`);
+    expect(read("是決意。下巴朝車尾抬起。", acts)).toBe(`${SET}。下巴朝車尾抬起。`);
+  });
+
+  test("a face in a shot loses the clause its field says again", () => {
+    const built = timed();
+    const fourth = shotLine(built.markdown, 4);
+    expect(fourth).toContain("側臉朝右，眉頭壓低，眼睛盯著前方不眨，下巴朝纜車抬起。");
+    expect(count(fourth, "下巴")).toBe(1);
+  });
+
+  test("an exception is said as it is given: 時 only where it has one", () => {
+    const said = (text: string, except: string): string => negativeSentence({ text, except }).text;
+    expect(said("阿姨入鏡", "開頭的兩個鏡頭，和最後一個鏡頭")).toBe(
+      "不要阿姨入鏡（開頭的兩個鏡頭，和最後一個鏡頭除外）。",
+    );
+    expect(said("多出來的手", "最後一個鏡頭開始時，阿姨只有右肩在畫面右緣入畫")).toBe(
+      "不要多出來的手（最後一個鏡頭開始時，阿姨只有右肩在畫面右緣入畫除外）。",
+    );
+    expect(said("嘴巴在動", "說台詞時，以及當機時微張的嘴")).toBe(
+      "不要嘴巴在動（說台詞時，以及當機時微張的嘴除外）。",
+    );
+    expect(said("嘴巴在動", "當機時微張的嘴")).toBe("不要嘴巴在動（當機時微張的嘴除外）。");
+    // One that says when keeps its own word for it, once.
+    expect(said("嘴巴在動", "說台詞時")).toBe("不要嘴巴在動（說台詞時除外）。");
+    expect(said("嘴巴在動", "當他說台詞的時候")).toBe("不要嘴巴在動（他說台詞時除外）。");
+    expect(said("mouth movement", "when Pip speaks")).toBe(
+      "不要 mouth movement（when Pip speaks 除外）。",
+    );
+    const built = timed((doc) => {
+      doc.piece.negatives.push({ text: "嘴巴在動", except: "當機時微張的嘴" });
+    });
+    const last = lastLineOf(built.markdown);
+    expect(last).toContain("不要嘴巴在動（當機時微張的嘴除外）。");
+    expect(last).toContain("不要小學生入鏡（石階中段的那一個鏡頭除外）。");
+    expect(last).toContain("（阿傑的手被殘影拉長除外）。");
+    expect(last).not.toMatch(/時時除外|鏡頭時除外/u);
+  });
+
+  test("the golden prompt of a script timed on whole seconds", () => {
+    const built = timed();
+    const golden = fs.readFileSync(
+      path.join(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "fixtures",
+        "video-prompt",
+        "model-prompt-timed.md",
+      ),
+      "utf8",
+    );
+    expect(built.markdown).toBe(golden);
+    expect(structure(built.markdown)).toEqual(MODEL_HEADERS);
+    expect(built.warnings).toEqual([]);
   });
 });

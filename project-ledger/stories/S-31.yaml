@@ -1,0 +1,98 @@
+schema_version: 1
+kind: story
+id: S-31
+title: The video model prompt gives back faces, negatives and seconds (0.24.2)
+status: pending
+description: 'Implement C-62 (the contract of C-59 as corrected by D-99, after review 1 of the details by D-100, and after a second reading by D-101; C-62 replaces C-61, which replaced C-60, neither released) for release 0.24.2 on branch fix/video-prompt-details-0242, based on 9013e52 (0.24.1). The worktree was assigned before this story existed, so no attempt is dispatched with aep dispatch start (it only creates a new worktree and branch); the checks are run in the worktree and their results kept in data.verification. Version bump, push, merge, release and tag are separate steps of the owner''s chain. Non-goals: the punchline section, headings or lists in the model prompt, any change to the alignment sheet, any call to a video model.'
+refs:
+- C-62
+- D-99
+- D-100
+- D-101
+- RM-85
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/README.md
+- docs/design/video-prompt.md
+- project-ledger/changes/C-62/specs/video-prompt/spec.md
+- project-roadmap/decisions/D-100.md
+- project-roadmap/decisions/D-101.md
+- project-roadmap/decisions/D-99.md
+- src/core/packet.ts
+- src/core/videoparts.ts
+- src/core/videoprose.ts
+- src/help.ts
+- src/skill
+- tests
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-62
+changes:
+- C-62
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-18T04:42:45.172Z
+updated_at: 2026-12-18T07:22:26.234Z
+data:
+  verification:
+    base: '9013e52'
+    candidate: 484380074635aa7713a4938c339c48bd5a65fd4d
+    checks:
+      aep_check: 'PASS: 1,010 records before review 4 evidence and lesson updates.'
+      aep_spec_check: PASS.
+      hygiene: 'PASS: no prohibited names, local paths or personal emails added. Package and lock untouched (0.24.1 and 0.12.0); no examples, local draft docs, README or lifecycle changes. New commits use the GitHub privacy address.'
+      npm_run_bundle: 'PASS: npm run bundle; fresh candidate archive rebuild is byte-identical, sha256 184e128559f2ddac5be5676535a8a7caafbb42a072b2b1f1dda5201e4caf1857.'
+      npm_run_check: 'PASS: 174 formatted files, zero warnings, lint or type errors in 129 files on the committed candidate.'
+      npm_test: 'PASS: 1,463 tests in 70 files on the committed candidate.'
+    not_checked: 'No video was generated: whether the three give better results is not measured.'
+    prior_candidate: 9e845b3e099d759be558c2385d44242e132e5a3b
+    real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,608 characters (0.24.1: 8,086); each of the five faces written where its name stood, no name left in a shot; all sixteen negatives of the piece in the last line (370 characters), none twice; the eleven decimal seconds of the script inside their lines, the ten lines opened by whole seconds; no heading, no list. The final pass with nothing cut was accepted. Assembled again by this candidate in a new copy of the run, final pass with nothing cut: the same 8,608 characters, byte for byte (sha256 99b70877c1f9ee5a2a3ab76f19fc7cc238848b1877cdce2be00183660cabaa30); the five faces at six places, seventeen sentences in the last line, eleven decimal seconds and ten whole-second headers as before.'
+    recorded_on: 2026-12-18
+    reproduced: 'On the prompt 0.24.1 assembled from a script that names five card expressions bare, gives sixteen negatives and has ten beats and one line on a half second: no face of the five, three negatives of the piece, no decimal second.'
+    review_1:
+      fixed: 'The two medium ones (D-100, C-61): a bare name that ends its clause is a face only where the words before it say whose face it is; the subtitles taken off a list take the word that joined it to them.'
+      not_fixed: The low findings and the nits, on the owner's instruction. The last name of a list now stays and is told (one of the low findings), as a consequence of the first fix.
+      reproduced: 'On c0b2119: 語氣理所當然。, 每個動作都很認真。 and 收銀機當機，阿傑愣住。 in a performance each had the name replaced by a face, with no note; the negative 字幕，或任何文字 was sent as 不要或任何文字。'
+      reviewed: c0b21195bfbdfa899f0773daf546ee33cbde4ffc
+      root_cause: The clause-end reading looked only at what follows the name and at a denying word before it, never at what the name is said of; the pattern for a list that opens with subtitles ended at the mark.
+      test_first: Three tests of the D-99 block (one new, two extended) failed on the source of c0b2119 and pass on the candidate.
+      verdict: 'request changes: two medium findings, nine low, three nits'
+    review_3:
+      candidate: 9e845b3e099d759be558c2385d44242e132e5a3b
+      fixed: Match the referenced camera move before reordering; retain longer wording at the first beat with its interval; share fixed-camera forms and preserve movement timing with a still subject; strip temporal 當 only with a clear pronoun and time ending, preserving 當機.
+      lesson: The six specific boundary failures were not previously corrected; their guards are the new regression tests. No separate lesson record was added.
+      real_script: 'Same old 0.23 story and rewrite, assembled and final-passed only in a temporary copy. MODEL_PROMPT.md is 8,702 characters, byte-identical to MODEL_PROMPT-v2check.md (sha256 443b82474d0745d2bbca138171316bcd21f6f8b5c6e1fe93e5716dd626ad044b). All six property checks pass: 43 intra-shot ranges and integer/decimal cues; action before the 14-17 s rise; faces joined; subtitles first and 17 negative sentences; 10 contiguous whole-second shot headers; three sections without headings, lists or Punchline. Original run folders were read only.'
+      reviewed: 8b70499c4aaff7fcfbee879009c524262e1c34ab
+      root_cause: Camera reordering recognized any move reference, not the actual beat move. Longer wording was not transferred to beat zero, losing its interval. The stillness predicate matched a stationary subject and missed fixed-camera terms. Exception cleanup removed lexical initial 當.
+      scope: Only the six medium findings of review 3. Low findings and nit remain outside this fix round.
+      test_first: 'Before implementation, the two focused files had 11 failures and 283 passes, reproducing all six findings. Retained output: fix3-test-first.txt in the external fix report directory. After the fixes, the focused video, onboarding, relay and skill files pass all 345 tests.'
+      tests: Nine added parameterized camera cases, standalone 當機 exception in both helper and assembled final line, and two older assertions corrected to require first-beat timing. Matching pan, whole-shot and fixed-camera boundaries remain covered.
+      verification_method: Both stories use the pre-assigned branch without a native attempt, as their descriptions specify. Native verify plan reports no active attempt. Configured checks were run directly on the committed candidate and recorded here; no native verification receipt, integration or acceptance is claimed.
+    review_4:
+      candidate: 484380074635aa7713a4938c339c48bd5a65fd4d
+      evidence: External FIX4_REPORT.md, fix4-test-first.txt, fix4-focused.txt, fix4-npm-test.txt, fix4-npm-check.txt, fix4-bundle-reproducible.txt and fix4-regression/checks.json.
+      fixed: Recognize 不動 clauses with camera/frame subjects or no other subject, including the beatCamera prefix. Preserve the real-movement guard and existing fixed-camera forms.
+      lesson: 'LL-12: test camera/frame stillness and stationary-subject timing together through assembled beat text.'
+      real_script: 'Old 0.23 story and rewrite: assembly dry run, assembly, unchanged final-pass dry run and final pass all exit 0, only in a temporary copy. Final prompt: 8,702 characters, byte-identical to the review 3 prompt; sha256 443b82474d0745d2bbca138171316bcd21f6f8b5c6e1fe93e5716dd626ad044b. Timing, action order, faces, negatives and three-section format checks pass. Original project file hashes unchanged; temporary copy removed.'
+      reviewed: 7083db113c09dd0d5613a18fa82c226458f7d7b3
+      root_cause: The narrowed stillness pattern only accepted bare 起幅不動; beatCamera adds 鏡頭. Camera/frame subjects and 停住 were missed.
+      scope: Only review 4 M1. Low findings and nits are not changed; no version bump, integration or publication.
+      test_first: 'Seven added parameterized assembly cases: 起幅不動, 畫面不動, 鏡頭停住不動, 機位停住不動, 机位停住不动, 不動 and 停住不動. Before the fix: 6 failed, 273 passed; afterward: 279 passed. Existing 鏡頭升高，阿傑不動 and fixed-camera checks pass.'
+      verification_method: S-31 retains its assigned branch without a native attempt. aep verify plan reports no active attempt. Native runbook progress/read-log binding and native verification receipts are skipped for that reason; the runbook steps were performed directly and results retained here, as the story specifies. No native acceptance or delivery is claimed.
+    root_cause: A card's expressions are not sent, and an unquoted name was read only beside a word for a face or as a whole field, so a name that ends a clause stayed and was only told to the agent; the last line took three negatives of the piece; no beat's second was printed.
+    second_reading:
+      compared: The text the candidate 35e50c4 assembled from the same script, with a prompt of that script that had given the video model the right timing.
+      fixed: 'D-101, C-62: each beat of a shot with more than one says its seconds and a single beat none; a line says its second; a beat''s move says the seconds it runs and stands after the action that starts it; a move is one under either name; a face joins the words around it; an exception is sent as written.'
+      not_checked: 'No video was generated with the new text: whether the model now keeps the hand and the lift is not measured.'
+      real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,702 characters (35e50c4: 8,608); ten lines opened by whole seconds from 0 to 45 with no gap; 43 ranges of seconds inside them, 36 on beats and 7 on moves, 30 of them whole; six lines and cues at 4, 6, 7, 22, 38 and 41.5 s; the press of the button at 14–15 s and then 14–17 s，鏡頭升高, the crane down once; no 眉眼是 and one clause on the chin where two stood; no 時除外 that the script did not write. No heading, no list, three sections.'
+      reproduced: 'On 35e50c4: only the beats, lines and cues on a decimal second said their seconds, so no beat on whole seconds, no move and no line at a whole second had one; the crane up of the lift stood before the beat that presses its button; a crane down was told twice in one shot, once by its English name; 眉眼是 stood before a face told part by part and the chin was told twice in one sentence; three exceptions ended in 時除外 that their script did not write.'
+      root_cause: Seconds were printed only for a decimal; a beat's move was placed before its beat's action and had no seconds; the list of moves had neither 升高 and 下降 nor the English names inside a longer text; a face was put where its name stood without looking at the words beside it; 時 was added to every exception.
+      test_first: 'The twelve tests named D-101 in tests/core/videoprompt.test.ts, run against the source of 35e50c4: 11 failed, 1 passed (the one that pins a move staying ahead of an action that tells the time by it). All pass on the candidate.'
+    test_first: 'The fifteen tests named D-99 in tests/core/videoprompt.test.ts, run against the source of 9013e52: 13 failed, 2 passed (the two that pin what stays). All pass on the candidate.'

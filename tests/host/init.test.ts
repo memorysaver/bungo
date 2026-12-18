@@ -85,6 +85,7 @@ describe("init: a project to start from", () => {
     expect(result.data["created"]).toEqual([
       "story-rules/layers/shared.json",
       "story-rules/skill-sources.json",
+      "story-rules/skills-lock.json",
       ".bungo/config.json",
       ".gitignore",
       "story-ledger/stories/ep-1.json",
@@ -164,10 +165,11 @@ describe("init: a project to start from", () => {
     );
     expect(failure?.message).toContain("bungo does not pick a model");
     // The project still loads: the story can be looked at before the routes are filled in.
+    // And next names what a round still needs, the project's goal first (D-102).
     const next = cmdNext({ ...world.deps, cwd: fresh }, undefined, "first-story");
-    expect(all(next)).toContain(
-      "Draft loop: no round yet. To write one: bungo draft --story first-story",
-    );
+    expect(all(next)).toContain("Draft loop: no round yet, and one cannot be written yet.");
+    expect(all(next)).toContain("Then: bungo draft --story first-story");
+    expect(next.data["recommended"]).toBe("bungo setup goal");
   });
 
   test("once the person filled in the routes, the cap and the goal, a round can be drafted with no skills at all", async () => {

@@ -498,3 +498,89 @@ export function comedyPiece(goalRef: string | null = "goal-1"): Record<string, a
     ],
   };
 }
+
+/**
+ * The comedy as a script wrote it before the template of 0.24.1 (D-99): a
+ * card's expression by its bare name in a performance, the concrete
+ * negatives a chase like this one needs, two of them twice, and beats on
+ * half seconds. Invented, like the comedy itself.
+ */
+export function detailedPiece(): Record<string, any> {
+  const doc = comedyPiece();
+  doc.scenes[0].beats[0].performance = "婆婆理所當然，只有手腕在動。";
+  doc.scenes[1].beats[1].performance = "側臉對著鏡頭，是決意，下巴朝肉包抬起。";
+  doc.scenes[6].beats[0].performance = "婆婆還是理所當然，站定以後才開口。";
+  doc.scenes[6].beats[1].performance = "阿傑當機，捧著肉包的手停在胸口。";
+  doc.piece.negatives = [
+    "字幕、片名、浮水印，或其他疊在畫面上的字",
+    "照片質感或 3D 算圖質感的畫面",
+    "旁白，或台詞以外的說話聲",
+    "罐頭笑聲",
+    { text: "小學生入鏡", except: "石階中段的那一個鏡頭" },
+    "安全帽掉下來或不見",
+    "直升機、無人機、熱氣球",
+    "不要罐頭笑聲",
+    "小學生入鏡",
+    "肉包長出臉或手腳",
+    { text: "多一隻或少一隻的手、多出來的手指", except: "阿傑的手被殘影拉長" },
+  ];
+  return doc;
+}
+
+/**
+ * The comedy as a script times it on whole seconds (D-101): beats of whole
+ * seconds under a shot's own, a move that starts on a later beat and runs
+ * on, one the shot and its first beat both tell, and lines on whole
+ * seconds. Invented, like the comedy itself.
+ */
+export function timedPiece(): Record<string, any> {
+  const doc = detailedPiece();
+  const [first, , , fourth] = doc.scenes;
+  first.camera.shot_size = "高角度大全景降到全景，看得到整段石階";
+  first.camera.camera_move = "Crane down，從屋頂降到攤車旁的人眼高度";
+  first.beats = [
+    {
+      seconds: [0, 2],
+      action: "婆婆用右手搖了一下銅鈴，再把鈴鐺按住不讓它晃。",
+      camera: "Crane down：從石階上方的屋頂降到攤車旁的人眼高度，落在平視的全景",
+      performance: "婆婆理所當然，只有手腕在動。",
+      sound: "銅鈴的五個音，乾乾淨淨。",
+    },
+    {
+      seconds: [2, 3],
+      action: "阿傑從畫面左邊大步跑進來，在攤車前面煞住。",
+      sound: "球鞋在石板上磨出短短一聲。",
+    },
+    {
+      seconds: [3, 5],
+      action: "他的右手伸向那顆肉包，外套還往前飄了一下。",
+      performance: "他的胸口還在起伏，眼睛已經釘在肉包上。",
+    },
+  ];
+  first.dialogue = [{ speaker: "婆婆", line: "慢慢來。", at_seconds: 4 }];
+  fourth.camera.camera_move = "起幅不動；他拍下按鈕以後 crane up 跟著貨梯上升";
+  fourth.beats = [
+    {
+      seconds: [0, 2],
+      action: "肉包沿著屋脊滾到屋頂邊的貨梯上，阿傑跨過欄杆，站進貨梯。",
+      performance: "先蹲低一下，再一口氣跨過去。",
+      sound: "貨梯的鐵架哐的一聲。",
+    },
+    {
+      seconds: [2, 3],
+      action: "他用右手拍下柱子上的紅色按鈕，貨梯猛地離地。",
+      camera: "Crane up：跟著貨梯沿鋼架同速上升，阿傑和頭頂的纜車都在畫面裡",
+      camera_through: "end",
+      performance: "身體往下一沉，隨即挺直。",
+      sound: "手掌拍上按鈕的一響，馬達拉高的嗚聲。",
+    },
+    {
+      seconds: [3, 6],
+      action: "他探出欄杆，貨梯追近頭頂的纜車，右手抓住車廂底的橫桿。",
+      performance: "側臉朝右，是決意，下巴朝纜車抬起。",
+      sound: "銅管加進來，還是那五個音。",
+    },
+  ];
+  fourth.dialogue = [{ speaker: "阿傑", line: "交給我！", at_seconds: 3 }];
+  return doc;
+}

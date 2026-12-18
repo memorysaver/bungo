@@ -944,7 +944,8 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
       "Write every field the model reads in Chinese",
       "never the name of a card's expression",
       "A camera move is said once in a shot",
-      "at most 3 that this piece could really get wrong",
+      "the model is told the seconds of every beat of a shot that has more than one (12–14 s, 9–10.5 s)",
+      "Every one is sent, as a sentence of the last line, so give none twice",
     ])
       expect(seen.prompts["rewrite"], text).toContain(text);
   });
@@ -1805,7 +1806,7 @@ describe("the shared craft knowledge is discoverable (D-67)", () => {
       expect(punchline).toContain(`| ${term}`);
     const negatives = (await cli(["--skill", "--ref", "negatives"])).out;
     for (const phrase of [
-      "At most three, the standing ones counted in",
+      "Every one you give is sent, the standing ones first, each once",
       "照片質感或 3D 算圖質感的畫面",
       "Watermarks, logos",
       "Extra or missing limbs, fingers",
@@ -2871,7 +2872,7 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
     expect(data.markdown).toContain("Lever up, toast in the slots.");
     expect(data.markdown).toContain("最後，Toast in the sink.");
     expect(data.markdown).toContain(
-      "\n不要字幕。不要 Mouth movement（when Pip says the locked line時除外）。",
+      "\n不要字幕。不要 Mouth movement（when Pip says the locked line 除外）。",
     );
     expect(data.feasibility).toHaveLength(2);
     expect(data.feasibility[0]).toContain("Pip's line \"Not today, toaster, not tomorrow");

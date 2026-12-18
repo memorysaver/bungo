@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f247806bbafce9-36214f-0
+title: Records updated
+status: recorded
+description: Record review 3 medium fixes and checks on the committed candidate
+refs:
+- S-31
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T07:10:18.163Z
+updated_at: 2026-12-18T07:10:18.163Z
+data:
+  recorded_at: 2026-12-18T07:10:18.163Z
+  revisions:
+    S-31: 0459f4dd0b7d211f454503628b6ed05f34882d020ca48532151d0e709f72c023
+  transitions:
+  - after_revision: 0459f4dd0b7d211f454503628b6ed05f34882d020ca48532151d0e709f72c023
+    before_revision: 8ee933606aba55f14df88b145c2a0f9b6ba73bfc7a791b93cb101444ed0ba6da
+    from: pending
+    id: S-31
+    kind: story
+    to: pending

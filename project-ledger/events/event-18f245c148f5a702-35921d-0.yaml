@@ -1,0 +1,64 @@
+schema_version: 1
+kind: event
+id: event-18f245c148f5a702-35921d-0
+title: Records updated
+status: recorded
+description: 'D-101 and C-62: a second reading of the details; D-102, C-63 and S-32: a new project (issue 83)'
+refs:
+- D-101
+- C-62
+- D-102
+- C-63
+- S-32
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T06:38:17.729Z
+updated_at: 2026-12-18T06:38:17.729Z
+data:
+  recorded_at: 2026-12-18T06:38:17.729Z
+  revisions:
+    C-62: f8d1d24b773aa52fa18c7f861b3074ce7fdf9176e4caf637f34c6ada5f85b9be
+    C-63: 0c68dd2c396e3a634cfd3f0b1e131d0a1581aaca92039ae73893acda2a6ccedf
+    D-101: 28ce297a445c12670d8eaabdfdae72ecb9b95811742f43580e896f20567b9957
+    D-102: e7c97f104dd4e9c778be75c5e0c3a5d1a0ea1fdb03122529750f1aa11faa0c34
+    S-32: f933b7efb5f8c0886a0aa4526dda0dd09ff2bff355becfc818e1b1f70443f2ad
+  transitions:
+  - after_revision: 28ce297a445c12670d8eaabdfdae72ecb9b95811742f43580e896f20567b9957
+    before_revision: null
+    from: null
+    id: D-101
+    kind: decision
+    to: draft
+  - after_revision: f8d1d24b773aa52fa18c7f861b3074ce7fdf9176e4caf637f34c6ada5f85b9be
+    before_revision: null
+    from: null
+    id: C-62
+    kind: change
+    to: draft
+  - after_revision: e7c97f104dd4e9c778be75c5e0c3a5d1a0ea1fdb03122529750f1aa11faa0c34
+    before_revision: null
+    from: null
+    id: D-102
+    kind: decision
+    to: draft
+  - after_revision: 0c68dd2c396e3a634cfd3f0b1e131d0a1581aaca92039ae73893acda2a6ccedf
+    before_revision: null
+    from: null
+    id: C-63
+    kind: change
+    to: draft
+  - after_revision: f933b7efb5f8c0886a0aa4526dda0dd09ff2bff355becfc818e1b1f70443f2ad
+    before_revision: null
+    from: null
+    id: S-32
+    kind: story
+    to: pending

@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f24094d7a871a2-343f7d-0
+title: Records updated
+status: recorded
+description: 'D-100: acceptance class'
+refs:
+- D-100
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T05:03:29.291Z
+updated_at: 2026-12-18T05:03:29.291Z
+data:
+  recorded_at: 2026-12-18T05:03:29.291Z
+  revisions:
+    D-100: bb2c237ed8dd767d3d42293d96cf6ca691346c6492bf18542380fb48cc144b71
+  transitions:
+  - after_revision: bb2c237ed8dd767d3d42293d96cf6ca691346c6492bf18542380fb48cc144b71
+    before_revision: b345fafb6b1b61146a4c2bbe0d1bfa78e1c0a6b47d319d1138637bd3d6b68030
+    from: draft
+    id: D-100
+    kind: decision
+    to: draft

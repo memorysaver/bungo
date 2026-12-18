@@ -662,7 +662,8 @@ export async function main(
         break;
       }
       case "next":
-        result = cmdNext(deps, project, need(parsed, "story"));
+        // Without --story, next takes the project's only story, or says how to start (D-102).
+        result = cmdNext(deps, project, one(parsed, "story"));
         break;
       case "round":
         noExtraWords(parsed, 1, "round takes --story <id>");

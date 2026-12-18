@@ -200,7 +200,7 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
     expect(next.data["setup_blockers"]).toEqual([]);
   });
 
-  test("setup records the default goal from a person only; each piece still gets its own confirmation, Enter keeps the default", async () => {
+  test("setup records the default goal from a person only; it confirms a piece's goal gate, and a piece can still be given its own, Enter keeps the default", async () => {
     world.human.interactive = false;
     expect(await code(() => cmdSetup(world.deps, world.root, "goal", {}))).toBe("needs_person/3");
     world.human.interactive = true;
@@ -224,8 +224,10 @@ describe("project setup: default goal, confirmed voice, axis lint", () => {
 
     world.human.answers.push("yes, this voice", "yes");
     await cmdSetup(world.deps, world.root, "voice", { skill: VOICE });
-    const step = await advance(world, (s) => s.kind === "human" && s.gate === "goal-confirmed");
-    expect(step).toMatchObject({ kind: "human", gate: "goal-confirmed" });
+    // The project's goal confirms the goal gate of a piece with none of its own (D-102):
+    // the copy stage starts without asking again.
+    const step = await advance(world, (s) => s.kind !== "complete" && s.stage === "copy");
+    expect(step).toMatchObject({ kind: "dispatch", stage: "copy" });
     world.human.answers.push("", "Reply with their own example", "", "y");
     await cmdGoal(world.deps, world.root, STORY, "copy");
     expect(readStory(world).records.at(-1)).toMatchObject({

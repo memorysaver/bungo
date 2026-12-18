@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f245d4701d14da-359a16-0
+title: Records updated
+status: recorded
+description: 'C-61 was never released: replaced by C-62 (D-101)'
+refs:
+- C-61
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-18T06:39:39.990Z
+updated_at: 2026-12-18T06:39:39.990Z
+data:
+  recorded_at: 2026-12-18T06:39:39.990Z
+  revisions:
+    C-61: 99d1363f0ba4a196ae5a4fd3f98124416e00db1ef63678bb1de9baf48ac6c713
+  transitions:
+  - after_revision: 99d1363f0ba4a196ae5a4fd3f98124416e00db1ef63678bb1de9baf48ac6c713
+    before_revision: eb2d5ada114425d5fa1bb4b77f8f04c75f3ba56e9e8e4b98ef35914c80e32ee0
+    from: accepted
+    id: C-61
+    kind: change
+    to: cancelled

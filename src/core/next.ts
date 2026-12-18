@@ -15,6 +15,9 @@ import type { FeedbackRecord } from "./feedback.ts";
 import {
   CORE_GATE_INDEPENDENT_REVIEW,
   GOAL_QUESTION_TEXT,
+  PROJECT_QUESTIONS,
+  PROJECT_QUESTION_TEXT,
+  SETUP_GOAL_COMMAND,
   GOAL_QUESTIONS,
   type GoalQuestion,
   type HumanGateDef,
@@ -392,8 +395,20 @@ export interface DeriveContext {
   maxRounds?: number | null;
   /** Digest of the project's scoring standard; null or absent when it has none. */
   standardDigest?: string | null;
+  /**
+   * The project's default goal, a person's own words (`bungo setup goal`).
+   * It confirms the goal gate of a piece that has no goal of its own, as a
+   * draft round takes it (D-102). Null when the project has none: the gate
+   * then asks for the project's goal first and names the piece's own as the
+   * other way. Absent when the caller does not say: only the piece's own
+   * goal counts, and the gate asks for that.
+   */
+  projectGoal?: StageGoal | null;
   model?: readonly StageDef[];
 }
+
+/** The goal a stage works from: the piece's own, else the project's default. */
+export type StageGoal = Pick<GoalRecord, "id" | "answers" | "recorded_at">;
 
 export interface Candidate {
   role: RoleId;
@@ -411,6 +426,8 @@ export type NextStep =
       record: "goal" | "approval";
       questions: string[];
       command: string;
+      /** A goal gate with no goal of the project: the command that records this piece's own instead. */
+      alternative?: string;
     }
   | {
       kind: "dispatch";
@@ -473,11 +490,11 @@ export function createEvaluator(ctx: DeriveContext) {
   const runsOf = (stage: StageId, role: RoleId): RunSummary[] =>
     ctx.runs.filter((r) => r.story === story.id && r.stage === stage && r.role === role);
 
-  const goalOf = (stage: StageId): GoalRecord | null => {
+  const goalOf = (stage: StageId): StageGoal | null => {
     const goals = story.records.filter(
       (r): r is GoalRecord => r.type === "goal" && r.stage === stage && fromPerson(r.source),
     );
-    return goals[goals.length - 1] ?? null;
+    return goals[goals.length - 1] ?? ctx.projectGoal ?? null;
   };
 
   function expectedInputs(
@@ -697,14 +714,21 @@ export function createEvaluator(ctx: DeriveContext) {
 
   function humanStep(stage: StageId, gate: HumanGateDef): NextStep {
     if (gate.kind === "goal") {
-      return {
-        kind: "human",
-        stage,
-        gate: gate.id,
-        record: "goal",
-        questions: gate.questions.map((q) => GOAL_QUESTION_TEXT[q as GoalQuestion] ?? q),
-        command: `bungo goal --story ${story.id} --stage ${stage}`,
-      };
+      const questions = gate.questions.map((q) => GOAL_QUESTION_TEXT[q as GoalQuestion] ?? q);
+      const own = `bungo goal --story ${story.id} --stage ${stage}`;
+      // No goal of the project either: it is asked for first, because it
+      // confirms this gate for every piece; the piece's own is the other way.
+      if (ctx.projectGoal === null)
+        return {
+          kind: "human",
+          stage,
+          gate: gate.id,
+          record: "goal",
+          questions: [...PROJECT_QUESTIONS.map((q) => PROJECT_QUESTION_TEXT[q]), ...questions],
+          command: SETUP_GOAL_COMMAND,
+          alternative: own,
+        };
+      return { kind: "human", stage, gate: gate.id, record: "goal", questions, command: own };
     }
     return {
       kind: "human",
