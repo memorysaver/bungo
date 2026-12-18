@@ -39,19 +39,20 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-18T04:42:45.172Z
-updated_at: 2026-12-18T06:39:53.273Z
+updated_at: 2026-12-18T07:10:18.161Z
 data:
   verification:
     base: '9013e52'
-    candidate: 7200fa7e1bd310f1643c704670799d6aaecb3ddb
+    candidate: 9e845b3e099d759be558c2385d44242e132e5a3b
     checks:
-      aep_check: PASS
-      aep_spec_check: PASS
-      hygiene: grep over the diff from 35e50c4 and over the new records clean; package.json (0.24.1) and package-lock.json (0.12.0) unchanged; nothing under docs-draft/ or examples/
-      npm_run_bundle: dist/cli.mjs as committed (sha256 30886d6366b301d07366599bfa1cb37cc737070ed5fbe8b0d1aba84d3fe1335d), the same bytes when built again from git archive of the candidate
-      npm_run_check: PASS (no warnings, lint errors or type errors in 129 files; 174 files formatted)
-      npm_test: 'PASS (npm test: 70 files, 1,443 tests)'
+      aep_check: 'PASS: 1,008 records before these evidence updates.'
+      aep_spec_check: PASS.
+      hygiene: 'PASS: no prohibited names, local machine paths or emails added to tracked content. Package and lock untouched (0.24.1 and 0.12.0); no examples, local draft docs, README or lifecycle changes. New commits use a privacy address.'
+      npm_run_bundle: 'PASS: npm run bundle; a fresh git archive rebuild is byte-identical, sha256 b79e7f4f98080b49e38ff26f23fdb9abd47053c7519f3210bc9f0f970fd521a8.'
+      npm_run_check: 'PASS: 174 files formatted, zero warnings, lint or type errors in 129 files on the committed candidate.'
+      npm_test: 'PASS: 1,456 tests in 70 files on the committed candidate.'
     not_checked: 'No video was generated: whether the three give better results is not measured.'
+    prior_candidate: 7200fa7e1bd310f1643c704670799d6aaecb3ddb
     real_script: 'The same script assembled by the candidate''s dist/cli.mjs, in a copy of its run: 8,608 characters (0.24.1: 8,086); each of the five faces written where its name stood, no name left in a shot; all sixteen negatives of the piece in the last line (370 characters), none twice; the eleven decimal seconds of the script inside their lines, the ten lines opened by whole seconds; no heading, no list. The final pass with nothing cut was accepted. Assembled again by this candidate in a new copy of the run, final pass with nothing cut: the same 8,608 characters, byte for byte (sha256 99b70877c1f9ee5a2a3ab76f19fc7cc238848b1877cdce2be00183660cabaa30); the five faces at six places, seventeen sentences in the last line, eleven decimal seconds and ten whole-second headers as before.'
     recorded_on: 2026-12-18
     reproduced: 'On the prompt 0.24.1 assembled from a script that names five card expressions bare, gives sixteen negatives and has ten beats and one line on a half second: no face of the five, three negatives of the piece, no decimal second.'
@@ -63,6 +64,17 @@ data:
       root_cause: The clause-end reading looked only at what follows the name and at a denying word before it, never at what the name is said of; the pattern for a list that opens with subtitles ended at the mark.
       test_first: Three tests of the D-99 block (one new, two extended) failed on the source of c0b2119 and pass on the candidate.
       verdict: 'request changes: two medium findings, nine low, three nits'
+    review_3:
+      candidate: 9e845b3e099d759be558c2385d44242e132e5a3b
+      fixed: Match the referenced camera move before reordering; retain longer wording at the first beat with its interval; share fixed-camera forms and preserve movement timing with a still subject; strip temporal 當 only with a clear pronoun and time ending, preserving 當機.
+      lesson: The six specific boundary failures were not previously corrected; their guards are the new regression tests. No separate lesson record was added.
+      real_script: 'Same old 0.23 story and rewrite, assembled and final-passed only in a temporary copy. MODEL_PROMPT.md is 8,702 characters, byte-identical to MODEL_PROMPT-v2check.md (sha256 443b82474d0745d2bbca138171316bcd21f6f8b5c6e1fe93e5716dd626ad044b). All six property checks pass: 43 intra-shot ranges and integer/decimal cues; action before the 14-17 s rise; faces joined; subtitles first and 17 negative sentences; 10 contiguous whole-second shot headers; three sections without headings, lists or Punchline. Original run folders were read only.'
+      reviewed: 8b70499c4aaff7fcfbee879009c524262e1c34ab
+      root_cause: Camera reordering recognized any move reference, not the actual beat move. Longer wording was not transferred to beat zero, losing its interval. The stillness predicate matched a stationary subject and missed fixed-camera terms. Exception cleanup removed lexical initial 當.
+      scope: Only the six medium findings of review 3. Low findings and nit remain outside this fix round.
+      test_first: 'Before implementation, the two focused files had 11 failures and 283 passes, reproducing all six findings. Retained output: fix3-test-first.txt in the external fix report directory. After the fixes, the focused video, onboarding, relay and skill files pass all 345 tests.'
+      tests: Nine added parameterized camera cases, standalone 當機 exception in both helper and assembled final line, and two older assertions corrected to require first-beat timing. Matching pan, whole-shot and fixed-camera boundaries remain covered.
+      verification_method: Both stories use the pre-assigned branch without a native attempt, as their descriptions specify. Native verify plan reports no active attempt. Configured checks were run directly on the committed candidate and recorded here; no native verification receipt, integration or acceptance is claimed.
     root_cause: A card's expressions are not sent, and an unquoted name was read only beside a word for a face or as a whole field, so a name that ends a clause stayed and was only told to the agent; the last line took three negatives of the piece; no beat's second was printed.
     second_reading:
       compared: The text the candidate 35e50c4 assembled from the same script, with a prompt of that script that had given the video model the right timing.

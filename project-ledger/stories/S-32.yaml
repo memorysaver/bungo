@@ -38,21 +38,33 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-18T06:38:17.725Z
-updated_at: 2026-12-18T06:39:53.579Z
+updated_at: 2026-12-18T07:10:18.473Z
 data:
   verification:
     base: 11f02f0 (S-31 on the same branch; the branch is based on 9013e52, 0.24.1)
-    candidate: 7200fa7e1bd310f1643c704670799d6aaecb3ddb
+    candidate: 9e845b3e099d759be558c2385d44242e132e5a3b
     checks:
-      aep_check: PASS
-      aep_spec_check: PASS
-      hygiene: grep over the diff from 35e50c4 and over the new records clean; package.json (0.24.1) and package-lock.json (0.12.0) unchanged; nothing under docs-draft/ or examples/
-      npm_run_bundle: dist/cli.mjs as committed (sha256 30886d6366b301d07366599bfa1cb37cc737070ed5fbe8b0d1aba84d3fe1335d), the same bytes when built again from git archive of the candidate
-      npm_run_check: PASS (no warnings, lint errors or type errors in 129 files; 174 files formatted)
-      npm_test: 'PASS (npm test: 70 files, 1,443 tests)'
+      aep_check: 'PASS: 1,008 records before these evidence updates.'
+      aep_spec_check: PASS.
+      hygiene: 'PASS: no prohibited names, local machine paths or emails added to tracked content. Package and lock untouched (0.24.1 and 0.12.0); no examples, local draft docs, README or lifecycle changes. New commits use a privacy address.'
+      npm_run_bundle: 'PASS: npm run bundle; a fresh git archive rebuild is byte-identical, sha256 b79e7f4f98080b49e38ff26f23fdb9abd47053c7519f3210bc9f0f970fd521a8.'
+      npm_run_check: 'PASS: 174 files formatted, zero warnings, lint or type errors in 129 files on the committed candidate.'
+      npm_test: 'PASS: 1,456 tests in 70 files on the committed candidate.'
     not_checked: No round was written in the walk (it needs an agent CLI and a model); that a filled project then gets bungo draft recommended and that the dry run assembles is covered by the tests only.
+    prior_candidate: 7200fa7e1bd310f1643c704670799d6aaecb3ddb
     recorded_on: 2026-12-18
     reproduced: 'With the CLI of 35e50c4 in an empty folder: bungo next exits 2 with "--story is required" before and after bungo init --brand; init prints the goal as its fifth step while next asks for it first and recommends bungo goal --story; after bungo setup goal both say bungo draft, which refuses for the placeholder routes; next --json then has draft.goal project-default beside goal-confirmed unsatisfied and three questions in next_action; setup goal relayed without a language exits 2 and keeps nothing; there is no skills-lock.json.'
+    review_3:
+      candidate: 9e845b3e099d759be558c2385d44242e132e5a3b
+      compatibility: Older single-source records remain readable. Already discarded historical provenance cannot be reconstructed. No change to the accepted C-63 behavior is needed; the fix preserves its required sources across more than two relays.
+      fixed: Partial and completed goals carry contributions with surviving answer keys, source, unchanged digest and timestamp for each recording; kept_partial carries the earlier contributions. Single-field replacements preserve other attribution. The hint uses the effective layered cap and defers to next when the loop cannot draft.
+      lesson: The six specific boundary failures were not previously corrected; their guards are the new regression tests. No separate lesson record was added.
+      reviewed: 8b70499c4aaff7fcfbee879009c524262e1c34ab
+      root_cause: Each partial saved merged answers under only its latest relay source; the next relay attributed all retained answers to that source. The setup hint passed null to draftState for the cap.
+      scope: Only the six medium findings of review 3. Low findings and nit remain outside this fix round.
+      test_first: 'Before implementation, the two focused files had 11 failures and 283 passes, reproducing all six findings. Retained output: fix3-test-first.txt in the external fix report directory. After the fixes, the focused video, onboarding, relay and skill files pass all 345 tests.'
+      tests: 'Four new parameterized cases: three distinct relays with and without a replaced channel, followed by a one-field update; cap reached in the shared layer and in the story layer, checked against next and draft --dry-run, with JSON and text hints.'
+      verification_method: Both stories use the pre-assigned branch without a native attempt, as their descriptions specify. Native verify plan reports no active attempt. Configured checks were run directly on the committed candidate and recorded here; no native verification receipt, integration or acceptance is claimed.
     root_cause: next required --story before it looked at the project; init and next each had their own list and order of what a round needs; next recommended a round from the round count alone, never asking what draft would refuse; the staged goal gate read only the piece's own goals while the draft loop also read the project's; a relayed goal with a missing answer threw before anything was kept; only bungo lock wrote the lock.
     test_first: 'The 18 tests of tests/host/onboarding.test.ts, run against the source of 11f02f0: 18 failed. All pass on the candidate. Eleven older tests that pinned the earlier behaviour (the staged goal gate asking each piece, the order of init''s steps, nothing kept of a partial goal, no lock at init) were changed to the contract of C-63.'
     walked: 'With the candidate''s dist/cli.mjs in an empty folder: next names bungo init --brand <brand> (exit 0); after init, next takes first-story, lists goal, routes, cap and topic in init''s order and says Next: bungo setup goal; setup goal with four answers exits 2, keeps them and names --language; the language alone completes the goal, and its hint lists routes, cap and topic and no draft; next --json then has goal-confirmed satisfied, draft.runnable false, three blockers and recommended null; skills-lock.json is there from init.'
