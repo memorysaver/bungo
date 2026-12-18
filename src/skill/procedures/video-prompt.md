@@ -67,11 +67,20 @@ The model prompt is Kling's own template, written as Chinese prose:
   and its lines (`小女孩說："…"`, word for word), and how it ends. A line is
   told after the action of the beat it starts in, so a reaction to a line
   is the next beat.
-- A beat on whole seconds is given no second: the order tells it. A beat
-  that starts or ends on a decimal second says its own inside the line
-  (`9–10.5 s，`), and so does a line or a cue at a decimal second
-  (`3.5 s，婆婆說："慢慢來。"`); the seconds that open the line stay whole. The
-  beat a scene marks as its `keyframe` is told as 「第 N 秒」.
+- Each beat of a shot with more than one says its own seconds inside the
+  line, whole or not (`12–14 s，`, `9–10.5 s，`); one beat that runs its
+  whole shot says none, because the line has just said them. A spoken line
+  says the second it is said at (`4 s，婆婆說："慢慢來。"`), and so does a cue
+  at a second of its own inside its beat. The seconds that open the line
+  stay whole. The beat a scene marks as its `keyframe` is told as
+  「第 N 秒」 in place of its seconds.
+- A move on a beat says the seconds it runs, from its beat to the end of
+  the last beat it runs through (`14–17 s，鏡頭升高：…`); one that runs the
+  whole shot, and a camera held still, say none. The first beat's move
+  opens the shot, with the framing. A later beat's move stands right after
+  that beat's action, which starts it (`14–15 s，他拍下按鈕…。14–17 s，鏡頭
+  升高：…`); only where the action tells the time by the move
+  (`推近後，他轉身`) does the move come first.
 - [Audio] ends with what is spoken. With no narration that is the sentence
   above; with narration and lines it is
   「只說上面引號裡的旁白和台詞，沒有其他說話聲。」, and with narration alone
@@ -92,7 +101,12 @@ The model prompt is Kling's own template, written as Chinese prose:
   it is: a card that has expressions, a pronoun, a word for the face, 是,
   還是 or 也. After any other word it is a word (`語氣理所當然。`). A field that already says the face in the card's
   words keeps its name and gets nothing added. Any other name stays as
-  written, and is a warning for you.
+  written, and is a warning for you. A face joins the words around it: a
+  word for the whole face before a face told part by part goes
+  (`眉眼是決意` is written `眉頭壓低，…`, with no `眉眼是` before it), and where
+  the field's own clause right before or after the name opens with a part
+  of the face, the face's clause on that part goes
+  (`是決意，下巴朝車尾抬起` keeps the field's 下巴 and drops the card's).
 - There are no headings, no bullets and no labels, and no [Asset Roles]: a
   text-to-video request has no asset to declare.
 - The frame is 16:9 unless the look names 9:16 or 1:1.
@@ -250,7 +264,9 @@ the whole piece once in `piece` and splits every scene into beats:
   whole piece: the characters act with total seriousness, nobody reacts with
   surprise to the spectacle, and after the turn the actions become small
   (全片用認真的態度來演，沒有人對奇觀表示驚訝；反轉以後，所有人的動作又少又小。).
-- A camera move is named once in a shot. What comes with it (what comes into
+- A camera move is named once in a shot, whatever words name it: 下降 and
+  "crane down", 推近 and "push in" are one move, and of two tellings the
+  longer stays, at the beat that says when. What comes with it (what comes into
   view, where the focus goes) is told on the beat that makes the move, not as
   「右搖後…」 or 「拉遠時…」 in the lens, the focus or the framing. Where it is
   safe bungo writes such words without the move (「之後」, 「這時」).
@@ -258,14 +274,16 @@ the whole piece once in `piece` and splits every scene into beats:
   "<when a beat needs it>" }`: a negative never forbids what a beat
   needs, so "no mouth movement" in a piece where a character laughs is
   written with its exception. The prompt gives it as
-  `不要<text>（<when>時除外）`; an exception that says nothing ("none",
+  `不要<text>（<except>除外）`, the exception as you wrote it (write
+  `說台詞時` where it is a time, `最後一個鏡頭` where it is a shot); an
+  exception that says nothing ("none",
   "n/a") is none.
 - Each scene: its own `id` (used once), `timing_seconds` as a whole number
   (the model prompt gives a shot as whole seconds, and the host refuses any
   other), `beats` (each with `seconds` from the scene's start, or a
   `duration`, with no gap between them, and an `action`, with optional
-  `camera`, `performance` and `sound`; a beat may end on a decimal, which
-  places its lines and its sounds in order and is never printed; a
+  `camera`, `performance` and `sound`; the model is told each beat's
+  seconds, and a beat may end on a decimal; a
   `camera` move that
   runs on over later beats is written once, on the beat it starts, with
   `camera_through`: the index of the last beat it runs through,

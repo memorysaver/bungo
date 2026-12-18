@@ -59,8 +59,10 @@ instead of dropping it:
 { "text": "mouths moving", "except": "when a locked line is spoken or a character laughs" }
 ```
 
-In Chinese, `{ "text": "嘴巴在動", "except": "說台詞或大笑" }` reads
-`不要嘴巴在動（說台詞或大笑時除外）。` A negative with no exception stays plain
+In Chinese, `{ "text": "嘴巴在動", "except": "說台詞或大笑時" }` reads
+`不要嘴巴在動（說台詞或大笑時除外）。` The exception is said as you wrote it,
+so write 時 where it is a time and none where it is a shot or a thing
+(`最後一個鏡頭`). A negative with no exception stays plain
 text. The reviewer checks for a negative that contradicts a beat.
 
 ## Text and marks

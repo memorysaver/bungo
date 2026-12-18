@@ -53,9 +53,12 @@ A name is for you and your person; the model reads only what the face
 does: brows, eyes, mouth, head. In a beat's `performance` write that (眉頭
 壓低，眼睛盯著前方不眨), never the name. A card's `expressions` can lock the
 ones a character uses, each with its name and what the face does; where a
-performance names one all the same, at the end of a clause (阿傑當機，) or in
-quotes, bungo writes its text there. A name in the middle of a clause
-(理所當然地開口) stays, and you are told.
+performance names one all the same, in quotes, or bare at the end of a
+clause where the words before it say whose face it is (阿傑當機， after a
+card that has expressions; 他當機， after a pronoun; 眉眼是決意， after a word
+for the face; 是, 還是 or 也 alone), bungo writes its text there. After any
+other word the name is a word (語氣理所當然。), and a name in the middle of
+a clause (理所當然地開口) stays too; you are told of both.
 
 | Expression          | What the face does                                                                       |
 | ------------------- | ---------------------------------------------------------------------------------------- |
