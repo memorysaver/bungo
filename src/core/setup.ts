@@ -175,7 +175,8 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     task:
       "Read the person's words in your inputs: the reactions in the voice log, each what they said, in their own words, after reading a round of drafts; " +
       "the person's directions (`person-directions`), each an instruction they gave for a piece, in their own words; " +
-      "and the person's decisions on findings of a principles audit (`audit-decisions`), each what they said should happen to a principle section. " +
+      "the person's decisions on findings of a principles audit (`audit-decisions`), each what they said should happen to a principle section; " +
+      "and what the person said on accepting a piece (`person-acceptances`): that they took it is not a reason, so rest an edit on such words only where they say why. " +
       "Where those words point the same way, or where one of them asks for a principle to change, propose an edit to one of the principle skills listed below, so that the next piece starts closer to what this person wants. " +
       "The input may also list single points the person confirmed from those reactions, each with its kind: a rationale (why they decided something) or a rhetoric preference (with the condition it is tied to). " +
       "When two points of the same kind, from two different reactions, say the same thing in whatever words, that point has come back: propose adding it to the principles, name both in `because` and set `recurs` to their kind. " +
@@ -188,13 +189,14 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
       "In `scope`, say where the principle claims to hold: project, brand, genre, series or story. A rule for one series or genre does not claim the whole project. " +
       "Conflicts you declare are not a reason to hold an edit back: the person is shown them and decides. A conflict you leave out fails the edit in review. " +
       "Edits an earlier review held back are in `earlier-proposals` with the findings: answer each finding, or leave the edit out. " +
+      "Edits the person was shown and dropped are in `dropped-edits`: they said no to these. Do not propose one again, in the same words or in others, unless words in your inputs now ask for just that; then copy those words exactly into `asked_again`. " +
       "A principle says what good copy is like for this project: it is not a formula, a template or a fixed copy or hook type. " +
       "The person confirms each edit; nothing changes until they do.",
     reviews: [],
     required: ["principles-proposal.json"],
     optional: ["notes.md"],
     shape:
-      '{"edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids, direction refs or audit decision refs from the input>"],"conflicts":[{"skill":"<skill id>","quote":"<the existing passage, exactly as written>","kind":"contradicts|narrows|widens|rescopes|duplicates","edit":"<optional: the id of another edit of this proposal that changes the passage>"}],"scope":"project|brand|genre|series|story","recurs":"<only for a point that came back: rationale|rhetoric>","note":"<why these words point this way>"}]}',
+      '{"edits":[{"id":"e1","skill":"<id of a principle skill listed above>","change":"add|replace|remove","find":"<replace and remove only: the passage as it is written, exactly>","text":"<add and replace only: the new passage>","because":["<voice-log entry ids, direction refs or audit decision refs from the input>"],"conflicts":[{"skill":"<skill id>","quote":"<the existing passage, exactly as written>","kind":"contradicts|narrows|widens|rescopes|duplicates","edit":"<optional: the id of another edit of this proposal that changes the passage>"}],"scope":"project|brand|genre|series|story","recurs":"<only for a point that came back: rationale|rhetoric>","asked_again":"<only for an edit the person dropped before: their words, exactly, that ask for it now>","note":"<why these words point this way>"}]}',
   },
   {
     id: "principles-review",
@@ -203,7 +205,8 @@ export const SETUP_MODEL: readonly SetupTaskDef[] = [
     task:
       "Review the proposed principle edits in your inputs as a reader who has not seen how they were written. " +
       "You run in your own context and you are never their author. Give every edit its own verdict, pass or fail, in `edits`; an edit you fail needs a finding that names it as its target. " +
-      "For each edit check that the person's words it names (reactions, points, directions, decisions on audit findings) really say what it claims, " +
+      "For each edit check that the person's words it names (reactions, points, directions, decisions on audit findings, what they said on accepting a piece) really say what it claims, " +
+      "that it does not bring back, in the same words or in others, an edit the person dropped (`dropped-edits`) unless the words in its `asked_again` really ask for it now, " +
       "that it goes no further than the person's words, " +
       "that it declares every real conflict with a principle on record (contradicts, narrows, widens, rescopes or duplicates) and that each declared kind is right, " +
       "that its scope says honestly where the principle holds, so a rule for one series or genre does not claim the whole project, " +
@@ -1072,7 +1075,91 @@ export interface PrincipleEdit {
   conflicts?: PrincipleConflict[];
   /** Where the principle claims to hold (D-59). */
   scope?: PrincipleScope;
+  /**
+   * Only for an edit the person dropped before: the words of theirs, copied
+   * exactly, that ask for it now (D-107). Without them it is not shown again.
+   */
+  asked_again?: string;
   note: string;
+}
+
+/** An edit the person was shown and dropped, as a later proposal and its review are given it (D-107). */
+export interface DroppedEdit {
+  skill: string;
+  change: PrincipleEdit["change"];
+  find?: string;
+  text?: string;
+  /** The person's reply when they dropped it. */
+  reply: string;
+  dropped_at: string;
+}
+
+function sameEdit(
+  a: Pick<PrincipleEdit, "skill" | "change" | "find" | "text">,
+  b: Pick<PrincipleEdit, "skill" | "change" | "find" | "text">,
+): boolean {
+  return (
+    a.skill === b.skill &&
+    a.change === b.change &&
+    squash(a.find ?? "") === squash(b.find ?? "") &&
+    squash(a.text ?? "") === squash(b.text ?? "")
+  );
+}
+
+/** The edits the person dropped and did not keep since, latest answer first. */
+export function droppedEdits(updates: readonly PrinciplesUpdate[]): DroppedEdit[] {
+  const answered: PrinciplesUpdate["edits"] = [];
+  const out: DroppedEdit[] = [];
+  for (const update of [...updates].reverse())
+    for (const edit of update.edits) {
+      // Reworded by the person: what they were shown is what counts as answered.
+      const shown = {
+        ...edit,
+        ...(edit.proposed_text !== undefined ? { text: edit.proposed_text } : {}),
+      };
+      if (answered.some((other) => sameEdit(other, shown))) continue;
+      answered.push(shown);
+      if (edit.confirmed) continue;
+      out.push({
+        skill: edit.skill,
+        change: edit.change,
+        ...(edit.find !== undefined ? { find: edit.find } : {}),
+        ...(edit.text !== undefined ? { text: edit.text } : {}),
+        reply: edit.answer,
+        dropped_at: update.recorded_at,
+      });
+    }
+  return out;
+}
+
+/** True when the words an edit gives in `asked_again` are in what it rests on. */
+export function askedAgain(
+  edit: Pick<PrincipleEdit, "asked_again" | "because">,
+  wordsOf: (ref: string) => string | undefined,
+): boolean {
+  const asked = squash(edit.asked_again ?? "");
+  return asked !== "" && edit.because.some((ref) => squash(wordsOf(ref) ?? "").includes(asked));
+}
+
+/**
+ * The edits of a proposal that only repeat what the person dropped (D-107):
+ * the same change in the same words, with no words of theirs that ask for it
+ * now. The words an edit gives in `asked_again` are looked up in what it
+ * rests on; whether they ask for it is the review's to judge. Linked edits
+ * are answered together, so a group is a repeat only when all of it is.
+ */
+export function repeatedEdits(
+  edits: readonly PrincipleEdit[],
+  dropped: readonly DroppedEdit[],
+  wordsOf: (ref: string) => string | undefined,
+): Set<string> {
+  const repeats = (edit: PrincipleEdit): boolean =>
+    dropped.some((d) => sameEdit(d, edit)) && !askedAgain(edit, wordsOf);
+  return new Set(
+    linkedGroups(edits)
+      .filter((group) => group.every((id) => edits.some((e) => e.id === id && repeats(e))))
+      .flat(),
+  );
 }
 
 /** True when an edit changes the quoted passage: a replace or remove in that skill whose find holds it. */
@@ -1176,6 +1263,9 @@ export function validatePrinciplesProposal(
           );
       }
     }
+    const again = edit["asked_again"];
+    if (again !== undefined && again !== null && typeof again !== "string")
+      problems.push(`${at}.asked_again must be the person's words, copied exactly, or left out`);
     if (!nonEmpty(edit["note"])) problems.push(`${at} needs a note`);
   }
   if (expected.declarations === true)
@@ -1290,6 +1380,7 @@ export function editsOf(raw: unknown): PrincipleEdit[] {
         }
       : {}),
     ...(typeof e["scope"] === "string" ? { scope: e["scope"] as PrincipleScope } : {}),
+    ...(typeof e["asked_again"] === "string" ? { asked_again: e["asked_again"] } : {}),
     note: String(e["note"]),
   }));
 }

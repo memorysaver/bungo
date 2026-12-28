@@ -352,7 +352,7 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     );
     const reacted = await feel("Better. Still too many hedges.");
     expect(all(reacted)).toContain(
-      "2 reaction(s) since the last principles update, which reaches the project's threshold (2). A principles update is due: bungo setup assist principles",
+      "2 reaction(s) since the last principles update, which reaches the project's threshold (2). A principles update is due: bungo setup converge",
     );
     expect(await status()).toEqual({ reactions: 2, threshold: 2, due: true });
     const text = all(await cmdSetup(world.deps, world.root, "status", {}));
@@ -432,9 +432,8 @@ describe("compounding: every reaction is kept, and enough of them make a princip
     expect(all(confirmed)).toContain(
       "Recorded: e1 written into story-rules/skills/fact-floor/SKILL.md",
     );
-    expect(all(confirmed)).toContain(
-      "Next: review the change to the skill files, then: bungo lock",
-    );
+    // The host locks what it wrote from the person's own keep (D-107).
+    expect(all(confirmed)).toContain("the skills lock holds the new text of house/fact-floor");
     expect(fs.readFileSync(skillFile("fact-floor"), "utf8")).toBe(
       `${before.trimEnd()}\n\nSay a thing once. A hedge is a second, weaker way of saying it.\n`,
     );
@@ -454,11 +453,10 @@ describe("compounding: every reaction is kept, and enough of them make a princip
       ["e1", true, true, "y"],
       ["e2", false, false, "n"],
     ]);
-    // The count starts over, and the changed skill has to be locked again before the next round.
+    // The count starts over, and the next round is written with the edit: the host locked it (D-107).
     expect(await status()).toMatchObject({ reactions: 0, due: false });
     expect(updates.updates[0]).toMatchObject({ entries: run.context.entries });
-    expect(await code(draft)).toBe("lock_drift/4");
-    cmdLock(world.deps, world.root, { check: false });
+    expect(cmdLock(world.deps, world.root, { check: true }).exit).toBe(0);
     expect((await cmdDraft(world.deps, world.root, QUICK, { dryRun: true })).exit).toBe(0);
   });
 

@@ -101,12 +101,16 @@ it names. Read those back too, and relay what your person decides with
 bungo draft --story <id>
 ```
 
+The next round answers these words. It is also given what your person said
+before them about this piece, so do not add their earlier words to
+`--verbatim` to keep them alive.
+
 After their words are recorded, feel may also name pending principle
-convergence and one command for it (`bungo setup assist principles`, its
-review, a conflict to decide, or `bungo setup principles`). Tell your
-person; run it only with them. Inside a piece the keep/drop list waits
-until the piece is accepted, unless a direction of theirs carries
-`--house-rule`. See the procedure `setup`.
+convergence. Inside a piece there is nothing to do about it: `bungo accept`
+proposes and reviews by itself. `bungo setup converge` does it now, when
+your person wants that. The keep/drop list waits until the piece is
+accepted, unless a direction of theirs carries `--house-rule`. See the
+procedures `accept` and `setup`.
 
 ## How a rewrite reads
 

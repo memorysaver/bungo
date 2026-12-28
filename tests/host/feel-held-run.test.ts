@@ -103,7 +103,7 @@ function loopSnapshot(): unknown {
 }
 
 describe("principle convergence around a held proposal and an acceptance (D-59)", () => {
-  test("accept prints no offer; feel deciding a held run offers it, and next after the acceptance names it", async () => {
+  test("an acceptance that fails to get a proposal stands; feel deciding a held run offers it, and next after the acceptance names it", async () => {
     const said = await feel({ relayedFrom: CHAT, verbatim: WORDS });
     expect(all(said)).toContain("Principle convergence pending");
     const runId = feelRuns().find((r) => r.state === "held")?.run_id as string;
@@ -120,7 +120,7 @@ describe("principle convergence around a held proposal and an acceptance (D-59)"
       keepText: ["v1 is boring."],
     });
     expect(all(decided)).toContain("Principle convergence pending");
-    expect(all(decided)).toContain("Next for it: bungo setup assist principles");
+    expect(all(decided)).toContain("bungo setup converge waits for it and goes on");
   });
 });
 

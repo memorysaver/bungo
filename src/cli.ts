@@ -216,6 +216,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   "setup status": ["skill-id"],
   "setup lint": ["skill-id"],
   "setup assist": ["skill-id", "story", "dry-run"],
+  "setup converge": [],
   "setup goal": ["channel", "language", "audience", "desired-action", "takeaway", ...RELAY],
   "setup voice": ["skill-id", ...RELAY],
   "setup keep": ["skill-id", "sentence", ...RELAY],

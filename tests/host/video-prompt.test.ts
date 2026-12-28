@@ -657,7 +657,7 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     gagAgent(world);
     await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
     const older = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
-    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    await cmdRewrite(world.deps, world.root, QUICK, "short-gag", { fresh: true });
     const newer = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
     expect(newer["type"]).toBe("rewrite");
     expect(newer["id"]).not.toBe(older["id"]);
@@ -1266,7 +1266,7 @@ describe("review 1 of the single-shot video prompt (D-68)", () => {
     const result = await cli(["video-prompt", "--story", QUICK, "--json"]);
     const data = JSON.parse(result.out) as { error: { code: string; message: string } };
     expect(data.error.code).toBe("video_prompt_invalid");
-    const command = `bungo rewrite --story ${QUICK} --style short-gag`;
+    const command = `bungo rewrite --story ${QUICK} --style short-gag --fresh`;
     expect(data.error.message).toContain(command);
     gagAgent(world, (script) => {
       delete script["piece"]["cards"];
@@ -1437,7 +1437,9 @@ describe("review 2 of the single-shot video prompt (D-69)", () => {
         gagAgent(world, (script) => {
           if (!inMode) delete script["piece"];
         });
-        expect((await cmdRewrite(world.deps, world.root, QUICK, style, {})).exit).toBe(0);
+        expect((await cmdRewrite(world.deps, world.root, QUICK, style, { fresh: true })).exit).toBe(
+          0,
+        );
         if (inMode)
           editLayer(world, `series/${SERIES}.json`, (layer) => {
             delete layer["video_prompt"];
@@ -2837,7 +2839,9 @@ describe("what video models needed in the prompt, and camera rounds (D-73)", () 
       () => {},
       verdicts(["no"]),
     );
-    expect((await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {})).exit).toBe(0);
+    expect(
+      (await cmdRewrite(world.deps, world.root, QUICK, "short-gag", { fresh: true })).exit,
+    ).toBe(0);
     record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
     expect(record).not.toHaveProperty("camera_rounds");
     expect(record["alignment"]["camera"]).toMatchObject({ fit: "no" });

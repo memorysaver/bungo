@@ -122,7 +122,12 @@ export interface LayerRules extends ScopeRules {
    * (D-59); the count and the manual command remain. Either key may stand
    * alone.
    */
-  compounding?: { reactions_before_update?: number; offer_on_iterate?: boolean };
+  compounding?: {
+    reactions_before_update?: number;
+    offer_on_iterate?: boolean;
+    /** Whether accepting a piece drafts a principles proposal and has it reviewed (D-107). */
+    propose_on_accept?: boolean;
+  };
   hard_rules?: HardRule[];
   /** Extra human gates per stage. Additive only. */
   required_gates?: Partial<Record<StageId, string[]>>;
@@ -754,19 +759,24 @@ export function parseLayer(raw: unknown, where: string): LayerRules {
   if (compounding !== undefined) {
     const count = isRecord(compounding) ? compounding["reactions_before_update"] : undefined;
     const offer = isRecord(compounding) ? compounding["offer_on_iterate"] : undefined;
+    const propose = isRecord(compounding) ? compounding["propose_on_accept"] : undefined;
     if (
       !isRecord(compounding) ||
       Object.keys(compounding).length === 0 ||
       Object.keys(compounding).some(
-        (key) => key !== "reactions_before_update" && key !== "offer_on_iterate",
+        (key) =>
+          key !== "reactions_before_update" &&
+          key !== "offer_on_iterate" &&
+          key !== "propose_on_accept",
       ) ||
       (count !== undefined &&
         (typeof count !== "number" || !Number.isInteger(count) || count < 1)) ||
-      (offer !== undefined && typeof offer !== "boolean")
+      (offer !== undefined && typeof offer !== "boolean") ||
+      (propose !== undefined && typeof propose !== "boolean")
     ) {
       throw configError(
         "invalid_layer",
-        `${where}.compounding: holds reactions_before_update (a whole number of at least 1), offer_on_iterate (true or false), or both, and nothing else. Either may stand alone. bungo does not fill either in.`,
+        `${where}.compounding: holds reactions_before_update (a whole number of at least 1), offer_on_iterate (true or false) and propose_on_accept (true or false), each of them optional, at least one, and nothing else. bungo does not fill any of them in.`,
       );
     }
   }
@@ -1095,6 +1105,21 @@ export function offerOnIterate(layers: readonly LayerRules[]): boolean {
     if (value !== undefined) offer = value;
   }
   return offer;
+}
+
+/**
+ * Whether accepting a piece drafts a principles proposal from the person's
+ * pending words and has it reviewed (D-107): on unless the latest layer that
+ * says so switches it off. A project that switched the offer off
+ * (`offer_on_iterate: false`) and says nothing of this one has it off too.
+ */
+export function proposeOnAccept(layers: readonly LayerRules[]): boolean {
+  let propose: boolean | undefined;
+  for (const layer of layers) {
+    const value = layer.compounding?.propose_on_accept;
+    if (value !== undefined) propose = value;
+  }
+  return propose ?? offerOnIterate(layers);
 }
 
 function checkOrder(layers: readonly LayerRules[]): void {

@@ -124,7 +124,9 @@ describe("the offer: after feel and the person's direction, named by next and se
     expect(all(reacted)).toContain(
       "Principle convergence pending: 1 piece of the person's words on record that no principles update has answered (1 reaction).",
     );
-    expect(all(reacted)).toContain("Next for it: bungo setup assist principles");
+    expect(all(reacted)).toContain(
+      "bungo does it by itself when the person accepts the piece. To have it now: bungo setup converge",
+    );
     const shown = next();
     expect(all(shown)).toContain("Principle convergence pending");
     expect(shown.data["principles_convergence"]).toMatchObject({
@@ -273,7 +275,7 @@ describe("the offer: after feel and the person's direction, named by next and se
     expect(all(again)).toContain("marked as a house rule");
   });
 
-  test("accept prints no offer; once the piece is accepted, next offers the waiting proposal", async () => {
+  test("accept makes no second proposal while one waits; once the piece is accepted, next offers it (D-107)", async () => {
     draftAgent(world);
     await draft();
     await feel("Too formal.");
@@ -285,8 +287,10 @@ describe("the offer: after feel and the person's direction, named by next and se
       relayedFrom: CHAT,
       verbatim: "The first one.",
     });
-    expect(all(accepted)).not.toContain("Principle convergence");
-    expect(all(accepted)).not.toContain("bungo setup principles");
+    expect(all(accepted)).toContain(
+      "A principles proposal from before still waits for the person's answer (bungo setup principles), so no new one was made.",
+    );
+    expect(accepted.data["principles_convergence"]).toMatchObject({ state: "waiting" });
     const after = next();
     expect(all(after)).toContain(
       "A reviewed proposal waits for the person to keep or drop each edit: bungo setup principles",
@@ -328,7 +332,7 @@ describe("the offer: after feel and the person's direction, named by next and se
     expect(all(next())).not.toContain("Principle convergence pending");
     const marked = await direction("Say each fact once.", { houseRule: true });
     expect(all(marked)).toContain("(1 direction)");
-    expect(all(marked)).toContain("Next for it: bungo setup assist principles");
+    expect(all(marked)).toContain("Next for it: bungo setup converge");
     cmdLock(world.deps, world.root, { check: false });
     const again = await propose((run) => [
       add("e2", "Say a fact once, as a house rule.", directionRefs(run)),
@@ -978,7 +982,7 @@ describe("review fixes: the conflict gate, the decision, stale and changed propo
     expect(shown).toContain(
       "made against principle skills, or words of the person's, that changed since",
     );
-    expect(shown).toContain("bungo setup assist principles (a new proposal)");
+    expect(shown).toContain("bungo setup converge (a new proposal)");
     expect(shown).not.toContain("declares 1 conflict");
     expect(all(await status())).toContain(
       "proposed principle edits were made against principle skills or words of the person's that changed since",
@@ -996,7 +1000,7 @@ describe("review fixes: the conflict gate, the decision, stale and changed propo
       relayedFrom: CHAT,
       verbatim: "Cut it.",
     });
-    expect(all(decided)).toContain("bungo setup assist principles (a new proposal)");
+    expect(all(decided)).toContain("bungo setup converge (a new proposal)");
     expect(all(decided)).not.toContain("the same proposal resumes");
   });
 
@@ -1225,7 +1229,7 @@ describe("review 2 fixes: answered proposals, a mark while a proposal waits, lin
     expect(all(shown)).not.toContain("Principle convergence");
     expect(all(shown)).not.toContain("bungo setup assist principles");
     const report = await status();
-    expect(all(report)).not.toContain("bungo setup assist principles (a new proposal)");
+    expect(all(report)).not.toContain("bungo setup converge (a new proposal)");
     expect(all(report)).toContain("nothing to propose until they say more");
     expect(JSON.stringify(report.data["waiting"])).not.toContain("bungo setup assist principles ");
     expect(
@@ -1239,7 +1243,7 @@ describe("review 2 fixes: answered proposals, a mark while a proposal waits, lin
       relayedFrom: CHAT,
       verbatim: "Cut it.",
     });
-    expect(all(decided)).not.toContain("bungo setup assist principles (a new proposal)");
+    expect(all(decided)).not.toContain("bungo setup converge (a new proposal)");
     expect(all(decided)).toContain("nothing to propose until they say more");
   });
 

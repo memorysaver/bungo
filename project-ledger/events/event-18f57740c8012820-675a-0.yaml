@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f57740c8012820-675a-0
+title: Records updated
+status: recorded
+description: The owner chose it, and its merge, on 2026-12-28
+refs:
+- D-107
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-28T16:19:06.321Z
+updated_at: 2026-12-28T16:19:06.321Z
+data:
+  recorded_at: 2026-12-28T16:19:06.321Z
+  revisions:
+    D-107: 2534bf539cce800f68dcb0c03330a7003c1bcdb1a877e499619cabdb77a24def
+  transitions:
+  - after_revision: 2534bf539cce800f68dcb0c03330a7003c1bcdb1a877e499619cabdb77a24def
+    before_revision: b74427a458bcdc664ee7e06962b524eb06b9d6055c9a81d37ed067d7aa3168d5
+    from: pending
+    id: D-107
+    kind: decision
+    to: accepted

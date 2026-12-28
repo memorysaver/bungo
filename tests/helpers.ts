@@ -603,6 +603,10 @@ export interface DraftScript {
   played?: string[];
   /** The complete text of each variant, in order, instead of the made-up ones. */
   texts?: string[];
+  /** What the writer was not sure about; nothing without it. */
+  openQuestions?: string[];
+  /** The reviewer's directions, in place of DIRECTIONS. */
+  directions?: unknown[];
   /** What the extractor hands in for a reaction; without it, one question per field and no entry. */
   extraction?: (feel: { reaction: string; words: string }) => unknown;
   /**
@@ -819,7 +823,7 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
             ? { changes_from_base: script.baseChanges?.(i) ?? [] }
             : {}),
         })),
-        open_questions: [],
+        open_questions: script.openQuestions ?? [],
       };
       break;
     case "fact-check":
@@ -847,7 +851,7 @@ export function playDraftStep(cwd: string, script: DraftScript = {}): boolean {
         principles: { fit: "partly", notes: `the principles mostly fit, ${label}` },
         goal: { fit: "yes", notes: "the content serves the goal" },
         variants: variantIds().map((id) => ({ id, notes: `${id} reads cleanly` })),
-        directions: script.badReview === true ? [] : DIRECTIONS,
+        directions: script.badReview === true ? [] : (script.directions ?? DIRECTIONS),
         ...(packet.standard
           ? { bars: packet.standard.bars.map((b) => ({ bar: b.id, notes: `${b.id}: close` })) }
           : {}),

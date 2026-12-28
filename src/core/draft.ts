@@ -58,7 +58,9 @@ import {
   anchoredEntries,
   type BriefEntry,
   disowned,
+  MIN_RHETORIC_LINE,
   quotedInMaterial,
+  quoteLength,
   REVIEW_FEEDBACK_SHAPE,
   REVIEW_RHETORIC_SHAPE,
   type ReviewFeedbackItem,
@@ -115,7 +117,8 @@ export const DRAFT_REVIEW_SHAPE =
   '{"principles":{"fit":"yes|partly|no","notes":"<short: are the principles the right ones for this genre, and well combined here>"},' +
   '"goal":{"fit":"yes|partly|no","notes":"<short: is the content right for the goal>"},' +
   '"variants":[{"id":"<variant id>","notes":"<short: how this one reads>"}],' +
-  '"directions":[{"id":"d1","label":"<a few words>","change":"<what a rewrite in this direction would change in these drafts, and how it would read>"}]}';
+  '"directions":[{"id":"d1","label":"<a few words>","change":"<what a rewrite in this direction would change in these drafts, and how it would read>",' +
+  '"in_every_variant":[{"variant":"<variant id>","line":"<the words of that variant that show it, copied exactly>"}]}]}';
 
 /** The same shape with one note per bar, for a project that has a scoring standard. */
 export const DRAFT_REVIEW_SHAPE_WITH_BARS = `${DRAFT_REVIEW_SHAPE.slice(0, -1)},"bars":[{"bar":"<bar id>","notes":"<short: how the drafts stand against this bar>"}]}`;
@@ -318,7 +321,11 @@ export const DRAFT_STEPS: readonly DraftStepDef[] = [
       "The person's own stance, listed as theirs in the material check, is theirs to say: never reject it for having no source. " +
       "Give short notes, not a verdict: the person reads the drafts either way and decides by how they read. " +
       "Then offer three or four directions the next round could take. Each direction is about these drafts: say what would change and how it would read. " +
-      "No general advice and no fixed list. Do not edit the drafts.",
+      "No general advice and no fixed list. Do not edit the drafts. " +
+      "The variants were asked to differ, so what all of them do alike is worth a look: the same kind of opening or ending, the same order, the same turn of phrase. " +
+      "Where nothing asks for it (not the goal, the person's words, the material, or a skill you are given), it is the writer's habit and nobody's choice. " +
+      "When you find one that changes how the piece reads, make one of the directions about it: say what every variant does, and what doing it another way would be, and list in `in_every_variant` the words of each variant that show it. " +
+      "At most one direction, and only that one, has `in_every_variant`. Leave it out when you find none; do not look for one to fill the place.",
     required: ["review.json"],
     optional: ["notes.md"],
     shape: DRAFT_REVIEW_SHAPE,
@@ -532,6 +539,15 @@ export function variantsOf(raw: unknown): Variant[] {
   });
 }
 
+/**
+ * What the writer was not sure about, as it handed it in: read leniently,
+ * since a question is a note to the person and no reason to refuse a round.
+ */
+export function openQuestionsOf(raw: unknown): string[] {
+  const list = isRecord(raw) && Array.isArray(raw["open_questions"]) ? raw["open_questions"] : [];
+  return list.filter(nonEmpty).map(squash);
+}
+
 // ---------------------------------------------------------------------------
 // What the reviewer hands in
 // ---------------------------------------------------------------------------
@@ -545,6 +561,56 @@ export interface Direction {
   label: string;
   /** What a rewrite in this direction would change in these drafts. */
   change: string;
+  /**
+   * Set on the one direction that is about something every variant does and
+   * nothing asked for (D-106): the words of each variant that show it, as
+   * the reviewer copied them. The host looks them up (`habitOf`).
+   */
+  in_every_variant?: { variant: string; line: string }[];
+}
+
+/** The direction about what every variant does unasked, and whether the variants bear it out. */
+export interface HabitCheck {
+  /** Id of the direction. */
+  direction: string;
+  lines: { variant: string; line: string; found: boolean }[];
+  /** Variants the reviewer showed no words of. */
+  missing: string[];
+  /** True when the host found the reviewer's words in every variant of the round. */
+  holds: boolean;
+}
+
+/**
+ * Look up the words a reviewer gave for what every variant does unasked
+ * (D-106). A quote is checked, not believed, and one that is not there
+ * throws nothing away: the direction stays a direction, and is only not said
+ * to be in every variant. Whether nobody asked for it is the reviewer's
+ * reading; the host cannot check that, and says whose it is.
+ */
+export function habitOf(
+  directions: readonly Direction[],
+  variants: readonly Variant[],
+): HabitCheck | null {
+  // With one variant there is nothing it is alike with.
+  if (variants.length < 2) return null;
+  const direction = directions.find((d) => (d.in_every_variant ?? []).length > 0);
+  if (!direction) return null;
+  const lines = (direction.in_every_variant ?? []).map(({ variant, line }) => ({
+    variant,
+    line,
+    found:
+      quoteLength(line) >= MIN_RHETORIC_LINE &&
+      quotedInMaterial(variants.find((v) => v.id === variant)?.text ?? "", line),
+  }));
+  const missing = variants.filter((v) => !lines.some((l) => l.variant === v.id)).map((v) => v.id);
+  return {
+    direction: direction.id,
+    lines,
+    missing,
+    holds:
+      missing.length === 0 &&
+      variants.every((v) => lines.some((l) => l.variant === v.id && l.found)),
+  };
 }
 
 export interface DraftReviewDoc {
@@ -568,6 +634,22 @@ export interface DraftReviewDoc {
   base_draft?: { variant: string; notes: string }[];
   /** Per confirmed term and per variant: did the variant answer it (D-27). */
   reframe?: ReviewReframeItem[];
+}
+
+/** The form of `in_every_variant`; left out, null or empty, a direction is an ordinary one. */
+function habitProblems(raw: unknown, variantIds: readonly string[], at: string): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) return [`${at}.in_every_variant must be a list, or left out`];
+  return raw.flatMap((entry, i) => {
+    const where = `${at}.in_every_variant[${i}]`;
+    if (!isRecord(entry)) return [`${where} is not an object`];
+    return [
+      ...(variantIds.includes(String(entry["variant"]))
+        ? []
+        : [`${where}.variant is not one of the variants`]),
+      ...(nonEmpty(entry["line"]) ? [] : [`${where} needs line: the words of that variant`]),
+    ];
+  });
 }
 
 function noteProblems(raw: unknown, at: string): string[] {
@@ -656,7 +738,13 @@ export function validateDraftReview(
       problems.push(`${at} repeats the label of an earlier direction`);
     else labels.add(squash(label).toLowerCase());
     problems.push(...noteProblems(direction["change"], `${at}.change`));
+    problems.push(...habitProblems(direction["in_every_variant"], expected.variantIds, at));
   }
+  const habits = (Array.isArray(directions) ? directions : []).filter(
+    (d) => isRecord(d) && Array.isArray(d["in_every_variant"]) && d["in_every_variant"].length > 0,
+  );
+  if (habits.length > 1)
+    problems.push(`only one direction may have in_every_variant; ${habits.length} have it`);
   if (expected.barIds.length > 0) {
     const bars = Array.isArray(raw["bars"]) ? raw["bars"] : [];
     for (const id of expected.barIds) {

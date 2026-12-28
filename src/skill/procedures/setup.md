@@ -28,8 +28,9 @@ an existing layer is never overwritten. It names no model. Before
 - a round cap, `"review_loop": {"max_rounds": <n>}`;
 - a topic or material, from `bungo story topic` or `bungo story add-material`;
 - with the fill step on, a route for `copy.researcher` and the fill caps.
-- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the
-  shared layer; the setup reviewer falls back to `copy.reviewer`.
+- for `bungo setup assist`, and so for the principles that `bungo accept`
+  proposes, `setup.<role>` or a bare `<role>` route in the shared layer:
+  `setup.writer` proposes; the setup reviewer falls back to `copy.reviewer`.
 
 Voice and the scoring standard are not required for `draft`.
 
@@ -243,19 +244,28 @@ bungo approve --story <id> --gate <gate> --relayed-from chat --verbatim "<their 
 
 When your person's words should change a principle, bungo says so after
 `bungo feel` and after a direction of theirs, and in `next` and `bungo
-setup status`: their words no principles update has answered yet, and
-the one command that moves it on. Those words are their reactions, the
-points they confirmed from them, their directions (`bungo direction
---decided-by person`, never an agent's) and their decisions on audit
-findings. Nothing converges by itself.
+setup status`: their words no principles update has answered yet. Those
+words are their reactions, the points they confirmed from them, their
+directions (`bungo direction --decided-by person`, never an agent's), what
+they said on accepting a piece, and their decisions on audit findings.
 
-1. `bungo setup assist principles`, then `bungo collect --run <id>`. An
+When they accept a piece, bungo does steps 1 and 2 by itself and prints
+what is left for them (see the procedure `accept`). `bungo setup converge`
+does the same at any time, and goes on with one that stopped: it takes up a
+run under way, has a proposal reviewed, or makes a new one. When something
+it needs is missing it says all of it at once and starts no agent; in a
+project with no principles file it lays out an empty one. It never makes a
+second proposal while one waits for their answer, and never reads the same
+words twice when they led to nothing.
+
+1. The proposal (`bungo setup assist principles`, then `bungo collect --run
+   <id>`, one step at a time). An
    agent proposes edits that rest on those words. Every edit declares the
    passages on record it contradicts, narrows, widens, rescopes or
    duplicates, and where it claims to hold (project, brand, genre, series
    or story). bungo looks every quoted passage up; one it cannot find
    rejects the proposal.
-2. `bungo setup assist principles-review`, then collect it. Another agent
+2. The review (`bungo setup assist principles-review`, then collect it). Another agent
    gives each edit a verdict. An edit that fails is not shown to your
    person; the next proposal is given it with the findings, and their
    words that only it rested on stay pending. Edits linked by a conflict
@@ -280,9 +290,14 @@ bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their wor
    (`linked_edits_split`). For a third wording, their own words lead to a
    new proposal.
 
+What they keep is written into the skill file and locked by bungo, so the
+next round is written with it; when that skill differed from the lock
+before, it says so and leaves the lock to `bungo lock`. What they drop goes
+to every later proposal and its review as dropped: the same edit is not
+shown again unless words of theirs, quoted and looked up, ask for it now.
+
 Offer step 4 between pieces: on a story with no round yet, or after the
-piece is accepted (`bungo accept` prints no offer: run `bungo next` after
-it). Inside a piece, bungo only says a proposal is drafted, unless your
+piece is accepted. Inside a piece, bungo only says a proposal is drafted, unless your
 person asked for the rule itself to change: then relay that direction with
 `--house-rule` and their words that ask for it. Only a proposal made from
 that direction after the mark, for this story, is offered inside the
