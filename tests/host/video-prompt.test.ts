@@ -399,6 +399,36 @@ describe("a single-shot video prompt, end to end (D-67)", () => {
     ]);
   });
 
+  test("an alignment that writes the ending as a word and adds sections nobody asked for is filed (D-103, #86)", async () => {
+    configure();
+    const seen = gagAgent(
+      world,
+      () => {},
+      () => {},
+      (doc) => {
+        doc["fluency"]["transitions"][2]["to"] = "ending";
+        doc["sound"] = { fit: "yes", breaks: [] };
+        doc["frames"] = { fit: "yes", breaks: [] };
+      },
+    );
+    const rewrite = await cmdRewrite(world.deps, world.root, QUICK, "short-gag", {});
+    expect(rewrite.exit).toBe(0);
+    const record = readStoryOf(world, QUICK).records.at(-1) as Record<string, any>;
+    expect(record["alignment"]["fluency"]["transitions"].at(-1)).toEqual({
+      from: "scene-2",
+      to: null,
+      holds: "yes",
+      note: "Carries.",
+    });
+    // The reviewer was told every handover of this script, the closing one as null.
+    for (const line of [
+      '{ "from": null, "to": "scene-1",',
+      '{ "from": "scene-1", "to": "scene-2",',
+      '{ "from": "scene-2", "to": null,',
+    ])
+      expect(seen.prompts["align"]).toContain(line);
+  });
+
   test("with a cinematographer, its packet gets the references too, and it may not change the piece", async () => {
     configure();
     withCinematographer();

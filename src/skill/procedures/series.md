@@ -19,7 +19,7 @@ else: a rules layer, `story-rules/layers/series/<id>.json`, that must exist
 first (`series_layer_missing`). Do not pass a bible id to `story add`.
 
 ```text
-bungo series draft --story <id> [--dry-run]
+bungo series draft --story <id> [--fresh] [--dry-run]
 bungo series feel --story <id> --series <series id> --relayed-from chat --verbatim "<their exact words>"
 bungo series accept --story <id> --series <series id> --relayed-from chat --verbatim "<their exact words>"
 bungo series show --story <id> [--series <series id>]
@@ -143,7 +143,8 @@ series record, the bible and the review in full.
 
 A bible whose review did not finish is not on record: the bible is
 printed as not yet reviewed, and running the same command again finishes
-it. Finished steps are kept.
+it, under the same series id. Finished steps are kept; `--fresh` starts a
+new bible instead and uses none of them.
 
 ## What you never do
 

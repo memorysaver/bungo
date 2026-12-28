@@ -1,0 +1,30 @@
+schema_version: 1
+kind: change
+id: C-64
+title: 'A rejected rewrite, and running it again: every handover told, the same command goes on, --fresh starts another'
+status: accepted
+description: 'The contract of D-103 and D-104. Spec: project-ledger/changes/C-64/specs/rewrite-retries/spec.md.'
+refs:
+- D-103
+- D-104
+paths:
+- docs/design/rewrite-retries.md
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-28T10:45:59.316Z
+updated_at: 2026-12-28T10:45:59.994Z
+data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
+  specs:
+  - baseline: null
+    capability: rewrite-retries
+    path: project-ledger/changes/C-64/specs/rewrite-retries/spec.md

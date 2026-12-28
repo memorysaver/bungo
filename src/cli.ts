@@ -127,6 +127,7 @@ export const VALUE_FLAGS = new Set([
 export const BOOLEAN_FLAGS = new Set([
   "json",
   "dry-run",
+  "fresh",
   "check",
   "offline",
   "help",
@@ -177,10 +178,11 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
     "series",
     "episode",
     "dry-run",
+    "fresh",
     "start-timeout",
     "wait-timeout",
   ],
-  series: ["story", "series", "direction", "dry-run", ...RELAY],
+  series: ["story", "series", "direction", "dry-run", "fresh", ...RELAY],
   round: ["story"],
   feel: [
     "story",
@@ -571,6 +573,7 @@ export async function main(
           throw configError("invalid_episode", "--episode takes a whole number, from 1.");
         result = await cmdRewrite(deps, project, need(parsed, "story"), need(parsed, "style"), {
           dryRun: parsed.flags.has("dry-run"),
+          fresh: parsed.flags.has("fresh"),
           ...(from !== undefined ? { from } : {}),
           ...(fromRewrite !== undefined ? { fromRewrite } : {}),
           ...(alignTo !== undefined ? { alignTo } : {}),
@@ -587,6 +590,7 @@ export async function main(
         const direction = one(parsed, "direction");
         result = await cmdSeries(deps, project, need(parsed, "story"), action, {
           dryRun: parsed.flags.has("dry-run"),
+          fresh: parsed.flags.has("fresh"),
           ...(series !== undefined ? { series } : {}),
           ...(direction !== undefined ? { direction } : {}),
           ...relayFlags(parsed),

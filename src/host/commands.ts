@@ -9517,6 +9517,67 @@ interface StepSetup {
   skills: PacketSkill[];
 }
 
+/**
+ * A rewrite or a series draft of the very same request that was started and
+ * never filed (D-104). It is gone on with, unless a new one was asked for.
+ */
+interface Unfinished {
+  id: string;
+  /** The steps it holds a verified result of, in the order they ran. */
+  held: DraftStepId[];
+  /** Terminals of its runs that were still in flight when it was last seen. */
+  terminals: string[];
+  /** Whether this command goes on with it; false with --fresh. */
+  resumed: boolean;
+}
+
+/**
+ * The unfinished rewrite or series draft of this request, if there is one
+ * (D-104): the latest that has runs with the same request digest and number
+ * and no record on the ledger. Which of its results are used again is decided
+ * step by step, by what each step is given (runStep); this only finds whose
+ * they are.
+ */
+function unfinishedOf(
+  project: Project,
+  story: Story,
+  kind: "rewrite" | "series",
+  number: number,
+  request: string,
+  fresh: boolean,
+): Unfinished | null {
+  const idOf = (run: DraftRunFile): string | undefined =>
+    kind === "rewrite" ? run.rewrite_id : run.series_id;
+  const filed = new Set(story.records.flatMap((r) => (r.type === kind ? [r.id] : [])));
+  const runs = listDraftRuns(project, story.id).filter((r) => {
+    const id = idOf(r);
+    return id !== undefined && !filed.has(id) && r.round === number && r.request_sha256 === request;
+  });
+  const last = runs.at(-1);
+  if (last === undefined) return null;
+  const mine = runs.filter((r) => idOf(r) === idOf(last));
+  return {
+    id: idOf(last) as string,
+    held: [...new Set(mine.filter((r) => r.state === "held").map((r) => r.step))],
+    terminals: mine.flatMap((r) =>
+      IN_FLIGHT.includes(r.state) && r.terminal.address !== undefined ? [r.terminal.address] : [],
+    ),
+    resumed: !fresh,
+  };
+}
+
+/** What is said of an unfinished rewrite or series draft, before anything starts (D-104). */
+function unfinishedLines(what: "rewrite" | "bible", again: string, found: Unfinished): string[] {
+  const steps = found.held.length > 0 ? found.held.join(", ") : "no step";
+  return found.resumed
+    ? [
+        `  goes on with: ${found.id}, not finished; it holds ${steps}. A held step is used again when what it is given has not changed. For a new ${what} instead: ${again} --fresh`,
+      ]
+    : [
+        `  new ${what}:  --fresh was given, so the unfinished ${found.id} is left as it is and none of what it holds (${steps}) is used.${found.terminals.map((t) => ` Terminal ${t} of it may still be running: end it with \`hc kill ${t}\`.`).join("")}`,
+      ];
+}
+
 interface Assembly {
   project: Project;
   story: Story;
@@ -9571,6 +9632,11 @@ interface Assembly {
    */
   rewrite: {
     id: string;
+    /** The command that finishes this rewrite, whole: with its base and its episode (D-104). */
+    again: string;
+    /** Digest of what was asked for, and the unfinished rewrite of it, if any (D-104). */
+    request_sha256: string;
+    unfinished: Unfinished | null;
     style: string;
     align_to: string | null;
     base: { draft: string; variant: string; text: string; rewrite?: string };
@@ -9647,6 +9713,10 @@ interface Assembly {
    */
   series: {
     id: string;
+    /** As for a rewrite (D-104). */
+    again: string;
+    request_sha256: string;
+    unfinished: Unfinished | null;
     reaction: ReactionRecord | null;
     /** The bible the reaction is about, when this draft answers one. */
     previous: { id: string; bible: SeriesBible } | null;
@@ -10082,6 +10152,21 @@ function readRewriteScript(
 }
 
 /**
+ * The run of one step that a record names (D-104). A rewrite or a bible that
+ * was picked up again has runs that were rejected or replaced beside the ones
+ * it was filed from; only a record that names no run reads by its id alone.
+ */
+function filedRun(
+  runs: readonly DraftRunFile[],
+  record: { runs: string[] },
+  step: DraftStepId,
+): DraftRunFile | undefined {
+  return runs.find(
+    (r) => r.step === step && (record.runs.length === 0 || record.runs.includes(r.run_id)),
+  );
+}
+
+/**
  * The bible of a series record, as the host holds it: read from the
  * series step's candidate dir, checked against its recorded digest, with
  * the host's frozen copy as fallback — the same rule as readRewriteScript.
@@ -10092,8 +10177,10 @@ function readSeriesBible(
   storyId: string,
   record: SeriesRecord,
 ): { bible: SeriesBible; evidence: string } {
-  const run = listDraftRuns(project, storyId).find(
-    (r) => r.step === "series" && r.series_id === record.id,
+  const run = filedRun(
+    listDraftRuns(project, storyId).filter((r) => r.series_id === record.id),
+    record,
+    "series",
   );
   if (!run)
     throw conflict(
@@ -10252,6 +10339,7 @@ function assembleRewrite(
   fromRewrite: string | undefined,
   seriesId: string | undefined,
   episode: number | undefined,
+  fresh: boolean,
 ): Assembly {
   assertModel();
   const story = loadStory(project, storyId);
@@ -10332,7 +10420,32 @@ function assembleRewrite(
         };
   const rewrites = story.records.filter((r): r is RewriteRecord => r.type === "rewrite");
   const number = rewrites.length + 1;
-  const id = `rewrite-r${number}-${deps.randomHex(8)}`;
+  // The same request, run again before its rewrite is on record, goes on with
+  // that rewrite (D-104): its held steps are its own by its id.
+  const request = digestJson({
+    style,
+    align_to: alignTo,
+    base: {
+      draft: base.draft,
+      variant: base.variant,
+      ...(fromPrevious === null ? {} : { rewrite: fromPrevious.rewrite }),
+      sha256: sha256(base.text),
+    },
+    reaction: reaction?.id ?? null,
+    series:
+      series === null
+        ? null
+        : { id: series.id, episode: series.episode, bible_digest: series.bible_digest },
+  });
+  const unfinished = unfinishedOf(project, story, "rewrite", number, request, fresh);
+  const id = unfinished?.resumed ? unfinished.id : `rewrite-r${number}-${deps.randomHex(8)}`;
+  const again = [
+    `bungo rewrite --story ${storyId} ${flag("style", style)}`,
+    ...(fromVariant !== undefined ? [flag("from", fromVariant)] : []),
+    ...(fromRewrite !== undefined ? [flag("from-rewrite", fromRewrite)] : []),
+    ...(seriesId !== undefined ? [flag("series", seriesId), `--episode ${episode}`] : []),
+    ...(alignTo !== null ? [flag("align-to", alignTo)] : []),
+  ].join(" ");
   // The script-type pairing for this style word (D-45): a configured
   // cinematographer inserts the cinematography step between the writer
   // and the reviewer; without one the rewrite is exactly as before.
@@ -10544,6 +10657,9 @@ function assembleRewrite(
     hints,
     rewrite: {
       id,
+      again,
+      request_sha256: request,
+      unfinished,
       style,
       align_to: alignTo,
       base,
@@ -10674,7 +10790,7 @@ function resolveShotBook(
  * route for that role is used — the routes still come from the project's
  * layers, and bungo still picks no model (D-35).
  */
-function assembleSeries(deps: Deps, project: Project, storyId: string): Assembly {
+function assembleSeries(deps: Deps, project: Project, storyId: string, fresh: boolean): Assembly {
   assertModel();
   const story = loadStory(project, storyId);
   const layers = loadLayers(project, story);
@@ -10684,7 +10800,6 @@ function assembleSeries(deps: Deps, project: Project, storyId: string): Assembly
   const modules = resolveModules(layers, genre);
   const seriesRecords = story.records.filter((r): r is SeriesRecord => r.type === "series");
   const number = seriesRecords.length + 1;
-  const id = `series-s${number}-${deps.randomHex(8)}`;
   const defs: DraftStepDef[] = [draftStep("brief"), ...SERIES_STEPS];
   const composed = defs.map((def) => {
     const composition = composeRules(layers, def.stage, def.role, locked);
@@ -10770,6 +10885,14 @@ function assembleSeries(deps: Deps, project: Project, storyId: string): Assembly
   // previous bible, when one is on record and no newer bible answers it.
   const latest = seriesRecords[seriesRecords.length - 1] ?? null;
   const reaction = latest === null ? null : latestReactionToSeries(story, latest.id);
+  // As for a rewrite (D-104).
+  const from = rewriteBase(project, story, undefined);
+  const request = digestJson({
+    base: { draft: from.draft, variant: from.variant, sha256: sha256(from.text) },
+    reaction: reaction?.id ?? null,
+  });
+  const unfinished = unfinishedOf(project, story, "series", number, request, fresh);
+  const id = unfinished?.resumed ? unfinished.id : `series-s${number}-${deps.randomHex(8)}`;
   return {
     project,
     story,
@@ -10797,6 +10920,9 @@ function assembleSeries(deps: Deps, project: Project, storyId: string): Assembly
     rewrite: null,
     series: {
       id,
+      again: `bungo series draft --story ${storyId}`,
+      request_sha256: request,
+      unfinished,
       reaction,
       previous:
         reaction === null || latest === null ? null : { id: latest.id, bible: latest.bible },
@@ -11064,12 +11190,18 @@ function draftCollectSpec(
           // The copy is the writer's (D-43): checked against the host's own
           // copy of the writer's script, and every effect against the
           // configured techniques (D-46).
+          // A rewrite that was picked up again may hold more than one (D-104),
+          // so it is the one whose bytes this run was given.
+          const given = run.inputs.find((i) => i.name === `rewrite/${SCRIPT_FILE}`)?.sha256;
           const writerRun = listDraftRuns(project, run.story)
             .filter(
               (r) =>
                 r.step === "rewrite" &&
                 r.rewrite_id === run.rewrite_id &&
-                (r.state === "held" || r.state === "adopted"),
+                (r.state === "held" || r.state === "adopted") &&
+                scanDir(frozenDir(project, r.run_id)).some(
+                  (e) => e.path === SCRIPT_FILE && e.sha256 === given,
+                ),
             )
             .at(-1);
           const writerDoc = writerRun
@@ -11132,34 +11264,15 @@ function draftCollectSpec(
           return problems;
         }
         case "align": {
-          let seams: { from: string | null; to: string | null }[] | undefined;
-          const scriptRun = listDraftRuns(project, run.story)
-            .filter(
-              (r) =>
-                (r.step === "cinematography" || r.step === "rewrite") &&
-                r.rewrite_id === run.rewrite_id &&
-                (r.state === "held" || r.state === "adopted"),
-            )
-            .at(-1);
-          const scenes = scriptRun
-            ? scenesOf(readCandidateJson(frozenDir(project, scriptRun.run_id), SCRIPT_FILE)).map(
-                (scene) => scene.id,
-              )
-            : [];
-          if (run.shot_book) {
-            const shotRun = listDraftRuns(project, run.story)
-              .filter(
-                (r) =>
-                  r.step === "cinematography" &&
-                  r.rewrite_id === run.rewrite_id &&
-                  (r.state === "held" || r.state === "adopted"),
-              )
-              .at(-1);
-            seams = shotRun
-              ? (scriptOf(readCandidateJson(frozenDir(project, shotRun.run_id), SCRIPT_FILE))
-                  .seams ?? [])
-              : [];
-          }
+          // The script this run was given to read, by the run it names: a
+          // rewrite that was picked up again may hold others (D-103, D-104).
+          const target = run.review_targets[0]?.run_id;
+          const read =
+            target === undefined
+              ? null
+              : readCandidateJson(frozenDir(project, target), SCRIPT_FILE);
+          const scenes = scenesOf(read).map((scene) => scene.id);
+          const seams = run.shot_book ? (scriptOf(read).seams ?? []) : undefined;
           const problems = validateAlignment(doc, run.goal_id, {
             seams,
             scenes,
@@ -11314,6 +11427,8 @@ interface StepPlan {
   copies: RunDirPlan["copies"];
   reviewTargets: DraftRunFile["review_targets"];
   variantIds: string[];
+  /** The align step: the scenes of the script it reads, in order (D-103). */
+  scenes?: string[];
   material: PacketDraft["material"];
   reaction?: PacketDraft["reaction"];
   feedback?: PacketFeedback;
@@ -11924,6 +12039,12 @@ function planStep(
       ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? ""))
       : [];
   const variantIds = variants.map((v) => v.id);
+  // The align step is told every handover of the script it reads, by its
+  // own scenes (D-103).
+  const scenes =
+    reads && step.def.id === "align"
+      ? scenesOf(readCandidateJson(written.frozen, SCRIPT_FILE)).map((scene) => scene.id)
+      : [];
   // The reviewer is told which passages the writer listed are not in the
   // host's own copy of the base draft; nothing is refused for them.
   const base =
@@ -11940,6 +12061,11 @@ function planStep(
     topic: asm.topic,
     genre: packetGenre(asm.genre),
     review_targets: reviewTargets.map(stripRun),
+    // What the packet says of the rewrite or the bible, so a held step is
+    // used again only under the same style, episode and settings (D-104).
+    // Only when there is one, so a draft round keeps its digest.
+    ...(rewrite ? { rewrite } : {}),
+    ...(series ? { series } : {}),
     // Only when there is one, so a fact check without a stance keeps its digest.
     ...(stances.length > 0 ? { stances } : {}),
   });
@@ -11964,6 +12090,7 @@ function planStep(
     ...(ownText ? { ownText } : {}),
     ...(rewrite ? { rewrite } : {}),
     ...(series ? { series } : {}),
+    ...(scenes.length > 0 ? { scenes } : {}),
     sha256: digest,
   };
 }
@@ -12061,6 +12188,7 @@ function buildStep(
               camera: asm.rewrite.cinematography !== null,
               shotBook: asm.rewrite.cinematography?.shot_book != null,
               videoPrompt: asm.rewrite.video_prompt !== null,
+              ...(plan.scenes ? { scenes: plan.scenes } : {}),
             })
           : step.def.id === "rewrite" && asm.rewrite?.video_prompt
             ? REWRITE_SCRIPT_SHAPE_VIDEO
@@ -12355,6 +12483,7 @@ async function awaitHeld<T extends AnyRun>(
       [
         `What the ${talk.what} handed in was rejected (run ${run.run_id}):`,
         ...checked.problems.map((p) => `  - ${p}`),
+        `What it handed in is still there to read: ${path.join(run.run_dir, ...run.candidate_dir.split("/"))}`,
         `Run \`${talk.again}\` again for another attempt; ${talk.kept}.`,
       ],
       checked.problems,
@@ -12536,12 +12665,12 @@ async function runStep(
   const talk: RunTalk = {
     tag: name,
     what: `${name} step`,
-    again: asm.series
-      ? `bungo series draft --story ${asm.story.id}`
-      : asm.rewrite
-        ? `bungo rewrite --story ${asm.story.id} ${flag("style", asm.rewrite.style)}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}`
-        : `bungo draft --story ${asm.story.id}`,
-    kept: "steps that are already done are kept",
+    again: (asm.series ?? asm.rewrite)?.again ?? `bungo draft --story ${asm.story.id}`,
+    kept: `steps that are already done are kept${
+      asm.series || asm.rewrite
+        ? `; with --fresh a new ${asm.series ? "bible" : "rewrite"} is started and none of them is used`
+        : ""
+    }`,
     rejected: "draft_step_rejected",
   };
   const plan = planStep(asm, step, held);
@@ -12652,8 +12781,12 @@ async function runStep(
       ...(name === "review" && plan.reframe ? { reframe_terms: plan.reframe.terms } : {}),
       ...(name === "review" && plan.brief ? { reader_value: true } : {}),
       ...((name === "write" || name === "review") && hasBaseDraft(asm) ? { base_draft: true } : {}),
-      ...(asm.rewrite ? { rewrite_id: asm.rewrite.id } : {}),
-      ...(asm.series ? { series_id: asm.series.id } : {}),
+      ...(asm.rewrite
+        ? { rewrite_id: asm.rewrite.id, request_sha256: asm.rewrite.request_sha256 }
+        : {}),
+      ...(asm.series
+        ? { series_id: asm.series.id, request_sha256: asm.series.request_sha256 }
+        : {}),
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
       ...((name === "cinematography" || name === "align") && plan.rewrite?.cinematography
         ? { vfx_techniques: plan.rewrite.cinematography.vfx_techniques }
@@ -14716,6 +14849,7 @@ function rewriteAssemblyLines(deps: Deps, asm: Assembly): string[] {
   const genre = asm.genre;
   return [
     `Rewrite ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
+    ...(rewrite.unfinished ? unfinishedLines("rewrite", rewrite.again, rewrite.unfinished) : []),
     `  style:       ${rewrite.style}`,
     `  align to:    ${rewrite.align_to ?? "no person named — judged by genre, goal, facts and visuals"}`,
     `  base:        ${
@@ -14812,6 +14946,7 @@ function seriesAssemblyLines(deps: Deps, asm: Assembly): string[] {
   const base = rewriteBase(asm.project, asm.story, undefined);
   return [
     `Series ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
+    ...(series.unfinished ? unfinishedLines("bible", series.again, series.unfinished) : []),
     `  base:        ${baseText(base)}`,
     ...(series.reaction
       ? [
@@ -14861,6 +14996,8 @@ function routeRecord(
 
 export interface RewriteOptions {
   dryRun?: boolean;
+  /** Start a new rewrite even when one of the same request is unfinished (`--fresh`, D-104). */
+  fresh?: boolean;
   /** The variant to rewrite from, when it is not the accepted one. */
   from?: string;
   /** The previous rewrite to rewrite from, with the person's reaction to it (D-37). */
@@ -14905,6 +15042,7 @@ export async function cmdRewrite(
     options.fromRewrite,
     options.series,
     options.episode,
+    options.fresh === true,
   );
   asm.limits = watchOptions(project, asm.layers, overrideOf(options));
   const rewrite = asm.rewrite as NonNullable<Assembly["rewrite"]>;
@@ -14929,6 +15067,7 @@ export async function cmdRewrite(
         }
       : {}),
     ...(rewrite.reaction ? { reaction: rewrite.reaction.id } : {}),
+    ...(rewrite.unfinished ? { unfinished: rewrite.unfinished } : {}),
     limits: runLimits(limitsOf(asm)),
     ...(rewrite.cinematography
       ? {
@@ -15094,8 +15233,13 @@ export async function cmdRewrite(
       // rejected pass, a wait that ran out and a lost connection to hc all
       // end the round the same way, with what it left running ended (D-73).
       let working: "cinematography" | "align" = "cinematography";
-      // The runs there were before the round: whatever it starts is new (D-75).
-      const before = new Set(listDraftRuns(project, storyId).map((r) => r.run_id));
+      // The runs that were over before the round: whatever it starts is new
+      // (D-75), and so is a run of an earlier invocation it picks up (D-104).
+      const before = new Set(
+        listDraftRuns(project, storyId)
+          .filter((r) => !IN_FLIGHT.includes(r.state))
+          .map((r) => r.run_id),
+      );
       try {
         const nextCine = await runStep(deps, hc, roundAsm, cine, held);
         working = "align";
@@ -15168,7 +15312,7 @@ export async function cmdRewrite(
     if (error instanceof HcTransportError || error instanceof HcRpcError) {
       throw notReady(
         "hc_lost",
-        `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again and it picks up where it stopped.`,
+        `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`${rewrite.again}\` again and it picks up where it stopped.`,
       );
     }
     throw error;
@@ -15181,7 +15325,7 @@ export async function cmdRewrite(
   if (current.revision !== asm.story.revision) {
     throw conflict(
       "story_moved",
-      `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again.`,
+      `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`${rewrite.again}\` again.`,
     );
   }
   const finalStep = (held.get("cinematography") ?? held.get("rewrite")) as HeldStep;
@@ -15191,7 +15335,7 @@ export async function cmdRewrite(
       if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) {
         throw conflict(
           "review_of_other_bytes",
-          `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again.`,
+          `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`${rewrite.again}\` again.`,
         );
       }
     }
@@ -15218,6 +15362,9 @@ export async function cmdRewrite(
   // its printing use the same parsed script.
   const heldScript = scriptOf(scriptDoc);
   const scenes = heldScript.scenes;
+  const sceneIds = scenes.map((scene) => scene.id);
+  const fluency = fluencyCheckOf(alignmentDoc, sceneIds);
+  const cameraCheck = cameraCheckOf(alignmentDoc, sceneIds);
   // The frame sheet (D-54): built and filed by the host, never the agent.
   const shotBook = rewrite.cinematography?.shot_book ?? null;
   const frameSheet = shotBook
@@ -15316,17 +15463,11 @@ export async function cmdRewrite(
       facts_invented: facts.invented,
       visual_mismatches: textListOf(alignmentDoc.visuals.mismatches) ?? [],
       voice_markers_unconfirmed: unconfirmed,
-      ...(fluencyCheckOf(alignmentDoc)
-        ? {
-            fluency: fluencyCheckOf(alignmentDoc) as NonNullable<
-              RewriteRecord["alignment"]
-            >["fluency"],
-          }
-        : {}),
+      ...(fluency ? { fluency } : {}),
       ...(continuity ? { continuity } : {}),
       ...(rewrite.cinematography
         ? {
-            camera: cameraCheckOf(alignmentDoc) ?? {
+            camera: cameraCheck ?? {
               fit: "no" as const,
               notes: "the align step handed in no camera section",
               breaks: [],
@@ -15335,8 +15476,8 @@ export async function cmdRewrite(
         : // In the mode a reviewer's camera verdict is kept even without a
           // cinematographer (D-72): the camera is the writer's then, and
           // bungo video-prompt reports what the reviewer said of it.
-          rewrite.video_prompt && cameraCheckOf(alignmentDoc)
-          ? { camera: cameraCheckOf(alignmentDoc) as NonNullable<ReturnType<typeof cameraCheckOf>> }
+          rewrite.video_prompt && cameraCheck
+          ? { camera: cameraCheck }
           : {}),
       ...(shotBook
         ? {
@@ -15519,13 +15660,7 @@ export async function cmdRewrite(
       voice_markers_found: markerCheck.found.map((m) => m.marker),
       voice_markers_missing: markerCheck.missing.map((m) => m.marker),
       voice_markers_unconfirmed: unconfirmed,
-      ...(fluencyCheckOf(alignmentDoc)
-        ? {
-            fluency: fluencyCheckOf(alignmentDoc) as NonNullable<
-              RewriteRecord["alignment"]
-            >["fluency"],
-          }
-        : {}),
+      ...(fluency ? { fluency } : {}),
       ...(continuity ? { continuity } : {}),
       ...(hostContinuity ? { continuity_breaks_host: hostContinuity.breaks } : {}),
       assembly,
@@ -15631,6 +15766,8 @@ export async function cmdRewrite(
 
 export interface SeriesOptions extends RelayOptions {
   dryRun?: boolean;
+  /** draft: start a new bible even when one of the same request is unfinished (`--fresh`, D-104). */
+  fresh?: boolean;
   /** The bible the person's words are about, or the one to show. */
   series?: string;
   /** Relayed: the direction the person chose, in their own words. */
@@ -15650,6 +15787,11 @@ export async function cmdSeries(
   options: SeriesOptions = {},
 ): Promise<CommandResult> {
   const project = openProject(projectDir ?? deps.cwd);
+  if (options.fresh === true && action !== "draft")
+    throw configError(
+      "fresh_is_for_draft",
+      `--fresh starts a new bible, so only bungo series draft takes it. Nothing was written.`,
+    );
   switch (action) {
     case "draft": {
       if (options.series !== undefined)
@@ -15697,7 +15839,7 @@ async function cmdSeriesDraft(
   options: SeriesOptions = {},
 ): Promise<CommandResult> {
   if (!options.dryRun) requireHost(deps.env, "Drafting a series bible");
-  const asm = assembleSeries(deps, project, storyId);
+  const asm = assembleSeries(deps, project, storyId, options.fresh === true);
   const series = asm.series as NonNullable<Assembly["series"]>;
   const assembled = seriesAssemblyLines(deps, asm);
   const assembly = {
@@ -15708,6 +15850,7 @@ async function cmdSeriesDraft(
       return { draft: base.draft, variant: base.variant };
     })(),
     ...(series.reaction ? { reaction: series.reaction.id } : {}),
+    ...(series.unfinished ? { unfinished: series.unfinished } : {}),
     limits: runLimits(limitsOf(asm)),
     genre: packetGenre(asm.genre),
     topic: asm.topic,
@@ -16003,8 +16146,10 @@ async function seriesFeel(
     recorded_at: at,
   };
   const next = appendRecords(project, storyId, story.revision, [reaction]);
-  const writeRun = listDraftRuns(project, storyId).find(
-    (r) => r.step === "series" && r.series_id === record.id,
+  const writeRun = filedRun(
+    listDraftRuns(project, storyId).filter((r) => r.series_id === record.id),
+    record,
+    "series",
   );
   const entry: VoiceLogEntry = {
     id: `vl-${deps.randomHex(8)}`,
@@ -16344,8 +16489,10 @@ async function feelRewrite(
     recorded_at: at,
   };
   const next = appendRecords(project, storyId, story.revision, [reaction]);
-  const writeRun = listDraftRuns(project, storyId).find(
-    (r) => r.step === "rewrite" && r.rewrite_id === record.id,
+  const writeRun = filedRun(
+    listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id),
+    record,
+    "rewrite",
   );
   const entry: VoiceLogEntry = {
     id: `vl-${deps.randomHex(8)}`,

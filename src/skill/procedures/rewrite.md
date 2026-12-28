@@ -9,9 +9,9 @@ Rewrite the accepted copy (or a draft variant) into a full script in
 another style, aligned to a named person's voice.
 
 ```text
-bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]
-bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]
-bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]
+bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--fresh] [--dry-run]
+bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--fresh] [--dry-run]
+bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--fresh] [--dry-run]
 ```
 
 ## What it is
@@ -138,7 +138,9 @@ The alignment step checks, in this order:
    per narration transition — opening, each adjacent pair, ending —
    holds only when a listener hearing it once can carry subject, place,
    time and logic across without inventing a bridge; the host refuses
-   an alignment that skips a transition.
+   an alignment that skips a transition. The reviewer is given the list
+   for this script: the opening is `"from": null`, the ending `"to": null`
+   (the words `opening` and `ending` are read as the same).
 5. **Visuals, secondary.** Each scene's visual direction must agree with
    its words. Every on-screen text that is not spoken in its scene and
    not flagged screen-only (the writer flags it by ending the text with
@@ -241,7 +243,8 @@ a card; frames cite cards by id and the host resolves their words.
   refuses an alignment that skips a pair), colour findings in
   `camera.breaks`, and `sound` and `frames` sections. `camera.pairs`
   and `fluency.transitions` are the alignment's only lists of objects;
-  every breaks list stays plain strings.
+  every breaks list stays plain strings. Outside a shot book `sound` and
+  `frames` are not asked for, and are not checked when they are there.
 - The record carries the lock-cards digest and the frame sheet's;
   drift is reported (`bungo series show` marks episodes shot against
   other lock cards), never re-shot and never blocking.
@@ -290,7 +293,12 @@ rewrite record, the script and the alignment in full.
 
 A rewrite whose alignment did not finish is not on record: the script is
 printed as not yet aligned, and running the same command again finishes
-it. Finished steps are kept.
+it, under the same rewrite id. Run the command bungo prints: it names the
+base too (`--from-rewrite`, `--series`). A finished step is used again when
+what it is given has not changed, and the step that was rejected is told
+the reasons. `--fresh` starts a new rewrite instead and uses none of the
+finished steps: for when your person wants the script written anew, not for
+a step that was rejected.
 
 ## What you never do
 

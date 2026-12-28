@@ -1,0 +1,52 @@
+schema_version: 1
+kind: story
+id: S-34
+title: Running a rejected rewrite or bible draft again goes on with it (issue 85)
+status: pending
+description: 'Implement the other requirements of C-64 (D-104), after S-33 on the same branch. The branch was assigned before this story existed, so no attempt is dispatched with aep dispatch start (it only creates another worktree and branch); the checks are run on the committed candidate and their results kept in data.verification. Non-goals: ending the terminals of a rewrite left behind with --fresh, picking up runs of an earlier bungo.'
+refs:
+- C-64
+- D-104
+- S-33
+paths:
+- CHANGELOG.md
+- dist/cli.mjs
+- docs/design/README.md
+- docs/design/rewrite-retries.md
+- project-ledger/changes/C-64/specs/rewrite-retries/spec.md
+- src/cli.ts
+- src/core/rewrite.ts
+- src/help.ts
+- src/host/commands.ts
+- src/host/runs.ts
+- src/skill
+- tests
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-64
+changes:
+- C-64
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-28T10:45:59.316Z
+updated_at: 2026-12-28T11:06:43.452Z
+data:
+  verification:
+    base: 6cabed2 (main, 0.24.2)
+    candidate: a1c13fa083a52d9a76e61788bc221dad58b9d9ac
+    checks:
+      aep_check: PASS.
+      npm_run_bundle: 'PASS: the bundle rebuilt from the checkout is byte-identical; so is the one of main with the same toolchain.'
+      npm_run_check: 'PASS: format, lint and types, no warning (vp check, same checkout).'
+      npm_test: 'PASS: 1,479 tests in 71 files (vp test, on a clean checkout of the candidate).'
+    not_checked: No rewrite with real agents was rejected and gone on with; the tests use the fake hc client. A crash in the middle of a camera round and then going on is covered by reading only.
+    recorded_on: 2026-12-28
+    root_cause: assembleRewrite and assembleSeries minted an id on every call, and runStep looks held runs, runs in flight and rejections up by that id.
+    test_first: 9 of the 11 tests of tests/host/rewrite-resume.test.ts failed against the source of 6cabed2 (the other two pin behaviour that stays); all pass on the candidate.
+    verification_method: The branch was assigned before the story, so there is no native attempt or receipt. Node 22.24; the scripts' commands were run as vp test, vp check and vp pack, because this machine's npm is older than devEngines asks for. The repository has no CI.

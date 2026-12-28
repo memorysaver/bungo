@@ -173,6 +173,93 @@ export const FRAMES_SHAPE =
   '      "negatives": ["<a concrete thing that must not appear in this frame>"]\n' +
   "    }\n  ]\n}";
 
+/** The one transition the alignment shape shows when no script is known; replaced by the script's own list. */
+const TRANSITION_EXAMPLE =
+  '[{ "from": null, "to": "scene-1", "holds": "yes", "note": "<short; when no, what the listener cannot carry across>" }]';
+
+/** One handover between two scenes; null stands for the opening or the ending. */
+export interface Handover {
+  from: string | null;
+  to: string | null;
+}
+
+/** Every handover of a script, in order: the opening, each adjacent pair, the ending (D-57). */
+export function handoversOf(scenes: readonly string[]): Handover[] {
+  return [null, ...scenes].map((from, i) => ({ from, to: scenes[i] ?? null }));
+}
+
+/** The handovers as the reviewer is to hand them in, one line each. */
+function handoverList(handovers: readonly Handover[], note: string): string {
+  const lines = handovers.map(
+    (pair) =>
+      `      { "from": ${JSON.stringify(pair.from)}, "to": ${JSON.stringify(pair.to)}, "holds": "<yes|no>", "note": "${note}" }`,
+  );
+  return `[\n${lines.join(",\n")}\n    ]`;
+}
+
+/**
+ * One end of a handover as a reviewer wrote it (D-103). The opening and the
+ * ending are null; left out, or named by the word the host itself uses for
+ * them, they mean the same, unless a scene of the script has that very id.
+ * Undefined is something that names no end at all.
+ */
+function handoverEnd(
+  value: unknown,
+  word: "opening" | "ending",
+  scenes: readonly string[],
+): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") return undefined;
+  return !scenes.includes(value) && value.trim().toLowerCase() === word ? null : value;
+}
+
+/**
+ * What is wrong with a list of verdicts that needs one per handover. A
+ * verdict that is there under another name says so, so the next attempt
+ * mends that and not something else (D-103).
+ */
+function handoverProblems(
+  entries: readonly unknown[],
+  expected: readonly Handover[],
+  words: { list: string; seam: string; opening: string; ending: string },
+): string[] {
+  const scenes = expected.flatMap((pair) => (pair.from === null ? [] : [pair.from]));
+  const read = entries.filter(isRecord).map((entry) => ({
+    entry,
+    from: handoverEnd(entry["from"], "opening", scenes),
+    to: handoverEnd(entry["to"], "ending", scenes),
+  }));
+  const problems: string[] = [];
+  for (const pair of expected) {
+    const name = `${pair.from ?? words.opening} -> ${pair.to ?? words.ending}`;
+    const found = read.find((e) => e.from === pair.from && e.to === pair.to);
+    if (found === undefined) {
+      const near = read.find(
+        (e) =>
+          e.from === pair.from &&
+          !expected.some((other) => other.from === e.from && other.to === e.to),
+      );
+      problems.push(
+        `alignment ${words.list} has no verdict for ${words.seam}${name}${
+          near === undefined
+            ? ""
+            : `: the entry from ${pair.from ?? words.opening} has "to": ${shown(near.entry["to"])}, and it must be "to": ${JSON.stringify(pair.to)}`
+        }`,
+      );
+    } else if (holdsOf(found.entry["holds"]) === null || !nonEmpty(found.entry["note"]))
+      problems.push(
+        `alignment ${words.list} verdict for ${name} needs holds yes or no, and a note`,
+      );
+  }
+  return problems;
+}
+
+/** A value an agent handed in, short enough to be quoted back in a problem. */
+function shown(value: unknown): string {
+  const text = value === undefined ? "nothing" : JSON.stringify(value);
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+}
+
 /** The shape of an alignment, as the agents are told it. */
 export const ALIGNMENT_SHAPE =
   "{\n" +
@@ -199,7 +286,7 @@ export const ALIGNMENT_SHAPE =
   '    "fit": "<yes|partly|no>",\n' +
   '    "notes": "<short: read the whole voiceover aloud in order; does it flow as speech?>",\n' +
   '    "breaks": ["<a fragment sentence, a missing logic bridge, an unclear pronoun or negation, tense or modality that overstates, or a repetition, quoted exactly>"],\n' +
-  '    "transitions": [{ "from": null, "to": "scene-1", "holds": "yes", "note": "<short; when no, what the listener cannot carry across>" }]\n' +
+  `    "transitions": ${TRANSITION_EXAMPLE}\n` +
   "  },\n" +
   '  "visuals": { "mismatches": ["<a visual direction the words contradict, or an on-screen text nobody says or shows>"] },\n' +
   '  "left_out": ["<a gap the script left out, by claim id>"]\n' +
@@ -244,8 +331,18 @@ export function alignmentShape(has: {
   camera: boolean;
   shotBook?: boolean;
   videoPrompt?: boolean;
+  /** The scenes of the script being aligned, in order: every handover is then listed (D-103). */
+  scenes?: readonly string[];
 }): string {
-  const parts = [ALIGNMENT_SHAPE.slice(0, -1)];
+  const listed = has.scenes !== undefined && has.scenes.length > 0 ? handoversOf(has.scenes) : null;
+  const parts = [
+    (listed === null
+      ? ALIGNMENT_SHAPE
+      : ALIGNMENT_SHAPE.replace(TRANSITION_EXAMPLE, () =>
+          handoverList(listed, "<short; when no, what the listener cannot carry across>"),
+        )
+    ).slice(0, -1),
+  ];
   if (has.continuity) parts.push(ALIGNMENT_CONTINUITY_SHAPE);
   if (has.camera) {
     // Under a shot book the camera section gains one verdict per seam
@@ -254,7 +351,12 @@ export function alignmentShape(has: {
       has.shotBook
         ? ALIGNMENT_CAMERA_SHAPE.replace(
             "    ]\n  }",
-            '    ],\n    "pairs": [{ "from": null, "to": "scene-1", "holds": "yes", "note": "<short; when no, what does not carry>" }]\n  }',
+            () =>
+              `    ],\n    "pairs": ${
+                listed === null
+                  ? '[{ "from": null, "to": "scene-1", "holds": "yes", "note": "<short; when no, what does not carry>" }]'
+                  : handoverList(listed, "<short; when no, what does not carry>")
+              }\n  }`,
           )
         : ALIGNMENT_CAMERA_SHAPE,
     );
@@ -837,7 +939,8 @@ export function validateAlignment(
   raw: unknown,
   goalId: string | null,
   options: {
-    seams?: readonly { from: string | null; to: string | null }[];
+    /** The handovers of a shot book's script (D-53). Absent outside a shot book, where sound and frames are not checked (D-103). */
+    seams?: readonly Handover[];
     /** Scene ids in order: fluency transitions must cover opening, each pair, ending (D-57). */
     scenes?: readonly string[];
     /** The rewrite ran in the single-shot video prompt mode (D-67): its section is required. */
@@ -896,13 +999,13 @@ export function validateAlignment(
       "alignment needs a video_prompt section: this rewrite is a single-shot video prompt",
     );
   // The video_prompt section is read only in the mode (D-68): outside it
-  // the key is ignored, as any key bungo does not ask for always was.
+  // the key is ignored, as any key bungo does not ask for always was. So
+  // are sound and frames outside a shot book, which nobody asked for (D-103).
   for (const section of [
     "fluency",
     "continuity",
     "camera",
-    "sound",
-    "frames",
+    ...(options.seams !== undefined ? (["sound", "frames"] as const) : []),
     ...(options.videoPrompt === true ? (["video_prompt"] as const) : []),
   ] as const) {
     const value = raw[section];
@@ -927,45 +1030,28 @@ export function validateAlignment(
     const pairs = isRecord(camera) ? camera["pairs"] : undefined;
     if (!Array.isArray(pairs)) problems.push("alignment camera needs pairs, one verdict per seam");
     else
-      for (const seam of options.seams) {
-        const pair = pairs.find(
-          (entry) => isRecord(entry) && entry["from"] === seam.from && entry["to"] === seam.to,
-        );
-        if (!isRecord(pair))
-          problems.push(
-            `alignment camera.pairs has no verdict for the seam ${seam.from ?? "null"} -> ${seam.to ?? "null"}`,
-          );
-        else if (holdsOf(pair["holds"]) === null || !nonEmpty(pair["note"]))
-          problems.push(
-            `alignment camera.pairs verdict for ${seam.from ?? "null"} -> ${seam.to ?? "null"} needs holds yes or no, and a note`,
-          );
-      }
+      problems.push(
+        ...handoverProblems(pairs, options.seams, {
+          list: "camera.pairs",
+          seam: "the seam ",
+          opening: "null",
+          ending: "null",
+        }),
+      );
   }
   if (options.scenes !== undefined && isRecord(raw["fluency"])) {
-    const pairs: { from: string | null; to: string | null }[] = [
-      { from: null, to: options.scenes[0] ?? null },
-      ...options.scenes
-        .slice(0, -1)
-        .map((id, i) => ({ from: id, to: options.scenes?.[i + 1] ?? null })),
-      { from: options.scenes.at(-1) ?? null, to: null },
-    ];
     const transitions = raw["fluency"]["transitions"];
     if (!Array.isArray(transitions))
       problems.push("alignment fluency needs transitions, one verdict per scene handover");
     else
-      for (const pair of pairs) {
-        const verdict = transitions.find(
-          (entry) => isRecord(entry) && entry["from"] === pair.from && entry["to"] === pair.to,
-        );
-        if (!isRecord(verdict))
-          problems.push(
-            `alignment fluency.transitions has no verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"}`,
-          );
-        else if (holdsOf(verdict["holds"]) === null || !nonEmpty(verdict["note"]))
-          problems.push(
-            `alignment fluency.transitions verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"} needs holds yes or no, and a note`,
-          );
-      }
+      problems.push(
+        ...handoverProblems(transitions, handoversOf(options.scenes), {
+          list: "fluency.transitions",
+          seam: "",
+          opening: "opening",
+          ending: "ending",
+        }),
+      );
   }
   return problems;
 }
@@ -1000,7 +1086,11 @@ export function continuityOf(raw: unknown) {
 }
 
 /** The fluency check of an alignment (D-57); null in records filed before it. */
-export function fluencyCheckOf(raw: unknown): {
+export function fluencyCheckOf(
+  raw: unknown,
+  /** The scenes of the script it is about, so its opening and ending are held as null however they were written (D-103). */
+  scenes: readonly string[] = [],
+): {
   fit: "yes" | "partly" | "no";
   notes: string;
   breaks: string[];
@@ -1018,8 +1108,8 @@ export function fluencyCheckOf(raw: unknown): {
       if (holds === null) return [];
       return [
         {
-          from: typeof entry["from"] === "string" ? entry["from"] : null,
-          to: typeof entry["to"] === "string" ? entry["to"] : null,
+          from: handoverEnd(entry["from"], "opening", scenes) ?? null,
+          to: handoverEnd(entry["to"], "ending", scenes) ?? null,
           holds,
           note: typeof entry["note"] === "string" ? entry["note"] : "",
         },
@@ -1044,7 +1134,11 @@ export function videoPromptCheckOf(raw: unknown) {
 }
 
 /** The camera check of an alignment, as the host holds it; null when not cinematographed. */
-export function cameraCheckOf(raw: unknown): {
+export function cameraCheckOf(
+  raw: unknown,
+  /** The scenes of the script it is about, as for fluencyCheckOf (D-103). */
+  scenes: readonly string[] = [],
+): {
   fit: "yes" | "partly" | "no";
   notes: string;
   breaks: string[];
@@ -1060,8 +1154,8 @@ export function cameraCheckOf(raw: unknown): {
     if (holds === null) return [];
     return [
       {
-        from: typeof pair["from"] === "string" ? pair["from"] : null,
-        to: typeof pair["to"] === "string" ? pair["to"] : null,
+        from: handoverEnd(pair["from"], "opening", scenes) ?? null,
+        to: handoverEnd(pair["to"], "ending", scenes) ?? null,
         holds,
         note: typeof pair["note"] === "string" ? pair["note"] : "",
       },
@@ -1750,7 +1844,7 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "Check fragment sentences that leave the ear hanging (a bare negation, a lone adverb beat, a sudden-resolution claim), " +
       "missing logic bridges between sentences and scenes, pronouns or negations whose target is unclear, " +
       "tense or modality that overstates what exists or will happen, verbs that exaggerate the sourced process, and repetitions that do no work; " +
-      "quote the exact span in every break. Give one verdict per narration transition in fluency.transitions — opening into scene one, each adjacent pair, last scene into the ending — " +
+      'quote the exact span in every break. Give one verdict per narration transition in fluency.transitions — opening into scene one, each adjacent pair, last scene into the ending; the opening is "from": null and the ending is "to": null, and the output shape lists every one this script needs — ' +
       "holds yes only when a listener hearing it once can carry subject, place, time and logic across without inventing a bridge; a no is also listed in fluency.breaks, quoted. " +
       "When the script carries a camera section on its scenes, check the camera after continuity and before the visuals: " +
       "does it stay inside the continuous space with no teleporting between shots, does no effect contradict the physics being explained, " +
@@ -1774,7 +1868,7 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "Last, visuals, secondary: each scene's visual direction must agree with its words. " +
       "Every on-screen text that is not spoken in its scene and not flagged screen-only is named as a mismatch, every time, scene by scene; none is passed over. " +
       "A mismatch is a note, not a refusal. " +
-      "Write alignment.json in exactly the shape given: every list in it — facts.kept, facts.missing, facts.invented, " +
+      "Write alignment.json in exactly the shape given, with a sound or a frames section only when the shape shows one (under a shot book): every list in it — facts.kept, facts.missing, facts.invented, " +
       "visuals.mismatches, left_out, fluency.breaks, continuity.breaks, camera.breaks, sound.breaks, frames.breaks — is a list of plain strings, never a list of objects; fluency.transitions and camera.pairs alone are lists of objects, exactly as shaped. " +
       'For example "breaks": ["scene 2 leaves the continuous space"], not "breaks": [{ "text": "scene 2 leaves the continuous space" }].',
     required: [ALIGNMENT_FILE],
