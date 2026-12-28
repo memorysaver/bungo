@@ -1,6 +1,8 @@
 # Principles from an accepted piece, without being asked
 
-Decisions D-107 and D-108, change C-66, story S-36. Not released.
+Decisions D-107 and D-108, change C-66, story S-36, released in 0.25.0. Since
+0.25.1 it needs no setup (D-109, change C-67, story S-37): see the last
+section, which replaces what is said here of the route and the first file.
 
 ## What was found
 
@@ -101,3 +103,32 @@ In change C-66 (`project-ledger/changes/C-66/specs/converge-on-accept/spec.md`):
 accept-proposes, accept-stands, one-command, missing-at-once,
 first-principles-file, kept-and-locked, other-drift, waiting, dropped-once,
 asked-again, nothing-found, switched-off, rewrite-unheard.
+
+## Since 0.25.1: no setup
+
+The owner, on being told that 0.25.0 needs a `setup.writer` route: it has to
+start by itself, by default on the reviewer's model (2026-12-29). Two things
+stood in the way of that.
+
+**The route.** Without `setup.writer` or a bare `writer`, the setup writer
+takes the route the setup reviewer would: `setup.reviewer`, `reviewer`,
+`copy.reviewer`, in the shared layer (`SETUP_ROUTE_FALLBACK`). Each is a key
+the project filled in, so bungo still picks no model (rule 9), and
+`copy.writer` is still never used. It holds for the other task of that role
+too, the voice samples. Only the shared layer is read, as before: a project
+that routes its reviewer in a brand's or a story's layer alone is still asked
+for a route, and one is enough for both.
+
+**The first principles file.** A new project would still have stopped at its
+first acceptance, for want of a file. `accept` now lays out the empty one that
+`setup converge` did, once there are words to propose from and nothing else
+is missing. The acceptance prints it. It holds no principle, and the person's
+keep is still the only thing that writes one.
+
+**The same model proposes and reviews.** Nothing in the design asks for two
+models. What it asks for is that the review is another run and another role,
+in a fresh context (rule 3, `independentReview`), and that is unchanged. What
+is lost is a second model's eye: what one model misses in its own proposal,
+the same model may miss in review. The checks that do not depend on it stay:
+bungo looks up every quote, and the person decides on each edit. The output
+says which model did which, and a `setup.writer` route separates them.

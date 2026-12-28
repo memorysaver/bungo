@@ -84,12 +84,16 @@ a stub. To set or change an existing story's brand without a terminal:
   and says which key it used; with none it stops with `no_route`. After
   `bungo feel` only `feel.reframer` or `reframer` starts it: a project that
   routes only the extractor sees `feel` as before.
-- Setup work (`bungo setup assist`) is routed from the shared layer,
+- Setup work (`bungo setup assist`, and the principles `bungo accept`
+  proposes) is routed from the shared layer,
   `story-rules/layers/shared.json`: `setup.<role>` first, then the bare
-  `<role>`. The setup reviewer then falls back to `copy.reviewer`, and the
-  output says so; an explicit `setup.reviewer` always wins. No other setup
-  role and no other stage falls back. With none of them set, `setup assist`
-  stops with `no_route` and names `setup.<role>` and the file to add it to.
+  `<role>`. The setup reviewer then falls back to `copy.reviewer`. The setup
+  writer then falls back to what the reviewer would use: `setup.reviewer`,
+  `reviewer`, `copy.reviewer`; never `copy.writer`. The output says so, and
+  an explicit `setup.reviewer` or `setup.writer` always wins. Proposing and
+  reviewing stay two runs, also on one model. No other setup role and no
+  other stage falls back. With none of them set, `setup assist` stops with
+  `no_route` and names `setup.<role>` and the file to add it to.
 - bungo never picks a model. The one fallback is a key of the project's own
   routing, never another agent or model of bungo's.
 

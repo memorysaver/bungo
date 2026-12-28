@@ -277,7 +277,6 @@ describe("the acceptance never depends on the proposal", () => {
     editShared(world, (layer) => {
       layer["routing"] = {
         "copy.writer": { kind: "claude", model: "example", effort: "high" },
-        "copy.reviewer": { kind: "claude", model: "example", effort: "high" },
       };
     });
     fs.appendFileSync(skillFile(), "\nChanged by hand.\n");
@@ -287,9 +286,53 @@ describe("the acceptance never depends on the proposal", () => {
       state: "missing",
       needs: [{ code: "routes" }, { code: "lock" }],
     });
-    expect(all(accepted)).toContain('"setup.writer"');
+    // One route is enough for both, so only one is asked for.
+    expect(all(accepted)).toContain(
+      'Fill in the route in story-rules/layers/shared.json ("setup.reviewer")',
+    );
     expect(all(accepted)).toContain("bungo lock");
     expect(tasks()).toEqual([]);
+  });
+
+  test("without a setup.writer route the reviewer's proposes, in a run of its own, and the output says which model wrote it", async () => {
+    agents();
+    await draft();
+    const route = (model: string) => ({ kind: "claude", model, effort: "high" });
+    const routing = (more: object) =>
+      editShared(world, (layer) => {
+        layer["routing"] = {
+          "copy.writer": route("example-copy-writer"),
+          "copy.reviewer": route("example-reviewer"),
+          ...more,
+        };
+      });
+    routing({});
+    const accepted = await accept("It starts in a scene.");
+    stands(accepted);
+    expect(came(accepted)).toMatchObject({
+      state: "ready",
+      proposed_by: { model: "example-reviewer", route_key: "copy.reviewer" },
+      reviewed_by: { model: "example-reviewer", route_key: "copy.reviewer" },
+    });
+    expect(all(accepted)).toContain(
+      'Proposed by claude example-reviewer (high), the project\'s reviewer route "copy.reviewer" ("setup.writer" was not set). Reviewed by claude example-reviewer (high), in a run of its own.',
+    );
+    const [proposal, review] = runs() as [SetupRunFile, SetupRunFile];
+    expect(proposal.run_id).not.toBe(review.run_id);
+    expect(proposal.run_dir).not.toBe(review.run_dir);
+    expect(proposal.terminal.name).not.toBe(review.terminal.name);
+    expect([proposal.role, review.role]).toEqual(["writer", "reviewer"]);
+
+    // A route of its own still wins.
+    await answer("Neither.");
+    routing({ "setup.writer": route("example-own") });
+    await feel("The ending is flat.");
+    const own = await converge();
+    expect(came(own)).toMatchObject({
+      proposed_by: { model: "example-own", route_key: "setup.writer" },
+      reviewed_by: { model: "example-reviewer" },
+    });
+    expect(all(own)).toContain("Proposed by claude example-own (high). Reviewed by");
   });
 
   test("a project can switch it off, and one that switched the offer off has it off", async () => {
@@ -308,7 +351,7 @@ describe("the acceptance never depends on the proposal", () => {
 });
 
 describe("a new project", () => {
-  test("accept names what is missing; one command lays out the first principles file and goes on", async () => {
+  test("with only the two routes a round needs, the first acceptance lays out the principles file and proposes", async () => {
     const root = path.join(world.root, "..", `${path.basename(world.root)}-new`);
     fs.mkdirSync(root);
     try {
@@ -324,7 +367,6 @@ describe("a new project", () => {
       layer["routing"] = {
         "copy.writer": route,
         "copy.reviewer": route,
-        "setup.writer": route,
       };
       fs.writeFileSync(shared, JSON.stringify(layer, null, 2));
       const small = { ...world, root } as World;
@@ -338,12 +380,11 @@ describe("a new project", () => {
         variant: "v1",
         ...said("It starts in a scene."),
       });
-      expect(came(accepted)).toMatchObject({ state: "missing", needs: [{ code: "principles" }] });
-      const done = await cmdSetup(world.deps, root, "converge", {});
-      expect(all(done)).toContain(
-        "Laid out an empty principles file: story-rules/skills/principles/SKILL.md",
-      );
-      expect(came(done)["state"]).toBe("ready");
+      expect(accepted.exit).toBe(0);
+      const laidOut = "Laid out an empty principles file: story-rules/skills/principles/SKILL.md";
+      expect(all(accepted)).toContain(laidOut);
+      expect(world.progress.join("\n")).toContain(laidOut);
+      expect(came(accepted)["state"]).toBe("ready");
       await cmdSetup(world.deps, root, "principles", {
         ...said("Keep it."),
         keepText: [`add to ${id}: ${RULE}`],

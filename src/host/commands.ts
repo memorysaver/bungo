@@ -5876,25 +5876,27 @@ interface ConvergeNeed {
 function convergeNeeds(project: Project): ConvergeNeed[] {
   const out: ConvergeNeed[] = [];
   const shared = loadSharedLayer(project);
-  const missing: string[] = [];
+  const refused = new Set<string>();
   for (const role of ["writer", "reviewer"] as const) {
     const chosen = setupRouteChoice(shared, role);
+    // A project without a writer's has no reviewer's either: one route serves both (D-109).
     if (!chosen) {
-      missing.push(`${SETUP_SCOPE}.${role}`);
+      if (role === "reviewer")
+        out.unshift({
+          code: "routes",
+          message: `Who reviews principle edits, and proposes them too unless "${SETUP_SCOPE}.writer" names another: ${ROUND_NEEDS.routes([`${SETUP_SCOPE}.${role}`])} The person picks it.`,
+        });
       continue;
     }
+    if (refused.has(chosen.key)) continue;
     try {
       adapterFor(chosen.route.kind);
     } catch (error) {
       if (!(error instanceof BungoError)) throw error;
+      refused.add(chosen.key);
       out.push({ code: "agent", message: `"${chosen.key}": ${error.message}` });
     }
   }
-  if (missing.length > 0)
-    out.unshift({
-      code: "routes",
-      message: `Who proposes and who reviews principle edits: ${ROUND_NEEDS.routes(missing)} The person picks them.`,
-    });
   let sources: SkillSources;
   try {
     sources = loadSources(project);
@@ -5908,7 +5910,7 @@ function convergeNeeds(project: Project): ConvergeNeed[] {
   if (ids.length === 0) {
     out.push({
       code: "principles",
-      message: `A principles file to write into: this project has none yet. \`${CONVERGE}\` lays out an empty one (${RULES_DIR}/skills/principles/SKILL.md), adds it to ${SHARED_REL} and to the lock, and goes on.`,
+      message: `A principles file to write into: this project has none yet. Once the rest is there, \`${CONVERGE}\` lays out an empty one (${RULES_DIR}/skills/principles/SKILL.md), adds it to ${SHARED_REL} and to the lock, and goes on.`,
     });
     return out;
   }
@@ -6056,6 +6058,37 @@ async function toDecide(deps: Deps, project: Project): Promise<{ lines: string[]
 }
 
 /**
+ * Which agent and model wrote the latest proposal, and which reviewed it
+ * (D-109): each from its own run, so it says what was used, not what is
+ * routed now.
+ */
+function convergedBy(project: Project): { lines: string[]; data: Record<string, unknown> } {
+  const proposal = latestHeld(project, "principles");
+  if (!proposal) return { lines: [], data: {} };
+  const review = principlesReviewState(project, proposal)?.review;
+  const reviewRun = review && listSetupRuns(project).find((r) => r.run_id === review.run_id);
+  const who = (run: SetupRunFile) => ({
+    kind: run.route.kind,
+    model: run.route.model,
+    effort: run.route.effort,
+    run_id: run.run_id,
+    ...(run.route_key !== undefined ? { route_key: run.route_key } : {}),
+  });
+  const named = (run: SetupRunFile): string =>
+    `${run.route.kind} ${run.route.model} (${run.route.effort})`;
+  const byReviewer = (SETUP_ROUTE_FALLBACK.writer ?? []).includes(proposal.route_key ?? "");
+  return {
+    lines: [
+      `Proposed by ${named(proposal)}${byReviewer ? `, the project's reviewer route "${proposal.route_key}" ("${SETUP_SCOPE}.writer" was not set)` : ""}.${reviewRun ? ` Reviewed by ${named(reviewRun)}, in a run of its own.` : ""}`,
+    ],
+    data: {
+      proposed_by: who(proposal),
+      ...(reviewRun ? { reviewed_by: who(reviewRun) } : {}),
+    },
+  };
+}
+
+/**
  * Take the person's pending words as far as an agent can (D-107): a proposal,
  * its independent review, and then what the person decides. Nothing here
  * changes a principle: only their keep in `setup principles` does (rule 10).
@@ -6088,7 +6121,11 @@ async function converge(
             `A principles proposal from before still waits for the person's answer (bungo setup ${stage.kind === "ready" ? "principles" : "status"}), so no new one was made. What they said about this piece goes to the next one.`,
           ]);
         const decide = await toDecide(deps, project);
-        return result(stage.kind, [...laidOut, ...decide.lines], decide.data);
+        const by = convergedBy(project);
+        return result(stage.kind, [...laidOut, ...by.lines, ...decide.lines], {
+          ...by.data,
+          ...decide.data,
+        });
       }
       case "in_flight":
         await convergeRun(deps, project, { run_id: stage.run_id });
@@ -6097,23 +6134,33 @@ async function converge(
         else made = true;
         continue;
       case "nothing_proposed":
-        if (made || reviewed)
-          return result("nothing_proposed", [
-            ...laidOut,
-            "The person's words were read for principles, and nothing new came of it: there is nothing for them to decide. Their words go along with what they say next.",
-          ]);
+        if (made || reviewed) {
+          const by = convergedBy(project);
+          return result(
+            "nothing_proposed",
+            [
+              ...laidOut,
+              ...by.lines,
+              "The person's words were read for principles, and nothing new came of it: there is nothing for them to decide. Their words go along with what they say next.",
+            ],
+            by.data,
+          );
+        }
         break;
       case "review_failed":
-        if (made || reviewed)
+        if (made || reviewed) {
+          const by = convergedBy(project);
           return result(
             "review_failed",
             [
               ...laidOut,
+              ...by.lines,
               `The independent review passed none of the proposed principle edits, so there is nothing for the person to decide. The next proposal is given the findings: at the next acceptance with new words, or now with ${CONVERGE}`,
             ],
-            {},
+            by.data,
             trigger === "accept" ? 0 : 1,
           );
+        }
         break;
       default:
         break;
@@ -6151,8 +6198,10 @@ async function converge(
         `Principle skills, or words of the person's, changed while the proposal was made, so it is not shown. For a new one: ${CONVERGE}`,
       );
     let needs = convergeNeeds(project);
-    if (trigger === "command" && needs.length === 1 && needs[0]?.code === "principles") {
+    if (needs.length === 1 && needs[0]?.code === "principles") {
       laidOut.push(...layOutPrinciples(project));
+      // Said now too: what comes after may fail, and the file stays (D-109).
+      if (trigger === "accept") for (const line of laidOut) say(deps, line);
       needs = convergeNeeds(project);
     }
     if (needs.length > 0)
@@ -6364,14 +6413,14 @@ async function setupAssist(
   const task = setupTaskDef(taskArg);
   const shared = loadSharedLayer(project);
   const chosen = setupRouteChoice(shared, task.role);
-  const fallbackKey = SETUP_ROUTE_FALLBACK[task.role];
+  const fallbackKeys = SETUP_ROUTE_FALLBACK[task.role] ?? [];
   const sharedFile = `${RULES_DIR}/layers/shared.json`;
   if (!chosen) {
     const key = `${SETUP_SCOPE}.${task.role}`;
     throw configError(
       "no_route",
       [
-        `No agent route is configured for the ${task.role} of setup task ${task.id}. It is looked up in the shared layer, ${sharedFile} ("routing"), as "${key}", then "${task.role}"${fallbackKey !== undefined ? `, then "${fallbackKey}"` : ""}, and none of them is set.`,
+        `No agent route is configured for the ${task.role} of setup task ${task.id}. It is looked up in the shared layer, ${sharedFile} ("routing"), as "${key}", then ${[task.role, ...fallbackKeys].map((k) => `"${k}"`).join(", then ")}, and none of them is set.`,
         `Add "${key}" to "routing" in ${sharedFile}, for example:`,
         `  "routing": { "${key}": {"kind":"<agent cli>","model":"<model>","effort":"<effort>"} }`,
         "bungo does not pick a model.",
@@ -6379,7 +6428,7 @@ async function setupAssist(
       {
         key,
         file: sharedFile,
-        looked_up: [key, task.role, ...(fallbackKey !== undefined ? [fallbackKey] : [])],
+        looked_up: [key, task.role, ...fallbackKeys],
       },
     );
   }
@@ -6408,9 +6457,9 @@ async function setupAssist(
   let scope: WorkPacket["scope"];
   let earlierInput: WorkPacket["earlier"];
   const assistWarnings: string[] = [];
-  if (chosen.key === fallbackKey)
+  if (fallbackKeys.includes(chosen.key))
     assistWarnings.push(
-      `"${SETUP_SCOPE}.${task.role}" is not routed in ${sharedFile}, so the ${task.role} of setup work uses the copy stage's route "${chosen.key}" (${chosen.route.kind} ${chosen.route.model}). Add "${SETUP_SCOPE}.${task.role}" there to route it on its own.`,
+      `"${SETUP_SCOPE}.${task.role}" is not routed in ${sharedFile}, so the ${task.role} of setup work uses ${task.role === "reviewer" ? "the copy stage's" : "the reviewer's"} route "${chosen.key}" (${chosen.route.kind} ${chosen.route.model}). Add "${SETUP_SCOPE}.${task.role}" there to route it on its own.`,
     );
   const addText = (name: string, to: string, value: unknown): void => {
     const text = `${JSON.stringify(value, null, 2)}\n`;
@@ -6946,6 +6995,7 @@ async function setupAssist(
     schema: "bungo-setup-run/v1",
     run_id: runId,
     task: task.id,
+    route_key: chosen.key,
     role: task.role,
     round,
     attempt,
@@ -10059,7 +10109,7 @@ export async function cmdInit(
       `Optional: put your principle and style skills under ${RULES_DIR}/skills/, register them in ${RULES_DIR}/skill-sources.json and in the layer's "skills", then run: bungo lock`,
     );
     steps.push(
-      `Optional: add "setup.writer" to the routes in ${SHARED_REL}: who proposes principles from what you say, each time you accept a piece. You keep or drop each one.`,
+      `Nothing to set up for principles: each time you accept a piece, your reviewer's agent and model propose some from what you said, and you keep or drop each one. Optional: "setup.writer" in the routes in ${SHARED_REL} has another one propose them.`,
     );
     if (options.genre === undefined)
       steps.push(

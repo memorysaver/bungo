@@ -58,6 +58,11 @@ time or run it in the background. The acceptance stands whatever comes of
 it. If the command is cut off or this part fails, do not accept again: run
 `bungo setup converge`, which goes on where it stopped.
 
+It needs no setup. The project's reviewer route proposes, unless
+`setup.writer` names another, and a project with no principles file gets an
+empty one, laid out and locked. The first line says which agent and model
+proposed and which reviewed.
+
 What it prints under "Principles, from what the person said" is one of:
 
 - **Edits to keep or drop.** Show your person each one in full, with the
@@ -68,10 +73,9 @@ What it prints under "Principles, from what the person said" is one of:
   for it in their own words.
 - **A conflict with a principle on record.** Show both passages and relay
   what they decide with `bungo setup decide`; then the edits are offered.
-- **Something that is missing**, such as a route for `setup.writer`. It
-  names everything at once. The routes are your person's to pick. Then run
-  `bungo setup converge`; it lays out a first principles file when the
-  project has none.
+- **Something that is missing**: a lock that does not hold, or a route in a
+  project whose shared layer routes no reviewer. It names everything at
+  once. A route is your person's to pick. Then run `bungo setup converge`.
 - **A proposal from before still waits.** Offer that one; no new one is
   made until it is answered.
 - **Nothing to decide.** Say nothing of it.

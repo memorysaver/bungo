@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.25.1 (2026-12-29)
+
+**Nothing to do when you upgrade.** The `setup.writer` route that 0.25.0 asked for is optional now. A project that added it keeps using it.
+
+Accepting a piece proposes principles with no setup (D-109, change C-67, story S-37; docs/design/converge-on-accept.md, "Since 0.25.1").
+
+- **Without a `setup.writer` route, the reviewer's proposes.** bungo looks in `story-rules/layers/shared.json` for `setup.writer`, `writer`, then what reviews: `setup.reviewer`, `reviewer`, `copy.reviewer`. `copy.writer` is never used, and bungo still picks no model of its own. The voice samples of `bungo setup assist samples` are routed the same way.
+- **The proposal and its review stay two runs**, each in a fresh context, also when one model does both. A `setup.writer` route gives the proposal to another one.
+- **The output says which agent and model proposed and which reviewed**, and which route was used when it is the reviewer's (`proposed_by` and `reviewed_by` in `principles_convergence` of `--json`).
+- **The first acceptance of a new project proposes too.** `bungo accept` lays out an empty principles file where a project has none, registers it and locks it, as `bungo setup converge` did. 0.25.0 stopped there and named the command.
+- **What is still asked for:** one route, `setup.reviewer`, in a project whose shared layer routes no reviewer (a reviewer routed in a brand's or a story's layer alone is not looked at), and `bungo lock` where a principle skill changed by hand. The acceptance stands either way.
+- `bungo init` and the bundled skill say that principles need no setup. Before, they named the route among the optional steps and what a first round needs.
+
 ## 0.25.0 (2026-12-29)
 
 **To do when you upgrade a project:** name who proposes principles, as a route for `setup.writer` in `story-rules/layers/shared.json`:

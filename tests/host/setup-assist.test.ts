@@ -218,13 +218,15 @@ describe("the setup reviewer falls back to the copy stage's reviewer (D-23)", ()
 });
 
 describe("project setup with an agent assisting: the person leads", () => {
-  test("a setup role without a route is not dispatched; setup.<role> in the shared layer names it", async () => {
+  test("a setup role without a route, its own or the reviewer's, is not dispatched; setup.<role> in the shared layer names it", async () => {
     await confirmGoal();
     const layer = JSON.parse(fs.readFileSync(sharedLayer(), "utf8")) as {
       routing: Record<string, unknown>;
     };
     const writer = layer.routing["writer"];
+    const reviewer = layer.routing["reviewer"];
     delete layer.routing["writer"];
+    delete layer.routing["reviewer"];
     fs.writeFileSync(sharedLayer(), JSON.stringify(layer));
     expect(await code(() => cmdSetup(world.deps, world.root, "assist", { task: "samples" }))).toBe(
       "no_route/2",
@@ -237,6 +239,7 @@ describe("project setup with an agent assisting: the person leads", () => {
     expect(world.hc.calls).toEqual([]);
     expect(fs.existsSync(path.join(world.root, ".bungo", "runs"))).toBe(false);
 
+    layer.routing["reviewer"] = reviewer;
     layer.routing["setup.writer"] = { kind: "codex", model: "example-setup-model", effort: "low" };
     fs.writeFileSync(sharedLayer(), JSON.stringify(layer));
     const dry = await cmdSetup(world.deps, world.root, "assist", { task: "samples", dryRun: true });

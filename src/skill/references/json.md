@@ -100,7 +100,9 @@ be recovered from them.
 `needs` (each `code` and `message`), `waiting` (an earlier proposal is not
 answered), `review_failed`, `nothing_proposed`, `nothing_new`,
 `nothing_pending`, and from `accept` alone `off` and `failed` with
-`problem`. Whatever it is, `accept` exits 0: the acceptance is on record.
+`problem`. `proposed_by` and `reviewed_by` say which agent did it: `kind`,
+`model`, `effort`, `run_id` and `route_key`, the key of the project's
+routing it came from. Whatever it is, `accept` exits 0: the acceptance is on record.
 
 `bungo setup status` carries `principles_convergence`: `pending`, `stage`
 (`none`, `in_flight`, `stale`, `held`, `review_failed`,
