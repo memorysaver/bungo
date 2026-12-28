@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.25.0 (2026-12-29)
+
+**To do when you upgrade a project:** name who proposes principles, as a route for `setup.writer` in `story-rules/layers/shared.json`:
+
+```json
+"routing": { "setup.writer": { "kind": "<agent CLI>", "model": "<model>", "effort": "<effort>" } }
+```
+
+Without that route, or a bare `writer` one, `bungo accept` records the acceptance as before, says that the route is missing, and proposes nothing. bungo picks no model, so a new project does not have the route either: `bungo init` names it among the optional steps. The proposal is reviewed on `setup.reviewer`, else `copy.reviewer`.
+
+Three things changed: accepting a piece proposes principles by itself, a round knows everything the person said about the piece, and a rejected rewrite is gone on with.
+
+### Accepting a piece proposes principles (D-107, D-108, change C-66, story S-36; docs/design/converge-on-accept.md)
+
+- **`bungo accept` goes on by itself.** Once the acceptance is on record, one agent proposes edits to the principles from what the person said that no update answered yet, what they said on accepting included, and another reviews them. The person only keeps or drops each one. An edit that conflicts with a principle on record is put to them as a conflict first. It takes two agent runs; the first one after the upgrade also reads what was said at earlier acceptances.
+- **The acceptance never depends on it.** It is recorded first. When hc is not there, a run fails or something is not set up, the command says what happened and still exits 0.
+- **New command `bungo setup converge`**: the same without an acceptance. It goes on where an earlier one stopped, names everything that is missing at once, and lays out a first principles file where a project has none.
+- **What the person keeps is in force from the next round.** bungo writes it into the skill and updates that skill's lock, when the skill was as locked before; else it names `bungo lock`.
+- **Nothing is asked twice.** While a proposal waits for an answer no new one is made. An edit the person dropped is not shown again unless they ask for it in their own words; the same thing in other words is the reviewer's to catch.
+- **A rewrite waits for the person's words.** Once a rewrite is on record, the very same request is refused (`rewrite_waiting_for_reaction`, exit 3) until something they said, or new material, is on record since. `--fresh` writes it anyway, also after a change of settings alone.
+- `"compounding": {"propose_on_accept": false}` in a rules layer switches the proposal off. A project with `offer_on_iterate: false` has it off already.
+
+### A round knows what was said before (D-105, D-106, change C-65, story S-35; docs/design/earlier-words.md; issue 84, step one)
+
+- **Later rounds and rewrites are given everything the person said about the piece**, each with the text it was about, and what they took and passed over. It is history: what they said last outranks it. Before, a round was given only the reaction it answers, and a rewrite of the accepted copy nothing.
+- **The review may name one thing every variant does that nobody asked for**, with the words of each variant that show it. bungo looks the words up in the drafts; that nobody asked for it is the reviewer's reading.
+- **What the writer was not sure about is printed** (`open_questions`), by `draft` and `round` and in `--json`. Nothing waits for an answer.
+
+### A rejected rewrite is gone on with (D-103, D-104, change C-64, stories S-33 and S-34; docs/design/rewrite-retries.md; issues 86 and 85)
+
+- **The same command goes on with an unfinished rewrite.** Until a rewrite is on record, `bungo rewrite` with the same style, base, person, reaction and episode keeps its rewrite id. The brief, the script and the camera are used again where what they are given has not changed, a step still at work is waited for again, and the step that was rejected is told why. Before, every run minted a new id and did everything again. A rewrite left unfinished by an earlier version starts anew once.
+- **`--fresh` starts a new rewrite** and uses nothing the unfinished one holds. It names the one it leaves, and a terminal of it that may still be running.
+- **The hint to run it again is the whole command**, with `--from`, `--from-rewrite`, `--series` and `--episode` as they were given.
+- **`bungo series draft` goes on the same way**, `--fresh` included.
+- **The reviewer is given every handover of the script.** The output shape of the align step lists each entry of `fluency.transitions`, and under a shot book of `camera.pairs`, by the script's own scene ids, from `"from": null` to `"to": null`. `"ending"`, `"opening"` and a key left out are read as null. An entry under another name is quoted in the problem, with what it must be.
+- **`sound` and `frames` are checked only under a shot book**, where they are asked for.
+- **A rejection says where the rejected files are**, for every step.
+- `--json` of `rewrite` and `series draft`: `assembly.unfinished` (`id`, `held`, `terminals`, `resumed`) when there is one. A held step is no longer used for another style or setting. A script, a bible and the origin of a reaction in the voice log are read from the runs the record names.
+
 ## 0.24.2 (2026-12-18)
 
 What a script gives and the template of 0.24.1 dropped is back in the model prompt of `bungo video-prompt`, in the same format of three blocks (docs/design/video-prompt.md, "What 0.24.2 gives back", D-99 to D-101, change C-62, which replaces C-59, story S-31).
