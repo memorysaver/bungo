@@ -16,6 +16,8 @@ import {
 import {
   type DraftRecord,
   DRAFT_STEPS,
+  habitOf,
+  openQuestionsOf,
   draftPlan,
   draftPlanProblems,
   draftState,
@@ -374,6 +376,66 @@ describe("what a draft round hands in", () => {
         EXPECTED,
       ).join(),
     ).toContain("notes are short");
+  });
+
+  test("one direction may be about what every variant does unasked, with the words that show it (D-106)", () => {
+    const [d1, d2, d3] = REVIEW.directions;
+    const lines = [
+      { variant: "v1", line: "this one tells you which" },
+      { variant: "v2", line: "you will know which" },
+    ];
+    const with_ = (...directions: unknown[]) =>
+      validateDraftReview({ ...REVIEW, directions }, EXPECTED);
+    expect(with_({ ...d1, in_every_variant: lines }, d2, d3)).toEqual([]);
+    // Left out, null or empty, it is an ordinary direction.
+    expect(with_({ ...d1, in_every_variant: null }, { ...d2, in_every_variant: [] }, d3)).toEqual(
+      [],
+    );
+    expect(
+      with_({ ...d1, in_every_variant: lines }, { ...d2, in_every_variant: lines }, d3),
+    ).toContain("only one direction may have in_every_variant; 2 have it");
+    expect(
+      with_({ ...d1, in_every_variant: [{ variant: "v9", line: "" }] }, d2, d3).join(),
+    ).toContain("is not one of the variants");
+    expect(with_({ ...d1, in_every_variant: "all" }, d2, d3).join()).toContain("must be a list");
+  });
+
+  test("the host looks the words up; what it does not find is said and throws nothing away", () => {
+    const variant = (id: string, text: string) => ({ id, approach: id, text }) as never;
+    const variants = [
+      variant("v1", "A rule first. This one tells you which."),
+      variant("v2", "Sunday night. You will know which."),
+    ];
+    const direction = (in_every_variant?: { variant: string; line: string }[]) => ({
+      id: "d2",
+      label: "x",
+      change: "y",
+      ...(in_every_variant ? { in_every_variant } : {}),
+    });
+    const both = [
+      { variant: "v1", line: "This one tells you which." },
+      { variant: "v2", line: "You will know which." },
+    ];
+    expect(habitOf([direction()], variants)).toBeNull();
+    expect(habitOf([direction(both)], variants)).toMatchObject({ direction: "d2", holds: true });
+    expect(habitOf([direction(both.slice(0, 1))], variants)).toMatchObject({
+      holds: false,
+      missing: ["v2"],
+    });
+    const wrong = [both[0]!, { variant: "v2", line: "This one tells you which." }];
+    expect(habitOf([direction(wrong)], variants)).toMatchObject({ holds: false, missing: [] });
+    // A word or two is in any text and shows nothing.
+    const short = [both[0]!, { variant: "v2", line: "You" }];
+    expect(habitOf([direction(short)], variants)?.holds).toBe(false);
+    expect(habitOf([direction(both)], variants.slice(0, 1))).toBeNull();
+  });
+
+  test("the writer's open questions are read leniently: a note, never a reason to refuse", () => {
+    expect(openQuestionsOf({ open_questions: ["  Which   ending? ", "", 3] })).toEqual([
+      "Which ending?",
+    ]);
+    for (const raw of [null, {}, { open_questions: "one" }])
+      expect(openQuestionsOf(raw)).toEqual([]);
   });
 
   test("a review counts only for the bytes it was given, and notes each bar only when the project has a standard", () => {
