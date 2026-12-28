@@ -41,6 +41,12 @@ host's copy of it, checked against the digest the acceptance recorded. A
 story with no draft round and no accepted text of the person's has nothing
 to rewrite: write one first.
 
+The brief, the writer, the cinematographer and the reviewer are also given
+what the person said about the copy on the way there, and which variant they
+took and passed over, with the texts they read. It is history, not a list of
+changes: the copy they took has mostly answered it already. You do not need
+to say it again in a direction.
+
 ## Iterating a rewrite
 
 A rewrite is polished the way a round is: the person says how it reads,

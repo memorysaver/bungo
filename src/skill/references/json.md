@@ -68,7 +68,15 @@ In `draft` and `round`:
   `passages`: `source.url`, `source.title`, `where`, `quote`,
   `source.retrieved_at`) or `unfilled` (and `why`, `note`), and what bungo
   `rejected`. Null when nothing was fetched.
+- `open_questions`: what the writer was not sure about, in its own words; an
+  empty list when it named nothing. Nothing waits for an answer.
 - `review.directions`: the directions, in the order their numbers follow.
+- `in_every_variant`: the one direction that is about something every variant
+  does and nobody asked for, or null: `direction` (its id), `lines` (each
+  `variant`, `line`, and `found`: bungo found those words in that variant),
+  `missing` (variants the reviewer gave no words of) and `holds` (true when
+  the words were found in every variant). That nobody asked for it is the
+  reviewer's reading, and bungo does not check it.
 
 A source of a person's words is `{"kind": "human"}` when typed at a
 terminal, `{"kind": "relayed", "said_at", "words_sha256"}` when you relayed

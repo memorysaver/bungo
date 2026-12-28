@@ -93,11 +93,25 @@ Show your person these parts, in this order, and say what each is:
    what is still a gap.
 4. **The variants**, in full, each with its one line on what it tries. Do
    not shorten or rewrite them.
-5. **The reviewer's notes**, and what it rejected: terms used and never
+5. **What the writer was not sure about**, when it named anything. Read the
+   questions out as they are. Nothing waits for an answer; when your person
+   answers one, it is part of how the round reads: relay it with
+   `bungo feel`.
+6. **The reviewer's notes**, and what it rejected: terms used and never
    explained, rhetorical lines with no real quote behind them.
-6. **The directions** the next round could take, with their numbers.
+7. **The directions** the next round could take, with their numbers. One of
+   them may be about something every variant does and nobody asked for; the
+   words that show it are printed under it. Say it plainly: this is the
+   writer's habit, not your person's choice, and they may like it. That
+   nobody asked for it is the reviewer's reading; bungo only looked the
+   words up.
 
 Then ask: how does it read? Do not suggest an answer.
+
+What your person said about earlier rounds of this piece, and which variant
+they took and passed over, is given to the next round's brief, writer and
+reviewer, each with the text it was about. You do not repeat it for them, and
+you do not add a reason your person did not give.
 
 ## What you do not do with a round
 

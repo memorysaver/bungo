@@ -80,6 +80,7 @@ import {
   validateBrief,
 } from "../core/brief.ts";
 import { digestJson, sha256, treeDigest } from "../core/digest.ts";
+import { type EarlierWords, earlierWords } from "../core/earlier.ts";
 import {
   applyRecheck,
   checkFill,
@@ -115,6 +116,9 @@ import {
   type DraftState,
   draftState,
   draftStep,
+  type HabitCheck,
+  habitOf,
+  openQuestionsOf,
   type DraftStepDef,
   type DraftStepId,
   type FactCheckDoc,
@@ -306,6 +310,7 @@ import {
   draftBounds,
   type PacketBrief,
   type PacketDraft,
+  type PacketEarlier,
   type PacketFeedback,
   type PacketFetched,
   type PacketFill,
@@ -11431,6 +11436,8 @@ interface StepPlan {
   scenes?: string[];
   material: PacketDraft["material"];
   reaction?: PacketDraft["reaction"];
+  /** What the person said about the piece before the words this step answers (D-105). */
+  earlier?: PacketEarlier;
   feedback?: PacketFeedback;
   seeds?: PacketDraft["seeds"];
   /** The fill step: the gaps it is sent to fetch for. */
@@ -11492,6 +11499,95 @@ interface StepPlan {
 /** Whether a round is a rewrite of a base draft the person attached (D-24). */
 function hasBaseDraft(asm: Assembly): boolean {
   return asm.material.some((m) => m.kind === BASE_DRAFT_KIND);
+}
+
+/** The steps that are given what the person said earlier about the piece (D-105). */
+const EARLIER_READERS: readonly DraftStepId[] = [
+  "brief",
+  "write",
+  "review",
+  "rewrite",
+  "cinematography",
+  "align",
+];
+
+/**
+ * The packet input that holds the text some earlier words were about, added
+ * once however often it was spoken of. A text the step is given anyway is
+ * named where it is. History never stops a step: a text the host cannot
+ * vouch for any more is left out, and the prompt says so.
+ */
+function earlierText(
+  asm: Assembly,
+  entry: EarlierWords,
+  inputs: readonly PacketInput[],
+  addText: (name: string, to: string, value: unknown) => void,
+): string | null {
+  const once = (name: string, value: () => unknown): string => {
+    if (!inputs.some((i) => i.name === name)) addText(name, `packet/inputs/${name}.json`, value());
+    return name;
+  };
+  const { about, took } = entry;
+  try {
+    if (took?.kind === "own-text")
+      return once(`earlier/own-text-${took.sha256.slice(0, 12)}`, () => {
+        const file = path.join(asm.project.root, ...took.copy.split("/"));
+        if (!exists(file) || hashFile(file) !== took.sha256)
+          throw conflict("evidence_changed", `${took.copy} no longer matches its digest.`);
+        return { schema: "bungo-earlier-own-text/v1", text: fs.readFileSync(file, "utf8") };
+      });
+    switch (about.kind) {
+      case "round": {
+        const given = "previous/write/variants.json";
+        if (asm.loop.latest?.id === about.draft && inputs.some((i) => i.name === given))
+          return given;
+        const record = asm.loop.rounds.find((r) => r.id === about.draft);
+        if (!record) return null;
+        return once(`earlier/round-${about.round}`, () => ({
+          schema: "bungo-earlier-round/v1",
+          round: about.round,
+          variants: readRound(asm.project, record, asm.story).variants.map((v) => ({
+            id: v.id,
+            approach: v.approach,
+            text: v.text,
+          })),
+        }));
+      }
+      case "rewrite": {
+        if (
+          asm.rewrite?.previous?.id === about.rewrite &&
+          inputs.some((i) => i.name === "previous-script")
+        )
+          return "previous-script";
+        const record = asm.story.records.find(
+          (r): r is RewriteRecord => r.type === "rewrite" && r.id === about.rewrite,
+        );
+        if (!record) return null;
+        return once(`earlier/${about.rewrite}`, () => ({
+          schema: "bungo-earlier-script/v1",
+          rewrite: about.rewrite,
+          style: record.style,
+          script: readRewriteScript(asm.project, asm.story.id, record).script,
+        }));
+      }
+      case "series": {
+        const record = asm.story.records.find(
+          (r): r is SeriesRecord => r.type === "series" && r.id === about.series,
+        );
+        if (!record) return null;
+        return once(`earlier/${about.series}`, () => ({
+          schema: "bungo-earlier-bible/v1",
+          series: about.series,
+          bible: readSeriesBible(asm.project, asm.story.id, record).bible,
+        }));
+      }
+      case "own-text":
+        return null;
+    }
+  } catch (error) {
+    if (error instanceof BungoError) return null;
+    throw error;
+  }
 }
 
 /** Everything one step of a round is given. Nothing is written here. */
@@ -11963,6 +12059,26 @@ function planStep(
       previous: "previous",
     };
   }
+  // What they said before that about this piece, and what they took and passed
+  // over, each with the text it was about: a third round knows what they liked
+  // in the first, and a rewrite what they said about the copy (D-105).
+  let earlier: PacketEarlier | undefined;
+  if (EARLIER_READERS.includes(step.def.id) && !asm.series) {
+    // The one reaction this step is given on its own, above, is not said twice.
+    const answers = reaction ? (rwReaction ?? said) : null;
+    const entries = earlierWords(asm.story, answers?.id ?? null).map((entry) => {
+      const readIn = earlierText(asm, entry, inputs, addText);
+      return { ...entry, ...(readIn !== null ? { read_in: readIn } : {}) };
+    });
+    if (entries.length > 0) {
+      addText("earlier-words", "packet/inputs/earlier-words.json", {
+        schema: "bungo-earlier-words/v1",
+        note: "What the person said earlier about this piece, and what they took and passed over, oldest first. Read from the ledger; their words are unedited. History, not a list of orders: each was said about the text named beside it, and what they said last outranks it.",
+        entries,
+      });
+      earlier = { input: "earlier-words", entries };
+    }
+  }
   // What the reaction comes down to, entry by entry: the writer answers each,
   // and the reviewer says for each whether the drafts did.
   let feedback: PacketFeedback | undefined;
@@ -12079,6 +12195,7 @@ function planStep(
     variantIds,
     material,
     ...(reaction ? { reaction } : {}),
+    ...(earlier ? { earlier } : {}),
     ...(feedback ? { feedback } : {}),
     ...(seeds ? { seeds } : {}),
     ...(fill ? { fill } : {}),
@@ -12131,6 +12248,7 @@ function buildStep(
     material: plan.material,
     ...(plan.reaction ? { reaction: plan.reaction } : {}),
     ...(plan.ownText ? { own_text: plan.ownText } : {}),
+    ...(plan.earlier ? { earlier: plan.earlier } : {}),
     ...(plan.feedback ? { feedback: plan.feedback } : {}),
     ...(plan.seeds ? { seeds: plan.seeds } : {}),
     ...(plan.brief ? { brief: plan.brief } : {}),
@@ -13083,6 +13201,8 @@ async function recheckStep(
 
 interface RoundContent {
   variants: Variant[];
+  /** What the writer was not sure about, in its own words; empty when it named nothing. */
+  openQuestions: string[];
   review: DraftReviewDoc;
   factCheck: FactCheckDoc | null;
   /** The feedback the round was written to answer; null for a round that had none. */
@@ -13116,8 +13236,10 @@ function readRound(project: Project, record: DraftRecord, story: Story): RoundCo
     }
     return readCandidateJson(dir, draftStep(step).required[0] ?? "");
   };
+  const written = read("write");
   return {
-    variants: variantsOf(read("write")),
+    variants: variantsOf(written),
+    openQuestions: openQuestionsOf(written),
     review: read("review") as DraftReviewDoc,
     factCheck: read("fact-check") as FactCheckDoc | null,
     feedback:
@@ -13474,8 +13596,30 @@ function rhetoricLines(content: RoundContent): string[] {
   return lines;
 }
 
-function directionLines(directions: readonly Direction[]): string[] {
-  return directions.map((d, i) => `  ${i + 1}. ${d.label}: ${d.change}`);
+function directionLines(
+  directions: readonly Direction[],
+  habit: HabitCheck | null = null,
+): string[] {
+  return directions.flatMap((d, i) => [
+    `  ${i + 1}. ${d.label}: ${d.change}`,
+    ...(habit?.direction === d.id ? habitLines(habit) : []),
+  ]);
+}
+
+/** Under the direction about what every variant does unasked: the words that show it, looked up by the host (D-106). */
+function habitLines(habit: HabitCheck): string[] {
+  if (!habit.holds) {
+    const without = [
+      ...new Set([...habit.missing, ...habit.lines.filter((l) => !l.found).map((l) => l.variant)]),
+    ];
+    return [
+      `     The reviewer says every variant does this; bungo did not find the words it gave for ${without.join(", ")}.`,
+    ];
+  }
+  return [
+    "     Every variant does this, and the reviewer found nothing that asked for it:",
+    ...habit.lines.filter((l) => l.found).map((l) => `       ${l.variant}: "${l.line}"`),
+  ];
 }
 
 /** What a variant says it removed or rewrote of the base draft, in the writer's words (D-24). */
@@ -13499,6 +13643,12 @@ function roundLines(content: RoundContent, standardTitle: string | null): string
     lines.push(`── Variant ${variant.id}: ${variant.approach} ──`, variant.text.trimEnd(), "");
     lines.push(...baseChangeLines(variant));
   }
+  if (content.openQuestions.length > 0)
+    lines.push(
+      "── What the writer was not sure about (nothing waits for an answer) ──",
+      ...content.openQuestions.map((question) => `  - ${question}`),
+      "",
+    );
   const review = content.review;
   lines.push("── Reviewer's notes (an independent run; it wrote none of the above) ──");
   lines.push(`Principles for this genre (${review.principles.fit}): ${review.principles.notes}`);
@@ -13529,7 +13679,10 @@ function roundLines(content: RoundContent, standardTitle: string | null): string
     ...rhetoricLines(content),
     ...reframeAnswerLines(content),
   );
-  lines.push("Directions the next round could take:", ...directionLines(review.directions));
+  lines.push(
+    "Directions the next round could take:",
+    ...directionLines(review.directions, habitOf(review.directions, content.variants)),
+  );
   return lines;
 }
 
@@ -13602,7 +13755,9 @@ export function cmdRound(
       revision: story.revision,
       draft: latest,
       variants: content.variants,
+      open_questions: content.openQuestions,
       review: content.review,
+      in_every_variant: habitOf(content.review.directions, content.variants),
       fact_check: content.factCheck,
       feedback: content.feedback
         ? { id: content.feedback.id, status: content.feedback.status }
@@ -13993,7 +14148,9 @@ export async function cmdDraft(
       revision: story.revision,
       draft: record,
       variants: content.variants,
+      open_questions: content.openQuestions,
       review: content.review,
+      in_every_variant: habitOf(content.review.directions, content.variants),
       fact_check: content.factCheck,
       feedback: content.feedback
         ? { id: content.feedback.id, status: content.feedback.status }

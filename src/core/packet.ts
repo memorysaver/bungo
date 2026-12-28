@@ -47,6 +47,7 @@ import {
   type RoleId,
   type StageId,
 } from "./model.ts";
+import { aboutText, type PacketEarlierWords } from "./earlier.ts";
 import type { GoalRecord } from "./next.ts";
 import {
   NOTHING_REASONS,
@@ -155,6 +156,12 @@ export interface PacketDraft {
    * that holds the host's copy, and its digest.
    */
   own_text?: { input: string; sha256: string };
+  /**
+   * What the person said about this piece before the words this step answers,
+   * and what they took and passed over, oldest first (D-105): the steps of a
+   * round and of a rewrite. Absent when they had said nothing else.
+   */
+  earlier?: PacketEarlier;
   /** What that reaction comes down to, entry by entry, when it was taken apart. */
   feedback?: PacketFeedback;
   /** The reader card and the material check of this round, for the steps that come after the brief. */
@@ -486,6 +493,12 @@ export interface PacketBrief {
   reader: ReaderCard;
   /** Every claim, after the host looked the cited passage up in its own copy of the material. */
   claims: CheckedClaim[];
+}
+
+/** What the person said earlier about the piece, and the input that holds it (D-105). */
+export interface PacketEarlier {
+  input: string;
+  entries: PacketEarlierWords[];
 }
 
 export interface PacketFeedback {
@@ -1161,6 +1174,59 @@ function feedbackLines(feedback: PacketFeedback): string[] {
   return lines;
 }
 
+/**
+ * What the person said earlier about this piece (D-105). It is history: each
+ * entry is about a text that may be gone, so it is never put as an order
+ * for this step (LL-7), and what they said last outranks it.
+ */
+function earlierSection(earlier: PacketEarlier, step: DraftStepId, answers: boolean): string[] {
+  const lines = [
+    "## What the person said earlier about this piece",
+    "",
+    `Oldest first, in their own words, each with what it was said about (input \`${earlier.input}\`). ${answers ? "What they said last, above, is what this step answers and outranks all of it." : "Where two of them differ, the later one holds."}`,
+    "",
+  ];
+  for (const entry of earlier.entries) {
+    lines.push(
+      `- ${aboutText(entry)}.${entry.read_in !== undefined ? ` The text they read: input \`${entry.read_in}\`.` : " The host has no copy of that text it can vouch for."}${entry.replayed_from !== undefined ? ` Replayed from ${entry.replayed_from}; the person has not confirmed these words.` : ""}`,
+    );
+    if (entry.words.trim() !== "") lines.push(...quoted(entry.words).map((line) => `  ${line}`));
+    else lines.push("  They said nothing with it.");
+    if (entry.direction)
+      lines.push(
+        entry.direction.from === "reviewer"
+          ? `  The direction they chose then: ${entry.direction.label}: ${entry.direction.change}`
+          : `  The direction they gave then: ${entry.direction.words}`,
+      );
+  }
+  lines.push(
+    "",
+    "This is history, not a list of orders. Each was said about the text they had in front of them: a fault they named may be mended by now, so look at that text before you act on it.",
+  );
+  if (step === "brief")
+    lines.push(
+      "Who they said the reader is, and a part they took out of the piece, still hold unless they said otherwise since.",
+    );
+  else if (step === "write")
+    lines.push(
+      "What they liked stays, and what they took out stays out, unless they said otherwise since. Which version they took says that they took it, not why: do not make up a reason they did not give.",
+    );
+  else if (step === "review")
+    lines.push(
+      "Say in the notes on a variant where it loses something they said they liked, or brings back something they took out. Do not hold a variant to a fault that was in another text.",
+    );
+  else if (step === "align")
+    lines.push(
+      "Say in your notes where the script loses something they said they liked, or brings back something they took out. Do not hold it to a fault that was in another text.",
+    );
+  else
+    lines.push(
+      "What they said about the copy is mostly answered in the copy they took: it is no reason to change its words. Use it for what the copy leaves open here, such as what to put first, what to dwell on and how strong a moment is. What they said about another script or episode of this piece holds here too where the same thing would come back.",
+    );
+  lines.push("");
+  return lines;
+}
+
 function feedbackStatusLine(feedback: PacketFeedback): string {
   return feedback.status === "confirmed"
     ? `The person went through these entries and kept, reworded or added each one (input \`${feedback.input}\`).`
@@ -1736,6 +1802,8 @@ export function renderPrompt(packet: WorkPacket, shape: string): string {
         "",
       );
   }
+  if (draft?.earlier && draft.earlier.entries.length > 0)
+    lines.push(...earlierSection(draft.earlier, draft.step, draft.reaction !== undefined));
   if (draft?.feedback && draft.feedback.entries.length > 0) {
     const feedback = draft.feedback;
     const anchored = anchoredEntries(feedback.entries);
