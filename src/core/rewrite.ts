@@ -236,7 +236,8 @@ function handoverProblems(
     if (found === undefined) {
       const near = read.find(
         (e) =>
-          e.from === pair.from && !expected.some((other) => other.from === e.from && other.to === e.to),
+          e.from === pair.from &&
+          !expected.some((other) => other.from === e.from && other.to === e.to),
       );
       problems.push(
         `alignment ${words.list} has no verdict for ${words.seam}${name}${
@@ -1843,7 +1844,7 @@ export const REWRITE_STEPS: readonly DraftStepDef[] = [
       "Check fragment sentences that leave the ear hanging (a bare negation, a lone adverb beat, a sudden-resolution claim), " +
       "missing logic bridges between sentences and scenes, pronouns or negations whose target is unclear, " +
       "tense or modality that overstates what exists or will happen, verbs that exaggerate the sourced process, and repetitions that do no work; " +
-      "quote the exact span in every break. Give one verdict per narration transition in fluency.transitions — opening into scene one, each adjacent pair, last scene into the ending; the opening is \"from\": null and the ending is \"to\": null, and the output shape lists every one this script needs — " +
+      'quote the exact span in every break. Give one verdict per narration transition in fluency.transitions — opening into scene one, each adjacent pair, last scene into the ending; the opening is "from": null and the ending is "to": null, and the output shape lists every one this script needs — ' +
       "holds yes only when a listener hearing it once can carry subject, place, time and logic across without inventing a bridge; a no is also listed in fluency.breaks, quoted. " +
       "When the script carries a camera section on its scenes, check the camera after continuity and before the visuals: " +
       "does it stay inside the continuous space with no teleporting between shots, does no effect contradict the physics being explained, " +

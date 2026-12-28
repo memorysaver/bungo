@@ -10,15 +10,15 @@ A rewrite is a brief, a script, a camera and a review (`align`). Four times
 the host rejected the review, three of them for the same thing, and every
 time the whole rewrite was made again: about fifteen minutes each.
 
-| What happened                                                       | Why                                                                                                                                      |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| "no verdict for scene-6 -> ending", three times                     | The closing handover had to be `"to": null`. The shape showed the opening only, and the message called it "ending"                       |
-| The message did not say what was wrong                              | `"to": "ending"`, no entry and an entry without `to` gave the same words                                                                 |
-| "sound needs notes", "frames needs notes"                           | Two sections of a shot book, not asked for here, were checked because they were there. The task names them in its list of plain lists    |
-| "steps that are already done are kept", and none was                | Every invocation minted a new rewrite id, and held steps are looked up by that id                                                        |
-| The next reviewer made the same mistake                             | Earlier rejections are shown to a later attempt at the same step of the same rewrite. There never was one                                |
-| The hint left out `--from-rewrite`, `--from`, `--series`            | It was put together from the style and the person alone                                                                                  |
-| A step still at work after the wait cap was not waited for again    | The same id: the hint said it would be                                                                                                   |
+| What happened                                                    | Why                                                                                                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| "no verdict for scene-6 -> ending", three times                  | The closing handover had to be `"to": null`. The shape showed the opening only, and the message called it "ending"                    |
+| The message did not say what was wrong                           | `"to": "ending"`, no entry and an entry without `to` gave the same words                                                              |
+| "sound needs notes", "frames needs notes"                        | Two sections of a shot book, not asked for here, were checked because they were there. The task names them in its list of plain lists |
+| "steps that are already done are kept", and none was             | Every invocation minted a new rewrite id, and held steps are looked up by that id                                                     |
+| The next reviewer made the same mistake                          | Earlier rejections are shown to a later attempt at the same step of the same rewrite. There never was one                             |
+| The hint left out `--from-rewrite`, `--from`, `--series`         | It was put together from the style and the person alone                                                                               |
+| A step still at work after the wait cap was not waited for again | The same id: the hint said it would be                                                                                                |
 
 One mended without the other keeps the loop: a review that resumes and is
 told "-> ending" writes `"ending"` again, and a review that is told the right

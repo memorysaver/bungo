@@ -9551,9 +9551,7 @@ function unfinishedOf(
   const filed = new Set(story.records.flatMap((r) => (r.type === kind ? [r.id] : [])));
   const runs = listDraftRuns(project, story.id).filter((r) => {
     const id = idOf(r);
-    return (
-      id !== undefined && !filed.has(id) && r.round === number && r.request_sha256 === request
-    );
+    return id !== undefined && !filed.has(id) && r.round === number && r.request_sha256 === request;
   });
   const last = runs.at(-1);
   if (last === undefined) return null;
@@ -10792,12 +10790,7 @@ function resolveShotBook(
  * route for that role is used — the routes still come from the project's
  * layers, and bungo still picks no model (D-35).
  */
-function assembleSeries(
-  deps: Deps,
-  project: Project,
-  storyId: string,
-  fresh: boolean,
-): Assembly {
+function assembleSeries(deps: Deps, project: Project, storyId: string, fresh: boolean): Assembly {
   assertModel();
   const story = loadStory(project, storyId);
   const layers = loadLayers(project, story);
