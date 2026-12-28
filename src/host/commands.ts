@@ -12788,10 +12788,11 @@ async function runStep(
       ...(name === "review" && plan.reframe ? { reframe_terms: plan.reframe.terms } : {}),
       ...(name === "review" && plan.brief ? { reader_value: true } : {}),
       ...((name === "write" || name === "review") && hasBaseDraft(asm) ? { base_draft: true } : {}),
-      ...(asm.rewrite ? { rewrite_id: asm.rewrite.id } : {}),
-      ...(asm.series ? { series_id: asm.series.id } : {}),
-      ...(asm.series || asm.rewrite
-        ? { request_sha256: (asm.series ?? asm.rewrite)?.request_sha256 }
+      ...(asm.rewrite
+        ? { rewrite_id: asm.rewrite.id, request_sha256: asm.rewrite.request_sha256 }
+        : {}),
+      ...(asm.series
+        ? { series_id: asm.series.id, request_sha256: asm.series.request_sha256 }
         : {}),
       ...(plan.fill ? { fill_gaps: plan.fill.gaps } : {}),
       ...((name === "cinematography" || name === "align") && plan.rewrite?.cinematography

@@ -210,7 +210,7 @@ export interface DraftRunFile extends RunCore {
    * For the steps of a rewrite or a series draft: the digest of what the
    * command asked for (D-104). The same command, run again before anything is
    * filed, finds the unfinished one by it and goes on with it. Absent in runs
-   * from before 0.25.0, which are never picked up again.
+   * of an earlier bungo, which are never picked up again.
    */
   request_sha256?: string;
   /**
