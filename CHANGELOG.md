@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.24.3 (2026-12-28)
+
+A rewrite whose review was rejected is no longer made again from the start, and the review is no longer rejected for a form nobody told the reviewer (docs/design/rewrite-retries.md, D-103 and D-104, change C-64, stories S-33 and S-34; issues 86 and 85).
+
+- **The same command goes on with an unfinished rewrite.** Until a rewrite is on record, `bungo rewrite` with the same style, base, person, reaction and episode keeps its rewrite id. The brief, the script and the camera are used again where what they are given has not changed, a step still at work is waited for again, and the step that was rejected is told why. Before, every run minted a new id and did everything again. Once the rewrite is on record, the same command writes a new one, as before.
+- **`--fresh` starts a new rewrite** and uses nothing the unfinished one holds. It names the one it leaves, and a terminal of it that may still be running.
+- **The hint to run it again is the whole command**, with `--from`, `--from-rewrite`, `--series` and `--episode` as they were given.
+- **`bungo series draft` does the same**, `--fresh` included.
+- **The reviewer is given every handover of the script.** The output shape of the align step lists each entry of `fluency.transitions`, and under a shot book of `camera.pairs`, by the script's own scene ids, from `"from": null` to `"to": null`. `"ending"`, `"opening"` and a key left out are read as null. An entry under another name is quoted in the problem, with what it must be.
+- **`sound` and `frames` are checked only under a shot book**, where they are asked for.
+- **A rejection says where the rejected files are**, for every step.
+- `--json` of `rewrite` and `series draft`: `assembly.unfinished` (`id`, `held`, `terminals`, `resumed`) when there is one. A run's state has `request_sha256`. A held step is no longer used for another style or setting: a step's digest covers what its packet says of the rewrite.
+- A script, a bible and the origin of a reaction in the voice log are read from the runs the record names.
+- After the upgrade, a rewrite left unfinished by an earlier version starts anew once.
+
 ## 0.24.2 (2026-12-18)
 
 What a script gives and the template of 0.24.1 dropped is back in the model prompt of `bungo video-prompt`, in the same format of three blocks (docs/design/video-prompt.md, "What 0.24.2 gives back", D-99 to D-101, change C-62, which replaces C-59, story S-31).
