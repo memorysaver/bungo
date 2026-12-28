@@ -7459,8 +7459,87 @@ const REWRITE_SCRIPT_SHAPE_WITH_CAMERA = REWRITE_SCRIPT_SHAPE.replace("      \"o
 const REWRITE_SCRIPT_SHAPE_V2 = "{\n  \"schema\": \"bungo-script/v2\",\n  \"goal_ref\": \"<the id of the goal the script is for>\",\n  \"sound\": { \"bed\": \"<the ambience under the whole piece, or null>\", \"music\": \"<where music enters, is fullest and leaves, by scene id, or null>\" },\n  \"seams\": [\n    { \"from\": null, \"to\": \"scene-1\", \"kind\": \"<one of the configured transition kinds>\", \"carries\": \"<what takes the eye or ear across>\", \"state\": \"<the one state the first scene starts in>\", \"sound\": \"<the sound across the seam, or null>\" }\n  ],\n  \"scenes\": [\n    {\n      \"id\": \"scene-1\",\n      \"picture\": \"<what the viewer sees, exactly as the writer wrote it>\",\n      \"voiceover\": \"<exactly as the writer wrote it>\",\n      \"timing_seconds\": \"<exactly as the writer wrote it>\",\n      \"on_screen\": \"<exactly as the writer wrote it, or null>\",\n      \"sound\": { \"bed\": \"<what the bed does under this scene>\", \"cues\": [{ \"at\": 2, \"sound\": \"<what is heard>\", \"serves\": \"<what it carries>\" }, { \"on\": \"<exact words from the voiceover>\", \"sound\": \"<what is heard>\", \"serves\": \"<what it carries>\" }], \"music\": \"<enters, holds, ducks, leaves, or null>\" },\n      \"camera\": {\n        \"shot_size\": \"<extreme close-up, close-up, medium, wide, extreme wide, ...>\",\n        \"camera_move\": \"<dolly in, truck left, crane up, orbit, locked off, ...>\",\n        \"motivation\": \"<what the move follows or reveals>\",\n        \"lens\": \"<focal length or field of view, and what it does to the space>\",\n        \"focus\": \"<where focus sits and how it moves; depth behaviour>\",\n        \"vfx\": { \"technique\": \"<one of the configured techniques>\", \"serves\": \"<the technical detail it explains>\" },\n        \"light\": \"<this scene's source and direction, and the surfaces it falls on>\",\n        \"colour\": {\n          \"dominant\": \"<what owns the frame in this scene, in the anchor's own colour words>\",\n          \"accent\": \"<what only punctuates, and where in frame>\",\n          \"rest\": \"<what every other colour does here>\",\n          \"departures\": [{ \"knob\": \"<dominant|accents|saturation|contrast|blacks|highlights>\", \"to\": \"<what it becomes>\", \"why\": \"<what in this scene asks for it>\" }]\n        }\n      }\n    }\n  ]\n}";
 /** The frames file shape under a shot book (D-54). */
 const FRAMES_SHAPE = "{\n  \"schema\": \"bungo-frames/v1\",\n  \"goal_ref\": \"<the id of the goal the script is for>\",\n  \"frames\": [\n    {\n      \"id\": \"scene-1.start (end frames scene-1.end, key frames scene-1.key-<word>)\", \"scene\": \"scene-1\", \"moment\": \"start\", \"at_seconds\": 0, \"same_as\": null,\n      \"cards\": [\"<lock card id>\"], \"reference_images\": [\"<reference image input name>\"],\n      \"composition\": \"<shot size, camera height and direction, where each subject sits, what is left empty; lens as its effect on the space>\",\n      \"content\": \"<what is in the frame at this instant, each subject, position, facing, lit and dark>\",\n      \"depth\": \"<foreground, midground, background>\",\n      \"light\": \"<this frame's source and direction, and the surfaces it falls on>\",\n      \"colour\": { \"dominant\": \"<as the scene>\", \"accent\": \"<as the scene>\", \"rest\": \"<as the scene>\" },\n      \"keep_clear\": \"<the region left empty for on-screen text, or null>\",\n      \"negatives\": [\"<a concrete thing that must not appear in this frame>\"]\n    }\n  ]\n}";
+/** The one transition the alignment shape shows when no script is known; replaced by the script's own list. */
+const TRANSITION_EXAMPLE = "[{ \"from\": null, \"to\": \"scene-1\", \"holds\": \"yes\", \"note\": \"<short; when no, what the listener cannot carry across>\" }]";
+/** Every handover of a script, in order: the opening, each adjacent pair, the ending (D-57). */
+function handoversOf(scenes) {
+	return [null, ...scenes].map((from, i) => ({
+		from,
+		to: scenes[i] ?? null
+	}));
+}
+/** The handovers as the reviewer is to hand them in, one line each. */
+function handoverList(handovers, note) {
+	return `[\n${handovers.map((pair) => `      { "from": ${JSON.stringify(pair.from)}, "to": ${JSON.stringify(pair.to)}, "holds": "<yes|no>", "note": "${note}" }`).join(",\n")}\n    ]`;
+}
+/**
+* One end of a handover as a reviewer wrote it (D-103). The opening and the
+* ending are null; left out, or named by the word the host itself uses for
+* them, they mean the same, unless a scene of the script has that very id.
+* Undefined is something that names no end at all.
+*/
+function handoverEnd(value, word, scenes) {
+	if (value === null || value === void 0) return null;
+	if (typeof value !== "string") return void 0;
+	return !scenes.includes(value) && value.trim().toLowerCase() === word ? null : value;
+}
+/**
+* What is wrong with a list of verdicts that needs one per handover. A
+* verdict that is there under another name says so, so the next attempt
+* mends that and not something else (D-103).
+*/
+function handoverProblems(entries, expected, words) {
+	const scenes = expected.flatMap((pair) => pair.from === null ? [] : [pair.from]);
+	const read = entries.filter(isRecord$4).map((entry) => ({
+		entry,
+		from: handoverEnd(entry["from"], "opening", scenes),
+		to: handoverEnd(entry["to"], "ending", scenes)
+	}));
+	const problems = [];
+	for (const pair of expected) {
+		const name = `${pair.from ?? words.opening} -> ${pair.to ?? words.ending}`;
+		const found = read.find((e) => e.from === pair.from && e.to === pair.to);
+		if (found === void 0) {
+			const near = read.find((e) => e.from === pair.from && !expected.some((other) => other.from === e.from && other.to === e.to));
+			problems.push(`alignment ${words.list} has no verdict for ${words.seam}${name}${near === void 0 ? "" : `: the entry from ${pair.from ?? words.opening} has "to": ${shown(near.entry["to"])}, and it must be "to": ${JSON.stringify(pair.to)}`}`);
+		} else if (holdsOf(found.entry["holds"]) === null || !nonEmpty$4(found.entry["note"])) problems.push(`alignment ${words.list} verdict for ${name} needs holds yes or no, and a note`);
+	}
+	return problems;
+}
+/** A value an agent handed in, short enough to be quoted back in a problem. */
+function shown(value) {
+	const text = value === void 0 ? "nothing" : JSON.stringify(value);
+	return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+}
 /** The shape of an alignment, as the agents are told it. */
-const ALIGNMENT_SHAPE = "{\n  \"schema\": \"bungo-alignment/v1\",\n  \"goal_ref\": \"<the id of the goal the rewrite is for>\",\n  \"voice\": {\n    \"fit\": \"<yes|partly|no>\",\n    \"notes\": \"<short>\",\n    \"markers\": [\n      {\n        \"marker\": \"<diction, rhythm, sentence shape or device>\",\n        \"found\": \"<the exact span in the script it rests on, or null>\",\n        \"note\": \"<short>\"\n      }\n    ]\n  },\n  \"goal\": { \"fit\": \"<yes|partly|no>\", \"notes\": \"<short>\" },\n  \"facts\": {\n    \"kept\": [\"<a fact-locked number or claim, as written in the script>\"],\n    \"missing\": [\"<a fact-locked number or claim the script dropped>\"],\n    \"invented\": [\"<a claim the script states that the material does not source>\"]\n  },\n  \"fluency\": {\n    \"fit\": \"<yes|partly|no>\",\n    \"notes\": \"<short: read the whole voiceover aloud in order; does it flow as speech?>\",\n    \"breaks\": [\"<a fragment sentence, a missing logic bridge, an unclear pronoun or negation, tense or modality that overstates, or a repetition, quoted exactly>\"],\n    \"transitions\": [{ \"from\": null, \"to\": \"scene-1\", \"holds\": \"yes\", \"note\": \"<short; when no, what the listener cannot carry across>\" }]\n  },\n  \"visuals\": { \"mismatches\": [\"<a visual direction the words contradict, or an on-screen text nobody says or shows>\"] },\n  \"left_out\": [\"<a gap the script left out, by claim id>\"]\n}";
+const ALIGNMENT_SHAPE = `{
+  "schema": "bungo-alignment/v1",
+  "goal_ref": "<the id of the goal the rewrite is for>",
+  "voice": {
+    "fit": "<yes|partly|no>",
+    "notes": "<short>",
+    "markers": [
+      {
+        "marker": "<diction, rhythm, sentence shape or device>",
+        "found": "<the exact span in the script it rests on, or null>",
+        "note": "<short>"
+      }
+    ]
+  },
+  "goal": { "fit": "<yes|partly|no>", "notes": "<short>" },
+  "facts": {
+    "kept": ["<a fact-locked number or claim, as written in the script>"],
+    "missing": ["<a fact-locked number or claim the script dropped>"],
+    "invented": ["<a claim the script states that the material does not source>"]
+  },
+  "fluency": {
+    "fit": "<yes|partly|no>",
+    "notes": "<short: read the whole voiceover aloud in order; does it flow as speech?>",
+    "breaks": ["<a fragment sentence, a missing logic bridge, an unclear pronoun or negation, tense or modality that overstates, or a repetition, quoted exactly>"],
+    "transitions": ${TRANSITION_EXAMPLE}\n  },
+  "visuals": { "mismatches": ["<a visual direction the words contradict, or an on-screen text nobody says or shows>"] },
+  "left_out": ["<a gap the script left out, by claim id>"]
+}`;
 /** The continuity section an alignment gains when the rewrite is bound to a series bible (D-39, D-42). */
 const ALIGNMENT_CONTINUITY_SHAPE = "  \"continuity\": {\n    \"fit\": \"<yes|partly|no>\",\n    \"notes\": \"<short>\",\n    \"breaks\": [\n      \"<an opening that does not follow the previous episode's ending, an ending that does not hand off to the next, or a detail this episode explains that the bible gives to another>\"\n    ]\n  }";
 `${ALIGNMENT_SHAPE.slice(0, -1)}`;
@@ -7473,9 +7552,10 @@ const ALIGNMENT_FRAMES_SHAPE = "  \"frames\": { \"fit\": \"<yes|partly|no>\", \"
 const ALIGNMENT_VIDEO_PROMPT_SHAPE = "  \"video_prompt\": { \"fit\": \"<yes|partly|no>\", \"notes\": \"<short>\", \"breaks\": [\"<a beat off its seconds, a camera move named loosely or unmotivated, a performance with no timing, a line outside the lock, a vague negative, a punchline that does not land in the last seconds, a global setting written into a scene>\"] }";
 /** The alignment shape for a cinematographed rewrite, with continuity when it is also an episode. */
 function alignmentShape(has) {
-	const parts = [ALIGNMENT_SHAPE.slice(0, -1)];
+	const listed = has.scenes !== void 0 && has.scenes.length > 0 ? handoversOf(has.scenes) : null;
+	const parts = [(listed === null ? ALIGNMENT_SHAPE : ALIGNMENT_SHAPE.replace(TRANSITION_EXAMPLE, () => handoverList(listed, "<short; when no, what the listener cannot carry across>"))).slice(0, -1)];
 	if (has.continuity) parts.push(ALIGNMENT_CONTINUITY_SHAPE);
-	if (has.camera) parts.push(has.shotBook ? ALIGNMENT_CAMERA_SHAPE.replace("    ]\n  }", "    ],\n    \"pairs\": [{ \"from\": null, \"to\": \"scene-1\", \"holds\": \"yes\", \"note\": \"<short; when no, what does not carry>\" }]\n  }") : ALIGNMENT_CAMERA_SHAPE);
+	if (has.camera) parts.push(has.shotBook ? ALIGNMENT_CAMERA_SHAPE.replace("    ]\n  }", () => `    ],\n    "pairs": ${listed === null ? "[{ \"from\": null, \"to\": \"scene-1\", \"holds\": \"yes\", \"note\": \"<short; when no, what does not carry>\" }]" : handoverList(listed, "<short; when no, what does not carry>")}\n  }`) : ALIGNMENT_CAMERA_SHAPE);
 	if (has.shotBook) parts.push(ALIGNMENT_SOUND_SHAPE, ALIGNMENT_FRAMES_SHAPE);
 	if (has.videoPrompt) parts.push(ALIGNMENT_VIDEO_PROMPT_SHAPE);
 	return `${parts.join(",\n")}\n}`;
@@ -7767,8 +7847,7 @@ function validateAlignment(raw, goalId, options = {}) {
 		"fluency",
 		"continuity",
 		"camera",
-		"sound",
-		"frames",
+		...options.seams !== void 0 ? ["sound", "frames"] : [],
 		...options.videoPrompt === true ? ["video_prompt"] : []
 	]) {
 		const value = raw[section];
@@ -7785,34 +7864,22 @@ function validateAlignment(raw, goalId, options = {}) {
 		const camera = raw["camera"];
 		const pairs = isRecord$4(camera) ? camera["pairs"] : void 0;
 		if (!Array.isArray(pairs)) problems.push("alignment camera needs pairs, one verdict per seam");
-		else for (const seam of options.seams) {
-			const pair = pairs.find((entry) => isRecord$4(entry) && entry["from"] === seam.from && entry["to"] === seam.to);
-			if (!isRecord$4(pair)) problems.push(`alignment camera.pairs has no verdict for the seam ${seam.from ?? "null"} -> ${seam.to ?? "null"}`);
-			else if (holdsOf(pair["holds"]) === null || !nonEmpty$4(pair["note"])) problems.push(`alignment camera.pairs verdict for ${seam.from ?? "null"} -> ${seam.to ?? "null"} needs holds yes or no, and a note`);
-		}
+		else problems.push(...handoverProblems(pairs, options.seams, {
+			list: "camera.pairs",
+			seam: "the seam ",
+			opening: "null",
+			ending: "null"
+		}));
 	}
 	if (options.scenes !== void 0 && isRecord$4(raw["fluency"])) {
-		const pairs = [
-			{
-				from: null,
-				to: options.scenes[0] ?? null
-			},
-			...options.scenes.slice(0, -1).map((id, i) => ({
-				from: id,
-				to: options.scenes?.[i + 1] ?? null
-			})),
-			{
-				from: options.scenes.at(-1) ?? null,
-				to: null
-			}
-		];
 		const transitions = raw["fluency"]["transitions"];
 		if (!Array.isArray(transitions)) problems.push("alignment fluency needs transitions, one verdict per scene handover");
-		else for (const pair of pairs) {
-			const verdict = transitions.find((entry) => isRecord$4(entry) && entry["from"] === pair.from && entry["to"] === pair.to);
-			if (!isRecord$4(verdict)) problems.push(`alignment fluency.transitions has no verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"}`);
-			else if (holdsOf(verdict["holds"]) === null || !nonEmpty$4(verdict["note"])) problems.push(`alignment fluency.transitions verdict for ${pair.from ?? "opening"} -> ${pair.to ?? "ending"} needs holds yes or no, and a note`);
-		}
+		else problems.push(...handoverProblems(transitions, handoversOf(options.scenes), {
+			list: "fluency.transitions",
+			seam: "",
+			opening: "opening",
+			ending: "ending"
+		}));
 	}
 	return problems;
 }
@@ -7840,7 +7907,7 @@ function continuityOf(raw) {
 	return sectionOf(raw, "continuity");
 }
 /** The fluency check of an alignment (D-57); null in records filed before it. */
-function fluencyCheckOf(raw) {
+function fluencyCheckOf(raw, scenes = []) {
 	const base = sectionOf(raw, "fluency");
 	if (base === null || !isRecord$4(raw) || !isRecord$4(raw["fluency"])) return null;
 	const transitions = raw["fluency"]["transitions"];
@@ -7855,8 +7922,8 @@ function fluencyCheckOf(raw) {
 			const holds = holdsOf(entry["holds"]);
 			if (holds === null) return [];
 			return [{
-				from: typeof entry["from"] === "string" ? entry["from"] : null,
-				to: typeof entry["to"] === "string" ? entry["to"] : null,
+				from: handoverEnd(entry["from"], "opening", scenes) ?? null,
+				to: handoverEnd(entry["to"], "ending", scenes) ?? null,
 				holds,
 				note: typeof entry["note"] === "string" ? entry["note"] : ""
 			}];
@@ -7876,7 +7943,7 @@ function videoPromptCheckOf(raw) {
 	return sectionOf(raw, "video_prompt");
 }
 /** The camera check of an alignment, as the host holds it; null when not cinematographed. */
-function cameraCheckOf(raw) {
+function cameraCheckOf(raw, scenes = []) {
 	const base = sectionOf(raw, "camera");
 	if (base === null || !isRecord$4(raw) || !isRecord$4(raw["camera"])) return base;
 	const pairs = raw["camera"]["pairs"];
@@ -7886,8 +7953,8 @@ function cameraCheckOf(raw) {
 		const holds = holdsOf(pair["holds"]);
 		if (holds === null) return [];
 		return [{
-			from: typeof pair["from"] === "string" ? pair["from"] : null,
-			to: typeof pair["to"] === "string" ? pair["to"] : null,
+			from: handoverEnd(pair["from"], "opening", scenes) ?? null,
+			to: handoverEnd(pair["to"], "ending", scenes) ?? null,
 			holds,
 			note: typeof pair["note"] === "string" ? pair["note"] : ""
 		}];
@@ -8372,7 +8439,7 @@ const REWRITE_STEPS = [{
 	stage: "script",
 	role: "reviewer",
 	kind: "review",
-	task: "Check the rewritten script against the goal, the material and the base. You run in your own context and you are never its author. First, voice: does it read in the voice of the person named for alignment? Name concrete markers — diction, rhythm, sentence shape, devices — and quote the exact span in the script each marker rests on. Say plainly when a marker rests on no composed voice skill, so it stays unconfirmed. Then the goal, then the facts: every fact-locked number the material explains must be kept, as written; a claim the material says is wrong must not reappear; a claim the material does not source is invented. When the packet binds this episode to a series bible, check continuity after the facts and before the visuals: does its opening follow the previous episode's ending and its hook, does its ending hand off to the next, and does it explain only the details the bible gives this episode? Quote the exact spans, and say so when there is no previous episode. A mention of another episode's detail, kept so the piece stands alone, is not a break when it is accurate and minimal; worded in a form the material contradicts, it is a break, quoted exactly. List every gap the script left out, by claim id. Then fluency, before continuity, camera and visuals: read the whole voiceover aloud in scene order as one piece of speech. Check fragment sentences that leave the ear hanging (a bare negation, a lone adverb beat, a sudden-resolution claim), missing logic bridges between sentences and scenes, pronouns or negations whose target is unclear, tense or modality that overstates what exists or will happen, verbs that exaggerate the sourced process, and repetitions that do no work; quote the exact span in every break. Give one verdict per narration transition in fluency.transitions — opening into scene one, each adjacent pair, last scene into the ending — holds yes only when a listener hearing it once can carry subject, place, time and logic across without inventing a bridge; a no is also listed in fluency.breaks, quoted. When the script carries a camera section on its scenes, check the camera after continuity and before the visuals: does it stay inside the continuous space with no teleporting between shots, does no effect contradict the physics being explained, does every effect serve the technical detail it claims, and does each shot serve the hook? A move with no motivation is a break. Check scale honesty: no shot may visually contradict the distance or scale the episode is built on; a shot that shows an event arriving while its scale cue still reads near is a break. Check staging: pages, graphics and diagrams belong inside the continuous space unless the bible allows leaving it; an interior or cutaway is a break even when its match-cut is motivated. Check camera geometry: every surface the design calls visible must face the stated camera position; light behaviour written on a surface the camera cannot see is a break. When the script was shot under a shot book (a v2 script with seams, sound and a frames file), check every seam by name in camera.pairs, one verdict per seam in order: does the first scene really end in the seam's state and the second really start there, do left and right hold, does the colour carry or depart as declared, does something take the eye across any jump of shot size or scale honestly, is the seam the kind it claims, does the sound cross, is anything skipped a viewer cannot fill in, and does the first scene reach its end state inside its own timing? A no on any of these is holds no with the reason, and the break is also listed under camera.breaks, quoted. Colour, scene by scene, into camera.breaks: one owner per frame, the accent only punctuates, rest says what happens to everything else, every anchor knob holds unless a departure earns its reason from that scene, no scene text restates the anchor in other words or contradicts it, and a colour the principles give a meaning keeps that meaning. Then sound: the bed runs under the whole piece and changes only when the space does, every cue serves what it claims, no sound states a fact the material does not source or the physics forbids, nothing competes with the voiceover and music ducks under speech. Then frames, with the reference images open: each frame agrees with its scene's picture, camera and neighbouring seam, adds no object, place or event the picture does not have, restates no look, holds no legible text, cites the card of any subject that has one without contradicting it, lights only surfaces facing the stated camera, names concrete negatives, and keeps keep_clear off the subject. Last, visuals, secondary: each scene's visual direction must agree with its words. Every on-screen text that is not spoken in its scene and not flagged screen-only is named as a mismatch, every time, scene by scene; none is passed over. A mismatch is a note, not a refusal. Write alignment.json in exactly the shape given: every list in it — facts.kept, facts.missing, facts.invented, visuals.mismatches, left_out, fluency.breaks, continuity.breaks, camera.breaks, sound.breaks, frames.breaks — is a list of plain strings, never a list of objects; fluency.transitions and camera.pairs alone are lists of objects, exactly as shaped. For example \"breaks\": [\"scene 2 leaves the continuous space\"], not \"breaks\": [{ \"text\": \"scene 2 leaves the continuous space\" }].",
+	task: "Check the rewritten script against the goal, the material and the base. You run in your own context and you are never its author. First, voice: does it read in the voice of the person named for alignment? Name concrete markers — diction, rhythm, sentence shape, devices — and quote the exact span in the script each marker rests on. Say plainly when a marker rests on no composed voice skill, so it stays unconfirmed. Then the goal, then the facts: every fact-locked number the material explains must be kept, as written; a claim the material says is wrong must not reappear; a claim the material does not source is invented. When the packet binds this episode to a series bible, check continuity after the facts and before the visuals: does its opening follow the previous episode's ending and its hook, does its ending hand off to the next, and does it explain only the details the bible gives this episode? Quote the exact spans, and say so when there is no previous episode. A mention of another episode's detail, kept so the piece stands alone, is not a break when it is accurate and minimal; worded in a form the material contradicts, it is a break, quoted exactly. List every gap the script left out, by claim id. Then fluency, before continuity, camera and visuals: read the whole voiceover aloud in scene order as one piece of speech. Check fragment sentences that leave the ear hanging (a bare negation, a lone adverb beat, a sudden-resolution claim), missing logic bridges between sentences and scenes, pronouns or negations whose target is unclear, tense or modality that overstates what exists or will happen, verbs that exaggerate the sourced process, and repetitions that do no work; quote the exact span in every break. Give one verdict per narration transition in fluency.transitions — opening into scene one, each adjacent pair, last scene into the ending; the opening is \"from\": null and the ending is \"to\": null, and the output shape lists every one this script needs — holds yes only when a listener hearing it once can carry subject, place, time and logic across without inventing a bridge; a no is also listed in fluency.breaks, quoted. When the script carries a camera section on its scenes, check the camera after continuity and before the visuals: does it stay inside the continuous space with no teleporting between shots, does no effect contradict the physics being explained, does every effect serve the technical detail it claims, and does each shot serve the hook? A move with no motivation is a break. Check scale honesty: no shot may visually contradict the distance or scale the episode is built on; a shot that shows an event arriving while its scale cue still reads near is a break. Check staging: pages, graphics and diagrams belong inside the continuous space unless the bible allows leaving it; an interior or cutaway is a break even when its match-cut is motivated. Check camera geometry: every surface the design calls visible must face the stated camera position; light behaviour written on a surface the camera cannot see is a break. When the script was shot under a shot book (a v2 script with seams, sound and a frames file), check every seam by name in camera.pairs, one verdict per seam in order: does the first scene really end in the seam's state and the second really start there, do left and right hold, does the colour carry or depart as declared, does something take the eye across any jump of shot size or scale honestly, is the seam the kind it claims, does the sound cross, is anything skipped a viewer cannot fill in, and does the first scene reach its end state inside its own timing? A no on any of these is holds no with the reason, and the break is also listed under camera.breaks, quoted. Colour, scene by scene, into camera.breaks: one owner per frame, the accent only punctuates, rest says what happens to everything else, every anchor knob holds unless a departure earns its reason from that scene, no scene text restates the anchor in other words or contradicts it, and a colour the principles give a meaning keeps that meaning. Then sound: the bed runs under the whole piece and changes only when the space does, every cue serves what it claims, no sound states a fact the material does not source or the physics forbids, nothing competes with the voiceover and music ducks under speech. Then frames, with the reference images open: each frame agrees with its scene's picture, camera and neighbouring seam, adds no object, place or event the picture does not have, restates no look, holds no legible text, cites the card of any subject that has one without contradicting it, lights only surfaces facing the stated camera, names concrete negatives, and keeps keep_clear off the subject. Last, visuals, secondary: each scene's visual direction must agree with its words. Every on-screen text that is not spoken in its scene and not flagged screen-only is named as a mismatch, every time, scene by scene; none is passed over. A mismatch is a note, not a refusal. Write alignment.json in exactly the shape given, with a sound or a frames section only when the shape shows one (under a shot book): every list in it — facts.kept, facts.missing, facts.invented, visuals.mismatches, left_out, fluency.breaks, continuity.breaks, camera.breaks, sound.breaks, frames.breaks — is a list of plain strings, never a list of objects; fluency.transitions and camera.pairs alone are lists of objects, exactly as shaped. For example \"breaks\": [\"scene 2 leaves the continuous space\"], not \"breaks\": [{ \"text\": \"scene 2 leaves the continuous space\" }].",
 	required: [ALIGNMENT_FILE],
 	optional: ["notes.md"],
 	shape: ALIGNMENT_SHAPE,
@@ -13951,9 +14018,9 @@ var material_default = "---\nname: bungo-material\ndescription: Say what a piece
 // src/skill/procedures/reframe.md
 var reframe_default = "---\nname: bungo-reframe\ndescription: Name how your person wants a piece to feel, in terms of literary craft, rhetoric or visual design, from their own words; they confirm each term.\n---\n\n# Reframe\n\nYour person often says how a piece should feel in open words: \"make it grab\npeople\", \"warmer\", \"not so flat\". bungo can have an agent propose named terms\nfor those words, the words a writer, a rhetorician or a designer would use,\neach with a plain line of what it would mean here. Your person keeps, rewords\nor drops each. Their words are never changed: a term is filed next to them,\nas a name for a part of what they said.\n\n## 1. When it runs\n\n- After `bungo feel` records new words, bungo has the reframer read them,\n  when the project routes a reframer of its own (`feel.reframer` or\n  `reframer`). It runs after the words are on record and never holds them\n  up. Deciding a held run (`--run`, `--drop`) and a replay start none.\n- On demand, from words already on record:\n\n```text\nbungo reframe --story <id>                       (the reaction the next round answers, else the goal)\nbungo reframe --story <id> --from goal           (the goal's answers; works before the first round)\nbungo reframe --story <id> --from direction [--material <name>]\n```\n\n`--from direction` reads a note of your person's attached as material of\nkind `direction` (`bungo story add-material --story <id> <file> --kind\ndirection`, or `bungo direction --decided-by person`). bungo reads the words\nfrom the record only. Do not pass words of your own; there is no flag for\nthat. A direction an agent decided (`bungo direction --decided-by <agent\nname>`) is not your person's words, and is refused (`direction_not_person`).\n\n`--from feel` reads the reaction the next round answers. Once a later round\nis written, or the piece is accepted, there is none (`no_open_reaction`):\nreframe the goal or a direction note instead. A replayed reaction counts\nonce your person confirmed it is theirs.\n\nOn demand the route is `feel.reframer`, else `reframer`, else the\nextractor's. With none, `bungo reframe` stops with `no_route`. After `feel`\nonly the reframer's own route starts it, so a project that routes only the\nextractor sees `feel` as before. bungo picks no model: that is your\nperson's setting.\n\n## 2. What it prints\n\nEither nothing to reframe, with the reason (`already_specific`,\n`names_a_term`, `no_evaluative_span`): show nothing and go on; run it again\nwhen your person asks, and the reframer reads the words again. Or 2 to 4\nnumbered terms, each with:\n\n- the term: Traditional Chinese first, the English name in parentheses;\n- where it comes from: bungo's term bank, or `NEW`, an agent's term that is\n  not in the bank; say so when you read it;\n- your person's words it names, exactly as they said them;\n- what it would mean here, in one plain line;\n- for two or three candidates of one span, what tells them apart.\n\nRead the terms back to your person, each with their own words next to it,\nand ask which fit. Do not choose for them.\n\n## 3. What they decide\n\n```text\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --keep-text \"<a term, as shown>\" --edit-text \"<another term, as shown>=<their words for what it means>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --add \"<a bank term>=<the words of theirs it names>\"\nbungo reframe --story <id> [--from ...] --relayed-from chat --verbatim \"<the words in which they answered>\" --no-terms\n```\n\n- `--verbatim` is their reply, exactly. Never a summary.\n- `--keep-text`: a term they keep, named by its text as shown (the line after\n  its number, for example `懸念 (suspense)`; with `--json`,\n  `proposal.items[].text`). Once per term.\n- `--edit-text \"<term>=<their words>\"`: a term they keep with the meaning in\n  their own words. The term and their words it names stay as they are.\n- `--add \"<bank term>=<their words>\"`: a term of the bank they named\n  themselves, and the span of their words it names. Only a bank term, as\n  `bungo reframe terms` lists it, only when their reply names it, and at\n  most 4. When no term proposal waits (none was made, or the reframer found\n  nothing to reframe), `--add` alone adds the terms they named to those\n  already kept for the same words; the earlier ones stay.\n- `--edit-text` words become one line of at most 200 characters. At a\n  terminal a longer meaning is refused with the limit and asked for again.\n- `--no-terms`: they keep none.\n- A term you do not name is dropped. Nothing is kept by default.\n- The text is matched exactly, apart from spacing. One that names no term\n  of the latest proposal, or two, is refused (`pick_mismatch`,\n  `pick_ambiguous`) and the terms are listed again.\n\n## 4. What it changes\n\n- The writer and the reviewer of later rounds are given each kept term,\n  next to the words of your person's it names. The reviewer notes, for each\n  term and variant, `answered`, `partly` or `not`. These are notes; nothing\n  is passed or failed.\n- A term about a picture (色調, 構圖, 景深 and the like) is applied to what\n  copy controls: cover or thumbnail text, on-screen text, its layout and\n  line breaks, and the image the copy asks for. The rest is a note for\n  whoever makes the picture.\n- A term is not an effect of the goal and not a technique pick. It changes\n  neither; for those see the procedure `technique`.\n- Terms for words that changed (a new reaction, a new goal, an edited note)\n  no longer count. Rounds already written do not change.\n\n## The bank\n\n```text\nbungo reframe terms\n```\n\nprints bungo's term bank: five categories (結構與節奏, 修辭手法, 視角與距離,\n文字上的畫面感, 畫面美學), each term with its id and plain meaning. It\nneeds no project and records nothing.\n";
 // src/skill/procedures/rewrite.md
-var rewrite_default = "---\nname: bungo-rewrite\ndescription: Rewrite the accepted copy into a full script in another style, aligned to a named person's voice.\n---\n\n# Rewrite\n\nRewrite the accepted copy (or a draft variant) into a full script in\nanother style, aligned to a named person's voice.\n\n```text\nbungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]\n```\n\n## What it is\n\nA draft round writes copy variants. A rewrite starts from one of them and\nwrites it again as a complete script — scenes with a picture, a voiceover,\ntiming and on-screen text — in the style the person asked for. The style is\na word, a parameter: `screenplay`, `storyboard-script`, `narration-script`,\nwhatever the person names. There is no fixed list, and bungo never branches\non it: it is a word told to the agents, the way a genre's kind is a word.\n\nThe rewrite is a loop of its own, built on the draft machinery: a brief\nfirst (the reader card and the material check, never a gate), then a writer\nstep on the script stage, then an alignment step by the reviewer's role, in\na run of its own. The writer never reviews its own rewrite. One rewrite\nrecord per invocation goes on the ledger; the script is final only when a\nperson says so.\n\n## The base\n\nThe base is the variant the person accepted. `--from <variant>` names\nanother variant of any round instead, and with no acceptance the latest\nround's `v1`. The base text is read from the round's own evidence, as the\nhost holds it — never from a file handed in now. When the person accepted\ntheir own text (`bungo accept --text-file`), that text is the base: the\nhost's copy of it, checked against the digest the acceptance recorded. A\nstory with no draft round and no accepted text of the person's has nothing\nto rewrite: write one first.\n\n## Iterating a rewrite\n\nA rewrite is polished the way a round is: the person says how it reads,\nand the next rewrite answers them.\n\n```text\nbungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>\n```\n\n- `bungo feel --rewrite <id>` records their reaction to that rewrite, in\n  their own words, relayed verbatim. The alignment step offers no\n  directions, so a direction is their own words when they gave one, else\n  none; their words are the direction. No extractor runs for a rewrite\n  reaction, and there are no entries to decide. The reaction does not move\n  the draft loop.\n- `bungo rewrite --from-rewrite <id>` starts the next rewrite from the\n  previous script — read from the host's own evidence, never from a file\n  handed in now — and answers the person's open reaction to it. It refuses\n  when no reaction to that rewrite is on record. `--from` and\n  `--from-rewrite` together are refused: a rewrite starts from one base.\n- The writer changes only what the person asked to change, and keeps\n  everything else, including the voiceover where they asked for no change.\n  The fact gate holds as before: locked numbers are kept, gaps are never\n  filled, a claim the material says is wrong must not reappear.\n- There is no cap on rewrites: one rewrite per invocation, and the person\n  asks again to rewrite again. See the procedure `feel` for how a rewrite\n  reads.\n\n## Writing an episode of a series\n\nWhen the piece is one episode of a series, it is written against the\nseries bible: see the procedure `series`.\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together. A rewrite bound to a bible that is not\n  accepted is refused, naming `bungo series accept`.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>` alone:\n  the new rewrite is the same episode of the same bible, and it carries\n  that bible and the previous episode's script again. It is not moved to a\n  newer bible on its own: when one was accepted since, the rewrite warns,\n  naming it and the command that rebinds. Every iteration records the episode and the bible digest, so\n  `bungo series show` lists it and marks it stale like any episode.\n  Naming `--series <id> --episode <n>` with it is allowed only for the same\n  episode (to bind it to a bible accepted since); another episode, or an\n  episode for a rewrite that is none, is refused: an episode starts from\n  the accepted base and the bible, not from another episode's script.\n- The writer receives the bible as an input and writes only that episode\n  — one minute, one concept — starting where the previous episode ended\n  and ending where the next one starts. The align step checks continuity\n  after the facts and before the visuals, against the bible and the\n  previous episode's script when one exists; a continuity break is\n  reported like a fact failure. The episode records the bible digest it\n  was written against.\n- A detail the bible gives to another episode is explained there, not\n  here. When this episode must mention it so the piece stands alone,\n  the mention is accurate and minimal: never restated in a form the\n  material contradicts, and never expanded into the other episode's\n  explanation. An accurate minimal mention is not a continuity break; a\n  misstated one is, quoted exactly.\n\n## Alignment: a person's voice, not the visuals\n\n`--align-to` names the person whose writing voice the rewrite aligns to —\na writer, a director, a performer. Alignment means the rewrite reads in\nthat person's voice. It does not mean the script agrees with its visuals;\nthat check is secondary, one line inside alignment.\n\nThe alignment step checks, in this order:\n\n1. **Voice.** Does the script read in the named person's voice? The\n   reviewer names concrete markers — diction, rhythm, sentence shape,\n   devices — and quotes the exact span in the script each marker rests on.\n   The host looks every span up in its own copy of the script; a span it\n   cannot find is rejected. The voice is composed as a skill, the way a\n   persona is a skill: when the project's layers declare a style skill for\n   that person, it is composed for the rewrite and align steps. When none\n   is declared, the person is named as a word and the markers stay\n   unconfirmed, never passed.\n2. **Goal.** Is the content right for the goal the person set?\n3. **Facts.** Every fact-locked number the material explains must be kept,\n   as written; a claim the material says is wrong must not reappear; a\n   claim the material does not source is invented. Gaps are listed by claim\n   id and never filled — by the writer, the reviewer or the host.\n4. **Fluency and transitions.** The reviewer reads the whole\n   voiceover aloud in scene order as one piece of speech: fragment\n   sentences that leave the ear hanging, missing logic bridges,\n   pronouns or negations whose target is unclear, tense or modality\n   that overstates, verbs that exaggerate the sourced process, and\n   repetitions that do no work are breaks, quoted exactly. One verdict\n   per narration transition — opening, each adjacent pair, ending —\n   holds only when a listener hearing it once can carry subject, place,\n   time and logic across without inventing a bridge; the host refuses\n   an alignment that skips a transition.\n5. **Visuals, secondary.** Each scene's visual direction must agree with\n   its words. Every on-screen text that is not spoken in its scene and\n   not flagged screen-only (the writer flags it by ending the text with\n   ` (screen-only)`) is named as a mismatch, every time, scene by\n   scene; none is passed over. A mismatch is a note, not a refusal.\n\nWith no `--align-to`, the alignment step checks genre and style fit, the\ngoal, the fact gate and visual consistency, and says so.\n\nThe alignment file's lists are lists of plain strings, never lists of\nobjects: `facts.kept`, `facts.missing`, `facts.invented`,\n`visuals.mismatches`, `left_out`, `fluency.breaks`, `continuity.breaks`\nand `camera.breaks` all take the same shape:\n\n```json\n\"breaks\": [\"scene 2 leaves the continuous space\"]\n```\n\nnot `\"breaks\": [{ \"text\": \"scene 2 leaves the continuous space\" }]`. The\nhost reads the object form for its text rather than discarding the\nreview, but the plain-string form is the contract; write that.\n\n## Shot language: the cinematographer\n\nHow a scene is shot is part of the rewrite, not a later invention. When\na rules layer's `script_types` entry for this style names a\n`cinematographer` route, the rewrite runs brief, writer,\ncinematography, align:\n\n- The writer writes copy and picture intent, as before.\n- The cinematographer — a separate role on its own model, because shot\n  design is visual work — reads the entry's `reference_images` (the host\n  copies the image files into its packet and names them in the prompt)\n  and hands back the same script with a `camera` section on every scene:\n  shot size, camera move and its motivation, lens, focus and depth\n  behaviour, transition in and out, the effect if the shot needs one,\n  and the light. It changes no copy: scene ids, picture, voiceover,\n  timing and on-screen text must come back exactly as written, and the\n  host rejects a candidate that changes them.\n- An effect may only be one of the entry's `vfx_techniques` — the\n  techniques the production pipeline can actually do — and must name the\n  technical detail it serves. A shot that needs no effect says so.\n- The reviewer checks the camera after continuity and before the\n  visuals: no teleporting out of the continuous space, no effect\n  contradicting the physics, every effect serving its detail, every\n  shot serving the hook. Breaks are listed under `camera.breaks`.\n- Three shot-design principles the cinematographer designs to and the\n  reviewer checks:\n  - **Scale honesty.** A shot must not visually contradict the distance\n    or scale the episode is built on. If a move cannot cover the scale,\n    the shot ends before the event and a later shot owns it; the event\n    never arrives while its scale cue still reads near.\n  - **Continuous-space staging.** Pages, graphics and diagrams are\n    staged inside the bible's continuous space, on the sightline it\n    names, unless the bible explicitly allows leaving it. An interior\n    or cutaway is a break even when its match-cut is motivated.\n  - **Camera geometry.** The design states the camera position relative\n    to the subject's facing, and every surface it calls visible must\n    actually face that position. Light behaviour is written only on\n    surfaces the camera can see.\n- On-screen text is checked at every layer: the writer flags unspoken\n  text screen-only, the cinematographer names any unflagged unspoken\n  text in its notes (it may not change the copy), and the reviewer\n  names each one as a mismatch.\n- Writer, cinematographer and reviewer must be three different models;\n  the assembly refuses otherwise. Nobody reviews their own layer.\n- The record carries the pairing digest, the three routes that ran, the\n  technique list and each reference image's digest, so changing a model\n  in a layer is a recorded change.\n\nA style with no `script_types` entry, or an entry with no\ncinematographer, rewrites exactly as before: no camera section is\nrequired. See the reference `settings` for the pairing shape.\n\n### The shot book\n\nWhen the entry also names a `shot_book`, the look is locked in a\nperson's lock-cards file: an anchor (format, light, the six colour\nfields, texture, the sound of the world, standing negatives) and cards\nfor recurring subjects. The cinematographer never retypes the anchor or\na card; frames cite cards by id and the host resolves their words.\n\n- The script comes back as v2: camera with per-scene colour (dominant,\n  accent, rest, departures naming an anchor knob with a reason), sound\n  on the script and every scene (one bed; cues at a second inside the\n  scene or on an exact quoted voiceover span, each serving something),\n  and n + 1 seams — one statement per adjacent pair, kind from the\n  configured transition kinds, the one state both sides share. There\n  are no `transition_in`/`transition_out` fields; the seam owns the\n  handover.\n- A second file, `frames.json`: a start and end frame per scene, key\n  frames, `same_as` the previous end when the move is continuous.\n  Content and composition only, never the look again, never a figure or\n  legible text; on-screen text is composited into `keep_clear`.\n- The host files `frame-sheet.json` in the rewrite's evidence: each\n  frame as ordered parts with provenance and a digest. Joining the\n  parts, with negatives after them and images attached, is the image\n  prompt; the locked words arrive byte-identical.\n- The reviewer gives one verdict per seam in `camera.pairs` (the host\n  refuses an alignment that skips a pair), colour findings in\n  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs`\n  and `fluency.transitions` are the alignment's only lists of objects;\n  every breaks list stays plain strings.\n- The record carries the lock-cards digest and the frame sheet's;\n  drift is reported (`bungo series show` marks episodes shot against\n  other lock cards), never re-shot and never blocking.\n\n## A single-shot video prompt\n\nWhen the entry sets `video_prompt`, the rewrite is written for Kling 4.5,\ntext to video, which takes one whole prompt for the whole piece. The writer puts\nevery global setting once in `piece` (total seconds, the art direction\nthis piece adds, the cards it uses, performance, sound, negatives, an\noptional dialogue lock, the punchline) and splits every scene into\nbeats with their seconds; `voiceover` is null when nothing is narrated\nand spoken lines go in each scene's `dialogue`. The host checks the\nseconds and the lock, the cinematographer keeps `piece`, beats and\ndialogue as written, and the reviewer adds a `video_prompt` section.\nThen `bungo video-prompt` writes the draft of the model prompt and the\nalignment sheet for your person, and you make the final pass on the draft. See the procedure\n`video-prompt`.\n\n`voiceover` is optional in every script, in the mode or not: a scene\nwith nothing narrated gives null (or leaves it out), and the printed\nscript shows no voiceover line for it.\n\n## Routes\n\nThe rewrite and align steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. A `script_types` entry for the style\noverrides the writer, cinematographer and reviewer routes for that\nstyle only. That is not a model pick and not a default route: the routes\nstill come from the project's layers, and bungo still picks no model. A\nrole with no route at all is not dispatched.\n\n## Reading the result\n\nThe command prints the script scene by scene, then the alignment: the\nvoice fit and its notes, the goal fit, the facts the host found kept,\ndropped or invented, any voice markers whose span the host could not find\n(rejected), any markers that stay unconfirmed for want of a voice skill,\nfluency breaks and failed transitions, camera breaks when the rewrite\nwas cinematographed, seam verdicts,\nsound and frames findings under a shot book, the frames with their\njoined parts, visual mismatches,\nand gaps left out. Each scene prints its camera line when it has one. `--json` carries the same, plus the\nrewrite record, the script and the alignment in full.\n\nA rewrite whose alignment did not finish is not on record: the script is\nprinted as not yet aligned, and running the same command again finishes\nit. Finished steps are kept.\n\n## What you never do\n\n- Rewrite from a file the person hands you in chat. The base is a variant\n  on the ledger; a new base is a new draft round, or an acceptance.\n- Present the alignment's voice judgement as checked when it says\n  unconfirmed. Unconfirmed means no voice skill was composed for that\n  person; tell your person, and offer to declare one in a rules layer.\n- Accept a script for your person, or choose the style or the person to\n  align to for them. Those are theirs to name.\n";
+var rewrite_default = "---\nname: bungo-rewrite\ndescription: Rewrite the accepted copy into a full script in another style, aligned to a named person's voice.\n---\n\n# Rewrite\n\nRewrite the accepted copy (or a draft variant) into a full script in\nanother style, aligned to a named person's voice.\n\n```text\nbungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--fresh] [--dry-run]\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--fresh] [--dry-run]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--fresh] [--dry-run]\n```\n\n## What it is\n\nA draft round writes copy variants. A rewrite starts from one of them and\nwrites it again as a complete script — scenes with a picture, a voiceover,\ntiming and on-screen text — in the style the person asked for. The style is\na word, a parameter: `screenplay`, `storyboard-script`, `narration-script`,\nwhatever the person names. There is no fixed list, and bungo never branches\non it: it is a word told to the agents, the way a genre's kind is a word.\n\nThe rewrite is a loop of its own, built on the draft machinery: a brief\nfirst (the reader card and the material check, never a gate), then a writer\nstep on the script stage, then an alignment step by the reviewer's role, in\na run of its own. The writer never reviews its own rewrite. One rewrite\nrecord per invocation goes on the ledger; the script is final only when a\nperson says so.\n\n## The base\n\nThe base is the variant the person accepted. `--from <variant>` names\nanother variant of any round instead, and with no acceptance the latest\nround's `v1`. The base text is read from the round's own evidence, as the\nhost holds it — never from a file handed in now. When the person accepted\ntheir own text (`bungo accept --text-file`), that text is the base: the\nhost's copy of it, checked against the digest the acceptance recorded. A\nstory with no draft round and no accepted text of the person's has nothing\nto rewrite: write one first.\n\n## Iterating a rewrite\n\nA rewrite is polished the way a round is: the person says how it reads,\nand the next rewrite answers them.\n\n```text\nbungo feel --story <id> --rewrite <rewrite id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo rewrite --story <id> --style <word> --from-rewrite <rewrite id>\n```\n\n- `bungo feel --rewrite <id>` records their reaction to that rewrite, in\n  their own words, relayed verbatim. The alignment step offers no\n  directions, so a direction is their own words when they gave one, else\n  none; their words are the direction. No extractor runs for a rewrite\n  reaction, and there are no entries to decide. The reaction does not move\n  the draft loop.\n- `bungo rewrite --from-rewrite <id>` starts the next rewrite from the\n  previous script — read from the host's own evidence, never from a file\n  handed in now — and answers the person's open reaction to it. It refuses\n  when no reaction to that rewrite is on record. `--from` and\n  `--from-rewrite` together are refused: a rewrite starts from one base.\n- The writer changes only what the person asked to change, and keeps\n  everything else, including the voiceover where they asked for no change.\n  The fact gate holds as before: locked numbers are kept, gaps are never\n  filled, a claim the material says is wrong must not reappear.\n- There is no cap on rewrites: one rewrite per invocation, and the person\n  asks again to rewrite again. See the procedure `feel` for how a rewrite\n  reads.\n\n## Writing an episode of a series\n\nWhen the piece is one episode of a series, it is written against the\nseries bible: see the procedure `series`.\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together. A rewrite bound to a bible that is not\n  accepted is refused, naming `bungo series accept`.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>` alone:\n  the new rewrite is the same episode of the same bible, and it carries\n  that bible and the previous episode's script again. It is not moved to a\n  newer bible on its own: when one was accepted since, the rewrite warns,\n  naming it and the command that rebinds. Every iteration records the episode and the bible digest, so\n  `bungo series show` lists it and marks it stale like any episode.\n  Naming `--series <id> --episode <n>` with it is allowed only for the same\n  episode (to bind it to a bible accepted since); another episode, or an\n  episode for a rewrite that is none, is refused: an episode starts from\n  the accepted base and the bible, not from another episode's script.\n- The writer receives the bible as an input and writes only that episode\n  — one minute, one concept — starting where the previous episode ended\n  and ending where the next one starts. The align step checks continuity\n  after the facts and before the visuals, against the bible and the\n  previous episode's script when one exists; a continuity break is\n  reported like a fact failure. The episode records the bible digest it\n  was written against.\n- A detail the bible gives to another episode is explained there, not\n  here. When this episode must mention it so the piece stands alone,\n  the mention is accurate and minimal: never restated in a form the\n  material contradicts, and never expanded into the other episode's\n  explanation. An accurate minimal mention is not a continuity break; a\n  misstated one is, quoted exactly.\n\n## Alignment: a person's voice, not the visuals\n\n`--align-to` names the person whose writing voice the rewrite aligns to —\na writer, a director, a performer. Alignment means the rewrite reads in\nthat person's voice. It does not mean the script agrees with its visuals;\nthat check is secondary, one line inside alignment.\n\nThe alignment step checks, in this order:\n\n1. **Voice.** Does the script read in the named person's voice? The\n   reviewer names concrete markers — diction, rhythm, sentence shape,\n   devices — and quotes the exact span in the script each marker rests on.\n   The host looks every span up in its own copy of the script; a span it\n   cannot find is rejected. The voice is composed as a skill, the way a\n   persona is a skill: when the project's layers declare a style skill for\n   that person, it is composed for the rewrite and align steps. When none\n   is declared, the person is named as a word and the markers stay\n   unconfirmed, never passed.\n2. **Goal.** Is the content right for the goal the person set?\n3. **Facts.** Every fact-locked number the material explains must be kept,\n   as written; a claim the material says is wrong must not reappear; a\n   claim the material does not source is invented. Gaps are listed by claim\n   id and never filled — by the writer, the reviewer or the host.\n4. **Fluency and transitions.** The reviewer reads the whole\n   voiceover aloud in scene order as one piece of speech: fragment\n   sentences that leave the ear hanging, missing logic bridges,\n   pronouns or negations whose target is unclear, tense or modality\n   that overstates, verbs that exaggerate the sourced process, and\n   repetitions that do no work are breaks, quoted exactly. One verdict\n   per narration transition — opening, each adjacent pair, ending —\n   holds only when a listener hearing it once can carry subject, place,\n   time and logic across without inventing a bridge; the host refuses\n   an alignment that skips a transition. The reviewer is given the list\n   for this script: the opening is `\"from\": null`, the ending `\"to\": null`\n   (the words `opening` and `ending` are read as the same).\n5. **Visuals, secondary.** Each scene's visual direction must agree with\n   its words. Every on-screen text that is not spoken in its scene and\n   not flagged screen-only (the writer flags it by ending the text with\n   ` (screen-only)`) is named as a mismatch, every time, scene by\n   scene; none is passed over. A mismatch is a note, not a refusal.\n\nWith no `--align-to`, the alignment step checks genre and style fit, the\ngoal, the fact gate and visual consistency, and says so.\n\nThe alignment file's lists are lists of plain strings, never lists of\nobjects: `facts.kept`, `facts.missing`, `facts.invented`,\n`visuals.mismatches`, `left_out`, `fluency.breaks`, `continuity.breaks`\nand `camera.breaks` all take the same shape:\n\n```json\n\"breaks\": [\"scene 2 leaves the continuous space\"]\n```\n\nnot `\"breaks\": [{ \"text\": \"scene 2 leaves the continuous space\" }]`. The\nhost reads the object form for its text rather than discarding the\nreview, but the plain-string form is the contract; write that.\n\n## Shot language: the cinematographer\n\nHow a scene is shot is part of the rewrite, not a later invention. When\na rules layer's `script_types` entry for this style names a\n`cinematographer` route, the rewrite runs brief, writer,\ncinematography, align:\n\n- The writer writes copy and picture intent, as before.\n- The cinematographer — a separate role on its own model, because shot\n  design is visual work — reads the entry's `reference_images` (the host\n  copies the image files into its packet and names them in the prompt)\n  and hands back the same script with a `camera` section on every scene:\n  shot size, camera move and its motivation, lens, focus and depth\n  behaviour, transition in and out, the effect if the shot needs one,\n  and the light. It changes no copy: scene ids, picture, voiceover,\n  timing and on-screen text must come back exactly as written, and the\n  host rejects a candidate that changes them.\n- An effect may only be one of the entry's `vfx_techniques` — the\n  techniques the production pipeline can actually do — and must name the\n  technical detail it serves. A shot that needs no effect says so.\n- The reviewer checks the camera after continuity and before the\n  visuals: no teleporting out of the continuous space, no effect\n  contradicting the physics, every effect serving its detail, every\n  shot serving the hook. Breaks are listed under `camera.breaks`.\n- Three shot-design principles the cinematographer designs to and the\n  reviewer checks:\n  - **Scale honesty.** A shot must not visually contradict the distance\n    or scale the episode is built on. If a move cannot cover the scale,\n    the shot ends before the event and a later shot owns it; the event\n    never arrives while its scale cue still reads near.\n  - **Continuous-space staging.** Pages, graphics and diagrams are\n    staged inside the bible's continuous space, on the sightline it\n    names, unless the bible explicitly allows leaving it. An interior\n    or cutaway is a break even when its match-cut is motivated.\n  - **Camera geometry.** The design states the camera position relative\n    to the subject's facing, and every surface it calls visible must\n    actually face that position. Light behaviour is written only on\n    surfaces the camera can see.\n- On-screen text is checked at every layer: the writer flags unspoken\n  text screen-only, the cinematographer names any unflagged unspoken\n  text in its notes (it may not change the copy), and the reviewer\n  names each one as a mismatch.\n- Writer, cinematographer and reviewer must be three different models;\n  the assembly refuses otherwise. Nobody reviews their own layer.\n- The record carries the pairing digest, the three routes that ran, the\n  technique list and each reference image's digest, so changing a model\n  in a layer is a recorded change.\n\nA style with no `script_types` entry, or an entry with no\ncinematographer, rewrites exactly as before: no camera section is\nrequired. See the reference `settings` for the pairing shape.\n\n### The shot book\n\nWhen the entry also names a `shot_book`, the look is locked in a\nperson's lock-cards file: an anchor (format, light, the six colour\nfields, texture, the sound of the world, standing negatives) and cards\nfor recurring subjects. The cinematographer never retypes the anchor or\na card; frames cite cards by id and the host resolves their words.\n\n- The script comes back as v2: camera with per-scene colour (dominant,\n  accent, rest, departures naming an anchor knob with a reason), sound\n  on the script and every scene (one bed; cues at a second inside the\n  scene or on an exact quoted voiceover span, each serving something),\n  and n + 1 seams — one statement per adjacent pair, kind from the\n  configured transition kinds, the one state both sides share. There\n  are no `transition_in`/`transition_out` fields; the seam owns the\n  handover.\n- A second file, `frames.json`: a start and end frame per scene, key\n  frames, `same_as` the previous end when the move is continuous.\n  Content and composition only, never the look again, never a figure or\n  legible text; on-screen text is composited into `keep_clear`.\n- The host files `frame-sheet.json` in the rewrite's evidence: each\n  frame as ordered parts with provenance and a digest. Joining the\n  parts, with negatives after them and images attached, is the image\n  prompt; the locked words arrive byte-identical.\n- The reviewer gives one verdict per seam in `camera.pairs` (the host\n  refuses an alignment that skips a pair), colour findings in\n  `camera.breaks`, and `sound` and `frames` sections. `camera.pairs`\n  and `fluency.transitions` are the alignment's only lists of objects;\n  every breaks list stays plain strings. Outside a shot book `sound` and\n  `frames` are not asked for, and are not checked when they are there.\n- The record carries the lock-cards digest and the frame sheet's;\n  drift is reported (`bungo series show` marks episodes shot against\n  other lock cards), never re-shot and never blocking.\n\n## A single-shot video prompt\n\nWhen the entry sets `video_prompt`, the rewrite is written for Kling 4.5,\ntext to video, which takes one whole prompt for the whole piece. The writer puts\nevery global setting once in `piece` (total seconds, the art direction\nthis piece adds, the cards it uses, performance, sound, negatives, an\noptional dialogue lock, the punchline) and splits every scene into\nbeats with their seconds; `voiceover` is null when nothing is narrated\nand spoken lines go in each scene's `dialogue`. The host checks the\nseconds and the lock, the cinematographer keeps `piece`, beats and\ndialogue as written, and the reviewer adds a `video_prompt` section.\nThen `bungo video-prompt` writes the draft of the model prompt and the\nalignment sheet for your person, and you make the final pass on the draft. See the procedure\n`video-prompt`.\n\n`voiceover` is optional in every script, in the mode or not: a scene\nwith nothing narrated gives null (or leaves it out), and the printed\nscript shows no voiceover line for it.\n\n## Routes\n\nThe rewrite and align steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. A `script_types` entry for the style\noverrides the writer, cinematographer and reviewer routes for that\nstyle only. That is not a model pick and not a default route: the routes\nstill come from the project's layers, and bungo still picks no model. A\nrole with no route at all is not dispatched.\n\n## Reading the result\n\nThe command prints the script scene by scene, then the alignment: the\nvoice fit and its notes, the goal fit, the facts the host found kept,\ndropped or invented, any voice markers whose span the host could not find\n(rejected), any markers that stay unconfirmed for want of a voice skill,\nfluency breaks and failed transitions, camera breaks when the rewrite\nwas cinematographed, seam verdicts,\nsound and frames findings under a shot book, the frames with their\njoined parts, visual mismatches,\nand gaps left out. Each scene prints its camera line when it has one. `--json` carries the same, plus the\nrewrite record, the script and the alignment in full.\n\nA rewrite whose alignment did not finish is not on record: the script is\nprinted as not yet aligned, and running the same command again finishes\nit, under the same rewrite id. Run the command bungo prints: it names the\nbase too (`--from-rewrite`, `--series`). A finished step is used again when\nwhat it is given has not changed, and the step that was rejected is told\nthe reasons. `--fresh` starts a new rewrite instead and uses none of the\nfinished steps: for when your person wants the script written anew, not for\na step that was rejected.\n\n## What you never do\n\n- Rewrite from a file the person hands you in chat. The base is a variant\n  on the ledger; a new base is a new draft round, or an acceptance.\n- Present the alignment's voice judgement as checked when it says\n  unconfirmed. Unconfirmed means no voice skill was composed for that\n  person; tell your person, and offer to declare one in a rules layer.\n- Accept a script for your person, or choose the style or the person to\n  align to for them. Those are theirs to name.\n";
 // src/skill/procedures/series.md
-var series_default = "---\nname: bungo-series\ndescription: Draft, feel, accept and show a series bible: one arc told across episodes, each written against it.\n---\n\n# Series\n\nOne arc told across episodes, each written against a bible. A series is\nfour (or two, or six) Shorts, one concept each, told in one continuous\nspace, each opening with why it was impossible and then the trick that\nmakes it possible. Without a layer above the single script, a series is\nseparate rewrites that happen to share a topic. The bible is the layer:\nthe arc is settled first, then each episode is written against it.\n\nTwo things are called a series. The bible here is a record on the story's\nledger, with an id like `series-s1-<hex>`, named by `bungo series` and\n`bungo rewrite --series`. `bungo story add --series <id>` names something\nelse: a rules layer, `story-rules/layers/series/<id>.json`, that must exist\nfirst (`series_layer_missing`). Do not pass a bible id to `story add`.\n\n```text\nbungo series draft --story <id> [--dry-run]\nbungo series feel --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series accept --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series show --story <id> [--series <series id>]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n## What a bible is\n\nA bible is a ledger record of type `series`, one per story: the story's\narc, not a second story. It holds the logline, the episode breakdown (each\nepisode's hook and the technical details it owns), the continuous-space\nsetting, the cross-episode handoffs (what each episode ends on and the\nnext one starts on), and the shared fact lock — by reference to the\nstory's material, never a second copy of the facts.\n\nThere is no fixed episode count, no fixed episode shape, no title or hook\ntemplates: the count and the hooks come from your person's words and the\naccepted copy, the way a draft's variants come from the goal. The bible\nnever branches on a number.\n\n## The loop\n\nA bible is drafted, felt and accepted exactly like a draft round and like\na rewrite: a writer step drafts it from the accepted copy and your\nperson's words, a reviewer step in its own run checks it against the\ngoal, the facts and the arc, and it is final only when your person\naccepts it. The writer never reviews its own bible. The ledger is the\nsingle source of state; bungo is the only writer of it.\n\n- `bungo series draft` writes a new bible. It does not take `--series`:\n  to re-draft, run it again; when your person has said how the previous\n  bible reads, the new draft answers their words. A story with no draft\n  round has nothing to draft from: write one first.\n- `bungo series feel --series <id>` records how the bible reads, in your\n  person's words, relayed verbatim. Their words are the direction for the\n  next draft. No extractor runs for a bible reaction, and there are no\n  entries to decide. The reaction does not move the draft loop: the draft\n  loop and the rewrite loop and the bible loop are separate loops over the\n  same story.\n- `bungo series accept --series <id>` is your person's decision that the\n  bible is the arc. Accepting records its digest on the record. The\n  reviewer never accepts.\n- `bungo series show` lists the bibles and, for each, the episodes\n  written against it with the digest each used. An episode whose digest no\n  longer matches the accepted bible's is marked stale. Nothing is\n  rewritten for it, and staleness never blocks a rewrite: staleness is\n  reported, and your person decides to rewrite.\n\n## Writing an episode against the bible\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together: an episode without a bible is a plain\n  rewrite, and a bible without an episode number names nothing to write.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>`\n  alone. It stays that episode of the bible it was written against: that\n  bible and the previous episode go with every iteration, and each\n  iteration records the bible digest it used. It is never moved to a newer\n  bible on its own: when one has been accepted since, the rewrite warns,\n  naming it and the command that rebinds. `--series` and `--episode` with\n  `--from-rewrite` are taken only for the same episode (to move it to a\n  bible accepted since); another episode is refused: an episode starts\n  from the accepted base and the bible, not from another episode's script.\n- The previous episode is the latest rewrite of episode N-1 against the\n  same bible, else the latest one against any bible of the story, labelled\n  with that bible's id and digest. With none written, the align step is\n  told so, never that the episode is the first.\n- A rewrite bound to a bible that is not accepted is refused, naming\n  `bungo series accept`: an episode written against an arc nobody settled\n  would only guess at it.\n- The writer receives the bible as an input: the bible text, the\n  episode's hook and owned details, and the handoffs into and out of that\n  episode. It writes only that episode's script — one minute, one\n  concept — and starts it where the previous episode ended and ends it\n  where the next one starts.\n- The align step checks continuity the way it checks facts, after the\n  facts and before the visuals: does the opening follow the previous\n  episode's ending and its hook, does the ending hand off to the next, and\n  does it explain only the details the bible gives this episode? The host\n  supplies the previous episode's script as an input when one exists, read\n  from its own evidence; the first episode has no previous script, and the\n  align step says so and checks against the bible's handoffs alone. A\n  continuity break is reported like a fact failure: the person reads the\n  script either way. The host also checks, in its own copy of the script,\n  whether the episode explains a detail the bible gives to another episode,\n  and reports those breaks too.\n- Each episode records the bible digest it was written against. When the\n  bible is re-drafted and re-accepted, the digest changes, and `bungo\n  series show` marks the episodes written against the old digest as stale.\n- Owning a detail means explaining it in that episode. Another episode\n  may mention it so its piece stands alone, accurately and minimally —\n  never in a form the material contradicts, and never expanded into the\n  owning episode's explanation. The align step treats an accurate\n  minimal mention as no break, and a misstated one as a continuity\n  break, quoted exactly.\n\n## The continuous space\n\nThe continuous-space setting is a bible field, not a per-episode\ninvention: an episode that moves the camera to a space the bible does not\nname lists it as a continuity break. The setting itself is words in the\nbible, never a coordinate system in code.\n\n## Routes\n\nThe series and series-review steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. That is not a model pick and not a\ndefault route: the routes still come from the project's layers, and bungo\nstill picks no model. A role with no route at all is not dispatched.\n\n## Reading the result\n\n`bungo series draft` prints the bible — logline, each episode with its\nhook and what it owns, the space, the handoffs, the fact lock — then the\nreview: its fit, notes and findings. `--json` carries the same, plus the\nseries record, the bible and the review in full.\n\nA bible whose review did not finish is not on record: the bible is\nprinted as not yet reviewed, and running the same command again finishes\nit. Finished steps are kept.\n\n## What you never do\n\n- Draft a bible from a file the person hands you in chat. The bible is\n  drafted from the accepted copy; a new base is a new draft round, or an\n  acceptance.\n- Present the review's fit as an acceptance. Only your person accepts.\n- Accept a bible for your person, or choose the episodes, the hooks or\n  the handoffs for them. Those are theirs to name.\n- Rewrite a stale episode on your own, or refuse a rewrite because an\n  episode is stale. Report it; your person decides.\n";
+var series_default = "---\nname: bungo-series\ndescription: Draft, feel, accept and show a series bible: one arc told across episodes, each written against it.\n---\n\n# Series\n\nOne arc told across episodes, each written against a bible. A series is\nfour (or two, or six) Shorts, one concept each, told in one continuous\nspace, each opening with why it was impossible and then the trick that\nmakes it possible. Without a layer above the single script, a series is\nseparate rewrites that happen to share a topic. The bible is the layer:\nthe arc is settled first, then each episode is written against it.\n\nTwo things are called a series. The bible here is a record on the story's\nledger, with an id like `series-s1-<hex>`, named by `bungo series` and\n`bungo rewrite --series`. `bungo story add --series <id>` names something\nelse: a rules layer, `story-rules/layers/series/<id>.json`, that must exist\nfirst (`series_layer_missing`). Do not pass a bible id to `story add`.\n\n```text\nbungo series draft --story <id> [--fresh] [--dry-run]\nbungo series feel --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series accept --story <id> --series <series id> --relayed-from chat --verbatim \"<their exact words>\"\nbungo series show --story <id> [--series <series id>]\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n## What a bible is\n\nA bible is a ledger record of type `series`, one per story: the story's\narc, not a second story. It holds the logline, the episode breakdown (each\nepisode's hook and the technical details it owns), the continuous-space\nsetting, the cross-episode handoffs (what each episode ends on and the\nnext one starts on), and the shared fact lock — by reference to the\nstory's material, never a second copy of the facts.\n\nThere is no fixed episode count, no fixed episode shape, no title or hook\ntemplates: the count and the hooks come from your person's words and the\naccepted copy, the way a draft's variants come from the goal. The bible\nnever branches on a number.\n\n## The loop\n\nA bible is drafted, felt and accepted exactly like a draft round and like\na rewrite: a writer step drafts it from the accepted copy and your\nperson's words, a reviewer step in its own run checks it against the\ngoal, the facts and the arc, and it is final only when your person\naccepts it. The writer never reviews its own bible. The ledger is the\nsingle source of state; bungo is the only writer of it.\n\n- `bungo series draft` writes a new bible. It does not take `--series`:\n  to re-draft, run it again; when your person has said how the previous\n  bible reads, the new draft answers their words. A story with no draft\n  round has nothing to draft from: write one first.\n- `bungo series feel --series <id>` records how the bible reads, in your\n  person's words, relayed verbatim. Their words are the direction for the\n  next draft. No extractor runs for a bible reaction, and there are no\n  entries to decide. The reaction does not move the draft loop: the draft\n  loop and the rewrite loop and the bible loop are separate loops over the\n  same story.\n- `bungo series accept --series <id>` is your person's decision that the\n  bible is the arc. Accepting records its digest on the record. The\n  reviewer never accepts.\n- `bungo series show` lists the bibles and, for each, the episodes\n  written against it with the digest each used. An episode whose digest no\n  longer matches the accepted bible's is marked stale. Nothing is\n  rewritten for it, and staleness never blocks a rewrite: staleness is\n  reported, and your person decides to rewrite.\n\n## Writing an episode against the bible\n\n```text\nbungo rewrite --story <id> --style <word> --series <series id> --episode <n>\n```\n\n- `--series` names the accepted bible; `--episode` names which episode of\n  it. Both are required together: an episode without a bible is a plain\n  rewrite, and a bible without an episode number names nothing to write.\n- To rewrite an episode again, use `--from-rewrite <its rewrite id>`\n  alone. It stays that episode of the bible it was written against: that\n  bible and the previous episode go with every iteration, and each\n  iteration records the bible digest it used. It is never moved to a newer\n  bible on its own: when one has been accepted since, the rewrite warns,\n  naming it and the command that rebinds. `--series` and `--episode` with\n  `--from-rewrite` are taken only for the same episode (to move it to a\n  bible accepted since); another episode is refused: an episode starts\n  from the accepted base and the bible, not from another episode's script.\n- The previous episode is the latest rewrite of episode N-1 against the\n  same bible, else the latest one against any bible of the story, labelled\n  with that bible's id and digest. With none written, the align step is\n  told so, never that the episode is the first.\n- A rewrite bound to a bible that is not accepted is refused, naming\n  `bungo series accept`: an episode written against an arc nobody settled\n  would only guess at it.\n- The writer receives the bible as an input: the bible text, the\n  episode's hook and owned details, and the handoffs into and out of that\n  episode. It writes only that episode's script — one minute, one\n  concept — and starts it where the previous episode ended and ends it\n  where the next one starts.\n- The align step checks continuity the way it checks facts, after the\n  facts and before the visuals: does the opening follow the previous\n  episode's ending and its hook, does the ending hand off to the next, and\n  does it explain only the details the bible gives this episode? The host\n  supplies the previous episode's script as an input when one exists, read\n  from its own evidence; the first episode has no previous script, and the\n  align step says so and checks against the bible's handoffs alone. A\n  continuity break is reported like a fact failure: the person reads the\n  script either way. The host also checks, in its own copy of the script,\n  whether the episode explains a detail the bible gives to another episode,\n  and reports those breaks too.\n- Each episode records the bible digest it was written against. When the\n  bible is re-drafted and re-accepted, the digest changes, and `bungo\n  series show` marks the episodes written against the old digest as stale.\n- Owning a detail means explaining it in that episode. Another episode\n  may mention it so its piece stands alone, accurately and minimally —\n  never in a form the material contradicts, and never expanded into the\n  owning episode's explanation. The align step treats an accurate\n  minimal mention as no break, and a misstated one as a continuity\n  break, quoted exactly.\n\n## The continuous space\n\nThe continuous-space setting is a bible field, not a per-episode\ninvention: an episode that moves the camera to a space the bible does not\nname lists it as a continuity break. The setting itself is words in the\nbible, never a coordinate system in code.\n\n## Routes\n\nThe series and series-review steps compose for the script stage\n(`script.writer`, `script.reviewer`) when a layer declares them; otherwise\nthey use the story's copy routes. That is not a model pick and not a\ndefault route: the routes still come from the project's layers, and bungo\nstill picks no model. A role with no route at all is not dispatched.\n\n## Reading the result\n\n`bungo series draft` prints the bible — logline, each episode with its\nhook and what it owns, the space, the handoffs, the fact lock — then the\nreview: its fit, notes and findings. `--json` carries the same, plus the\nseries record, the bible and the review in full.\n\nA bible whose review did not finish is not on record: the bible is\nprinted as not yet reviewed, and running the same command again finishes\nit, under the same series id. Finished steps are kept; `--fresh` starts a\nnew bible instead and uses none of them.\n\n## What you never do\n\n- Draft a bible from a file the person hands you in chat. The bible is\n  drafted from the accepted copy; a new base is a new draft round, or an\n  acceptance.\n- Present the review's fit as an acceptance. Only your person accepts.\n- Accept a bible for your person, or choose the episodes, the hooks or\n  the handoffs for them. Those are theirs to name.\n- Rewrite a stale episode on your own, or refuse a rewrite because an\n  episode is stale. Report it; your person decides.\n";
 // src/skill/procedures/setup.md
 var setup_default = "---\nname: bungo-setup\ndescription: Start a bungo project or a new story, and get it ready for a first round.\n---\n\n# Setup\n\n## A new project\n\n```text\nbungo init --story <id> [--brand <id>] --topic \"<what the piece is about>\" [--material <path>]... [--genre <id>] [--max-rounds <n>]\n```\n\n`init` lays out `story-rules/` (with a `skills-lock.json` for the skills on\ndisk, none yet), a first story and the host config, and\nprints what is still to fill in. With `--brand`, the first story gets that\nbrand and a missing `story-rules/layers/brand/<id>.json` gets a minimal stub;\nan existing layer is never overwritten. It names no model. Before\n`bungo draft` can run, the project needs, in the order `init` prints and\n`bungo next` names what is still missing (see the reference `settings`):\n\n- a goal from `bungo setup goal` (the project's, for every piece) or\n  `bungo goal --story <id>` (one piece's own);\n- filled routes for `copy.writer` and `copy.reviewer`, not `init`'s empty placeholders;\n  with `modules.outline` on, also `outline.writer` (and `outline.reviewer` on the\n  staged path): `outline.*` and `script.*` routes do not inherit `copy.*`, and a\n  bare `writer` or `reviewer` key applies to that role in every stage;\n- a round cap, `\"review_loop\": {\"max_rounds\": <n>}`;\n- a topic or material, from `bungo story topic` or `bungo story add-material`;\n- with the fill step on, a route for `copy.researcher` and the fill caps.\n- for `bungo setup assist`, `setup.<role>` or a bare `<role>` route in the\n  shared layer; the setup reviewer falls back to `copy.reviewer`.\n\nVoice and the scoring standard are not required for `draft`.\n\nRecord the goal as below. Ask your person for the routes and caps, and\nwrite their choices into `story-rules/layers/shared.json`. `bungo next`\nsays what is left after each (`draft.blockers` in `--json`), and\nrecommends `bungo draft` only when nothing is. Run `bungo lock` once\nskills are registered, and\n`bungo draft --story <id> --dry-run` to see what would be assembled.\n\n## A new story in a project that exists\n\n```text\nbungo story add --story <id> --topic \"<what it is about>\" [--material <path>]... [--kind <word>] [--brand <id>] [--series <id>]\nbungo story brand --story <id> --brand <id>\n```\n\n`story add --brand` attaches a brand to a new story; `story brand` sets or\nchanges it on an existing story without a terminal. For `story brand`, the\nlayer `story-rules/layers/brand/<id>.json` must already exist.\n`bungo init --story <id> --brand <id>` can also add a story to an existing\nproject, but needs that layer and creates no stub there.\n\n## Existing skill folders\n\nRegister one small folder per skill in `story-rules/skill-sources.json`.\n`root` names a configured root, `path` the skill folder within it, `entry`\nits file (default `SKILL.md`), and `axis` is `route`, `style`, `principles`\nor `persona`. The `settings` reference has the full JSON shape.\n\nIf a kit must stay where it is, link its needed files into a small folder:\n\n```bash\nmkdir -p skills/voice\nln -s ../../brand/kit/README.md skills/voice/README.md\nln -s ../../brand/kit/host.md skills/voice/host.md\n```\n\nWith root `kit` at `skills`, the matching skill-sources entry is:\n\n```json\n\"house/voice\": { \"root\": \"kit\", \"path\": \"voice\", \"entry\": \"host.md\", \"axis\": \"style\" }\n```\n\nThe entry must resolve to a regular file. Symlinks to regular files inside\nthe project are followed; links outside the project, to directories or\nspecial files, dangling links and loops are refused. Packets freeze the\ncontent as regular files at the links' paths. Keep data files (json,\nkeyword lists, About paste), dated logs and binaries (png, mp4) out:\n`bungo lock` and the packet copy everything in the folder. Do not register\n`path: \".\"` for a whole kit. Missing relative file links warn at lock time.\n\nPut brand-specific skills in the brand layer: `house/principles` in\n`skills.principles`, `house/voice` in `stages.copy.skills.style`,\n`stages.script.skills.style` and `stages.social.skills.style`, and\n`house/youtube-ops` in both `stages.copy.roles.writer.skills.route` and\n`stages.copy.roles.reviewer.skills.route`. The reviewer judges titles,\ndescriptions and tags against that route skill too. Shared holds only\nwhat applies to every brand. Run `bungo lock` and review the diff.\n\n`bungo setup lint --skill <id>` checks a style (voice) skill. Other axes\nwarn and flag nothing: never, always and model names are normal in\nprinciples and route skills. An id that is not registered in\n`story-rules/skill-sources.json` is refused (`unknown_skill`), with the\nclosest registered ids. `bungo setup status` lints only a voice that is\nconfirmed or named with `--skill`, and says so when there is none.\n\n## The goal\n\nA round is written for a goal: who the piece is for, what they should do,\nand what they take away. It is your person's to say. No step needs a\nterminal: ask them the questions, and relay each answer word for word,\nnever a summary, a tidied version or your own wording.\n\nFor the whole project, once: the channel, the language and the three\nanswers. `bungo next` names this form first when neither the project nor\nthe story has a goal, and it confirms the goal of every piece that has\nnone of its own, in the draft loop and on the staged path.\n\n```text\nbungo setup goal --relayed-from chat --channel \"<their words>\" --language \"<their words>\" --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nThe language is a locale code or the language's name (`en-US`, `zh-TW`,\n`English`, `繁體中文`); their words are kept as given. If your person has\nnot answered everything yet, relay what you have: the goal is not recorded\n(`goal_incomplete`), the answers given are kept word for word in\n`story-rules/setup/goal-partial.json`, and the refusal names what is\nmissing and the form that relays only that. Ask them for the rest, relay\nit, and the goal is complete; never fill an answer in yourself. Each relay\nkeeps its own source, digest, time and the answer keys it still supplies;\nreplacing one answer changes only that answer's attribution. The\ncommand ends with what comes next: `bungo draft` for the project's only\nstory when nothing a round needs is missing, else what is missing. At the\neffective round cap it points to `bungo next --story <id>`.\n\nFor one piece, when it is for someone else than the project's default:\n\n```text\nbungo goal --story <id> --relayed-from chat --audience \"<their words>\" --desired-action \"<their words>\" --takeaway \"<their words>\"\n```\n\nAn answer they do not give keeps what is already there: for a piece, its own\nearlier answer, or the project's default goal when the piece has none; for\nthe project, its goal on record. So a goal given again with only a new\ntakeaway keeps the piece's audience and action. When there is none to keep,\nit is refused (`goal_incomplete`). To go back to the project's default for\none answer, relay that answer in the person's words. Without any goal\n`bungo draft` refuses (`goal_missing`).\n\nWords that do not fit a flag (several lines, quotes) go in one JSON file\nwith `--verbatim-file <file>`, each answer under its flag's name. The file\nmust hold every answer: three for `bungo goal`, five for `bungo setup goal`.\n\n```json\n{ \"audience\": \"<their words>\", \"desired-action\": \"<their words>\", \"takeaway\": \"<their words>\" }\n```\n\nA goal takes no `--verbatim` (`goal_takes_answers`). When they say more\nabout the piece than the answers, save their exact words in a file and\nattach it as material:\n\n```text\nbungo story add-material --story <id> <file> --kind direction\n```\n\nAt a terminal, `init` may also ask: \"Record the project's default goal now?\nIt is five short answers.\" That is a convenience for a person who is there;\nthe relayed `bungo setup goal` above does the same.\n\n## Project setup that is the person's part\n\n`bungo setup status` says where project setup stands. You may run\n`bungo setup status`, `bungo setup lint` and `bungo setup assist <task>`\n(then `bungo collect --run <id>`); what an assist run writes is a proposal.\n\n`bungo setup goal`, `voice`, `keep`, `choose`, `log`, `decide`, `standard`\nand `principles` record your person's own choices. None of them is needed\nfor a first round once the story has a goal, and none needs a terminal.\n\n`voice`, `keep` and `decide` are one answer each. Show your person what the\ncommand is about (the voice, the flagged sentence from `bungo setup lint`,\nthe contradiction from `bungo setup status`), ask them, and relay their\nexact words:\n\n```text\nbungo setup voice  --skill <id> --relayed-from chat --verbatim \"<their words>\"\nbungo setup keep   --sentence <sha256 prefix> --relayed-from chat --verbatim \"<their words>\"\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\nA contradiction the person already decided is refused (`flag_decided`,\nexit 2) with their earlier decision and its id. When they change their\nmind, relay their new words with `--supersede`: the new decision is\ncurrent and the earlier one stays on record as superseded. A second\nrevision supersedes the current one. A flag whose sentence was reworded or\nremoved can still be decided or revised by the id `bungo setup status`\nshowed for it.\n\n```text\nbungo setup decide --flag <id prefix> --supersede --relayed-from chat --verbatim \"<their words>\"\n```\n\n`choose`, `log`, `standard` and `principles` decide several things at once,\nfrom a proposal that passed its independent review. Two steps:\n\n1. Run the command with no relay, for example `bungo setup choose`. With\n   nobody at a terminal it records nothing and prints what your person\n   decides on, each item numbered and with its full text (sample lines,\n   entries, edits, standards and their bars), and the relayed form\n   (`needs_person`; `--json` has the items in `error.details.items`, each\n   with its `text`). Show all of it to your person, as printed.\n2. Relay what they picked, each item named by its text, and their reply\n   word for word in `--verbatim`. The text of an item is what follows its\n   number, up to the first line marked with a dot; copy it as it was\n   shown (from `items[].text` with `--json`). bungo matches it against the\n   latest reviewed proposal and records the picks only if every one names\n   exactly one item there. Never pick for them, and never relay a pick\n   without their reply.\n\n```text\nbungo setup choose     --relayed-from chat --pick-text \"<the line's text>\"... --verbatim \"<their reply>\"\nbungo setup log        --relayed-from chat [--keep-text \"<the entry's text>\"]... [--edit-text \"<the entry's text>=<the direction in their words>\"]... --verbatim \"<their reply>\"\nbungo setup standard   --relayed-from chat --pick-text \"<the standard's title>\" [--keep-text \"<bar text>\"]... [--drop-text \"<bar text>\"]... [--edit-text \"<bar text>=<their pass criterion>\"]... --verbatim \"<their reply>\"\nbungo setup principles --relayed-from chat [--keep-text \"<the edit's text>\"]... [--edit-text \"<the edit's text>=<their wording>\"]... --verbatim \"<their reply>\"\n```\n\nThe text is matched exactly, apart from spacing and line breaks: no\nabbreviation, no part of it, no change of case. A number or an id is not\ntaken. When the text names no item (`pick_mismatch`) or two\n(`pick_ambiguous`), nothing is recorded and bungo lists the items proposed\nnow: the proposal may have changed since your person saw it, so show them\nthe new items and ask again. Never re-pick for them from the new list.\n\nWhat is not named is not chosen, as at a terminal: a pair not picked is set\naside, an entry not kept is not filed, an edit not kept is not made. When\nthey want none: `--pick-none` for `choose` and `standard`, `--no-entries`\nfor `log` and `principles`. For a standard, name every one of its bars\nonce: `--keep-text` when it stays as shown, `--drop-text` when it goes,\n`--edit-text` with their own pass criterion (`bar_not_named` otherwise). A\nrelay that names no choice is refused (`decision_required`), and so is a\nchoice named without a relay (`relay_needs_source`).\n\nThe staged path's gates work the same way as `voice`:\n\n```text\nbungo approve --story <id> --gate <gate> --relayed-from chat --verbatim \"<their words>\"\n```\n\n## Principle convergence\n\nWhen your person's words should change a principle, bungo says so after\n`bungo feel` and after a direction of theirs, and in `next` and `bungo\nsetup status`: their words no principles update has answered yet, and\nthe one command that moves it on. Those words are their reactions, the\npoints they confirmed from them, their directions (`bungo direction\n--decided-by person`, never an agent's) and their decisions on audit\nfindings. Nothing converges by itself.\n\n1. `bungo setup assist principles`, then `bungo collect --run <id>`. An\n   agent proposes edits that rest on those words. Every edit declares the\n   passages on record it contradicts, narrows, widens, rescopes or\n   duplicates, and where it claims to hold (project, brand, genre, series\n   or story). bungo looks every quoted passage up; one it cannot find\n   rejects the proposal.\n2. `bungo setup assist principles-review`, then collect it. Another agent\n   gives each edit a verdict. An edit that fails is not shown to your\n   person; the next proposal is given it with the findings, and their\n   words that only it rested on stay pending. Edits linked by a conflict\n   pass or fail together; one held back only because its linked edit\n   failed says so.\n3. A declared conflict that changes a passage goes to your person first.\n   `bungo setup status` shows each one: the passage on record, the new\n   requirement, and their words behind each, in full. Show it as it is,\n   ask what they decide, and relay their words. A declared duplicate\n   needs no decision and `bungo setup decide` refuses it.\n\n```text\nbungo setup decide --flag <id prefix> --relayed-from chat --verbatim \"<their words>\"\n```\n\n4. Then the same proposal is offered with `bungo setup principles`, as\n   above, each conflicted edit next to their decision. They keep or drop\n   each edit; which of two requirements stands is their pick, never read\n   out of their decision. `--edit-text` rewords an edit in their words;\n   an edit with a conflict, a linked edit or a removal can only be kept\n   or dropped (`edit_locked`), and linked edits are named together\n   (`linked_edits_split`). For a third wording, their own words lead to a\n   new proposal.\n\nOffer step 4 between pieces: on a story with no round yet, or after the\npiece is accepted (`bungo accept` prints no offer: run `bungo next` after\nit). Inside a piece, bungo only says a proposal is drafted, unless your\nperson asked for the rule itself to change: then relay that direction with\n`--house-rule` and their words that ask for it. Only a proposal made from\nthat direction after the mark, for this story, is offered inside the\npiece; bungo says when a new proposal is needed for it. Marking a\ndirection that an update already answered makes it pending again. Your\nperson can run `bungo setup principles` at any time.\n\nA proposal whose principle skills changed since, or whose words of the\nperson's were removed or revised since (`principles_inputs_changed`), is\nrefused by the review and by `bungo setup principles`; bungo then offers a\nnew proposal.\n\n`bungo setup assist principles-audit` has a reviewer give every section of\nevery principle skill one verdict: coherent, scope too wide or too narrow,\ncontradicts or duplicates another passage, rests on no words of the\nperson's, or stale. It is given all the person's words on record, and a\nconflict, scope or stale verdict comes before \"rests on no words\". bungo\nchecks that every section has one and that every quote is where it says.\nIt changes nothing. Your person decides each finding in their words with\n`bungo setup decide`; that decision is an input of the next principles\nproposal. A principle that rests on no words of theirs stays. At the next\noffer, ask whether they agree with it; if they do, relay their words with\n`--agree`, and they become its basis:\n\n```text\nbungo setup decide --flag <id prefix> --agree --relayed-from chat --verbatim \"<their words>\"\n```\n\nA finding they decided is not raised again until the wording or, for a\nscope finding, the layers that compose the skill change. `bungo setup\nstatus` says when the last audit ran and whether the principles changed\nsince. Good moments for one: after a convergence that declared a\nconflict, and when a new series or genre starts composing an old\nprinciple. bungo schedules none.\n\n## Check before the first round\n\n```text\nbungo next --story <id>\nbungo draft --story <id> --dry-run\n```\n\nThe dry run prints everything a round is assembled from and starts nothing.\n";
 // src/skill/procedures/technique.md
@@ -23580,6 +23647,35 @@ const NO_DRAFT_CAP = "No round cap is set. A draft loop needs to know when to st
 const NO_FILL_CAP = "The fill module is on and no rules layer says what it may spend. Add \"fill\": {\"max_attempts\": <n>, \"max_gaps\": <n>} to a rules layer: how many times one round may send an agent to fetch, and how many gaps one fetch is given. bungo has no number of its own. Or switch the module off: \"modules\": {\"fill\": false}.";
 const STANDARD_HINT = "No scoring standard is set, so the reviewer judged from the principles and the goal alone. To set one: bungo setup assist standard";
 /**
+* The unfinished rewrite or series draft of this request, if there is one
+* (D-104): the latest that has runs with the same request digest and number
+* and no record on the ledger. Which of its results are used again is decided
+* step by step, by what each step is given (runStep); this only finds whose
+* they are.
+*/
+function unfinishedOf(project, story, kind, number, request, fresh) {
+	const idOf = (run) => kind === "rewrite" ? run.rewrite_id : run.series_id;
+	const filed = new Set(story.records.flatMap((r) => r.type === kind ? [r.id] : []));
+	const runs = listDraftRuns(project, story.id).filter((r) => {
+		const id = idOf(r);
+		return id !== void 0 && !filed.has(id) && r.round === number && r.request_sha256 === request;
+	});
+	const last = runs.at(-1);
+	if (last === void 0) return null;
+	const mine = runs.filter((r) => idOf(r) === idOf(last));
+	return {
+		id: idOf(last),
+		held: [...new Set(mine.filter((r) => r.state === "held").map((r) => r.step))],
+		terminals: mine.flatMap((r) => IN_FLIGHT.includes(r.state) && r.terminal.address !== void 0 ? [r.terminal.address] : []),
+		resumed: !fresh
+	};
+}
+/** What is said of an unfinished rewrite or series draft, before anything starts (D-104). */
+function unfinishedLines(what, again, found) {
+	const steps = found.held.length > 0 ? found.held.join(", ") : "no step";
+	return found.resumed ? [`  goes on with: ${found.id}, not finished; it holds ${steps}. A held step is used again when what it is given has not changed. For a new ${what} instead: ${again} --fresh`] : [`  new ${what}:  --fresh was given, so the unfinished ${found.id} is left as it is and none of what it holds (${steps}) is used.${found.terminals.map((t) => ` Terminal ${t} of it may still be running: end it with \`hc kill ${t}\`.`).join("")}`];
+}
+/**
 * Readings of the material of other stories, offered to this one. The rule
 * is one a person can check: the other story is written in the same genre,
 * its topic shares at least one term with this one, and a person confirmed
@@ -23908,13 +24004,21 @@ function readRewriteScript(project, storyId, record) {
 	};
 }
 /**
+* The run of one step that a record names (D-104). A rewrite or a bible that
+* was picked up again has runs that were rejected or replaced beside the ones
+* it was filed from; only a record that names no run reads by its id alone.
+*/
+function filedRun(runs, record, step) {
+	return runs.find((r) => r.step === step && (record.runs.length === 0 || record.runs.includes(r.run_id)));
+}
+/**
 * The bible of a series record, as the host holds it: read from the
 * series step's candidate dir, checked against its recorded digest, with
 * the host's frozen copy as fallback — the same rule as readRewriteScript.
 * Never from a file the person or an agent hands in now.
 */
 function readSeriesBible(project, storyId, record) {
-	const run = listDraftRuns(project, storyId).find((r) => r.step === "series" && r.series_id === record.id);
+	const run = filedRun(listDraftRuns(project, storyId).filter((r) => r.series_id === record.id), record, "series");
 	if (!run) throw conflict("evidence_missing", `The series step of ${record.id} has no run on record, so its bible cannot be read. Nothing was written.`);
 	const evidence = evidenceRel(storyId, run.run_id);
 	const dir = [path.join(project.root, ...evidence.split("/"), "candidate"), frozenDir(project, run.run_id)].find((candidate) => candidateDigest(scanDir(candidate)) === run.tree_sha256);
@@ -23993,7 +24097,7 @@ function rewriteBaseFromRewrite(project, story, rewriteId) {
 * story's copy route for that role is used — the routes still come from the
 * project's layers, and bungo still picks no model (D-35).
 */
-function assembleRewrite(deps, project, storyId, style, alignTo, fromVariant, fromRewrite, seriesId, episode) {
+function assembleRewrite(deps, project, storyId, style, alignTo, fromVariant, fromRewrite, seriesId, episode, fresh) {
 	assertModel();
 	const story = loadStory(project, storyId);
 	const layers = loadLayers(project, story);
@@ -24029,7 +24133,31 @@ function assembleRewrite(deps, project, storyId, style, alignTo, fromVariant, fr
 	};
 	const rewrites = story.records.filter((r) => r.type === "rewrite");
 	const number = rewrites.length + 1;
-	const id = `rewrite-r${number}-${deps.randomHex(8)}`;
+	const request = digestJson({
+		style,
+		align_to: alignTo,
+		base: {
+			draft: base.draft,
+			variant: base.variant,
+			...fromPrevious === null ? {} : { rewrite: fromPrevious.rewrite },
+			sha256: sha256(base.text)
+		},
+		reaction: reaction?.id ?? null,
+		series: series === null ? null : {
+			id: series.id,
+			episode: series.episode,
+			bible_digest: series.bible_digest
+		}
+	});
+	const unfinished = unfinishedOf(project, story, "rewrite", number, request, fresh);
+	const id = unfinished?.resumed ? unfinished.id : `rewrite-r${number}-${deps.randomHex(8)}`;
+	const again = [
+		`bungo rewrite --story ${storyId} ${flag("style", style)}`,
+		...fromVariant !== void 0 ? [flag("from", fromVariant)] : [],
+		...fromRewrite !== void 0 ? [flag("from-rewrite", fromRewrite)] : [],
+		...seriesId !== void 0 ? [flag("series", seriesId), `--episode ${episode}`] : [],
+		...alignTo !== null ? [flag("align-to", alignTo)] : []
+	].join(" ");
 	const pairing = resolveScriptType(layers, style);
 	const cinematography = pairing?.cinematographer === void 0 ? null : {
 		pairing,
@@ -24170,6 +24298,9 @@ function assembleRewrite(deps, project, storyId, style, alignTo, fromVariant, fr
 		hints,
 		rewrite: {
 			id,
+			again,
+			request_sha256: request,
+			unfinished,
 			style,
 			align_to: alignTo,
 			base,
@@ -24281,7 +24412,7 @@ function resolveShotBook(project, pairing) {
 * route for that role is used — the routes still come from the project's
 * layers, and bungo still picks no model (D-35).
 */
-function assembleSeries(deps, project, storyId) {
+function assembleSeries(deps, project, storyId, fresh) {
 	assertModel();
 	const story = loadStory(project, storyId);
 	const layers = loadLayers(project, story);
@@ -24291,7 +24422,6 @@ function assembleSeries(deps, project, storyId) {
 	const modules = resolveModules(layers, genre);
 	const seriesRecords = story.records.filter((r) => r.type === "series");
 	const number = seriesRecords.length + 1;
-	const id = `series-s${number}-${deps.randomHex(8)}`;
 	const composed = [draftStep("brief"), ...SERIES_STEPS].map((def) => {
 		const composition = composeRules(layers, def.stage, def.role, locked);
 		let route = composition.route;
@@ -24362,6 +24492,17 @@ function assembleSeries(deps, project, storyId) {
 	const seeds = findSeeds(project, story, genre?.id ?? null, topic, null);
 	const latest = seriesRecords[seriesRecords.length - 1] ?? null;
 	const reaction = latest === null ? null : latestReactionToSeries(story, latest.id);
+	const from = rewriteBase(project, story, void 0);
+	const request = digestJson({
+		base: {
+			draft: from.draft,
+			variant: from.variant,
+			sha256: sha256(from.text)
+		},
+		reaction: reaction?.id ?? null
+	});
+	const unfinished = unfinishedOf(project, story, "series", number, request, fresh);
+	const id = unfinished?.resumed ? unfinished.id : `series-s${number}-${deps.randomHex(8)}`;
 	return {
 		project,
 		story,
@@ -24392,6 +24533,9 @@ function assembleSeries(deps, project, storyId) {
 		rewrite: null,
 		series: {
 			id,
+			again: `bungo series draft --story ${storyId}`,
+			request_sha256: request,
+			unfinished,
 			reaction,
 			previous: reaction === null || latest === null ? null : {
 				id: latest.id,
@@ -24553,7 +24697,8 @@ function draftCollectSpec(project, run) {
 						...videoMode(run)
 					});
 					if (typeof doc !== "object" || doc === null || Array.isArray(doc)) return problems;
-					const writerRun = listDraftRuns(project, run.story).filter((r) => r.step === "rewrite" && r.rewrite_id === run.rewrite_id && (r.state === "held" || r.state === "adopted")).at(-1);
+					const given = run.inputs.find((i) => i.name === `rewrite/${SCRIPT_FILE}`)?.sha256;
+					const writerRun = listDraftRuns(project, run.story).filter((r) => r.step === "rewrite" && r.rewrite_id === run.rewrite_id && (r.state === "held" || r.state === "adopted") && scanDir(frozenDir(project, r.run_id)).some((e) => e.path === "script.json" && e.sha256 === given)).at(-1);
 					const writerDoc = writerRun ? readCandidateJson(frozenDir(project, writerRun.run_id), SCRIPT_FILE) : null;
 					const writerScenes = writerDoc === null ? null : scenesOf(writerDoc);
 					if (!writerRun || writerScenes === null) problems.push("the writer's script is not on record to check against");
@@ -24584,13 +24729,10 @@ function draftCollectSpec(project, run) {
 					return problems;
 				}
 				case "align": {
-					let seams;
-					const scriptRun = listDraftRuns(project, run.story).filter((r) => (r.step === "cinematography" || r.step === "rewrite") && r.rewrite_id === run.rewrite_id && (r.state === "held" || r.state === "adopted")).at(-1);
-					const scenes = scriptRun ? scenesOf(readCandidateJson(frozenDir(project, scriptRun.run_id), SCRIPT_FILE)).map((scene) => scene.id) : [];
-					if (run.shot_book) {
-						const shotRun = listDraftRuns(project, run.story).filter((r) => r.step === "cinematography" && r.rewrite_id === run.rewrite_id && (r.state === "held" || r.state === "adopted")).at(-1);
-						seams = shotRun ? scriptOf(readCandidateJson(frozenDir(project, shotRun.run_id), "script.json")).seams ?? [] : [];
-					}
+					const target = run.review_targets[0]?.run_id;
+					const read = target === void 0 ? null : readCandidateJson(frozenDir(project, target), SCRIPT_FILE);
+					const scenes = scenesOf(read).map((scene) => scene.id);
+					const seams = run.shot_book ? scriptOf(read).seams ?? [] : void 0;
 					const problems = validateAlignment(doc, run.goal_id, {
 						seams,
 						scenes,
@@ -25170,6 +25312,7 @@ function planStep(asm, step, held) {
 	}] : [];
 	const variants = reads && (step.def.id === "review" || step.def.id === "fact-check") ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? "")) : [];
 	const variantIds = variants.map((v) => v.id);
+	const scenes = reads && step.def.id === "align" ? scenesOf(readCandidateJson(written.frozen, SCRIPT_FILE)).map((scene) => scene.id) : [];
 	const base = reads && step.def.id === "review" ? materialTexts(asm).find((m) => m.kind === BASE_DRAFT_KIND) : void 0;
 	const baseChanges = base ? checkBaseChanges(variants, base.text) : void 0;
 	const digest = digestJson({
@@ -25184,6 +25327,8 @@ function planStep(asm, step, held) {
 		topic: asm.topic,
 		genre: packetGenre(asm.genre),
 		review_targets: reviewTargets.map(stripRun),
+		...rewrite ? { rewrite } : {},
+		...series ? { series } : {},
 		...stances.length > 0 ? { stances } : {}
 	});
 	return {
@@ -25207,6 +25352,7 @@ function planStep(asm, step, held) {
 		...ownText ? { ownText } : {},
 		...rewrite ? { rewrite } : {},
 		...series ? { series } : {},
+		...scenes.length > 0 ? { scenes } : {},
 		sha256: digest
 	};
 }
@@ -25293,7 +25439,8 @@ function buildStep(deps, asm, step, plan, attempt, rejectedBefore = []) {
 			continuity: asm.rewrite.series !== null,
 			camera: asm.rewrite.cinematography !== null,
 			shotBook: asm.rewrite.cinematography?.shot_book != null,
-			videoPrompt: asm.rewrite.video_prompt !== null
+			videoPrompt: asm.rewrite.video_prompt !== null,
+			...plan.scenes ? { scenes: plan.scenes } : {}
 		}) : step.def.id === "rewrite" && asm.rewrite?.video_prompt ? REWRITE_SCRIPT_SHAPE_VIDEO : step.def.id === "cinematography" && asm.rewrite?.video_prompt ? `${step.def.shape}\n\nKeep the writer's piece section and every scene's beats and dialogue exactly as written; they are part of ${SCRIPT_FILE} too, and the host checks.` : step.def.shape),
 		argv: adapterFor(step.route.kind).buildArgv({
 			model: step.route.model,
@@ -25462,6 +25609,7 @@ async function awaitHeld(deps, project, hc, started, talk, spec, given) {
 	if (checked.problems.length > 0) throw stepFailed(talk.rejected, [
 		`What the ${talk.what} handed in was rejected (run ${run.run_id}):`,
 		...checked.problems.map((p) => `  - ${p}`),
+		`What it handed in is still there to read: ${path.join(run.run_dir, ...run.candidate_dir.split("/"))}`,
 		`Run \`${talk.again}\` again for another attempt; ${talk.kept}.`
 	], checked.problems);
 	say(deps, `${talk.tag}: done, verified and held (tree ${checked.tree.slice(0, 12)})`);
@@ -25583,8 +25731,8 @@ async function runStep(deps, hc, asm, step, held) {
 	const talk = {
 		tag: name,
 		what: `${name} step`,
-		again: asm.series ? `bungo series draft --story ${asm.story.id}` : asm.rewrite ? `bungo rewrite --story ${asm.story.id} ${flag("style", asm.rewrite.style)}${asm.rewrite.align_to ? ` --align-to ${asm.rewrite.align_to}` : ""}` : `bungo draft --story ${asm.story.id}`,
-		kept: "steps that are already done are kept",
+		again: (asm.series ?? asm.rewrite)?.again ?? `bungo draft --story ${asm.story.id}`,
+		kept: `steps that are already done are kept${asm.series || asm.rewrite ? `; with --fresh a new ${asm.series ? "bible" : "rewrite"} is started and none of them is used` : ""}`,
 		rejected: "draft_step_rejected"
 	};
 	const plan = planStep(asm, step, held);
@@ -25669,8 +25817,14 @@ async function runStep(deps, hc, asm, step, held) {
 			...name === "review" && plan.reframe ? { reframe_terms: plan.reframe.terms } : {},
 			...name === "review" && plan.brief ? { reader_value: true } : {},
 			...(name === "write" || name === "review") && hasBaseDraft(asm) ? { base_draft: true } : {},
-			...asm.rewrite ? { rewrite_id: asm.rewrite.id } : {},
-			...asm.series ? { series_id: asm.series.id } : {},
+			...asm.rewrite ? {
+				rewrite_id: asm.rewrite.id,
+				request_sha256: asm.rewrite.request_sha256
+			} : {},
+			...asm.series ? {
+				series_id: asm.series.id,
+				request_sha256: asm.series.request_sha256
+			} : {},
 			...plan.fill ? { fill_gaps: plan.fill.gaps } : {},
 			...(name === "cinematography" || name === "align") && plan.rewrite?.cinematography ? { vfx_techniques: plan.rewrite.cinematography.vfx_techniques } : {},
 			...(name === "cinematography" || name === "align") && asm.rewrite?.cinematography?.shot_book ? { shot_book: {
@@ -27115,6 +27269,7 @@ function rewriteAssemblyLines(deps, asm) {
 	const genre = asm.genre;
 	return [
 		`Rewrite ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
+		...rewrite.unfinished ? unfinishedLines("rewrite", rewrite.again, rewrite.unfinished) : [],
 		`  style:       ${rewrite.style}`,
 		`  align to:    ${rewrite.align_to ?? "no person named — judged by genre, goal, facts and visuals"}`,
 		`  base:        ${rewrite.previous ? `rewrite ${rewrite.previous.id} (${rewrite.previous.script.scenes.length} scenes), from ${baseText(rewrite.base)}` : baseText(rewrite.base)}`,
@@ -27157,6 +27312,7 @@ function seriesAssemblyLines(deps, asm) {
 	const base = rewriteBase(asm.project, asm.story, void 0);
 	return [
 		`Series ${asm.round} for story ${asm.story.id}. Assembled from the project's settings; nothing here needs your approval:`,
+		...series.unfinished ? unfinishedLines("bible", series.again, series.unfinished) : [],
 		`  base:        ${baseText(base)}`,
 		...series.reaction ? [
 			`  you said:    "${brief(series.reaction.words, 160)}"`,
@@ -27201,7 +27357,7 @@ function routeRecord(asm, step) {
 async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 	if (!options.dryRun) requireHost(deps.env, "Rewriting a draft");
 	const project = openProject(projectDir ?? deps.cwd);
-	const asm = assembleRewrite(deps, project, storyId, style, options.alignTo ?? null, options.from, options.fromRewrite, options.series, options.episode);
+	const asm = assembleRewrite(deps, project, storyId, style, options.alignTo ?? null, options.from, options.fromRewrite, options.series, options.episode, options.fresh === true);
 	asm.limits = watchOptions(project, asm.layers, overrideOf(options));
 	const rewrite = asm.rewrite;
 	const assembled = rewriteAssemblyLines(deps, asm);
@@ -27221,6 +27377,7 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 			bible_digest: rewrite.series.bible_digest
 		} } : {},
 		...rewrite.reaction ? { reaction: rewrite.reaction.id } : {},
+		...rewrite.unfinished ? { unfinished: rewrite.unfinished } : {},
 		limits: runLimits(limitsOf(asm)),
 		...rewrite.cinematography ? { cinematography: {
 			pairing_digest: rewrite.cinematography.pairing.digest,
@@ -27345,7 +27502,7 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 				}
 			};
 			let working = "cinematography";
-			const before = new Set(listDraftRuns(project, storyId).map((r) => r.run_id));
+			const before = new Set(listDraftRuns(project, storyId).filter((r) => !IN_FLIGHT.includes(r.state)).map((r) => r.run_id));
 			try {
 				const nextCine = await runStep(deps, hc, roundAsm, cine, held);
 				working = "align";
@@ -27391,16 +27548,16 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 			}
 			deps.progress("This script is written but not yet aligned, so the rewrite is not on record. Run the same command again to finish it.");
 		}
-		if (error instanceof HcTransportError || error instanceof HcRpcError) throw notReady("hc_lost", `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again and it picks up where it stopped.`);
+		if (error instanceof HcTransportError || error instanceof HcRpcError) throw notReady("hc_lost", `The connection to hc was lost while the rewrite was being written (${error.message}). Nothing was recorded and nothing is lost: run \`${rewrite.again}\` again and it picks up where it stopped.`);
 		throw error;
 	} finally {
 		await hc.close().catch(() => void 0);
 	}
 	const current = loadStory(project, storyId);
-	if (current.revision !== asm.story.revision) throw conflict("story_moved", `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again.`);
+	if (current.revision !== asm.story.revision) throw conflict("story_moved", `Story "${storyId}" changed while the rewrite was being written. Nothing was recorded; the collected steps are kept. Run \`${rewrite.again}\` again.`);
 	const finalStep = held.get("cinematography") ?? held.get("rewrite");
 	const writerRun = finalStep.run;
-	for (const done of held.values()) for (const target of done.run.review_targets) if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) throw conflict("review_of_other_bytes", `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`bungo rewrite --story ${storyId} ${flag("style", style)}\` again.`);
+	for (const done of held.values()) for (const target of done.run.review_targets) if (target.run_id !== writerRun.run_id || target.tree_sha256 !== writerRun.tree_sha256) throw conflict("review_of_other_bytes", `The ${done.run.step} step read another script than the one this rewrite holds. Nothing was recorded. Run \`${rewrite.again}\` again.`);
 	const at = deps.now().toISOString();
 	const runs = asm.steps.filter((step) => held.has(step.def.id)).map((step) => {
 		const done = held.get(step.def.id);
@@ -27417,6 +27574,9 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 	const alignmentDoc = readCandidateJson(held.get("align").frozen, ALIGNMENT_FILE);
 	const heldScript = scriptOf(scriptDoc);
 	const scenes = heldScript.scenes;
+	const sceneIds = scenes.map((scene) => scene.id);
+	const fluency = fluencyCheckOf(alignmentDoc, sceneIds);
+	const cameraCheck = cameraCheckOf(alignmentDoc, sceneIds);
 	const shotBook = rewrite.cinematography?.shot_book ?? null;
 	const frameSheet = shotBook ? buildFrameSheet({
 		story: storyId,
@@ -27492,13 +27652,13 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 			facts_invented: facts.invented,
 			visual_mismatches: textListOf(alignmentDoc.visuals.mismatches) ?? [],
 			voice_markers_unconfirmed: unconfirmed,
-			...fluencyCheckOf(alignmentDoc) ? { fluency: fluencyCheckOf(alignmentDoc) } : {},
+			...fluency ? { fluency } : {},
 			...continuity ? { continuity } : {},
-			...rewrite.cinematography ? { camera: cameraCheckOf(alignmentDoc) ?? {
+			...rewrite.cinematography ? { camera: cameraCheck ?? {
 				fit: "no",
 				notes: "the align step handed in no camera section",
 				breaks: []
-			} } : rewrite.video_prompt && cameraCheckOf(alignmentDoc) ? { camera: cameraCheckOf(alignmentDoc) } : {},
+			} } : rewrite.video_prompt && cameraCheck ? { camera: cameraCheck } : {},
 			...shotBook ? {
 				sound: soundCheckOf(alignmentDoc) ?? {
 					fit: "no",
@@ -27610,7 +27770,7 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 			voice_markers_found: markerCheck.found.map((m) => m.marker),
 			voice_markers_missing: markerCheck.missing.map((m) => m.marker),
 			voice_markers_unconfirmed: unconfirmed,
-			...fluencyCheckOf(alignmentDoc) ? { fluency: fluencyCheckOf(alignmentDoc) } : {},
+			...fluency ? { fluency } : {},
 			...continuity ? { continuity } : {},
 			...hostContinuity ? { continuity_breaks_host: hostContinuity.breaks } : {},
 			assembly
@@ -27655,6 +27815,7 @@ async function cmdRewrite(deps, projectDir, storyId, style, options = {}) {
 */
 async function cmdSeries(deps, projectDir, storyId, action, options = {}) {
 	const project = openProject(projectDir ?? deps.cwd);
+	if (options.fresh === true && action !== "draft") throw configError("fresh_is_for_draft", `--fresh starts a new bible, so only bungo series draft takes it. Nothing was written.`);
 	switch (action) {
 		case "draft":
 			if (options.series !== void 0) throw configError("series_draft_takes_no_series", `bungo series draft writes a new bible; it does not take --series. To say how a bible reads, run: bungo series feel --story ${storyId} --series <id>. Nothing was written.`);
@@ -27678,7 +27839,7 @@ async function cmdSeries(deps, projectDir, storyId, action, options = {}) {
 */
 async function cmdSeriesDraft(deps, project, storyId, options = {}) {
 	if (!options.dryRun) requireHost(deps.env, "Drafting a series bible");
-	const asm = assembleSeries(deps, project, storyId);
+	const asm = assembleSeries(deps, project, storyId, options.fresh === true);
 	const series = asm.series;
 	const assembled = seriesAssemblyLines(deps, asm);
 	const assembly = {
@@ -27692,6 +27853,7 @@ async function cmdSeriesDraft(deps, project, storyId, options = {}) {
 			};
 		})(),
 		...series.reaction ? { reaction: series.reaction.id } : {},
+		...series.unfinished ? { unfinished: series.unfinished } : {},
 		limits: runLimits(limitsOf(asm)),
 		genre: packetGenre(asm.genre),
 		topic: asm.topic,
@@ -27900,7 +28062,7 @@ async function seriesFeel(deps, project, storyId, seriesId, options) {
 		recorded_at: at
 	};
 	const next = appendRecords(project, storyId, story.revision, [reaction]);
-	const writeRun = listDraftRuns(project, storyId).find((r) => r.step === "series" && r.series_id === record.id);
+	const writeRun = filedRun(listDraftRuns(project, storyId).filter((r) => r.series_id === record.id), record, "series");
 	const entry = {
 		id: `vl-${deps.randomHex(8)}`,
 		kind: "reaction",
@@ -28111,7 +28273,7 @@ async function feelRewrite(deps, project, storyId, rewriteId, options) {
 		recorded_at: at
 	};
 	const next = appendRecords(project, storyId, story.revision, [reaction]);
-	const writeRun = listDraftRuns(project, storyId).find((r) => r.step === "rewrite" && r.rewrite_id === record.id);
+	const writeRun = filedRun(listDraftRuns(project, storyId).filter((r) => r.rewrite_id === record.id), record, "rewrite");
 	const entry = {
 		id: `vl-${deps.randomHex(8)}`,
 		kind: "reaction",
@@ -31484,12 +31646,12 @@ const COMMAND_GROUPS = [
 				name: "rewrite",
 				summary: "rewrite the accepted copy (or a variant) into a full script in another style, aligned to a named voice",
 				usage: [
-					"bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--start-timeout <seconds>] [--wait-timeout <seconds>] [--dry-run]",
-					"bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]",
-					"bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]"
+					"bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--fresh] [--start-timeout <seconds>] [--wait-timeout <seconds>] [--dry-run]",
+					"bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--fresh] [--dry-run]",
+					"bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--fresh] [--dry-run]"
 				],
 				notes: [
-					"Foreground; progress on stderr, the script and its alignment on stdout. Safe to run again: finished steps are kept.",
+					"Foreground; progress on stderr, the script and its alignment on stdout. Safe to run again: until the rewrite is on record, the same command goes on with the same rewrite id, uses the finished steps again where what they are given has not changed, and tells the step that was rejected why. --fresh starts a new rewrite instead and uses none of them.",
 					"The style is a word for the target genre (screenplay, storyboard-script, narration-script): it is a parameter, never a fixed list.",
 					"--align-to names the person whose writing voice the rewrite aligns to (a writer, a director, a performer). The alignment step checks the script reads in that voice first — concrete markers, with the exact span each rests on — then the goal, the facts, and the visuals second. With no voice skill for that person composed, the markers stay unconfirmed, never passed.",
 					"The base is the accepted variant; --from names another variant of any round, and with no acceptance the latest round's v1. The base text is read from the round's own evidence, never from a file handed in now. When the person accepted their own text (accept --text-file), that text is the base: the host's copy of it, checked against its digest.",
@@ -31509,7 +31671,7 @@ const COMMAND_GROUPS = [
 				name: "series",
 				summary: "a series bible: draft it, say how it reads, accept it, show it with its episodes",
 				usage: [
-					"bungo series draft --story <id> [--dry-run]",
+					"bungo series draft --story <id> [--fresh] [--dry-run]",
 					`bungo series feel --story <id> --series <series id> ${RELAY$1} --verbatim "<their words>" [--direction "<their words>"]`,
 					`bungo series accept --story <id> --series <series id> ${RELAY$1} --verbatim "<their words>"`,
 					"bungo series accept --story <id> --series <series id>   (the person, at a terminal)",
@@ -31519,7 +31681,7 @@ const COMMAND_GROUPS = [
 					"A bible is the arc of a series, drafted from the accepted copy: a logline, one episode per concept with its hook and the details it owns, the continuous space the episodes share, the handoffs between them, and the shared fact lock by reference to the material — never a second copy of the facts.",
 					"The bible is drafted by a writer step and checked by a reviewer step in a run of its own; the writer never reviews its own bible. It is final only when a person accepts it, and accepting records its digest on the record. An episode is written against it with bungo rewrite --series <series id> --episode <n>.",
 					"Relayed words are the person's exact words, never a summary; --verbatim-file reads them from a file instead of --verbatim. A reaction to a bible takes only the person's words, and the next draft answers them; the draft loop is not moved.",
-					"draft writes a new bible and does not take --series. show lists every episode with the digest it was written against and marks the ones that no longer match the accepted bible as stale; nothing is rewritten for them, and staleness never blocks a rewrite."
+					"draft writes a new bible and does not take --series. Until that bible is on record, running draft again goes on with it and keeps its finished steps; --fresh starts another. show lists every episode with the digest it was written against and marks the ones that no longer match the accepted bible as stale; nothing is rewritten for them, and staleness never blocks a rewrite."
 				],
 				skill: "series"
 			},
@@ -31862,6 +32024,7 @@ const VALUE_FLAGS = /* @__PURE__ */ new Set([
 const BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
 	"json",
 	"dry-run",
+	"fresh",
 	"check",
 	"offline",
 	"help",
@@ -31941,6 +32104,7 @@ const COMMAND_FLAGS = {
 		"series",
 		"episode",
 		"dry-run",
+		"fresh",
 		"start-timeout",
 		"wait-timeout"
 	],
@@ -31949,6 +32113,7 @@ const COMMAND_FLAGS = {
 		"series",
 		"direction",
 		"dry-run",
+		"fresh",
 		...RELAY
 	],
 	round: ["story"],
@@ -32370,6 +32535,7 @@ async function main(argv, deps, out, err) {
 				if (episode !== void 0 && !/^\d+$/.test(episode)) throw configError("invalid_episode", "--episode takes a whole number, from 1.");
 				result = await cmdRewrite(deps, project, need(parsed, "story"), need(parsed, "style"), {
 					dryRun: parsed.flags.has("dry-run"),
+					fresh: parsed.flags.has("fresh"),
 					...from !== void 0 ? { from } : {},
 					...fromRewrite !== void 0 ? { fromRewrite } : {},
 					...alignTo !== void 0 ? { alignTo } : {},
@@ -32386,6 +32552,7 @@ async function main(argv, deps, out, err) {
 				const direction = one(parsed, "direction");
 				result = await cmdSeries(deps, project, need(parsed, "story"), action, {
 					dryRun: parsed.flags.has("dry-run"),
+					fresh: parsed.flags.has("fresh"),
 					...series !== void 0 ? { series } : {},
 					...direction !== void 0 ? { direction } : {},
 					...relayFlags(parsed)
