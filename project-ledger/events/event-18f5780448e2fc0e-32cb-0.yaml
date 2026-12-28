@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f5780448e2fc0e-32cb-0
+title: Records updated
+status: recorded
+description: Verification of S-37
+refs:
+- S-37
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-28T16:33:06.002Z
+updated_at: 2026-12-28T16:33:06.002Z
+data:
+  recorded_at: 2026-12-28T16:33:06.002Z
+  revisions:
+    S-37: d965b53a4552103fff1afcfa7c5dcaf4f3735bd26cdf87b192a3f09dba0afab4
+  transitions:
+  - after_revision: d965b53a4552103fff1afcfa7c5dcaf4f3735bd26cdf87b192a3f09dba0afab4
+    before_revision: 12ca37800c8b1150e702f01e4140ab285c79a8b267b082b965a4fa39f19e5ef3
+    from: pending
+    id: S-37
+    kind: story
+    to: pending

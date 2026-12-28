@@ -30,5 +30,18 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-28T16:32:02.546Z
-updated_at: 2026-12-28T16:32:02.546Z
-data: {}
+updated_at: 2026-12-28T16:33:06.001Z
+data:
+  verification:
+    also_run: 'The built CLI, in a new project with the two routes and no hc: accept recorded the piece, laid out and locked the principles file, named the reviewer''s route, said that hc could not be reached, and exited 0.'
+    base: 79e6d29 (main, 0.25.0)
+    candidate: 4ae8fedcc5ec0f91e517578f53fa2ca1d5cbe1e2
+    checks:
+      aep_check: PASS.
+      npm_run_bundle: 'PASS: the bundle rebuilt from the checkout is byte-identical.'
+      npm_run_check: 'PASS: format, lint and types, no warning (vp check, same checkout).'
+      npm_test: 'PASS: 1,519 tests in 74 files (vp test, on a clean checkout of the candidate).'
+    not_checked: 'No proposal or review with real agents: the tests use the fake hc client. How well one model reviews its own proposal is unknown. The owner tests it in real use.'
+    recorded_on: 2026-12-29
+    test_first: Against the source of 79e6d29, 4 tests of tests/host/converge.test.ts and tests/core/setup.test.ts fail.
+    verification_method: The branch was assigned before the story, so there is no native attempt or receipt. Node 22; the scripts' commands were run as vp test, vp check and vp pack, because this machine's npm is older than devEngines asks for. The repository has no CI.
