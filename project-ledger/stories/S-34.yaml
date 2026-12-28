@@ -35,5 +35,18 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-28T10:45:59.316Z
-updated_at: 2026-12-28T10:45:59.316Z
-data: {}
+updated_at: 2026-12-28T11:06:43.452Z
+data:
+  verification:
+    base: 6cabed2 (main, 0.24.2)
+    candidate: a1c13fa083a52d9a76e61788bc221dad58b9d9ac
+    checks:
+      aep_check: PASS.
+      npm_run_bundle: 'PASS: the bundle rebuilt from the checkout is byte-identical; so is the one of main with the same toolchain.'
+      npm_run_check: 'PASS: format, lint and types, no warning (vp check, same checkout).'
+      npm_test: 'PASS: 1,479 tests in 71 files (vp test, on a clean checkout of the candidate).'
+    not_checked: No rewrite with real agents was rejected and gone on with; the tests use the fake hc client. A crash in the middle of a camera round and then going on is covered by reading only.
+    recorded_on: 2026-12-28
+    root_cause: assembleRewrite and assembleSeries minted an id on every call, and runStep looks held runs, runs in flight and rejections up by that id.
+    test_first: 9 of the 11 tests of tests/host/rewrite-resume.test.ts failed against the source of 6cabed2 (the other two pin behaviour that stays); all pass on the candidate.
+    verification_method: The branch was assigned before the story, so there is no native attempt or receipt. Node 22.24; the scripts' commands were run as vp test, vp check and vp pack, because this machine's npm is older than devEngines asks for. The repository has no CI.
