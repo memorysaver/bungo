@@ -138,7 +138,9 @@ The alignment step checks, in this order:
    per narration transition — opening, each adjacent pair, ending —
    holds only when a listener hearing it once can carry subject, place,
    time and logic across without inventing a bridge; the host refuses
-   an alignment that skips a transition.
+   an alignment that skips a transition. The reviewer is given the list
+   for this script: the opening is `"from": null`, the ending `"to": null`
+   (the words `opening` and `ending` are read as the same).
 5. **Visuals, secondary.** Each scene's visual direction must agree with
    its words. Every on-screen text that is not spoken in its scene and
    not flagged screen-only (the writer flags it by ending the text with
@@ -241,7 +243,8 @@ a card; frames cite cards by id and the host resolves their words.
   refuses an alignment that skips a pair), colour findings in
   `camera.breaks`, and `sound` and `frames` sections. `camera.pairs`
   and `fluency.transitions` are the alignment's only lists of objects;
-  every breaks list stays plain strings.
+  every breaks list stays plain strings. Outside a shot book `sound` and
+  `frames` are not asked for, and are not checked when they are there.
 - The record carries the lock-cards digest and the frame sheet's;
   drift is reported (`bungo series show` marks episodes shot against
   other lock cards), never re-shot and never blocking.

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
   ALIGNMENT_FILE,
+  alignmentShape,
   cameraCheckOf,
   checkCinematography,
   CINEMATOGRAPHY_STEP,
@@ -8,6 +9,7 @@ import {
   checkVoiceMarkers,
   continuityOf,
   fluencyCheckOf,
+  handoversOf,
   latestReactionToRewrite,
   newRewriteRecord,
   numberTokens,
@@ -169,6 +171,95 @@ describe("rewrite: the script and the alignment", () => {
     const checked = checkVoiceMarkers({ script, markers });
     expect(checked.found.map((m) => m.marker)).toEqual(["short declarative sentences"]);
     expect(checked.missing.map((m) => m.marker)).toEqual(["a question"]);
+  });
+
+  test("the closing handover is accepted by null, by its word or left out, and held as null (D-103)", () => {
+    const scenes = ["scene-1", "scene-2"];
+    const closed = (end: Record<string, unknown>, open: Record<string, unknown>) => {
+      const doc = alignmentDoc() as Record<string, any>;
+      const transitions = doc["fluency"].transitions as Record<string, unknown>[];
+      transitions[0] = { to: "scene-1", holds: "yes", note: "Carries.", ...open };
+      transitions[2] = { from: "scene-2", holds: "yes", note: "Carries.", ...end };
+      return doc;
+    };
+    for (const [end, open] of [
+      [{ to: null }, { from: null }],
+      [{ to: "ending" }, { from: "opening" }],
+      [{ to: "Ending" }, { from: "Opening" }],
+      [{}, {}],
+    ] as const) {
+      const doc = closed(end, open);
+      expect(validateAlignment(doc, GOAL, { scenes })).toEqual([]);
+      const held = fluencyCheckOf(doc, scenes)?.transitions;
+      expect(held?.map(({ from, to }) => [from, to])).toEqual([
+        [null, "scene-1"],
+        ["scene-1", "scene-2"],
+        ["scene-2", null],
+      ]);
+    }
+    // A scene that has that very id is the scene, not the ending.
+    const named = alignmentDoc() as Record<string, any>;
+    named["fluency"].transitions = [
+      { from: null, to: "scene-1", holds: "yes", note: "Carries." },
+      { from: "scene-1", to: "ending", holds: "yes", note: "Carries." },
+    ];
+    expect(validateAlignment(named, GOAL, { scenes: ["scene-1", "ending"] })).toEqual([
+      "alignment fluency.transitions has no verdict for ending -> ending",
+    ]);
+    named["fluency"].transitions.push({ from: "ending", to: null, holds: "yes", note: "Rests." });
+    expect(validateAlignment(named, GOAL, { scenes: ["scene-1", "ending"] })).toEqual([]);
+    expect(fluencyCheckOf(named, ["scene-1", "ending"])?.transitions[1]?.to).toBe("ending");
+  });
+
+  test("a handover under another name is told apart from one that is not there (D-103)", () => {
+    const scenes = ["scene-1", "scene-2"];
+    const doc = alignmentDoc() as Record<string, any>;
+    doc["fluency"].transitions[2] = { from: "scene-2", to: "the end", holds: "yes", note: "x" };
+    expect(validateAlignment(doc, GOAL, { scenes })).toEqual([
+      'alignment fluency.transitions has no verdict for scene-2 -> ending: the entry from scene-2 has "to": "the end", and it must be "to": null',
+    ]);
+    doc["fluency"].transitions = doc["fluency"].transitions.slice(0, 2);
+    expect(validateAlignment(doc, GOAL, { scenes })).toEqual([
+      "alignment fluency.transitions has no verdict for scene-2 -> ending",
+    ]);
+    // A verdict that is there still needs its answer and its note.
+    doc["fluency"].transitions.push({ from: "scene-2", to: "ending", holds: "maybe", note: "" });
+    expect(validateAlignment(doc, GOAL, { scenes })).toEqual([
+      "alignment fluency.transitions verdict for scene-2 -> ending needs holds yes or no, and a note",
+    ]);
+  });
+
+  test("sound and frames are not checked outside a shot book, and are under one (D-103)", () => {
+    const doc = {
+      ...alignmentDoc(),
+      sound: { fit: "yes", breaks: [] },
+      frames: { fit: "yes", notes: "", breaks: [] },
+    };
+    const scenes = ["scene-1", "scene-2"];
+    expect(validateAlignment(doc, GOAL, { scenes, videoPrompt: false })).toEqual([]);
+    const problems = validateAlignment(doc, GOAL, { scenes, seams: [] });
+    expect(problems).toContain("sound needs notes");
+    expect(problems).toContain("frames needs notes");
+  });
+
+  test("the shape the reviewer is given lists every handover of the script (D-103)", () => {
+    const scenes = ["scene-1", "scene-2", "scene-3"];
+    const shape = alignmentShape({ continuity: false, camera: true, shotBook: true, scenes });
+    const doc = JSON.parse(shape) as Record<string, any>;
+    const all = [
+      [null, "scene-1"],
+      ["scene-1", "scene-2"],
+      ["scene-2", "scene-3"],
+      ["scene-3", null],
+    ];
+    const ends = (list: { from: string | null; to: string | null }[]) =>
+      list.map(({ from, to }) => [from, to]);
+    expect(ends(doc["fluency"].transitions)).toEqual(all);
+    expect(ends(doc["camera"].pairs)).toEqual(all);
+    expect(handoversOf(scenes).map(({ from, to }) => [from, to])).toEqual(all);
+    // Without the script the shape is as it was: one example.
+    const plain = JSON.parse(alignmentShape({ continuity: false, camera: false }));
+    expect(plain.fluency.transitions).toHaveLength(1);
   });
 
   test("fluency catches fragment narration and every transition needs a verdict (D-57)", () => {

@@ -11132,34 +11132,15 @@ function draftCollectSpec(
           return problems;
         }
         case "align": {
-          let seams: { from: string | null; to: string | null }[] | undefined;
-          const scriptRun = listDraftRuns(project, run.story)
-            .filter(
-              (r) =>
-                (r.step === "cinematography" || r.step === "rewrite") &&
-                r.rewrite_id === run.rewrite_id &&
-                (r.state === "held" || r.state === "adopted"),
-            )
-            .at(-1);
-          const scenes = scriptRun
-            ? scenesOf(readCandidateJson(frozenDir(project, scriptRun.run_id), SCRIPT_FILE)).map(
-                (scene) => scene.id,
-              )
-            : [];
-          if (run.shot_book) {
-            const shotRun = listDraftRuns(project, run.story)
-              .filter(
-                (r) =>
-                  r.step === "cinematography" &&
-                  r.rewrite_id === run.rewrite_id &&
-                  (r.state === "held" || r.state === "adopted"),
-              )
-              .at(-1);
-            seams = shotRun
-              ? (scriptOf(readCandidateJson(frozenDir(project, shotRun.run_id), SCRIPT_FILE))
-                  .seams ?? [])
-              : [];
-          }
+          // The script this run was given to read, by the run it names: a
+          // rewrite that was picked up again may hold others (D-103, D-104).
+          const target = run.review_targets[0]?.run_id;
+          const read =
+            target === undefined
+              ? null
+              : readCandidateJson(frozenDir(project, target), SCRIPT_FILE);
+          const scenes = scenesOf(read).map((scene) => scene.id);
+          const seams = run.shot_book ? (scriptOf(read).seams ?? []) : undefined;
           const problems = validateAlignment(doc, run.goal_id, {
             seams,
             scenes,
@@ -11314,6 +11295,8 @@ interface StepPlan {
   copies: RunDirPlan["copies"];
   reviewTargets: DraftRunFile["review_targets"];
   variantIds: string[];
+  /** The align step: the scenes of the script it reads, in order (D-103). */
+  scenes?: string[];
   material: PacketDraft["material"];
   reaction?: PacketDraft["reaction"];
   feedback?: PacketFeedback;
@@ -11924,6 +11907,12 @@ function planStep(
       ? variantsOf(readCandidateJson(written.frozen, draftStep("write").required[0] ?? ""))
       : [];
   const variantIds = variants.map((v) => v.id);
+  // The align step is told every handover of the script it reads, by its
+  // own scenes (D-103).
+  const scenes =
+    reads && step.def.id === "align"
+      ? scenesOf(readCandidateJson(written.frozen, SCRIPT_FILE)).map((scene) => scene.id)
+      : [];
   // The reviewer is told which passages the writer listed are not in the
   // host's own copy of the base draft; nothing is refused for them.
   const base =
@@ -11964,6 +11953,7 @@ function planStep(
     ...(ownText ? { ownText } : {}),
     ...(rewrite ? { rewrite } : {}),
     ...(series ? { series } : {}),
+    ...(scenes.length > 0 ? { scenes } : {}),
     sha256: digest,
   };
 }
@@ -12061,6 +12051,7 @@ function buildStep(
               camera: asm.rewrite.cinematography !== null,
               shotBook: asm.rewrite.cinematography?.shot_book != null,
               videoPrompt: asm.rewrite.video_prompt !== null,
+              ...(plan.scenes ? { scenes: plan.scenes } : {}),
             })
           : step.def.id === "rewrite" && asm.rewrite?.video_prompt
             ? REWRITE_SCRIPT_SHAPE_VIDEO
@@ -15218,6 +15209,9 @@ export async function cmdRewrite(
   // its printing use the same parsed script.
   const heldScript = scriptOf(scriptDoc);
   const scenes = heldScript.scenes;
+  const sceneIds = scenes.map((scene) => scene.id);
+  const fluency = fluencyCheckOf(alignmentDoc, sceneIds);
+  const cameraCheck = cameraCheckOf(alignmentDoc, sceneIds);
   // The frame sheet (D-54): built and filed by the host, never the agent.
   const shotBook = rewrite.cinematography?.shot_book ?? null;
   const frameSheet = shotBook
@@ -15316,17 +15310,11 @@ export async function cmdRewrite(
       facts_invented: facts.invented,
       visual_mismatches: textListOf(alignmentDoc.visuals.mismatches) ?? [],
       voice_markers_unconfirmed: unconfirmed,
-      ...(fluencyCheckOf(alignmentDoc)
-        ? {
-            fluency: fluencyCheckOf(alignmentDoc) as NonNullable<
-              RewriteRecord["alignment"]
-            >["fluency"],
-          }
-        : {}),
+      ...(fluency ? { fluency } : {}),
       ...(continuity ? { continuity } : {}),
       ...(rewrite.cinematography
         ? {
-            camera: cameraCheckOf(alignmentDoc) ?? {
+            camera: cameraCheck ?? {
               fit: "no" as const,
               notes: "the align step handed in no camera section",
               breaks: [],
@@ -15335,8 +15323,8 @@ export async function cmdRewrite(
         : // In the mode a reviewer's camera verdict is kept even without a
           // cinematographer (D-72): the camera is the writer's then, and
           // bungo video-prompt reports what the reviewer said of it.
-          rewrite.video_prompt && cameraCheckOf(alignmentDoc)
-          ? { camera: cameraCheckOf(alignmentDoc) as NonNullable<ReturnType<typeof cameraCheckOf>> }
+          rewrite.video_prompt && cameraCheck
+          ? { camera: cameraCheck }
           : {}),
       ...(shotBook
         ? {
@@ -15519,13 +15507,7 @@ export async function cmdRewrite(
       voice_markers_found: markerCheck.found.map((m) => m.marker),
       voice_markers_missing: markerCheck.missing.map((m) => m.marker),
       voice_markers_unconfirmed: unconfirmed,
-      ...(fluencyCheckOf(alignmentDoc)
-        ? {
-            fluency: fluencyCheckOf(alignmentDoc) as NonNullable<
-              RewriteRecord["alignment"]
-            >["fluency"],
-          }
-        : {}),
+      ...(fluency ? { fluency } : {}),
       ...(continuity ? { continuity } : {}),
       ...(hostContinuity ? { continuity_breaks_host: hostContinuity.breaks } : {}),
       assembly,
