@@ -380,20 +380,21 @@ describe("the stance, the start retry and story limits are in the help and the s
     expect(loop).toContain("bungo direction --decided-by person");
     expect(loop).toContain("See the procedure `material`");
   });
-  test("the main skill and the accept procedure say to run next after an acceptance, where a waiting proposal is offered", () => {
+  test("the main skill and the accept procedure say what accept does by itself, how to go on when it is cut off, and to run next (D-107)", () => {
     expect(flat(MAIN_SKILL.text)).toContain(
-      "`bungo accept` prints no offer: after it, run `bungo next --story <id>`, and if a reviewed proposal waits, offer it then.",
+      "When your person accepts a piece, bungo does it by itself: `bungo accept` records the acceptance, then has an agent propose edits from those words and another review them",
     );
-    expect(doc("accept")).toContain(
-      "`bungo accept` prints no offer, so run `bungo next --story <id>` right after it.",
+    expect(flat(doc("accept"))).toContain(
+      "do not accept again: run `bungo setup converge`, which goes on where it stopped.",
     );
+    expect(flat(doc("accept"))).toContain("Run `bungo next --story <id>`.");
     expect(flat(MAIN_SKILL.text)).toContain("Show each conflict in full");
     // After an acceptance, recommended is the next recorded stage (D-63): run it when it is not null.
     expect(MAIN_SKILL.text).toMatch(
       /\| `accepted` +\| `recommended` if it is not null \(the next recorded stage\); otherwise nothing +\|/,
     );
     expect(flat(doc("accept"))).toContain(
-      "For the piece itself, run `recommended` from that same `next` if it is not null: the next recorded stage, from the workflow of the series or the project (see the procedure `workflow`). Otherwise there is nothing for the piece.",
+      "Run its `recommended` if it is not null: the next recorded stage, from the workflow of the series or the project (see the procedure `workflow`). Otherwise there is nothing for the piece.",
     );
     expect(doc("json")).toContain("`proposed_at` (when the proposal it answers was made");
   });

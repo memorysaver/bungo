@@ -219,7 +219,7 @@ cards whole, in their packet and as the input `video-prompt/cards.json`.
 ## Compounding
 
 ```json
-"compounding": { "reactions_before_update": 3, "offer_on_iterate": true }
+"compounding": { "reactions_before_update": 3, "offer_on_iterate": true, "propose_on_accept": true }
 ```
 
 - `reactions_before_update`: after how many reactions since the last
@@ -229,8 +229,12 @@ cards whole, in their packet and as the input `video-prompt/cards.json`.
   convergence after `bungo feel` and a direction of the person's, and in
   `next`. The count, `bungo setup status` and the commands remain. On
   unless a layer says so.
-- Either key may stand alone; the latest layer that sets one wins. bungo
-  fills neither in.
+- `propose_on_accept`: `false` keeps `bungo accept` from proposing
+  principle edits and having them reviewed (two agent runs for a piece with
+  new words). On unless a layer says so, or unless `offer_on_iterate` is
+  `false` and nothing is said of this one. `bungo setup converge` remains.
+- Each key may stand alone; the latest layer that sets one wins. bungo
+  fills none in.
 
 ## Timeouts
 

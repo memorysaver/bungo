@@ -348,6 +348,14 @@ scope-too-wide (solar series content in a project file) in the same
 pass. All four were in fact found by hand; the design makes the
 finding structural.
 
+## Amended by D-107 (2026-12-28)
+
+Accepting a piece now takes the pending words to a reviewed proposal by
+itself, and what the person says on accepting counts. This replaces answer 1
+below where it says that `accept` prints no offer. What a person decides, and
+that only their keep changes a principle, is as before. See
+`converge-on-accept.md`.
+
 ## Non-goals
 
 - No automatic writing of principles, ever. The trigger is an

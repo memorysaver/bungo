@@ -1,0 +1,36 @@
+schema_version: 1
+kind: story
+id: S-36
+title: Propose principles at acceptance, one command to converge, no question twice, and a rewrite that waits for words
+status: pending
+description: 'Implement C-66 (D-107, D-108). The branch was assigned before this story existed, so no attempt is dispatched with aep dispatch start; the checks are run on the committed candidate and their results kept in data.verification. Non-goals: giving the proposal what the person took and passed over (issue 84, step two), a proposal after every round, a fallback for the setup writer.'
+refs:
+- C-66
+- D-107
+- D-108
+paths:
+- dist/cli.mjs
+- docs/design
+- project-ledger/changes/C-66/specs/converge-on-accept/spec.md
+- src/cli.ts
+- src/core
+- src/help.ts
+- src/host/commands.ts
+- src/skill
+- tests
+depends_on: []
+layer: null
+wave: null
+release: null
+change: C-66
+changes:
+- C-66
+owner: null
+required_checks:
+- test
+- check
+required_gates: []
+risk: standard
+created_at: 2026-12-28T16:19:05.976Z
+updated_at: 2026-12-28T16:19:05.976Z
+data: {}

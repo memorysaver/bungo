@@ -48,14 +48,40 @@ your person can do (the other is to change the cap).
 To reopen an accepted piece, your person says what should change, and you
 relay it with `bungo feel`. See the procedure `feel`.
 
-After an acceptance the piece stands between pieces: the moment to offer
-principle convergence. `bungo accept` prints no offer, so run `bungo next
---story <id>` right after it. If it says a reviewed proposal waits for the
-person to keep or drop each edit, offer it to your person then (`bungo
-setup principles`); if it names another step, such as a conflict to
-decide, tell them. See the procedure `setup`.
+## Principles, from what they said
 
-For the piece itself, run `recommended` from that same `next` if it is
+Once the acceptance is on record, `bungo accept` goes on by itself: an
+agent reads what your person said about the piece, what they said on
+accepting it included, and proposes edits to the principles; another agent
+reviews them. That takes minutes, like a round, so give the command the
+time or run it in the background. The acceptance stands whatever comes of
+it. If the command is cut off or this part fails, do not accept again: run
+`bungo setup converge`, which goes on where it stopped.
+
+What it prints under "Principles, from what the person said" is one of:
+
+- **Edits to keep or drop.** Show your person each one in full, with the
+  words of theirs it rests on, and ask: keep it or not? Relay their answer
+  with the command it prints (`bungo setup principles`, `--keep-text` for
+  each they keep, `--no-entries` for none). What they keep is written and
+  locked at once; what they drop is not put to them again unless they ask
+  for it in their own words.
+- **A conflict with a principle on record.** Show both passages and relay
+  what they decide with `bungo setup decide`; then the edits are offered.
+- **Something that is missing**, such as a route for `setup.writer`. It
+  names everything at once. The routes are your person's to pick. Then run
+  `bungo setup converge`; it lays out a first principles file when the
+  project has none.
+- **A proposal from before still waits.** Offer that one; no new one is
+  made until it is answered.
+- **Nothing to decide.** Say nothing of it.
+
+`"compounding": {"propose_on_accept": false}` in a rules layer switches
+this off; `bungo setup converge` remains. See the procedure `setup`.
+
+## What comes next for the piece
+
+Run `bungo next --story <id>`. Run its `recommended` if it is
 not null: the next recorded stage, from the workflow of the series or the
 project (see the procedure `workflow`). Otherwise there is nothing for
 the piece.

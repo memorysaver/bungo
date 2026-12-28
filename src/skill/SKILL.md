@@ -234,13 +234,14 @@ edit. Never skip a stage they did not ask to skip. See the procedure
 
 After `bungo feel` and after a direction of your person's, bungo names
 pending principle convergence: their words that no principles update has
-answered yet, and the one command that moves it on. `next` names it too.
-It is an offer; nothing converges by itself, and only your person's keep or
-drop changes a principle.
+answered yet. `next` names it too. When your person accepts a piece, bungo
+does it by itself: `bungo accept` records the acceptance, then has an agent
+propose edits from those words and another review them, and prints what is
+left for your person: keep or drop. Only their keep changes a principle.
 
 ```text
-bungo setup assist principles          # an agent proposes edits; collect it
-bungo setup assist principles-review   # another agent gives each edit a verdict
+bungo accept ...                       # proposes and reviews by itself; can take a while
+bungo setup converge                   # the same without an acceptance, or to go on with one that stopped
 bungo setup decide --flag <id prefix> --relayed-from chat --verbatim "<their words>"
 bungo setup principles --relayed-from chat --keep-text "<the edit's text>"... --verbatim "<their reply>"
 ```
@@ -251,9 +252,10 @@ bungo setup principles --relayed-from chat --keep-text "<the edit's text>"... --
   the old passage, the new one and their words behind each), and record
   what they decide with `bungo setup decide`. A duplicate needs no
   decision; it is noted beside the edit.
-- Offer the keep/drop list between pieces: before a round, or after the
-  piece is accepted. `bungo accept` prints no offer: after it, run `bungo
-  next --story <id>`, and if a reviewed proposal waits, offer it then.
+- The keep/drop list is for between pieces: before a round, or after the
+  piece is accepted. `bungo accept` prints it, in full: show it and relay
+  what they keep. What they keep, bungo writes into the skill file and
+  locks; what they drop is not put to them again unless they ask for it.
   Inside a piece only when your person asks for the rule itself to change,
   not only this piece: relay those words of theirs with `bungo direction
   --decided-by person --house-rule`; a new proposal made from that
