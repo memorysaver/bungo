@@ -129,9 +129,15 @@ describe("a rewrite whose review was rejected is gone on with (D-104, #85)", () 
     expect(world.progress.join("\n")).toContain("using the result already collected");
   });
 
-  test("once it is on record, the same command writes a new rewrite", async () => {
+  test("once it is on record, the same command waits for the person's words; --fresh writes a new one without them (D-108)", async () => {
     await rewrite();
-    await rewrite();
+    const error = await refused(() => rewrite());
+    expect(error.code).toBe("rewrite_waiting_for_reaction");
+    const first = String(filed("rewrite")[0]?.["id"]);
+    expect(error.message).toContain(`bungo feel --story ${QUICK} --rewrite ${first}`);
+    expect(error.message).toContain(`--style screenplay --from-rewrite ${first}`);
+    expect(steps).toEqual(["brief", "rewrite", "align"]);
+    await rewrite({ fresh: true });
     expect(steps).toEqual(["brief", "rewrite", "align", "brief", "rewrite", "align"]);
     expect(filed("rewrite").map((r) => String(r["id"]).slice(0, 11))).toEqual([
       "rewrite-r1-",
@@ -211,9 +217,12 @@ describe("a rewrite whose review was rejected is gone on with (D-104, #85)", () 
     await rewrite({ fromRewrite: base, alignTo: "Ming" });
     expect(steps).toEqual(["brief", "rewrite", "align", "align"]);
     expect(filed("rewrite")).toHaveLength(2);
+    // Written and not heard: the same request waits for the person's words (D-108).
+    const waits = await refused(() => rewrite({ fromRewrite: base, alignTo: "Ming" }));
+    expect(waits.code).toBe("rewrite_waiting_for_reaction");
     // A new reaction is a new request.
     play([noEnding]);
-    await refused(() => rewrite({ fromRewrite: base, alignTo: "Ming" }));
+    await refused(() => rewrite({ fromRewrite: base, alignTo: "Ming", fresh: true }));
     await cmdFeel(world.deps, world.root, QUICK, {
       rewrite: base,
       relayedFrom: "chat",

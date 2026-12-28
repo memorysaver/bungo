@@ -306,6 +306,13 @@ the reasons. `--fresh` starts a new rewrite instead and uses none of the
 finished steps: for when your person wants the script written anew, not for
 a step that was rejected.
 
+Once a rewrite is on record, the same command is refused
+(`rewrite_waiting_for_reaction`) until something your person said is on
+record since. A second script written without their words loses what they
+said about the first. Relay it with `bungo feel --rewrite`, then use
+`--from-rewrite`. Use `--fresh` only when they said nothing about it and
+the script is wanted again, for example after a change of settings.
+
 ## What you never do
 
 - Rewrite from a file the person hands you in chat. The base is a variant

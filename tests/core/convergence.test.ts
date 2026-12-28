@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+import { type LayerRules, proposeOnAccept } from "../../src/core/compose.ts";
 import {
   auditFindingId,
   composedBy,
@@ -12,11 +13,14 @@ import {
   validatePrinciplesAudit,
 } from "../../src/core/convergence.ts";
 import {
+  droppedEdits,
   editOutcomes,
   editVerdictProblems,
   heldBackFindings,
   linkedGroups,
   type PrincipleEdit,
+  type PrinciplesUpdate,
+  repeatedEdits,
   type VoiceLogEntry,
 } from "../../src/core/setup.ts";
 
@@ -290,12 +294,14 @@ describe("what is pending, and how it is offered", () => {
       ],
       directions: [dir("direction/s/a"), dir("direction/s/b", true)],
       auditDecisions: [],
+      acceptances: [],
     });
     expect(pending).toEqual({
       reactions: ["r1"],
       points: [],
       directions: ["direction/s/b"],
       audit_decisions: [],
+      acceptances: [],
       house_rule: ["direction/s/b"],
       total: 2,
     });
@@ -320,6 +326,7 @@ describe("what is pending, and how it is offered", () => {
       updates: [update],
       directions: [marked("2026-01-03T00:00:00Z")],
       auditDecisions: [],
+      acceptances: [],
     });
     expect(after.directions).toEqual(["direction/s/a"]);
     expect(after.house_rule).toEqual(["direction/s/a"]);
@@ -328,6 +335,7 @@ describe("what is pending, and how it is offered", () => {
       updates: [update],
       directions: [marked("2026-01-01T12:00:00Z")],
       auditDecisions: [],
+      acceptances: [],
     });
     expect(before.total).toBe(0);
     // A later update that answers it again settles the mark too.
@@ -336,6 +344,7 @@ describe("what is pending, and how it is offered", () => {
       updates: [update, { ...update, id: "u2", recorded_at: "2026-01-04T00:00:00Z" }],
       directions: [marked("2026-01-03T00:00:00Z")],
       auditDecisions: [],
+      acceptances: [],
     });
     expect(again.total).toBe(0);
   });
@@ -351,10 +360,13 @@ describe("what is pending, and how it is offered", () => {
         points: [],
         directions: houseRule,
         audit_decisions: [],
+        acceptances: [],
         house_rule: houseRule,
         total: 1 + houseRule.length,
       },
       stage: { kind: "ready" },
+      unproposed: 0,
+      on_accept: false,
       between_pieces: between,
       house_rule: {
         in_proposal: given,
@@ -381,15 +393,118 @@ describe("what is pending, and how it is offered", () => {
           points: [],
           directions: [],
           audit_decisions: [],
+          acceptances: [],
           house_rule: [],
           total: 0,
         },
         stage: { kind: "none" },
+        unproposed: 0,
+        on_accept: false,
         between_pieces: false,
         house_rule: { in_proposal: [], not_in_proposal: [] },
         basis_questions: [],
         audit_findings: [],
       }),
     ).toEqual([]);
+  });
+});
+
+describe("what the person dropped is not put to them again (D-107)", () => {
+  const edit = (id: string, extra: Partial<PrincipleEdit> = {}): PrincipleEdit => ({
+    id,
+    skill: "house/principles",
+    change: "add",
+    text: "Open on a scene.",
+    because: ["r1"],
+    conflicts: [],
+    scope: "project",
+    note: "n",
+    ...extra,
+  });
+  const update = (at: string, ...edits: PrinciplesUpdate["edits"][number][]): PrinciplesUpdate => ({
+    id: at,
+    run_id: at,
+    review_run_id: at,
+    edits,
+    entries: [],
+    source: HUMAN,
+    recorded_at: at,
+  });
+  const answered = (confirmed: boolean, extra: Partial<PrincipleEdit> = {}) => ({
+    ...edit("x", extra),
+    answer: confirmed ? "yes" : "no",
+    confirmed,
+    applied: confirmed,
+  });
+  const words = (ref: string): string | undefined =>
+    ({ r1: "Shorter, please.", r2: "From now on, open on a scene." })[ref];
+
+  test("the latest answer to an edit is the one that counts", () => {
+    const no = droppedEdits([update("1", answered(false))]);
+    expect(no).toMatchObject([{ text: "Open on a scene.", reply: "no", dropped_at: "1" }]);
+    expect(droppedEdits([update("1", answered(false)), update("2", answered(true))])).toEqual([]);
+    expect(droppedEdits([update("1", answered(true)), update("2", answered(false))])).toHaveLength(
+      1,
+    );
+    // Reworded and kept: the wording they were shown was answered too.
+    const reworded = {
+      ...answered(true, { text: "Start in a scene." }),
+      proposed_text: "Open on a scene.",
+    };
+    expect(droppedEdits([update("1", answered(false)), update("2", reworded)])).toEqual([]);
+  });
+
+  test("the same edit is a repeat unless words of theirs, looked up, ask for it now", () => {
+    const dropped = droppedEdits([update("1", answered(false))]);
+    const repeats = (...edits: PrincipleEdit[]) => [...repeatedEdits(edits, dropped, words)];
+    expect(repeats(edit("e1", { text: "Open  on a\nscene." }))).toEqual(["e1"]);
+    expect(repeats(edit("e1", { text: "Open on a rule." }))).toEqual([]);
+    const asked = "open on a scene";
+    expect(repeats(edit("e1", { because: ["r2"], asked_again: asked }))).toEqual([]);
+    expect(repeats(edit("e1", { because: ["r1"], asked_again: asked }))).toEqual(["e1"]);
+    // Linked edits are answered together: a new one brings the other along.
+    const linked = edit("e2", {
+      text: "Something new.",
+      conflicts: [{ skill: "house/principles", quote: "q", kind: "narrows", edit: "e1" }],
+    });
+    expect(repeats(edit("e1"), linked)).toEqual([]);
+  });
+
+  test("a project switches the proposal at acceptance off by itself, or with the offer", () => {
+    const layer = (compounding: object) =>
+      ({ schema: "bungo-layer/v1", layer: "shared", id: "shared", compounding }) as LayerRules;
+    expect(proposeOnAccept([])).toBe(true);
+    expect(proposeOnAccept([layer({ propose_on_accept: false })])).toBe(false);
+    expect(proposeOnAccept([layer({ offer_on_iterate: false })])).toBe(false);
+    expect(proposeOnAccept([layer({ offer_on_iterate: false, propose_on_accept: true })])).toBe(
+      true,
+    );
+  });
+
+  test("words a proposal already read and found nothing in are not offered again; new ones are", () => {
+    const offer = (unproposed: number, between: boolean, onAccept: boolean) =>
+      offerLines({
+        pending: {
+          reactions: ["r1"],
+          points: [],
+          directions: [],
+          audit_decisions: [],
+          acceptances: ["acceptance/s/a"],
+          house_rule: [],
+          total: 2,
+        },
+        stage: { kind: "nothing_proposed" },
+        unproposed,
+        on_accept: onAccept,
+        between_pieces: between,
+        house_rule: { in_proposal: [], not_in_proposal: [] },
+        basis_questions: [],
+        audit_findings: [],
+      }).join("\n");
+    expect(offer(0, true, true)).toBe("");
+    expect(offer(1, true, true)).toContain("1 reaction, 1 thing said on accepting a piece");
+    expect(offer(1, true, true)).toContain("Next for it: bungo setup converge");
+    expect(offer(1, false, true)).toContain("by itself when the person accepts the piece");
+    expect(offer(1, false, false)).toContain("Next for it: bungo setup converge");
   });
 });

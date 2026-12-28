@@ -59,6 +59,20 @@ export interface AuditDecisionInput {
   recorded_at: string;
 }
 
+/** What the person said when they took a piece is handed to the `principles` task under this ref (D-107). */
+export function acceptanceRef(story: string, record: string): string {
+  return `acceptance/${story}/${record}`;
+}
+
+/** What the person said on accepting a piece, as the host read it from the ledger. An acceptance without words is none. */
+export interface AcceptanceWords {
+  ref: string;
+  story: string;
+  words: string;
+  source: PersonSource;
+  recorded_at: string;
+}
+
 /** Refs every recorded principles update answered. */
 export function answeredRefs(updates: readonly PrinciplesUpdate[]): Set<string> {
   return new Set(updates.flatMap((update) => update.entries ?? []));
@@ -73,6 +87,8 @@ export interface PendingConvergence {
   directions: string[];
   /** The person's decisions on audit findings, by ref, that no update answered. */
   audit_decisions: string[];
+  /** What the person said on accepting a piece, by ref, that no update answered (D-107). */
+  acceptances: string[];
   /** Pending directions the person marked as a request for the rule itself to change. */
   house_rule: string[];
   total: number;
@@ -88,6 +104,7 @@ export function pendingConvergence(input: {
   updates: readonly PrinciplesUpdate[];
   directions: readonly PersonDirection[];
   auditDecisions: readonly AuditDecisionInput[];
+  acceptances: readonly AcceptanceWords[];
 }): PendingConvergence {
   const answered = answeredRefs(input.updates);
   // When the proposal that last answered each ref was made: a house-rule mark
@@ -110,13 +127,17 @@ export function pendingConvergence(input: {
           d.house_rule_marked_at > (answeredAt.get(d.ref) ?? ""))),
   );
   const audit = input.auditDecisions.filter((d) => !answered.has(d.ref)).map((d) => d.ref);
+  const acceptances = input.acceptances
+    .filter((a) => fromPerson(a.source) && !answered.has(a.ref))
+    .map((a) => a.ref);
   return {
     reactions,
     points,
     directions: directions.map((d) => d.ref),
     audit_decisions: audit,
+    acceptances,
     house_rule: directions.filter((d) => d.house_rule).map((d) => d.ref),
-    total: reactions.length + points.length + directions.length + audit.length,
+    total: reactions.length + points.length + directions.length + audit.length + acceptances.length,
   };
 }
 
@@ -129,6 +150,8 @@ export function pendingConvergence(input: {
  *   held                 a proposal is collected and not reviewed yet
  *   review_failed        the review passed no edit; a new proposal is given the findings
  *   conflicts_undecided  edits that passed declare conflicts the person has not decided yet
+ *   nothing_proposed     the latest proposal found nothing to change, or only what the person dropped
+ *                        before: there is nothing for them to decide (D-107)
  *   ready                a reviewed proposal waits for the person's keep or drop
  */
 export type ProposalStage =
@@ -137,12 +160,17 @@ export type ProposalStage =
   | { kind: "stale" }
   | { kind: "held" }
   | { kind: "review_failed" }
+  | { kind: "nothing_proposed" }
   | { kind: "conflicts_undecided"; flags: string[] }
   | { kind: "ready" };
 
 export interface ConvergenceOffer {
   pending: PendingConvergence;
   stage: ProposalStage;
+  /** How many of the pending words the latest proposal was not given: what a new one would be made for. */
+  unproposed: number;
+  /** Whether accepting a piece drafts a proposal by itself (`compounding.propose_on_accept`, D-107). */
+  on_accept: boolean;
   /**
    * Whether the story the step was about stands between pieces: no round yet,
    * or the piece accepted. Null when no story is in view (`setup status`).
@@ -177,15 +205,25 @@ export function pendingParts(pending: PendingConvergence): string {
           "decisions on audit findings",
         )
       : "",
+    pending.acceptances.length > 0
+      ? plural(
+          pending.acceptances.length,
+          "thing said on accepting a piece",
+          "things said on accepting a piece",
+        )
+      : "",
   ].filter((p) => p !== "");
   return parts.join(", ");
 }
 
 /** True when there is anything to offer: pending words, a proposal waiting, or a question from an audit. */
 export function offerShown(offer: ConvergenceOffer): boolean {
-  const deadEnd = offer.stage.kind === "stale" && offer.pending.total === 0;
+  // Words that a proposal already read and found nothing in are not put to
+  // the person again: they go along with what is said next (D-107).
+  const read = offer.stage.kind === "nothing_proposed" && offer.unproposed === 0;
+  const deadEnd = read || (offer.stage.kind === "stale" && offer.pending.total === 0);
   return (
-    offer.pending.total > 0 ||
+    (offer.pending.total > 0 && !read) ||
     (offer.stage.kind !== "none" && !deadEnd) ||
     offer.basis_questions.length > 0 ||
     offer.audit_findings.length > 0
@@ -208,31 +246,35 @@ export function offerLines(offer: ConvergenceOffer): string[] {
   const houseRule = offer.house_rule.in_proposal.length > 0;
   const drafted =
     stage.kind === "held" || stage.kind === "conflicts_undecided" || stage.kind === "ready";
-  if (pending.total > 0)
+  const read = stage.kind === "nothing_proposed" && offer.unproposed === 0;
+  if (pending.total > 0 && !read)
     lines.push(
       `Principle convergence pending: ${plural(pending.total, "piece")} of the person's words on record that no principles update has answered (${pendingParts(pending)}).`,
     );
   const askNow = offer.between_pieces !== false || houseRule;
   switch (stage.kind) {
     case "none":
+    case "nothing_proposed":
     case "review_failed":
-      if (pending.total > 0)
+      if (pending.total > 0 && !read)
         lines.push(
-          `  Next for it: bungo setup assist principles (an agent proposes edits resting on those words, each edit declaring any conflict with a principle on record; an independent review follows; nothing changes until the person keeps an edit)${stage.kind === "review_failed" ? ". The last proposal passed no edit in review; the new one is given the findings" : ""}.`,
+          `${offer.on_accept && offer.between_pieces === false ? "  bungo does it by itself when the person accepts the piece. To have it now" : "  Next for it"}: bungo setup converge (an agent proposes edits resting on those words, each edit declaring any conflict with a principle on record; an independent review follows; nothing changes until the person keeps an edit)${stage.kind === "review_failed" ? ". The last proposal passed no edit in review; the new one is given the findings" : ""}.`,
         );
       break;
     case "in_flight":
-      lines.push(`  A ${stage.task} run is under way: bungo collect --run ${stage.run_id}`);
+      lines.push(
+        `  A ${stage.task} run is under way (${stage.run_id}): bungo setup converge waits for it and goes on`,
+      );
       break;
     case "stale":
       if (pending.total === 0) break;
       lines.push(
-        "  The drafted proposal was made against principle skills, or words of the person's, that changed since; it can no longer be reviewed or kept. Next for it: bungo setup assist principles (a new proposal)",
+        "  The drafted proposal was made against principle skills, or words of the person's, that changed since; it can no longer be reviewed or kept. Next for it: bungo setup converge (a new proposal)",
       );
       break;
     case "held":
       lines.push(
-        "  A proposal is collected and not reviewed yet: bungo setup assist principles-review",
+        "  A proposal is collected and not reviewed yet: bungo setup converge has it reviewed",
       );
       break;
     case "conflicts_undecided":

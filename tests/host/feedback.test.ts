@@ -1149,7 +1149,7 @@ describe("accumulating: a rationale that comes back is proposed as a principle, 
     await draft();
     const second = await say("Start from the disagreement. The product can wait.");
     expect(all(second)).toContain(
-      "2 rationale entries from 2 reactions are on record since the last principles update. If one of them came back, it belongs in the principles: bungo setup assist principles",
+      "2 rationale entries from 2 reactions are on record since the last principles update. If one of them came back, it belongs in the principles: bungo setup converge",
     );
     expect(all(await cmdSetup(world.deps, world.root, "status", {}))).toContain(
       "came back?: 2 rationale entries from 2 reactions",
