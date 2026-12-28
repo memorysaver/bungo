@@ -9,9 +9,9 @@ Rewrite the accepted copy (or a draft variant) into a full script in
 another style, aligned to a named person's voice.
 
 ```text
-bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--dry-run]
-bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--dry-run]
-bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--dry-run]
+bungo rewrite --story <id> --style <word> [--align-to <person>] [--from <variant>] [--fresh] [--dry-run]
+bungo rewrite --story <id> --style <word> --from-rewrite <rewrite id> [--align-to <person>] [--fresh] [--dry-run]
+bungo rewrite --story <id> --style <word> --series <series id> --episode <n> [--align-to <person>] [--fresh] [--dry-run]
 ```
 
 ## What it is
@@ -293,7 +293,12 @@ rewrite record, the script and the alignment in full.
 
 A rewrite whose alignment did not finish is not on record: the script is
 printed as not yet aligned, and running the same command again finishes
-it. Finished steps are kept.
+it, under the same rewrite id. Run the command bungo prints: it names the
+base too (`--from-rewrite`, `--series`). A finished step is used again when
+what it is given has not changed, and the step that was rejected is told
+the reasons. `--fresh` starts a new rewrite instead and uses none of the
+finished steps: for when your person wants the script written anew, not for
+a step that was rejected.
 
 ## What you never do
 

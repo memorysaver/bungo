@@ -207,6 +207,13 @@ export interface DraftRunFile extends RunCore {
   /** For the steps of a series draft: the series record they belong to. */
   series_id?: string;
   /**
+   * For the steps of a rewrite or a series draft: the digest of what the
+   * command asked for (D-104). The same command, run again before anything is
+   * filed, finds the unfinished one by it and goes on with it. Absent in runs
+   * from before 0.25.0, which are never picked up again.
+   */
+  request_sha256?: string;
+  /**
    * For the cinematography and align steps of a cinematographed rewrite:
    * the configured techniques effects may use (D-46). Its presence marks
    * the rewrite as cinematographed.
