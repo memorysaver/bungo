@@ -2,7 +2,7 @@ schema_version: 1
 kind: change
 id: C-65
 title: What the person said earlier is read back into a piece's later steps, and a round shows what nobody asked for and what the writer was not sure about
-status: pending
+status: accepted
 description: 'The contract of D-105 and D-106, step one of issue 84. Spec: project-ledger/changes/C-65/specs/earlier-words/spec.md.'
 refs:
 - D-105
@@ -20,8 +20,10 @@ required_checks: []
 required_gates: []
 risk: standard
 created_at: 2026-12-28T16:01:12.494Z
-updated_at: 2026-12-28T16:01:12.494Z
+updated_at: 2026-12-28T16:07:09.215Z
 data:
+  acceptance_class: attributed_decision
+  accepted_by: memorysaver
   specs:
   - baseline: null
     capability: earlier-words

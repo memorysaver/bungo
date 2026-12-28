@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f57699e5bfea71-4b66-0
+title: Records updated
+status: recorded
+description: The owner asked to merge PR 89 on 2026-12-28 (「直接合併」)
+refs:
+- D-106
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-28T16:07:09.561Z
+updated_at: 2026-12-28T16:07:09.561Z
+data:
+  recorded_at: 2026-12-28T16:07:09.561Z
+  revisions:
+    D-106: 311931be3cabb7a5766feee8e5993e381bef70a802c0ae2b818a6d1709405407
+  transitions:
+  - after_revision: 311931be3cabb7a5766feee8e5993e381bef70a802c0ae2b818a6d1709405407
+    before_revision: a61aacadc9508e8b77a25f9b34a8779a920c19035f976a2cdfaad03eade89caf
+    from: pending
+    id: D-106
+    kind: decision
+    to: accepted
