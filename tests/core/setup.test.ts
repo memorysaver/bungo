@@ -57,7 +57,7 @@ describe("model choice belongs to the project", () => {
     for (const role of ROLES) expect(setupRoute(shared(), role)).toBeUndefined();
   });
 
-  test("the setup reviewer: setup.reviewer, then reviewer, then copy.reviewer; no other role falls back", () => {
+  test("the setup reviewer: setup.reviewer, then reviewer, then copy.reviewer; the setup writer: its own, then the reviewer's (D-109)", () => {
     const r = (model: string) => ({ kind: "claude", model, effort: "high" });
     const only = (routing: Record<string, ReturnType<typeof r>>) => shared({ routing });
     expect(setupRouteChoice(only({ "copy.reviewer": r("c") }), "reviewer")).toEqual({
@@ -84,6 +84,23 @@ describe("model choice belongs to the project", () => {
       )?.key,
     ).toBe("copy.reviewer");
     expect(setupRoute(only({ "outline.reviewer": r("o") }), "reviewer")).toBeUndefined();
+    // The writer: setup.writer, writer, then what the setup reviewer would use; never copy.writer.
+    const every = {
+      "setup.writer": r("sw"),
+      writer: r("w"),
+      "setup.reviewer": r("s"),
+      reviewer: r("b"),
+      "copy.reviewer": r("c"),
+      "copy.writer": r("cw"),
+    };
+    const keys: string[] = [];
+    for (const left: Partial<typeof every> = { ...every }; ;) {
+      const key = setupRouteChoice(shared({ routing: left }), "writer")?.key;
+      if (key === undefined) break;
+      keys.push(key);
+      delete left[key as keyof typeof every];
+    }
+    expect(keys).toEqual(["setup.writer", "writer", "setup.reviewer", "reviewer", "copy.reviewer"]);
     expect(setupRoute(only({ "copy.writer": r("w") }), "writer")).toBeUndefined();
     expect(setupRoute(only({ "copy.researcher": r("x") }), "researcher")).toBeUndefined();
   });

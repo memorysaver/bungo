@@ -1,0 +1,48 @@
+schema_version: 1
+kind: event
+id: event-18f577f583078911-2c68-0
+title: Records updated
+status: recorded
+description: Principles with no setup
+refs:
+- D-109
+- C-67
+- S-37
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-28T16:32:02.553Z
+updated_at: 2026-12-28T16:32:02.553Z
+data:
+  recorded_at: 2026-12-28T16:32:02.553Z
+  revisions:
+    C-67: 9eaac8b4e3a686827457d7077e0e3d19f0ae37326dd2e2e07f8a7b6c4ca02272
+    D-109: 0df4d0374419f4f0ec0f43953312f8379d2ec07d7e35939f1b7a8accf9a47d45
+    S-37: 12ca37800c8b1150e702f01e4140ab285c79a8b267b082b965a4fa39f19e5ef3
+  transitions:
+  - after_revision: 0df4d0374419f4f0ec0f43953312f8379d2ec07d7e35939f1b7a8accf9a47d45
+    before_revision: null
+    from: null
+    id: D-109
+    kind: decision
+    to: pending
+  - after_revision: 9eaac8b4e3a686827457d7077e0e3d19f0ae37326dd2e2e07f8a7b6c4ca02272
+    before_revision: null
+    from: null
+    id: C-67
+    kind: change
+    to: pending
+  - after_revision: 12ca37800c8b1150e702f01e4140ab285c79a8b267b082b965a4fa39f19e5ef3
+    before_revision: null
+    from: null
+    id: S-37
+    kind: story
+    to: pending

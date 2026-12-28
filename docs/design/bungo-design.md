@@ -1530,7 +1530,7 @@ Limits of D-22: a run that was never collected has to be collected first; a held
 
 Proposed 2026-12-04 from a scope addition the owner approved, and accepted by the owner the same day (decision record D-23, RM-70). A real project routes its reviewers per stage (`copy.reviewer`, `outline.reviewer`) and has no `setup.reviewer` and no bare `reviewer`, so `bungo setup assist voice-check` stopped with `no_route`.
 
-- The setup reviewer's route is looked up in the shared layer as `setup.reviewer`, then `reviewer`, then `copy.reviewer` (`SETUP_ROUTE_FALLBACK`, `setupRouteChoice` in `src/core/compose.ts`). An explicit `setup.reviewer` wins; a bare `reviewer` keeps its place. No other setup role and no other stage falls back.
+- The setup reviewer's route is looked up in the shared layer as `setup.reviewer`, then `reviewer`, then `copy.reviewer` (`SETUP_ROUTE_FALLBACK`, `setupRouteChoice` in `src/core/compose.ts`). An explicit `setup.reviewer` wins; a bare `reviewer` keeps its place. No other setup role and no other stage falls back. (Since 0.25.1 the setup writer falls back to the same routes, D-109: docs/design/converge-on-accept.md.)
 - When the fallback is used, `setup assist` says so, and `--dry-run --json` carries `route_key`.
 - With none set, `no_route` lists the keys looked up in order, names `story-rules/layers/shared.json` and shows an example `setup.<role>` entry.
 

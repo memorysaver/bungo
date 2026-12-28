@@ -28,9 +28,14 @@ an existing layer is never overwritten. It names no model. Before
 - a round cap, `"review_loop": {"max_rounds": <n>}`;
 - a topic or material, from `bungo story topic` or `bungo story add-material`;
 - with the fill step on, a route for `copy.researcher` and the fill caps.
-- for `bungo setup assist`, and so for the principles that `bungo accept`
-  proposes, `setup.<role>` or a bare `<role>` route in the shared layer:
-  `setup.writer` proposes; the setup reviewer falls back to `copy.reviewer`.
+
+Nothing more is needed for principles. Each time your person accepts a
+piece, `bungo accept` has the project's reviewer route propose some from
+what they said, and review them in a run of its own. Do not ask them for a
+route for it. Optional: `setup.writer` in the shared layer has another agent
+or model propose; `setup.reviewer` has another one review, and propose too
+when `setup.writer` is not set. For the other tasks of `bungo setup assist`
+see the reference `settings`.
 
 Voice and the scoring standard are not required for `draft`.
 
@@ -254,7 +259,7 @@ what is left for them (see the procedure `accept`). `bungo setup converge`
 does the same at any time, and goes on with one that stopped: it takes up a
 run under way, has a proposal reviewed, or makes a new one. When something
 it needs is missing it says all of it at once and starts no agent; in a
-project with no principles file it lays out an empty one. It never makes a
+project with no principles file both lay out an empty one. It never makes a
 second proposal while one waits for their answer, and never reads the same
 words twice when they led to nothing.
 

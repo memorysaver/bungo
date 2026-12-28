@@ -144,6 +144,8 @@ export interface RunStateFile extends RunCore {
 export interface SetupRunFile extends RunCore {
   schema: "bungo-setup-run/v1";
   task: SetupTaskId;
+  /** The key of the shared layer's `routing` the route came from (D-109). Absent in runs of an earlier bungo. */
+  route_key?: string;
   /** What the host needs again when it checks the candidate. */
   context: {
     /** voice-check: the voice and the skills it was compared with, as locked at dispatch. */

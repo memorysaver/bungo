@@ -879,27 +879,28 @@ export function setupRoute(shared: LayerRules, role: RoleId): RouteSpec | undefi
 }
 
 /**
- * The copy-stage route a setup role falls back to when the shared layer
- * routes neither `setup.<role>` nor a bare `<role>`. Only the reviewer has
- * one: a project that reviews its copy has said who reviews, and the setup
- * reviewer reads the same kind of thing (docs/design/bungo-design.md D-23).
- * It is a key of the project's own routing, never a model.
+ * The routes a setup role falls back to, in order, when the shared layer
+ * routes neither `setup.<role>` nor a bare `<role>`. The reviewer takes the
+ * copy stage's: a project that reviews its copy has said who reviews (D-23).
+ * The writer takes the setup reviewer's, so that principles are proposed with
+ * no route of their own (D-109); never `copy.writer`. Each is a key of the
+ * project's own routing, never a model.
  */
-export const SETUP_ROUTE_FALLBACK: Readonly<Partial<Record<RoleId, string>>> = {
-  reviewer: "copy.reviewer",
+export const SETUP_ROUTE_FALLBACK: Readonly<Partial<Record<RoleId, readonly string[]>>> = {
+  reviewer: ["copy.reviewer"],
+  writer: [`${SETUP_SCOPE}.reviewer`, "reviewer", "copy.reviewer"],
 };
 
 /**
  * A setup role's route and the key of the shared layer's `routing` it came
- * from: `setup.<role>` first, then `<role>`, then the role's copy-stage
- * fallback, if it has one. A placeholder is skipped. Undefined when none is set.
+ * from: `setup.<role>` first, then `<role>`, then the role's fallbacks, if
+ * it has any. A placeholder is skipped. Undefined when none is set.
  */
 export function setupRouteChoice(
   shared: LayerRules,
   role: RoleId,
 ): { route: RouteSpec; key: string } | undefined {
-  const fallback = SETUP_ROUTE_FALLBACK[role];
-  const keys = [`${SETUP_SCOPE}.${role}`, role, ...(fallback !== undefined ? [fallback] : [])];
+  const keys = [`${SETUP_SCOPE}.${role}`, role, ...(SETUP_ROUTE_FALLBACK[role] ?? [])];
   for (const key of keys) {
     const spec = shared.routing?.[key];
     if (spec === undefined || isPlaceholderRoute(spec)) continue;
