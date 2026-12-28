@@ -32,5 +32,17 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-28T16:19:05.976Z
-updated_at: 2026-12-28T16:19:05.976Z
-data: {}
+updated_at: 2026-12-28T16:20:58.401Z
+data:
+  verification:
+    base: 593d007 (main, with C-64 and C-65)
+    candidate: 297e1b325476fff4e6d40c4ff36bf4ca11eac41a
+    checks:
+      aep_check: PASS.
+      npm_run_bundle: 'PASS: the bundle rebuilt from the checkout is byte-identical.'
+      npm_run_check: 'PASS: format, lint and types, no warning (vp check, same checkout).'
+      npm_test: 'PASS: 1,518 tests in 74 files (vp test, on a clean checkout of the candidate).'
+    not_checked: 'No proposal, review or rewrite with real agents: the tests use the fake hc client. How long accept takes, and whether the proposals are any good, is unknown. The owner tests it in real use.'
+    recorded_on: 2026-12-28
+    test_first: All 17 tests of tests/host/converge.test.ts fail against the source of 593d007.
+    verification_method: The branch was assigned before the story, so there is no native attempt or receipt. Node 22; the scripts' commands were run as vp test, vp check and vp pack, because this machine's npm is older than devEngines asks for. The repository has no CI.
