@@ -1,0 +1,32 @@
+schema_version: 1
+kind: event
+id: event-18f5765aa637808a-487a-0
+title: Records updated
+status: recorded
+description: Verification of 45c1f7b
+refs:
+- S-35
+paths: []
+depends_on: []
+layer: null
+wave: null
+release: null
+change: null
+changes: []
+owner: null
+required_checks: []
+required_gates: []
+risk: standard
+created_at: 2026-12-28T16:02:37.912Z
+updated_at: 2026-12-28T16:02:37.912Z
+data:
+  recorded_at: 2026-12-28T16:02:37.912Z
+  revisions:
+    S-35: c476e83bbeff902323b504befbe544710167396653ff2c452f5b57aa9d0c7288
+  transitions:
+  - after_revision: c476e83bbeff902323b504befbe544710167396653ff2c452f5b57aa9d0c7288
+    before_revision: d43f1a138291e1d4545b02a12c9ce5474011f64a1134bd4a4469624fd2fa586d
+    from: pending
+    id: S-35
+    kind: story
+    to: pending

@@ -32,5 +32,17 @@ required_checks:
 required_gates: []
 risk: standard
 created_at: 2026-12-28T16:01:12.494Z
-updated_at: 2026-12-28T16:01:12.494Z
-data: {}
+updated_at: 2026-12-28T16:02:37.911Z
+data:
+  verification:
+    base: cc79c0f (main, 0.24.2 with C-64)
+    candidate: 45c1f7b05b738d68e01df2e873165470813e25b9
+    checks:
+      aep_check: PASS.
+      npm_run_bundle: 'PASS: the bundle rebuilt from the checkout is byte-identical.'
+      npm_run_check: 'PASS: format, lint and types, no warning (vp check, same checkout).'
+      npm_test: 'PASS: 1,497 tests in 73 files (vp test, on a clean checkout of the candidate).'
+    not_checked: 'No round or rewrite with real agents: the tests use the fake hc client, so whether a writer uses the earlier words well and whether a reviewer finds real habits is unknown.'
+    recorded_on: 2026-12-28
+    test_first: 10 of the 12 tests of tests/host/earlier-words.test.ts failed against the source of cc79c0f (the other two pin behaviour that stays).
+    verification_method: The branch was assigned before the story, so there is no native attempt or receipt. Node 22; the scripts' commands were run as vp test, vp check and vp pack, because this machine's npm is older than devEngines asks for. The repository has no CI.
